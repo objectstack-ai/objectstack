@@ -18,7 +18,6 @@ import type { StudioSavedDraft } from './StudioPillarKit.js';
 import { usePendingDrafts } from '../../preview/usePendingDrafts.js';
 import { STUDIO_CHANGES_PARAM, STUDIO_CHANGES_REVIEW } from './studioChangesLink.js';
 import type { StudioRefusal } from './metadataError.js';
-import { isOrgScopeDraft } from './studioScope.js';
 import type { SupportedLocale } from '../metadata-admin/i18n.js';
 import type { DraftChangeEntry } from '../../preview/DraftChangesPanel.js';
 
@@ -88,13 +87,12 @@ export function useStudioChangesSheet() {
 
 /** The pending-drafts ledger, its count and the refusals kept on its entries. */
 export function useStudioDraftLedger({
-  packageId,
   draftScope,
   publishNonce,
   setDraftNonce,
   locale,
 }: {
-  packageId: string | null;
+  /** The package whose drafts the ledger lists (a read-only base's pair), or `null` on the cross-package leg: the environment's. */
   draftScope: string | null;
   publishNonce: number;
   setDraftNonce: React.Dispatch<React.SetStateAction<number>>;
@@ -111,17 +109,14 @@ export function useStudioDraftLedger({
   // with every OTHER surface's publishes (chat bar, home banner) — previously
   // a publish from the right dock never updated this count.
   //
-  // objectui#11553 — the package-less scope reads the env-wide feed and counts
-  // only what it shows and publishes: package-less FLOW drafts. Still `null`
-  // while the feed is unknown, so the header keeps telling unknown from zero.
+  // `null` while the feed is unknown, so a reader keeps telling unknown from
+  // zero.
   const {
-    count: feedCount,
+    count: pendingCount,
     entries: pendingEntries,
     refresh: refreshPending,
     behindSave,
   } = usePendingDrafts({ packageId: draftScope });
-  const pendingCount =
-    packageId !== null ? feedCount : feedCount === null ? null : pendingEntries.filter(isOrgScopeDraft).length;
 
   // A draft save asks for its own read (`onDraftSaved` below, objectui#11787);
   // this one serves the mount and a publish.
@@ -134,12 +129,12 @@ export function useStudioDraftLedger({
   });
   // A kept refusal whose draft the ledger no longer lists has nothing left to
   // fix (discarded, or published from another surface), so it is not shown.
-  // Read only off a known ledger: an unknown one (`feedCount === null`) lists nothing.
+  // Read only off a known ledger: an unknown one (`pendingCount === null`) lists nothing.
   const listedPublishRefusals = React.useMemo(() => {
-    if (feedCount === null || publishRefusals.size === 0) return publishRefusals;
+    if (pendingCount === null || publishRefusals.size === 0) return publishRefusals;
     const listed = new Set(pendingEntries.map((e) => publishRefusalKey(e.type, e.name)));
     return new Map([...publishRefusals].filter(([key]) => listed.has(key)));
-  }, [feedCount, pendingEntries, publishRefusals]);
+  }, [pendingCount, pendingEntries, publishRefusals]);
   // objectui#11787 — a Studio draft save reports here when it lands, and the
   // count follows it: the read it asks for is sent after the save, never
   // answered by a read already on the wire, and until that read answers the
@@ -181,15 +176,14 @@ export function useStudioDraftLedger({
   );
   const shownPendingCount = behindSave ? Math.max(pendingCount ?? 0, 1) : pendingCount;
   // objectui#12725 — the same ledger and number, for the pillars' item headers
-  // (「草稿 · N 项未发布」): the rows the count above counts, so the package-less
-  // scope offers its org-scope flow drafts only.
+  // (「草稿 · N 项未发布」): the rows the count above counts.
   const pillarPendingDrafts = React.useMemo<StudioPendingDrafts>(
     () => ({
       count: shownPendingCount,
-      entries: packageId !== null ? pendingEntries : pendingEntries.filter(isOrgScopeDraft),
+      entries: pendingEntries,
       behindSave,
     }),
-    [shownPendingCount, packageId, pendingEntries, behindSave],
+    [shownPendingCount, pendingEntries, behindSave],
   );
   return {
     setPublishRefusals,

@@ -89,7 +89,7 @@ interface Harness {
   deps: RefreshDeps;
 }
 
-/** The deps a test refresh runs with: npm answers `latest`, the run is the fixture's crm run (scratch mode). */
+/** The deps a test refresh runs with: npm answers `latest`, the run is the fixture's crm run (scratch and template modes, as `runnerArgv` asks). */
 function harness(latest: string | (() => string), over: { iterateRun?: boolean; also?: (plan: RunPlan) => void } = {}): Harness {
   const plans: RunPlan[] = [];
   return {
@@ -100,7 +100,7 @@ function harness(latest: string | (() => string), over: { iterateRun?: boolean; 
       screenshots: false,
       run: async (plan) => {
         plans.push(plan);
-        const fx = await runCrm({ work: plan.workDir, modes: ['scratch'], ...(over.iterateRun === false ? { iterateRun: false } : {}) });
+        const fx = await runCrm({ work: plan.workDir, ...(over.iterateRun === false ? { iterateRun: false } : {}) });
         writeRecord(plan.runsDir, fx.record);
         writeFileSync(plan.recording, JSON.stringify(fx.recording));
         over.also?.(plan);
@@ -197,13 +197,14 @@ describe('galleryRefresh — run, export, commit on export/<version>', () => {
     expect(again.plans).toEqual([]);
   });
 
-  it('asks run-scenarios for exactly that release, published packages, scratch mode, the cards and the model', () => {
+  it('asks run-scenarios for exactly that release, published packages, scratch and template modes with the sample data copied, the cards and the model', () => {
     const plan: RunPlan = { version: PINNED, cards: ['leave_balances', 'service_desk'], cardsDir: '/c', runsDir: '/w/runs', workDir: '/w/work', recording: '/w/rec.json', model: 'haiku' };
     const args = parseArgs(runnerArgv(plan));
     expect(args).toMatchObject({
       cards: '/c',
       only: ['leave_balances', 'service_desk'],
-      modes: ['scratch'],
+      modes: ['scratch', 'template'],
+      templateSampleData: true,
       packages: 'published',
       createVersion: PINNED,
       out: '/w/runs',

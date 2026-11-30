@@ -153,7 +153,7 @@ have no second copy anywhere.
 ## Links
 
 - 📖 Docs: <https://objectstack.ai/docs>
-- 📚 API Reference: <https://objectstack.ai/docs/references/api>
+- 📚 API Reference: <https://github.com/objectstack-ai/objectstack/tree/main/packages/spec/docs/references/api>
 - 🤖 Skill: [`skills/objectstack-api/SKILL.md`](../../skills/objectstack-api/SKILL.md)
 
 ## License

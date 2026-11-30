@@ -27,8 +27,10 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
-import { SchemaRegistry } from '@objectstack/objectql';
+import { ObjectQL, SchemaRegistry } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { createRegistryEmailTemplateLoader } from '@objectstack/plugin-email';
 // [#34901] Paid at collection, not inside a case's clock: the withheld-field pins boot the real plugin.
 import { SecurityPlugin } from '@objectstack/plugin-security';
@@ -990,6 +992,146 @@ describe('[#33210] RestServer: a package-less row beside two enabled row holders
 });
 
 /**
+ * [#34440, ADR-0150 D3] A package-less row beside a disabled holder's row and
+ * enabled holders' rows, no shipper: every bare door gives the answer it
+ * gives when the disabled holder is absent (#33210 above). Two enabled
+ * holders are refused naming exactly them, never the disabled package, and
+ * the package-less row is never served in their place; one enabled holder is
+ * served. Every save order, both registration orders.
+ *
+ * FROM (`main` 7213177e, the card's re-measure): the judgment left a
+ * package-less row beside a disabled holder as it was, so the plain read and
+ * the execution face followed save order, `/published` served the
+ * package-less row and `/layers` refused naming the disabled package too; one
+ * enabled holder saved after the disabled one and the package-less row
+ * answered 404.
+ */
+describe('[#34440] RestServer: a package-less row beside a disabled holder\'s row', () => {
+    const THIRD_PKG = 'app.third_demo';
+    const label = (pkg: string | null) => (pkg === OTHER_PKG ? 'healthy row' : pkg === THIRD_PKG ? 'third row' : pkg === PKG ? 'disabled row' : 'package-less row');
+    const lay = (host: ReturnType<typeof setup>, name: string, pkg: string | null) => (host.protocol as any).engine.insert('sys_metadata', {
+        type: 'dashboard', name, package_id: pkg, state: 'active', scope: 'platform', strategy: 'merge', version: 1,
+        metadata: JSON.stringify({ name, label: label(pkg), widgets: [] }),
+    });
+    const ORDERS = [['disabled first', [PKG, OTHER_PKG, THIRD_PKG]], ['enabled first', [OTHER_PKG, THIRD_PKG, PKG]]] as const;
+    const tagOf = (pkg: string | null) => (pkg === null ? 'package-less' : label(pkg).split(' ')[0]);
+    const candidatesOf = (body: any) => [...(body?.details?.candidates ?? body?.error?.details?.candidates ?? [])].map((c: any) => c.packageId).sort();
+    const noTrace = (answers: ReadonlyArray<{ body: unknown }>) => {
+        for (const answer of answers) {
+            const text = JSON.stringify(answer.body ?? null);
+            expect(text).not.toMatch(/(disabled|package-less) row/);
+            expect(text).not.toContain(PKG);
+        }
+    };
+    const boot = async (packages: readonly string[], name: string, saved: readonly (string | null)[]) => {
+        const host = setup();
+        for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+        for (const pkg of saved) await lay(host, name, pkg);
+        host.registry.disablePackage(PKG);
+        return host;
+    };
+
+    const TWO: ReadonlyArray<readonly (string | null)[]> = [
+        [OTHER_PKG, THIRD_PKG, PKG, null], [null, PKG, THIRD_PKG, OTHER_PKG], [PKG, null, OTHER_PKG, THIRD_PKG],
+    ];
+    it.each(ORDERS.flatMap(([order, packages]) => TWO.map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: two enabled holders are refused on every bare door naming exactly them',
+        async (_label, packages, saved) => {
+            const host = await boot(packages, 'pl_two_dash', saved);
+            const read = await host.plain('dashboard', 'pl_two_dash');
+            const layers = await host.layers('dashboard', 'pl_two_dash');
+            const published = await host.published('dashboard', 'pl_two_dash');
+            for (const [door, answer] of [['plain', read], ['layers', layers], ['published', published]] as const) {
+                expect([door, answer.status, answer.body?.code ?? answer.body?.error?.code], JSON.stringify(answer.body))
+                    .toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(JSON.stringify(answer.body)).toContain(pkg);
+            }
+            expect(candidatesOf(read.body), JSON.stringify(read.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            expect(candidatesOf(layers.body), JSON.stringify(layers.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            noTrace([read, layers, published]);
+            const executed = await host.protocol.getMetaItemForExecution({ type: 'dashboard', name: 'pl_two_dash' }).then(
+                () => 'served',
+                (error: any) => [error?.code, error?.httpStatus, [...(error?.refusal?.candidates ?? [])].map((c: any) => c.packageId).sort()],
+            );
+            expect(executed).toEqual(['RESOURCE_CONFLICT', 409, [OTHER_PKG, THIRD_PKG].sort()]);
+            for (const pkg of [OTHER_PKG, THIRD_PKG]) {
+                const exact = await host.plainWith('dashboard', 'pl_two_dash', { package: pkg });
+                expect([exact.status, exact.body?.item?.label], JSON.stringify(exact.body)).toEqual([200, label(pkg)]);
+            }
+            const withheld = await host.plainWith('dashboard', 'pl_two_dash', { package: PKG });
+            expect(withheld.status, JSON.stringify(withheld.body)).toBe(404);
+        }, 60_000);
+
+    const ONE: ReadonlyArray<readonly (string | null)[]> = [
+        [OTHER_PKG, PKG, null], [null, OTHER_PKG, PKG], [PKG, null, OTHER_PKG],
+    ];
+    it.each(ORDERS.flatMap(([order, packages]) => ONE.map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: one enabled holder is served on every bare door, and none names the disabled package',
+        async (_label, packages, saved) => {
+            const host = await boot(packages, 'pl_one_dash', saved);
+            const read = await host.plain('dashboard', 'pl_one_dash');
+            expect([read.status, read.body?.item?.label, read.body?.packageId], JSON.stringify(read.body)).toEqual([200, 'healthy row', OTHER_PKG]);
+            const layers = await host.layers('dashboard', 'pl_one_dash');
+            expect([layers.status, layers.body?.effective?.label], JSON.stringify(layers.body)).toEqual([200, 'healthy row']);
+            const published = await host.published('dashboard', 'pl_one_dash');
+            expect([published.status, published.body?.label], JSON.stringify(published.body)).toEqual([200, 'healthy row']);
+            noTrace([read, layers, published]);
+            const executed: any = await host.protocol.getMetaItemForExecution({ type: 'dashboard', name: 'pl_one_dash' });
+            expect(executed?.item?.label).toBe('healthy row');
+            const withheld = await host.plainWith('dashboard', 'pl_one_dash', { package: PKG });
+            expect(withheld.status, JSON.stringify(withheld.body)).toBe(404);
+        }, 60_000);
+
+    // [#34440 contract review S4] The disabled package may hold the name in
+    // code alone: beside two enabled packages' rows and a package-less row the
+    // judgment runs as it does beside its stored row, and every bare door
+    // refuses naming exactly the two enabled packages, whichever saves first.
+    it.each(ORDERS.flatMap(([order, packages]) => [[OTHER_PKG, THIRD_PKG, null], [null, THIRD_PKG, OTHER_PKG]].map((saved) => [`${order}, saved ${saved.map(tagOf).join(' then ')}`, packages, saved] as const)))(
+        '%s: two enabled holders beside a disabled code holder are refused on every bare door naming exactly them',
+        async (_label, packages, saved) => {
+            const host = setup();
+            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+            host.registry.registerItem('dashboard', { name: 'pl_s4_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+            for (const pkg of saved) await lay(host, 'pl_s4_dash', pkg);
+            host.registry.disablePackage(PKG);
+            const read = await host.plain('dashboard', 'pl_s4_dash');
+            const layers = await host.layers('dashboard', 'pl_s4_dash');
+            const published = await host.published('dashboard', 'pl_s4_dash');
+            for (const [door, answer] of [['plain', read], ['layers', layers], ['published', published]] as const) {
+                expect([door, answer.status, answer.body?.code ?? answer.body?.error?.code], JSON.stringify(answer.body))
+                    .toEqual([door, 409, 'RESOURCE_CONFLICT']);
+                for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(JSON.stringify(answer.body)).toContain(pkg);
+            }
+            expect(candidatesOf(read.body), JSON.stringify(read.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            expect(candidatesOf(layers.body), JSON.stringify(layers.body)).toEqual([OTHER_PKG, THIRD_PKG].sort());
+            noTrace([read, layers, published]);
+        }, 60_000);
+
+    // [#34440 contract review S2] CONTROL: beside rows bound to ONE package (an
+    // enabled package's row and a package-less row), with the disabled package
+    // holding the name only as code, the read is left as it was on `main`:
+    // every bare door answers 404, with or without an environment item in the
+    // registry's bare slot. The judgment above is the one beside rows bound to
+    // two or more packages. (With the guard removed these doors served the
+    // enabled package's row, a move outside the declared surface.)
+    it.each(ORDERS)('CONTROL %s: one bound package beside a disabled code holder is left as it was, whatever the bare slot holds', async (_order, packages) => {
+        for (const environmentItem of [false, true]) {
+            const host = setup();
+            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+            host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+            for (const pkg of [OTHER_PKG, null]) await lay(host, 'pl_s2_dash', pkg);
+            if (environmentItem) host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'package-less row', widgets: [] } as any, 'name');
+            host.registry.disablePackage(PKG);
+            const read = await host.plain('dashboard', 'pl_s2_dash');
+            const layers = await host.layers('dashboard', 'pl_s2_dash');
+            const published = await host.published('dashboard', 'pl_s2_dash');
+            expect([environmentItem, read.status, layers.status, published.status], JSON.stringify([read.body, layers.body, published.body]))
+                .toEqual([environmentItem, 404, 404, 404]);
+        }
+    }, 60_000);
+});
+
+/**
  * [ruling record 6787890900] An object the caller may not read is answered on
  * every object door exactly as a name with nothing behind it — decided BEFORE
  * the store is read, so no store answer about that object (the protocol's own
@@ -1253,6 +1395,79 @@ describe('[ADR-0106 D1/D3, #34901] RestServer: a disabled package\'s withheld fi
             expect(item.status, label).toBe(200);
             expect(itemOf(item.body)?._withheldFields, label).toBeUndefined();
             expect(listed((await host.list()).body)?._withheldFields, label).toBeUndefined();
+        }
+    }, 60_000);
+});
+
+/**
+ * [#37915, ADR-0150 D3] `GET /meta/:type/:name/history` of a name only a
+ * disabled package holds, over the real ObjectQL engine (better-sqlite3
+ * `:memory:`, the real `sys_metadata*` objects) so the history rows are the
+ * protocol's own: `com.acme.mail` ships `acme.welcome` in `en-US` and
+ * `zh-CN`, and the environment saved two versions at `fr-FR`, a member the
+ * package never shipped. An `email_template` is no type `eventDoorRefusal`
+ * fetches, so the protocol's answer is the door's.
+ */
+describe('[#37915] RestServer: the history naming no package of a name only a disabled package holds', () => {
+    const MAIL = 'com.acme.mail';
+    const NAME = 'acme.welcome';
+    const template = (locale: string, subject: string) => ({ name: NAME, label: 'Welcome', locale, subject, bodyHtml: `<p>${subject}</p>` });
+
+    it('answers the plain read\'s 404 body, byte for byte, while the package is disabled; re-enabled, the versions; `?package=` answers as before', async () => {
+        const engine = new ObjectQL();
+        engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
+        await engine.init();
+        try {
+            for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
+                engine.registry.registerObject(o as any, 'test-package');
+            }
+            await engine.syncSchemas();
+            engine.registerApp({
+                id: MAIL, name: 'acme_mail', version: '1.0.0', namespace: 'acmemail',
+                emailTemplates: [template('en-US', 'PKG en'), template('zh-CN', 'PKG zh')],
+            } as any);
+            const protocol = new ObjectStackProtocolImplementation(engine as any, () => new Map(), 'env_prod');
+            await protocol.loadMetaFromDb();
+            for (const subject of ['SAVED fr 1', 'SAVED fr 2']) {
+                await protocol.saveMetaItem({ type: 'email_template', name: NAME, item: template('fr-FR', subject) } as any);
+            }
+            const server = {
+                get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
+                listen: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+            };
+            const rest = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
+            (rest as any).resolveExecCtx = async () => ({ isSystem: true });
+            (rest as any).objectQLProvider = async () => engine;
+            rest.registerRoutes();
+            const get = async (suffix: string, query: Record<string, string>) => {
+                const route = rest.getRoutes().find((r: any) => r.method === 'GET' && r.path === `${META}/:type/:name${suffix}`);
+                if (!route) throw new Error(`GET /:type/:name${suffix} is not registered`);
+                const res = makeRes();
+                await route.handler({ method: 'GET', path: `${META}/email_template/${NAME}${suffix}`, params: { type: 'email_template', name: NAME }, query, body: {}, headers: {} }, res);
+                return { status: res.statusCode as number, body: res.body };
+            };
+            const history = (query: Record<string, string> = {}) => get('/history', { member: 'fr-FR', ...query });
+            const enabled = await history();
+            expect([enabled.status, enabled.body?.events?.length], JSON.stringify(enabled.body)).toEqual([200, 2]);
+            const namedBefore = await history({ package: MAIL });
+
+            engine.registry.disablePackage(MAIL);
+            const read = await get('', { member: 'fr-FR' });
+            expect([read.status, read.body?.error?.code], JSON.stringify(read.body)).toEqual([404, 'RESOURCE_NOT_FOUND']);
+            // FROM (`main` ee9fd3d4): `200` with both versions. TO: the plain read's own answer.
+            const withheld = await history();
+            expect([withheld.status, withheld.body?.error?.code], JSON.stringify(withheld.body)).toEqual([404, 'RESOURCE_NOT_FOUND']);
+            expect(JSON.stringify(withheld.body)).toBe(JSON.stringify(read.body));
+            expect(JSON.stringify(withheld.body)).not.toContain(MAIL);
+            // The history naming the package answers as it did with the package enabled.
+            expect(await history({ package: MAIL })).toEqual(namedBefore);
+
+            // CONTROL — re-enabled: both versions again.
+            engine.registry.enablePackage(MAIL);
+            const again = await history();
+            expect([again.status, again.body?.events?.length], JSON.stringify(again.body)).toEqual([200, 2]);
+        } finally {
+            await engine.destroy().catch(() => undefined);
         }
     }, 60_000);
 });

@@ -983,6 +983,7 @@
     "UnknownImportMappingTarget (interface)",
     "UnorderedPaginationConformanceCase (interface)",
     "UserActionTransferResolution (interface)",
+    "VALIDATION_RULE_MESSAGE_TEMPLATE_ROOTS (const)",
     "VALID_AST_OPERATORS (const)",
     "VALUE_DOMAIN_FIELD_TYPES (const)",
     "VALUE_ROUNDTRIP_CASES (const)",

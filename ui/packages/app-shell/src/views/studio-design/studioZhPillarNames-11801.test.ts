@@ -8,8 +8,9 @@
  * designer tables' shared extractor (`readDesignerPairs` in
  * `ui/scripts/check-i18n-dead-keys.mjs`), so the population is the whole table
  * rather than a list of keys this file would have to keep. Its lit control:
- * the extractor's zh value for `engine.studio.menu.orgFlows` (objectstack#36899
- * retired the pillar names with the top nav) must be the one
+ * the extractor's zh value for `engine.studio.menu.allTypes` (objectstack#36899
+ * retired the pillar names with the top nav; objectstack#38150 retired
+ * `engine.studio.menu.orgFlows`, the control's key before) must be the one
  * `t()` serves, so an extractor that read nothing cannot pass for "no 支柱".
  *
  * Moved out of `StudioDesignSurface.railLabels.test.tsx` when objectstack#36502
@@ -34,12 +35,15 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 
 describe('zh-CN names a pillar by its tab label (objectui#11801)', () => {
   it('no zh value in the designer string tables says 支柱', () => {
-    const ZH_ORG_FLOWS = t('engine.studio.menu.orgFlows', 'zh-CN');
+    const ZH_ALL_TYPES = t('engine.studio.menu.allTypes', 'zh-CN');
     const tables = readTables(REPO_ROOT);
     const zh = tables.get('ENGINE_STRINGS_ZH');
     // Lit control: the extractor reads the table `t()` serves.
-    expect(zh?.get('engine.studio.menu.orgFlows')).toBe(ZH_ORG_FLOWS);
-    expect(ZH_ORG_FLOWS).toBe('组织级流程');
+    expect(zh?.get('engine.studio.menu.allTypes')).toBe(ZH_ALL_TYPES);
+    expect(ZH_ALL_TYPES).toBe('全部类型');
+    // objectstack#38150 — the retired scope's menu name is in neither table.
+    expect(zh?.has('engine.studio.menu.orgFlows')).toBe(false);
+    expect(tables.get('ENGINE_STRINGS_EN')?.has('engine.studio.menu.orgFlows')).toBe(false);
 
     const offenders: string[] = [];
     for (const [name, table] of tables) {

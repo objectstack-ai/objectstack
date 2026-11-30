@@ -40,7 +40,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { SchemaRegistry } from '@objectstack/objectql';
-import { STUDIO_APP } from '@objectstack/platform-objects/apps';
+import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS, STUDIO_APP } from '@objectstack/platform-objects/apps';
 import { RestServer } from '@objectstack/rest';
 
 type AnyRec = Record<string, any>;
@@ -49,14 +49,19 @@ type AnyRec = Record<string, any>;
 const MEASURED_CONSOLE_KEYS = ['audit:log', 'developer:integrations'];
 
 /**
- * The real registration of the Studio shell. `structuredClone` because
- * `registerItem` writes the `_lock` envelope onto what it is handed
- * (ADR-0010 §3.7).
+ * The real registration of the Studio shell, and of the Setup shell with the
+ * entries this package contributes to it (#37087, for the entry the two apps
+ * once both declared). `structuredClone` because `registerItem` writes the
+ * `_lock` envelope onto what it is handed (ADR-0010 §3.7).
  */
 function composedRegistry(): SchemaRegistry {
     const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
     (registry as AnyRec).logLevel = 'silent';
     registry.registerApp(structuredClone(STUDIO_APP), '@objectstack/platform-objects');
+    registry.registerApp(structuredClone(SETUP_APP), '@objectstack/platform-objects');
+    for (const contribution of SETUP_NAV_CONTRIBUTIONS) {
+        registry.registerAppNavContribution(contribution as any, '@objectstack/platform-objects');
+    }
     return registry;
 }
 
@@ -75,8 +80,8 @@ function makeRes() {
     return res;
 }
 
-/** A `RestServer` serving the composed Studio app to a caller holding `studio.access`. */
-function serve() {
+/** A `RestServer` serving the composed apps to a caller holding `perms` (`studio.access` by default). */
+function serve(perms: string[] = ['studio.access']) {
     const registry = composedRegistry();
     const protocol: AnyRec = {
         getDiscovery: vi.fn().mockResolvedValue({
@@ -96,7 +101,7 @@ function serve() {
     const rest: AnyRec = new RestServer(
         createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any,
     );
-    rest.resolveExecCtx = async () => ({ userId: 'u1', systemPermissions: ['studio.access'] });
+    rest.resolveExecCtx = async () => ({ userId: 'u1', systemPermissions: perms });
     rest.registerRoutes();
     return rest;
 }
@@ -127,8 +132,11 @@ describe('#20142 — the Integrations & APIs nav entry, served from the composed
         const studio = await getApp(serve(), 'studio');
         expect(studio.statusCode).toBe(200);
         const developer = group(studio.body?.item, 'group_developer');
+        // #37087 — three entries: Studio's `nav_public_forms` is retired with
+        // the console page it opened. Setup's entry of the same id is pinned
+        // in the last block of this file.
         expect(ids(developer)).toEqual([
-            'nav_api_console', 'nav_flow_runs', 'nav_public_forms', 'nav_integrations',
+            'nav_api_console', 'nav_flow_runs', 'nav_integrations',
         ]);
         expect(developer?.at(-1)).toMatchObject({ type: 'component', componentRef: 'developer:integrations' });
     });
@@ -140,5 +148,37 @@ describe('#20142 — the Integrations & APIs nav entry, served from the composed
             .filter((i) => i?.id === 'nav_integrations');
         expect(served).toHaveLength(1);
         expect(MEASURED_CONSOLE_KEYS).toContain(served[0].componentRef);
+    });
+});
+
+describe('#37087 — Public Forms is served by Setup alone', () => {
+    /** Every served nav entry of an app with the given id, groups walked. */
+    const entriesById = (app: AnyRec | undefined, id: string): AnyRec[] => {
+        const out: AnyRec[] = [];
+        const walk = (items: AnyRec[] | undefined) => {
+            for (const item of items ?? []) {
+                if (item?.id === id) out.push(item);
+                if (Array.isArray(item?.children)) walk(item.children);
+            }
+        };
+        walk(app?.navigation);
+        return out;
+    };
+
+    it('the served Studio app holds no `nav_public_forms` entry and names no `developer:public-forms` key', async () => {
+        const studio = await getApp(serve(), 'studio');
+        expect(studio.statusCode).toBe(200);
+        expect(entriesById(studio.body?.item, 'nav_public_forms')).toEqual([]);
+        expect(JSON.stringify(studio.body)).not.toContain('developer:public-forms');
+        // CONTROL: the walk finds an entry that is served.
+        expect(entriesById(studio.body?.item, 'nav_integrations')).toHaveLength(1);
+    });
+
+    it('the served Setup app holds it once, opening Setup\'s own page', async () => {
+        const setup = await getApp(serve(['setup.access', 'manage_platform_settings']), 'setup');
+        expect(setup.statusCode).toBe(200);
+        const served = entriesById(setup.body?.item, 'nav_public_forms');
+        expect(served).toHaveLength(1);
+        expect(served[0]).toMatchObject({ type: 'component', componentRef: 'forms:public-forms' });
     });
 });

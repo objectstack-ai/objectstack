@@ -222,7 +222,7 @@ describe('reference-integrity suite — every member actually runs', () => {
           name: 'all_leads',
           data: { provider: 'object', object: 'crm_lead' },
           // validateActionNameRefs: no such action.
-          bulkActions: ['mass_update'],
+          rowActions: ['mass_update'],
         },
         // validateTranslatableSections (#5417): a form section authored with a
         // `label` and no `name`. `_sections` is keyed by name, so this heading

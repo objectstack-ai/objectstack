@@ -44,6 +44,12 @@ export interface HydratedUIMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   parts: HydratedUIMessagePart[];
+  /**
+   * The turn the server stamped on the message (`AiConversationMessageSchema.turnId`,
+   * `@objectstack/spec/api`), carried from a server reload only; the answer's
+   * rating routes address it. Absent on a cache restore.
+   */
+  turnId?: string | null;
 }
 
 export interface UseChatConversationOptions {
@@ -252,6 +258,8 @@ interface CacheableChatMessage {
   charts?: StoredAnswerData['charts'];
   /** objectstack#37487 — the answer's verified record citations, cached as persisted. */
   recordCitations?: StoredAnswerData['recordCitations'];
+  /** objectstack#38609 — why the answer's turn ended and whether it may be resumed, cached as read. */
+  turnEnd?: StoredAnswerData['turnEnd'];
 }
 
 /**
@@ -265,6 +273,10 @@ interface CacheableChatMessage {
  * round-trip it is to re-mint the envelope the one detector re-parses. A
  * second hand-rolled reader on the cache side would be the second dialect of
  * one contract that Commandment #0.1 refuses.
+ *
+ * It mints `{ status: 'pending_approval', pendingActionId }` whichever answer
+ * the live result carried, `pending_confirmation` with `pendingId` included:
+ * the one detector reads both, so a cached entry restores either way.
  *
  * The two keys the detector reads are the only two written: the framework's
  * real envelope also carries a human `message` and the proposed arguments, and
@@ -419,7 +431,7 @@ export function sanitizeChatMessagesForCache(
       const parts: HydratedUIMessagePart[] = storedAnswerParts(
         message.content ?? '',
         message.role === 'assistant'
-          ? { charts: message.charts, recordCitations: message.recordCitations }
+          ? { charts: message.charts, recordCitations: message.recordCitations, turnEnd: message.turnEnd }
           : {},
       );
       if (message.role === 'assistant') {
@@ -502,6 +514,14 @@ interface ServerMessage {
   id?: string;
   role: string;
   content: unknown;
+  /** `AiConversationMessageSchema.turnId`: absent or null on a message stored with no turn. */
+  turnId?: string | null;
+  /**
+   * `AiConversationMessageSchema.turnEnd`: on the turn's last message, why the
+   * turn ended and whether it may be resumed. Read through `TurnEndSchema` by
+   * `extractTurnEnd` once it is a `data-turn-end` part, never here.
+   */
+  turnEnd?: unknown;
 }
 
 export interface ServerConversation {
@@ -636,10 +656,17 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
         }
       }
     }
+    // objectstack#38609 — the stored turn end goes back as the `data-turn-end`
+    // part the live stream gave (`STORED_ANSWER_DATA_PARTS.turnEnd`), so one
+    // reader, `storedAnswerData`, parses it on every path.
+    if (role === 'assistant' && row.turnEnd && typeof row.turnEnd === 'object') {
+      parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
+    }
     out.push({
       id: row.id ?? `msg-${idx}`,
       role,
       parts,
+      ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
     });
   });
   return out;

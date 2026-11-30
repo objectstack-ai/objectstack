@@ -48,7 +48,7 @@ export type { ListScrollState } from './objectGridInfiniteLoad';
 // other surface that draws a selection bar of its own: plugin-list's ListView
 // over a non-grid view (objectstack#30394, objectstack#30535). One rule, one copy.
 export { useBulkActionItems, CHANGE_OWNER_BULK_ACTION } from './components/BulkActionBar';
-export { resolveBulkActions } from './resolveBulkActions';
+export { resolveBulkActions, selectionBarActions } from './resolveBulkActions';
 export { useUndeclaredActionNamesWarning } from './undeclaredActionNames';
 export { useCellClipboard } from './useCellClipboard';
 export { useGradientColor } from './useGradientColor';
@@ -76,7 +76,7 @@ export type { GroupRowProps } from './GroupRow';
 export type { RowActionMenuProps } from './components/RowActionMenu';
 export type { BulkActionBarProps } from './components/SelectionBar';
 export type { BulkActionItems, LegacyBulkActionItem } from './components/BulkActionBar';
-export type { ActionLabelResolver, NamedActionDef } from './resolveBulkActions';
+export type { ActionLabelResolver, NamedActionDef, SelectionBarActions } from './resolveBulkActions';
 export type {
   UndeclaredActionNameKey,
   UndeclaredActionNamesAddress,

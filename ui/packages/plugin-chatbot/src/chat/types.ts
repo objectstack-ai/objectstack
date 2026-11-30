@@ -19,6 +19,7 @@ import type {
   DraftReviewListParsed,
   ObjectQuerySource,
   RecordCitationParsed,
+  TurnEndParsed,
 } from '@objectstack/spec/ai';
 
 /**
@@ -71,6 +72,21 @@ export interface ChatbotEnhancedMessage {
    * history rebuild does not carry it.
    */
   draftReview?: DraftReviewListParsed;
+  /**
+   * Why the turn ended and whether the server would carry it on, lifted from
+   * the message's `data-turn-end` part by `extractTurnEnd` (or from the stored
+   * turn end on a reload). Under the conversation's last answer, a resumable
+   * turn end with resumes left draws the Continue control (`onResumeTurn`).
+   */
+  turnEnd?: TurnEndParsed;
+  /**
+   * The turn the message belongs to: the id the server stored it under, which
+   * the answer's rating routes address. A live answer takes the id of the user
+   * message that started its turn (the `turnId` the chat transport sends); a
+   * restored message takes the `turnId` its history carried, and `null` when it
+   * carried none. Absent or `null` ⇒ the answer cannot be rated.
+   */
+  turnId?: string | null;
 }
 
 /**
@@ -156,10 +172,14 @@ export interface ChatbotEnhancedToolInvocation {
     signature?: string;
   };
   /**
-   * ObjectStack HITL extension. When the framework's `action-tools.ts`
-   * proposes a destructive action that requires human approval, the tool
-   * result carries `{ status: 'pending_approval', pendingActionId: 'pa_…' }`.
-   * `mapMessages.ts` lifts that id here so chat UIs can call the
+   * ObjectStack HITL extension. When the in-app assistant hands a gated call
+   * off for the person's confirmation, the tool result carries
+   * `{ status: 'pending_confirmation', pendingId: 'pa_…' }`; a conversation
+   * stored before that answer replaced the old one carries
+   * `{ status: 'pending_approval', pendingActionId: 'pa_…' }` instead. Both are
+   * read by the one recogniser, `detectPendingApproval` (`toolResultParsers.ts`),
+   * and `mapMessages.ts` lifts the item's id here, under this name whichever
+   * answer carried it, so chat UIs can call the
    * `POST /api/v1/ai/pending-actions/:id/{approve,reject}` REST endpoints
    * without parsing the tool result JSON themselves.
    */
@@ -305,6 +325,13 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
   /** Reload / retry the last assistant message */
   onReload?: () => void;
   /**
+   * Carry the stopped turn named by the last answer's turn end on, from where
+   * it stopped: the host sends a chat request with `resume: { turnId }` and no
+   * new user message, and the rest of the answer streams into the same turn.
+   * Absent, no Continue control is drawn.
+   */
+  onResumeTurn?: (turnId: string) => void;
+  /**
    * Called when the user clicks the upgrade / top-up CTA shown for an AI quota
    * refusal (429 from the cloud token guardrail). Hosts typically open the cloud
    * billing/pricing page. When omitted, no CTA button is shown.
@@ -321,10 +348,41 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    */
   readOnly?: boolean;
   /**
+   * Draw the member's rating control (thumbs up / down with an optional note)
+   * on each finished assistant answer of `conversationId`. Off by default: the
+   * host switches it on where the AI service serves the rating routes. Never
+   * drawn on a `readOnly` transcript, with no `conversationId`, or on an answer
+   * with no `turnId`.
+   */
+  rateAnswers?: boolean;
+  /**
+   * The AI service base the rating routes hang off
+   * (`{base}/conversations/:id/turns/:turnId/feedback`). Default `/api/v1/ai`.
+   */
+  answerFeedbackApiBase?: string;
+  /**
+   * Offer the member's save actions on each finished assistant answer of
+   * `conversationId` whose turn ran an object query (a data tool answered a
+   * `source` block): "Save question", "Save as my view", and the report and
+   * dashboard widget DRAFT actions, which publish nothing. Also draws the
+   * composer's "Saved questions" side panel (run again, delete). Off by
+   * default: the host switches it on where the AI service serves the
+   * saved-question and answer-artifact routes. Never drawn on a `readOnly`
+   * transcript, with no `conversationId`, or on an answer with no `turnId`.
+   */
+  saveAnswers?: boolean;
+  /**
+   * The AI service base the save routes hang off
+   * (`{base}/saved-questions`, `{base}/conversations/:id/turns/:turnId/artifact`).
+   * Default `/api/v1/ai`.
+   */
+  answerSaveApiBase?: string;
+  /**
    * The id of the conversation shown. It keys the question card's skip marks
    * in localStorage (`QUESTION_SKIP_STORAGE_PREFIX`), so a question the user
    * skipped stays skipped when the conversation is opened again on this
-   * device. Without it a skip holds for the mounted view only.
+   * device. Without it a skip holds for the mounted view only. With
+   * `rateAnswers`, it is also the conversation the ratings are sent for.
    */
   conversationId?: string;
   /**

@@ -23,6 +23,7 @@ import {
   RecordHistoryProps,
   RecordQuickActionsProps,
 } from './component.zod';
+import { ACTION_LOCATIONS, ActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
 import { PageComponentType } from './page.zod';
 import { RECORD_CONTEXT_BLOCK_TAGS, reactBlockTagFor } from './react-blocks';
 
@@ -217,11 +218,12 @@ describe('ComponentPropsMap["record:quick_actions"]', () => {
     expect(message).toContain('actionNames');
   });
 
-  it('vets `location` against the spec\'s own ActionLocationSchema — one vocabulary, not a restatement', () => {
+  it('vets `location` against the shared action-location vocabulary — one vocabulary, not a restatement', () => {
     expect(RecordQuickActionsProps.parse({ location: 'record_related' }).location).toBe('record_related');
     expect(RecordQuickActionsProps.safeParse({ location: 'toolbar' }).success).toBe(false);
-    // The retired location keeps its retirement prescription — proof the row
-    // rides the shared enum rather than a copy of its values.
+    // The retired location keeps a retirement prescription (the bar's own,
+    // written for a bar); the positive pin below is the proof the row rides
+    // the shared enum rather than a copy of its values.
     const message = messagesOf(RecordQuickActionsProps.safeParse({ location: 'global_nav' }));
     expect(message).toContain('global_nav');
   });
@@ -243,6 +245,93 @@ describe('ComponentPropsMap["record:quick_actions"]', () => {
     // registration's input list claims. The parse must not invent that claim
     // either.
     expect(RecordQuickActionsProps.parse({})).toEqual({});
+  });
+});
+
+// #38045 — maintainer ruling A (record 7251596106): `record` is not a place a
+// `record:quick_actions` bar can be set to. On an action the word says what it
+// acts on (the record page AND each list row); a bar sits in one place, and a
+// bar at `record` drew only the actions that declare `record` literally, with
+// no ⋯ fold. The bar at `record_page` already draws the `record` actions.
+describe('record:quick_actions `location` — single places only, never `record` (#38045) or `selection` (#36496)', () => {
+  // POSITIVE half: without it the refusal below passes just as well on a
+  // schema that refuses every location, or on an empty accepted set.
+  it('accepts every action location except `record` and `selection`, and nothing else', () => {
+    const expected = ACTION_LOCATIONS.filter((l) => l !== 'record' && l !== 'selection');
+    expect(expected.length, 'the accepted set is empty — the pin would be vacuous').toBeGreaterThan(0);
+    expect([...RecordQuickActionsLocationSchema.options].sort()).toEqual([...expected].sort());
+    for (const location of expected) {
+      expect(RecordQuickActionsProps.parse({ location }), location).toEqual({ location });
+    }
+  });
+
+  // NEGATIVE half: a hand- or agent-written `location: 'record'` is refused at
+  // parse, on the `location` path, with the prescription naming `record_page`.
+  it('refuses `location: \'record\'` with a prescription that names `record_page`', () => {
+    const result = RecordQuickActionsProps.safeParse({ location: 'record', actionNames: ['approve'] });
+    expect(result.success).toBe(false);
+    const issues = result.error!.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: 'invalid_value', path: ['location'] });
+    expect(issues[0]!.message).toMatch(/^`record` is not a place a `record:quick_actions` bar can be set to\./);
+    expect(issues[0]!.message).toContain("location: 'record_page'");
+  });
+
+  // NEGATIVE half for #36496: `selection` is the grid's selection bar, which
+  // the grid owns; a quick-actions bar has no selection to act on.
+  it('refuses `location: \'selection\'` with a prescription that names the single places', () => {
+    const result = RecordQuickActionsProps.safeParse({ location: 'selection', actionNames: ['approve'] });
+    expect(result.success).toBe(false);
+    const issues = result.error!.issues;
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({ code: 'invalid_value', path: ['location'] });
+    const message = issues[0]!.message;
+    expect(message).toMatch(/^`selection` is not a place a `record:quick_actions` bar can be set to\./);
+    expect(message).toContain('`actionLayout.selection`');
+    for (const place of ['record_page', 'record_row', 'record_related', 'record_section', 'list']) {
+      expect(message, place).toContain(`\`${place}\``);
+    }
+    expect(message).not.toMatch(/`record`/);
+  });
+
+  // The words stay legal where they mean what they say: on an action's own
+  // `locations`. The narrowing is the bar's alone.
+  it('leaves `record` and `selection` on the shared action-location enum untouched', () => {
+    expect(ACTION_LOCATIONS as readonly string[]).toContain('record');
+    expect(ACTION_LOCATIONS as readonly string[]).toContain('selection');
+  });
+
+  // The retired words get a prescription written for a BAR: it names the
+  // one place to write and never offers `record`, which the bar refuses (the
+  // shared prescriptions are written for an action, and offer it).
+  it('answers each retired word on the bar with a single place, never `record`', () => {
+    const expected: Record<string, string> = {
+      list_toolbar: "location: 'list'",
+      list_item: "location: 'record_row'",
+      record_header: "location: 'record_page'",
+      record_more: '`record_page`',
+      global_nav: '`record_page`',
+    };
+    for (const [word, place] of Object.entries(expected)) {
+      const result = RecordQuickActionsProps.safeParse({ location: word });
+      expect(result.success, word).toBe(false);
+      const issues = result.error!.issues;
+      expect(issues, word).toHaveLength(1);
+      expect(issues[0], word).toMatchObject({ code: 'invalid_value', path: ['location'] });
+      const message = issues[0]!.message;
+      expect(message, word).toMatch(new RegExp(`^\`${word}\``));
+      expect(message, word).toContain(place);
+      expect(message, word).not.toMatch(/`record`/);
+      expect(message, word).not.toContain('is not a place a `record:quick_actions` bar');
+      // The house migrate sentence only where a conversion covers the word on
+      // a bar: protocol 19's step rewrites the four page-part words (or reports
+      // a TODO for `record_more`); nothing ever converted a bar's `global_nav`.
+      if (word === 'global_nav') expect(message, word).not.toMatch(/os migrate meta --from/);
+      else expect(message, word).toContain('`os migrate meta --from 18`');
+    }
+    // …while the shared enum keeps its action-side prescription, `record` offer included.
+    const shared = messagesOf(ActionLocationSchema.safeParse('record_header'));
+    expect(shared).toContain('or `record`');
   });
 });
 

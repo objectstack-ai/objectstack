@@ -1,10 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#29985 codemod] The "Package revert, duplicate, import, orphans, commits,
+ * [#29985 codemod] The "Package revert, duplicate, import, commits,
  * revertCommit, rollback" facet of `ObjectStackProtocolImplementation`: the
  * bodies of `revertStoredPackage`, `duplicatePackage`,
- * `importUnmanagedPackage`, `reassignOrphanedMetadata`, `listCommits`,
+ * `importUnmanagedPackage`, `listCommits`,
  * `readRevertableCommit`, `revertCommit`, `rollbackToPackageCommit`,
  * `rollbackMetaItem`, `rollbackMetaItemUnaudited` moved out of `protocol.ts`
  * whole (split by #29998 and #30687).
@@ -34,7 +34,6 @@ import { packageScopedRowWhere } from './sys-metadata-repository.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import type { SysMetadataRepository } from './sys-metadata-repository.js';
 import { ConflictError, assertProtocolCompat } from '@objectstack/metadata-core';
-import { isPlatformRecordRow } from '@objectstack/metadata';
 import {
     planUnmanagedImport,
     UNMANAGED_SEED_TYPE,
@@ -43,13 +42,14 @@ import {
     type UnmanagedImportRenameRefusal,
 } from './package-unmanaged-install.js';
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
+import { FLOW_REGION_SLOTS_BY_TYPE } from '@objectstack/spec/automation';
 import {
     DEFAULT_METADATA_TYPE_REGISTRY,
     ManifestSchema,
     deriveNamespaceFromPackageId,
     manifestIdRefusal,
 } from '@objectstack/spec/kernel';
-import { planNamespaceRename } from './package-namespace-rename.js';
+import { flowReferencesOf, planNamespaceRename } from './package-namespace-rename.js';
 import {
     BatchRowHealError,
     canJudgeBatchObjects,
@@ -71,7 +71,6 @@ import {
     canonicalizeMetaRequestType,
     overlaySchemaDeclaredKey,
 } from './protocol-meta-type-schema.js';
-import { permissionSetOwnerBindingRefusal } from './protocol-authoring-refusals.js';
 import { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
 import {
     bundleMemberDiscriminator,
@@ -472,6 +471,73 @@ export class ProtocolPackageCommitsFacet {
         // the same engine, and a package with fifty flows should not walk the
         // service table fifty times.
         const canonicalizeFlow = host.resolveFlowCanonicalizer();
+        // [#35143, #38595] The copy's flow plan: every flow row this copy plans
+        // to write, under its copy name, and the copy name back to its source
+        // row. The publish gate is told the plan on each flow write (the
+        // `saveMetaItem` call below), so a caller stored before its callee
+        // passes; the close below withdraws every caller whose planned callee
+        // the copy did not, in the end, write.
+        const planFlowSources = new Map<string, string>();
+        for (const r of rows) {
+            if ((PLURAL_TO_SINGULAR[String(r?.type)] ?? String(r?.type)) !== 'flow' || typeof r?.name !== 'string') continue;
+            planFlowSources.set(rename.copyName(String(r.type), r.name), r.name);
+        }
+        const copyPlanFlowNames = [...planFlowSources.keys()];
+        // The planned flows a copied body calls through a `subflow` / `map`
+        // step, at any depth of its regions (the publish gate's walk, over the
+        // spec's region table), other than itself.
+        const plannedCalleesOf = (flowBody: unknown, ownName: string): string[] => {
+            const out = new Set<string>();
+            const visit = (nodes: unknown, depth: number): void => {
+                if (!Array.isArray(nodes) || depth > 16) return;
+                for (const node of nodes) {
+                    if (!node || typeof node !== 'object' || Array.isArray(node)) continue;
+                    const config = (node as { config?: unknown }).config;
+                    const configRec = config && typeof config === 'object' && !Array.isArray(config) ? config as Record<string, unknown> : undefined;
+                    const type = (node as { type?: unknown }).type;
+                    if ((type === 'subflow' || type === 'map') && typeof configRec?.flowName === 'string') {
+                        const called = configRec.flowName.trim();
+                        if (called !== ownName && planFlowSources.has(called)) out.add(called);
+                    }
+                    const slots = typeof type === 'string' ? FLOW_REGION_SLOTS_BY_TYPE.get(type) : undefined;
+                    if (!slots || !configRec) continue;
+                    for (const slot of slots) {
+                        const value = configRec[slot.key];
+                        const regions = slot.arity === 'many' ? (Array.isArray(value) ? value : []) : [value];
+                        for (const region of regions) {
+                            if (region && typeof region === 'object' && !Array.isArray(region)) visit((region as { nodes?: unknown }).nodes, depth + 1);
+                        }
+                    }
+                }
+            };
+            if (flowBody && typeof flowBody === 'object' && !Array.isArray(flowBody)) visit((flowBody as { nodes?: unknown }).nodes, 0);
+            return [...out];
+        };
+        // [#38685] The planned flows a copied body names, and where: through a
+        // `subflow` / `map` step (a flow's calls, above), and at every other
+        // flow reference site the rename engine rewrites — a flow action's
+        // `target`, an inline flow action in a view or page, an
+        // `action:button` whose `actionType` is `'flow'`, at any depth
+        // (`flowReferencesOf`, the rename's own site answer). A flow's own
+        // name is never its callee.
+        type PlannedCall = { flow: string; via: 'step' | 'target' | 'site'; at: string };
+        const plannedCallsOf = (singular: string, body: unknown, ownName: string): PlannedCall[] => {
+            const calls = new Map<string, PlannedCall>();
+            if (singular === 'flow') {
+                for (const flow of plannedCalleesOf(body, ownName)) calls.set(flow, { flow, via: 'step', at: '' });
+            }
+            for (const ref of flowReferencesOf(body)) {
+                if (calls.has(ref.flow) || !planFlowSources.has(ref.flow)) continue;
+                if (singular === 'flow' && ref.flow === ownName) continue;
+                const via = ref.at === 'target' || ref.at.endsWith('.target') ? 'target' : 'site';
+                calls.set(ref.flow, { flow: ref.flow, via, at: ref.at });
+            }
+            return [...calls.values()];
+        };
+        // The copied items that name a planned flow, with how to take each back.
+        const writtenCallers: Array<{
+            name: string; source: { type: string; name: string }; calls: readonly PlannedCall[]; undo: () => Promise<void>;
+        }> = [];
 
         for (const row of rows) {
             const refusal = row?.type === 'object' ? rename.objectRefusal(row.name) : undefined;
@@ -572,7 +638,12 @@ export class ProtocolPackageCommitsFacet {
                 // [#32369] The copy's own address before it writes there: what an
                 // undo puts back if the registry refuses the row (a duplicate
                 // again writes over its earlier copy).
-                const before = judging && isBatchObjectType(singular)
+                // [#38595, #38685] A copied item that names a planned flow — a
+                // flow calling it, an action running it — is withdrawn by the
+                // close below if that flow is not written, so its address is
+                // read for the same undo.
+                const calls = plannedCallsOf(singular, rewritten, newName);
+                const before = (judging && isBatchObjectType(singular)) || calls.length > 0
                     ? await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId })
                     : null;
                 await host.saveMetaItem({
@@ -598,8 +669,34 @@ export class ProtocolPackageCommitsFacet {
                     // Derived from the stored row, never from the request; a key
                     // the rewrite above renamed is not the source's, and is judged.
                     ...(singular === 'permission' ? { inheritedGrantObjects: storedGrantObjectKeys(body) } : {}),
+                    // [#35143, #38595] Every flow this copy plans to write, under
+                    // its copy name: the rows go in one at a time, in stored
+                    // order, and the rename engine points a copied `subflow` /
+                    // `map` step at the COPY's flow, so a caller stored before
+                    // its callee would meet a publish gate that holds no such
+                    // flow yet. Stated on a flow write only, as the unmanaged
+                    // install leg states its own (`copyPlanFlowNames`). The
+                    // plan is the gate's word only until the loop ends: the
+                    // close below withdraws a caller whose callee failed.
+                    ...(singular === 'flow' ? { copyPlanFlowNames } : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
+                if (calls.length > 0) {
+                    const stored = await readActiveBatchRow(host, { type: singular, name: newName, packageId: request.targetPackageId });
+                    const address = {
+                        type: singular, name: newName, packageId: request.targetPackageId,
+                        prevVersion: before?.version ?? null,
+                        writtenHash: stored?.hash ?? null,
+                    };
+                    writtenCallers.push({
+                        name: newName, source: { type: row.type, name: row.name }, calls,
+                        undo: () => undoBatchRowWrite(host, address, {
+                            ...(request.actor ? { actor: request.actor } : {}),
+                            source: 'protocol.duplicatePackage',
+                            message: `undo the copy of ${row.type}/${row.name}: a flow it ${singular === 'flow' ? 'calls' : 'names'} was not copied`,
+                        }),
+                    });
+                }
                 // [#32369] Read back BEFORE the row is answered copied: a read
                 // that fails lands the row in `failed[]` alone (the `catch`
                 // below), never in both lists.
@@ -649,6 +746,81 @@ export class ProtocolPackageCommitsFacet {
                     `[protocol.duplicatePackage] copy failed for ${row.type}/${row.name} → `
                     + `'${request.targetPackageId}': ${e?.message ?? e}`,
                 );
+            }
+        }
+        // [#38595] The flow plan, settled. The publish gate passed every
+        // copied caller on the plan's word, but this copy is best-effort: a
+        // planned flow can still land in `failed[]` (it does not canonicalize,
+        // does not convert, its rename collides, or the save door refuses it).
+        // A caller of such a flow would be copied calling a flow that exists
+        // nowhere, which is what the gate refuses, and whether it was copied
+        // would depend on the stored order. So every copied caller of a planned
+        // flow that was not written is taken back out of the copy, through the
+        // same undo the object settle uses, and reported in `failed[]` naming
+        // that callee. Transitive: a caller taken back is itself not written,
+        // so its own callers go too, until nothing changes.
+        //
+        // [#38685] A caller is every copied item that names a planned flow at
+        // a flow reference site, not only a flow: a flow action whose `target`
+        // the rename pointed at the copy's flow was otherwise stored running a
+        // flow that exists nowhere, and answered 404 "flow not found" at run
+        // time. Only a withdrawn FLOW makes its own callers go; a withdrawn
+        // action names no flow anyone calls.
+        {
+            const writtenFlows = new Set(copied
+                .filter((c) => (PLURAL_TO_SINGULAR[c.type] ?? c.type) === 'flow')
+                .map((c) => c.name));
+            const notWritten = new Map<string, string>();
+            for (const [copyName, sourceName] of planFlowSources) {
+                if (!writtenFlows.has(copyName)) notWritten.set(copyName, `the copy of flow '${sourceName}' is in failed[]`);
+            }
+            let live = writtenCallers;
+            for (;;) {
+                const withdrawn = live.filter((w) => w.calls.some((c) => notWritten.has(c.flow)));
+                if (withdrawn.length === 0) break;
+                live = live.filter((w) => !withdrawn.includes(w));
+                for (const w of withdrawn) {
+                    const call = w.calls.find((c) => notWritten.has(c.flow))!;
+                    const callee = call.flow;
+                    const isFlow = (PLURAL_TO_SINGULAR[w.source.type] ?? w.source.type) === 'flow';
+                    const at = copied.findIndex((c) => c.name === w.name && c.type === w.source.type);
+                    if (at !== -1) copied.splice(at, 1);
+                    // Taken back here, so the object settle below never judges or undoes it again.
+                    const asObject = writtenObjects.findIndex((o) => o.name === w.name && o.source.type === w.source.type);
+                    if (asObject !== -1) writtenObjects.splice(asObject, 1);
+                    const names = call.via === 'step'
+                        ? `calls flow '${callee}' through a subflow or map step`
+                        : call.via === 'target'
+                            ? `runs flow '${callee}' through its flow action \`${call.at}\``
+                            : `names flow '${callee}' at its flow reference \`${call.at}\``;
+                    const reason = `the copy '${w.name}' ${names}, but this `
+                        + `duplicate did not write '${callee}' (${notWritten.get(callee)}), so the copy was withdrawn with it; `
+                        + 'fix that flow, then copy again.';
+                    let undoError: unknown;
+                    try {
+                        await w.undo();
+                    } catch (e) {
+                        undoError = e;
+                    }
+                    failed.push({
+                        type: w.source.type,
+                        name: w.source.name,
+                        error: undoError === undefined
+                            ? reason
+                            : undoError instanceof BatchRowHealError
+                                ? `${reason} The copy '${w.name}' was taken back, but the registry could not be put back `
+                                    + `(${clientFacingFailureText(undoError.healError, 'heal failed')}) and may serve it until the server restarts.`
+                                : `${reason} The copy '${w.name}' could not be taken back `
+                                    + `(${clientFacingFailureText(undoError, 'undo failed')}): it is stored although it ${isFlow ? 'calls' : 'names'} a flow that was not copied; `
+                                    + 'delete it, then copy the corrected source again.',
+                    });
+                    console.warn(
+                        `[protocol.duplicatePackage] the copy of ${w.source.type}/${w.source.name} → `
+                        + `'${request.targetPackageId}' ${isFlow ? 'calls' : 'names'} '${callee}', which was not copied, and `
+                        + `${undoOutcomeForLog(undoError)}`,
+                    );
+                    if (isFlow) notWritten.set(w.name, `the copy of flow '${w.source.name}' was withdrawn`);
+                }
             }
         }
         // [#32369, ADR-0144 D2 and D6] The copied objects as ONE unit, after the
@@ -848,6 +1020,15 @@ export class ProtocolPackageCommitsFacet {
         await host.installPackage({ manifest: plan.baseManifest, onStoredRow } as InstallPackageRequest & InstallPackageStoredRowHook);
 
         const copied: Array<{ type: string; name: string }> = [];
+        // [#35143] Every flow this install writes: the items go in one at a
+        // time, in the package's order, so a flow whose `subflow` / `map` step
+        // calls a sibling declared after it would meet a publish gate that
+        // holds no such flow yet. Stated on each flow write
+        // (`copyPlanFlowNames`), the sibling resolves, as a flow of a
+        // `publishPackageDrafts` batch does.
+        const copyPlanFlowNames = prepared
+            .filter((p) => (PLURAL_TO_SINGULAR[p.type] ?? p.type) === 'flow')
+            .map((p) => p.name);
         for (const item of prepared) {
             try {
                 await host.saveMetaItem({
@@ -861,6 +1042,7 @@ export class ProtocolPackageCommitsFacet {
                     // [#30319] No `inheritedGrantObjects`, deliberately: the
                     // package is the request's body, not a stored row, so its
                     // permission sets are new writes and every grant is judged.
+                    ...((PLURAL_TO_SINGULAR[item.type] ?? item.type) === 'flow' ? { copyPlanFlowNames } : {}),
                     ...(actor ? { actor } : {}),
                 });
                 copied.push({ type: item.type, name: item.name });
@@ -916,202 +1098,6 @@ export class ProtocolPackageCommitsFacet {
             // lock listed was dropped from a copy that now exists.
             strippedLocks: plan.strippedLocks,
             ...(baseInstance !== undefined ? { baseInstance } : {}),
-        };
-    }
-
-    /** The body of `ObjectStackProtocolImplementation#reassignOrphanedMetadata`; the method's docblock there is its contract. */
-    static async reassignOrphanedMetadata(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'classifyObjectContribution' | 'engine' | 'findEnvironmentRows' | 'isArtifactBacked' | 'overlayPackageMismatchError' | 'refuseOrganizationScopedWrite' | 'releaseAdoptedObjectOwner' | 'storedOverlayEntries'>, request: {
-            targetPackageId: string;
-            actor?: string;
-        }): Promise<{
-            success: boolean;
-            reassignedCount: number;
-            reassigned: Array<{ type: string; name: string }>;
-            targetPackageId: string;
-        }> {
-        // [ADR-0131 D6] FIRST: an organization-scoped adoption is refused.
-        host.refuseOrganizationScopedWrite(
-            `Package '${request.targetPackageId}'`, request,
-        );
-        // The ENVIRONMENT's orphans: ADR-0070 D5 makes the environment the unit
-        // ("bulk-assign legacy orphans to a default base named for the
-        // environment"), and since ADR-0131 D6 every new orphan is
-        // environment-wide (`saveMetaItem` writes `organization_id = NULL`). A
-        // legacy organization-scoped row is left as it is stored — rebinding
-        // it would be an organization-scoped write; the promotion ceremony
-        // (ADR-0131 C7) carries it to the environment layer, where a later
-        // adoption sees it.
-        const where: Record<string, unknown> = {};
-        // [#21911] The explicit system opt-in — see findServedOverlayRow.
-        const rows = (await host.findEnvironmentRows('sys_metadata', { where, context: { isSystem: true } })) as any[];
-        const orphans = rows.filter(
-            (r) => (r?.package_id == null || r.package_id === '' || r.package_id === 'sys_metadata')
-                // [#23198] An overlay of an artifact item keeps its binding
-                // (ADR-0070); see the header. The type folds as the save's does.
-                && !host.isArtifactBacked(PLURAL_TO_SINGULAR[r.type] ?? r.type, String(r.name))
-                // [#37604] …nor the platform's own record: the package-less row
-                // the platform registers at every boot is no orphan an author
-                // left behind, and rebound it would become the target's item,
-                // mark and all (`isPlatformRecordRow`, `@objectstack/metadata`,
-                // the one reader the restore refusal and the overlay census ask).
-                && !isPlatformRecordRow(r),
-        );
-
-        // [ADR-0029 D9.9, ADR-0086 D3, #28776] ⭐ THE OWNER JUDGES, in the save
-        // door's order (before the `__c` judge below), against the TARGET and
-        // before the first update: refused whole, each with its own envelope.
-        // The object arm skips the `'sys_metadata'` sentinel owner, the orphan's
-        // own registration this adoption hands over; see the header.
-        for (const row of orphans) {
-            if (row?.state !== 'active' || typeof row.name !== 'string') continue;
-            const type = canonicalMetaType(String(row.type));
-            if (type === 'object') {
-                const layer = host.classifyObjectContribution(row.name, request.targetPackageId);
-                if (layer.kind === 'mismatch' && layer.ownerPackageId !== 'sys_metadata') {
-                    throw host.overlayPackageMismatchError(
-                        row.name, request.targetPackageId, layer.ownerPackageId,
-                    );
-                }
-            } else if (type === 'permission') {
-                let body: unknown;
-                try {
-                    body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-                } catch {
-                    continue;
-                }
-                const ownerRefusal = permissionSetOwnerBindingRefusal(
-                    type, body, row.name, request.targetPackageId, 'save',
-                );
-                if (ownerRefusal) throw ownerRefusal;
-            }
-        }
-
-        // [ADR-0146 D10, #28735] ⭐ THE `__c` RESERVATION, JUDGED AGAINST THE
-        // TARGET, before the first update below: each active object row this
-        // adoption rebinds becomes the target's own object. Refused whole, with
-        // the save door's judge and envelope; see the header. An unparseable
-        // row is left to the loop, as `duplicatePackage` leaves it.
-        {
-            const adoptedObjects: Record<string, unknown> = {};
-            for (const row of orphans) {
-                if (canonicalMetaType(String(row?.type)) !== 'object' || row.state !== 'active') continue;
-                if (typeof row.name !== 'string') continue;
-                let body: unknown;
-                try {
-                    body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
-                } catch {
-                    continue;
-                }
-                if (body && typeof body === 'object' && !Array.isArray(body)) {
-                    adoptedObjects[row.name] = { ...(body as Record<string, unknown>), name: row.name };
-                }
-            }
-            const suffixRefusals = judgeExtensionFieldSuffix({ packageId: request.targetPackageId, objects: adoptedObjects });
-            if (suffixRefusals.length > 0) throw extensionFieldSuffixRefusalError(suffixRefusals);
-        }
-
-        const reassigned: Array<{ type: string; name: string }> = [];
-        // [#12981] The refusal channel this loop used to lack entirely.
-        //
-        // The catch below is the card's defining shape, and this method is the
-        // sharpest instance of it in the file: a refused `update` was dropped
-        // whole -- not logged, not rethrown, not carried on the response -- and
-        // the return then reported `success: reassigned.length > 0`. So an
-        // adoption where 99 of 100 orphans were refused answered
-        // `{success: true, reassignedCount: 1}`, byte-identical in shape to a
-        // healthy run with one orphan to move, and the 99 stayed orphans with
-        // nothing anywhere recording that they had been tried. Nothing retries
-        // them and no later boot reconstructs the attempt.
-        //
-        // A COUNTER plus one report AFTER the loop, deliberately, and not a
-        // `console.error` inside the catch: AGENTS.md -> "Degradation log
-        // levels" says an operator-facing degradation is stated ONCE, at the
-        // first occurrence, not once per failed write -- and a refused
-        // `sys_metadata` write is refused for every row, so the per-row
-        // spelling would print one line per orphan in the environment. This is
-        // the same shape #12923's shared refusal accumulator takes at the other
-        // repaired seams of this family.
-        let refusedCount = 0;
-        let firstRefusal = '';
-        for (const row of orphans) {
-            try {
-                await host.engine.update(
-                    'sys_metadata',
-                    { package_id: request.targetPackageId },
-                    { where: { id: row.id }, context: { isSystem: true } },
-                );
-                reassigned.push({ type: row.type, name: row.name });
-            } catch (e: any) {
-                // Control flow is UNCHANGED: a row that cannot be rebound must
-                // not abort the adoption of the rows that can. Only the
-                // silence changes.
-                refusedCount += 1;
-                if (firstRefusal === '') firstRefusal = e?.message ?? String(e);
-                continue;
-            }
-            // [#23198] The registry follows the rebound row now, not at the
-            // next restart; see the header. [#23646] A view, and an object.
-            const type = canonicalMetaType(String(row.type));
-            if (type !== 'view' && type !== 'object') continue;
-            // [#23646, #23690] Only an ACTIVE row reaches the registry: the
-            // boot registers no other ({@link loadMetaFromDb}), and a draft
-            // never reaches the runtime. An adopted draft is rebound in
-            // storage only.
-            if (row.state !== 'active') continue;
-            let rebound: { name: string; data: unknown };
-            try {
-                // The row as the list read hydrates it, at its new binding.
-                [rebound] = host.storedOverlayEntries({ type }, [{ ...row, package_id: request.targetPackageId }]);
-            } catch (err: any) {
-                // Best-effort, as the write-through's own failure is: the row
-                // is rebound, and the next list read hydrates it.
-                console.warn(`[Protocol] registry write-through failed for ${type}/${row.name}: ${err?.message ?? err}`);
-                continue;
-            }
-            // [#23646] An object's one registry owner moves with its row.
-            if (
-                type === 'object'
-                && !host.releaseAdoptedObjectOwner(rebound.name, rebound.data, request.targetPackageId)
-            ) {
-                continue;
-            }
-            await host.applyRegistryWriteThrough({
-                type,
-                name: rebound.name,
-                item: rebound.data,
-                packageId: request.targetPackageId,
-                organizationId: null,
-                reboundFrom: { packageId: row.package_id ?? null },
-            });
-        }
-        if (refusedCount > 0) {
-            // `error` and not `warn`, by the one question AGENTS.md turns this
-            // on -- after the degradation the system still looks normal from
-            // the outside while something it claims to have persisted did not
-            // land. It is the same verdict, on the same sink, that
-            // `recordPackageCommit` in this file already reaches for the
-            // `sys_metadata_commit` write, and the inverse of the one
-            // `clientFacingRowFailureText` records for its `console.warn`
-            // (there the row reports `success: false` and the counters
-            // reconcile, so nothing was silently dropped; here neither holds).
-            console.error(
-                `[Protocol] reassignOrphanedMetadata: ${refusedCount} of ${orphans.length} orphaned `
-                + `metadata row(s) were NOT rebound to package '${request.targetPackageId}' -- the `
-                + `update was REFUSED. The call still answers reassignedCount=${reassigned.length}`
-                + `${reassigned.length > 0 ? ' with success: true' : ''}, so nothing looks broken, but `
-                + 'those rows are STILL orphans: they keep `package_id` null or the `sys_metadata` '
-                + 'sentinel, this environment has NOT converged on the package-first model (ADR-0070 '
-                + 'D5 completes when an environment has no orphans), and nothing retries them. '
-                + `First refusal: ${firstRefusal}. Fix: restore write access to \`sys_metadata\` for `
-                + 'the system context and run the adoption again -- it is idempotent, rows already '
-                + 'bound to a real package are left untouched.',
-            );
-        }
-        return {
-            success: reassigned.length > 0,
-            reassignedCount: reassigned.length,
-            reassigned,
-            targetPackageId: request.targetPackageId,
         };
     }
 
@@ -1247,7 +1233,22 @@ export class ProtocolPackageCommitsFacet {
         return row;
     }
 
-    /** The body of `ObjectStackProtocolImplementation#revertCommit`; the method's docblock there is its contract. */
+    /**
+     * The body of `ObjectStackProtocolImplementation#revertCommit`; the
+     * method's docblock there is its contract, and two of its rules are
+     * stated here, where they run:
+     *
+     * - **The walk order** ({@link revertWalkOrder}): the plan's items newest
+     *   first, so an item is taken back before an item it depends on (a view
+     *   before the new object it binds), except that every `form` item is
+     *   walked after every `view` row the commit edited (ADR-0159 D5). Each
+     *   other item keeps its newest-first place.
+     * - **The hold** ({@link editedViewsNotPutBack}, ADR-0067 D3): a `form`
+     *   item is taken back only once every `view` row the commit edited stands
+     *   again. While one is in `failed[]`, the form goes into `failed[]` too,
+     *   nothing written, and stays as published; the commit's other items,
+     *   of every other type, are still reverted.
+     */
     static async revertCommit(host: Pick<ProtocolHost, 'applyRegistryWriteThrough' | 'emitMetadataMutation' | 'engine' | 'ensureObjectStorage' | 'ensureOverlayIndex' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'namedBaseOverlayWriteRefusal' | 'parseCommitItems' | 'readRevertableCommit' | 'recordPackageCommit' | 'refuseOrganizationScopedWrite' | 'restoreArtifactRegistryView' | 'restoreWriteFor' | 'runMutationProjector'>, request: {
             commitId: string;
             /**

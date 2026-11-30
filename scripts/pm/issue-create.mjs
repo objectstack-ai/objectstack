@@ -36,7 +36,7 @@
  *   - a body carrying `{{NOW}}` / `{{WAS:…}}` — those are `post-stamped.mjs`'s
  *     contract for comments and body EDITS; a new card is dated by the platform;
  *   - a body whose first non-empty line is not the seat's signature,
- *     `LANE#N · ACCOUNT · SESSION` (#27113) — read by `signatureRefusal`
+ *     `LANE@ACCOUNT · ACCOUNT · SESSION` (#27113) — read by `signatureRefusal`
  *     (`check-half-states.mjs`, whose banner carries the shape and the ruling),
  *     listed beside the token refusal when both apply. Every card this door
  *     creates is seat-authored: the workflow-generated cards are written by
@@ -453,7 +453,7 @@ export async function relayMissProbe({ route, send, pace }) {
 const SELF_TEST_BATTERIES = Object.freeze({
   'the arguments: files not argv for prose, exactly one title source, a repo shape': 10,
   'the payload: title trimmed to one line, labels and assignees de-duplicated, nothing invented': 5,
-  "the signature: a card body opens with the seat's signature line, or the plan is refused before any request": 8,
+  "the signature: a card body opens with the seat's signature line, or the plan is refused before any request": 10,
   'the transport: a fake platform, and what each answer does to the exit code': 9,
   'dry-run: no request leaves, and the plan is printed': 4,
   'the wiring: both halves around the one POST, on the write verb only': 4,
@@ -494,6 +494,9 @@ export async function selfTest() {
     'unsigned.md': 'Evidence: a repro.\n\n- step one\n',
     'unsigned-stamped.md': 'Reading time {{NOW}}\n',
     'near-miss.md': 'domain:skills#2 - os-justin - session_01ABCDEFGHJKMNPQRSTVWXYZ\nEvidence.\n',
+    // The second seat mark (ruling record 7249169754): a seat named by its account, and that seat under another account.
+    'account-seat.md': 'repo:objectstack@os-justin · os-justin · session_01ABCDEFGHJKMNPQRSTVWXYZ\nEvidence: a repro.\n',
+    'account-seat-other.md': 'repo:objectstack@os-justin · os-elon · session_01ABCDEFGHJKMNPQRSTVWXYZ\nEvidence.\n',
     'second-line.md': 'Evidence: a repro.\n\ndomain:skills#2 · os-justin · session_01ABCDEFGHJKMNPQRSTVWXYZ\n',
   };
   const read = (p) => {
@@ -537,9 +540,11 @@ export async function selfTest() {
     const plan = (file) => planFrom(parseArgs(['--title', 'x', '--body-file', file]), { read, env });
     const unsigned = plan('unsigned.md');
     t('an unsigned body is refused — the plan is not ok', unsigned.ok, false);
-    t('…and the refusal names the shape to write and the line it read', unsigned.errors.some((e) => e.includes('no signature line') && e.includes('LANE#N · ACCOUNT · SESSION') && e.includes('`Evidence: a repro.`')));
+    t('…and the refusal names the shape to write and the line it read', unsigned.errors.some((e) => e.includes('no signature line') && e.includes('LANE@ACCOUNT · ACCOUNT · SESSION') && e.includes('`Evidence: a repro.`')));
     t('a signed body plans, and the signature is SENT as written — nothing stripped, nothing inserted', [plan('body.md').ok, plan('body.md').payload.body.split('\n')[0]], [true, SIG]);
     t('a near miss (hyphens for the ` · ` separator) is refused, and named as one', plan('near-miss.md').errors.some((e) => e.includes('reads like a signature and is not one')));
+    t('⭐ both seat marks are accepted: a body signed `LANE@ACCOUNT` plans as one signed `LANE#N` does, sent as written', [plan('account-seat.md').ok, plan('account-seat.md').payload.body.split('\n')[0], plan('body.md').ok], [true, 'repo:objectstack@os-justin · os-justin · session_01ABCDEFGHJKMNPQRSTVWXYZ', true]);
+    t('⛔ account X signing account Y\'s seat is refused as a near miss — never posted as Y\'s seat', [plan('account-seat-other.md').ok, plan('account-seat-other.md').errors.some((e) => e.includes('reads like a signature and is not one') && e.includes('only that same account signs'))], [false, true]);
     t('⛔ a signature on a LATER line is not a signature: the first non-empty line decides', plan('second-line.md').ok, false);
     const both = plan('unsigned-stamped.md').errors;
     t('a body breaking BOTH rules hears both, in one refusal', [both.some((e) => e.includes('{{NOW}}')), both.some((e) => e.includes('no signature line'))], [true, true]);

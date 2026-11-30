@@ -4455,6 +4455,11 @@ const zh = {
       memberActions: '成员操作',
       loadFailed: '加载成员失败',
     },
+    pendingInvitations: {
+      title: '待处理的邀请',
+      description: '以下组织邀请您加入。',
+      open: '查看邀请',
+    },
     invitations: {
       title: '邀请',
       empty: '暂无邀请。',
@@ -4878,6 +4883,48 @@ const zh = {
     recordCitations: {
       title: '引自记录',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: '评价这条回答',
+      rateUp: '回答有帮助',
+      rateDown: '回答没有帮助',
+      consent: '点踩会把这个问题和你的备注分享给你所在组织的管理员',
+      noteLabel: '备注（可选）',
+      notePlaceholder: '添加备注（可选）',
+      send: '发送',
+      cancel: '取消',
+      remove: '移除评价',
+      saveFailed: '评价未能保存，请重试。',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: '保存此回答',
+      saveQuestion: '保存问题',
+      saveView: '保存为我的视图',
+      saveReport: '保存为报表草稿',
+      saveWidget: '添加为仪表板组件草稿',
+      draftsNote: '报表和仪表板组件以草稿形式保存，不会从对话中发布任何内容。',
+      savedQuestion: '问题已保存，可在"已保存的问题"中找到。',
+      savedView: '已保存为你的视图"{{label}}"。',
+      savedReport: '报表草稿已保存（{{names}}），尚未发布。',
+      savedWidget: '仪表板组件草稿已保存（{{names}}），尚未发布。',
+      refusedManageMetadata: '保存报表和仪表板草稿需要管理元数据的权限。',
+      failed: '无法保存此回答，请重试。',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: '已保存的问题',
+      description: '你从回答中保存的问题。运行即可看到最新结果。',
+      loading: '正在加载已保存的问题…',
+      loadFailed: '无法加载已保存的问题。',
+      empty: '还没有已保存的问题。可以从回答中保存一个。',
+      run: '运行',
+      delete: '删除',
+      deleteFailed: '无法删除该问题，请重试。',
+      noQuery: '该问题保存时没有查询，无法再次运行。',
+      runFailed: '无法再次运行该问题，请重试。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: '本轮保存的草稿',
@@ -4896,6 +4943,14 @@ const zh = {
       more: '还有 {{count}} 个',
       more_one: '还有 {{count}} 个',
       more_other: '还有 {{count}} 个',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '继续查',
+      hint: '从这条回答停下的地方接着查，已读过的内容不会重读',
+      left: '还可继续 {{count}} 次',
+      left_one: '还可继续 {{count}} 次',
+      left_other: '还可继续 {{count}} 次',
     },
     questionCard: {
       aiAsks: 'AI 问：',
@@ -5941,6 +5996,8 @@ const zh = {
     refusalShippedOff: "所属应用发布时就关闭了这个表单，无法在这里开启。",
     refusalForbidden: "你没有修改应用配置的权限。",
     refusalServer: "服务器拒绝了这次修改。请重试，或联系管理员。",
+    refusalAddressTaken: "表单「{{holder}}」已经用了同一个地址。请在应用搭建里给其中一个表单换个地址。",
+    refusalAddressTakenUnknown: "另一个表单已经用了同一个地址。请在应用搭建里给其中一个表单换个地址。",
     switchedOnEarlierVersion: "{{name}} 已开启。它仍沿用本环境定制时的应用旧版本 {{version}}；如需使用应用当前版本的表单，请在应用搭建中恢复原样。",
     noSwitchPermission: "开启或关闭表单需要修改应用配置的权限，你目前没有。",
     shippedOff: "关闭（应用自带关闭）",

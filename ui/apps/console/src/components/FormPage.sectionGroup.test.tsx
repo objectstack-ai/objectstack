@@ -134,13 +134,12 @@ function renderInternal(sections: unknown[], type = 'simple') {
     'fetch',
     stubFetch([
       {
-        match: '/meta/view/',
+        match: '/meta/form/',
         body: {
           name: 'ticket.edit',
           object: 'ticket',
-          viewKind: 'form',
           label: 'Ticket',
-          config: { type, sections },
+          ...{ type, sections },
         },
       },
       { match: '/meta/object/', body: TICKET },

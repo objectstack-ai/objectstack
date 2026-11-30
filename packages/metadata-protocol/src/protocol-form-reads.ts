@@ -48,6 +48,7 @@ import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, projectViewForms,
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
+import type { ShipsName } from './suite-moved-overlay.js';
 import type { StoredOverlayEntry } from './protocol-stored-overlay-types.js';
 
 /** What one stored row holds at a form's name, as the `form` read reads it. */
@@ -56,7 +57,7 @@ export type StoredHolding =
     | { readonly kind: 'closed'; readonly reason: 'list' | 'unreadable' };
 
 /** One stored row of either type, with its binding and what it holds per name. */
-interface StoredFormPlace {
+export interface StoredFormPlace {
     readonly type: 'form' | 'view';
     readonly packageId: string | undefined;
     readonly entry: StoredOverlayEntry;
@@ -240,8 +241,12 @@ export function storedViewRowHoldings(
     return holds;
 }
 
-/** Every stored row of both types as a {@link StoredFormPlace}. */
-async function storedFormPlaces(host: FormReadHost): Promise<StoredFormPlace[]> {
+/**
+ * Every stored row of both types as a {@link StoredFormPlace}: the rows the
+ * `form` read resolves over, and the population of the stored-form ceremony
+ * (`protocol-stored-form-migration.ts`), so the two read one set.
+ */
+export async function storedFormPlaces(host: FormReadHost): Promise<StoredFormPlace[]> {
     const places: StoredFormPlace[] = [];
     for (const entry of await storedEntries(host, 'form')) {
         const name = typeof entry.data?.name === 'string' && entry.data.name !== '' ? entry.data.name : entry.name;
@@ -265,36 +270,94 @@ async function storedFormPlaces(host: FormReadHost): Promise<StoredFormPlace[]> 
     return places;
 }
 
+/** One stored row in a served-row order: the place, what it holds at the name, and the base it overrides. */
+export interface OrderedFormRow {
+    readonly holding: StoredHolding;
+    readonly place: StoredFormPlace;
+    readonly overrideOf?: string;
+    /**
+     * [ADR-0159 D7, ruling record 7254350842] The row is one the read serves
+     * at this address although it is stored against another package of the
+     * App (`suite-moved-overlay.ts`): `'override'`, a declared override of
+     * that package in the App's pair; `'base'`, a row bound to it. Set only
+     * when the order is asked with `ships`.
+     */
+    readonly moved?: 'override' | 'base';
+}
+
+/**
+ * [ADR-0159 D5, D7-d] Every stored row of `name` at `packageId`'s address, in
+ * the served-row order, over both types: the pair's override, then the row
+ * bound to the package, then the package-less row
+ * ({@link servedOverlayRowCandidates}); at one place a stored `form` row
+ * before a stored `view` row, an item row before a container's expansion. The
+ * first is the served row ({@link servedFormHolding}); the rest are the rows
+ * the stored-form ceremony folds behind it. `packageId` `null` is the
+ * environment's own address: the package-less rows alone.
+ *
+ * `admits`, when given, narrows the places the order is asked over (the
+ * ceremony keeps each row to the addresses its binding names). `ships`, when
+ * given, asks the order the served `view` list takes with it
+ * ({@link servedOverlayRowCandidates}): a stored `view` item row stored
+ * against another package of `packageId`'s App is a candidate too, each
+ * marked `moved`; a row bound to such a package only when it is the one such
+ * row among `places`, as the list's merge serves it. Only an item row of the
+ * `view` type is such a candidate: the list serves a container's expansion
+ * in its own package's slot, or as a package-less stand-in. The `form` read
+ * asks without it, as before.
+ */
+export function orderedFormRowsAt(
+    places: readonly StoredFormPlace[],
+    name: string,
+    packageId: string | null,
+    installed: InstalledManifestLookup,
+    admits?: (place: StoredFormPlace) => boolean,
+    ships?: ShipsName,
+): OrderedFormRow[] {
+    const out: OrderedFormRow[] = [];
+    const seen = new Set<StoredFormPlace>();
+    const address = ships === undefined ? { packageId, servedOverride: true, installed } : { packageId, servedOverride: true, installed, ships };
+    for (const candidate of servedOverlayRowCandidates(address)) {
+        // Both spellings are read as one: the `form` read parses rows of
+        // either spelling of its type, and the spelling decides nothing here.
+        if (candidate.spelling === 'other') continue;
+        const at = places.filter((place) => !seen.has(place) && place.holds.has(name)
+            && (admits === undefined || admits(place))
+            && (candidate.moved === undefined || (place.type !== 'form' && place.grain === 'item'))
+            && (candidate.packageId === undefined || (place.packageId ?? null) === candidate.packageId)
+            && holdsServedOverlayCandidate(candidate,
+                { type: place.entry.type, package_id: place.packageId ?? null, metadata: place.entry.data }, installed, ships));
+        // Two rows that could each follow the item here: the read serves
+        // neither (`mergePackageAwareOverlay`), so neither is a row of this address.
+        if (candidate.moved === 'base' && at.length > 1) continue;
+        // A stored `form` row wins over a stored `view` row at the same place;
+        // an item row over a container's expansion.
+        const rank = (place: StoredFormPlace): number => (place.type === 'form' ? 0 : place.grain === 'item' ? 1 : 2);
+        for (const hit of [...at].sort((a, b) => rank(a) - rank(b))) {
+            seen.add(hit);
+            const row: OrderedFormRow = candidate.overrideOf === undefined || candidate.moved === 'base'
+                ? { holding: hit.holds.get(name)!, place: hit }
+                : { holding: hit.holds.get(name)!, place: hit, overrideOf: candidate.overrideOf };
+            out.push(candidate.moved === undefined ? row : { ...row, moved: candidate.moved });
+        }
+    }
+    return out;
+}
+
 /**
  * [ADR-0159 D5, rule 11] The stored row the served-row order picks for `name`
  * at `packageId`'s address, over both types: `undefined` when no place holds a
- * row of the name (the package's source item is served).
+ * row of the name (the package's source item is served). The first row of
+ * {@link orderedFormRowsAt}: one order, read by the `form` read and the
+ * stored-form ceremony alike.
  */
 export function servedFormHolding(
     places: readonly StoredFormPlace[],
     name: string,
     packageId: string,
     installed: InstalledManifestLookup,
-): { holding: StoredHolding; place: StoredFormPlace; overrideOf?: string } | undefined {
-    for (const candidate of servedOverlayRowCandidates({ packageId, servedOverride: true, installed })) {
-        // Both spellings are read as one: the `form` read parses rows of
-        // either spelling of its type, and the spelling decides nothing here.
-        if (candidate.spelling === 'other') continue;
-        const at = places.filter((place) => place.holds.has(name)
-            && (candidate.packageId === undefined || (place.packageId ?? null) === candidate.packageId)
-            && holdsServedOverlayCandidate(candidate,
-                { type: place.entry.type, package_id: place.packageId ?? null, metadata: place.entry.data }, installed, undefined));
-        // A stored `form` row wins over a stored `view` row at the same place;
-        // an item row over a container's expansion.
-        const rank = (place: StoredFormPlace): number => (place.type === 'form' ? 0 : place.grain === 'item' ? 1 : 2);
-        const hit = [...at].sort((a, b) => rank(a) - rank(b))[0];
-        if (hit !== undefined) {
-            return candidate.overrideOf === undefined
-                ? { holding: hit.holds.get(name)!, place: hit }
-                : { holding: hit.holds.get(name)!, place: hit, overrideOf: candidate.overrideOf };
-        }
-    }
-    return undefined;
+): OrderedFormRow | undefined {
+    return orderedFormRowsAt(places, name, packageId, installed)[0];
 }
 
 /** A projected item, marked and served under `packageId`'s envelope. */
@@ -501,9 +564,10 @@ const REPORTED_UNREADABLE = new Set<string>();
  * [ADR-0159 D6 rule 7] Every stored `view` body the projection cannot turn
  * into `form` items, with the `sharing.publicLink` slugs it names: the doors
  * close each of those links. Each such row is said ONCE at `error`, naming the
- * row (type, name, package), the links it closed, and the way out this release
- * ships: an old-shape save that repairs the body. ⛔ No command that does not
- * ship is named (the ceremony card, ⑤a, adds its name).
+ * row (type, name, package), the links it closed, the way out this release
+ * ships (an old-shape save that repairs the body), and the read-only ceremony
+ * command that lists every stored row holding the upgrade to major 19
+ * (`os migrate stored-forms`, ADR-0159 D7-c: such a body holds it).
  */
 export async function readUnreadableFormBodies(
     host: Pick<FormReadHost, 'readActiveOverlayRows' | 'storedOverlayEntries' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
@@ -529,8 +593,90 @@ export async function readUnreadableFormBodies(
         report(
             `[Protocol] The stored view '${body.name}' (${where}) carries form content that cannot be read: `
             + `${body.reason}. The public forms it names are closed: ${closed}. `
-            + `Save the view again with its form content repaired (a \`form\` or \`formViews\` entry that is an object) to re-open them (ADR-0159 D6 rule 7).`,
+            + `Save the view again with its form content repaired (a \`form\` or \`formViews\` entry that is an object) to re-open them (ADR-0159 D6 rule 7). `
+            + `Until it is repaired the row holds the upgrade to the next protocol major: \`os migrate stored-forms\` lists it with every other stored row that does (ADR-0159 D7-c).`,
         );
+    }
+    return out;
+}
+
+/**
+ * [ADR-0159 D5, #38437] The form a `view` layer carries at `name`, projected
+ * as the effective `form` read projects it ({@link projectViewForms}): marked
+ * {@link PROJECTED_FORM_SOURCE_KEY}, its audience gate carried over, served
+ * under the layer's own package. `null` when the layer carries no form at the
+ * name: a list at the name, a body the projection cannot read, or no layer.
+ * ⛔ Never parsed by `FormSchema`: the authored-only refusals do not apply.
+ */
+function projectedFormAt(viewLayer: unknown, name: string, packageId: string | undefined): Record<string, unknown> | null {
+    if (!viewLayer || typeof viewLayer !== 'object') return null;
+    const form = projectViewForms(viewLayer).forms.find((f) => f.name === name);
+    return form === undefined ? null : projectedServed(form, packageOf(viewLayer) ?? packageId);
+}
+
+/** The three layers {@link withOldShapeFormLayers} reads and fills. */
+interface FormLayers {
+    code: unknown | null;
+    overlay: unknown | null;
+    effective: unknown | null;
+}
+
+/**
+ * [ADR-0159 D5, #38437] The layered read of a `form` name, over BOTH types,
+ * while the package that ships the name still authors it as an old shape:
+ * every first-party form until card ④. The generic `form` layers know only
+ * `form` items and stored `form` rows, so a base that ships the name in its
+ * `views:` answered `code: null`, and so did every layer while only a
+ * stored `view` row stood over it, although the by-name read and the list
+ * serve the form (`readEffectiveFormItem`, {@link readEffectiveFormList}).
+ *
+ * - `code`: the generic `form` code (an authored `form` item) when there is
+ *   one; else the same address's `view` code, projected. It is the shipping
+ *   package's own document, the one Setup judges a withdrawal against.
+ * - `effective`: the generic answer whenever a `form` layer answers (a stored
+ *   `form` row, or an authored item); else, with no stored `form` row at the
+ *   address, the same address's `view` effective, projected: the old shape a
+ *   stored `view` row still replaces it with, or the base's own body.
+ * - `overlay` is untouched: it is the stored `form` row, as stored. A `view`
+ *   row is not a `form` overlay.
+ *
+ * A layer whose body states no `_packageId` is served under `packageId`, the
+ * address the read answered for. Pure over the two answers; it reads nothing.
+ */
+export function withOldShapeFormLayers<T extends FormLayers>(name: string, form: T, view: FormLayers | undefined, packageId?: string): T {
+    if (view === undefined) return form;
+    const code = form.code ?? projectedFormAt(view.code, name, packageId);
+    const effective = form.effective ?? (form.overlay === null || form.overlay === undefined
+        ? projectedFormAt(view.effective, name, packageId)
+        : null);
+    return code === form.code && effective === form.effective ? form : { ...form, code, effective };
+}
+
+/**
+ * [ADR-0159 D5, #38437] The per-package `form` layer over BOTH types: the
+ * generic per-package `form` items, then, for each `(package, name)` none of
+ * them holds, the form a per-package `view` item carries there, projected
+ * ({@link projectViewForms}). An authored item shadows the projection of the
+ * same package and name, as in the effective read. The anonymous doors read
+ * this layer for withdrawals only (`formIntakeLayer`), where the projected
+ * body withdraws exactly what its `view` item already withdraws there, so it
+ * can only narrow.
+ */
+export function withProjectedPerPackageForms(forms: readonly unknown[], views: readonly unknown[]): unknown[] {
+    const held = new Set<string>();
+    for (const item of forms) {
+        const name = (item as { name?: unknown } | null)?.name;
+        if (typeof name === 'string') held.add(keyOf(packageOf(item), name));
+    }
+    const out = [...forms];
+    for (const view of views) {
+        const pkg = packageOf(view);
+        for (const form of projectViewForms(view).forms) {
+            const key = keyOf(pkg, form.name);
+            if (held.has(key)) continue;
+            held.add(key);
+            out.push(projectedServed(form, pkg));
+        }
     }
     return out;
 }

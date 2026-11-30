@@ -168,7 +168,6 @@ export const ptBR: TranslationData = {
         group_developer: { label: 'Desenvolvedor' },
         nav_api_console: { label: 'Console da API' },
         nav_flow_runs: { label: 'Execuções de fluxos' },
-        nav_public_forms: { label: 'Formulários públicos' },
         nav_integrations: { label: 'Integrações e API' },
         group_integration: { label: 'Integração' },
         nav_email_templates: { label: 'Modelos de e-mail' },

@@ -5097,6 +5097,11 @@ const en = {
       memberActions: 'Member actions',
       loadFailed: 'Failed to load members',
     },
+    pendingInvitations: {
+      title: 'Pending invitations',
+      description: 'You have been invited to join these organizations.',
+      open: 'View invitation',
+    },
     invitations: {
       title: 'Invitations',
       empty: 'No invitations found.',
@@ -5563,6 +5568,48 @@ const en = {
     recordCitations: {
       title: 'Cited from records',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Rate this answer',
+      rateUp: 'Good answer',
+      rateDown: 'Bad answer',
+      consent: "A thumbs-down shares this question and your note with your organization's administrators",
+      noteLabel: 'Note (optional)',
+      notePlaceholder: 'Add a note (optional)',
+      send: 'Send',
+      cancel: 'Cancel',
+      remove: 'Remove rating',
+      saveFailed: 'Your rating could not be saved. Try again.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Save this answer',
+      saveQuestion: 'Save question',
+      saveView: 'Save as my view',
+      saveReport: 'Save as report draft',
+      saveWidget: 'Add as dashboard widget draft',
+      draftsNote: 'Report and dashboard widget results are saved as drafts. Nothing is published from the chat.',
+      savedQuestion: 'Question saved. Find it under Saved questions.',
+      savedView: 'Saved as your view "{{label}}".',
+      savedReport: 'Report draft saved ({{names}}). It is not published.',
+      savedWidget: 'Dashboard widget draft saved ({{names}}). It is not published.',
+      refusedManageMetadata: 'Saving report and dashboard drafts needs permission to manage metadata.',
+      failed: 'This answer could not be saved. Try again.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Saved questions',
+      description: 'Questions you saved from answers. Run one to see a fresh result.',
+      loading: 'Loading saved questions…',
+      loadFailed: 'Saved questions could not be loaded.',
+      empty: 'No saved questions yet. Save one from an answer.',
+      run: 'Run',
+      delete: 'Delete',
+      deleteFailed: 'The question could not be deleted. Try again.',
+      noQuery: 'This question was saved without a query, so it cannot be run again.',
+      runFailed: 'The question could not be run again. Try again.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Drafts saved in this turn',
@@ -5581,6 +5628,14 @@ const en = {
       more: '+{{count}} more',
       more_one: '+{{count}} more',
       more_other: '+{{count}} more',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continue',
+      hint: 'Pick up where this answer stopped, keeping what it already read',
+      left: '{{count}} more times',
+      left_one: '{{count}} more time',
+      left_other: '{{count}} more times',
     },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
@@ -6806,6 +6861,8 @@ const en = {
     refusalShippedOff: "its app ships it switched off, so it cannot be switched on here.",
     refusalForbidden: "you don't have permission to change app configuration.",
     refusalServer: "the server refused the change. Try again, or ask an administrator.",
+    refusalAddressTaken: "the form “{{holder}}” already uses the same address. Give one of the two forms another address in App Studio.",
+    refusalAddressTakenUnknown: "another form already uses the same address. Give one of the two forms another address in App Studio.",
     switchedOnEarlierVersion: "{{name}} is on. It stays on the app's earlier version {{version}}, which this environment customized; to take the app's current form, restore the original in App Studio.",
     noSwitchPermission: "Switching forms on or off needs permission to change app configuration, which you don't have.",
     shippedOff: "Off (switched off by its app)",

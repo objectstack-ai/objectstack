@@ -87,7 +87,7 @@
  */
 
 import { readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   MANAGED_API_METHOD_UNAFFORDABLE,
@@ -137,15 +137,23 @@ const PACKAGES_DIR = join(REPO_ROOT, 'packages');
  * be imported here: a template's `@objectstack/spec` import resolves only inside
  * the generated project, which has its own install.
  *
- * Declared as an exact path list, not a `templates/` pattern, and pinned as
- * still-existing below. Every OTHER file is imported without a try/catch, so a
- * file this sweep cannot load fails the run instead of being silently dropped —
- * a silent skip is how a sweep keeps passing over the objects it stopped seeing.
+ * Declared as the scaffolder's template directory, not a list of its files: an
+ * object file anywhere under it is payload copied into a new project, so the
+ * next object a template gains is excluded with no edit here (a path list
+ * naming company and contact went on sweeping the template's later
+ * `article.object.ts` as a booted definition). The exclusion is held from both
+ * sides below: it must match at least one walked file, every match must sit in
+ * a template's own `src/objects/`, and it must remove nothing outside the
+ * directory. Every OTHER file is imported without a try/catch, so a file this
+ * sweep cannot load fails the run instead of being silently dropped — a silent
+ * skip is how a sweep keeps passing over the objects it stopped seeing.
  */
-const SCAFFOLDING_TEMPLATES: readonly string[] = [
-  'packages/create-objectstack/src/templates/blank/src/objects/company.object.ts',
-  'packages/create-objectstack/src/templates/blank/src/objects/contact.object.ts',
-];
+const SCAFFOLDING_TEMPLATES_DIR = 'packages/create-objectstack/src/templates/';
+
+/** Whether a repo-relative path is a scaffolding template's file. */
+function isScaffoldingTemplate(repoRelative: string): boolean {
+  return repoRelative.split(sep).join('/').startsWith(SCAFFOLDING_TEMPLATES_DIR);
+}
 
 /** Every `*.object.ts` under `packages/`, skipping build output, deps and tests. */
 function walkObjectFiles(dir: string, out: string[] = []): string[] {
@@ -173,7 +181,7 @@ function walkObjectFiles(dir: string, out: string[] = []): string[] {
 /** The files this sweep judges: every walked object file bar the templates. */
 function sweptFiles(): string[] {
   return walkObjectFiles(PACKAGES_DIR).filter(
-    (f) => !SCAFFOLDING_TEMPLATES.includes(relative(REPO_ROOT, f)),
+    (f) => !isScaffoldingTemplate(relative(REPO_ROOT, f)),
   );
 }
 
@@ -311,11 +319,37 @@ describe('#7934 — code-shipped managed objects declare only apiMethods their o
   it('skips only scaffolding templates, and those still exist', () => {
     // A stale exemption is documentation of nothing; an exemption that quietly
     // grew is a hole. Both directions, on the SINGLE_RECORD_WRITE_ONLY pattern.
-    const walked = walkObjectFiles(PACKAGES_DIR).map((f) => relative(REPO_ROOT, f));
-    for (const template of SCAFFOLDING_TEMPLATES) {
-      expect(walked, `${template} is no longer a real object file — drop the exemption`).toContain(template);
+    const walked = walkObjectFiles(PACKAGES_DIR).map((f) => relative(REPO_ROOT, f).split(sep).join('/'));
+    const templates = walked.filter(isScaffoldingTemplate);
+    // Not empty: the directory still holds template object files.
+    expect(templates.length, `${SCAFFOLDING_TEMPLATES_DIR} holds no object file any more — drop the exemption`)
+      .toBeGreaterThan(0);
+    // Not over-wide: each match is an object file in a template's own src/objects/.
+    for (const template of templates) {
+      expect(template, `${template} is excluded but is not a template's object file`).toMatch(
+        /^packages\/create-objectstack\/src\/templates\/[^/]+\/src\/objects\/[^/]+\.object\.ts$/,
+      );
     }
-    expect(walked.length - sweptFiles().length).toBe(SCAFFOLDING_TEMPLATES.length);
+    // Exactly the templates' object files, read off each template's src/objects/
+    // independently of the walk — today's blank template's article.object.ts among them.
+    const templatesRoot = join(REPO_ROOT, SCAFFOLDING_TEMPLATES_DIR);
+    const listed = readdirSync(templatesRoot).flatMap((t) => {
+      const objectsDir = join(templatesRoot, t, 'src', 'objects');
+      let entries: string[];
+      try {
+        entries = readdirSync(objectsDir);
+      } catch {
+        return [];
+      }
+      return entries
+        .filter((f) => f.endsWith('.object.ts'))
+        .map((f) => `${SCAFFOLDING_TEMPLATES_DIR}${t}/src/objects/${f}`);
+    });
+    expect([...templates].sort()).toEqual([...listed].sort());
+    // The template object a path list once missed, named so a regression to one is red here.
+    expect(templates).toContain('packages/create-objectstack/src/templates/blank/src/objects/article.object.ts');
+    // And the filter removes nothing outside the directory.
+    expect(walked.length - sweptFiles().length).toBe(templates.length);
   });
 
   // ── the verdict ───────────────────────────────────────────────────────────

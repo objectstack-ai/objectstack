@@ -10,23 +10,27 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
 import ts from 'typescript';
 
 import { exportGallery, scratchProjectDir, type ExportOptions } from '../../src/export/exporter.js';
-import { listingManifest, SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, sampleDataOf, trialPackageSource, TrialPackageRefusal, withSampleData } from '../../src/export/trial-package.js';
+import { listingManifest, SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, sampleDataOf, trialPackageSource, TrialPackageRefusal, withInstallModes, withSampleData } from '../../src/export/trial-package.js';
+import { declaredInstallModes } from '../../src/export/stack-config.js';
 import { GALLERY_GUARD, type GalleryGuard } from '../../src/export/generic.js';
 import { GalleryIndexSchema, parseIndex } from '../../src/export/manifest.js';
-import { ASK_MODE_NOT_EXPORTED, judgeRecord } from '../../src/export/pass.js';
+import { ASK_MODE_NOT_EXPORTED, judgeRecord, TEMPLATE_MODE_OWED } from '../../src/export/pass.js';
+import { refreshPrBody } from '../../src/export/refresh.js';
 import { readRunRecords, redactWorkDir, ScenarioRunRecordSchema, type ScenarioRunRecord } from '../../src/export/record.js';
 import { buildTranscript, mergeRecordings, renderTranscript } from '../../src/export/transcript.js';
 import type { CaptureScreenshots } from '../../src/export/screenshots.js';
 import { main, parseExportArgs, renderSummary } from '../../src/export/cli.js';
 import { stepKey, type AgentDriver, type Recording } from '../../src/runner/driver.js';
 import type { LoadedScenario } from '../../src/loader.js';
+import type { HttpAnswer } from '../../src/runner/app.js';
 import type { ScenarioOrigin, ScenarioTier } from '../../src/schema.js';
 import { CARD_ID, loadAllCards, loadCrm, runCrm, tempDir, writeRecord, type FixtureRun } from './fixture.js';
 
@@ -99,7 +103,7 @@ describe('judgeRecord — "passed every half", read from the record', () => {
   });
 
   it('a not-run half is not a pass: a run without the iterate re-run fails', async () => {
-    const { record } = await runCrm({ iterateRun: false, modes: ['scratch'] });
+    const { record } = await runCrm({ iterateRun: false });
     const j = judgeRecord(asRecord(record));
     expect(j.passed).toBe(false);
     expect(j.reasons).toEqual([`${CARD_ID}.scratch.iterate-run-ask: not-run`, `${CARD_ID}.scratch.iterate-run-operations: not-run`]);
@@ -515,6 +519,14 @@ export default defineStack({
 });
 `;
 
+/**
+ * create-objectstack's `blank` template config, read from the tree as a fresh
+ * scaffold starts from it (its own `data: [articles]` sample rows included),
+ * so a change to the template's `data:` moves this suite's verdict.
+ */
+const HERE = dirname(fileURLToPath(import.meta.url));
+const BLANK_TEMPLATE_CONFIG = resolve(HERE, '../../../../create-objectstack/src/templates/blank/objectstack.config.ts');
+
 /** The `defineStack({ … })` literal's property names, and the module's import specifiers, read back with the compiler. */
 function stackShape(text: string): { keys: string[]; imports: string[]; data?: string } {
   const file = ts.createSourceFile('objectstack.config.ts', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -536,12 +548,13 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     const source = join(out, 'apps', CARD_ID, 'source');
     const card = fx.scenario.card;
 
-    // objectstack.manifest.json: the build's own keys kept, the four listing keys written.
+    // objectstack.manifest.json: the build's own keys kept, the four listing keys and the solution type written.
     expect(JSON.parse(readFileSync(join(source, 'objectstack.manifest.json'), 'utf8'))).toEqual({
       id: 'com.example.democrm',
       displayName: card.title.en,
       description: card.prompt.short.en,
       businessFunctions: ['sales'],
+      solutionType: 'template',
       translations: { zh: { displayName: card.title.zh, description: card.prompt.short.zh } },
     });
 
@@ -559,7 +572,13 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     const config = readFileSync(join(source, 'objectstack.config.ts'), 'utf8');
     expect(stackShape(config)).toEqual({ keys: ['data', 'manifest'], imports: ['@objectstack/spec', `./${SAMPLE_DATA_FILE}`], data: SAMPLE_DATA_BINDING });
     const authored = readFileSync(join(scratchProjectDir(fx.work, card), 'objectstack.config.ts'), 'utf8');
-    expect(config.replace(`\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`, '').replace(/\n  \/\/ The card's seed rows[^\n]*\n  data: gallerySampleData,/, '')).toBe(authored);
+    expect(declaredInstallModes(ts, config)).toEqual({ modes: ['unmanaged'], declared: true });
+    expect(
+      config
+        .replace(`\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`, '')
+        .replace(/\n  \/\/ The card's seed rows[^\n]*\n  data: gallerySampleData,/, '')
+        .replace(/\n    \/\/ A trial package installs[^\n]*\n    installModes: \['unmanaged'\],/, ''),
+    ).toBe(authored);
     // ⛔ After scoring, into the export only: the run's own project is as the AI left it.
     expect(authored).not.toContain(SAMPLE_DATA_BINDING);
     expect(existsSync(join(scratchProjectDir(fx.work, card), SAMPLE_DATA_FILE))).toBe(false);
@@ -590,8 +609,53 @@ describe('exportGallery — the trial package: listing text, facet and sample da
   });
 
   it.each([
-    ['declares `data:` already', "import { defineStack } from '@objectstack/spec';\nexport default defineStack({ manifest: {}, data: [] });\n", /already declares `data:`/],
-    ['declares `data` as a shorthand property', "import { defineStack } from '@objectstack/spec';\nconst data = [];\nexport default defineStack({ manifest: {}, data });\n", /already declares `data:`/],
+    ['an empty list', 'data: []', `data: [...${SAMPLE_DATA_BINDING}]`],
+    ['a list of seeds', 'data: [articles]', `data: [articles, ...${SAMPLE_DATA_BINDING}]`],
+    ['a multi-line list with a trailing comma', 'data: [\n    articles,\n    faqs,\n  ]', `data: [\n    articles,\n    faqs, ...${SAMPLE_DATA_BINDING},\n  ]`],
+  ])("a config that declares `data:` as %s keeps it, with the card's rows spread in after its items", (_, declared, merged) => {
+    const text = `import { defineStack } from '@objectstack/spec';\nimport { articles, faqs } from './src/data';\n\nexport default defineStack({\n  manifest: { id: 'com.example.democrm' },\n  ${declared},\n});\n`;
+    const edited = withSampleData(ts, text);
+    const after = stackShape(edited);
+    expect(after.keys).toEqual(['manifest', 'data']);
+    expect(after.imports).toEqual(['@objectstack/spec', './src/data', `./${SAMPLE_DATA_FILE}`]);
+    expect(edited).toBe(text.replace(declared, merged).replace("from './src/data';", `from './src/data';\nimport ${SAMPLE_DATA_BINDING} from './${SAMPLE_DATA_FILE}';`));
+  });
+
+  it("a fresh `blank` scaffold's config, read from the template: its `data: [articles]` is kept and the card's seed rows are spread in", async () => {
+    const scaffold = readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8');
+    expect(stackShape(scaffold).data).toBe('[articles]');
+    const card = loadCrm().card;
+    const files = new Map([['objectstack.config.ts', Buffer.from(scaffold)]]);
+    const ok = await trialPackageSource(files, card, new Set(['democrm_account', 'democrm_contact']));
+    const config = ok.files.get('objectstack.config.ts')!.toString('utf8');
+    const shape = stackShape(config);
+    expect(shape.data).toBe(`[articles, ...${SAMPLE_DATA_BINDING}]`);
+    expect(shape.keys.filter((k) => k === 'data')).toHaveLength(1);
+    expect(shape.imports).toEqual([...stackShape(scaffold).imports, `./${SAMPLE_DATA_FILE}`]);
+    expect(declaredInstallModes(ts, config)).toEqual({ modes: ['unmanaged'], declared: true });
+    const data = JSON.parse(ok.files.get(SAMPLE_DATA_FILE)!.toString('utf8')) as Array<{ object: string; records: unknown[] }>;
+    expect(data.map((d) => [d.object, d.records.length])).toEqual([
+      ['democrm_account', card.run.seed.account!.length],
+      ['democrm_contact', card.run.seed.contact!.length],
+    ]);
+  });
+
+  it("an export of a build that kept the `blank` scaffold's `data:` succeeds, and its config lists the scaffold's rows and the card's", async () => {
+    const { out, fx, opts } = await setup();
+    const config = join(scratchProjectDir(fx.work, fx.scenario.card), 'objectstack.config.ts');
+    writeFileSync(config, readFileSync(BLANK_TEMPLATE_CONFIG, 'utf8'));
+    const s = await exportGallery(opts());
+    expect(s.refused).toEqual([]);
+    const source = join(out, 'apps', CARD_ID, 'source');
+    expect(stackShape(readFileSync(join(source, 'objectstack.config.ts'), 'utf8')).data).toBe(`[articles, ...${SAMPLE_DATA_BINDING}]`);
+    const data = JSON.parse(readFileSync(join(source, SAMPLE_DATA_FILE), 'utf8')) as Array<{ object: string }>;
+    expect(data.map((d) => d.object)).toEqual(['democrm_account', 'democrm_contact']);
+  });
+
+  it.each([
+    ['declares `data:` as a binding, not a list written in place', "import { defineStack } from '@objectstack/spec';\nimport seeds from './seeds';\nexport default defineStack({ manifest: {}, data: seeds });\n", /already declares `data:` as something other than a list written in place/],
+    ['declares `data` as a shorthand property', "import { defineStack } from '@objectstack/spec';\nconst data = [];\nexport default defineStack({ manifest: {}, data });\n", /already declares `data:` as something other than a list written in place/],
+    ['declares `data:` twice', "import { defineStack } from '@objectstack/spec';\nexport default defineStack({ manifest: {}, data: [], 'data': [] });\n", /declares `data:` more than once/],
     ['spreads a value into the literal', "import { defineStack } from '@objectstack/spec';\nconst base = {};\nexport default defineStack({ ...base, manifest: {} });\n", /spreads a value/],
     ['default-exports a binding, not the call', "import { defineStack } from '@objectstack/spec';\nconst stack = defineStack({ manifest: {} });\nexport default stack;\n", /does not default-export `defineStack\(\{ … \}\)`/],
     ['hands `defineStack` no object literal', "import { defineStack } from '@objectstack/spec';\nimport base from './base';\nexport default defineStack(base);\n", /does not default-export `defineStack\(\{ … \}\)`/],
@@ -613,12 +677,14 @@ describe('exportGallery — the trial package: listing text, facet and sample da
     expect(ok.omitted).toEqual(['account.owner']);
   });
 
-  it('an export whose config already declares `data:` is refused with the reason, and no app directory is written', async () => {
+  it('an export whose config declares `data:` as a value it cannot read is refused with the reason, and no app directory is written', async () => {
     const { out, fx, opts } = await setup();
     const config = join(scratchProjectDir(fx.work, fx.scenario.card), 'objectstack.config.ts');
-    writeFileSync(config, "import { defineStack } from '@objectstack/spec';\nexport default defineStack({ manifest: { id: 'com.example.democrm', namespace: 'democrm' }, data: [] });\n");
+    writeFileSync(config, "import { defineStack } from '@objectstack/spec';\nimport seeds from './seeds';\nexport default defineStack({ manifest: { id: 'com.example.democrm', namespace: 'democrm' }, data: seeds });\n");
     const s = await exportGallery(opts());
-    expect(s.refused).toEqual([{ id: CARD_ID, reasons: ["objectstack.config.ts already declares `data:`, so the card's seed rows are not added as the sample data"] }]);
+    expect(s.refused).toEqual([
+      { id: CARD_ID, reasons: ["objectstack.config.ts already declares `data:` as something other than a list written in place (`data: [ … ]`), so its items cannot be read and the card's seed rows are not added as the sample data"] },
+    ]);
     expect(existsSync(join(out, 'apps', CARD_ID))).toBe(false);
   });
 
@@ -631,6 +697,7 @@ describe('exportGallery — the trial package: listing text, facet and sample da
       displayName: card.title.en,
       description: card.prompt.short.en,
       businessFunctions: ['sales'],
+      solutionType: 'template',
       translations: { ja: { displayName: 'CRM' }, zh: { displayName: card.title.zh, description: card.prompt.short.zh } },
     });
     expect(() => listingManifest('{ not json', card)).toThrow(/is not JSON/);
@@ -869,7 +936,7 @@ describe('exportGallery — a record that holds an ask mode (`--modes ask`, #337
   });
 
   it('an ask mode’s failing half or not-measured turn does not fail the record: it says nothing about the build the gallery ships', async () => {
-    const fx = await runCrm({ modes: ['scratch', 'ask'] });
+    const fx = await runCrm({ modes: ['scratch', 'template', 'ask'] });
     const edited = JSON.parse(JSON.stringify(fx.record)) as { results: Array<{ id: string; verdict: string }>; cardRun: { modes: Array<{ mode: string; run: { questions: Array<{ notMeasured?: string }> } }> } };
     edited.results.find((r) => r.id === `${CARD_ID}.ask.run-ask`)!.verdict = 'fail';
     edited.cardRun.modes.find((m) => m.mode === 'ask')!.run.questions[0]!.notMeasured = 'seed: its expected answer changes without democrm_contact ct4, which the app refused';
@@ -905,5 +972,76 @@ describe('buildTranscript — a masking-off round re-grades each reply under the
     expect(() => buildTranscript(fx.scenario, unstamped, mergeRecordings([fx.recording]))).toThrow(
       `the recorded reply for \`${key}\` grades differently from the run record: the recording is not this run's`,
     );
+  });
+});
+
+describe('[#35266] the gallery owes the template half: installed unmanaged, the card\'s sample data copied', () => {
+  const REFUSED: HttpAnswer = { ok: false, status: 422, body: {}, code: 'UNMANAGED_INSTALL_UNCOPYABLE', message: "the package carries 1 'capability' item(s), which an unmanaged copy cannot hold" };
+
+  it('⛔ a refused template install keeps the card out, the door\'s words its reason, and the refresh PR body lists it under Refused', async () => {
+    const fx = await runCrm({ unmanagedAnswers: [REFUSED] });
+    const j = judgeRecord(asRecord(fx.record));
+    expect(j.passed).toBe(false);
+    expect(j.reasons).toEqual([
+      `${CARD_ID}.template: the unmanaged install was refused, 422 UNMANAGED_INSTALL_UNCOPYABLE: ${REFUSED.message}`,
+      `${CARD_ID}.template.iterate-build: not-run`,
+      `${CARD_ID}.template.iterate-run-ask: not-run`,
+      `${CARD_ID}.template.iterate-run-operations: not-run`,
+    ]);
+    const { out, opts } = await setup(fx);
+    const summary = await exportGallery(opts());
+    expect(summary.exported).toEqual([]);
+    expect(summary.refused.map((r) => r.id)).toEqual([CARD_ID]);
+    expect(summary.refused[0]!.reasons).toContain(j.reasons[0]);
+    expect(existsSync(join(out, 'apps', CARD_ID))).toBe(false);
+    const body = refreshPrBody({ version: '18.3.0', branch: 'export/18.3.0', commit: 'abcdef1234567', previous: { index: undefined, versions: [] }, cards: [CARD_ID], debut: false, summary });
+    const refused = body.slice(body.indexOf('## Refused (1)'));
+    expect(refused).toContain(`- \`${CARD_ID}\`: `);
+    expect(refused).toContain(j.reasons[0]);
+  });
+
+  it('⛔ a failed template half keeps the card out though every scratch half passed', async () => {
+    const { record } = await runCrm();
+    const results = (record.results as Array<{ id: string; verdict: string }>).map((r) => (r.id.endsWith('template.iterate-run-ask') ? { ...r, verdict: 'partial' } : r));
+    expect(judgeRecord(asRecord({ ...record, results })).reasons).toEqual([`${CARD_ID}.template.iterate-run-ask: partial`]);
+  });
+
+  it('⛔ a record with no template mode, or a template mode run without the sample data copied, does not pass', async () => {
+    const scratchOnly = await runCrm({ modes: ['scratch'] });
+    expect(judgeRecord(asRecord(scratchOnly.record)).reasons).toEqual([`${TEMPLATE_MODE_OWED}: the record holds no template mode`]);
+    const seeded = await runCrm({ templateSampleData: false });
+    expect(judgeRecord(asRecord(seeded.record)).reasons).toEqual([`${TEMPLATE_MODE_OWED}: the record's template mode did not install with the card's sample data copied`]);
+  });
+});
+
+describe('[#35266] the trial package installs unmanaged: `installModes` in the config, `solutionType` in the listing', () => {
+  it("a scaffold-shaped config's `manifest` gains `installModes: ['unmanaged']` as its first property; the rest of the file is byte for byte", () => {
+    const edited = withInstallModes(ts, SCAFFOLD_SHAPED_CONFIG);
+    expect(declaredInstallModes(ts, SCAFFOLD_SHAPED_CONFIG)).toEqual({ modes: [], declared: false });
+    expect(declaredInstallModes(ts, edited)).toEqual({ modes: ['unmanaged'], declared: true });
+    expect(edited.replace(/\n    \/\/ A trial package installs[^\n]*\n    installModes: \['unmanaged'\],/, '')).toBe(SCAFFOLD_SHAPED_CONFIG);
+    // Install modes the AI already wrote with 'unmanaged' are left as they are.
+    const both = "export default defineStack({ manifest: { id: 'x', installModes: ['managed', 'unmanaged'] } });\n";
+    expect(withInstallModes(ts, both)).toBe(both);
+  });
+
+  it.each([
+    ['declares no `manifest:`', 'export default defineStack({ objects: [] });\n', /declares no `manifest:`/],
+    ['hands a `manifest:` that is not an object literal', "import manifest from './m';\nexport default defineStack({ manifest });\n", /is not an object literal/],
+    ['spreads a value into its manifest', "const base = {};\nexport default defineStack({ manifest: { ...base, id: 'x' } });\n", /spreads a value, which may declare `installModes`/],
+    ["declares install modes without 'unmanaged'", "export default defineStack({ manifest: { id: 'x', installModes: ['managed'] } });\n", /is \['managed'\], without 'unmanaged'/],
+  ])('⛔ refused, never guessed: a config that %s', (_, text, why) => {
+    expect(() => withInstallModes(ts, text)).toThrow(TrialPackageRefusal);
+    expect(() => withInstallModes(ts, text)).toThrow(why);
+  });
+
+  it('⛔ a build that carries code `plugins` is refused: `defineStack` refuses the unmanaged install mode beside them', async () => {
+    const card = loadCrm().card;
+    const files = new Map([['objectstack.config.ts', Buffer.from("export default defineStack({ manifest: {} });\n")]]);
+    const both = new Set(['democrm_account', 'democrm_contact']);
+    await expect(trialPackageSource(files, card, both, { plugins: 1 })).rejects.toThrow(/carries 1 code `plugins` item\(s\)/);
+    const ok = await trialPackageSource(files, card, both, { plugins: 0 });
+    expect(declaredInstallModes(ts, ok.files.get('objectstack.config.ts')!.toString('utf8'))).toEqual({ modes: ['unmanaged'], declared: true });
+    expect(JSON.parse(ok.files.get('objectstack.manifest.json')!.toString('utf8')).solutionType).toBe('template');
   });
 });

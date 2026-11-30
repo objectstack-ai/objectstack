@@ -522,6 +522,19 @@ export interface AuthoringRuleContext {
    * contradict (AGENTS.md "Startup registry reads").
    */
   flowNodeTypeVocabulary?: ReadonlySet<string>;
+  /**
+   * The names of every flow the deployment holds: every installed package's
+   * flows (a disabled package's included), the stored flow rows in every
+   * state (drafts included), the flows the written item's publish batch or
+   * package install carries, and every flow the automation
+   * engine holds. Set only by the runtime publish gate, and only when its host
+   * could read all of them; ABSENT on the three CLI commands, whose stack is
+   * one app. Read by `validateFlowSubflowTargets` only: present and non-empty,
+   * a `subflow` / `map` call naming none of them is refused; absent or empty
+   * at the runtime gate, that rule judges nothing there (the written flow
+   * alone is no universe).
+   */
+  deploymentFlowNames?: ReadonlySet<string>;
 }
 
 export interface AuthoringRule {
@@ -909,8 +922,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // build alike (`object 'TARGET' · objectExtensions[0] · validation 'N'`).
     // MEASURED first: 0 first-party `objectExtensions` entries carry a
     // validation rule (examples/**, packages/**, HotCRM).
+    //
+    // [#37909, ruling P3] A validation rule's `message` is a `{{ }}` template
+    // over `record` / `previous` (`validate-rule-message-templates.ts`): the
+    // object and extension walks judge each rule's message, nested branches
+    // included, so an `object` or `object_extension` write carrying a refused
+    // one answers 422. `translation` joins, for ONE pass: each translated rule
+    // message of the written item (`objects.OBJECT._validations.RULE.message`),
+    // judged as the authored message is; on a translation write
+    // `runStackExpressionPasses` runs that pass alone, by construction. Every
+    // finding is an `error` (a narrowing no conversion carries: the message
+    // stays a string, so a stored rule or bundle keeps loading until its next
+    // save). MEASURED first over the shipped corpus at `1fef2ed7c4`: 40 rule
+    // messages and 196 translations (examples/**, platform-objects, the
+    // plugins and services) → 3 refused, the showcase `support_config_shape`
+    // message and its two translations, reworded in the same change; 0 carry
+    // a `{{ }}` hole.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension'],
+    runtimeTypes: ['flow', 'action', 'hook', 'object', 'view', 'page', 'object_extension', 'translation'],
     run: (stack, ctx) =>
       runStackExpressionPasses(stack, {
         runtimeWriteType: ctx.runtimeWriteType,
@@ -1445,8 +1474,19 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // (`sortable: false`, a `formula`, and since #30093 a field the object
     // does not have, as `page-field-unknown`) is refused at publish rather
     // than at its first fetch. Every other member keeps its declaration.
+    // [#38623] `translation` joins, NARROW by the same mechanism and ADVISORY
+    // by the member's own save-door reading: a translation write reaches
+    // exactly `validateTranslationReferences`, which at this door judges only
+    // the families the snapshot carries (objects, their fields, validation
+    // rules and milestones, permission sets) and reports at `warning`, so an
+    // orphan key is an advisory on the save answer and never a 422 — a
+    // published item naming a key an upgrade removed still loads and saves.
+    // This is the `translation` reading the ADR-0049 group B line deferred the
+    // wiring to (measured: 85 phantom orphans on the showcase bundle with the
+    // rule unrestricted, 0 of 287 keys restricted). Apps and their navigation
+    // stay unjudged at this door: the snapshot carries no apps.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action'],
+    runtimeTypes: ['flow', 'view', 'object', 'dataset', 'report', 'page', 'action', 'translation'],
     run: (stack, ctx) => validateReferenceIntegrity(stack, ctx),
   },
   // ADR-0078 / #5068 — the SDUI component-props gate. `PageComponent.properties`
@@ -1728,20 +1768,27 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // GET → edit → PUT passes, and a secretless `api` flow is refused at `/meta`
   // with this id instead of being stored for the engine to refuse at
   // registration.
-  // #35143 — a `subflow` / `map` node calling a flow this stack does not
-  // define. CLI only: the runtime gate's flow snapshot holds just the written
-  // flow, so every call to another stored flow would read as unknown there.
-  // Advisory, with the sibling unknown-object hedge: another installed package
-  // may ship the called flow.
+  // #35143 — a `subflow` / `map` node calling a flow that does not exist.
+  // One verdict per door (the rule's docblock): on the CLI a `warning`, since
+  // another installed package may ship the called flow; at the runtime publish
+  // gate an `error`, judged against the deployment's flow names the host
+  // states (`deploymentFlowNames`), because the gate's own flow snapshot holds
+  // just the written flow. With no stated names, or none, the runtime gate's
+  // pass judges nothing: a call to another stored flow cannot be told from a
+  // call to a missing one there.
   {
     name: 'validateFlowSubflowTargets',
-    tier: 'advisory',
+    tier: 'gating',
     input: 'normalized',
     commands: ALL,
     source: 'packages/lint/src/validate-flow-trigger-readiness.ts',
-    surfaces: CLI_ONLY,
-    surfaceReason: RUNTIME_NEEDS_FULL_SNAPSHOT,
-    run: (stack) => validateFlowSubflowTargets(stack),
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['flow'],
+    run: (stack, ctx) => {
+      if (ctx.runtimeWriteType === undefined) return validateFlowSubflowTargets(stack);
+      if (ctx.deploymentFlowNames === undefined || ctx.deploymentFlowNames.size === 0) return [];
+      return validateFlowSubflowTargets(stack, { deploymentFlowNames: ctx.deploymentFlowNames });
+    },
   },
   {
     name: 'validateFlowApiTriggerSecret',
@@ -3354,7 +3401,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     run: (stack) => validateActionBodyCompiles(stack),
   },
   // [#35143] An L2 action body that calls a write leaf of `ctx.api` (`insert`,
-  // `update`, `delete`, `updateMany`, `deleteMany`, `upsert`) without granting
+  // `update`, `updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) without granting
   // itself `api.write` (`action-body-write-capability-undeclared`). The sandbox
   // refuses the call at the call site, so the action answers 403 on every click
   // that reaches it. Gating: the grant and the refusal are both facts. Read,
@@ -3369,8 +3416,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-action-body-capabilities.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['action', 'object'],
-    run: (stack) => validateActionBodyCapabilities(stack),
+    // [#37815] `hook`: the same judgement over an L2 hook body, every token
+    // the sandbox gates (`hook-body-capability-undeclared`); no object write
+    // carries a hook.
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack, ctx) => validateActionBodyCapabilities(stack, ctx),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from

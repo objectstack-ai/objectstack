@@ -15,7 +15,7 @@
  * The measurement that chose the route: the console's copy was a strict subset
  * — 9 of the shared type's 26 keys, every one of them identical, none of them
  * console-only — sitting in a position that describes an **authored document**
- * (`FormSectionSpec.fields`, read straight off `/meta/view/:name`), not a
+ * (`FormSectionSpec.fields`, read straight off `/meta/form/:name`), not a
  * narrower thing this app authors. The narrow, renderer-honoured shape is a
  * separate type that already exists here, `RenderableField`. So the two names
  * were one contract, and the console's copy simply described it wrongly: legal

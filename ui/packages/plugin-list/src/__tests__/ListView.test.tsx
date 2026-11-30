@@ -2468,7 +2468,6 @@ describe('ListView', () => {
         objectName: 'contacts',
         viewType: 'grid',
         fields: ['name', 'email'],
-        bulkActions: ['delete', 'archive'] as any,
       };
 
       renderWithProvider(<ListView schema={schema} />);

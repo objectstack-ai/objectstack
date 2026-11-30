@@ -9,6 +9,7 @@ import * as skills from './src/skills';
 import * as picklists from './src/picklists';
 import * as permissions from './src/security';
 import * as datasets from './src/datasets';
+import { articles } from './src/data';
 
 // Every value a barrel exports, as the list a stack key takes: typed by what
 // the barrel exports, and an empty list while it exports nothing yet.
@@ -27,7 +28,7 @@ export default defineStack({
     version: '0.1.0',
     type: 'app',
     name: 'Blank Starter',
-    description: 'Companies and contacts, with tasks and notes from the platform in the menu.',
+    description: 'Companies, contacts and help articles, with tasks and notes from the platform in the menu.',
     // Protocol compatibility range: the metadata-protocol major this app is
     // authored against. The runtime checks it before it loads anything, so a
     // runtime outside the range refuses this app at the boundary with the exact
@@ -81,4 +82,12 @@ export default defineStack({
   picklists: exportsOf(picklists),
   permissions: exportsOf(permissions),
   datasets: exportsOf(datasets),
+
+  // The sample rows are listed by name, not wired as a directory:
+  // `objectstack generate` writes no seed, so a seed you add is loaded once
+  // you list it here too.
+  //
+  // Sample rows (src/data/): each boot inserts a row that is missing and
+  // leaves one that exists as it is.
+  data: [articles],
 });

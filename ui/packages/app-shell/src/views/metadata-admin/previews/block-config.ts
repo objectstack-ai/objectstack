@@ -75,6 +75,30 @@
  * (`designer.canvas.addSection`). One key per meaning is why that is expressible.
  */
 
+import type { RecordQuickActionsLocation } from '@objectstack/spec/ui';
+
+/**
+ * The `record:quick_actions` location dropdown, one label key per place the
+ * spec lets the bar be set to (objectstack#38045, maintainer ruling A).
+ *
+ * Typed as a TOTAL `Record<RecordQuickActionsLocation, string>`, the
+ * `ActionDefaultInspector` `LOCATION_LABELS` mechanism: the compiler holds the
+ * options equal to the set the spec accepts. A location the bar gains is a
+ * missing-key error here, and one it refuses is an excess-property error —
+ * which is what removed `record`: the word says what an ACTION acts on (the
+ * record page and each list row), a bar sits in one place, and a bar at
+ * `record` drew only the actions that declare `record` literally. The bar's
+ * default, `record_page`, already draws those. Insertion order is the display
+ * order (the renderer default first), not the spec's declaration order.
+ */
+const QUICK_ACTIONS_LOCATION_LABELS: Record<RecordQuickActionsLocation, string> = {
+  record_page: 'engine.inspector.pageBlock.option.location.record_page',
+  record_row: 'engine.inspector.pageBlock.option.location.record_row',
+  record_section: 'engine.inspector.pageBlock.option.location.record_section',
+  record_related: 'engine.inspector.pageBlock.option.location.record_related',
+  list: 'engine.inspector.pageBlock.option.location.list',
+};
+
 /** Where a field/field-list picker resolves its object from:
  *  - 'page' — the record page's bound object (draft.object)
  *  - 'self' — a sibling property on the same block (objectProp)
@@ -628,18 +652,12 @@ export const BLOCK_CONFIG: Record<string, BlockPropField[]> = {
       name: 'location',
       label: 'engine.inspector.pageBlock.field.record:quick_actions.location',
       kind: 'select',
-      options: [
-        { value: 'record_page', label: 'engine.inspector.pageBlock.option.location.record_page' },
-        { value: 'record', label: 'engine.inspector.pageBlock.option.location.record' },
-        { value: 'record_row', label: 'engine.inspector.pageBlock.option.location.record_row' },
-        { value: 'record_section', label: 'engine.inspector.pageBlock.option.location.record_section' },
-        { value: 'record_related', label: 'engine.inspector.pageBlock.option.location.record_related' },
-        { value: 'list', label: 'engine.inspector.pageBlock.option.location.list' },
-        // No `global_nav` option: the location was retired from the spec's
-        // `ACTION_LOCATIONS` in @objectstack/spec 17.0.0-rc.6 (objectstack#6888).
-        // Offering it here would let the designer author a value the schema now
-        // rejects by name. Pinned negatively in `__tests__/block-config.test.ts`.
-      ],
+      // Exactly the places the spec accepts for this bar: no `record`
+      // (objectstack#38045) and no retired `global_nav` (objectstack#6888) —
+      // offering either would let the designer author a value the schema
+      // refuses by name. Pinned both ways in `__tests__/block-config.test.ts`.
+      options: (Object.keys(QUICK_ACTIONS_LOCATION_LABELS) as RecordQuickActionsLocation[])
+        .map((value) => ({ value, label: QUICK_ACTIONS_LOCATION_LABELS[value] })),
     },
   ],
 

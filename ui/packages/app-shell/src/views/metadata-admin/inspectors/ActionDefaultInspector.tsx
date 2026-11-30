@@ -316,6 +316,8 @@ const LOCATION_LABELS: Record<ActionLocation, string> = {
   record_section: 'engine.inspector.action.location.record_section',
   record_related: 'engine.inspector.action.location.record_related',
   list: 'engine.inspector.action.location.list',
+  // objectstack#36496 — acts on many records: the selection bar of every grid.
+  selection: 'engine.inspector.action.location.selection',
 };
 
 const LOCATIONS: Array<{ value: ActionLocation; labelKey: string }> = (

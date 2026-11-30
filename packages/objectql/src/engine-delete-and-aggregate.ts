@@ -417,7 +417,7 @@ export class DeleteAndAggregateFacet {
       const declaredDeleteColumns = declaredColumnSet(deleteSchema);
       const readPreImage = async (targetId: unknown): Promise<Record<string, unknown> | null> => {
         const preAst: QueryAST = { object, where: { id: targetId }, limit: 1 };
-        const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict });
+        const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
         return withDeclaredColumnsOnly(
           (await driver.findOne(object, preAst, preOpts)) as Record<string, unknown> | null,
           declaredDeleteColumns,
@@ -584,7 +584,7 @@ export class DeleteAndAggregateFacet {
         // dispatch below included) and before any row is removed. Where the
         // store cannot run the line probe it is answered from the one read of
         // the doomed rows the hooks below are served from (`readDoomed`).
-        const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict });
+        const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
         let doomedRead: Record<string, unknown>[] | undefined;
         const readDoomed = async (): Promise<Record<string, unknown>[]> => {
           // [#21613] Each doomed row is its per-row `previous`: declared set.
@@ -649,7 +649,7 @@ export class DeleteAndAggregateFacet {
 
       // Every driver call below is handed `driverOptions` — the declared driver
       // options and nothing else; `input.options` is the hooks' additive view.
-      const driverOptions = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict });
+      const driverOptions = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
       hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
 
       try {
@@ -729,7 +729,7 @@ export class DeleteAndAggregateFacet {
                   removed = await driver.delete(
                     object,
                     hookContext.input.id as string,
-                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any),
+                    this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck }),
                   );
                   // Told only for a row the driver says it removed: `false`
                   // (not found) and an off-contract count of 0 (kept) name no
@@ -868,7 +868,7 @@ export class DeleteAndAggregateFacet {
                  // (the `'split'` plan, a driver with no transactions), reads
                  // unlocked and keeps that window (`DriverCapabilities.lockRows`).
                  const runPredicateDelete = async (writeContext?: ExecutionContext): Promise<unknown> => {
-                   const writeOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any);
+                   const writeOptions = this.buildDriverOptions(object, writeContext, hookContext.input.options as any, { tenantScopeCheck: opCtx.driverTenantScopeCheck });
                    const readOptions = writeOptions?.transaction != null && driver.supports?.lockRows === true
                      ? { ...writeOptions, lockRows: true }
                      : writeOptions;

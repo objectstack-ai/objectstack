@@ -62,7 +62,7 @@
  */
 
 import { readdirSync, statSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, relative, resolve, sep } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { celEngine } from '@objectstack/formula';
 import { ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec/identity';
@@ -77,11 +77,17 @@ const HERE = __dirname;
 const REPO_ROOT = resolve(HERE, '../../..');
 const PACKAGES_DIR = join(REPO_ROOT, 'packages');
 
-/** Object files that are templates for a generated project, not definitions this repo boots. */
-const SCAFFOLDING_TEMPLATES: readonly string[] = [
-  'packages/create-objectstack/src/templates/blank/src/objects/company.object.ts',
-  'packages/create-objectstack/src/templates/blank/src/objects/contact.object.ts',
-];
+/**
+ * The scaffolder's template directory: an object file under it is payload for a
+ * generated project, not a definition this repo boots. The same exclusion, and
+ * its control, as `managed-api-method-affordance-sweep.test.ts`.
+ */
+const SCAFFOLDING_TEMPLATES_DIR = 'packages/create-objectstack/src/templates/';
+
+/** Whether a repo-relative path is a scaffolding template's file. */
+function isScaffoldingTemplate(repoRelative: string): boolean {
+  return repoRelative.split(sep).join('/').startsWith(SCAFFOLDING_TEMPLATES_DIR);
+}
 
 const ADMIN_NAMESPACE = '/api/v1/auth/admin/';
 
@@ -145,7 +151,7 @@ function sourceOf(raw: unknown): string | undefined {
 
 async function loadActions(): Promise<{ files: number; actions: FirstPartyAction[] }> {
   const files = walkObjectFiles(PACKAGES_DIR).filter(
-    (f) => !SCAFFOLDING_TEMPLATES.includes(relative(REPO_ROOT, f)),
+    (f) => !isScaffoldingTemplate(relative(REPO_ROOT, f)),
   );
   const actions: FirstPartyAction[] = [];
   for (const file of files) {

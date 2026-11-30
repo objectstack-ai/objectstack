@@ -386,7 +386,9 @@ const ACTION_EN = [
   // Placement
   'Placement',
   'Where this action surfaces in the UI.',
-  'No placement selected — this action will not appear on any record or list surface. Tick a placement above, or place it from a view’s bulk actions.',
+  // objectstack#36496: "or place it from a view's bulk actions" dropped — a view
+  // no longer lists bulk actions; `selection` is one of the placements above.
+  'No placement selected — this action will not appear on any record or list surface. Tick a placement above.',
   'Capability-gated on a.b — every placement ticked above hides this action from anyone who does not hold it. Not greyed out and not an error: the button is simply absent, and the server refuses the invocation with a 403 either way. This session does not hold a.b, so the button is hidden from you too — grant it through a permission set to see it in the app.',
   'This session does not hold a.b, so the button is hidden from you too — grant it through a permission set to see it in the app.',
   'Capability-gated on a.b + c.d — every placement ticked above hides this action from anyone who does not hold all of them. Not greyed out and not an error: the button is simply absent, and the server refuses the invocation with a 403 either way.',

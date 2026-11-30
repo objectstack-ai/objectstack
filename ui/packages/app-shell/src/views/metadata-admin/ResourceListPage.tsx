@@ -13,7 +13,7 @@
 
 import * as React from 'react';
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
-import { Plus, Search, RefreshCw, AlertTriangle, Lock, Copy, X } from 'lucide-react';
+import { Plus, Search, RefreshCw, AlertTriangle, Lock, Copy, PackagePlus, X } from 'lucide-react';
 import {
   Button,
   NeutralIconTile,
@@ -26,6 +26,7 @@ import {
 } from '@object-ui/components';
 import { Input } from '@object-ui/components';
 import { Badge } from '@object-ui/components';
+import { Checkbox } from '@object-ui/components';
 import { toast } from 'sonner';
 import {
   Select,
@@ -44,6 +45,9 @@ import { navEntryTitle } from './navEntryTitle.js';
 import { getIcon } from '../../utils/getIcon.js';
 import { MetadataTypeActions } from './MetadataTypeActions.js';
 import { PACKAGE_PICKED_STATE, usePackageCreateAsk } from './PackageCreateAsk.js';
+import { LooseMoveDialog } from './LooseMoveDialog.js';
+import { isLooseRow, looseItemKey, type LooseItem } from './looseMove.js';
+import { fetchPackages } from '../studio-design/packages-io.js';
 import {
   useMetadataClient,
   useMetadataTypes,
@@ -139,7 +143,14 @@ import { useListDraftMarks } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
-import { STUDIO_SOURCE_KEY, studioListSource, studioSourceKind, type StudioSourceKind } from './studioListSource.js';
+import {
+  STUDIO_SOURCE_KEY,
+  isWritablePackageItem,
+  studioListSource,
+  studioSourceKind,
+  useWritablePackageIds,
+  type StudioSourceKind,
+} from './studioListSource.js';
 
 /**
  * objectui#12982 — the Clone dialog of a declaration-only catalog
@@ -303,6 +314,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // names no package and never repairs one into the URL (`?package=X` would
   // move it onto X's leg, `areaLocationRedirect`); only create picks one.
   const allLeg = !!host && host.packageId === null && !envScope;
+  // objectstack#38150 (ADR-0084's amendment of 2026-11-26) — the cross-package
+  // leg offers a "Loose" source value: the rows bound to no package, read by
+  // `isPackageLessItem` exactly (never `classifyProvenance`, which files a
+  // `.custom` pair item and a served overlay as runtime too). Under it a person
+  // who may author selects loose items and moves them into a package.
+  const looseOffered = allLeg;
+  const [looseSelected, setLooseSelected] = React.useState<ReadonlyMap<string, LooseItem>>(() => new Map());
+  const [looseMove, setLooseMove] = React.useState<{ target: { id: string; label: string }; items: LooseItem[] } | null>(null);
   // objectstack ADR-0146 D3 (#28568) — "On top, one surface": with a base open
   // in the area, its list holds the base's items and its paired
   // `<base>.custom` package's items together, each item of the pair marked
@@ -310,6 +329,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // override, "added" for the rest), filterable to those alone. A pending or
   // failed read draws no mark; Setup (no host) reads nothing.
   const customizations = usePackageCustomizations(host?.packageId ?? null);
+  // objectstack#38150 — the packages the author can write, which the Studio
+  // list's Source reads (`studioListSource.ts`). Setup's list asks nothing.
+  const writablePackages = useWritablePackageIds(studioList);
   const pairId = React.useMemo(() => {
     if (!host?.packageId) return null;
     const pair = customizationPackageId(host.packageId);
@@ -774,12 +796,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     customizations.status === 'read' && (markedCount > 0 || customizationTotal(customizations.read) > 0);
   const filteringCustomized = onlyCustomized && showCustomizedFilter;
   // objectstack#37918 — what the Studio list's Source says of a row
-  // (`studioListSource.ts`): its mark first, then its provenance. Its source
+  // (`studioListSource.ts`): its mark first, then whether its package is one
+  // the author can write (objectstack#38150), then its provenance. Its source
   // filter's "modified and new" and "system-shipped" are this, so "only
   // customizations" is folded into it there and not offered beside it.
   const studioKindOf = React.useCallback(
-    (row: ItemRow): StudioSourceKind => studioSourceKind(row.source, markOf(row)),
-    [markOf],
+    (row: ItemRow): StudioSourceKind =>
+      studioSourceKind(row.source, markOf(row), isWritablePackageItem(row.item, writablePackages)),
+    [markOf, writablePackages],
   );
   const sourceOf = React.useCallback(
     (row: ItemRow): 'artifact' | 'runtime' => (studioList ? studioListSource(studioKindOf(row)) : row.source),
@@ -794,6 +818,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     label: (row) => (typeof row.item.label === 'string' ? row.item.label : undefined),
     matches: (row, q) => matchesQuery(row.item, q, searchableFields),
     source: sourceOf,
+    ...(looseOffered ? { loose: (row: ItemRow) => isLooseRow(row.item) } : {}),
     ...(showCustomizedFilter && !studioList ? { customized: (row: ItemRow) => markOf(row) !== null } : {}),
     // objectstack#37359 — a type whose rows name the object they serve is
     // narrowed to one object by `?targetObject=` (the import wizard's Manage).
@@ -828,19 +853,18 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
       <X className="h-3 w-3" aria-hidden="true" />
     </Button>
   ) : null;
-  // objectstack#36903 — a host that says what its empty list means (the
-  // package-less scope, whose list is its source filter's narrowing of the
-  // environment's rows) reads an unsearched, empty list as empty, not as a
-  // search with no match.
+  // objectstack#36903 — a host that says what its empty list means reads an
+  // unsearched, empty list as empty, not as a search with no match.
   const hintedEmpty = !!host?.emptyListHint && !query.trim() && filtered.length === 0;
   // The list context every row link carries to its detail (decision 10).
   const listContext = listContextQuery(listState);
 
   // Compute source + invalid counts for filter / header stats.
   const sourceCounts = React.useMemo(() => {
-    const c = { all: scopedItems.length, artifact: 0, runtime: 0 };
+    const c = { all: scopedItems.length, artifact: 0, runtime: 0, loose: 0 };
     for (const r of scopedItems) {
       c[sourceOf(r)]++;
+      if (isLooseRow(r.item)) c.loose++;
     }
     return c;
   }, [scopedItems, sourceOf]);
@@ -917,6 +941,61 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   };
 
   const refresh = () => setRefreshKey((k) => k + 1);
+
+  // objectstack#38150 — under "Loose", a person who may author selects rows
+  // and moves them: the picker (#38149's ask, nothing pre-selected), then the
+  // confirm step, which reads the door's dry run (`LooseMoveDialog`).
+  const looseSelecting = looseOffered && sourceFilter === 'loose' && canAuthor && !walled;
+  const looseItemOf = React.useCallback(
+    (row: ItemRow): LooseItem => {
+      const member = bundleMemberOf(row.item, config.bundleMemberField);
+      return { type, name: String(row.item[primaryKey] ?? ''), ...(member ? { member } : {}) };
+    },
+    [type, primaryKey, config.bundleMemberField],
+  );
+  // A selection belongs to one type's loose list; leaving it drops it.
+  React.useEffect(() => {
+    setLooseSelected(new Map());
+  }, [type, looseSelecting]);
+  const looseRows = looseSelecting ? filtered : [];
+  const looseAllSelected = looseRows.length > 0 && looseRows.every((row) => looseSelected.has(looseItemKey(looseItemOf(row))));
+  const looseSomeSelected = !looseAllSelected && looseRows.some((row) => looseSelected.has(looseItemKey(looseItemOf(row))));
+  const toggleLoose = (item: LooseItem, on: boolean) => {
+    setLooseSelected((prev) => {
+      const next = new Map(prev);
+      if (on) next.set(looseItemKey(item), item);
+      else next.delete(looseItemKey(item));
+      return next;
+    });
+  };
+  const toggleAllLoose = (on: boolean) => {
+    setLooseSelected((prev) => {
+      const next = new Map(prev);
+      for (const row of looseRows) {
+        const item = looseItemOf(row);
+        if (on) next.set(looseItemKey(item), item);
+        else next.delete(looseItemKey(item));
+      }
+      return next;
+    });
+  };
+  const startLooseMove = async () => {
+    const items = [...looseSelected.values()];
+    if (items.length === 0) return;
+    const target = await askPackage({
+      preselect: null,
+      title: tFormat('engine.looseMove.pick.title', locale, { count: items.length }),
+      description: t('engine.looseMove.pick.description', locale),
+    });
+    if (!target) return;
+    // The confirm names the package as the ask listed it (the list read is the
+    // ask's own, already held); its id when the name cannot be read.
+    const label = await fetchPackages().then(
+      (entries) => entries.find((p) => p.id === target)?.name ?? target,
+      () => target,
+    );
+    setLooseMove({ target: { id: target, label }, items });
+  };
   // objectstack#36896 — × / Back from a detail lands where the list was: the
   // position is kept per list address and restored once the rows are drawn.
   const scrollAnchorRef = useListScrollRestore<HTMLDivElement>(
@@ -1020,12 +1099,14 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // its package, lock and diagnostics are looked up here, never carried on
   // the grid's row.
   const rowInfos = new Map<string, MetadataRowInfo>();
+  // objectstack#38150 — under "Loose" the table leads with the select column.
+  const leadColumns = looseSelecting ? 1 : 0;
   const gridRowsAll = filtered.map((row, i) => {
     const info = metadataRowInfo(row, i);
     rowInfos.set(info.id, info);
     const values: Record<string, unknown> = { id: info.id };
     shownColumns.forEach((c, ci) => {
-      values[metadataGridField(ci)] = gridValue(valueAtPath(row.item, c.key));
+      values[metadataGridField(ci + leadColumns)] = gridValue(valueAtPath(row.item, c.key));
     });
     return values;
   });
@@ -1107,6 +1188,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     return seen;
   };
   const gridColumns: MetadataGridColumn[] = [
+    ...(looseSelecting ? [{ key: SELECT_COLUMN, label: t('engine.looseMove.col.select', locale), width: '64px' }] : []),
     ...shownColumns.map((c, ci) => ({
       key: c.key,
       // The Studio list heads its label-first column by the identity it
@@ -1191,6 +1273,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
         baseName: customizations.baseName ?? '',
         pair: customizations.index.pairId,
       });
+    }
+    // objectstack#38150 — a row its writable package makes "new" was authored
+    // here: its badge is not explained as shipped by a code package.
+    if (row.source === 'artifact' && isWritablePackageItem(row.item, writablePackages)) {
+      return `${t('engine.list.source.runtimeDesc', locale)} (${String(row.item._packageId)})`;
     }
     return provenanceDesc(row);
   };
@@ -1332,8 +1419,25 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
     );
   };
   const cellDraws: Record<string, (value: unknown, rec: unknown) => React.ReactNode> = {};
+  if (looseSelecting) cellDraws[metadataGridField(0)] = (_value, rec) => {
+    const info = rowInfoOf(rec);
+    if (!info) return null;
+    const item = looseItemOf(info.row);
+    return (
+      <span className="inline-flex items-center">
+        <Checkbox
+          checked={looseSelected.has(looseItemKey(item))}
+          onCheckedChange={(on) => toggleLoose(item, on === true)}
+          // The row's click opens the item; the box only selects it.
+          onClick={(e) => e.stopPropagation()}
+          aria-label={tFormat('engine.looseMove.select', locale, { name: info.name })}
+          data-testid={`loose-select-${info.name}`}
+        />
+      </span>
+    );
+  };
   shownColumns.forEach((c, ci) => {
-    cellDraws[metadataGridField(ci)] = (_value, rec) => {
+    cellDraws[metadataGridField(ci + leadColumns)] = (_value, rec) => {
       const info = rowInfoOf(rec);
       if (!info) return null;
       if (ci === 0) return firstCell(info, c);
@@ -1490,6 +1594,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
           <SelectItem value="artifact">
             {tFormat('engine.list.sourceFilter.system', locale, { count: sourceCounts.artifact })}
           </SelectItem>
+          {looseOffered && (
+            <SelectItem value="loose" data-testid="metadata-source-filter-loose">
+              {tFormat('engine.list.sourceFilter.loose', locale, { count: sourceCounts.loose })}
+            </SelectItem>
+          )}
         </SelectContent>
       </Select>
       <div className="relative w-full max-w-xs">
@@ -1573,6 +1682,11 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
               <SelectItem value="all">{t('engine.list.allSources', locale)} ({sourceCounts.all})</SelectItem>
               <SelectItem value="artifact">{t('engine.list.source.artifact', locale)} ({sourceCounts.artifact})</SelectItem>
               <SelectItem value="runtime">{t('engine.list.source.runtime', locale)} ({sourceCounts.runtime})</SelectItem>
+              {looseOffered && (
+                <SelectItem value="loose" data-testid="metadata-source-filter-loose">
+                  {tFormat('engine.list.sourceFilter.loose', locale, { count: sourceCounts.loose })}
+                </SelectItem>
+              )}
             </SelectContent>
           </Select>
           {activation && (
@@ -1771,6 +1885,51 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
             )}
           </Empty>
         )}
+        {/* objectstack#38150 — the "Loose" list's selection bar: select every
+            row the filter shows, and move the selection into a package. */}
+        {!loading && looseSelecting && filtered.length > 0 && (
+          <div
+            className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/30 px-3 py-2"
+            data-testid="loose-selection-bar"
+          >
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={looseAllSelected ? true : looseSomeSelected ? 'indeterminate' : false}
+                onCheckedChange={(on) => toggleAllLoose(on === true)}
+                data-testid="loose-select-all"
+              />
+              {tFormat('engine.looseMove.selectAll', locale, { count: filtered.length })}
+            </label>
+            <span className="text-sm text-muted-foreground" data-testid="loose-selected-count">
+              {tFormat('engine.looseMove.selected', locale, { count: looseSelected.size })}
+            </span>
+            <Button
+              size="sm"
+              className="ml-auto"
+              disabled={looseSelected.size === 0}
+              onClick={() => void startLooseMove()}
+              data-testid="loose-move-start"
+            >
+              <PackagePlus className="mr-1.5 h-3.5 w-3.5" />
+              {t('engine.looseMove.start', locale)}
+            </Button>
+          </div>
+        )}
+        <LooseMoveDialog
+          target={looseMove?.target ?? null}
+          items={looseMove?.items ?? EMPTY_LOOSE_ITEMS}
+          locale={locale}
+          onClose={() => setLooseMove(null)}
+          onMoved={(answer) => {
+            // The answer names the package as the confirm's title did: the
+            // label the dialog was opened on, the id only when no name was read.
+            const pkgLabel = looseMove?.target.label ?? answer.targetPackageId;
+            setLooseMove(null);
+            setLooseSelected(new Map());
+            toast.success(tFormat('engine.looseMove.moved', locale, { count: answer.moved.length, package: pkgLabel }));
+            refresh();
+          }}
+        />
         {!loading && filtered.length > 0 && (
           // objectstack#36897 — every type's list is the same table: the
           // record list's `ObjectGrid`, fed the rows above in their order
@@ -1937,6 +2096,9 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
 
 /** The page columns after the list's own (`metadataListGrid.ts` keys none of them as a field). */
 const CHANGED_COLUMN = '__changed';
+/** objectstack#38150 — the select column of the "Loose" list, first when drawn. */
+const SELECT_COLUMN = '__select';
+const EMPTY_LOOSE_ITEMS: readonly LooseItem[] = [];
 const SOURCE_COLUMN = '__source';
 const CONTROLS_COLUMN = '__controls';
 

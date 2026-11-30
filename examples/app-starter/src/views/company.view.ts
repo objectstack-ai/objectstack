@@ -13,7 +13,7 @@ export const CompanyViews = defineView({
   list: {
     label: 'All Companies',
     type: 'grid',
-    data: { provider: 'object', object: 'starter_company' },
+    data: { provider: 'object', object: 'biz_company' },
     columns: [
       { field: 'name' },
       { field: 'type' },
@@ -27,7 +27,7 @@ export const CompanyViews = defineView({
     all: {
       label: 'All Companies',
       type: 'grid',
-      data: { provider: 'object', object: 'starter_company' },
+      data: { provider: 'object', object: 'biz_company' },
       columns: [
         { field: 'name' },
         { field: 'type' },
@@ -40,7 +40,7 @@ export const CompanyViews = defineView({
     by_type: {
       label: 'Companies by Type',
       type: 'kanban',
-      data: { provider: 'object', object: 'starter_company' },
+      data: { provider: 'object', object: 'biz_company' },
       columns: ['name', 'industry', 'phone'],
       kanban: {
         groupByField: 'type',

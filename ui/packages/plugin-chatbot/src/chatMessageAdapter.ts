@@ -90,7 +90,7 @@ import type {
  */
 type RuntimeOnlyMessageKeys = Pick<
   RuntimeChatMessage,
-  'charts' | 'recordCitations' | 'draftReview'
+  'charts' | 'recordCitations' | 'draftReview' | 'turnId' | 'turnEnd'
 >;
 
 /**

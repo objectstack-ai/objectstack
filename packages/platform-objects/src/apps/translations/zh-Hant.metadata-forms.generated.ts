@@ -78,7 +78,11 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       relatedLists: {
         label: "記錄頁頁籤",
-        helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在 Studio 的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
+        helpText: "記錄頁在概覽之後顯示的頁籤，依順序排列。每一項是子物件名稱（例如 task）；當該子物件與本物件有多個關係時寫 object.field；也可以是內建頁籤（sys_attachment、sys_approval_request、sys_activity），或帶自己標題和欄位的一項（在應用搭建的物件設定裡設定）。一旦列出任何一項，未列出的相關清單就不顯示頁籤（其他套件新增的清單也一樣），直到本物件列出它；附件只有列出時才顯示。為空時，所有清單依預設順序顯示。不對應任何指向本物件之關係的名稱，在儲存物件時會被拒絕。"
+      },
+      pinOverview: {
+        label: "Pin Overview",
+        helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
       searchableFields: {
         label: "可搜尋欄位",
@@ -611,6 +615,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "actionLayout.record": {
         label: "記錄",
         helpText: "記錄頁頭（記錄頁、側邊預覽、手機底欄），寫作 {\"pinned\": [...], \"more\": [...]}：放在記錄頁頭或其「更多」選單中的動作名稱。最多固定 3 個。os validate 會拒絕不是本物件動作、或未放在記錄頁上的名稱；這樣的名稱什麼也不顯示。"
+      },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
       },
       editMode: {
         label: "編輯方式",
@@ -2999,7 +3007,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       variables: {
         label: "變數",
-        description: "宣告的變數。Studio 會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
+        description: "宣告的變數。應用搭建會將其呈現為提示，並在必填時由 sendTemplate() 驗證。"
       },
       delivery_overrides: {
         label: "傳送覆寫項目",
@@ -3365,7 +3373,7 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       },
       label: {
         label: "顯示名稱",
-        helpText: "Studio 中顯示的名稱"
+        helpText: "在應用搭建中顯示的名稱"
       },
       description: {
         label: "描述",
@@ -3556,6 +3564,27 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "source.metadataFields": {
         label: "Filter fields",
         helpText: "Fields kept beside each passage, so a search can filter on them (for example a status or an owner). Each one must be a field you may query."
+      },
+      "source.documentBy": {
+        label: "Document unit",
+        helpText: "Optional. The field that links each record to the parent record it is a part of (a clause to its policy): a lookup or master-detail field, single-valued, also listed in Filter fields. A record-level search then answers one hit per parent instead of one per record; a record with no parent is its own hit. The index is unchanged and nothing is rebuilt."
+      },
+      "source.affinity": {
+        label: "Order for the asker",
+        helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "檢索",
+        helpText: "檢索此來源時如何查找段落。留空則使用儲存的預設方式。修改它不會觸發重建。"
+      },
+      "source.retrieval.mode": {
+        label: "檢索方式",
+        helpText: "留空：使用儲存的預設方式（turso 和 pgvector 為混合）。向量依含義排序段落；關鍵字依段落包含的詞語排序，不呼叫嵌入服務，適合文件編號或條款編號；混合則合併兩者。儲存不支援的方式在儲存時會被拒絕。",
+        options: {
+          vector: "僅向量（依含義）",
+          keyword: "僅關鍵字（依詞語）",
+          hybrid: "混合（兩者）"
+        }
       },
       "source.where": {
         label: "Records to index",

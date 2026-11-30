@@ -47,34 +47,57 @@
   .eb-tabs button { all: unset; cursor: pointer; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--color-border-line); font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
   .eb-tabs button[aria-selected="true"] { color: var(--color-fg); border-color: currentColor; font-weight: var(--cds-font-weight-medium); }
   .eb-tabs button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-  .eb[data-repo="objectstack"] [data-repo-only="cloud"], .eb[data-repo="cloud"] [data-repo-only="objectstack"] { display: none; }
+  .eb:not(.eb-on-cloud) [data-repo-only="cloud"], .eb.eb-on-cloud [data-repo-only="objectstack"] { display: none; }
+  .eb-tabs button[aria-pressed="true"] { color: var(--color-fg); border-color: currentColor; font-weight: var(--cds-font-weight-medium); }
+  .eb.eb-graded .eb-gcol { display: none; }
+  .eb-cbtn { all: unset; cursor: pointer; display: inline-block; margin-top: 4px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); border: 1px solid var(--color-border-line); border-radius: 999px; padding: 0 8px; white-space: nowrap; }
+  .eb-cbtn[aria-expanded="true"] { color: var(--color-fg); border-color: currentColor; }
+  .eb-cbtn:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  tr.eb-cards > td { background: color-mix(in srgb, var(--color-panel) 96%, var(--color-fg) 4%); padding-top: 0; }
+  .eb-clist { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); }
+  .eb-clist td { padding: 3px var(--cds-pad-sm); border-bottom: 1px dashed var(--color-border-line); vertical-align: top; }
+  .eb-clist tr:last-child td { border-bottom: 0; }
+  .eb-clist td.eb-ct { min-width: 14rem; }
+  .eb-clist td.eb-cm { color: var(--color-fg-muted); white-space: nowrap; }
+  .eb-clist a { color: inherit; font-variant-numeric: tabular-nums; }
+  .eb-defs { margin: 0; padding-left: 1.2rem; max-width: 80ch; }
+  .eb-defs li { margin: 2px 0; }
+  .eb-defs code { word-break: break-all; }
   [data-dash-source-state=refreshing] { opacity: .5; }
 </style>
 
-<div class="eb" data-repo="objectstack">
+<div class="eb">
   <header id="eb-head" class="eb-sticky" style="display:grid;gap:var(--cds-gap-sm)">
     <h1 class="eb-title">ObjectStack 专题与任务看板</h1>
     <div class="eb-tabs" role="tablist" aria-label="仓库">
       <button type="button" role="tab" data-tab="objectstack" aria-selected="true">objectstack 仓库</button>
       <button type="button" role="tab" data-tab="cloud" aria-selected="false">cloud 仓库</button>
     </div>
+    <div class="eb-tabs eb-grades" role="group" aria-label="按级别看">
+      <button type="button" data-grade="all" aria-pressed="true">全部</button>
+      <button type="button" data-grade="p1" aria-pressed="false">p1</button>
+      <button type="button" data-grade="p2" aria-pressed="false">p2</button>
+      <button type="button" data-grade="p3" aria-pressed="false">p3</button>
+    </div>
     <p class="eb-lead" data-read lang="zh-CN" data-repo-only="objectstack">
       <b data-draw="active" data-source="activeCount">—</b> 个专题在推进。共有
-      <b data-draw="open" data-source="totOpen">—</b> 张未完成的卡，其中 p1
-      <b data-draw="p1" data-source="totP1">—</b> 张；在做
-      <b data-draw="doing" data-source="totDoing">—</b> 张，排队
-      <b data-draw="queue" data-source="totQueue">—</b> 张，阻塞
+      <b data-draw="open" data-source="totOpen">—</b> 张未完成的<span data-draw="gradeWord">—</span>卡<span class="eb-allonly">，其中 p1
+      <b data-draw="p1" data-source="totP1">—</b> 张</span>；可派
+      <b data-draw="ready" data-source="totReady">—</b> 张，在做
+      <b data-draw="doing" data-source="totDoing">—</b> 张，阻塞
       <b data-draw="blocked" data-source="totBlocked">—</b> 张，等你裁决
-      <b data-draw="decide" data-source="totDecide">—</b> 张。
+      <b data-draw="decide" data-source="totDecide">—</b> 张，搁置
+      <b data-draw="hold" data-source="totHold">—</b> 张。
     </p>
     <p class="eb-lead" data-read lang="zh-CN" data-repo-only="cloud">
       <b data-draw="activeC" data-source="activeCountC">—</b> 个专题在推进。共有
-      <b data-draw="openC" data-source="totOpenC">—</b> 张未完成的卡，其中 p1
-      <b data-draw="p1C" data-source="totP1C">—</b> 张；在做
-      <b data-draw="doingC" data-source="totDoingC">—</b> 张，排队
-      <b data-draw="queueC" data-source="totQueueC">—</b> 张，阻塞
+      <b data-draw="openC" data-source="totOpenC">—</b> 张未完成的<span data-draw="gradeWordC">—</span>卡<span class="eb-allonly">，其中 p1
+      <b data-draw="p1C" data-source="totP1C">—</b> 张</span>；可派
+      <b data-draw="readyC" data-source="totReadyC">—</b> 张，在做
+      <b data-draw="doingC" data-source="totDoingC">—</b> 张，阻塞
       <b data-draw="blockedC" data-source="totBlockedC">—</b> 张，等你裁决
-      <b data-draw="decideC" data-source="totDecideC">—</b> 张。
+      <b data-draw="decideC" data-source="totDecideC">—</b> 张，搁置
+      <b data-draw="holdC" data-source="totHoldC">—</b> 张。
     </p>
     <p class="eb-legend" data-draw="legend"></p>
   </header>
@@ -88,9 +111,16 @@
             <th>area · 专题 · 专题以外的任务</th>
             <th>状态</th>
             <th class="num">未完成</th>
-            <th class="num">p1</th>
-            <th class="num">p2</th>
-            <th class="num">p3</th>
+            <th class="num">可派</th>
+            <th class="num">在做</th>
+            <th class="num">阻塞</th>
+            <th class="num">待你裁</th>
+            <th class="num">搁置</th>
+            <th class="num" title="待合并，已有 assignee 的排队卡，待分诊">其他</th>
+            <th class="num">无状态</th>
+            <th class="num eb-gcol">p1</th>
+            <th class="num eb-gcol">p2</th>
+            <th class="num eb-gcol">p3</th>
             <th class="num">已完成</th>
             <th class="num">关联卡</th>
             <th class="num">未挂靠</th>
@@ -99,7 +129,7 @@
         <tbody data-draw="boardRows"></tbody>
       </table>
     </div>
-    <p class="eb-note">快照时间 <span data-draw="asof" data-source="areas">—</span>，分诊每 3 小时从 GitHub 重新读取。按北极星的 8 个 area 分组：每组先列这个 area 的专题（子专题缩进在父专题下，点 ▾ 收起），最后一行是这个 area 里不属于任何专题的未完成卡。组标题的数字 = 本组顶层专题的未完成卡 + 专题以外的卡。专题的「关联卡」= 子卡、子卡的子卡，加上正文写明属于该专题但没挂上的未完成卡（「未挂靠」列）；父专题的数字包含子专题的卡。专题 = 标 <code>pm:epic</code>、标题以「专题」或 [Epic] 开头，或挂着未完成子卡的追踪卡；只列未关闭的。</p>
+    <p class="eb-note">快照时间 <span data-draw="asof" data-source="areas">—</span>，分诊每 3 小时从 GitHub 重新读取。按北极星的 8 个 area 分组：每组先列这个 area 的专题（子专题缩进在父专题下，点 ▾ 收起），最后一行是这个 area 里不属于任何专题的未完成卡。组标题的数字 = 本组顶层专题的未完成卡 + 专题以外的卡；页面上每个数字都跟着顶部的「全部 / p1 / p2 / p3」切换。点一行的「p1·p2」按钮，列出这一行里每张 p1、p2 卡。专题的「关联卡」= 子卡、子卡的子卡，加上正文写明属于该专题但没挂上的未完成卡（「未挂靠」列）；父专题的数字包含子专题的卡。专题 = 标 <code>pm:epic</code>、标题以「专题」或 [Epic] 开头，或挂着未完成子卡的追踪卡；只列未关闭的。</p>
   </section>
 
   <section id="eb-board-cloud" data-repo-only="cloud">
@@ -111,9 +141,16 @@
             <th>area · 专题 · 专题以外的任务</th>
             <th>状态</th>
             <th class="num">未完成</th>
-            <th class="num">p1</th>
-            <th class="num">p2</th>
-            <th class="num">p3</th>
+            <th class="num">可派</th>
+            <th class="num">在做</th>
+            <th class="num">阻塞</th>
+            <th class="num">待你裁</th>
+            <th class="num">搁置</th>
+            <th class="num" title="待合并，已有 assignee 的排队卡，待分诊">其他</th>
+            <th class="num">无状态</th>
+            <th class="num eb-gcol">p1</th>
+            <th class="num eb-gcol">p2</th>
+            <th class="num eb-gcol">p3</th>
             <th class="num">已完成</th>
             <th class="num">关联卡</th>
             <th class="num">未挂靠</th>
@@ -122,7 +159,25 @@
         <tbody data-draw="boardRowsCloud"></tbody>
       </table>
     </div>
-    <p class="eb-note">快照时间 <span data-draw="asofCloud" data-source="areas_cloud">—</span>，分诊每 3 小时从 GitHub 重新读取。按 cloud 仓库的 9 个 area 分组（<code>docs/strategy/core-functions.md</code>）：每组先列这个 area 的专题（子专题缩进在父专题下，点 ▾ 收起），最后一行是这个 area 里不属于任何专题的未完成卡。组标题的数字 = 本组顶层专题的未完成卡 + 专题以外的卡。专题的「关联卡」= 子卡、子卡的子卡，加上正文写明属于该专题但没挂上的未完成卡（「未挂靠」列）；父专题的数字包含子专题的卡。专题 = 标 <code>pm:epic</code>、标题以「专题」或 [Epic] 开头，或挂着未完成子卡的追踪卡；只列未关闭的。</p>
+    <p class="eb-note">快照时间 <span data-draw="asofCloud" data-source="areas_cloud">—</span>，分诊每 3 小时从 GitHub 重新读取。按 cloud 仓库的 9 个 area 分组（<code>docs/strategy/core-functions.md</code>）：每组先列这个 area 的专题（子专题缩进在父专题下，点 ▾ 收起），最后一行是这个 area 里不属于任何专题的未完成卡。组标题的数字 = 本组顶层专题的未完成卡 + 专题以外的卡；页面上每个数字都跟着顶部的「全部 / p1 / p2 / p3」切换。点一行的「p1·p2」按钮，列出这一行里每张 p1、p2 卡。专题的「关联卡」= 子卡、子卡的子卡，加上正文写明属于该专题但没挂上的未完成卡（「未挂靠」列）；父专题的数字包含子专题的卡。专题 = 标 <code>pm:epic</code>、标题以「专题」或 [Epic] 开头，或挂着未完成子卡的追踪卡；只列未关闭的。</p>
+  </section>
+
+  <section id="eb-defs" aria-label="口径">
+    <p class="eb-note" lang="zh-CN">每个数字都能用 GitHub 查询复现，口径如下。每张卡只落一个状态，看它挂着的第一个状态标签，先后是 <code>needs-user-decision</code> / <code>pm:awaiting-maintainer</code>、<code>pm:dispatched</code>、<code>pm:awaiting-merge</code>、<code>pm:queue</code>、<code>pm:blocked</code>、<code>pm:on-hold</code>、<code>pm:retriage</code> / <code>pm:triage</code>：</p>
+    <ul class="eb-defs eb-note" data-read lang="zh-CN">
+      <li>级别：p1 含 p0，p2、p3 看 <code>priority:*</code> 标签；没有级别标签的卡只在「全部」里计数。</li>
+      <li>待你裁 = 挂 <code>needs-user-decision</code> 或 <code>pm:awaiting-maintainer</code> 的卡。</li>
+      <li>在做 = 挂 <code>pm:dispatched</code> 的卡。</li>
+      <li>可派 = 挂 <code>pm:queue</code>、没有 assignee、且没有仍未解除的 Blocked-by 目标的卡。</li>
+      <li>阻塞 = 挂 <code>pm:blocked</code> 的卡，加上挂 <code>pm:queue</code> 但有仍未解除的 Blocked-by 目标的卡。</li>
+      <li>搁置 = 挂 <code>pm:on-hold</code> 的卡。</li>
+      <li>其他 = 挂 <code>pm:awaiting-merge</code>（待合并）的卡、挂 <code>pm:queue</code> 但已有 assignee 的卡，以及只挂 <code>pm:triage</code> 或 <code>pm:retriage</code> 的卡。</li>
+      <li>无状态 = 以上标签一个都没挂的卡，多半是漏了分诊。</li>
+      <li>Blocked-by 目标是卡正文或评论里行首 <code>Blocked-by: #N</code> 写的卡（p3 和无级别的卡只读正文），issue 关闭即解除、PR 合并才解除，读不到的目标按未解除算。</li>
+      <li>可派的查询（p2，objectstack 仓库）：<code>repo:objectstack-ai/objectstack is:issue is:open label:pm:queue label:priority:p2 no:assignee -label:needs-user-decision -label:pm:awaiting-maintainer -label:pm:dispatched -label:pm:awaiting-merge</code>，p1 把级别换成 <code>label:priority:p1,priority:p0</code>，cloud 把仓库换成 <code>objectstack-ai/cloud</code>，再从结果里去掉 Blocked-by 目标仍未解除的卡。</li>
+      <li>area 组按专题归组：专题里的卡跟着专题自己的 area 算，不看卡上的 <code>area:*</code> 标签，所以本组数字和加上 <code>label:area:X</code> 的查询会差出「本组专题里挂着别的 area 的卡」和「挂着本 area 却在别组专题里的卡」。</li>
+      <li>点开的卡列表只列 p1、p2 卡（p1 在前，再按可派、在做、待合并、其他、阻塞、搁置、待你裁、无状态排），持有席位取最新一条 <code>Claim:</code> 评论的 <code>Seat:</code> 行，没有就写 assignee 账号，没有 assignee 就空着。</li>
+    </ul>
   </section>
 </div>
 
@@ -131,74 +186,128 @@
   const AREA_ORDER_C = ['control', 'environment', 'marketplace', 'ai', 'enterprise', 'security', 'ops', 'ux', 'fleet'];
   const AREA_NAME_C = { control: '云控制台', environment: '云环境', marketplace: '市场与发布', ai: '云端 AI', enterprise: '企业版', security: '云端安全', ops: '运维与上线', fleet: '车队工具', ux: '体验', '—': '未定 area' };
   const AREA_NAME = { ai: 'AI', build: '搭建', data: '数据与权限', workflow: '流程与集成', ux: '体验', package: '包与安装', fleet: '车队', cloud: '云相关', '—': '未定 area' };
-  const ST = ['doing', 'queue', 'blocked', 'hold', 'decide', 'none'];
+  // The datasets' grade × state cells (`topic-board.mjs` header "Grade × state"): one column per `<grade>_<state>`.
+  const GRADES = ['p1', 'p2', 'p3', 'un'];
+  const CELLS = ['ready', 'queued', 'waitq', 'doing', 'merge', 'blocked', 'hold', 'decide', 'none'];
+  const PICKS = ['p1', 'p2', 'p3'];
+  const LISTED = ['p1', 'p2'];
+  const STATE_LABEL = { ready: '可派', queued: '排队·不可派', waitq: '阻塞（排队中）', doing: '在做', merge: '待合并', blocked: '阻塞', hold: '搁置', decide: '待你裁', none: '无状态' };
   const segs = [
-    { key: 'doing', label: '在做', color: () => dash.colors[0] },
-    { key: 'queue', label: '排队', color: () => dash.colors[1] },
-    { key: 'blocked', label: '阻塞', color: () => dash.colors[2] },
-    { key: 'hold', label: '搁置', color: () => dash.colors[3] },
-    { key: 'decide', label: '待裁决', color: () => dash.colors[4] },
-    { key: 'none', label: '无状态', color: () => dash.colors[5] },
+    { key: 'ready', label: '可派' },
+    { key: 'doing', label: '在做' },
+    { key: 'blocked', label: '阻塞' },
+    { key: 'decide', label: '待你裁' },
+    { key: 'hold', label: '搁置' },
+    { key: 'other', label: '其他' },
+    { key: 'none', label: '无状态' },
   ];
+  const segColor = (i) => dash.colors[i % dash.colors.length];
+  const SEG_KEYS = segs.map((g) => g.key);
+
+  /** The grade the switch picks: 'p1' | 'p2' | 'p3', or null for 全部. */
+  const pickOf = (params) => (PICKS.includes(params?.grade) ? params.grade : null);
+  const gradesFor = (pick) => (pick ? [pick] : GRADES);
+  const cnt = (r, gs, ss) => { let n = 0; for (const g of gs) for (const s of ss) n += +r[g + '_' + s] || 0; return n; };
+  /** A row's numbers under one pick: every column the table shows. */
+  const view = (r, pick) => {
+    const gs = gradesFor(pick);
+    const c = (...ss) => cnt(r, gs, ss);
+    const open = c(...CELLS);
+    const closed = gs.reduce((a, g) => a + (+r['closed_' + g] || 0), 0);
+    return {
+      open, ready: c('ready'), doing: c('doing'), blocked: c('blocked', 'waitq'), decide: c('decide'), hold: c('hold'),
+      other: c('queued', 'merge'), none: c('none'),
+      p1: cnt(r, ['p1'], CELLS), p2: cnt(r, ['p2'], CELLS), p3: cnt(r, ['p3'], CELLS),
+      closed, total: open + closed, unlinked: gs.reduce((a, g) => a + (+r['unlinked_' + g] || 0), 0),
+    };
+  };
   const areaKey = (a) => (String(a || '').replace(/^（.*）$/, '') || '—');
   const rootsOf = (epics) => { const known = new Set(epics.map((r) => r.epic)); return epics.filter((r) => r.parent == null || !known.has(r.parent)); };
-  const total = (key) => (epics, areas) => d3.sum(rootsOf(epics), (r) => +r[key] || 0) + d3.sum(areas, (r) => +r[key] || 0);
-  dash.calc('activeCount', { inputs: ['epics'], title: '在推进的专题数', description: '状态为「进行中」的专题个数。', fn: (epics) => epics.filter((r) => r.state === '进行中').length });
-  dash.calc('totOpen', { inputs: ['epics', 'areas'], title: '未完成卡数', description: '顶层专题的未完成关联卡 + 专题以外的未完成卡。', fn: total('open') });
-  dash.calc('totP1', { inputs: ['epics', 'areas'], title: 'p1 卡数', description: '同上口径的 p1（含 p0）。', fn: total('p1') });
-  dash.calc('totDoing', { inputs: ['epics', 'areas'], title: '在做卡数', description: '挂 pm:dispatched 的卡。', fn: total('doing') });
-  dash.calc('totQueue', { inputs: ['epics', 'areas'], title: '排队卡数', description: '挂 pm:queue 的卡。', fn: total('queue') });
-  dash.calc('totBlocked', { inputs: ['epics', 'areas'], title: '阻塞卡数', description: '挂 pm:blocked 的卡。', fn: total('blocked') });
-  dash.calc('totDecide', { inputs: ['epics', 'areas'], title: '待裁决卡数', description: '挂 needs-user-decision 或 pm:awaiting-maintainer 的卡。', fn: total('decide') });
+  const sumOver = (epics, areas, pick, states) => d3.sum(rootsOf(epics), (r) => cnt(r, gradesFor(pick), states)) + d3.sum(areas, (r) => cnt(r, gradesFor(pick), states));
+  const activeOf = (epics, pick) => epics.filter((r) => r.state === '进行中' && (!pick || cnt(r, [pick], CELLS) > 0)).length;
 
-  dash.calc('activeCountC', { inputs: ['epics_cloud'], title: '在推进的专题数', description: '状态为「进行中」的专题个数。', fn: (epics) => epics.filter((r) => r.state === '进行中').length });
-  dash.calc('totOpenC', { inputs: ['epics_cloud', 'areas_cloud'], title: '未完成卡数', description: '顶层专题的未完成关联卡 + 专题以外的未完成卡。', fn: total('open') });
-  dash.calc('totP1C', { inputs: ['epics_cloud', 'areas_cloud'], title: 'p1 卡数', description: '同上口径的 p1（含 p0）。', fn: total('p1') });
-  dash.calc('totDoingC', { inputs: ['epics_cloud', 'areas_cloud'], title: '在做卡数', description: '挂 pm:dispatched 的卡。', fn: total('doing') });
-  dash.calc('totQueueC', { inputs: ['epics_cloud', 'areas_cloud'], title: '排队卡数', description: '挂 pm:queue 的卡。', fn: total('queue') });
-  dash.calc('totBlockedC', { inputs: ['epics_cloud', 'areas_cloud'], title: '阻塞卡数', description: '挂 pm:blocked 的卡。', fn: total('blocked') });
-  dash.calc('totDecideC', { inputs: ['epics_cloud', 'areas_cloud'], title: '待裁决卡数', description: '挂 needs-user-decision 或 pm:awaiting-maintainer 的卡。', fn: total('decide') });
+  for (const [sfx, E, A] of [['', 'epics', 'areas'], ['C', 'epics_cloud', 'areas_cloud']]) {
+    dash.calc('activeCount' + sfx, { inputs: [E], title: '在推进的专题数', description: '状态为「进行中」的专题个数；选了级别时只数有这个级别未完成卡的专题。', fn: (epics) => activeOf(epics, pickOf(dash.params())) });
+    dash.calc('totOpen' + sfx, { inputs: [E, A], title: '未完成卡数', description: '顶层专题的未完成关联卡 + 专题以外的未完成卡，按顶部选的级别。', fn: (epics, areas) => sumOver(epics, areas, pickOf(dash.params()), CELLS) });
+    dash.calc('totP1' + sfx, { inputs: [E, A], title: 'p1 卡数', description: '同上口径的 p1（含 p0）。', fn: (epics, areas) => sumOver(epics, areas, 'p1', CELLS) });
+    dash.calc('totReady' + sfx, { inputs: [E, A], title: '可派卡数', description: '挂 pm:queue、没有 assignee、没有未解除 Blocked-by 目标的卡，按顶部选的级别。', fn: (epics, areas) => sumOver(epics, areas, pickOf(dash.params()), ['ready']) });
+    dash.calc('totDoing' + sfx, { inputs: [E, A], title: '在做卡数', description: '挂 pm:dispatched 的卡，按顶部选的级别。', fn: (epics, areas) => sumOver(epics, areas, pickOf(dash.params()), ['doing']) });
+    dash.calc('totBlocked' + sfx, { inputs: [E, A], title: '阻塞卡数', description: '挂 pm:blocked 的卡，加上挂 pm:queue 但有未解除 Blocked-by 目标的卡，按顶部选的级别。', fn: (epics, areas) => sumOver(epics, areas, pickOf(dash.params()), ['blocked', 'waitq']) });
+    dash.calc('totDecide' + sfx, { inputs: [E, A], title: '待裁决卡数', description: '挂 needs-user-decision 或 pm:awaiting-maintainer 的卡，按顶部选的级别。', fn: (epics, areas) => sumOver(epics, areas, pickOf(dash.params()), ['decide']) });
+    dash.calc('totHold' + sfx, { inputs: [E, A], title: '搁置卡数', description: '挂 pm:on-hold 的卡，按顶部选的级别。', fn: (epics, areas) => sumOver(epics, areas, pickOf(dash.params()), ['hold']) });
+  }
 
   const fmt = d3.format(',');
   function single(name, id) {
     dash.draw(name, (el) => { const s = dash.data(id); el.textContent = s.status === 'ok' && s.data != null ? fmt(s.data) : '—'; });
   }
-  single('active', 'activeCount'); single('open', 'totOpen'); single('p1', 'totP1');
-  single('activeC', 'activeCountC'); single('openC', 'totOpenC'); single('p1C', 'totP1C');
-  single('doingC', 'totDoingC'); single('queueC', 'totQueueC'); single('blockedC', 'totBlockedC'); single('decideC', 'totDecideC');
-  single('doing', 'totDoing'); single('queue', 'totQueue'); single('blocked', 'totBlocked'); single('decide', 'totDecide');
+  for (const sfx of ['', 'C']) {
+    single('active' + sfx, 'activeCount' + sfx); single('open' + sfx, 'totOpen' + sfx); single('p1' + sfx, 'totP1' + sfx);
+    single('ready' + sfx, 'totReady' + sfx); single('doing' + sfx, 'totDoing' + sfx); single('blocked' + sfx, 'totBlocked' + sfx);
+    single('decide' + sfx, 'totDecide' + sfx); single('hold' + sfx, 'totHold' + sfx);
+  }
+  for (const name of ['gradeWord', 'gradeWordC']) dash.draw(name, (el) => { const pick = pickOf(dash.params()); el.textContent = pick ? ` ${pick} ` : ''; });
   dash.draw('asofCloud', (el) => { const s = dash.data('areas_cloud'); el.textContent = s.status === 'ok' && s.data.length ? s.data[0].asof : '—'; });
   dash.draw('asof', (el) => { const s = dash.data('areas'); el.textContent = s.status === 'ok' && s.data.length ? s.data[0].asof : '—'; });
   dash.draw('legend', (el) => {
-    el.replaceChildren(...segs.map((g) => { const s = document.createElement('span'); s.style.setProperty('--sw', g.color()); s.textContent = g.label; return s; }));
+    el.replaceChildren(...segs.map((g, i) => { const s = document.createElement('span'); s.style.setProperty('--sw', segColor(i)); s.textContent = g.label; return s; }));
   });
+
+  // The grade switch: a page filter no query names, so a pick redraws at once and fetches nothing.
+  // One-writer: outside a drawing this page only listens and sets `class`, `style`, `hidden` and `aria-*` —
+  // the attributes the Data type's one-writer guide lists as a script's own outside a drawing; `onData` is
+  // where its guide puts the `hidden` that shows or hides a drawing's container (`.eb-allonly` wraps `p1`).
+  dash.onData(() => {
+    const pick = pickOf(dash.params());
+    for (const b of document.querySelectorAll('.eb-grades [data-grade]')) b.setAttribute('aria-pressed', String((b.dataset.grade === 'all' ? null : b.dataset.grade) === pick));
+    for (const el of document.querySelectorAll('.eb')) el.classList.toggle('eb-graded', pick !== null);
+    for (const el of document.querySelectorAll('.eb-allonly')) el.hidden = pick !== null;
+  });
+  for (const b of document.querySelectorAll('.eb-grades [data-grade]')) {
+    b.addEventListener('click', () => {
+      dash.setParams({ grade: b.dataset.grade === 'all' ? null : b.dataset.grade });
+      try { localStorage.setItem('eb-grade', b.dataset.grade); } catch (e) {}
+    });
+  }
+  try { const saved = localStorage.getItem('eb-grade'); if (PICKS.includes(saved)) dash.setParams({ grade: saved }); } catch (e) {}
 
   const head = document.getElementById('eb-head');
   const setHH = () => document.documentElement.style.setProperty('--eb-hh', (window.matchMedia('(max-width: 760px)').matches ? 0 : head.offsetHeight) + 'px');
   if (window.ResizeObserver) new ResizeObserver(setHH).observe(head);
   setHH();
 
-  const stack = (r) => {
-    const n = d3.sum(ST, (k) => +r[k] || 0);
+  const stack = (v) => {
+    const n = d3.sum(SEG_KEYS, (k) => v[k] || 0);
     const bar = document.createElement('div'); bar.className = 'eb-stack';
     if (!n) return bar;
-    for (const g of segs) {
-      const v = +r[g.key] || 0; if (!v) continue;
-      const i = document.createElement('i'); i.style.width = (100 * v / n).toFixed(1) + '%'; i.style.background = g.color();
-      i.title = `${g.label} ${v}`; bar.appendChild(i);
-    }
+    segs.forEach((g, idx) => {
+      const x = v[g.key] || 0; if (!x) return;
+      const i = document.createElement('i'); i.style.width = (100 * x / n).toFixed(1) + '%'; i.style.background = segColor(idx);
+      i.title = `${g.label} ${x}`; bar.appendChild(i);
+    });
     return bar;
   };
   const pillClass = { '进行中': 'run', '暂停': 'hold', '子卡已清空': 'done', '未拆卡': 'done' };
   const collapsed = new Set();
+  const opened = new Set();
+  /** A row's listed cards: an array in the dataset (a JSON text is read too, never trusted further). */
+  const cardsOf = (r) => {
+    let c = r.cards;
+    if (typeof c === 'string') { try { c = JSON.parse(c); } catch (e) { c = []; } }
+    return Array.isArray(c) ? c : [];
+  };
+  const listedFor = (r, pick) => (pick && !LISTED.includes(pick) ? [] : cardsOf(r).filter((c) => (pick ? c.grade === pick : LISTED.includes(c.grade))));
 
-  const makeBoard = (EID, AID, ORDER, NAMES) => (tb) => {
+  const makeBoard = (EID, AID, ORDER, NAMES, REPO) => (tb) => {
     const se = dash.data(EID), sa = dash.data(AID);
     tb.replaceChildren();
     if (se.status !== 'ok' || sa.status !== 'ok') return;
     const epics = se.data, areas = sa.data;
+    const pick = pickOf(dash.params());
+    const V = new Map();
+    const v = (r) => { if (!V.has(r)) V.set(r, view(r, pick)); return V.get(r); };
     const rank = { '进行中': 0, '暂停': 1, '未拆卡': 2, '子卡已清空': 3 };
-    const order = (a, b) => (rank[a.state] ?? 9) - (rank[b.state] ?? 9) || b.open - a.open || a.epic - b.epic;
+    const order = (a, b) => (rank[a.state] ?? 9) - (rank[b.state] ?? 9) || v(b).open - v(a).open || a.epic - b.epic;
     const known = new Set(epics.map((r) => r.epic));
     const kids = new Map();
     for (const r of epics) { const p = r.parent != null && known.has(r.parent) ? r.parent : null; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(r); }
@@ -209,6 +318,8 @@
     for (const a of rest.keys()) if (!groups.has(a)) groups.set(a, []);
     const keys = [...groups.keys()].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
     const countDesc = (n) => (kids.get(n) || []).reduce((x, r) => x + 1 + countDesc(r.epic), 0);
+    const legacy = [...epics, ...areas].some((r) => !('p1_ready' in r));
+    const COLS = 17;
 
     const row = (cls, key) => { const tr = document.createElement('tr'); if (cls) tr.className = cls; tr.dataset.key = key; return tr; };
     const cell = (tr, text, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; c.textContent = text; tr.appendChild(c); return c; };
@@ -219,18 +330,59 @@
       t.addEventListener('click', () => { open ? collapsed.add(key) : collapsed.delete(key); render(); });
       return t;
     };
-    const nums = (tr, r, withProgress) => {
-      cell(tr, String(r.open ?? 0), 'num'); cell(tr, String(r.p1 ?? 0), +r.p1 > 0 ? 'num eb-p1' : 'num');
-      cell(tr, String(r.p2 ?? 0), 'num'); cell(tr, String(r.p3 ?? 0), 'num');
-      if (withProgress) { cell(tr, String(r.closed), 'num'); cell(tr, String(r.total), 'num'); cell(tr, String(r.unlinked ?? 0), +r.unlinked > 0 ? 'num eb-warn' : 'num zero'); }
+    const cardsButton = (key, list) => {
+      const open = opened.has(key);
+      const b = document.createElement('button'); b.className = 'eb-cbtn'; b.type = 'button';
+      b.setAttribute('aria-expanded', String(open));
+      b.textContent = `${pick || 'p1·p2'} ${list.length} 张 ${open ? '▾' : '▸'}`;
+      b.addEventListener('click', () => { open ? opened.delete(key) : opened.add(key); render(); });
+      return b;
+    };
+    const cardRows = (key, list) => {
+      const tr = row('eb-cards', key + ':cards');
+      cell(tr, '', 'num');
+      const td = document.createElement('td'); td.colSpan = COLS - 1;
+      const t = document.createElement('table'); t.className = 'eb-clist';
+      for (const c of list) {
+        const r = document.createElement('tr');
+        const n = document.createElement('td'); n.className = 'eb-cm';
+        if (Number.isInteger(c.number)) {
+          const a = document.createElement('a'); a.href = `https://github.com/objectstack-ai/${REPO}/issues/${c.number}`;
+          a.target = '_blank'; a.rel = 'noopener'; a.textContent = '#' + c.number; n.appendChild(a);
+        }
+        r.appendChild(n);
+        const ti = document.createElement('td'); ti.className = 'eb-ct'; ti.textContent = String(c.title ?? ''); r.appendChild(ti);
+        const g = document.createElement('td'); g.className = c.grade === 'p1' ? 'eb-cm eb-p1' : 'eb-cm'; g.textContent = String(c.grade ?? ''); r.appendChild(g);
+        const st = document.createElement('td'); st.className = 'eb-cm'; st.textContent = STATE_LABEL[c.state] || String(c.state ?? ''); r.appendChild(st);
+        const se2 = document.createElement('td'); se2.className = 'eb-cm'; se2.textContent = c.seat ? '持有：' + c.seat : '无人持有'; r.appendChild(se2);
+        const w = document.createElement('td'); w.className = 'eb-cm';
+        const waits = Array.isArray(c.waits) ? c.waits.map(String) : [];
+        w.textContent = waits.length ? '等：' + waits.join('、') : ''; r.appendChild(w);
+        t.appendChild(r);
+      }
+      td.appendChild(t); tr.appendChild(td);
+      return tr;
+    };
+    const numCell = (tr, x, cls = '') => cell(tr, String(x), `num ${cls} ${x ? '' : 'zero'}`.trim());
+    const nums = (tr, x, withProgress) => {
+      numCell(tr, x.open); numCell(tr, x.ready); numCell(tr, x.doing); numCell(tr, x.blocked); numCell(tr, x.decide);
+      numCell(tr, x.hold); numCell(tr, x.other); numCell(tr, x.none);
+      numCell(tr, x.p1, x.p1 > 0 ? 'eb-gcol eb-p1' : 'eb-gcol'); numCell(tr, x.p2, 'eb-gcol'); numCell(tr, x.p3, 'eb-gcol');
+      if (withProgress) { cell(tr, String(x.closed), 'num'); cell(tr, String(x.total), 'num'); cell(tr, String(x.unlinked), x.unlinked > 0 ? 'num eb-warn' : 'num zero'); }
       else { cell(tr, '', 'num zero'); cell(tr, '', 'num zero'); cell(tr, '', 'num zero'); }
     };
 
     const render = () => {
       tb.replaceChildren();
+      if (legacy) {
+        const tr = row('', EID + ':legacy'); cell(tr, '', 'num');
+        const c = cell(tr, '这份数据是旧格式，没有按级别和状态拆开的列，表里的数字都会是 0：请照 README 用新脚本重建数据。', 'eb-warn');
+        c.colSpan = COLS - 1; tb.appendChild(tr);
+      }
       const walk = (list, depth) => {
         list.forEach((r, idx) => {
           const sub = kids.get(r.epic) || [];
+          const x = v(r);
           const tr = row(depth > 0 ? 'eb-child' : '', EID + r.epic);
           cell(tr, String(r.epic), 'num');
           const name = document.createElement('td'); name.className = 'eb-name';
@@ -239,24 +391,29 @@
           else if (depth > 0) { const g = document.createElement('span'); g.className = 'eb-branch'; g.textContent = idx === list.length - 1 ? '└' : '├'; name.appendChild(g); }
           name.append(document.createTextNode(r.title));
           if (sub.length) { const k = document.createElement('span'); k.className = 'eb-kids'; k.textContent = `· ${sub.length} 个子专题`; name.appendChild(k); }
-          if (+r.total > 0) {
+          if (x.total > 0) {
             const bar = document.createElement('div'); bar.className = 'eb-bar';
-            const fill = document.createElement('i'); fill.style.width = (100 * r.closed / r.total).toFixed(1) + '%'; fill.style.background = dash.colors[0];
+            const fill = document.createElement('i'); fill.style.width = (100 * x.closed / x.total).toFixed(1) + '%'; fill.style.background = segColor(0);
             bar.appendChild(fill); name.appendChild(bar);
           }
-          if (+r.open > 0) name.appendChild(stack(r));
+          if (x.open > 0) name.appendChild(stack(x));
+          const listed = listedFor(r, pick);
+          const ck = EID + ':cards:' + r.epic;
+          if (listed.length) name.appendChild(cardsButton(ck, listed));
           const upd = document.createElement('small'); upd.textContent = '最近更新 ' + r.updated; name.appendChild(upd);
           tr.appendChild(name);
           const st = document.createElement('td'); const pill = document.createElement('span');
           pill.className = 'eb-pill ' + (pillClass[r.state] || 'done'); pill.textContent = r.state; st.appendChild(pill); tr.appendChild(st);
-          nums(tr, r, true);
+          nums(tr, x, true);
           tb.appendChild(tr);
+          if (listed.length && opened.has(ck)) tb.appendChild(cardRows(ck, listed));
           if (sub.length && !collapsed.has(EID + r.epic)) walk(sub, depth + 1);
         });
       };
       for (const a of keys) {
         const list = groups.get(a), rr = rest.get(a) || {};
-        const sum = {}; for (const k of ['open', 'p1', 'p2', 'p3', ...ST]) sum[k] = d3.sum(list, (r) => +r[k] || 0) + (+rr[k] || 0);
+        const xr = v(rr);
+        const sum = {}; for (const k of Object.keys(xr)) sum[k] = d3.sum(list, (r) => v(r)[k]) + xr[k];
         const g = EID + ':area:' + a;
         const tr = row('eb-group', g);
         cell(tr, '', 'num');
@@ -264,37 +421,40 @@
         name.appendChild(toggle(g, ' ' + (NAMES[a] || a)));
         name.append(document.createTextNode(NAMES[a] || a));
         const m = document.createElement('span'); m.className = 'eb-gmeta';
-        m.textContent = `area:${a} · ${list.length + list.reduce((x, r) => x + countDesc(r.epic), 0)} 个专题 · 专题以外 ${+rr.open || 0} 张`;
+        m.textContent = `area:${a} · ${list.length + list.reduce((x, r) => x + countDesc(r.epic), 0)} 个专题 · 专题以外 ${xr.open} 张`;
         name.appendChild(m); name.appendChild(stack(sum)); tr.appendChild(name);
         cell(tr, '');
         nums(tr, sum, false);
         tb.appendChild(tr);
         if (collapsed.has(g)) continue;
         walk(list, 0);
-        if (+rr.open > 0) {
+        if (xr.open > 0) {
           const t2 = row('eb-rest', 'rest:' + a);
           cell(t2, '', 'num');
           const n2 = document.createElement('td'); n2.className = 'eb-name';
           n2.style.paddingLeft = 'calc(var(--cds-pad-md) + 1.4rem)';
           const tag = document.createElement('span'); tag.className = 'eb-tag'; tag.textContent = '专题以外'; n2.appendChild(tag);
           n2.append(document.createTextNode('不属于任何专题的未完成卡'));
-          n2.appendChild(stack(rr));
-          if (+rr.none > 0) { const w = document.createElement('small'); w.className = 'eb-warn'; w.textContent = `${rr.none} 张没有 pm 状态，漏了分诊`; n2.appendChild(w); }
+          n2.appendChild(stack(xr));
+          const listed = listedFor(rr, pick);
+          const ck = EID + ':cards:rest:' + a;
+          if (listed.length) n2.appendChild(cardsButton(ck, listed));
+          if (xr.none > 0) { const w = document.createElement('small'); w.className = 'eb-warn'; w.textContent = `${xr.none} 张没有 pm 状态，漏了分诊`; n2.appendChild(w); }
           t2.appendChild(n2);
           cell(t2, '');
-          nums(t2, rr, false);
+          nums(t2, xr, false);
           tb.appendChild(t2);
+          if (listed.length && opened.has(ck)) tb.appendChild(cardRows(ck, listed));
         }
       }
     };
     render();
   };
-  dash.draw('boardRows', makeBoard('epics', 'areas', AREA_ORDER, AREA_NAME));
-  dash.draw('boardRowsCloud', makeBoard('epics_cloud', 'areas_cloud', AREA_ORDER_C, AREA_NAME_C));
+  dash.draw('boardRows', makeBoard('epics', 'areas', AREA_ORDER, AREA_NAME, 'objectstack'));
+  dash.draw('boardRowsCloud', makeBoard('epics_cloud', 'areas_cloud', AREA_ORDER_C, AREA_NAME_C, 'cloud'));
 
-  const root = document.querySelector('.eb');
   const pick = (repo) => {
-    root.dataset.repo = repo;
+    for (const el of document.querySelectorAll('.eb')) el.classList.toggle('eb-on-cloud', repo === 'cloud');
     for (const b of document.querySelectorAll('.eb-tabs [data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === repo));
     try { localStorage.setItem('eb-repo', repo); } catch (e) {}
     setHH();

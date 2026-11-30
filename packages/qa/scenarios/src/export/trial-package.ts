@@ -23,7 +23,9 @@
  *    unmanaged install's seed copy read.
  *  - `objectstack.config.ts` reads that file into its `data:`
  *    ({@link withSampleData}): one import line and one property, spliced
- *    into the default-exported `defineStack({ … })` literal, every other byte
+ *    into the default-exported `defineStack({ … })` literal, or, when that
+ *    literal already lists its own `data: [ … ]` (the `blank` scaffold's
+ *    sample rows), one spread item appended to that list; every other byte
  *    as the AI wrote it.
  *
  * A user-handle field (`run.userHandleFields`, `account.owner` = `u_sam`) is
@@ -32,15 +34,22 @@
  * build models it as a user lookup that refuses the text. The field stays
  * unset on the installed rows.
  *
- * ⛔ The install modes and the solution type are NOT written here: declaring
- * `installModes: ['unmanaged']` makes `defineStack` refuse an app that carries
- * code `plugins` or `capability` items, which every app on the standard
- * scaffold does today.
+ * The package installs as an editable copy, a marketplace trial: the
+ * config's `manifest` gains `installModes: ['unmanaged']`
+ * ({@link withInstallModes}), and the listing manifest `solutionType:
+ * 'template'`, which `os package publish` accepts only beside that install
+ * mode. A build that carries code `plugins` is refused here, because
+ * `defineStack` refuses `installModes: ['unmanaged']` beside them (an
+ * unmanaged copy has no metadata form for code); a build carrying an item an
+ * unmanaged copy cannot hold (a `capability`) never reaches the export, since
+ * the run's template half installs the build unmanaged first and the door
+ * refuses it (`pass.ts`).
  */
 
 import type { LoadedScenario } from '../loader.js';
 import { scenarioNamespace } from '../schema.js';
 import { SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, SAMPLE_DATA_SPECIFIER } from './contract.js';
+import { declaredInstallModes, defaultStackLiteral, parseConfig, propertyName, stackManifestLiteral, type Ts } from './stack-config.js';
 
 export { SAMPLE_DATA_BINDING, SAMPLE_DATA_FILE, SAMPLE_DATA_SPECIFIER };
 
@@ -87,9 +96,10 @@ export function sampleDataOf(card: LoadedScenario['card']): { datasets: SampleDa
 
 /**
  * The project's `objectstack.manifest.json` (its text, or `undefined` when the
- * project has none) with the card's listing text and facet set, as the bytes
- * to write. Every other key is kept as it was; the four written keys replace
- * whatever the build had there. A text that is not a JSON object is refused.
+ * project has none) with the card's listing text and facet set, and the
+ * solution type ({@link TRIAL_SOLUTION_TYPE}), as the bytes to write. Every
+ * other key is kept as it was; the five written keys replace whatever the
+ * build had there. A text that is not a JSON object is refused.
  */
 export function listingManifest(text: string | undefined, card: LoadedScenario['card']): string {
   let m: Record<string, unknown> = {};
@@ -111,13 +121,17 @@ export function listingManifest(text: string | undefined, card: LoadedScenario['
     displayName: card.title.en,
     ...(short.en ? { description: short.en } : {}),
     businessFunctions: [...card.businessFunctions],
+    solutionType: TRIAL_SOLUTION_TYPE,
     translations: { ...translations, zh },
   };
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-/** The TypeScript compiler API, loaded only when an export edits a config. */
-type Ts = typeof import('typescript');
+/** The listing's solution type: a template, which installs as the customer's own editable copy. */
+export const TRIAL_SOLUTION_TYPE = 'template';
+
+/** The install modes the config's `manifest` is given: the unmanaged copy a trial installs as. */
+export const TRIAL_INSTALL_MODES = ['unmanaged'] as const;
 
 const CONFIG_FILE = 'objectstack.config.ts';
 const LISTING_FILE = 'objectstack.manifest.json';
@@ -125,18 +139,26 @@ const LISTING_FILE = 'objectstack.manifest.json';
 /**
  * The authored source (`source.ts`, relative path → bytes) as the trial
  * package: the listing manifest written, the sample data file added and read
- * into the config. `objects` are the object names the run's build declares
- * (its `dist/objectstack.json`): a dataset for an object the build lacks would
- * make `defineStack` refuse the source, so it is refused here instead.
- * Throws {@link TrialPackageRefusal}.
+ * into the config, and the config's `manifest` given the unmanaged install
+ * mode. `objects` are the object names the run's build declares (its
+ * `dist/objectstack.json`): a dataset for an object the build lacks would
+ * make `defineStack` refuse the source, so it is refused here instead; so is
+ * a build whose `plugins` (`built.plugins`, the count its artifact carries)
+ * is not empty. Throws {@link TrialPackageRefusal}.
  */
 export async function trialPackageSource(
   files: ReadonlyMap<string, Buffer>,
   card: LoadedScenario['card'],
   objects: ReadonlySet<string>,
+  built: { plugins?: number } = {},
 ): Promise<{ files: Map<string, Buffer>; omitted: string[] }> {
   const config = files.get(CONFIG_FILE);
   if (config === undefined) throw new TrialPackageRefusal(`the source holds no ${CONFIG_FILE}`);
+  if ((built.plugins ?? 0) > 0) {
+    throw new TrialPackageRefusal(
+      `the build carries ${built.plugins} code \`plugins\` item(s), and \`defineStack\` refuses \`installModes: ['unmanaged']\` beside code, which an unmanaged copy cannot hold: the app cannot be a trial package`,
+    );
+  }
   if (files.has(SAMPLE_DATA_FILE)) throw new TrialPackageRefusal(`the build already wrote ${SAMPLE_DATA_FILE}, the file the sample data is written to`);
   const { datasets, omitted } = sampleDataOf(card);
   if (datasets.length === 0) throw new TrialPackageRefusal('the card has no seed rows, so the package would arrive with no sample data');
@@ -145,7 +167,7 @@ export async function trialPackageSource(
   const mod = (await import('typescript')) as Ts & { default?: Ts };
   const ts = mod.default ?? mod;
   const out = new Map(files);
-  out.set(CONFIG_FILE, Buffer.from(withSampleData(ts, config.toString('utf8'))));
+  out.set(CONFIG_FILE, Buffer.from(withInstallModes(ts, withSampleData(ts, config.toString('utf8')))));
   out.set(LISTING_FILE, Buffer.from(listingManifest(files.get(LISTING_FILE)?.toString('utf8'), card)));
   out.set(SAMPLE_DATA_FILE, Buffer.from(`${JSON.stringify(datasets, null, 2)}\n`));
   return { files: new Map([...out].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), omitted };
@@ -157,23 +179,39 @@ export async function trialPackageSource(
  * import, and `data: BINDING,` as the first property of the object literal the
  * default export hands `defineStack`. Every other byte is kept.
  *
+ * A literal that already declares `data:` as a list written in place keeps
+ * it, and the card's rows are spread in after its last item: the `blank`
+ * scaffold's `data: [articles]` becomes `data: [articles, ...BINDING]`, so the
+ * package arrives with the scaffold's rows the build kept and the card's seed
+ * rows, both loaded by the same install.
+ *
  * Refused, each with its reason, when the edit cannot be proved safe: the
  * default export is not `defineStack({ … })` with an object literal; that
- * literal already declares `data` or spreads another value (which may carry
- * one); or the binding name is already used in the file.
+ * literal spreads another value (which may carry a `data:`), declares `data`
+ * more than once, or declares it as anything but an array literal (a
+ * shorthand `data`, a binding, a call), whose items cannot be read as
+ * written; or the binding name is already used in the file.
  */
 export function withSampleData(ts: Ts, source: string): string {
-  const file = ts.createSourceFile('objectstack.config.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const file = parseConfig(ts, source);
   const literal = defaultStackLiteral(ts, file);
   if (!literal) {
     throw new TrialPackageRefusal(
       'objectstack.config.ts does not default-export `defineStack({ … })` with an object literal, so the sample data cannot be added to its `data:`',
     );
   }
+  const declared: import('typescript').ObjectLiteralElementLike[] = [];
   for (const p of literal.properties) {
     if (ts.isSpreadAssignment(p)) throw new TrialPackageRefusal('objectstack.config.ts spreads a value into `defineStack({ … })`, which may declare `data:` already, so the sample data is not added');
-    const name = p.name && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) ? p.name.text : undefined;
-    if (name === 'data') throw new TrialPackageRefusal('objectstack.config.ts already declares `data:`, so the card\'s seed rows are not added as the sample data');
+    if (propertyName(ts, p) === 'data') declared.push(p);
+  }
+  if (declared.length > 1) throw new TrialPackageRefusal('objectstack.config.ts declares `data:` more than once in `defineStack({ … })`, so the card\'s seed rows are not added as the sample data');
+  const existing = declared[0];
+  const list = existing && ts.isPropertyAssignment(existing) && ts.isArrayLiteralExpression(existing.initializer) ? existing.initializer : undefined;
+  if (existing && !list) {
+    throw new TrialPackageRefusal(
+      'objectstack.config.ts already declares `data:` as something other than a list written in place (`data: [ … ]`), so its items cannot be read and the card\'s seed rows are not added as the sample data',
+    );
   }
   let used = false;
   const visit = (n: import('typescript').Node): void => {
@@ -186,8 +224,13 @@ export function withSampleData(ts: Ts, source: string): string {
   const imports = file.statements.filter(ts.isImportDeclaration);
   const importLine = `import ${SAMPLE_DATA_BINDING} from '${SAMPLE_DATA_SPECIFIER}';`;
   const brace = literal.getStart(file) + 1;
+  const last = list?.elements[list.elements.length - 1];
   const edits: Array<{ at: number; text: string }> = [
-    { at: brace, text: `\n  // The card's seed rows, the sample data an install loads (added by the gallery export).\n  data: ${SAMPLE_DATA_BINDING},` },
+    !list
+      ? { at: brace, text: `\n  // The card's seed rows, the sample data an install loads (added by the gallery export).\n  data: ${SAMPLE_DATA_BINDING},` }
+      : last
+        ? { at: last.getEnd(), text: `, ...${SAMPLE_DATA_BINDING}` }
+        : { at: list.getStart(file) + 1, text: `...${SAMPLE_DATA_BINDING}` },
     imports.length > 0 ? { at: imports[imports.length - 1]!.getEnd(), text: `\n${importLine}` } : { at: 0, text: `${importLine}\n` },
   ];
   let out = source;
@@ -195,15 +238,30 @@ export function withSampleData(ts: Ts, source: string): string {
   return out;
 }
 
-/** The object literal `export default defineStack({ … })` hands over, or `undefined`. */
-function defaultStackLiteral(ts: Ts, file: import('typescript').SourceFile): import('typescript').ObjectLiteralExpression | undefined {
-  for (const s of file.statements) {
-    if (!ts.isExportAssignment(s) || s.isExportEquals) continue;
-    let e = s.expression;
-    while (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e) || ts.isAsExpression(e)) e = e.expression;
-    if (!ts.isCallExpression(e) || !ts.isIdentifier(e.expression) || e.expression.text !== 'defineStack') return undefined;
-    const arg = e.arguments[0];
-    return arg !== undefined && ts.isObjectLiteralExpression(arg) ? arg : undefined;
+/**
+ * `objectstack.config.ts` with the config's `manifest` given the unmanaged
+ * install mode: `installModes: ['unmanaged'],` as the first property of the
+ * `manifest:` object literal, every other byte kept. A manifest that already
+ * declares install modes including `unmanaged` is left as it is.
+ *
+ * Refused, each with its reason, when the edit cannot be proved safe: the
+ * manifest cannot be read as written ({@link stackManifestLiteral}), it
+ * spreads a value, or it declares `installModes` that are not a list of
+ * string literals or leave `unmanaged` out (the AI's own choice of how its
+ * app installs, which the export never overrides).
+ */
+export function withInstallModes(ts: Ts, source: string): string {
+  const declared = declaredInstallModes(ts, source);
+  if ('refusal' in declared) throw new TrialPackageRefusal(`${declared.refusal}, so the unmanaged install mode cannot be added`);
+  if (declared.declared) {
+    if (declared.modes.includes('unmanaged')) return source;
+    throw new TrialPackageRefusal(
+      `\`manifest.installModes\` in objectstack.config.ts is [${declared.modes.map((m) => `'${m}'`).join(', ')}], without 'unmanaged': the app does not install as the editable copy a trial package is`,
+    );
   }
-  return undefined;
+  const manifest = stackManifestLiteral(ts, parseConfig(ts, source));
+  if ('refusal' in manifest) throw new TrialPackageRefusal(manifest.refusal); // read once above; kept for the type
+  const at = manifest.literal.getStart() + 1;
+  const text = `\n    // A trial package installs as the customer's own editable copy (added by the gallery export).\n    installModes: [${TRIAL_INSTALL_MODES.map((m) => `'${m}'`).join(', ')}],`;
+  return source.slice(0, at) + text + source.slice(at);
 }

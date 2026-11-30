@@ -31,7 +31,7 @@ import { RecordHistoryRenderer } from './renderers/record-history';
 import { RecordReferenceRailRenderer } from './renderers/record-reference-rail';
 import { RecordAlertRenderer } from './renderers/record-alert';
 import type { DataSource, DetailViewSchema } from '@object-ui/types';
-import { ACTION_LOCATIONS } from '@object-ui/types';
+import { RecordQuickActionsLocationSchema } from '@objectstack/spec/ui';
 
 export { DetailView, DetailSection, DetailTabs, RelatedList };
 export {
@@ -1105,8 +1105,12 @@ ComponentRegistry.register('quick_actions', RecordQuickActionsRenderer, {
     // also re-reads the installed describe every run, so a spec that rewords it
     // turns that file red rather than leaving this text to drift.
     { name: 'requiredPermissions', type: 'array', of: 'string', description: '[ADR-0066] Capabilities the user must ALL hold — names that permission sets grant through `systemPermissions`, not object actions: `read` or `update` here is an ordinary capability name, not the object\'s read or edit permission. When the client has resolved the user\'s capabilities and any of these is missing, this block does not render its content; wherever it would otherwise render, an insufficient-permissions notice takes its place. Presentation only: it authorises nothing, and the data API still serves the same data to the same user. A client that cannot resolve the user\'s capabilities (no permission provider, or one that does not report `systemPermissions`) renders this block as if they were held — it fails open.' },
-    // Derived from the spec's own vocabulary rather than restated — #3019.
-    { name: 'location', type: 'enum', enum: [...ACTION_LOCATIONS], description: 'Which declared action location this bar renders' },
+    // Derived from the spec's own vocabulary rather than restated — #3019 —
+    // and from the BAR's set, not every action location: the spec refuses
+    // `record` on this bar (objectstack#38045, maintainer ruling A) and
+    // `selection` (objectstack#36496, the grid's own selection bar), so the
+    // published manifest must not offer either to JSX authors.
+    { name: 'location', type: 'enum', enum: [...RecordQuickActionsLocationSchema.options], description: 'Which single place this bar draws actions for — any action location but `record` and `selection`' },
     { name: 'align', type: 'enum', enum: ['start', 'center', 'end'] },
     { name: 'inline', type: 'boolean', description: 'Render in the flow instead of folding into the record header' },
     { name: 'variant', type: 'string', description: 'Passed to the Button primitive; a per-action variant overrides it' },

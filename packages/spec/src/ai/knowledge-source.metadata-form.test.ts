@@ -56,6 +56,9 @@ describe('knowledge_source form (ADR-0161 K4 clause 2)', () => {
     expect(sourceRow('object')).toMatchObject({ widget: 'ref:object', required: true });
     expect(sourceRow('content')).toMatchObject({ widget: 'field-multi', dependsOn: 'object', required: true });
     expect(sourceRow('metadataFields')).toMatchObject({ widget: 'field-multi', dependsOn: 'object' });
+    // One field, not a list: the document unit is a single parent link of the source's object.
+    expect(sourceRow('documentBy')).toMatchObject({ widget: 'field-ref', dependsOn: 'object' });
+    expect(sourceRow('documentBy')?.required).toBeUndefined();
   });
 
   it('offers the one kind, `object`, and every split strategy the schema accepts', () => {
@@ -114,7 +117,8 @@ describe('knowledge_source form (ADR-0161 K4 clause 2)', () => {
         kind: 'object',
         object: 'task',
         content: ['title', 'notes'],
-        metadataFields: ['status'],
+        metadataFields: ['status', 'project'],
+        documentBy: 'project',
         where: { status: { $ne: 'done' } },
         split: { strategy: 'markdown', maxChars: 600, minChars: 100 },
       },

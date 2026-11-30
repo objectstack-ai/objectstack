@@ -1758,6 +1758,12 @@ export const UNTYPED_RECEIVERS = [
     what: 'a knowledge search-index adapter -- `delete([documentId], { source })` de-indexes documents',
   },
   {
+    file: 'packages/services/service-knowledge/src/knowledge-service-record-sync.ts',
+    receiver: 'adapter',
+    engine: false,
+    what: 'a knowledge search-index adapter (`this.adapterFor(source)`, read through the facet host) -- `delete([docId], context)` de-indexes documents',
+  },
+  {
     file: 'packages/services/service-messaging/src/memory-http-outbox.ts',
     receiver: 'this',
     engine: false,

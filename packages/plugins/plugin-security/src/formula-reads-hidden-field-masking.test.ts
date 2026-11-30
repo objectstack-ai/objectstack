@@ -844,6 +844,26 @@ describe('one write verdict: the preview, the write and the write projections ag
     }
   });
 
+  it('the access explanation names no edit channel for either: withheld for its input, or served only through its own masking rule', async () => {
+    const edits = async (rig: { plugin: SecurityPlugin }, object: string) => {
+      const d: any = await rig.plugin.explainAccessForCaller({ object, operation: 'update' } as never, { ...CALLER });
+      const fls = d.layers.find((l: any) => l.layer === 'fls');
+      return Object.fromEntries((fls.fieldChannels ?? []).map((e: any) => [e.field, e]));
+    };
+    const rig = await boot({ fields: HIDE_OPEN_CASES });
+    const seen: Array<[string, unknown]> = [];
+    for (const [object, field] of [[OBJ, 'open_cases_stored'], [NOTE, 'plain_masked']] as const) {
+      const entry = (await edits(rig, object))[field];
+      expect(entry, `listed ${field}`).toBeDefined();
+      seen.push([field, entry.edit]);
+    }
+    expect(seen).toEqual([['open_cases_stored', undefined], ['plain_masked', undefined]]);
+    // Control: a stored field the caller may edit keeps its edit channel, and
+    // so does the computed field once the caller is served its input whole.
+    expect((await edits(rig, OBJ)).name?.edit).toBeDefined();
+    expect((await edits(await boot(), OBJ)).open_cases_stored?.edit).toBeDefined();
+  });
+
   it('control: a payload naming only a field the caller may edit is admitted by the preview and the write alike', async () => {
     const { engine, plugin } = await boot({ fields: HIDE_OPEN_CASES });
     expect(await plugin.canWriteObject(OBJ, 'update', { ...CALLER }, { name: 'Acme 5' })).toBe(true);

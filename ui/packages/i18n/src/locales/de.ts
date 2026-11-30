@@ -4201,6 +4201,11 @@ const de = {
       memberActions: 'Mitgliedsaktionen',
       loadFailed: 'Mitglieder konnten nicht geladen werden',
     },
+    pendingInvitations: {
+      title: "Ausstehende Einladungen",
+      description: "Sie wurden eingeladen, diesen Organisationen beizutreten.",
+      open: "Einladung ansehen",
+    },
     invitations: {
       title: "Einladungen",
       empty: "Keine Einladungen vorhanden.",
@@ -4624,6 +4629,48 @@ const de = {
     recordCitations: {
       title: 'Zitiert aus Datensätzen',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Diese Antwort bewerten',
+      rateUp: 'Gute Antwort',
+      rateDown: 'Schlechte Antwort',
+      consent: 'Eine negative Bewertung teilt diese Frage und Ihre Notiz mit den Administratoren Ihrer Organisation',
+      noteLabel: 'Notiz (optional)',
+      notePlaceholder: 'Notiz hinzufügen (optional)',
+      send: 'Senden',
+      cancel: 'Abbrechen',
+      remove: 'Bewertung entfernen',
+      saveFailed: 'Ihre Bewertung konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Diese Antwort speichern',
+      saveQuestion: 'Frage speichern',
+      saveView: 'Als meine Ansicht speichern',
+      saveReport: 'Als Berichtsentwurf speichern',
+      saveWidget: 'Als Dashboard-Widget-Entwurf hinzufügen',
+      draftsNote: 'Berichte und Dashboard-Widgets werden als Entwürfe gespeichert. Aus dem Chat wird nichts veröffentlicht.',
+      savedQuestion: 'Frage gespeichert. Sie finden sie unter Gespeicherte Fragen.',
+      savedView: 'Als Ihre Ansicht gespeichert: {{label}}.',
+      savedReport: 'Berichtsentwurf gespeichert ({{names}}). Er ist nicht veröffentlicht.',
+      savedWidget: 'Dashboard-Widget-Entwurf gespeichert ({{names}}). Er ist nicht veröffentlicht.',
+      refusedManageMetadata: 'Zum Speichern von Berichts- und Dashboard-Entwürfen brauchen Sie die Berechtigung, Metadaten zu verwalten.',
+      failed: 'Diese Antwort konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Gespeicherte Fragen',
+      description: 'Fragen, die Sie aus Antworten gespeichert haben. Führen Sie eine aus, um ein aktuelles Ergebnis zu sehen.',
+      loading: 'Gespeicherte Fragen werden geladen…',
+      loadFailed: 'Gespeicherte Fragen konnten nicht geladen werden.',
+      empty: 'Noch keine gespeicherten Fragen. Speichern Sie eine aus einer Antwort.',
+      run: 'Ausführen',
+      delete: 'Löschen',
+      deleteFailed: 'Die Frage konnte nicht gelöscht werden. Versuchen Sie es erneut.',
+      noQuery: 'Diese Frage wurde ohne Abfrage gespeichert und kann nicht erneut ausgeführt werden.',
+      runFailed: 'Die Frage konnte nicht erneut ausgeführt werden. Versuchen Sie es erneut.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'In dieser Runde gespeicherte Entwürfe',
@@ -4642,6 +4689,14 @@ const de = {
       more: '+{{count}} weitere',
       more_one: '+{{count}} weiterer',
       more_other: '+{{count}} weitere',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Weiter',
+      hint: 'Dort weitermachen, wo diese Antwort aufgehört hat, ohne bereits Gelesenes erneut zu lesen',
+      left: 'noch {{count}} Mal',
+      left_one: 'noch {{count}} Mal',
+      left_other: 'noch {{count}} Mal',
     },
     questionCard: {
       aiAsks: 'KI fragt:',
@@ -5895,6 +5950,8 @@ const de = {
     refusalShippedOff: "die App liefert es ausgeschaltet aus, daher kann es hier nicht eingeschaltet werden.",
     refusalForbidden: "Sie haben keine Berechtigung, die App-Konfiguration zu ändern.",
     refusalServer: "der Server hat die Änderung abgelehnt. Versuchen Sie es erneut oder wenden Sie sich an einen Administrator.",
+    refusalAddressTaken: "das Formular „{{holder}}“ verwendet bereits dieselbe Adresse. Geben Sie einem der beiden Formulare in App Studio eine andere Adresse.",
+    refusalAddressTakenUnknown: "ein anderes Formular verwendet bereits dieselbe Adresse. Geben Sie einem der beiden Formulare in App Studio eine andere Adresse.",
     switchedOnEarlierVersion: "{{name}} ist eingeschaltet. Es bleibt bei der früheren App-Version {{version}}, die diese Umgebung angepasst hat; um das aktuelle Formular der App zu verwenden, stellen Sie das Original in App Studio wieder her.",
     noSwitchPermission: "Zum Ein- oder Ausschalten von Formularen ist die Berechtigung zum Ändern der App-Konfiguration nötig, die Sie nicht haben.",
     shippedOff: "Aus (von der App ausgeschaltet)",

@@ -4203,6 +4203,11 @@ const ja = {
       memberActions: 'メンバーの操作',
       loadFailed: 'メンバーの読み込みに失敗しました',
     },
+    pendingInvitations: {
+      title: "保留中の招待",
+      description: "次の組織から招待されています。",
+      open: "招待を表示",
+    },
     invitations: {
       title: "招待",
       empty: "招待はありません。",
@@ -4626,6 +4631,48 @@ const ja = {
     recordCitations: {
       title: 'レコードからの引用',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'この回答を評価',
+      rateUp: '良い回答',
+      rateDown: '良くない回答',
+      consent: '低評価を送ると、この質問とメモが組織の管理者と共有されます',
+      noteLabel: 'メモ（任意）',
+      notePlaceholder: 'メモを追加（任意）',
+      send: '送信',
+      cancel: 'キャンセル',
+      remove: '評価を取り消す',
+      saveFailed: '評価を保存できませんでした。もう一度お試しください。',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'この回答を保存',
+      saveQuestion: '質問を保存',
+      saveView: 'マイビューとして保存',
+      saveReport: 'レポートの下書きとして保存',
+      saveWidget: 'ダッシュボードウィジェットの下書きとして追加',
+      draftsNote: 'レポートとダッシュボードウィジェットは下書きとして保存されます。チャットから公開されるものはありません。',
+      savedQuestion: '質問を保存しました。「保存した質問」から開けます。',
+      savedView: 'ビュー「{{label}}」として保存しました。',
+      savedReport: 'レポートの下書きを保存しました（{{names}}）。公開はされていません。',
+      savedWidget: 'ダッシュボードウィジェットの下書きを保存しました（{{names}}）。公開はされていません。',
+      refusedManageMetadata: 'レポートとダッシュボードの下書きを保存するには、メタデータの管理権限が必要です。',
+      failed: 'この回答を保存できませんでした。もう一度お試しください。',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: '保存した質問',
+      description: '回答から保存した質問です。実行すると最新の結果が表示されます。',
+      loading: '保存した質問を読み込んでいます…',
+      loadFailed: '保存した質問を読み込めませんでした。',
+      empty: '保存した質問はまだありません。回答から保存してください。',
+      run: '実行',
+      delete: '削除',
+      deleteFailed: '質問を削除できませんでした。もう一度お試しください。',
+      noQuery: 'この質問はクエリなしで保存されたため、再実行できません。',
+      runFailed: '質問を再実行できませんでした。もう一度お試しください。',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'このターンで保存された下書き',
@@ -4644,6 +4691,14 @@ const ja = {
       more: 'ほか {{count}} 件',
       more_one: 'ほか {{count}} 件',
       more_other: 'ほか {{count}} 件',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '続けて調べる',
+      hint: 'この回答が止まったところから、読み込み済みの内容を保ったまま続けます',
+      left: 'あと {{count}} 回',
+      left_one: 'あと {{count}} 回',
+      left_other: 'あと {{count}} 回',
     },
     questionCard: {
       aiAsks: 'AI からの質問：',
@@ -5896,6 +5951,8 @@ const ja = {
     refusalShippedOff: "所属アプリがオフの状態で提供しているため、ここではオンにできません。",
     refusalForbidden: "アプリ構成を変更する権限がありません。",
     refusalServer: "サーバーが変更を拒否しました。再試行するか、管理者に問い合わせてください。",
+    refusalAddressTaken: "フォーム「{{holder}}」がすでに同じアドレスを使っています。App Studio でどちらかのフォームのアドレスを変更してください。",
+    refusalAddressTakenUnknown: "別のフォームがすでに同じアドレスを使っています。App Studio でどちらかのフォームのアドレスを変更してください。",
     switchedOnEarlierVersion: "{{name}} をオンにしました。この環境でカスタマイズしたアプリの以前のバージョン {{version}} のままです。アプリの現在のフォームを使うには、App Studio で元に戻してください。",
     noSwitchPermission: "フォームのオン/オフにはアプリ構成を変更する権限が必要ですが、お持ちではありません。",
     shippedOff: "オフ（アプリによりオフ）",

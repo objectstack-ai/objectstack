@@ -827,6 +827,12 @@ const PAGE_PART_LOCATIONS_RETIRED: Readonly<Record<string, string>> = {
  *                       and an object with no authored page) does not draw it, so
  *                       an action that must reach every surface adds `record_page`
  *                       (with `component: 'action:menu'` to sit in the ⋯ menu).
+ * - `selection`       — acts on many records: drawn on the selection bar a grid
+ *                       shows once two or more of its rows are selected, on every
+ *                       grid view of the object, and run once per selected record
+ *                       (objectstack#36496). Until protocol 19 a view's
+ *                       `bulkActions` list named these actions; the object's
+ *                       `actionLayout.selection` orders the bar.
  *
  * Which of an object's record-page actions are buttons and which sit in the
  * page's ⋯ menu, and in what order, is the object's `actionLayout`; without
@@ -858,21 +864,140 @@ export const ACTION_LOCATIONS = [
   'record_row',
   'record_related',
   'record_section',
+  'selection',
 ] as const;
 
+// Only a spelling that USED to be legal gets a retirement message.
+// Telling the author of `globalnav` that their value "was removed" would
+// misinform, so everything else keeps zod's own enum error, which already
+// lists the legal locations. (`array_agg` / `crypto.hash` precedent.)
+function retiredActionLocationMessage(input: unknown): string | undefined {
+  if (input === 'global_nav') return GLOBAL_NAV_RETIRED;
+  return typeof input === 'string' && Object.prototype.hasOwnProperty.call(PAGE_PART_LOCATIONS_RETIRED, input)
+    ? PAGE_PART_LOCATIONS_RETIRED[input]
+    : undefined;
+}
+
 export const ActionLocationSchema = z.enum(ACTION_LOCATIONS, {
-  // Only a spelling that USED to be legal gets a retirement message.
-  // Telling the author of `globalnav` that their value "was removed" would
-  // misinform, so everything else keeps zod's own enum error, which already
-  // lists the legal locations. (`array_agg` / `crypto.hash` precedent.)
+  error: (issue) => retiredActionLocationMessage(issue.input),
+});
+export type ActionLocation = z.input<typeof ActionLocationSchema>;
+
+const RECORD_IS_NO_QUICK_ACTIONS_LOCATION =
+  '`record` is not a place a `record:quick_actions` bar can be set to. On an action, `record` says what the '
+  + 'action acts on: one record, drawn on the record page and on each list row. A bar sits in one place and '
+  + 'draws that place\'s actions. On a record page write `location: \'record_page\'` (the bar\'s default, so '
+  + 'the key can be left out): it draws the record page\'s actions, the ones placed at `record` included. A '
+  + 'bar for another single place names it: `record_row`, `record_related`, `record_section` or `list`.';
+
+const SELECTION_IS_NO_QUICK_ACTIONS_LOCATION =
+  '`selection` is not a place a `record:quick_actions` bar can be set to. On an action, `selection` says the '
+  + 'action acts on many records: it is drawn on the selection bar a grid shows once rows are selected, and '
+  + 'that bar is the grid\'s own, ordered by the object\'s `actionLayout.selection`. A `record:quick_actions` '
+  + 'bar draws one single place\'s actions: `record_page` (its default), `record_row`, `record_related`, '
+  + '`record_section` or `list`.';
+
+// The retired words, answered for a BAR. The shared prescriptions above are
+// written for an action and offer `record` (an action on the record page AND
+// each list row), which a bar refuses; a bar is told the one place to write.
+const QUICK_ACTIONS_BAR_PLACES =
+  ' A `record:quick_actions` bar names the one place it draws: `record_page` (its default), `record_row`, '
+  + '`record_related`, `record_section` or `list`.';
+// The house migrate sentence (`shared/retired-key.ts`), true only where a
+// conversion covers the word: protocol 19's `action-locations-acted-on`
+// rewrites a bar's `list_toolbar` / `list_item` / `record_header` and reports
+// `record_more` as a TODO. No conversion ever covered a bar's own
+// `global_nav` (the protocol-17 step stripped it from `action.locations`
+// only), so that row carries no migrate sentence.
+const QUICK_ACTIONS_BAR_PLACES_TAIL =
+  QUICK_ACTIONS_BAR_PLACES + ' '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+const QUICK_ACTIONS_BAR_RETIRED: Readonly<Record<string, string>> = {
+  global_nav: '`global_nav` was removed from the action locations in @objectstack/spec 17: no surface ever drew it.'
+    + QUICK_ACTIONS_BAR_PLACES,
+  list_toolbar: '`list_toolbar` became `list` in @objectstack/spec 19: a bar on the list page toolbar writes '
+    + '`location: \'list\'`.' + QUICK_ACTIONS_BAR_PLACES_TAIL,
+  list_item: '`list_item` became `record_row` in @objectstack/spec 19: a bar on each list row writes '
+    + '`location: \'record_row\'`.' + QUICK_ACTIONS_BAR_PLACES_TAIL,
+  record_header: '`record_header` became `record_page` in @objectstack/spec 19: a bar on the record page writes '
+    + '`location: \'record_page\'`, or leaves the key out.' + QUICK_ACTIONS_BAR_PLACES_TAIL,
+  record_more: '`record_more` left the action locations in @objectstack/spec 19, and a bar of the ⋯ menu\'s '
+    + 'actions has no replacement word: the ⋯ menu is no location of its own now. A bar at `record_page` draws '
+    + 'the record page\'s actions and leaves out the ones folded into the ⋯ menu (`component: \'action:menu\'`).'
+    + QUICK_ACTIONS_BAR_PLACES_TAIL,
+};
+
+/**
+ * The places a `record:quick_actions` bar's own `location` can be set to:
+ * every {@link ACTION_LOCATIONS} word except `record` (maintainer ruling A,
+ * record 7251596106 on objectstack#38045) and `selection` (seat ruling A on
+ * objectstack#36496: the bar takes the same set it took before that word).
+ *
+ * `record` answers "what does this action act on" — one record, on the record
+ * page AND on each list row (`RECORD_SURFACES` in `@object-ui/types`). A bar
+ * is in one place, so its question is "which place am I", and a two-place word
+ * is no answer to it: a bar at `record` matched only the actions that declare
+ * `record` literally, left out every `record_page` action and skipped the ⋯
+ * fold a bar at `record_page` applies. The bar at `record_page` already draws
+ * the actions placed at `record`, so nothing is lost by refusing the word.
+ *
+ * `selection` answers the same question for many records: an action placed
+ * there is drawn on the selection bar a grid shows once rows are selected, a
+ * bar the grid owns and the object's `actionLayout.selection` orders. A
+ * `record:quick_actions` bar has no selection to act on, so the word is
+ * refused on it with a prescription naming the single places.
+ *
+ * Derived from the shared enum with `.exclude()`, never a copy of its values:
+ * a location the vocabulary adds reaches the bar too. The retired words get a
+ * prescription written for a bar, which names one place and never offers
+ * `record` (the shared ones are written for an action and do). Every other
+ * value keeps zod's own enum error. Studio's location dropdown for the bar is
+ * typed against {@link RecordQuickActionsLocation}, so it offers exactly this
+ * set. `record` on an action's own `locations` is untouched.
+ */
+export const RecordQuickActionsLocationSchema = ActionLocationSchema.exclude(['record', 'selection'], {
   error: (issue) => {
-    if (issue.input === 'global_nav') return GLOBAL_NAV_RETIRED;
-    return typeof issue.input === 'string' && Object.prototype.hasOwnProperty.call(PAGE_PART_LOCATIONS_RETIRED, issue.input)
-      ? PAGE_PART_LOCATIONS_RETIRED[issue.input]
+    if (issue.input === 'record') return RECORD_IS_NO_QUICK_ACTIONS_LOCATION;
+    if (issue.input === 'selection') return SELECTION_IS_NO_QUICK_ACTIONS_LOCATION;
+    return typeof issue.input === 'string' && Object.prototype.hasOwnProperty.call(QUICK_ACTIONS_BAR_RETIRED, issue.input)
+      ? QUICK_ACTIONS_BAR_RETIRED[issue.input]
       : undefined;
   },
 });
-export type ActionLocation = z.input<typeof ActionLocationSchema>;
+export type RecordQuickActionsLocation = z.input<typeof RecordQuickActionsLocationSchema>;
+
+const SELECTION_IS_NO_PAGE_COMPONENT_ACTION_LOCATION =
+  '`selection` is not a location an action written on a page component takes. On a declared action, '
+  + '`selection` says the action acts on many records: it is drawn on the selection bar a grid shows once '
+  + 'rows are selected, a bar the grid owns and the object\'s `actionLayout.selection` orders, and it runs '
+  + 'once per selected record. An action an `action:button`, `action:icon` or `action:group` draws runs once, '
+  + 'with no selection: name `list`, `record`, `record_page`, `record_row`, `record_related` or `record_section`. '
+  + 'For a many-record action, declare it on the object with `locations: [\'selection\']`.';
+
+/**
+ * The locations an action WRITTEN ON A PAGE COMPONENT can carry, and the
+ * filter an `action:group` applies to its members: every
+ * {@link ACTION_LOCATIONS} word except `selection` (objectstack#36496, the
+ * contract review's S2, carried the way ruling A carried the
+ * `record:quick_actions` bar).
+ *
+ * `selection` places a DECLARED action on the grid's selection bar, run once
+ * per selected record. An inline `action:button` / `action:icon` / group
+ * member is drawn by the page component itself and runs once, with no
+ * selection, so the word would teach a many-record action that never sees a
+ * selection. `record` stays: on these rows it still tells a record-scoped
+ * action from an object-level one, and an `action:group` filters on it.
+ *
+ * Derived with `.exclude()`, never a copy: a location the vocabulary adds
+ * reaches these rows too. `selection` gets the prescription above; the
+ * retired words keep the shared enum's action-side prescriptions.
+ */
+export const PageComponentActionLocationSchema = ActionLocationSchema.exclude(['selection'], {
+  error: (issue) => issue.input === 'selection'
+    ? SELECTION_IS_NO_PAGE_COMPONENT_ACTION_LOCATION
+    : retiredActionLocationMessage(issue.input),
+});
+export type PageComponentActionLocation = z.input<typeof PageComponentActionLocationSchema>;
 
 /**
  * Tool category values for {@link ActionAiSchema.category}.
@@ -1420,7 +1545,7 @@ const actionObject = () => strictObject({
   icon: z.string().optional().describe('Icon name'),
 
   /** Where does this action appear? */
-  locations: z.array(ActionLocationSchema).optional().describe('Locations where this action is visible. `record_section` is drawn only by an authored record page block that renders it; the standard record page (on a phone, in the side preview, and for an object with no authored page) does not draw it, so an action that must reach every surface adds `record_page` as well, with `component: \'action:menu\'` to sit in the record page\'s ⋯ menu rather than be a header button. `list` acts on no record (the list page toolbar); `record` acts on one record, on the record page and on each list row; `record_page` and `record_row` are one of those two only.'),
+  locations: z.array(ActionLocationSchema).optional().describe('Locations where this action is visible. `record_section` is drawn only by an authored record page block that renders it; the standard record page (on a phone, in the side preview, and for an object with no authored page) does not draw it, so an action that must reach every surface adds `record_page` as well, with `component: \'action:menu\'` to sit in the record page\'s ⋯ menu rather than be a header button. `list` acts on no record (the list page toolbar); `record` acts on one record, on the record page and on each list row; `record_page` and `record_row` are one of those two only. `selection` acts on many records: the selection bar a grid shows once two or more rows are selected, on every grid view of the object, run once per selected record (the object\'s `actionLayout.selection` orders that bar).'),
 
   /** 
    * Visual Component Type
@@ -1717,12 +1842,13 @@ const actionObject = () => strictObject({
    * The **bulk dispatch contract this action's body is written for** (#17319,
    * maintainer ruling, decision batch #121 item 3, 2026-09-12).
    *
-   * A list view can wire the same declared action two ways, and the two hand
+   * A selection can run the same declared action two ways, and the two hand
    * the SAME body opposite input:
    *
-   *  - `bulkActions: ['<name>']` — the bare-string form. The renderer promotes
-   *    the action to a def and dispatches it **once per selected row**; each
-   *    call carries that row's `recordId` and **no** `_selectedIds`.
+   *  - the action placed at `selection` (protocol 19, objectstack#36496; until
+   *    then a view's `bulkActions: ['<name>']`). The renderer promotes the
+   *    action to a def and dispatches it **once per selected row**; each call
+   *    carries that row's `recordId` and **no** `_selectedIds`.
    *  - a `bulkActionDefs` entry with `execution: 'aggregate'` — **one**
    *    dispatch for the whole selection; every id arrives in the builtin
    *    `params._selectedIds` and there is **no** `recordId`.
@@ -1767,7 +1893,7 @@ const actionObject = () => strictObject({
    * contracts. The key changes no dispatch by itself; it is the declaration
    * the refusal is measured against.
    */
-  execution: BulkActionExecutionSchema.optional().describe("The bulk dispatch contract this action's BODY is written for, in `bulkActionDefs`' own vocabulary: 'perRecord' = one dispatch per selected row carrying that row's `recordId` (the view's `bulkActions: ['<name>']` bare-string form); 'aggregate' = ONE dispatch for the whole selection carrying every id in `params._selectedIds` (a `bulkActionDefs` entry with `execution: 'aggregate'`). Optional with NO default — omit it only when the body genuinely serves both. A list view wiring a declared action under the other contract is refused by `@objectstack/lint` (`action-dispatch-contract-mismatch`)."),
+  execution: BulkActionExecutionSchema.optional().describe("The bulk dispatch contract this action's BODY is written for, in `bulkActionDefs`' own vocabulary: 'perRecord' = one dispatch per selected row carrying that row's `recordId` (the action placed at `selection`); 'aggregate' = ONE dispatch for the whole selection carrying every id in `params._selectedIds` (a `bulkActionDefs` entry with `execution: 'aggregate'`). Optional with NO default — omit it only when the body genuinely serves both. An action placed at `selection` that declares 'aggregate', or a list view wiring a declared action under the other contract, is refused by `@objectstack/lint` (`action-dispatch-contract-mismatch`)."),
 
   /**
    * User Input Requirements — the **parameter DEFINITION array** rendered as a

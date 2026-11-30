@@ -137,7 +137,8 @@ describe('developer namespace — cut out of the packs, not copied', () => {
   });
 
   it('the en catalogue is populated (key parity across languages is all-locales-key-parity\'s)', () => {
-    expect(leaves(enNs).length).toBeGreaterThan(200);
+    // 184 leaves once objectstack-ai/objectstack#37087 removed the 47 `console.developer.publicForms` keys with their page.
+    expect(leaves(enNs).length).toBeGreaterThan(150);
   });
 });
 

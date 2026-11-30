@@ -4,7 +4,26 @@ import pg from 'pg';
 import type { Plugin, PluginContext } from '@objectstack/core';
 import type { IEmbedder, IKnowledgeService } from '@objectstack/spec/contracts';
 import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE } from '@objectstack/spec/contracts';
-import { PgvectorKnowledgeAdapter, type PgPoolLike } from './pgvector-adapter.js';
+import { DEFAULT_STATEMENT_TIMEOUT_MS, PgvectorKnowledgeAdapter, type PgPoolLike } from './pgvector-adapter.js';
+import { storeError } from './errors.js';
+
+/** The setting that sizes the store's pool: connections per process (per replica). */
+export const POOL_MAX_ENV = 'OS_KNOWLEDGE_POOL_MAX';
+/** The setting that limits a search statement, in milliseconds. */
+export const STATEMENT_TIMEOUT_ENV = 'OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS';
+/**
+ * The store's pool size when neither `poolMax` nor {@link POOL_MAX_ENV} is
+ * set. Raised from 4 on a measurement (PostgreSQL 17 + pgvector 0.8.7, 59,949
+ * indexed passages, hybrid search): a pool of 4 left a third of the searches
+ * at 20 concurrent callers waiting past `connectTimeoutMs`, and a pool of 20
+ * left none. It is a ceiling, not a count: `pg.Pool` opens a connection only
+ * when a search finds none idle, and closes idle ones again. Every deployment
+ * that sets nothing may now reach 20 per replica under load instead of 4; the
+ * README shows that this fits up to 6 replicas against `max_connections=200`,
+ * and that a smaller server or more replicas lowers it, since a server out of
+ * connection slots refuses searches `SERVICE_UNAVAILABLE` (class 53).
+ */
+export const DEFAULT_POOL_MAX = 20;
 
 /** Options of {@link KnowledgePgvectorPlugin}. */
 export interface KnowledgePgvectorPluginOptions {
@@ -19,7 +38,11 @@ export interface KnowledgePgvectorPluginOptions {
   url?: string;
   /** The schema the store's tables live in. @default 'os_knowledge' */
   schema?: string;
-  /** Connections in the store's own pool. @default 4 */
+  /**
+   * Connections in the store's own pool, per process. Absent: the setting
+   * `OS_KNOWLEDGE_POOL_MAX`, else 20. A search waits for a free one at most
+   * `connectTimeoutMs`, and is refused `SERVICE_UNAVAILABLE` past it.
+   */
   poolMax?: number;
   /**
    * How long a new connection may take before it fails, in milliseconds. Boot
@@ -27,11 +50,17 @@ export interface KnowledgePgvectorPluginOptions {
    * long, once, and each later call as long. @default 5000
    */
   connectTimeoutMs?: number;
+  /**
+   * The longest a search statement may run, in milliseconds (PostgreSQL's
+   * `statement_timeout`, see the adapter's option). Absent: the setting
+   * `OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS`, else 10000.
+   */
+  statementTimeoutMs?: number;
   /** Text put before every query before it is embedded (see the adapter's option). */
   queryPrefix?: string;
   /** The embedder to call. Absent: the kernel's `embedder` service, read at each call. */
   embedder?: IEmbedder;
-  /** The environment the URL is read from. @default process.env */
+  /** The environment the URL and the settings are read from. @default process.env */
   env?: Record<string, string | undefined>;
 }
 
@@ -60,22 +89,71 @@ export function resolveStoreUrl(
   return { reason: 'it was given no `url`, and the platform database URL (OS_DATABASE_URL) is not set.' };
 }
 
+/**
+ * The store's pool size and search time limit, and where each was read from:
+ * the plugin option, else its setting ({@link POOL_MAX_ENV},
+ * {@link STATEMENT_TIMEOUT_ENV}), else the default. A setting that is not a
+ * positive integer throws, naming it: a pool size is tuned only under load, so
+ * a typo must stop the boot rather than quietly keep the default the operator
+ * meant to change. A blank setting reads as unset.
+ */
+export function resolveStoreSettings(
+  opts: Pick<KnowledgePgvectorPluginOptions, 'poolMax' | 'statementTimeoutMs' | 'env'>,
+): { poolMax: number; statementTimeoutMs: number; from: { poolMax: string; statementTimeoutMs: string } } {
+  const env = opts.env ?? process.env;
+  const read = (option: number | undefined, optionName: string, name: string, fallback: number): [number, string] => {
+    if (option !== undefined) {
+      if (!Number.isSafeInteger(option) || option < 1) {
+        throw new RangeError(`KnowledgePgvectorPlugin: \`${optionName}\` must be a positive integer, got ${String(option)}.`);
+      }
+      return [option, `the plugin option \`${optionName}\``];
+    }
+    const raw = env[name];
+    if (raw === undefined || raw.trim() === '') return [fallback, 'the default'];
+    const trimmed = raw.trim();
+    const value = /^[0-9]+$/.test(trimmed) ? Number(trimmed) : NaN;
+    if (!Number.isSafeInteger(value) || value < 1) {
+      throw new RangeError(
+        `${name} must be a positive integer, got ${JSON.stringify(raw)}. Unset it to keep the default of ${fallback}.`,
+      );
+    }
+    return [value, name];
+  };
+  const [poolMax, poolFrom] = read(opts.poolMax, 'poolMax', POOL_MAX_ENV, DEFAULT_POOL_MAX);
+  const [statementTimeoutMs, timeoutFrom] = read(
+    opts.statementTimeoutMs,
+    'statementTimeoutMs',
+    STATEMENT_TIMEOUT_ENV,
+    DEFAULT_STATEMENT_TIMEOUT_MS,
+  );
+  return { poolMax, statementTimeoutMs, from: { poolMax: poolFrom, statementTimeoutMs: timeoutFrom } };
+}
+
 function isPostgresUrl(url: string): boolean {
   return /^postgres(ql)?:\/\//i.test(url);
 }
 
-/** A `pg.Pool` seen as the adapter's {@link PgPoolLike}. */
+/**
+ * A `pg.Pool` seen as the adapter's {@link PgPoolLike}. Every error it or one
+ * of its connections throws is marked as the database's (`storeError`), so a
+ * search can answer one that carries no SQLSTATE — the pool's wait timed out,
+ * the connection ended — as a coded refusal; nothing else of the error changes.
+ */
 export function poolFromPg(pool: pg.Pool): PgPoolLike {
+  const marked = <T>(work: Promise<T>): Promise<T> =>
+    work.catch((err: unknown) => {
+      throw storeError(err);
+    });
   return {
     query: async <R>(text: string, params?: unknown[]) => {
-      const result = await pool.query(text, params as unknown[] | undefined);
+      const result = await marked(pool.query(text, params as unknown[] | undefined));
       return { rows: result.rows as R[] };
     },
     connect: async () => {
-      const client = await pool.connect();
+      const client = await marked(pool.connect());
       return {
         query: async <R>(text: string, params?: unknown[]) => {
-          const result = await client.query(text, params as unknown[] | undefined);
+          const result = await marked(client.query(text, params as unknown[] | undefined));
           return { rows: result.rows as R[] };
         },
         release: (err?: Error | boolean) => client.release(err),
@@ -88,10 +166,10 @@ export function poolFromPg(pool: pg.Pool): PgPoolLike {
       // A session that drops lets go of its advisory lock in the server; its
       // error must not end the process, and the next query on it fails.
       client.on('error', () => undefined);
-      await client.connect();
+      await marked(client.connect());
       return {
         query: async <R>(text: string, params?: unknown[]) => {
-          const result = await client.query(text, params as unknown[] | undefined);
+          const result = await marked(client.query(text, params as unknown[] | undefined));
           return { rows: result.rows as R[] };
         },
         release: () => {
@@ -106,7 +184,8 @@ export function poolFromPg(pool: pg.Pool): PgPoolLike {
  * `KnowledgePgvectorPlugin` — registers a {@link PgvectorKnowledgeAdapter}
  * with the host's `IKnowledgeService` during `start()`.
  *
- * It opens a small pool of its own (`poolMax`, default 4) to the store's
+ * It opens a small pool of its own (`poolMax`, else the setting
+ * `OS_KNOWLEDGE_POOL_MAX`, default 20) to the store's
  * database: the `url` it is given, else the platform database when that is
  * PostgreSQL. A connection that takes longer than `connectTimeoutMs` (default
  * 5000) fails, so an unreachable host does not hold boot. When the database cannot hold the store yet (no pgvector
@@ -149,10 +228,11 @@ export class KnowledgePgvectorPlugin implements Plugin {
     }
 
     const target = resolveStoreUrl(this.opts);
+    const settings = resolveStoreSettings(this.opts);
     if (target.url !== undefined) {
       this.pool = new pg.Pool({
         connectionString: target.url,
-        max: this.opts.poolMax ?? 4,
+        max: settings.poolMax,
         connectionTimeoutMillis: this.opts.connectTimeoutMs ?? 5000,
       });
       // An idle connection's error (the server restarted) must not end the process.
@@ -176,6 +256,7 @@ export class KnowledgePgvectorPlugin implements Plugin {
       ...(this.pool ? { pool: poolFromPg(this.pool) } : { unavailable: target.url === undefined ? target.reason : undefined }),
       embedder,
       schema: this.opts.schema,
+      statementTimeoutMs: settings.statementTimeoutMs,
       queryPrefix: this.opts.queryPrefix,
       logger: ctx.logger,
     });
@@ -184,7 +265,11 @@ export class KnowledgePgvectorPlugin implements Plugin {
 
     const health = await adapter.healthCheck();
     if (health.ok) {
-      ctx.logger.info?.(`KnowledgePgvectorPlugin: adapter '${adapter.id}' registered (${health.message}).`);
+      ctx.logger.info?.(
+        `KnowledgePgvectorPlugin: adapter '${adapter.id}' registered (${health.message}; pool ${settings.poolMax} ` +
+          `from ${settings.from.poolMax}, search statements limited to ${settings.statementTimeoutMs} ms from ` +
+          `${settings.from.statementTimeoutMs}).`,
+      );
     } else {
       ctx.logger.warn?.(
         `KnowledgePgvectorPlugin: adapter '${adapter.id}' registered but not ready; its sources answer ` +

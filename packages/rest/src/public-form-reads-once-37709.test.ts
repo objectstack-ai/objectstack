@@ -203,8 +203,10 @@ describe('[ADR-0159 D5, D6] one form request reads the `view` list once and each
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
       // The `view` list twice: the door's own read, and the `form` list's step 2.
       expect(reads.lists['view:effective']).toBe(2);
-      // The `view` rows: the `view` list, the `form` list's scope, the unreadable bodies, the per-package layer.
-      expect(reads.rows.view).toBe(4);
+      // The `view` rows: the `view` list, the `form` list's scope, the unreadable bodies, the per-package
+      // layer, and [#38437] the `form` per-package layer's projection of the per-package `view` list
+      // (inside one reading it is the same list, read once: the door pin above).
+      expect(reads.rows.view).toBe(5);
     });
   });
 });

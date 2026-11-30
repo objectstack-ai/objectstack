@@ -306,7 +306,9 @@ describe('⌘K on the builder (objectstack#36900)', () => {
     await waitFor(() => expect(overlay()).not.toBeNull());
     expect(new URL(where(), 'http://x').searchParams.get('palette')).toBe('1');
     await waitFor(() => expect(paletteItem('studio-entry type:flow')).not.toBeNull());
-    expect(paletteItem('studio-entry orgFlows')).not.toBeNull();
+    // objectstack#38150 — the organization's flows left the menu with their scope: no entry for them.
+    expect(paletteItem('studio-entry owd')).not.toBeNull();
+    expect(paletteItem('studio-entry orgFlows')).toBeNull();
 
     fireEvent.click(paletteItem('studio-entry type:flow')!);
     expect((await areaPage()).page).toBe('list');
@@ -324,7 +326,10 @@ describe('⌘K on the builder (objectstack#36900)', () => {
 
     fireEvent.keyDown(document, { key: 'k', ctrlKey: true });
     await waitFor(() => expect(overlay()).not.toBeNull());
-    await waitFor(() => expect(paletteItem('studio-entry orgFlows')).not.toBeNull());
+    // The environment's menu is the environment catalog's types; objectstack#38150 — the
+    // organization's flows, the entry this waited on, retired with the package-less scope.
+    await waitFor(() => expect(paletteItem('studio-entry type:permission')).not.toBeNull());
+    expect(paletteItem('studio-entry orgFlows')).toBeNull();
     expect(paletteItem('studio-entry environment')).toBeNull();
     expect(paletteItem('studio-entry diagnostics')).toBeNull();
   });

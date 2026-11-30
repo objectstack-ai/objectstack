@@ -347,6 +347,12 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
   'action-locations-acted-on': (['list_toolbar', 'list_item', 'record_header', 'record_more'] as const).map((word) =>
     refusal(`action.locations ${word}`, () => ActionLocationSchema.safeParse(word)),
   ),
+  // objectstack#36496: a list view's `bulkActions`, tombstoned on the list shape
+  // (and so on every list door built from it).
+  'view-bulk-actions-to-action-selection': [
+    tombstone(ListViewSchema, 'view.list', 'bulkActions'),
+    tombstone(ObjectListViewSchema, 'object.listViews.*', 'bulkActions'),
+  ],
   // #37856: the `ask_ai` action type (ADR-0160 D7), refused with one
   // prescription in every slot that takes an action type.
   'action-type-ask-ai-removed': [

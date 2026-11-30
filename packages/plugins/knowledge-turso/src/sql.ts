@@ -379,11 +379,38 @@ export function vectorIndexShape(
   return found.length === own.length ? 'complete' : 'partial';
 }
 
-/** The most terms of one query the keyword leg matches; the rest are left to the vector leg. */
+/**
+ * The most terms of one query the keyword leg matches; the rest are left to the
+ * vector leg. Kept at 16 for pieces, by measurement on a table of about 67,000
+ * passages and over 200 unspaced Chinese questions: each piece of two
+ * characters is a scan of the rows in scope, so a higher cap bought about one
+ * point of recall for each further 40% of latency.
+ */
 export const MAX_KEYWORD_TERMS = 16;
 
 /** The shortest term (in characters) the trigram index can match; a shorter one is matched by `LIKE`. */
 export const TRIGRAM_MIN_CHARS = 3;
+
+/**
+ * A run of characters written without spaces between words: Han, Hiragana,
+ * Katakana (with the prolonged sound mark, which belongs to no script) and
+ * Hangul, and the three marks written inside a word in the CJK symbols block,
+ * 々 (U+3005), 〆 (U+3006) and 〇 (U+3007), named whatever their script (〆
+ * belongs to none).
+ */
+const UNSEGMENTED_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3005-\u3007\u30fc\uff70]+/gu;
+
+/**
+ * Where the keyword leg splits a query into terms: white space, punctuation
+ * that never sits inside a code (see {@link keywordTerms}), the general
+ * punctuation quotes and the ellipsis, the punctuation of the fullwidth forms,
+ * and the members of the CJK symbols block (U+3000–303F) that are neither a
+ * letter nor a number (`\p{L}`, `\p{N}`): 、, 。, the brackets, the tone marks.
+ * The block's letters and numbers stay inside a term: 々, 〆, 〇, 〻, the kana
+ * repeat marks 〱–〵, 〼 and the Hangzhou numerals 〡–〩 and 〸–〺.
+ * The same class as the PostgreSQL store's.
+ */
+export const KEYWORD_SEPARATORS = /[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u3004\u3008-\u3020\u302a-\u3030\u3036\u3037\u303d-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u;
 
 /**
  * The terms of a query for the keyword leg: split at white space and at
@@ -391,13 +418,41 @@ export const TRIGRAM_MIN_CHARS = 3;
  * underscore, `#`, `@` and `+` stay inside one, so `X-200`, `v1.2` and
  * `a/b` are each one term), stripped of what is not a letter or a digit at
  * either end, compared case-insensitively, at most {@link MAX_KEYWORD_TERMS}.
+ *
+ * A run of Han, kana or Hangul inside a term (an unspaced question is one
+ * such run, or a few) is cut into overlapping pieces of three characters and
+ * of two; a run of two characters is one piece, a run of one is dropped (it
+ * would match nearly every passage). What surrounds a run in the term, a
+ * figure or a code (`2000`, `X-200`), is a term of its own, whole. Under the
+ * cap, the terms come in this order, each kind in query order: the figures,
+ * codes and words, then the pieces of three characters and the runs of two,
+ * then the pieces of two characters, so a long question keeps the pieces an
+ * index serves and a short one fills the cap with pieces of two.
  */
 export function keywordTerms(query: string): string[] {
+  const words: string[] = [];
+  const longer: string[] = [];
+  const pairs: string[] = [];
+  const word = (text: string): void => {
+    const stripped = text.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (stripped !== '') words.push(stripped);
+  };
+  for (const term of query.split(KEYWORD_SEPARATORS)) {
+    let at = 0;
+    for (const run of term.matchAll(UNSEGMENTED_RUN)) {
+      word(term.slice(at, run.index));
+      at = run.index + run[0].length;
+      const chars = [...run[0]];
+      if (chars.length === 2) longer.push(run[0]);
+      if (chars.length < 3) continue;
+      for (let i = 0; i + 2 < chars.length; i++) longer.push(chars[i] + chars[i + 1] + chars[i + 2]);
+      for (let i = 0; i + 1 < chars.length; i++) pairs.push(chars[i] + chars[i + 1]);
+    }
+    word(term.slice(at));
+  }
   const seen = new Set<string>();
   const terms: string[] = [];
-  for (const raw of query.split(/[\s,;:!?()[\]{}<>"'`|\\=*~^$%&\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018-\u201f\u2026]+/u)) {
-    const term = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
-    if (term === '') continue;
+  for (const term of [...words, ...longer, ...pairs]) {
     const key = term.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
@@ -440,3 +495,21 @@ export const METADATA_VALUE_JSON = `CASE type
  * matches the id `'7'`. Booleans, null and objects match no id.
  */
 export const SCOPE_SCALAR_TYPES = `('text', 'integer', 'real')`;
+
+/**
+ * The statement that estimates the share of the passages of `table` a
+ * `WHERE` (`inScope`, over the table's own columns) keeps, from `size` rows
+ * at evenly spread rowids between the least and the greatest: `seen`, the
+ * sampled rowids that hold a row (a removed row leaves a gap; none for an
+ * empty table), and `hit`, those in scope. Two seeks for the bounds (each
+ * bound a scalar subquery of its own, which SQLite answers from the end of
+ * the table's b-tree) and `size` key lookups, never a pass over the table.
+ */
+export function scopeSampleSql(table: string, inScope: string, size: number): string {
+  if (!Number.isInteger(size) || size < 2) throw new RangeError(`knowledge-turso: a scope sample holds 2 rows or more, got ${String(size)}`);
+  const t = quoted(table);
+  return `WITH RECURSIVE k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < ${size - 1}),
+       b AS (SELECT (SELECT min(rowid) FROM ${t}) AS lo, (SELECT max(rowid) FROM ${t}) AS hi)
+  SELECT count(*) AS seen, coalesce(sum(CASE WHEN ${inScope} THEN 1 ELSE 0 END), 0) AS hit
+    FROM ${t} WHERE rowid IN (SELECT b.lo + ((b.hi - b.lo) * k.i) / ${size - 1} FROM k, b)`;
+}

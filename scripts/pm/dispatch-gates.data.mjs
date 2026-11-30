@@ -1481,6 +1481,767 @@ export const CHANGE_KIND_ROWS = [
       },
     ],
   },
+  {
+    kind: "changes TemplateManifestSchema's KEY SET (a key added, removed or renamed in its own `.extend()` literal, a key added to or dropped from its `.omit()` list, or a key added, removed or renamed in CreatePackageRequestSchema, the request it omits from and extends, read from the DIFF against the merge base)",
+    matches: 'template-manifest-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/cli exec vitest run test/package-publish-uncarried-manifest-keys.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/cli/test/package-publish-uncarried-manifest-keys.test.ts',
+        why: "its partition case holds the publish command's five key buckets (sent, warned about as uncarried, refused, scaffold-only, retired) equal to Object.keys(TemplateManifestSchema.shape), so a key the manifest gains (in the template's own extension, through the request it extends, or by leaving the omit list) reds it until publish classifies the key, and a key it loses reds it until the bucket drops it. It is a cli test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/cli^...' build . Repair by placing the key in exactly one bucket, with the publish behaviour that justifies it",
+      },
+    ],
+  },
+  {
+    kind: "changes EmailServiceConfigSchema's KEY SET (a key added, removed or renamed in the email service config, read from the DIFF against the merge base)",
+    matches: 'email-config-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-email exec vitest run src/capability-arg.config-parity.contract.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-email/src/capability-arg.config-parity.contract.test.ts',
+        why: "it holds the keys resolveEmailCapabilityArg reads off config.email equal to Object.keys(EmailServiceConfigSchema.shape), both directions, and spells the declared list literally, so a key added to, removed from or renamed in the schema reds it until the resolver reads the key and the list moves with it. It is a plugin-email test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-email^...' build . Repair by reading the key in the resolver (or declaring the key the resolver reads), then moving the literal list",
+      },
+    ],
+  },
+  {
+    kind: "changes CloneFlowRequestSchema's KEY SET (a key added, removed or renamed in the flow clone request body, read from the DIFF against the merge base)",
+    matches: 'clone-flow-request-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/runtime exec vitest run src/domains/automation-flow-clone-custom-package.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/runtime/src/domains/automation-flow-clone-custom-package.test.ts',
+        why: "it holds Object.keys(CloneFlowRequestSchema.shape) equal to a literal list of the body keys the clone route sends, so a key added to, removed from or renamed in the request reds it until the route and the list move with it. It is a runtime test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases every spec namespace to SOURCE, but the other workspace packages it imports resolve through their built dist: build the closure first, pnpm --filter '@objectstack/runtime^...' build . Repair by carrying the key through the clone route, then moving the list",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of an engine option schema (BaseEngineOptionsSchema, or the `.extend()` literal of EngineQueryOptionsSchema, EngineUpdateOptionsSchema, EngineDeleteOptionsSchema, EngineCountOptionsSchema or EngineAggregateOptionsSchema: a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'engine-option-key-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/objectql exec vitest run src/engine-unknown-option.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/objectql/src/engine-unknown-option.test.ts',
+        why: "its drift pin holds each engine method's legal option set (ENGINE_OPTION_KEY_SETS) to its schema's shape less the named tombstones, plus a named list of documented extras, both directions, so a key added to an option schema (or to the base every one extends) reds it until the engine's gate accepts the key, and a key removed reds it until the gate drops it. It is a objectql test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/objectql^...' build . Repair by adding the key to the engine's legal set for that method (or to the test's tombstones with its retirement)",
+      },
+    ],
+  },
+  {
+    kind: "changes ExplainOperationSchema's VALUE SET as the controlled-by-parent write member's VERB_ROWS table holds it (a verb added, removed or renamed in the explain operation enum, read from the DIFF against the merge base)",
+    matches: 'explain-verb-rows-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-security exec vitest run src/controlled-by-parent-write-member.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-security/src/controlled-by-parent-write-member.test.ts',
+        why: "it holds the explain operation enum's options equal to the keys of VERB_ROWS (the controlled-by-parent write member's row per verb), so a verb added to, removed from or renamed in the enum reds it until the table carries the verb. It is a plugin-security test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-security^...' build . Repair by adding the verb's row to the table, with the behaviour it pins",
+      },
+    ],
+  },
+  {
+    kind: "changes ExplainOperationSchema's VALUE SET as the controlled-by-parent write explain's VERB_CLASS table holds it (a verb added, removed or renamed in the explain operation enum, read from the DIFF against the merge base)",
+    matches: 'explain-verb-class-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-security exec vitest run src/explain-controlled-by-parent-write.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-security/src/explain-controlled-by-parent-write.test.ts',
+        why: "it holds the explain operation enum's options equal to the keys of VERB_CLASS (the verb classes the controlled-by-parent write explain answers), so a verb added to, removed from or renamed in the enum reds it until the table carries the verb. It is a plugin-security test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-security^...' build . Repair by adding the verb's row to the table, with the behaviour it pins",
+      },
+    ],
+  },
+  {
+    kind: "changes ExplainOperationSchema's VALUE SET as the read-absent explain's DOORS table holds it (a verb added, removed or renamed in the explain operation enum, read from the DIFF against the merge base)",
+    matches: 'explain-door-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-security exec vitest run src/explain-read-absent-every-write-verb.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-security/src/explain-read-absent-every-write-verb.test.ts',
+        why: "it holds the explain operation enum's options equal to the keys of DOORS (the write door each verb is explained through), so a verb added to, removed from or renamed in the enum reds it until the table carries the verb. It is a plugin-security test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/plugin-security^...' build . Repair by adding the verb's row to the table, with the behaviour it pins",
+      },
+    ],
+  },
+  {
+    kind: "changes what the console registry-inputs parity holds whole of ComponentPropsMap (the map's own block list: a block added, removed or renamed; or the KEY SET of one of the 42 props schemas its blocks map to that the pin holds, the list view entry's spread ListViewSchema shape and the shared emptyProps literal included: a key added, removed or renamed), read from the DIFF against the merge base",
+    matches: 'registry-inputs-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run apps/console/src/__tests__/registry-inputs-spec-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it partitions ComponentPropsMap's blocks into judged, propless and ledgered, so a block added to or removed from the map reds it until the gate accounts for it; for every block registered with declared inputs it holds the registered inputs to the top-level keys the block's spec props schema declares, so a key added there reds the block's case until the registry publishes an input for it; and it holds every block ledgered as retired upstream (element:filter, element:form) or as an empty spec shape (record:approvals and the emptyProps blocks) to no authorable key, so a live key added to one of those reds it until the block is judged. Measured: a block added to the map reds it, and so does one key added to each of the 42 schemas the pin holds (the element:form, record:approvals and emptyProps ones each on its own). Three blocks the map carries stay out, each measured green on its own probe: the inline ai:suggestion shape, element:image and element:metadata_viewer (all three are in the test's EXPECTED_WITHOUT_INPUTS, which no key reaches); the four retiredComponentProps blocks are a z.never with no key set. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by publishing the key as an input in the block's registration, or by justifying it in the test's unpublished set; for a block added to or removed from the map, by judging it or ledgering it with its reason",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of the `doc` navigation arm (DocNavItemSchema's own members, or BaseNavItemSchema, the base it spreads: a key added, removed or renamed), or the ARM LIST of the navigation item union (an arm added, removed or respelled), read from the DIFF against the merge base",
+    matches: 'nav-doc-arm-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/navigation-spec-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the ui navigation mirror's `doc` arm keys equal to Object.keys(DocNavItemSchema.shape), so a key added to, removed from or renamed in the doc arm, or in the base item every arm spreads, reds it until the mirror's arm moves with it; and it holds the spec union's discriminator list equal to its triaged type list, so an arm added to the union reds it until the new type is triaged. The arm list is read as the union's array elements, a set: a reorder (which that ordered equality also reds) derives nothing, and an edit inside an arm's own text (a chained extend's describe) derives it wide. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to the mirror's doc arm, or by triaging the new type's renderer path before adding it to the triaged list",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of BaseNavItemSchema, the base every non-separator navigation arm spreads, or of SeparatorNavItemSchema, or the ARM LIST of the navigation item union, as the nav target editor holds them (a key or an arm added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'nav-target-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/nav-target.navEntryTypes-11790.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the editor's NAV_ENTRY_TYPES equal to the spec union's discriminator list, so an arm added to the union reds it until the editor offers the type (with a target sample), and it requires a carried value for every key the non-separator arms share, so a key added to the base they spread reds it until the editor carries the key across a change of type; and it holds the retyped separator's keys equal to the spec separator arm's, which the editor keeps in a hand list, so a key added to SeparatorNavItemSchema reds it too. The base is read through the doc arm, the one arm with a row: a key added to the doc arm's own members derives it too, wide (the shared set does not move), never quiet. The arm list is read as a set: a reorder derives nothing. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the type to NAV_ENTRY_TYPES and its target sample, the key to the editor's carried base values, or the separator key to the editor's separator list",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of the per-app translation groups (the object literal appTranslationDataShape returns, which is TranslationDataSchema's shape: a group added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'translation-groups-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/TranslationPreview.categories-11765.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it reads the groups from Object.keys(TranslationDataSchema.shape) and holds a hand-kept fixture with one spec-valid entry per group equal to them, so a group added to, removed from or renamed in the translation data shape reds it until the fixture carries the group. The groups are read as a set: a reorder (which the preview's card order, read in the schema order, also reds) derives nothing. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the group's spec-valid fixture entry (its data, its sample key and its row)",
+      },
+    ],
+  },
+  {
+    kind: "changes BulkActionOperationSchema's VALUE SET (an operation added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'bulk-operation-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/bulk-action-spec-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the ui BulkActionOperation union equal to the spec enum's options, verbatim, so an operation added to, removed from or renamed in the enum reds it until the ui union moves with it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving the ui union",
+      },
+    ],
+  },
+  {
+    kind: "changes ColumnSummarySchema's VALUE SET (an aggregation added, removed or renamed in the list column summary enum, read from the DIFF against the merge base)",
+    matches: 'column-summary-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-grid/src/__tests__/summary-spec-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every value of the column summary enum to an aggregation useColumnSummary computes, so a value added to the enum reds it until the grid implements it (it would render a blank footer cell). It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by implementing the aggregation in useColumnSummary",
+      },
+    ],
+  },
+  {
+    kind: "changes ColumnSummarySchema's VALUE SET as the grid's spec-symbol probe holds it (an aggregation added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'column-summary-symbol-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-grid/src/__tests__/spec-symbol-batch7.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every value of the column summary enum to a label and aggregation in the grid's SUPPORTED_SUMMARY_TYPES, and every supported type to the enum, so a value added to or removed from the enum reds it until the renderer's set moves with it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by implementing the aggregation in the grid's summary set",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET (a field type added, removed or renamed in the field type enum, read from the DIFF against the merge base)",
+    matches: 'field-type-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/field-types.spec-parity-11909.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the metadata-admin field-type catalog, its pickers and both designer tables to the field type enum's values, so a type added to, removed from or renamed in the enum reds it until each of them carries the type. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the type to the catalog, a picker category and both designer tables",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the analytics measure result-type table holds it (a field type added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-measure-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/measure-result-type.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-analytics/src/__tests__/measure-result-type.test.ts',
+        why: "it holds FIELD_TYPE_VERDICTS (the result-type bucket each field type lands in) equal to the field type enum's options, both directions, so a type added to, removed from or renamed in the enum reds it until the table gives the type a bucket. It is a service-analytics test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/service-analytics^...' build . Repair by giving the type a bucket in FIELD_TYPE_VERDICTS, one that agrees with the spec's aggregate compatibility table",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the cli generators' vocabulary pin holds it (a field type added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-vocabulary-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/cli exec vitest run src/commands/generate-field-type-vocabulary.pin.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/cli/src/commands/generate-field-type-vocabulary.pin.test.ts',
+        why: "it requires an entry for every field type enum member in each generator vocabulary (the TS type map, the SQL column map and the migration switch), so a type added to the enum reds it until every generator maps it. It is a cli test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/cli^...' build . Repair by adding the type to each generator's table, spelling the default out where the default is the right answer",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartTypeSchema's VALUE SET as the dashboard widget dispatch holds it (a chart type added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-type-dispatch-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/widget-dispatch-spec-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every chart type the enum declares to a route in widgetDispatch, so a type added to the enum reds it until the dispatch routes it (it would render the unknown-component panel). It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by routing the type in widgetDispatch",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartTypeSchema's VALUE SET as the chart renderer holds it (a chart type added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-type-renderer-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/__tests__/chart-type-spec-parity.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every chart type the enum declares to a real branch of the chart renderer (series, single-value or tabular), so a type added to the enum reds it until the renderer classifies it (it would draw a silent empty plot). It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by classifying the type in the chart renderer",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartTypeSchema's VALUE SET as the object-chart families mirror holds it (a chart type added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-type-families-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-chart-families-11513.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the spec chart types outside the object-chart mirror's declared families equal to a named list, so a type added to or removed from the enum reds it until it is declared as a family or named as undeclared. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by measuring whether the new type draws, then declaring it in the mirror or naming it in the undeclared list",
+      },
+    ],
+  },
+  {
+    kind: "changes the VALUE SET of ChartTypeSchema or ReportType as the report renderer holds them (a chart type or a report type added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'report-chart-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-report/src/__tests__/report-spec-parity.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every chart type the enum declares to a branch of planReportChart, and every report type to its own presentation, so a value added to either enum reds it until the report renderer classifies it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by classifying the value in the report renderer",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartAggregateFunctionSchema's VALUE SET (an aggregate function added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-aggregate-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/pivot-aggregation-spec-parity.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every aggregate function the enum declares to one PivotTable.aggregate computes, so a function added to the enum reds it until the pivot implements it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by implementing the function in PivotTable.aggregate",
+      },
+    ],
+  },
+  {
+    kind: "changes NotificationPositionSchema's VALUE SET as the toaster holds it (a position added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'notification-position-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/components/src/__tests__/toaster-position-spec-parity.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds every notification position the enum declares to a sonner position the toaster maps it onto, so a position added to the enum reds it until the toaster maps it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by mapping the position in the toaster",
+      },
+    ],
+  },
+  {
+    kind: "changes the VALUE SET of NotificationTypeSchema or NotificationPositionSchema as the notification hook holds them (a type or a position added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'notification-hook-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/react/src/hooks/__tests__/animation-notification-spec-parity.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the notification types and positions the hook implements equal to the two enums' values, both ways, so a value added to, removed from or renamed in either enum reds it until the hook moves with it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by implementing the value in the hook",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the cli string-family width pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-string-width-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/cli exec vitest run src/commands/generate-string-family-width.pin.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/cli/src/commands/generate-string-family-width.pin.test.ts',
+        why: "it reads every field type enum member and requires each one to take the width the SQL driver's createColumn switch creates for it (a case of its own, or the catch-all character family), so a type added to the enum reds it until the migration generator and the driver agree on its width. Measured: one value added to the enum reds it. It is a cli test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/cli^...' build . Repair by giving the type its width in the generator, or a case of its own in the driver's switch",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartAggregateFunctionSchema's VALUE SET as the lint react page props pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-aggregate-lint-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/lint exec vitest run src/validate-react-page-props.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/lint/src/validate-react-page-props.test.ts',
+        why: "it holds the chart aggregate enum's options equal to its own FUNCTIONS table (the test's, not the rule's), in order, so a function added to, removed from or renamed in the enum reds it until that table moves with it (a reorder reds it too, and derives nothing: the set is sorted). Measured: one value added to the enum reds it. lint's vitest config loads the spec from its BUILT dist (it externalises that dist, never aliases it to source). It is a lint test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/lint^...' build . Repair by moving the test's own FUNCTIONS table",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the objectql single-value blank pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-blank-arm-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/objectql exec vitest run src/validation/record-validator.single-value-blank.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/objectql/src/validation/record-validator.single-value-blank.test.ts',
+        why: "it classifies every field type enum member the $empty table puts on the null_only arm, so a type added to the enum that lands there unclassified reds it until the validator says how a blank of it reads. Measured: one value added to the enum reds it. It is a objectql test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/objectql^...' build . Repair by classifying the type in the spec's value-type sets (packages/spec/src/data/field-value.zod.ts)",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the audit seal chain-field pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-audit-chain-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-audit exec vitest run src/audit-seal/audit-seal-chain-field-34164.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-audit/src/audit-seal/audit-seal-chain-field-34164.test.ts',
+        why: "it runs one case per field type enum member the seal rules do not exclude, so a type added to the enum with no AUDIT_SEAL_TYPE_RULES entry reds it until the seal says how the type is sealed. Measured: one value added to the enum reds it. It is a plugin-audit test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases the spec package to source, so your spec edit is read live, but its other workspace imports read their built dist: build the closure first, pnpm --filter '@objectstack/plugin-audit^...' build . Repair by adding the type's AUDIT_SEAL_TYPE_RULES entry",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the audit seal rules table holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-audit-rules-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/plugin-audit exec vitest run src/audit-seal/audit-seal-rules.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/plugins/plugin-audit/src/audit-seal/audit-seal-rules.test.ts',
+        why: "it holds the keys of AUDIT_SEAL_TYPE_RULES equal to the field type enum's options, both sorted, so a type added to, removed from or renamed in the enum reds it until the table carries the type. Measured: one value added to the enum reds it. It is a plugin-audit test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config aliases the spec package to source, so your spec edit is read live, but its other workspace imports read their built dist: build the closure first, pnpm --filter '@objectstack/plugin-audit^...' build . Repair by adding the type's AUDIT_SEAL_TYPE_RULES entry",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the analytics aggregate refusal census holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-aggregate-refusal-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/aggregate-nontemporal-measure-refusal.test.ts',
+        ciJob: 'Test Core',
+        ciRunner: 'set -- pnpm turbo run test',
+        ciSubset: 'packages/services/service-analytics/src/__tests__/aggregate-nontemporal-measure-refusal.test.ts',
+        why: "it counts every aggregate and field type pair the compatibility table refuses and holds the count, split by the card that enforced each part, to a pinned total, so a type added to the enum (which the table refuses for some aggregate) reds it until the census is re-read. Measured: one value added to the enum reds it. It is a service-analytics test, so no check family and no spec package test covers it: CI runs it only inside the Test Core shards' package test task. Its vitest config does NOT alias the spec package to source, so the test reads the BUILT spec dist and a stale dist answers green for your edit: build the closure first, pnpm --filter '@objectstack/service-analytics^...' build . Repair by classifying the type in the aggregate compatibility table and re-reading the census numbers",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartTypeSchema's VALUE SET as the object chart declared-families pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-type-declared-families-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/__tests__/object-chart-declared-families-11513.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it runs one case per spec chart type and requires each to be declared on the object chart face exactly when it draws a chart, so a chart type added to the enum reds it until the renderer draws it or the face leaves it out on purpose. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by drawing the family, or by keeping it off the face's declared families",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartTypeSchema's VALUE SET as the object chart specType routing pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-type-routing-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-charts/src/__tests__/object-chart-spectype-routing-11520.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it requires a routed form for every spec chart type, so a chart type added to the enum reds it until the object chart routes it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by routing the family in the object chart",
+      },
+    ],
+  },
+  {
+    kind: "changes the FieldType VALUE SET as the detail inline-edit coverage pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'field-type-inline-edit-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-detail/src/__tests__/inlineEditTypeCoverage.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it requires every field type (the form widget map's and the spec enum's) to sit in exactly one inline-edit bucket and holds the buckets to a landed listing, so a type added to the enum reds it until the detail view decides how it edits inline. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by putting the type in one bucket and updating the landed listing",
+      },
+    ],
+  },
+  {
+    kind: "changes NotificationTypeSchema's VALUE SET as the notification surfaces table holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'notification-surfaces-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/components/src/notifications/__tests__/notification-surfaces.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the notification display type enum's options equal to the keys of NOTIFICATION_PRESENTATIONS, both sorted, and presents one of every display type, so a type added to, removed from or renamed in the enum reds it until the table presents it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the type's presentation",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartTypeSchema's VALUE SET as the dashboard add-widget picker holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-type-widget-picker-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.oneRegistry-26745.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the Add-widget menu and the Type select to exactly the spec chart types and renders every offered type through the real dashboard renderer, so a chart type added to the enum reds it until the widget registry offers and renders it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by registering the type's widget (its names in en and zh, and a renderer)",
+      },
+    ],
+  },
+  {
+    kind: "changes the ARM LIST of HookBodySchema (an arm added, removed or respelled) or the KEY SET of one of its two arms, ExpressionBodySchema or ScriptBodySchema, as the action inspector's script-body census holds them (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'script-body-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the inspector's BODY_KEYS_BY_LANGUAGE equal to the hook body union's arms, by language and by each arm's keys, both ways, so an arm or an arm key added, removed or renamed reds it until the inspector's table moves with it. Measured: one key added to each arm reds it. A language literal renamed inside an arm (its `language` value, not a key) moves no set this row reads and derives nothing; it is a miss, not a quiet green, because the census reds on it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving BODY_KEYS_BY_LANGUAGE (the language's entry, and the keys the inspector writes for it)",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of EndConfigSchema as the flow end-node inspector's message pin holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'end-message-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeInspector.endMessage-9336.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the end node config's keys equal to exactly the pair the inspector edits (`outcome`, `message`), so a key added to, removed from or renamed in the schema reds it until the inspector says what it does with the key. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by deciding the key in the end-node inspector and moving the pinned pair",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of EndConfigSchema as the flow end-node inspector's output-variable pin holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'end-output-variable-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeInspector.endOutputVariable-9335.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the end node config's keys equal to the pair the inspector edits, with no room for `outputVariable`, so a key added to, removed from or renamed in the schema reds it until the pin's verdict on the end node's key surface is re-read. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by deciding the key in the end-node inspector and moving the pinned pair",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of ApprovalNodeConfigSchema or DecisionConfigSchema as the flow node config panel's Chinese-label census holds them (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'approval-config-zh-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/flow-node-config.zhPanel-34818.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it serves the approval and the decision node configs' JSON Schemas through the flow config panel in zh-CN and requires every served string to read Chinese, so a key added to either schema reds it until the panel carries the key's Chinese label. Measured: one key added to each schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key's zh-CN label to the flow node config panel's approval or decision strings",
+      },
+    ],
+  },
+  {
+    kind: "changes InstalledPackageSourceSchema's VALUE SET as the package source column holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'package-source-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/packageSource-12790.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the console's PACKAGE_SOURCES equal to the installed package source enum's options, sorted, and to the `source` options on both stage branches of the served row, so a source added to, removed from or renamed in the enum reds it until the column lists it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the source to PACKAGE_SOURCES, with its label",
+      },
+    ],
+  },
+  {
+    kind: "changes ObjectAccessScopeSchema's VALUE SET as the permission matrix's record-scope pin holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'access-scope-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.recordScope-26187.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the permission matrix's OBJECT_ACCESS_SCOPES equal to the object access scope enum's options, IN ORDER, so a scope added to, removed from or renamed in the enum reds it until the matrix offers it (a reorder reds it too, and derives nothing: the set is sorted). Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving OBJECT_ACCESS_SCOPES with the enum",
+      },
+    ],
+  },
+  {
+    kind: "changes WidgetColorVariantSchema's VALUE SET as the color variant field's canonical swatch row holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'color-variant-swatch-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/color-variant-field.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the field's canonical swatch row equal to the widget color variant enum's options, IN ORDER, so a token added to, removed from or renamed in the enum reds it until the field offers it (a reorder reds it too, and derives nothing: the set is sorted). Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the token to COLOR_VARIANTS' canonical row, in the spec's order",
+      },
+    ],
+  },
+  {
+    kind: "changes WidgetColorVariantSchema's VALUE SET as the dataset widget's accent tables hold it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'color-variant-accent-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/DatasetWidget.colorVariant.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the dataset widget's accent class tables equal to the widget color variant enum's options, sorted, and renders every token distinguishably, so a token added to, removed from or renamed in the enum reds it until the widget has an accent for it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the token's accent classes to the widget's tables",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of FieldOperatorsSchema (the filter `$` operators) as the filter condition builder's operator census holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'filter-operator-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/fields/src/widgets/__tests__/FilterConditionField.operators.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it requires every `$` operator the field operator schema declares to be emitted by some builder operator, or to be named unreachable, and every emitted one to be declared, so an operator added to the schema reds it until the builder can author it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by teaching a builder operator to emit it, or naming it in KNOWN_UNREACHABLE with the reason",
+      },
+    ],
+  },
+  {
+    kind: "changes PageComponentType's VALUE SET as the page designer's block palette holds it (a value added, removed or renamed), or the KEY SET of one record:details section entry (RecordDetailsProps.sections[], a key added, removed or renamed) as the block inspector's section editor holds it, read from the DIFF against the merge base",
+    matches: 'page-block-type-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/previews/__tests__/block-config.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it requires every spec page block type to be offered in BLOCK_TYPE_META or excluded in PALETTE_EXCLUSIONS, so a block type added to the enum reds it until the palette decides it; and it requires an item editor in the record:details inspector for every key one sections[] entry declares, bar its deferred nine, so a key added to the section entry reds it until the inspector authors it. Measured: one value added to the enum reds it, and one key added to the section entry does. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by offering the type in BLOCK_TYPE_META (it needs a renderer) or excluding it in PALETTE_EXCLUSIONS with the reason; for a section key, by adding its item editor (or deferring it in the test with the reason)",
+      },
+    ],
+  },
+  {
+    kind: "changes PageTypeSchema's VALUE SET as the page kind node-type channel holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'page-kind-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/components/src/__tests__/page-kind-node-type-channel-9642.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it requires every page kind the enum lists to be served by PageRenderer or short-circuited by PageView's interface-mode branch, exactly once, so a kind added to the enum reds it until the component registry answers it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by registering the kind with PageRenderer, or routing it through PageView's interface-mode branch",
+      },
+    ],
+  },
+  {
+    kind: "changes AggregationFunction's VALUE SET as the metric widget's unit table holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'aggregation-function-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-dashboard/src/__tests__/ObjectMetricWidget.countNotCurrency-10356.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the metric widget's CARRIES_FIELD_UNIT keys equal to the query aggregation function enum's options, both sorted, so a function added to, removed from or renamed in the enum reds it until the widget says whether its result carries the field's unit. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the function's row to CARRIES_FIELD_UNIT",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of GanttConfigSchema (the list view's `gantt` block) as the list view's block-reader pin holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'list-gantt-block-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-list/src/__tests__/ListView.readersRetired-6152.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it drives every key the spec declares on the list view's gantt block through the list view and requires each to reach the generated gantt node, so a key added to the block reds it until the list view's typed-total table carries it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by carrying the key in the list view's gantt table",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of GanttConfigSchema or TimelineConfigSchema (the list view's `gantt` and `timeline` blocks) as the object view harness holds them (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'view-gantt-timeline-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-view/src/__tests__/ObjectView.harness.test.tsx',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it drives every key the spec declares on the gantt and timeline blocks through the object view and requires each to reach the rendered node, so a key added to either block reds it until the object view carries it. Measured: one key added to each schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by carrying the key in the object view's gantt or timeline mapping",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of ObjectTreePropsSchema as the object tree's spec reading holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'object-tree-props-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/plugin-tree/src/ObjectTree.schemaTyped-8655.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the `object-tree` entry's keys in ComponentPropsMap equal to a literal list, sorted, so a key added to, removed from or renamed in the schema reds it until the tree's verdicts are re-read against the new key. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by re-reading the tree's verdicts for the key and moving the pinned list",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of ChartAxisSchema as the types chart axis config sample holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-axis-config-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/chart-axis-config-7690.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the keys of its FULL_AXIS sample equal to the chart axis schema's keys, sorted, so a key added to, removed from or renamed in the schema reds it until the sample (and the mirror it exercises) carries it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to FULL_AXIS with a value the mirror accepts",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of ChartAxisSchema as the types object chart axis config sample holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'object-chart-axis-config-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-chart-axis-config-10518.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the keys of its FULL_AXIS sample equal to the chart axis schema's keys, sorted, so a key added to, removed from or renamed in the schema reds it until the object chart sample carries it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key to FULL_AXIS with a value the object chart mirror accepts",
+      },
+    ],
+  },
+  {
+    kind: "changes ChartAggregateFunctionSchema's VALUE SET as the types object chart aggregate list holds it (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'chart-aggregate-legacy-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-chart-legacy-axis-keys-retired-10608.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the object chart's aggregate function list equal to the options of the chart aggregate's `function`, which is the chart aggregate function enum, so a function added to, removed from or renamed in the enum reds it until the list moves with it. Measured: one value added to the enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving the object chart's aggregate function list",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of the list view protocol as the types unmirrored-keys census holds it (ListViewShapeSchema's own keys, or ObjectListViewSchema's chain over it: a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'list-view-protocol-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/object-view-unmirrored-keys-7779.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it requires every live key of the object list view schema (the list view shape less and plus its user filters) to be declared by the ui list view mirror, so a key added to the shape reds it until the mirror declares, derives or buckets it. Measured: one key added to the shape, and one to the object list view's extension, each reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by declaring the key on the ui list view mirror, or bucketing it with its reason",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of RecordApprovalsProps (ComponentPropsMap's `record:approvals` row) as the types record panel arms pin holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'record-approvals-row-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/record-panels-arms-12363.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the row's keys equal to the empty list and the ui arm's bag equal to the row, so a key added to the row reds it until the arm's bag declares it and the pin's empty list moves. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by declaring the key on the arm's bag and moving the pinned row",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of SelectOptionSchema as the types select option convergence pin holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'select-option-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/select-option-tier1-convergence-7014.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the select option mirror's listed keys equal to the keys the spec's select option declares, so a key added to, removed from or renamed in the schema reds it until the mirror lists it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by listing the key on the select option mirror",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of UserFilterFieldSchema as the types spec-symbol parity probe path holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'user-filter-field-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/spec-symbol-parity.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the user filter field mirror's keys (which follow the spec's user filter field) equal to a literal list, sorted, so a key added to, removed from or renamed in the schema reds it until the probe path's list moves with it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by moving the pinned list, after checking the probes below it still reach the field",
+      },
+    ],
+  },
+  {
+    kind: "changes the KEY SET of TreeConfigSchema as the types tree view config readers pin holds it (a key added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'tree-config-key-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/types/src/__tests__/tree-view-config-readers-8253.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds the tree view's reader list equal to the tree config schema's keys, both ways, so a key added to, removed from or renamed in the schema reds it until the tree view reads it. Measured: one key added to the schema reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the key's reader to the tree view's list",
+      },
+    ],
+  },
+  {
+    kind: "changes the VALUE SET of one of the three marketplace taxonomy enums (business function, industry, solution type) as the i18n taxonomy label tables hold them (a value added, removed or renamed, read from the DIFF against the merge base)",
+    matches: 'marketplace-taxonomy-value-set',
+    gates: [
+      {
+        name: 'pnpm --dir ui exec vitest run packages/i18n/src/__tests__/marketplace-taxonomy-labels-31011.test.ts',
+        ciJob: 'Test UI',
+        ciRunner: 'pnpm --dir ui exec vitest run',
+        why: "it holds each locale's label group keys equal to its taxonomy enum's options, so a value added to, removed from or renamed in an enum reds it until every locale labels it. Measured: one value added to each enum reds it. It is a ui test, so no package suite outside ui and no check family covers it: CI runs it only inside the Test UI shards. ui's vitest config aliases only the sdui-parser to source, so the test reads @objectstack/spec from its BUILT dist and a stale one answers for your edit: build the seven @objectstack packages the job builds first, exactly as it does: pnpm exec turbo run build --filter=@objectstack/spec... --filter=@objectstack/client... --filter=@objectstack/core... --filter=@objectstack/formula... --filter=@objectstack/lint... --filter=@objectstack/sdui-parser... --filter=@objectstack/types... . One positional file, no bare `--`, from the repo root. Repair by adding the value's label to every locale's group",
+      },
+    ],
+  },
+  {
+    kind: "changes ExplainOperationSchema's VALUE SET as the dogfood explain write-door parity table holds it (a verb added, removed or renamed in the explain operation enum, read from the DIFF against the merge base)",
+    matches: 'explain-door-parity-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/dogfood exec vitest run test/explain-write-door-parity.dogfood.test.ts',
+        ciJob: 'Dogfood Regression Gate',
+        ciRunner: 'node scripts/run-with-stall-guard.mjs',
+        ciSubset: 'packages/qa/dogfood/test/explain-write-door-parity.dogfood.test.ts',
+        why: "it holds the explain operation enum's options equal to the keys of its DOORS table, both sorted, and pins explain's verdict beside each door's, so a verb added to, removed from or renamed in the enum reds it until the table classifies the verb. Read, not run: the assertion is the same as plugin-security's read-absent door table, which one value added reds. It is a dogfood test, so no check family and no package test task covers it: CI runs it only inside the Dogfood Regression Gate shards, which run in the merge queue and on main, never on the PR, so its first red is a queue ejection. The dogfood suite boots the showcase app against the BUILT packages: build the closure first, pnpm --filter '@objectstack/dogfood^...' build , then run the one file, no bare `--`. Repair by adding the verb's row to DOORS, with the verdict it pins",
+      },
+    ],
+  },
+  {
+    kind: "changes ExplainOperationSchema's VALUE SET as the dogfood controlled-by-parent explain table holds it (a verb added, removed or renamed in the explain operation enum, read from the DIFF against the merge base)",
+    matches: 'explain-master-write-value-set',
+    gates: [
+      {
+        name: 'pnpm --filter @objectstack/dogfood exec vitest run test/cbp-explain-master-write.dogfood.test.ts',
+        ciJob: 'Dogfood Regression Gate',
+        ciRunner: 'node scripts/run-with-stall-guard.mjs',
+        ciSubset: 'packages/qa/dogfood/test/cbp-explain-master-write.dogfood.test.ts',
+        why: "it holds the explain operation enum's options equal to the keys of its DOORS table, both sorted, so a verb added to, removed from or renamed in the enum reds it until the table classifies the verb against the master-detail write door. Read, not run: the assertion is the same as plugin-security's read-absent door table, which one value added reds. It is a dogfood test, so no check family and no package test task covers it: CI runs it only inside the Dogfood Regression Gate shards, which run in the merge queue and on main, never on the PR, so its first red is a queue ejection. The dogfood suite boots the showcase app against the BUILT packages: build the closure first, pnpm --filter '@objectstack/dogfood^...' build , then run the one file, no bare `--`. Repair by adding the verb's row to DOORS, with the verdict it pins",
+      },
+    ],
+  },
+  {
+    kind: 'changes the generated-artifact merge routing (a `merge=os-regen` line added, removed or edited in .gitattributes, read from the DIFF against the merge base) or edits scripts/pm/os-regen-merge.sh itself, or edits the driver table scripts/regen-artifacts.mjs that its self-test imports',
+    matches: 'os-regen-merge-input',
+    gates: [
+      {
+        name: 'bash scripts/pm/os-regen-merge.sh --self-test',
+        ciJob: 'Lint · repo & tooling gates',
+        ciRunner: 'bash scripts/pm/os-regen-merge.sh',
+        why: "its self-test holds the script's OS_REGEN_CLASSES table equal to the `merge=os-regen` lines in .gitattributes (each routed pattern classed for step 2's merge-side selection), and pins the script's own behaviour on synthetic fixture repos, so a routing line added, removed or respelled without its table row, or an edit to the script, reds it. It also IMPORTS the driver table scripts/regen-artifacts.mjs and holds its `mixed:` rows equal to OS_REGEN_CLASSES both ways, with one NOT_DRIVER_MANAGED row and its generator present, so any edit to that table derives it too. No check family names it: lint.yml runs it as a bare `bash … --self-test` step in the repo & tooling job, and the family discovery reads only node scripts, so a card that added one routing line learned of it a CI round later, after a fully green local ledger. It needs no build, only git and a temp dir, and runs in seconds. Repair by adding the pattern's row to OS_REGEN_CLASSES (or removing it) in the same edit, and by keeping scripts/regen-artifacts.mjs's `mixed:` rows equal to those classes",
+      },
+    ],
+  },
 ];
 
 /**
@@ -1556,6 +2317,28 @@ export const SPEC_MIGRATION_ENTRY_ROOTS = Object.freeze([
  * further than any row reads is outside this table, and a change there derives
  * nothing: the rows are the measured population (`SERVED_KEY_SET_PINS` says how it was found), never every schema.
  *
+ * The same rows read schemas no metadata type nests (a publish manifest, a service config, a request body, the
+ * engine's option bags) and the VALUE sets of enums. Nothing new addresses them: a `call` of `extend` or `omit` names
+ * one literal of a chained declaration (the template manifest is the create-package request less an omit list plus an
+ * extension, so it is three rows: the request's own literal, the `.omit()` literal, whose KEYS are the keys dropped,
+ * and the `.extend()` literal), and a `call` of `z.enum` reads its array literal's elements (`arrayLiteralElements`),
+ * so a value added, removed or renamed moves the row exactly as a key does. The same reader takes a union's arm list:
+ * the navigation item union's row names `z.discriminatedUnion` and its second argument, so each arm (a schema name, or
+ * an arm's whole chained text) is one element, and an arm added, removed or respelled moves the row; a reorder does
+ * not (the set is sorted), and an edit inside a chained arm's own text does (wide, never quiet). A base the declaration
+ * names but does not spread (`Base.extend({ … })`) is its own row, held by the same pin, never followed. ⚠ A reorder
+ * of the union's arms derives nothing, and it is a miss, not a quiet green: the doc arm's test holds the discriminators
+ * in ORDER (an ordered equality with its triaged list), so a reorder reds it. `declaredKeySet` sorts every row, so no
+ * row here can read an order (the pool row and the translation groups have the same property). A call names one
+ * literal, and the CHAIN that literal sits in is read beside it (`declaredChainLinks`): every link before or after
+ * the row's call that is not key-neutral (a describe, a refine, the unknown-key policy and optionality are), each by
+ * its name and its literal's members, so a link added to the chain (an `.omit()` appended after a `z.object(…)`, a
+ * second `.omit()` or a `.pick()` in the manifest chain) moves the row, and a key added to a link no row reads does
+ * too. A literal an arrow function returns is read the same way: the translation groups' row names the arrow as its
+ * `call` (`=> ` followed by the literal's parenthesis), and an arrow re-spaced so that text no longer matches reads
+ * null, wide, never quiet: every `call` row's search stops at the end of its own declaration, so it cannot land on a
+ * later declaration's call of the same spelling (the live file has a second `=> (` arrow after this one).
+ *
  * Fourteen types, the thirteen `CARD_PROPERTY_COUNTS` counts in the metadata-protocol test plus `action`, whose count
  * the same file pins in a case of its own; the self-test holds each type's expanded key count equal to the number its
  * pin spells, so a type that joins the pin without a row here reds it. Field's history, measured at a73edb3c: over the
@@ -1610,6 +2393,120 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
     argument: 1,
     within: Object.freeze([Object.freeze({ member: 'pool', call: 'strictObject', argument: 1 })]),
   }),
+  // Whole-set pins over schemas no metadata type nests (a publish manifest, a service config, a request body, the
+  // engine's option bags) and the VALUE sets of enums held whole (a `z.enum` row reads its array literal's elements).
+  Object.freeze({ schema: 'TemplateManifestSchema', path: 'packages/spec/src/marketplace/template-manifest.zod.ts', declares: 'TemplateManifestSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'TemplateManifestSchema.omit', path: 'packages/spec/src/marketplace/template-manifest.zod.ts', declares: 'TemplateManifestSchema', call: 'omit', argument: 0 }),
+  Object.freeze({ schema: 'CreatePackageRequestSchema', path: 'packages/spec/src/marketplace/package.zod.ts', declares: 'CreatePackageRequestSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ schema: 'EmailServiceConfigSchema', path: 'packages/spec/src/system/email-config.zod.ts', declares: 'EmailServiceConfigSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ schema: 'CloneFlowRequestSchema', path: 'packages/spec/src/api/automation-api.zod.ts', declares: 'CloneFlowRequestSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ schema: 'BaseEngineOptionsSchema', path: 'packages/spec/src/data/data-engine.zod.ts', declares: 'BaseEngineOptionsSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ schema: 'EngineQueryOptionsSchema', path: 'packages/spec/src/data/data-engine.zod.ts', declares: 'EngineQueryOptionsSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'EngineUpdateOptionsSchema', path: 'packages/spec/src/data/data-engine.zod.ts', declares: 'EngineUpdateOptionsSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'EngineDeleteOptionsSchema', path: 'packages/spec/src/data/data-engine.zod.ts', declares: 'EngineDeleteOptionsSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'EngineCountOptionsSchema', path: 'packages/spec/src/data/data-engine.zod.ts', declares: 'EngineCountOptionsSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'EngineAggregateOptionsSchema', path: 'packages/spec/src/data/data-engine.zod.ts', declares: 'EngineAggregateOptionsSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'ExplainOperationSchema', path: 'packages/spec/src/security/explain.zod.ts', declares: 'ExplainOperationSchema', call: 'z.enum', argument: 0 }),
+  // The list view entry of ComponentPropsMap is ListViewPageProps: its own literal, which spreads ListViewSchema's shape
+  // (ListViewSchema is ListViewShapeSchema with refinements chained, so the spread row reads that literal).
+  Object.freeze({ spread: 'ListViewSchema.shape', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ListViewShapeSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ListViewPageProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ListViewPageProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementRecordPickerPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementRecordPickerPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementTextInputPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementTextInputPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'DocNavItemSchema', path: 'packages/spec/src/ui/app.zod.ts', declares: 'DocNavItemSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ spread: 'BaseNavItemSchema.shape', path: 'packages/spec/src/ui/app.zod.ts', declares: 'BaseNavItemSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ schema: 'NavigationItemSchema', path: 'packages/spec/src/ui/app.zod.ts', declares: 'NavigationItemSchema', call: 'z.discriminatedUnion', argument: 1 }),
+  Object.freeze({ schema: 'SeparatorNavItemSchema', path: 'packages/spec/src/ui/app.zod.ts', declares: 'SeparatorNavItemSchema', call: 'strictObject', argument: 1 }),
+  // The per-app translation groups: TranslationDataSchema's shape is the object literal this arrow returns. `call`
+  // names the arrow as text followed by the literal's parenthesis, the way callArgumentAt matches any call.
+  Object.freeze({ schema: 'appTranslationDataShape', path: 'packages/spec/src/system/translation.zod.ts', declares: 'appTranslationDataShape', call: '=> ', argument: 0 }),
+  Object.freeze({ schema: 'BulkActionOperationSchema', path: 'packages/spec/src/ui/bulk-action.zod.ts', declares: 'BulkActionOperationSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ColumnSummarySchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ColumnSummarySchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'FieldType', path: 'packages/spec/src/data/field.zod.ts', declares: 'FieldType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ChartTypeSchema', path: 'packages/spec/src/ui/chart.zod.ts', declares: 'ChartTypeSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ChartAggregateFunctionSchema', path: 'packages/spec/src/ui/chart.zod.ts', declares: 'ChartAggregateFunctionSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ReportType', path: 'packages/spec/src/ui/report.zod.ts', declares: 'ReportType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'NotificationPositionSchema', path: 'packages/spec/src/ui/notification.zod.ts', declares: 'NotificationPositionSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'NotificationTypeSchema', path: 'packages/spec/src/ui/notification.zod.ts', declares: 'NotificationTypeSchema', call: 'z.enum', argument: 0 }),
+  // The rest of ComponentPropsMap's props schemas, each the strict literal its declaration passes as the second argument:
+  // a key added to one reds the registry-inputs parity (and, for the blocks it judges, the flat-props refusal census).
+  Object.freeze({ schema: 'PageHeaderProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'PageHeaderProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'PageTabsProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'PageTabsProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'PageCardProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'PageCardProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'PageContainerProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'PageContainerProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'PageAccordionProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'PageAccordionProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordDetailsProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordDetailsProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordRelatedListProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordRelatedListProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordHighlightsProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordHighlightsProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordActivityProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordActivityProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordChatterProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordChatterProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordPathProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordPathProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordReferenceRailProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordReferenceRailProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordAlertProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordAlertProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordQuickActionsProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordQuickActionsProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordHistoryProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordHistoryProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordLineItemsProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordLineItemsProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'RecordApprovalsProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'RecordApprovalsProps', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementTextPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementTextPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementNumberPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementNumberPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementButtonPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementButtonPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementFilterPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementFilterPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementDefinitionListPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementDefinitionListPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ElementRepeaterPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementRepeaterPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ActionButtonPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ActionButtonPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ActionGroupPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ActionGroupPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ActionMenuPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ActionMenuPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ActionIconPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ActionIconPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectGridPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectGridPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectMetricPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectMetricPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectKanbanPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectKanbanPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectCalendarPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectCalendarPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectFormPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectFormPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectMasterDetailFormPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectMasterDetailFormPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectMapPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectMapPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectGanttPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectGanttPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectTreePropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectTreePropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectTimelinePropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ObjectTimelinePropsSchema', call: 'strictObject', argument: 1 }),
+  // The ui/ re-measure (by run): the remaining schemas and enums a ui test holds whole. The list view shape is read
+  // twice, as the spread row above (ListViewPageProps spreads it) and as a schema a pin holds directly.
+  Object.freeze({ schema: 'ListViewShapeSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ListViewShapeSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ObjectListViewSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'ObjectListViewSchema', call: 'extend', argument: 0 }),
+  Object.freeze({ schema: 'GanttConfigSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'GanttConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'TimelineConfigSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'TimelineConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'TreeConfigSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'TreeConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'UserFilterFieldSchema', path: 'packages/spec/src/ui/view.zod.ts', declares: 'UserFilterFieldSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'SelectOptionSchema', path: 'packages/spec/src/data/field.zod.ts', declares: 'SelectOptionSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'FieldOperatorsSchema', path: 'packages/spec/src/data/filter.zod.ts', declares: 'FieldOperatorsSchema', call: 'z.object', argument: 0 }),
+  Object.freeze({ schema: 'EndConfigSchema', path: 'packages/spec/src/automation/builtin-node-config.zod.ts', declares: 'EndConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ApprovalNodeConfigSchema', path: 'packages/spec/src/automation/approval.zod.ts', declares: 'ApprovalNodeConfigSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'HookBodySchema', path: 'packages/spec/src/data/hook-body.zod.ts', declares: 'HookBodySchema', call: 'z.discriminatedUnion', argument: 1 }),
+  Object.freeze({ schema: 'ExpressionBodySchema', path: 'packages/spec/src/data/hook-body.zod.ts', declares: 'ExpressionBodySchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'ScriptBodySchema', path: 'packages/spec/src/data/hook-body.zod.ts', declares: 'ScriptBodySchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'PageComponentType', path: 'packages/spec/src/ui/page.zod.ts', declares: 'PageComponentType', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'PageTypeSchema', path: 'packages/spec/src/ui/page.zod.ts', declares: 'PageTypeSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'AggregationFunction', path: 'packages/spec/src/data/query.zod.ts', declares: 'AggregationFunction', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'WidgetColorVariantSchema', path: 'packages/spec/src/ui/dashboard.zod.ts', declares: 'WidgetColorVariantSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'ObjectAccessScopeSchema', path: 'packages/spec/src/security/permission.zod.ts', declares: 'ObjectAccessScopeSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'InstalledPackageSourceSchema', path: 'packages/spec/src/kernel/package-registry.zod.ts', declares: 'InstalledPackageSourceSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'MarketplaceBusinessFunctionSchema', path: 'packages/spec/src/marketplace/taxonomy.zod.ts', declares: 'MarketplaceBusinessFunctionSchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'MarketplaceIndustrySchema', path: 'packages/spec/src/marketplace/taxonomy.zod.ts', declares: 'MarketplaceIndustrySchema', call: 'z.enum', argument: 0 }),
+  Object.freeze({ schema: 'MarketplaceSolutionTypeSchema', path: 'packages/spec/src/marketplace/taxonomy.zod.ts', declares: 'MarketplaceSolutionTypeSchema', call: 'z.enum', argument: 0 }),
+  // The registry-inputs parity's own population: ComponentPropsMap's block list (the literal after the `=`, its keys
+  // quoted block types), the two blocks it ledgers as retired upstream or empty that a live key reds, and the one
+  // literal every emptyProps block shares (a key added there gives all nine an authoring surface at once).
+  Object.freeze({ schema: 'ComponentPropsMap', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ComponentPropsMap', call: null, argument: 0 }),
+  Object.freeze({ schema: 'ElementFormPropsSchema', path: 'packages/spec/src/ui/component.zod.ts', declares: 'ElementFormPropsSchema', call: 'strictObject', argument: 1 }),
+  Object.freeze({ schema: 'emptyProps', path: 'packages/spec/src/ui/component.zod.ts', declares: 'emptyProps', call: 'strictObject', argument: 1 }),
+  // One record:details section entry: the inline strictObject in RecordDetailsProps's `sections` member.
+  Object.freeze({
+    schema: 'RecordDetailsProps.sections',
+    path: 'packages/spec/src/ui/component.zod.ts',
+    declares: 'RecordDetailsProps',
+    call: 'strictObject',
+    argument: 1,
+    within: Object.freeze([Object.freeze({ member: 'sections', call: 'strictObject', argument: 1 })]),
+  }),
+  Object.freeze({ schema: 'DecisionConfigSchema', path: 'packages/spec/src/automation/schemaless-node-config.zod.ts', declares: 'DecisionConfigSchema', call: 'strictObject', argument: 1 }),
 ]);
 
 /**
@@ -1633,10 +2530,10 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * a list: the files that import the spec package and enumerate a schema's keys (`Object.keys` of a shape or a JSON
  * Schema `properties` map, a declared-keys or shape-keys helper, `.keyof()`, or the length of an `anyOf` or `options`
  * list) were narrowed to the assertions that compare such an enumeration whole (an equality, a count, or a filter that
- * must come back empty). What was READ, and so what this table claims: every hit under `packages/`, and under `ui/`
- * only the files named here. ⚠ The rest of the `ui/` half is NOT measured (a partial review pass turned up more whole-set
- * holders outside `ui/packages/types`, spec-parity files included), so this is not a census of `ui/`; #38362 carries
- * the re-measure. In the class this table serves (a schema nested in a metadata type's declaration, or a served
+ * must come back empty). What was READ, and so what this table claims: every such KEY-enumeration hit under
+ * `packages/`, and under `ui/` only the files named here (an enum's `.options` held whole was not part of that search;
+ * the next paragraph says what of it is measured). The rest of the `ui/` half was re-measured BY RUN, not by reading
+ * (the ui re-measure paragraph below says how and what a green there means). In the class this table serves (a schema nested in a metadata type's declaration, or a served
  * union's member list, held whole so a key ADDED reds it), the rows read eleven key sets and one arm count:
  * metadata-core's five nested reference tables (the inline grid column, the list column and its prefix and summary, the
  * lookupAutofill pair), metadata-protocol's four-arm `view` controls (in the property-count test and the
@@ -1644,14 +2541,97 @@ export const SERVED_KEY_SET_DECLARATIONS = Object.freeze([
  * dashboard widget row), the ui dashboard census of the widget options, service-datasource's pool block, the two ui
  * chart normalizer tests that each keep a sample over ChartAxisSchema's keys (the axis keys test and the x-axis
  * presentation gate, a chart config's axes), and the console index editor's fallback properties (IndexSchema's
- * authorable keys, under `object.indexes[]`). Read and NOT in this table, carried by #38362: the action inspector's
- * script-body census (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`), whose language set has no record
- * to read (the two arm key sets are named declarations a row could read, left to that card with the set); the ui
- * spec-parity battery under `ui/packages/types`, whose walkers compare many spec schemas to the ui mirrors at once;
- * whole-set pins over schemas that are not nested in a metadata type (the template manifest, the email service
- * config, the flow clone request, the engine option schemas, the explain operation enum's values); and the TOMBSTONE
- * sets the unauthorable-columns test holds whole (a key retired in place moves no key set, so no row here can derive
- * it).
+ * authorable keys, under `object.indexes[]`; a live census in the self-test holds that fallback list equal to the
+ * IndexSchema row's keys less the retired ones). The action inspector's script-body census
+ * (`ActionDefaultInspector.scriptBodyLanguage-11921.test.tsx`) is rowed under the next paragraphs: its two arm key
+ * sets and the hook body union's arm list. ⚠ Its language literals are not a key set: a language renamed inside an
+ * arm's `z.literal(…)` moves no row here and derives nothing (a miss, documented, not a quiet green). NOT in this
+ * table: the TOMBSTONE sets the unauthorable-columns test holds whole. A key retired in place keeps its name in the
+ * literal and changes only its VALUE (a `retiredKey(…)` call), so no key set moves; deriving it needs a member-value
+ * reader, which no row here has; follow-up card #38757 carries that reader. The ui spec-parity battery and the whole-set pins over schemas no metadata type nests are outside
+ * this class and are rowed under the next paragraph.
+ *
+ * The pins OUTSIDE that class, measured at e4a02bee: the non-metadata whole-set pins are read (each test's assertion
+ * compares the schema's keys or the enum's options whole, so a key or a value added reds it): the cli publish
+ * partition (the template manifest), plugin-email's config parity, the runtime clone route, objectql's engine option
+ * drift pin, and the three plugin-security tests that hold the explain verbs to a table each. The ui spec-parity half
+ * was PROBED, not read: one key (or value) added to each of 43 spec schemas the 37 `*spec-parity*` files and the two
+ * app-shell censuses the card names import, the spec dist rebuilt, and those files run; a row is here for each file
+ * that went red on a probe: the console registry-inputs parity (the list view, record picker and text input props), the
+ * navigation mirror's doc arm, and nine enum value-set holders (bulk operations, column summaries, field types, chart
+ * types three times, the report types, chart aggregates, notification positions twice, notification types). ⚠ What a
+ * green there means is narrow: green FOR THE KEY PROBED, mostly because the ui mirror derives from the spec schema and
+ * follows a new key by construction; a schema a file reads that took no probe is unmeasured. The two app-shell
+ * censuses' greens measured nothing. The nav target editor's probe landed on the doc arm's own keys, while the editor
+ * holds the keys the non-separator arms share (the spread base), the union's arm list and the separator arm's own
+ * keys. All three are rowed now, from the test source: the arm list is the union's own row, held by the doc arm's pin
+ * (its file holds the discriminators equal to a triaged list) and by the editor's pin, which reads the base through
+ * the doc arm that spreads it and the separator arm (which spreads no base) through its own row. The translation
+ * preview holds a fixture equal to `TranslationDataSchema.shape`, whose second argument is the call
+ * `appTranslationDataShape()`: the probe landed on that call, not a literal, which is why it read green. The arrow's
+ * returned literal IS addressable, by naming the arrow as the row's call, so its row reads the per-app groups (a
+ * group reordered, which the preview's card order also reds, derives nothing; the set is sorted). The list view entry
+ * of ComponentPropsMap is ListViewPageProps, whose own literal spreads the list view's shape: its row reads its own
+ * keys, and the shape is a spread row it reaches. Rowed from the test source, outside the probe:
+ * four more value-set holders that compare an enum's options whole, the analytics measure result-type table and the
+ * cli generator vocabulary pin (FieldType), the object-chart families mirror (ChartTypeSchema) and the grid's
+ * spec-symbol probe (ColumnSummarySchema). The value-set POPULATION, measured at d64541cf over the tracked test files
+ * outside `packages/spec`, `packages/` included, by search and then by run: every file that enumerates one of the
+ * nine enums rowed here (its `.options`, `enumOptions(…)`, or `Object.keys` / `Object.values` of it, under any import
+ * alias) is 81 files. The five explain-verb files are set aside (three rowed, two dogfood, both rowed too), and the bulk operation,
+ * notification position and report type enums are enumerated only by files already rowed. Each of the other 76 was
+ * run on the unchanged tree (all green) and again with one value added to FieldType, ChartTypeSchema,
+ * ChartAggregateFunctionSchema, NotificationTypeSchema and ColumnSummarySchema each and the spec dist rebuilt. 22
+ * went red: the 11 already rowed, and 11 more, rowed here (six package tests: the cli string
+ * family width pin, lint's react page props aggregate list, objectql's single-value blank classifier, plugin-audit's
+ * seal chain-field cases and its seal rules table, analytics' aggregate refusal census; five ui tests: the object
+ * chart declared-families and specType routing pins, the detail inline-edit coverage, the notification surfaces
+ * table, the add-widget picker). The other 54 stayed green (two of them, the bulk operation and toaster position
+ * pins, are rowed holders of enums the run left alone): the rest iterate the values without holding the set (a value
+ * the code handles by default passes them). ⚠ What that green means is narrow: green FOR THE VALUE PROBED; a value of
+ * another shape (one the code's default does not cover) can still red a file this census left unrowed. ⚠ Both
+ * searches (this one and the key-enumeration one above) started from the enums and schemas that HAVE a row: a test
+ * that holds whole the options of an enum no row reads was searched by neither, so it is unmeasured, not absent. One
+ * read example: the metadata-protocol lock-resolution test holds `MetadataLockSchema.options` whole
+ * (`packages/metadata-protocol/src/protocol.lock-one-resolution.test.ts`), and no row here reads that enum.
+ *
+ * The ui RE-MEASURE, at cb8d8539, by run: one key (or value) added to each of 110 spec declarations (every schema or
+ * enum a tracked `ui/` test enumerates whole by the key-enumeration search, and the props schemas of ComponentPropsMap),
+ * the seven @objectstack packages the Test UI job builds rebuilt (the client without declarations in the one batch whose
+ * aggregation probe its types refused), and the 270 ui test files that
+ * import the spec and enumerate one of them run, with the probes in three batches and once on the clean tree (all
+ * green clean, so every red is a probe's). 46 files went red. 19 were rowed already (each derived before this
+ * measure, dropped with that reading; the registry-inputs parity among them, its schema list grown from three to the
+ * 39 props schemas a probe reds it on, and to 43 after the one-schema probes below). 24 more are rowed here, one pin each: the package source set, the zh approval
+ * panel, the record-scope matrix, the widget colour variant twice (the swatch field and the dataset widget accent),
+ * the script-body census, the end node's message and output variable, the marketplace taxonomy labels, the filter
+ * operator table, the page block config and the page kind channel, the metric widget's aggregation functions, the list
+ * view's gantt block and the object view's gantt and timeline arms, the tree props and tree config readers, the chart
+ * axis config twice and the legacy aggregate retirement, the list view protocol mirror, the record approvals arm, the
+ * select option convergence and the user filter field symbol parity. 3 are NOT rowed: `flat-props-refusal-10872` went
+ * red only because the probe spelled one name into the page component node AND a props schema (its cases need a key
+ * in both, a collision a real edit seldom makes, not a whole set); `object-gantt-properties-bag-10859-b6` went red by
+ * the same collision, by its failures, and was not re-probed one schema at a time; `zod-mirror-parity` pairs eight
+ * spec-only keys dynamically over ComponentPropsMap, which no row here attributes to one schema. ⚠ Green there means
+ * green FOR THE KEY PROBED. ⚠ A red file was attributed to the schema whose probe reddened it, and what ELSE it holds
+ * whole was not read in that pass; a batch probe can also hide a red behind an earlier one in the same loop (the
+ * registry parity's ledger case stops at its first failing block). The L2 review of this measure read two files that
+ * hold a second set, and a one-schema probe each, on the merge base's spec, settled every member the registry parity
+ * holds: the zh panel's case also holds DecisionConfigSchema and the block inspector's section editor one
+ * record:details section entry (a `within` step into RecordDetailsProps), both red on a key added and both rowed on
+ * their pins; the registry parity also partitions ComponentPropsMap's block list (red on a block added: the map's own
+ * literal is rowed), and holds the blocks it ledgers as retired upstream or as an empty spec shape to no authorable
+ * key, so a live key added to element:form, to record:approvals or to the literal every emptyProps block shares reds
+ * it (each red on its own probe, each rowed on the pin). Three of the map's blocks stay out, each green on its own
+ * probe: the inline ai:suggestion shape, element:image and element:metadata_viewer, all three in the test's
+ * EXPECTED_WITHOUT_INPUTS (registered with no inputs list, so no key reaches a direction); the four blocks whose row
+ * is retiredComponentProps are a z.never with no key set to read. The two parity files whose suite reads the spec's DECLARATION files
+ * (`page-nav-misc`, `report-chart-query`) stayed green under probes of the navigation area, app context selector,
+ * global filter, dashboard widget, chart type and action param schemas on a dist built with declarations: they derive
+ * their sets from the spec by construction. The two dogfood tests that hold the explain verbs are rowed from their
+ * source, not run: they run only in the queue's Dogfood Regression Gate, and that is the job their binding names.
+ * NOT in this table: the export-NAME parities (`auth`, `share-filter-sort`, `offline-nav`), which compare spec export
+ * names, not a key set.
  */
 export const SERVED_KEY_SET_PINS = Object.freeze({
   'field-schema-key-set': Object.freeze({ types: Object.freeze(['field']), throughSpreads: true }),
@@ -1676,6 +2656,92 @@ export const SERVED_KEY_SET_PINS = Object.freeze({
   'chart-axis-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
   'chart-axis-presentation-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
   'index-console-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['IndexSchema']), throughSpreads: true }),
+  'template-manifest-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze(['TemplateManifestSchema', 'TemplateManifestSchema.omit', 'CreatePackageRequestSchema']),
+    throughSpreads: true,
+  }),
+  'email-config-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EmailServiceConfigSchema']), throughSpreads: true }),
+  'clone-flow-request-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['CloneFlowRequestSchema']), throughSpreads: true }),
+  'engine-option-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze(['BaseEngineOptionsSchema', 'EngineQueryOptionsSchema', 'EngineUpdateOptionsSchema', 'EngineDeleteOptionsSchema', 'EngineCountOptionsSchema', 'EngineAggregateOptionsSchema']),
+    throughSpreads: true,
+  }),
+  'explain-verb-rows-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
+  'explain-verb-class-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
+  'explain-door-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
+  'registry-inputs-key-set': Object.freeze({
+    types: Object.freeze([]),
+    schemas: Object.freeze([
+      'ListViewPageProps', 'ElementRecordPickerPropsSchema', 'ElementTextInputPropsSchema', 'PageHeaderProps',
+      'PageTabsProps', 'PageCardProps', 'PageContainerProps', 'PageAccordionProps', 'RecordDetailsProps',
+      'RecordRelatedListProps', 'RecordHighlightsProps', 'RecordActivityProps', 'RecordChatterProps',
+      'RecordPathProps', 'RecordReferenceRailProps', 'RecordAlertProps', 'RecordQuickActionsProps',
+      'RecordHistoryProps', 'RecordLineItemsProps', 'ElementTextPropsSchema', 'ElementNumberPropsSchema',
+      'ElementButtonPropsSchema', 'ElementFilterPropsSchema', 'ElementDefinitionListPropsSchema',
+      'ElementRepeaterPropsSchema', 'ActionButtonPropsSchema', 'ActionGroupPropsSchema', 'ActionMenuPropsSchema',
+      'ActionIconPropsSchema', 'ObjectGridPropsSchema', 'ObjectMetricPropsSchema', 'ObjectKanbanPropsSchema',
+      'ObjectCalendarPropsSchema', 'ObjectFormPropsSchema', 'ObjectMasterDetailFormPropsSchema',
+      'ObjectMapPropsSchema', 'ObjectGanttPropsSchema', 'ObjectTreePropsSchema', 'ObjectTimelinePropsSchema',
+      'RecordApprovalsProps', 'ElementFormPropsSchema', 'emptyProps', 'ComponentPropsMap',
+    ]),
+    throughSpreads: true,
+  }),
+  'nav-doc-arm-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DocNavItemSchema', 'NavigationItemSchema']), throughSpreads: true }),
+  'nav-target-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['DocNavItemSchema', 'NavigationItemSchema', 'SeparatorNavItemSchema']), throughSpreads: true }),
+  'translation-groups-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['appTranslationDataShape']), throughSpreads: true }),
+  'bulk-operation-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['BulkActionOperationSchema']), throughSpreads: true }),
+  'column-summary-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ColumnSummarySchema']), throughSpreads: true }),
+  'column-summary-symbol-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ColumnSummarySchema']), throughSpreads: true }),
+  'field-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'field-type-measure-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'field-type-vocabulary-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'chart-type-dispatch-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
+  'chart-type-renderer-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
+  'chart-type-families-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
+  'report-chart-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema', 'ReportType']), throughSpreads: true }),
+  'chart-aggregate-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAggregateFunctionSchema']), throughSpreads: true }),
+  'notification-position-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['NotificationPositionSchema']), throughSpreads: true }),
+  'notification-hook-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['NotificationTypeSchema', 'NotificationPositionSchema']), throughSpreads: true }),
+  'field-type-string-width-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'chart-aggregate-lint-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAggregateFunctionSchema']), throughSpreads: true }),
+  'field-type-blank-arm-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'field-type-audit-chain-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'field-type-audit-rules-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'field-type-aggregate-refusal-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'chart-type-declared-families-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
+  'chart-type-routing-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
+  'field-type-inline-edit-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldType']), throughSpreads: true }),
+  'notification-surfaces-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['NotificationTypeSchema']), throughSpreads: true }),
+  'chart-type-widget-picker-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartTypeSchema']), throughSpreads: true }),
+  // The ui/ re-measure and the two dogfood explain holders (measured by run, or read where the job is the queue's).
+  'script-body-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['HookBodySchema', 'ExpressionBodySchema', 'ScriptBodySchema']), throughSpreads: true }),
+  'end-message-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EndConfigSchema']), throughSpreads: true }),
+  'end-output-variable-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['EndConfigSchema']), throughSpreads: true }),
+  'approval-config-zh-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ApprovalNodeConfigSchema', 'DecisionConfigSchema']), throughSpreads: true }),
+  'package-source-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['InstalledPackageSourceSchema']), throughSpreads: true }),
+  'access-scope-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ObjectAccessScopeSchema']), throughSpreads: true }),
+  'color-variant-swatch-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['WidgetColorVariantSchema']), throughSpreads: true }),
+  'color-variant-accent-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['WidgetColorVariantSchema']), throughSpreads: true }),
+  'filter-operator-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['FieldOperatorsSchema']), throughSpreads: true }),
+  'page-block-type-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageComponentType', 'RecordDetailsProps.sections']), throughSpreads: true }),
+  'page-kind-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['PageTypeSchema']), throughSpreads: true }),
+  'aggregation-function-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['AggregationFunction']), throughSpreads: true }),
+  'list-gantt-block-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['GanttConfigSchema']), throughSpreads: true }),
+  'view-gantt-timeline-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['GanttConfigSchema', 'TimelineConfigSchema']), throughSpreads: true }),
+  'object-tree-props-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ObjectTreePropsSchema']), throughSpreads: true }),
+  'chart-axis-config-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
+  'object-chart-axis-config-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAxisSchema']), throughSpreads: true }),
+  'chart-aggregate-legacy-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ChartAggregateFunctionSchema']), throughSpreads: true }),
+  'list-view-protocol-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ListViewShapeSchema', 'ObjectListViewSchema']), throughSpreads: true }),
+  'record-approvals-row-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['RecordApprovalsProps']), throughSpreads: true }),
+  'select-option-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['SelectOptionSchema']), throughSpreads: true }),
+  'user-filter-field-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['UserFilterFieldSchema']), throughSpreads: true }),
+  'tree-config-key-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['TreeConfigSchema']), throughSpreads: true }),
+  'marketplace-taxonomy-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['MarketplaceBusinessFunctionSchema', 'MarketplaceIndustrySchema', 'MarketplaceSolutionTypeSchema']), throughSpreads: true }),
+  'explain-door-parity-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
+  'explain-master-write-value-set': Object.freeze({ types: Object.freeze([]), schemas: Object.freeze(['ExplainOperationSchema']), throughSpreads: true }),
 });
 
 /**

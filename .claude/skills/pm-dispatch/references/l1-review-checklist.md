@@ -1,6 +1,6 @@
 # L1 审核清单细则
 
-见 execution-duties.md 〈L1 审核〉;本文逐项展开每份 dev 报告的 L1 判据,对着它过。
+见 execution-duties.md 〈L1 审核〉;本文逐项展开每份 dev 报告的 L1 判据。
 
 ## PR 形态与卡片关系(机械项现读 `l1-face.mjs --pr N`)
 
@@ -18,8 +18,8 @@
 - 种类非 `none` 或带 `(narrowing)`:`Skills-docs:` 行在且属实;`follow-up owed` 立卡改 `#N`;缺 ⇒ REWORK。
 - changeset/CHANGELOG、`content/docs/**`、`apps/docs/**`:逐句核 diff,ACCEPT 点名所核句,⛔ 不起子代理。
 - Tests/docs-only 按仓库分流:本仓库走 `skip-changeset` 标签,⛔ 不走空 changeset。
-- 空 changeset 在本仓库滞留发布;含读者可见生成产物时 dev 改选 changeset 亦对。
-- dev 挂 `skip-changeset` 遭分类器拒 ⇒ 席位转维护者定夺,⛔ 不径自代挂:代做即洗权限。
+- 含读者可见生成产物时 dev 改选 changeset 亦对。
+- dev 挂 `skip-changeset` 遭分类器拒 ⇒ 席位转维护者定夺,⛔ 不径自代挂。
 - 其言与席位自核 tests/docs-only 俱备方挂,评论载两者;dev 报告 `deviations` 须逐字载被拒命令。
 - 就地修范围外的邻接缺陷 ⇒ 四条件逐条核:同缺陷类、机械、无他人认领、同门禁族。
 - 再核 claim 文件面同轮已修订、PR 正文点名该修并载证据;缺一条即判 REWORK。
@@ -32,6 +32,7 @@
 - 它住 PR 分支历史或附件,审核人亲跑;证明读数(逐字节相同、导出相等)写进 PR 正文。
 - 不在此列:合并后还会再跑的工具,如门禁、regen 步骤、客户照迁移指南跑的 codemod。
 - 移动/拆分重构净增远超纯移动:逐文件点清多出各块用途,记进 ACCEPT 评论;点不清判 REWORK。
+- 非测试源文件已超 2,000 行又净增 >300 行:ACCEPT 点名为何进不了新模块,无理由 ⇒ REWORK。
 
 ## 测试与门禁证据(机械项现读 `l1-face.mjs --pr N`)
 
@@ -49,7 +50,7 @@
 - 门禁读数钉当前 head:run `head_sha` 或 dev 所抄短 sha 不符 `head.sha`、或没抄 ⇒ 双向不入账。
 - ⛔ 非当前 head 上的 `cancelled` 零动作、永不重跑:新推送自带全套 run。
 - 席位核对门禁证据 = check-runs(名+结论);本地并集只证本地子集,⛔ 不替缺席者。
-- `!` 或 `(narrowing)`:入队前核 `dogfood_battery` 钉 head、全量、红已修/已报;缺或收窄 ⇒ REWORK。
+- `!` 或 `(narrowing)`:入队前核 head 上 `Dogfood battery (opt-in)` success;缺则挂 `needs:dogfood-battery`。
 - 把发送或写挪到应答之后的 PR:dogfood 门禁不跑于 PR、跑于队列,全绿 PR 照样被队列弹出。
 - ⇒ 入队前 grep `packages/qa/dogfood/test` 里应答后紧读该副作用的用例,同一 PR 改为有界等待。
 
@@ -58,13 +59,13 @@
 - 收益穿过必经边界之后还在吗:价值主张依赖下游如实转发时,至少端到端验一次。
 - 必经边界含 HTTP 错误信封、序列化、日志汇聚、跨进程传输;⛔ 不是每单都做。
 - 裁决实施 PR:grep 消费层(REST 信封测试、objectql、runtime)确认旧立场零拷贝。
-- 且真正非法形状的拒收断言仍逐字在,这是派发侧两句的对账。
+- 且真正非法形状的拒收断言仍逐字在。
 - 拒收类用例的绿是不是它抛了的绿:判据是验收点含应当被拒收。
 - 抽查 diff 里的拒收用例有没有断言 `code` 与 `status`(ADR-0112 信封)。
 - 缺 `code`/`status` 断言判 REWORK 补齐,⛔ 不接受绿色输出。
 - N 个包全绿要问清方向与时序,否则不算清扫证据;判据是含跨包签名收窄或契约收紧。
 - 问一:filter 用的是前缀 `'...pkg'`(下游消费者)还是后缀 `'pkg...'`(上游依赖)。
-- 问二:typecheck 之前建过依赖闭包吗;没建则读的是陈旧 `dist/*.d.ts`,绿可能是假绿。
+- 问二:typecheck 之前建过依赖闭包吗;没建则读的是陈旧 `dist/*.d.ts`。
 - 两问都没答案 ⇒ 以全仓门禁结论为准,或判 REWORK 要证据。
 
 ## 前提、停条件与删除

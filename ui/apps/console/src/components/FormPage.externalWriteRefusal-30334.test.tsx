@@ -56,9 +56,8 @@ function stubInternal(refusal: { status: number; body: unknown }) {
   const view = {
     name: 'spare_parts.form',
     object: 'spare_parts',
-    viewKind: 'form',
     label: 'Spare part',
-    config: { type: 'simple', sections: [{ fields: ['name'] }] },
+    ...{ type: 'simple', sections: [{ fields: ['name'] }] },
   };
   const object = { name: 'spare_parts', label: 'Spare part', fields: FIELDS };
   vi.stubGlobal(
@@ -68,7 +67,7 @@ function stubInternal(refusal: { status: number; body: unknown }) {
         posts += 1;
         return answer(false, refusal.status, refusal.body);
       }
-      if (String(url).includes('/meta/view/')) return answer(true, 200, view);
+      if (String(url).includes('/meta/form/')) return answer(true, 200, view);
       if (String(url).includes('/meta/object/')) return answer(true, 200, object);
       throw new Error(`unstubbed fetch: ${url}`);
     }),

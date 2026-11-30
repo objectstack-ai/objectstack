@@ -376,6 +376,15 @@ export function registerMetaItemHistoryRoutes(this: MetaItemHistoryRouteHost, sc
                 const result = await p.historyMetaItem(historyRequest);
                 res.json(result);
             } catch (error: any) {
+                // [#37915, ADR-0150 D3] A withheld name's absence (one only
+                // disabled packages hold, which the protocol answers `404
+                // RESOURCE_NOT_FOUND`) is answered in the plain read's own
+                // body, as {@link eventDoorRefusal} answers a gated type's,
+                // recognised as the plain read's catch recognises it.
+                if (thrownAnswerIsBareNotFound(error)) {
+                    sendMetaItemAbsent(res);
+                    return;
+                }
                 // [#32905] A two-holder refusal names its holders (`details.candidates`), as the by-name reads do.
                 handleRouteError(res, error, undefined, { packageScopedCandidates: true });
             }
@@ -1529,7 +1538,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                     }
                     // [#34248, ruling 6893582352] …and a bare doc's package copy
                     // where the layered read's code layer is the environment's
-                    // own package-less entry (two enabled holders beside it):
+                    // own package-less entry (one or more enabled holders beside it, #34452):
                     // that entry answers first, never the holder registered last.
                     const codeStamp = (publishedCode as { _packageId?: unknown } | null | undefined)?._packageId;
                     if (canonicalMetaUrlType(type) === 'doc' && publishedCode != null && (typeof codeStamp !== 'string' || codeStamp === '' || codeStamp === 'sys_metadata')

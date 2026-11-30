@@ -54,11 +54,14 @@
  */
 
 import {
+    answerVariesByLanguage,
+    LOCALIZED_ANSWER_VARY,
     declaredRefusalMessage,
     INTERNAL_ERROR_MESSAGE,
     boundedDeclaredRefusalMessage,
     declaredHttpStatus,
     fiveXxArmDisplacesDeclared4xx,
+    formAddressRefusalHolder,
     isSandboxCrash,
     isSandboxOrigin,
     isSandboxOwnFault,
@@ -639,17 +642,25 @@ function resolveErrorResponse(error: any, object?: string, options?: RouteErrorO
                     : thrownCodeFields(error, error.status)),
                 ...(Array.isArray(error.issues) ? { issues: error.issues } : {}),
                 ...(object ? { object } : {}),
-                ...packageScopedCandidatesMember(error, options),
+                ...declaredDetailsMember(error, options),
             },
         });
     }
     return mapDataError(error, object);
 }
 
-/** [#32201] The `details.candidates` member {@link RouteErrorOptions} asks for, or nothing. */
-function packageScopedCandidatesMember(error: unknown, options: RouteErrorOptions | undefined): { details?: { candidates: readonly PackageScopedHolder[] } } {
+/**
+ * The `details` member of a declared-status refusal, or nothing: [#32201] the
+ * `details.candidates` {@link RouteErrorOptions} asks for, and [#38626] the
+ * form a `409 FORM_ADDRESS_TAKEN` names as holding the address
+ * (`details.holder`, read by `@objectstack/types`' one recogniser, as the
+ * dispatcher door's `resolveThrownHttpError` reads it), on every route.
+ */
+function declaredDetailsMember(error: unknown, options: RouteErrorOptions | undefined): { details?: Record<string, unknown> } {
     const candidates = options?.packageScopedCandidates ? packageScopedRefusalCandidates(error) : undefined;
-    return candidates ? { details: { candidates } } : {};
+    const holder = formAddressRefusalHolder(error);
+    const details = { ...(candidates ? { candidates } : {}), ...(holder ? { holder } : {}) };
+    return Object.keys(details).length > 0 ? { details } : {};
 }
 
 /**
@@ -1176,13 +1187,25 @@ export function thrownAnswerIsBareNotFound(error: any, object?: string): boolean
 
 /**
  * The single door a route catch block should use: resolve the response once,
- * log it only if it is a real fault, then send it. Wire behaviour is identical
+ * log it only if it is a real fault, then send it. The body is identical
  * to a bare `sendThrownError(res, error, object)` — this only decides whether the log
  * line is printed.
+ *
+ * [#38542] An answer whose body carries a `userMessage` says it varies by
+ * `Accept-Language`, whatever its status, as the `/data` routes' exit does
+ * (`crud-routes.ts`'s `sendRefusal`). Every arm of {@link resolveErrorResponse}
+ * can carry one — each ends in `mapDataError` or `withDeclaredUserMessage`,
+ * which ride a producer-declared `userMessage` onto any body — so the question
+ * is asked of the body here, once, for every caller (the metadata, batch,
+ * approval and data-action routes). The token goes on in the contract's
+ * multi-value form, which the hosts APPEND, so a `Vary` another layer adds
+ * keeps its tokens. The rule and its reasons are `answerVariesByLanguage`'s
+ * (`@objectstack/types`).
  */
 export function handleRouteError(res: any, error: any, object?: string, options?: RouteErrorOptions): void {
     const resolved = resolveErrorResponse(error, object, options);
     logUnexpectedRouteError(error, resolved);
+    if (answerVariesByLanguage(resolved.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
     res.status(resolved.status).json(resolved.body);
 }
 

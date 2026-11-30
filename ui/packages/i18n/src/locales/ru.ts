@@ -4386,6 +4386,11 @@ const ru = {
       memberActions: 'Действия с участником',
       loadFailed: 'Не удалось загрузить участников',
     },
+    pendingInvitations: {
+      title: "Ожидающие приглашения",
+      description: "Вас пригласили присоединиться к этим организациям.",
+      open: "Открыть приглашение",
+    },
     invitations: {
       title: "Приглашения",
       empty: "Приглашений нет.",
@@ -4821,6 +4826,48 @@ const ru = {
     recordCitations: {
       title: 'Цитаты из записей',
     },
+    // The member's rating of an answer: the thumbs, the note form and the consent line a thumbs-down shows.
+    answerFeedback: {
+      groupLabel: 'Оценить этот ответ',
+      rateUp: 'Хороший ответ',
+      rateDown: 'Плохой ответ',
+      consent: 'Отрицательная оценка передаёт этот вопрос и вашу заметку администраторам вашей организации',
+      noteLabel: 'Заметка (необязательно)',
+      notePlaceholder: 'Добавить заметку (необязательно)',
+      send: 'Отправить',
+      cancel: 'Отмена',
+      remove: 'Удалить оценку',
+      saveFailed: 'Не удалось сохранить оценку. Попробуйте ещё раз.',
+    },
+    // Keep an answer: a saved question, the member's view, or a report /
+    // dashboard widget draft (nothing is published from the chat).
+    answerSave: {
+      open: 'Сохранить этот ответ',
+      saveQuestion: 'Сохранить вопрос',
+      saveView: 'Сохранить как моё представление',
+      saveReport: 'Сохранить как черновик отчёта',
+      saveWidget: 'Добавить как черновик виджета панели',
+      draftsNote: 'Отчёты и виджеты панелей сохраняются как черновики. Из чата ничего не публикуется.',
+      savedQuestion: 'Вопрос сохранён. Он есть в разделе «Сохранённые вопросы».',
+      savedView: 'Сохранено как ваше представление «{{label}}».',
+      savedReport: 'Черновик отчёта сохранён ({{names}}). Он не опубликован.',
+      savedWidget: 'Черновик виджета панели сохранён ({{names}}). Он не опубликован.',
+      refusedManageMetadata: 'Чтобы сохранять черновики отчётов и панелей, нужно право управлять метаданными.',
+      failed: 'Не удалось сохранить этот ответ. Попробуйте ещё раз.',
+    },
+    // The composer's Saved questions side panel: run again, delete.
+    savedQuestions: {
+      title: 'Сохранённые вопросы',
+      description: 'Вопросы, сохранённые из ответов. Запустите вопрос, чтобы увидеть свежий результат.',
+      loading: 'Загрузка сохранённых вопросов…',
+      loadFailed: 'Не удалось загрузить сохранённые вопросы.',
+      empty: 'Сохранённых вопросов пока нет. Сохраните вопрос из ответа.',
+      run: 'Запустить',
+      delete: 'Удалить',
+      deleteFailed: 'Не удалось удалить вопрос. Попробуйте ещё раз.',
+      noQuery: 'Этот вопрос сохранён без запроса, поэтому его нельзя запустить снова.',
+      runFailed: 'Не удалось снова выполнить вопрос. Попробуйте ещё раз.',
+    },
     // The drafts an ask turn saved, with their verdicts and Studio review links.
     draftReview: {
       title: 'Черновики, сохранённые в этом ходе',
@@ -4843,6 +4890,16 @@ const ru = {
       more_few: 'ещё {{count}}',
       more_many: 'ещё {{count}}',
       more_other: 'ещё {{count}}',
+    },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Продолжить',
+      hint: 'Продолжить с места, где остановился этот ответ, сохранив уже прочитанное',
+      left: 'ещё {{count}} раза',
+      left_one: 'ещё {{count}} раз',
+      left_few: 'ещё {{count}} раза',
+      left_many: 'ещё {{count}} раз',
+      left_other: 'ещё {{count}} раза',
     },
     questionCard: {
       aiAsks: 'ИИ спрашивает:',
@@ -6210,6 +6267,8 @@ const ru = {
     refusalShippedOff: "приложение поставляет её выключенной, поэтому здесь её нельзя включить.",
     refusalForbidden: "у вас нет прав на изменение конфигурации приложения.",
     refusalServer: "сервер отклонил изменение. Повторите попытку или обратитесь к администратору.",
+    refusalAddressTaken: "форма «{{holder}}» уже использует тот же адрес. Задайте одной из двух форм другой адрес в App Studio.",
+    refusalAddressTakenUnknown: "другая форма уже использует тот же адрес. Задайте одной из двух форм другой адрес в App Studio.",
     switchedOnEarlierVersion: "Форма «{{name}}» включена. Она остаётся на прежней версии приложения {{version}}, которую настроила эта среда; чтобы использовать текущую форму приложения, восстановите оригинал в App Studio.",
     noSwitchPermission: "Чтобы включать и выключать формы, нужны права на изменение конфигурации приложения, а у вас их нет.",
     shippedOff: "Выкл. (выключена приложением)",

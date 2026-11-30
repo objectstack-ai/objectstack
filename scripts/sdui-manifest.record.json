@@ -13,11 +13,11 @@
   ],
   "source": "built-tree",
   "generator": "scripts/gen-sdui-manifest-node.mjs",
-  "generatedAt": "2026-11-27",
-  "sha256": "35af7307b195e14956e951fd116d04bf9546aab7ffca1bb40ee7b1ed7a8571ee",
+  "generatedAt": "2026-11-30",
+  "sha256": "acce4781071d7cda744557b6fb426dc83ec8c057d17a08df01e9da1a7ec4a5e6",
   "components": 106,
   "inTree": {
     "modulesRoot": "ui/apps/console",
-    "objectuiWorkspaceVersion": "19.0.0-next.0"
+    "objectuiWorkspaceVersion": "19.0.0-next.2"
   }
 }

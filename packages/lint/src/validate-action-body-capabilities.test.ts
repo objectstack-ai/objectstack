@@ -58,6 +58,17 @@ describe('validateActionBodyCapabilities (#35143)', () => {
     expect(findings[0].hint).toContain("Add 'api.write'");
   });
 
+  // `updateById` is a write leaf the sandbox installs behind `api.write`: an
+  // ungranted call is refused there, so it is refused here, named as the call.
+  it('refuses an updateById write with no api.write grant, and passes it once granted', () => {
+    const source = "await ctx.api.object('pr_task').updateById(ctx.recordId, { done: true });";
+    const refused = validateActionBodyCapabilities({ actions: [action(source, ['api.read'])] });
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ severity: 'error', rule: ACTION_BODY_WRITE_CAPABILITY_UNDECLARED });
+    expect(bodyApiWriteCalls(source)).toEqual(['updateById']);
+    expect(validateActionBodyCapabilities({ actions: [action(source, ['api.write'])] })).toEqual([]);
+  });
+
   it('refuses when capabilities is absent (the spec default is none)', () => {
     expect(
       validateActionBodyCapabilities({ actions: [action("await ctx.api.object('pr_task').insert({ name: 'x' });")] }),

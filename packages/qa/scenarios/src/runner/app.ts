@@ -38,7 +38,11 @@
  *   rows               GET  /api/v1/data/:object?limit=…
  *   the audit actor    GET  /api/v1/data/sys_audit_log?record_id=… (`user_id`)
  *   unmanaged install  POST /api/v1/marketplace/install-local { packageId, manifest,
- *                      installMode: 'unmanaged' } (ADR-0131 D6)
+ *                      installMode: 'unmanaged' } (ADR-0131 D6); with `seedSampleData: true`
+ *                      the door also copies the manifest's `data[]`, the rows owned by the
+ *                      installer, and answers `data.seeded` (`mode`, `inserted`, `errors`,
+ *                      `errorSample`; no per-row list), read from the door's source and its
+ *                      dogfood (`install-local-unmanaged-seed-copy`), not yet measured live
  *   managed install    the same door with `installMode: 'managed'`: the package is
  *                      registered and ledgered, not copied, so it may carry what an
  *                      unmanaged copy cannot hold (a `capability` item, which no
@@ -167,7 +171,13 @@ export interface AppHarness {
   listRows(object: string): Promise<HttpAnswer & { rows: Array<Record<string, unknown>> }>;
   /** The `user_id` the newest audit row for this record names; `null` when none names one. */
   auditActorUserId(object: string, recordId: string): Promise<string | null>;
-  installUnmanaged(manifest: Record<string, unknown>): Promise<HttpAnswer>;
+  /**
+   * The unmanaged install door. `seedSampleData` asks it to copy the
+   * manifest's `data[]` too (the door's seed copy): the rows are written into
+   * the new copy, owned by the installer, and the answer's `data.seeded`
+   * reports the load (`seedFromCopy` in `orchestrate.ts`).
+   */
+  installUnmanaged(manifest: Record<string, unknown>, options?: { seedSampleData?: boolean }): Promise<HttpAnswer>;
   /**
    * The same build installed managed (`installMode: 'managed'`): what ask mode
    * falls back to when the unmanaged door refuses the build
@@ -366,9 +376,10 @@ export class HttpApp implements AppHarness {
     return typeof actor === 'string' ? actor : null;
   }
 
-  installUnmanaged(manifest: Record<string, unknown>): Promise<HttpAnswer> {
+  installUnmanaged(manifest: Record<string, unknown>, options: { seedSampleData?: boolean } = {}): Promise<HttpAnswer> {
     const packageId = typeof manifest.id === 'string' ? manifest.id : 'scenario_template';
-    return this.call('POST', '/api/v1/marketplace/install-local', { packageId, manifest, installMode: 'unmanaged' }, { session: this.admin });
+    const body = { packageId, manifest, installMode: 'unmanaged', ...(options.seedSampleData ? { seedSampleData: true } : {}) };
+    return this.call('POST', '/api/v1/marketplace/install-local', body, { session: this.admin });
   }
 
   installManaged(manifest: Record<string, unknown>): Promise<HttpAnswer> {

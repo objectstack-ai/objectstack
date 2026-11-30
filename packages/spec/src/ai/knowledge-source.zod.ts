@@ -94,7 +94,12 @@ export const KnowledgeSplitStrategySchema = lazySchema(() => z.enum(['whole', 'r
  *   semicolons, then characters, never inside a Markdown table or list item
  *   while it fits; adjacent short pieces are merged up to `minChars`.
  * - `markdown` — one section per heading; each passage carries its heading
- *   path, which counts toward its length and is embedded with it.
+ *   path, which counts toward its length and is embedded with it. A section
+ *   that fits — its text together with the heading path it is given (the
+ *   whole path, or the innermost heading when the whole path is too long),
+ *   within the effective `maxChars` — is one passage, whatever `minChars` is;
+ *   a section that does not fit is cut as `recursive` cuts. The text before the first heading,
+ *   and a heading's text before its first sub-heading, are sections too.
  *
  * The effective `maxChars` is the smaller of this value (or the settings
  * page's `knowledge.chunk_target`, or 800) and what fits in 80% of the
@@ -114,13 +119,262 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
       .describe('Longest passage in characters; wins over the settings default, the embedder limit can lower it'),
     /**
      * Adjacent pieces shorter than this are merged, up to this length
-     * (`recursive` and `markdown`). A value above the effective `maxChars`
-     * reads as `maxChars`. @default 200
+     * (`recursive`, and `markdown` within a section that does not fit; a
+     * `markdown` section that fits is one passage whatever this is). A value
+     * above the effective `maxChars` reads as `maxChars`. @default 200
      */
     minChars: z.number().int().nonnegative().optional()
-      .describe('Adjacent pieces shorter than this are merged up to it (default 200); a value above the effective maxChars reads as maxChars'),
+      .describe('Adjacent pieces shorter than this are merged up to it (default 200); under markdown, only in a section that does not fit, since a section that fits is one passage; a value above the effective maxChars reads as maxChars'),
   },
 ));
+
+/**
+ * The retrieval modes a knowledge source may declare (ADR-0161, the dated note
+ * of 2026-11-30 under K8; ruling 7270218011 on #38692):
+ *
+ * - `vector`: only the vector leg runs, ranking passages by meaning.
+ * - `keyword`: only the keyword leg runs, ranking passages by the words they
+ *   hold. The embedder is not called and no query vector is made; passages of
+ *   equal keyword score are ranked by passage id, so the answer is
+ *   deterministic, and a question with no words to match answers nothing. It
+ *   suits exact lookups: a document number, a clause number, a name.
+ * - `hybrid`: both legs run, merged by the store's fusion.
+ *
+ * Which modes a store runs is the store's report (`AdapterCapabilities.retrieval`),
+ * never configuration. A source that declares a mode its store does not run is
+ * refused by the knowledge service, never silently searched another way.
+ */
+export const KNOWLEDGE_RETRIEVAL_MODES = ['vector', 'keyword', 'hybrid'] as const;
+
+/** One of {@link KNOWLEDGE_RETRIEVAL_MODES}. */
+export const KnowledgeRetrievalModeSchema = lazySchema(() => z.enum(KNOWLEDGE_RETRIEVAL_MODES, {
+  error: (issue) => (typeof issue.input === 'string'
+    ? `\`knowledge_source.source.retrieval.mode\` is 'vector', 'keyword' or 'hybrid', got '${issue.input}'. `
+      + 'Write `mode: \'vector\'` to rank by meaning alone, `mode: \'keyword\'` to rank by the words a passage holds '
+      + '(no embedding call), or `mode: \'hybrid\'` for both; leave `mode` out for the store\'s default.'
+    : undefined),
+}));
+
+/**
+ * How a source is searched (ADR-0161, the dated note of 2026-11-30 under K8):
+ * which legs the store runs. A declaration of the source, read on every search
+ * and never by a build, so it enters neither the index fingerprint nor the
+ * recipe hash: changing it rebuilds nothing. `retrieval: {}` declares nothing
+ * and reads as the key left out.
+ */
+export const KnowledgeRetrievalSchema = lazySchema(() => strictObject(
+  {
+    surface: 'this source\'s `retrieval`',
+    history: 'This shape is strict from birth — `retrieval` had no earlier spelling, so an unknown key here was never accepted.',
+  },
+  {
+    /**
+     * Which legs run: `vector`, `keyword` or `hybrid`
+     * ({@link KNOWLEDGE_RETRIEVAL_MODES}). Omitted: the store's default
+     * (`AdapterCapabilities.retrieval.default`; `hybrid` on turso and
+     * pgvector), today's behaviour. The knowledge service refuses a source
+     * whose store does not list the mode: at save, at registration when its
+     * store already resolves, once after boot, and on every search (the source
+     * is listed as refused). A store that reports no modes takes only a source
+     * that leaves the key out.
+     */
+    mode: KnowledgeRetrievalModeSchema.optional()
+      .describe('Which legs a search runs: vector, keyword or hybrid; omitted means the store\'s default'),
+  },
+));
+
+/**
+ * `source.documentBy` must be one of `source.metadataFields`: a record-level
+ * search groups each hit by the value the index stores beside its passage,
+ * and the index stores only the listed fields. A cross-key rule, so a
+ * refinement: the published JSON Schema cannot state it, and the parse does.
+ */
+function refuseDocumentByOutsideMetadataFields(
+  value: { documentBy?: string; metadataFields?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  const { documentBy } = value;
+  if (documentBy === undefined) return;
+  const listed = value.metadataFields ?? [];
+  if (listed.includes(documentBy)) return;
+  ctx.addIssue({
+    code: 'custom',
+    path: ['documentBy'],
+    message:
+      `\`knowledge_source.source.documentBy\` names '${documentBy}', which is not one of \`source.metadataFields\` `
+      + `(${listed.length === 0 ? 'the list is empty' : listed.map((f) => `'${f}'`).join(', ')}): a record-level search `
+      + 'groups each hit by the value the index stores beside its passage, and the index stores only the listed fields, '
+      + `so no hit would carry the parent. Add '${documentBy}' to \`metadataFields\` (the field that links each record `
+      + 'to its parent record, a lookup or master_detail), or name a field listed there, or remove `documentBy`.',
+  });
+}
+
+/**
+ * The most units one `boost` entry of `source.affinity` lets a matching hit
+ * pass ({@link KnowledgeAffinityEntrySchema}`.places`). It is the most hits one
+ * `search_knowledge` answer carries (that tool's `topK` bound): a match passes
+ * at most one whole answer's worth of hits, so a boost brings a match into an
+ * answer from at most one answer's length below it, and it never becomes
+ * "matches first", which is what `nearest` is for.
+ */
+export const KNOWLEDGE_AFFINITY_MAX_PLACES = 20;
+
+/** The prescription for `mode: 'filter'` (ADR-0161, the dated note of 2026-11-29 under K1). */
+const AFFINITY_NO_FILTER =
+  '`knowledge_source.source.affinity[].mode` is `boost` or `nearest`: there is no `filter` mode, because an '
+  + 'affinity entry only re-orders the hits a caller may already read. Narrowing what a search reads is the search '
+  + 'scope (the `scope` of a search), and who may read a record is sharing. Write `mode: \'boost\'` with `places` to '
+  + 'lift the matching hits, or `mode: \'nearest\'` to put the caller\'s own business unit first.';
+
+/** The facts about the caller an affinity entry may read: a closed list (ADR-0161, the dated note of 2026-11-29). */
+export const KnowledgeAffinityCallerSchema = lazySchema(() => z.enum(['user', 'business_unit'], {
+  error: (issue) => (typeof issue.input === 'string'
+    ? `\`knowledge_source.source.affinity[].caller\` names '${issue.input}', which is not a fact the platform resolves `
+      + 'about the caller. Write `caller: \'user\'` (the caller\'s user id, for a field that points at sys_user) or '
+      + '`caller: \'business_unit\'` (the caller\'s primary business unit, then each parent up to the root, for a field '
+      + 'that points at sys_business_unit).'
+    : undefined),
+}));
+
+/** How an affinity entry re-orders: `boost` lifts a match by `places`, `nearest` tiers by the unit chain. */
+export const KnowledgeAffinityModeSchema = lazySchema(() => z.enum(['boost', 'nearest'], {
+  error: (issue) => (issue.input === 'filter'
+    ? AFFINITY_NO_FILTER
+    : typeof issue.input === 'string'
+      ? `\`knowledge_source.source.affinity[].mode\` is \`boost\` or \`nearest\`, got '${issue.input}'. `
+        + 'Write `mode: \'boost\'` with `places`, or `mode: \'nearest\'`.'
+      : undefined),
+}));
+
+/**
+ * `places` is a `boost` entry's and only a `boost` entry's, and `nearest`
+ * reads the business-unit chain, so it takes `caller: 'business_unit'`.
+ */
+function refuseAffinityEntryShape(
+  value: { mode?: string; caller?: string; places?: number },
+  ctx: z.RefinementCtx,
+): void {
+  if (value.mode === 'boost' && value.places === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['places'],
+      message:
+        'A `boost` entry of `knowledge_source.source.affinity` takes `places`: how many hits that match nothing a '
+        + `matching hit may pass. Write a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}, for example \`places: 3\`.`,
+    });
+  }
+  if (value.mode === 'nearest' && value.places !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['places'],
+      message:
+        'A `nearest` entry of `knowledge_source.source.affinity` takes no `places`: it puts the hits of the caller\'s own '
+        + 'business unit first, then those of each parent unit in order, then every other hit. Remove `places`, or write '
+        + '`mode: \'boost\'` to lift matching hits by a number of places.',
+    });
+  }
+  if (value.mode === 'nearest' && value.caller !== undefined && value.caller !== 'business_unit') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['caller'],
+      message:
+        `A \`nearest\` entry of \`knowledge_source.source.affinity\` reads the caller's business-unit chain, so its \`caller\` is `
+        + `'business_unit', not '${value.caller}'. Write \`caller: 'business_unit'\` on a field that points at sys_business_unit, `
+        + 'or write `mode: \'boost\'` with `places` to lift the hits that match the caller\'s user.',
+    });
+  }
+}
+
+/**
+ * One entry of `source.affinity` (ADR-0161, the dated note of 2026-11-29 under
+ * K1): which field of the indexed object is compared with which fact about
+ * the caller, and how a match re-orders the hits.
+ */
+export const KnowledgeAffinityEntrySchema = lazySchema(() => strictObject(
+  {
+    surface: 'this affinity entry',
+    history: 'This shape is strict from birth — `affinity` had no earlier spelling, so an unknown key here was never accepted.',
+  },
+  {
+    /** A member of `source.metadataFields`: the entry reads the value the index stores beside each passage. */
+    field: z.string().min(1).describe('A field listed in metadataFields, compared with the caller fact'),
+    /**
+     * The fact about the caller: `user` (their user id; `field` points at
+     * `sys_user`) or `business_unit` (their primary business unit, then each
+     * parent up to the root; `field` points at `sys_business_unit`).
+     */
+    caller: KnowledgeAffinityCallerSchema.describe('The caller fact compared: user or business_unit'),
+    /** `boost` (lift a match by `places`) or `nearest` (tier by the unit chain; at most one per source). */
+    mode: KnowledgeAffinityModeSchema.describe('boost lifts a match by places; nearest puts the caller\'s own unit first, then its parents'),
+    /**
+     * A `boost` entry's lift: a matching hit passes at most this many hits of
+     * its tier that match nothing. A whole number from 1 to
+     * {@link KNOWLEDGE_AFFINITY_MAX_PLACES} (20, the most hits one
+     * `search_knowledge` answer carries). Refused on a `nearest` entry.
+     */
+    places: z.number({ error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}.` })
+      .int({ error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}, for example \`places: 3\`.` })
+      .min(1, { error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}: a boost of no places lifts nothing. Write at least \`places: 1\`, or remove the entry.` })
+      .max(KNOWLEDGE_AFFINITY_MAX_PLACES, {
+        error: () => `\`places\` is at most ${KNOWLEDGE_AFFINITY_MAX_PLACES}, the most hits one search_knowledge answer carries: `
+          + 'a match already passes a whole answer\'s worth of hits at that number. Write a smaller number; to put the '
+          + 'caller\'s own business unit first, write a `nearest` entry instead.',
+      })
+      .optional()
+      .describe(`boost only: how many non-matching hits a match may pass, 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}`),
+  },
+).superRefine(refuseAffinityEntryShape));
+
+/**
+ * The cross-key rules of `source.affinity`: each `field` is one of
+ * `source.metadataFields` (the entry reads the value the index stores beside
+ * each passage, and the index stores only the listed fields), and a source
+ * declares at most one `nearest`.
+ */
+function refuseAffinityOutsideMetadataFields(
+  value: { affinity?: Array<{ field?: string; mode?: string }>; metadataFields?: string[] },
+  ctx: z.RefinementCtx,
+): void {
+  const entries = value.affinity;
+  if (entries === undefined) return;
+  const listed = value.metadataFields ?? [];
+  let nearest = -1;
+  entries.forEach((entry, i) => {
+    if (typeof entry?.field === 'string' && entry.field !== '' && !listed.includes(entry.field)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['affinity', i, 'field'],
+        message:
+          `\`knowledge_source.source.affinity[${i}].field\` names '${entry.field}', which is not one of \`source.metadataFields\` `
+          + `(${listed.length === 0 ? 'the list is empty' : listed.map((f) => `'${f}'`).join(', ')}): an affinity entry `
+          + 'compares the value the index stores beside each passage, and the index stores only the listed fields, so no '
+          + `hit would ever match. Add '${entry.field}' to \`metadataFields\` (adding it rebuilds the index), or name a field listed there.`,
+      });
+    }
+    if (entry?.mode !== 'nearest') return;
+    if (nearest === -1) {
+      nearest = i;
+      return;
+    }
+    ctx.addIssue({
+      code: 'custom',
+      path: ['affinity', i, 'mode'],
+      message:
+        `\`knowledge_source.source.affinity\` declares a second \`nearest\` entry (entries ${nearest} and ${i}): a source `
+        + 'orders its hits by at most one business-unit chain. Keep one `nearest` entry, and write the other as '
+        + '`mode: \'boost\'` with `places`.',
+    });
+  });
+}
+
+/** Both cross-key rules of the object arm. */
+function refineObjectSource(
+  value: { documentBy?: string; metadataFields?: string[]; affinity?: Array<{ field?: string; mode?: string }> },
+  ctx: z.RefinementCtx,
+): void {
+  refuseDocumentByOutsideMetadataFields(value, ctx);
+  refuseAffinityOutsideMetadataFields(value, ctx);
+}
 
 /**
  * What a source indexes: the records of one object (ADR-0161 K4, "Referencing
@@ -190,6 +444,30 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      */
     metadataFields: z.array(z.string()).default([]).optional(),
     /**
+     * The document unit of this source: the field that links each indexed
+     * record to the parent record it is a part of (a clause to its policy, an
+     * article to its contract). The index is unchanged — still one document
+     * per record (ADR-0161 K1) — and the key enters neither the index
+     * fingerprint nor the recipe hash, so adding it rebuilds nothing.
+     *
+     * Read by a record-level search (`granularity: 'record'`) that names no
+     * `groupBy`: the hits of this source are grouped by the parent the field
+     * holds, one hit per parent (its best passage). The parent reaches the
+     * caller as the hit's `metadata[documentBy]` on `IKnowledgeService.search`,
+     * and also as `groupValue` on a `search_knowledge` tool hit. A record with
+     * no parent is its own hit, as before. Two sources never share a group,
+     * whatever their parents. An explicit `groupBy` is answered as before.
+     *
+     * Must be one of {@link metadataFields}: grouping reads the value the
+     * index stores beside each passage. Saving a source also refuses a field
+     * that is not a single-valued parent link: a `lookup` or `master_detail`
+     * field (never `multiple: true`), not credential-class or `internal`. A
+     * source registered in code or installed with a package meets no save,
+     * so that rule does not judge it yet.
+     */
+    documentBy: z.string().optional()
+      .describe('Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent'),
+    /**
      * Optional filter restricting which records are indexed.
      * Uses ObjectQL `where` syntax.
      */
@@ -201,8 +479,44 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      */
     split: KnowledgeSplitSchema.optional()
       .describe('How the service cuts this object\'s documents into passages; omitted means recursive'),
+    /**
+     * [ADR-0161, the dated note of 2026-11-29 under K1] How this source's hits
+     * are ordered for the caller: each entry compares a field the source lists
+     * in {@link metadataFields} with a fact the platform resolves about the
+     * caller (`user`, or the `business_unit` chain), and a match moves the hit
+     * up. `nearest` puts the hits of the caller's own unit first, then those of
+     * each parent unit in order, then every other hit; `boost` lets a matching
+     * hit pass up to `places` hits that match nothing. Several entries add.
+     *
+     * It re-orders by position and never by score, and only this source's hits
+     * among the places they hold: a hit keeps the `score` its store answered,
+     * a hit of another source never moves, and no hit is dropped or admitted
+     * (narrowing is the search scope; who may read a record is sharing). The
+     * fact is never a tool argument or a value a client supplies. A source
+     * without the key is answered exactly as before. It enters neither the
+     * index fingerprint nor the recipe hash, so adding it rebuilds nothing;
+     * listing a new field in `metadataFields` for it does.
+     *
+     * Each `field` must be one of {@link metadataFields}, and at most one
+     * entry is `nearest`. Saving a source also refuses a `field` whose
+     * reference target is not the one its `caller` names (`sys_user` for
+     * `user`, `sys_business_unit` for `business_unit`).
+     */
+    affinity: z.array(KnowledgeAffinityEntrySchema).optional()
+      .describe('How this source\'s hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score'),
+    /**
+     * [ADR-0161, the dated note of 2026-11-30 under K8] How this source is
+     * searched: `retrieval.mode` names the legs the store runs
+     * ({@link KnowledgeRetrievalSchema}). Beside {@link affinity} and before
+     * it: the mode decides which passages the store ranks and their scores,
+     * then affinity re-orders them for the caller. Omitted: the store's
+     * default, as before this key. It enters neither the index fingerprint
+     * nor the recipe hash, so changing it rebuilds nothing.
+     */
+    retrieval: KnowledgeRetrievalSchema.optional()
+      .describe('How this source is searched: mode vector, keyword or hybrid; omitted means the store\'s default, and changing it rebuilds nothing'),
   },
-));
+).superRefine(refineObjectSource));
 
 /**
  * Canonical KnowledgeSource — the one schema of the governed metadata type
@@ -329,3 +643,12 @@ export type ObjectKnowledgeSource = z.input<typeof ObjectKnowledgeSourceSchema>;
 export type KnowledgeSource = z.input<typeof KnowledgeSourceSchema>;
 /** Post-parse shape of {@link KnowledgeSource} — defaults applied (ADR-0122). */
 export type KnowledgeSourceParsed = z.infer<typeof KnowledgeSourceSchema>;
+export type KnowledgeAffinityCaller = z.input<typeof KnowledgeAffinityCallerSchema>;
+export type KnowledgeAffinityCallerParsed = z.infer<typeof KnowledgeAffinityCallerSchema>;
+export type KnowledgeAffinityMode = z.input<typeof KnowledgeAffinityModeSchema>;
+export type KnowledgeAffinityModeParsed = z.infer<typeof KnowledgeAffinityModeSchema>;
+export type KnowledgeAffinityEntry = z.input<typeof KnowledgeAffinityEntrySchema>;
+export type KnowledgeAffinityEntryParsed = z.infer<typeof KnowledgeAffinityEntrySchema>;
+export type KnowledgeRetrievalMode = z.input<typeof KnowledgeRetrievalModeSchema>;
+export type KnowledgeRetrieval = z.input<typeof KnowledgeRetrievalSchema>;
+export type KnowledgeRetrievalParsed = z.infer<typeof KnowledgeRetrievalSchema>;

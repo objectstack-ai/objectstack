@@ -56,14 +56,6 @@ export interface AnyPart {
 }
 
 /**
- * Best-effort detector for the framework's HITL pending envelope. Server-side
- * `action-tools.ts` returns a JSON string of shape
- *   `{ "status": "pending_approval", "pendingActionId": "pa_…", … }`
- * inside the tool's `output.value` when the action is dangerous and approval
- * is enabled. We surface this on the invocation so chat UIs can render an
- * inline approve/reject affordance without round-tripping back to the server.
- */
-/**
  * Parse a tool result into the framework's JSON envelope object, if it is one.
  * The Vercel SDK wraps tool outputs as `{ type: 'text', value: string }`, so we
  * peel one layer if present, then fall back to the raw value. Returns the first
@@ -111,9 +103,28 @@ export function parseResultEnvelope(result: unknown): Record<string, unknown> | 
 }
 
 /**
- * The ObjectStack HITL envelope a tool result carries when the framework's
- * `action-tools.ts` proposes a destructive action:
- * `{ status: 'pending_approval', pendingActionId: 'pa_…', … }`.
+ * The pending-confirmation answer a tool result carries when the in-app
+ * assistant hands a gated call off to the host's pending-confirmation service
+ * (`ActionConfirmationPending`, `@objectstack/spec/contracts`):
+ * `{ status: 'pending_confirmation', pendingId: 'pa_…', … }`.
+ *
+ * It is ALSO the one reader of the answer that service replaced,
+ * `{ status: 'pending_approval', pendingActionId: 'pa_…', … }`: no door gives
+ * that answer any more, but conversations stored before the merge still carry
+ * it, and the contract (`AI_ACTION_CONFIRMATION_CAPABILITY`, "A stored
+ * `pending_approval` answer") reads it through the SAME recogniser, taking
+ * `pendingActionId` as the `pendingId`. ⛔ So there is no second reader of the
+ * retired literal anywhere in the console: every surface that draws an
+ * approval card from a tool result asks this function.
+ *
+ * Each literal pairs with its own id key and with no other: a
+ * `pending_confirmation` answer carrying only `pendingActionId`, or a
+ * `pending_approval` answer carrying only `pendingId`, is neither shape and is
+ * not read as one (one strict contract, never a dialect of it).
+ *
+ * The id is returned as `pendingActionId` whichever shape answered: that is
+ * the name the console's invocation field (`ChatToolInvocation.pendingActionId`)
+ * already carries, and the approve/reject routes take that id unchanged.
  *
  * Exported (objectui#8442) so the app-shell's HYDRATION mapper derives the id
  * from the same parse the live mapper uses. The id is never persisted as a part
@@ -126,10 +137,22 @@ export function detectPendingApproval(
 ): { pendingActionId: string; raw: Record<string, unknown> } | undefined {
   const obj = parseResultEnvelope(result);
   if (!obj) return undefined;
-  const id = obj.pendingActionId;
-  if (obj.status === 'pending_approval' && typeof id === 'string' && id.length > 0) {
+  const idKey = pendingAnswerIdKey(obj.status);
+  if (!idKey) return undefined;
+  const id = obj[idKey];
+  if (typeof id === 'string' && id.length > 0) {
     return { pendingActionId: id, raw: obj };
   }
+  return undefined;
+}
+
+/**
+ * The pending answer's literal → the key its item id rides under. The current
+ * answer first; the retired one stays readable for stored conversations only.
+ */
+function pendingAnswerIdKey(status: unknown): 'pendingId' | 'pendingActionId' | undefined {
+  if (status === 'pending_confirmation') return 'pendingId';
+  if (status === 'pending_approval') return 'pendingActionId';
   return undefined;
 }
 
@@ -316,10 +339,11 @@ export function chartAnswerParts(
  * part takes three edits: an entry here, its write in
  * {@link storedAnswerParts}, and its read in `storedAnswerData`.
  *
- * `recordCitations` is spelled here rather than imported so this eager module
- * stays free of `@objectstack/spec/ai` and the schemas it loads;
- * `useObjectChat.recordCitationsReload-37487.test.tsx` pins it to the spec's
- * `RECORD_CITATIONS_PART_TYPE`.
+ * `recordCitations` and `turnEnd` are spelled here rather than imported so this
+ * eager module stays free of `@objectstack/spec/ai` and the schemas it loads;
+ * `useObjectChat.recordCitationsReload-37487.test.tsx` pins the first to the
+ * spec's `RECORD_CITATIONS_PART_TYPE`, and `continueTurn-38609.test.tsx` the
+ * second to `TURN_END_PART_TYPE`.
  */
 export const STORED_ANSWER_DATA_PARTS = {
   /** Positional: written between the text runs at each chart's `textOffset`. */
@@ -330,27 +354,40 @@ export const STORED_ANSWER_DATA_PARTS = {
    * (ruling Q1 on objectstack#37144). Not positional: it follows the text.
    */
   recordCitations: 'data-record-citations',
+  /**
+   * Why the turn ended and whether it may be resumed (`TurnEndSchema`), on the
+   * turn's last answer. Kept so a reloaded conversation still offers Continue
+   * under an answer the server says may be carried on. Not positional.
+   */
+  turnEnd: 'data-turn-end',
 } as const;
 
 /** The part id the live stream gives the citations part, so a rebuilt store holds one part as the stream did. */
 const RECORD_CITATIONS_PART_ID = 'record-citations';
+
+/** The part id a rebuilt store gives the turn end part, so a later turn end of the same answer is read after it. */
+const TURN_END_PART_ID = 'turn-end';
 
 /** The payloads {@link storedAnswerParts} keeps, read off a rendered message. */
 export interface StoredAnswerData {
   charts?: readonly ChatChart[];
   /** The already-parsed list the message carries; written as it is. */
   recordCitations?: readonly unknown[];
+  /** The already-parsed turn end the message carries; written as it is. */
+  turnEnd?: object;
 }
 
 /** One part {@link storedAnswerParts} writes. */
 export type StoredAnswerPart =
   | ChartAnswerPart
-  | { type: typeof STORED_ANSWER_DATA_PARTS.recordCitations; id: string; data: unknown[] };
+  | { type: typeof STORED_ANSWER_DATA_PARTS.recordCitations; id: string; data: unknown[] }
+  | { type: typeof STORED_ANSWER_DATA_PARTS.turnEnd; id: string; data: object };
 
 /**
  * An answer's text with every data part {@link STORED_ANSWER_DATA_PARTS}
  * keeps: the charts at their offsets ({@link chartAnswerParts}), then the
- * citations list. An empty or absent list writes no part.
+ * citations list, then the turn end. An empty or absent list writes no part,
+ * nor does an absent turn end.
  */
 export function storedAnswerParts(content: string, data: StoredAnswerData): StoredAnswerPart[] {
   const parts: StoredAnswerPart[] = chartAnswerParts(content, data.charts);
@@ -360,6 +397,9 @@ export function storedAnswerParts(content: string, data: StoredAnswerData): Stor
       id: RECORD_CITATIONS_PART_ID,
       data: [...data.recordCitations],
     });
+  }
+  if (data.turnEnd) {
+    parts.push({ type: STORED_ANSWER_DATA_PARTS.turnEnd, id: TURN_END_PART_ID, data: data.turnEnd });
   }
   return parts;
 }

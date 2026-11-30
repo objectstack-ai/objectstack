@@ -181,12 +181,32 @@ that name (ADR-0161 K4):
   `VALIDATION_ERROR` (400), naming them. The adapter is placed where it is
   used, so a source registered before its store started finds it.
 
+**How a source is searched: `source.retrieval.mode`** (ADR-0161, the dated
+note of 2026-11-30 under K8). `'vector'` ranks by meaning alone, `'keyword'`
+by the question's words alone (the embedder is never called), `'hybrid'` runs
+both and merges them; omitted (or `retrieval: {}`), the adapter's default
+(`capabilities.retrieval.default`, `'hybrid'` on `turso` and `pgvector`). The
+mode is read by search alone: it enters neither the index fingerprint nor the
+recipe hash, so changing it rebuilds nothing.
+
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
 the knowledge service and the deployment's store, exactly as
 `requires: ['knowledge']` serves them (the `mountedBy` of the `knowledge` row
 in `PLATFORM_CAPABILITY_PROVIDERS`). A host that mounts
 `KnowledgeServicePlugin` itself keeps its own, and the runtime adds no store.
+
+**Mounted is not enabled** (ADR-0161 K8, the dated note on item 12). A service
+the runtime mounted (`runtimeComposed` on the plugin) reads once, at
+`kernel:bootstrapped`, whether an embedder is available and whether the
+deployment's store is mounted. Without both, every source is held, whichever
+store it names: loaded and listed, never built, synced, reconciled or searched;
+no `search_knowledge` definition is handed out; `search`, `rebuildSource` and
+`reindexSource` answer `503 SERVICE_UNAVAILABLE` naming the missing half; a
+removed source keeps its index, and no store is called. The boot logs one line,
+`info` when only a shipped source mounted the service and nothing was saved,
+`warn` otherwise, and never refuses to start. A change takes effect at the next
+restart. A host-mounted service is not read this way and serves from the start.
 
 #### How a source is loaded
 
@@ -225,7 +245,7 @@ and the MCP draft door:
    imply it. Over MCP it is the human's own grant that is read, never the
    agent's. The package doors ask it too: every write to an existing package
    that holds a knowledge source (enable, disable, publish, publish-drafts,
-   discard-drafts, the commit revert, rollback, revert, adopt-orphans,
+   discard-drafts, the commit revert, rollback, revert, move-in,
    duplicate, the manifest update and delete) needs the capability, and is
    refused `403` naming it otherwise. A package that holds none is written as
    before. Two doors are not asked. Installing a package is one: a packaged
@@ -252,9 +272,24 @@ ships, so it does not mount the service either. So on such a deployment every
 door above refuses an author's save `503 SERVICE_UNAVAILABLE`, and a duplicate
 that would copy a source is refused the same way; nothing is written. The
 refusal names the fix: add `requires: ['knowledge']` to the stack, restart,
-then save the source. The engine's own writes (a package install, a seed, a
-migration) are not refused, and a knowledge service a host mounts itself
-answers for its own sources.
+save an embedder provider (the service the token mounts is enabled only with
+one), restart again, then save the source. The engine's own writes (a package
+install, a seed, a migration) are not refused, and a knowledge service a host
+mounts itself answers for its own sources.
+
+**A service that is not enabled saves no source either** (ADR-0161 K8, the
+dated note on item 12). While a runtime-mounted service is held, its own
+verdict (`admitAuthoredSource`) refuses an author's save `503
+SERVICE_UNAVAILABLE` at every door that saves one — the doors above and
+`POST /packages/:id/move-in` of a package-less source — ahead of every gate,
+and nothing is written: the source would be held, never built, synced or
+searched. The refusal names the half that is missing: with no embedder, "save
+an embedder provider, restart, then save"; where the deployment's store is not
+mounted, that the boot's log names the reason, and "mount the deployment's
+knowledge store, restart, then save"; both when both are missing. A duplicate
+is not refused for it, since its copies are held like every other source, and
+the engine's own writes are admitted, so a shipped source still installs and
+is held.
 
 #### One name, one source
 
@@ -456,7 +491,10 @@ and [3.5 The split](#35-the-split).
 ```ts
 interface IKnowledgeAdapter {
   readonly id: string;
-  readonly capabilities?: { chunks?: boolean };        // takes the service's passages
+  readonly capabilities?: {
+    chunks?: boolean;                                   // takes the service's passages
+    retrieval?: { modes: readonly ('vector' | 'keyword' | 'hybrid')[]; default: 'vector' | 'keyword' | 'hybrid' };
+  };                                                    //   the retrieval modes it runs, and its default
   readonly embedding?: {                                // what its embedder is
     maxInputTokens?: number;                            //   longest input it accepts
     model?: string; dimensions?: number; variant?: string; // what its vectors are
@@ -496,6 +534,11 @@ caller's organizations; an adapter that reads it ranks only those
 organizations' documents, filtering before it ranks — see
 [Organization scope](#organization-scope). `AdapterSearchOptions.scope` holds a
 search to chosen records the same way — see [Record scope](#record-scope).
+`capabilities.retrieval` reports the retrieval modes an adapter runs
+(`vector`, `keyword`, `hybrid`) and the one it runs by default; it is a
+report, not configuration. `AdapterSearchOptions.retrieval` carries the mode
+a search runs, a per-request parameter like `topK`, and only ever a mode the
+adapter lists.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
@@ -546,7 +589,8 @@ one that does not keeps receiving whole documents, and a `whole` document over
 the embedder's budget is removed and reported; and the index fingerprint of
 §3.6 — that every call carries one, that a write or a search under another
 is refused by code, a complete reindex as one build, and, for an adapter that
-keeps generations, the switch at the end of a build. `implements` declares the optional members, and the suite
+keeps generations, the switch at the end of a build; and, for an adapter that declares the optional
+`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.
 `knowledge-memory` runs it as the reference implementation; `knowledge-pgvector`
@@ -564,7 +608,8 @@ them. The object source's `split` key chooses how:
 split: {
   strategy: 'recursive', // 'whole' | 'recursive' | 'markdown'
   maxChars: 600,         // optional: longest passage, in characters
-  minChars: 200,         // optional: merge adjacent pieces shorter than this (default 200)
+  minChars: 200,         // optional: merge adjacent pieces shorter than this (default 200);
+                         // under 'markdown', only in a section that does not fit
 }
 ```
 
@@ -572,7 +617,7 @@ split: {
 |----------|-------------|
 | `whole` | One passage per document. |
 | `recursive` (the default) | At blank lines, then line breaks, then sentence ends, then semicolons, then characters — each next level only for a piece still too long. A Markdown table or list item is one unit while it fits; a table that does not fit is cut between rows, each piece repeating the header row. Adjacent pieces are merged while the merged piece is shorter than `minChars`; a short title block leads the text after it. |
-| `markdown` | One section per heading (a `#` inside a code fence is no heading), each cut as `recursive` cuts. Every passage begins with its heading path (`Policy > Transport > Air`), which counts toward its length and is embedded with it, and carries it as `headingPath`. A heading with no text of its own joins the next passage. |
+| `markdown` | One section per heading (a `#` inside a code fence is no heading); the text before the first heading, and a heading's text before its first sub-heading, are sections too. Every passage begins with its heading path (`Policy > Transport > Air`), which counts toward its length and is embedded with it, and carries it as `headingPath`. A section that fits — its text together with the heading path it is given (the whole path, or the innermost heading when the whole path is too long), within the effective `maxChars` and the token budget — is **one passage, whatever `minChars` is**; only a section that does not fit is cut as `recursive` cuts, its pieces merged up to `minChars`. A heading with no text of its own is named by the path of the section after it when it is that section's ancestor, and is a passage of its own otherwise. |
 
 **Sentence ends, for Chinese and English text.** `。？！` end a sentence
 wherever they stand. `. ? !` end one only before whitespace or the end of the
@@ -582,14 +627,24 @@ closing quote or bracket: 「他说：“好。”然后」 stays one sentence. 
 clause wherever it stands, `;` only before whitespace.
 
 **How long a passage may be.** `maxChars` is the source's `split.maxChars`,
-else the settings page's **Knowledge → Target chunk size**
+else the settings page's **Knowledge → Longest passage**
 (`knowledge.chunk_target`), else 800. And when the adapter reports its
 embedder's `maxInputTokens`, every passage's token estimate (the shared
 `estimateTokens` from `@objectstack/spec/shared`) also stays within **80%** of
 that limit. A passage keeps both bounds, so the effective length is the
 smaller one; with no limit known, only `maxChars` applies. A `minChars` above
-the effective `maxChars` reads as `maxChars`. The splitter never overlaps
+the effective `maxChars` reads as `maxChars`; under `markdown` it merges only
+the pieces of a section that does not fit, so `minChars: 0` still leaves a
+fitting section whole. The splitter never overlaps
 passages.
+
+**One passage per unit.** Under `markdown`, text written with one heading
+per unit (an article, a numbered section, a question with its answer) gives
+one passage per unit that fits, and no passage ever holds two units; it
+needs no `minChars` setting. Text stored in another shape is indexed through a
+derived field on the same record that carries that rewrite, optionally under
+one top heading that names the document; the recipe is in
+[the knowledge guide](/docs/ai/knowledge-rag#one-passage-per-unit).
 
 **`whole` over the limit.** A `whole` document whose estimate is over the 80%
 budget is **removed from the index and reported, never truncated**:
@@ -697,10 +752,10 @@ service. It takes the service's passages, embeds them with the kernel's
 an exact scan.
 
 - **Which database.** The `url` option when it is given, else the platform
-  database when that is PostgreSQL (`OS_DATABASE_URL`). Its own small pool
-  (`poolMax`, default 4; a connection that takes more than
-  `connectTimeoutMs`, default 5000, fails); no pooled connection waits on the
-  embedder. Where organizations
+  database when that is PostgreSQL (`OS_DATABASE_URL`). Its own small pool,
+  per process, sized by `poolMax`, else the setting `OS_KNOWLEDGE_POOL_MAX`,
+  else 20 (a connection that takes more than `connectTimeoutMs`, default 5000,
+  fails); no pooled connection waits on the embedder. Where organizations
   have databases of their own, the store is still the ONE database the
   plugin connects to; organizations are kept apart by its
   `organization_id` column, which every search filters on before ranking.
@@ -727,11 +782,21 @@ an exact scan.
   scan by cosine distance, so any width works — including a 3072-wide model —
   and a keyword leg on `to_tsvector('simple', content)` (a GIN expression
   index), a word of three characters or more as a phrase, a shorter term or
-  one in Han, kana or Hangul script by `ILIKE`. The organization filter, the
+  one in Han, kana or Hangul script as a substring (`LIKE` for a term without
+  a cased letter, `ILIKE` otherwise); a run of Han, kana or Hangul in the
+  query is cut into overlapping pieces of three characters and of two. The organization filter, the
   [record scope](#record-scope) and the metadata `filter` (equality per key)
   are one `WHERE`, run in both legs before either ranks.
   `queryPrefix` is put before every query before it is embedded, for a model
   that embeds questions and passages differently.
+  The ranking statement runs in a transaction of its own under
+  `SET LOCAL statement_timeout` (`statementTimeoutMs`, else
+  `OS_KNOWLEDGE_STATEMENT_TIMEOUT_MS`, else 10000 ms), so the limit holds no
+  session state.
+  A search the database fails is refused by its SQLSTATE, never answered
+  empty: `TIMEOUT` (504) for a statement stopped or cancelled,
+  `SERVICE_UNAVAILABLE` (503) when no connection or capacity was available,
+  `DATABASE_ERROR` (500) for any other database error.
 - **Re-embedding.** A passage whose text is unchanged (its `chunk_hash`) is
   not embedded again; its row's metadata is rewritten.
 - **Rebuilds.** A write or a search under another fingerprint is refused
@@ -794,7 +859,9 @@ large source of one organization, through an approximate index.
   at most `topK`) before the service's re-check: a vector leg by cosine
   distance (an exact scan, or the approximate index below), and a keyword leg in a contentless FTS5 trigram index beside each
   passage table (kept in step by triggers), a term of three characters or
-  more as a quoted phrase, a shorter one by `LIKE`. The organization filter,
+  more as a quoted phrase, a shorter one by `LIKE`; a run of Han, kana or
+  Hangul in the query is cut into overlapping pieces of three characters and
+  of two. The organization filter,
   the [record scope](#record-scope) and the metadata `filter` (JSON equality
   per key) are one `WHERE`, run in both legs. Without the approximate index
   the vector leg reads every row in scope: 1,000 passages of 1,536 dimensions take 8.3 MB and a search about
@@ -969,6 +1036,85 @@ document indexed before its source listed the lookup is in no parent scope
 until a complete reindex writes it again. How many hits the scope removed is
 logged, never returned, and an entry that reaches no source answers the same
 empty result a source withheld from the caller gives.
+
+### Ordering for the asker
+
+A source may declare how its hits are ordered for the person asking
+(`source.affinity`, ADR-0161's dated note of 2026-11-29 under K1): "the
+policies of my own unit first". Each entry compares a field the source lists
+in `metadataFields` with a fact the platform resolves about the caller.
+
+```ts
+source: {
+  kind: 'object',
+  object: 'policy',
+  content: ['title', 'body'],
+  metadataFields: ['business_unit', 'owner'],
+  affinity: [
+    // The caller's own unit first, then each parent unit in order, then the rest.
+    { field: 'business_unit', caller: 'business_unit', mode: 'nearest' },
+    // A policy the caller owns passes up to 3 hits that match nothing.
+    { field: 'owner', caller: 'user', mode: 'boost', places: 3 },
+  ],
+},
+```
+
+- **The caller facts** are a closed list of two. `user` is the caller's user
+  id, for a field that points at `sys_user` (a `user` field, or a lookup to
+  it). `business_unit` is the caller's primary business unit, then each parent
+  unit up to the root, for a lookup to `sys_business_unit`. A fact is
+  resolved at most once per search, only when a hit in the list belongs to a
+  source that declares an entry, and only if such an entry reads it. `user`
+  is the search's own user id and reads no row. `business_unit` is read by
+  the one resolver that also answers the MCP door's `get_current_user`: the
+  caller's user row for the primary unit, then each unit up the chain, every
+  read as the caller, so a unit the caller may not read ends the chain below
+  it. No organization row is read. A fault reading the units, other than a
+  refusal, leaves them out for that search and keeps the `user` fact. A fact
+  is never a tool argument, a `search` option, or a value a client or a model
+  supplies. The system identity has no
+  facts, and a caller with no primary unit has no chain: an entry that finds
+  no fact matches nothing.
+- **`nearest`** parts the source's hits into tiers: the caller's own unit
+  first, then each parent in order, then every other hit together, a hit with
+  no value among them. A multi-value lookup takes its nearest element. A
+  source declares at most one, and its `caller` is `business_unit`.
+- **`boost`** takes `places`, a whole number from 1 to 20 (the most hits one
+  `search_knowledge` answer carries). Inside a tier, with its hits numbered
+  from 1 in their order, a hit's key is its number minus the `places` of every
+  `boost` entry it matches; the tier is ordered by key, a tie going to the
+  larger sum, then to the earlier number. So a hit matching `places: 3`
+  passes at most three hits of its tier that match nothing. Several entries
+  add.
+- **By position, never by score.** The search runs as it always did up to
+  its answer: the rounds, the scope check, the permission re-check and the
+  record-level grouping. The re-order then works on the units that could be
+  answered (passages, records or `groupBy` groups, each judged on the hit that
+  stands for it), before the cut to `topK`, so it reads no more passages than
+  the refill cap already allows. Only one source's units move, among the
+  places they hold: a hit of another source never moves. A hit keeps the
+  `score` its store answered, so an answer may no longer be in descending
+  `score`. Nothing in the answer says a hit moved; the count goes to the
+  `debug` log.
+- **Never an access decision.** Nothing is dropped and nothing is admitted:
+  a hit outside the caller's unit is ordered later. Narrowing a search is the
+  [record scope](#record-scope); who may read a record is sharing, so there is
+  no `filter` mode. An entry is judged on the values the index stores, like a
+  scope term, and a document indexed before its source listed the field
+  matches nothing until a complete reindex writes it again.
+- **No rebuild.** `affinity` enters neither the index fingerprint nor the
+  recipe hash. Listing a new field in `metadataFields` for it does change the
+  recipe hash, as it always did.
+- **Refused when it is written**, each with a sentence that names the fix: a
+  `field` not listed in `metadataFields`, a `mode` other than `boost` and
+  `nearest` (`filter` is answered that narrowing is the search scope and
+  visibility is sharing), a caller fact outside the two, a second `nearest`,
+  `nearest` with `caller: 'user'`, `places` missing on a `boost`, present on a
+  `nearest`, or not a whole number from 1 to 20. Saving a source also refuses
+  a `field` that does not point at the object its `caller` names. A unit
+  read that fails for a reason other than a refusal leaves the units out of
+  that search, logged once at `warn`; its `business_unit` entries then match
+  nothing, and its `user` entries still apply.
 
 ### Source admission: exposure and field-level rules
 
@@ -1267,7 +1413,9 @@ handled at the source rather than after the fact
 For every object a source projects, the plugin registers an ADR-0057
 **reap guard** with the lifecycle service. The sweep hands the guard the
 candidate rows before deleting them; the guard deletes each row's document and
-returns the ids it confirms. Rows it does not confirm stay put. The guarded
+returns the ids it confirms. Rows it does not confirm stay put. A service the runtime mounted registers
+no guard until the boot reads it as enabled (above): a held service guards
+nothing and calls no store, so the sweep deletes its rows on time. The guarded
 set follows the sources: a source added after boot for an object with no
 guard gets one when it is loaded, so a reaped row of that object is
 de-indexed too.
@@ -1372,7 +1520,9 @@ followed (§4.1, §4.2) are the adapters to run in production.
 
 ### 7.1 Non-goals for Phase 1
 
-- Reranker hooks, hybrid retrieval toggles, MMR — adapter-private.
+- Reranker hooks, MMR — adapter-private. Which legs a search runs is not:
+  a source declares it (`source.retrieval.mode`, §3.1); how the legs are
+  weighted is not authorable yet.
 - Field-level masking inside a passage. A source serving a field the caller
   may not query is not searched for that caller at all (§5, source
   admission); a passage is never re-projected or redacted per caller.

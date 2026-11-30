@@ -317,10 +317,12 @@ function writtenAnswer(gate: (recorder: { status(code: number): any; json(body: 
  * written. This is what makes the batch a house-envelope door end to end
  * while it asks those gates exactly as the single door does.
  */
-function houseEnvelopeResponse(wire: any): { status(code: number): any; json(body: unknown): any } {
+function houseEnvelopeResponse(wire: any): { status(code: number): any; header(name: string, value: string | string[]): any; json(body: unknown): any } {
     let status = 200;
     const res = {
         status(code: number) { status = code; return res; },
+        // [#38567] A header a gate sets (`sendError`'s `Vary` on a `userMessage`) reaches the wire.
+        header(name: string, value: string | string[]) { wire.header(name, value); return res; },
         json(body: unknown) {
             if (status >= 400 && !(isRecord(body) && body.success === false)) sendWholeBatchRefusal(wire, { status, body });
             else wire.status(status).json(body);

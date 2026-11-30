@@ -39,6 +39,23 @@ export interface ConditionedFieldEntry {
 }
 
 /**
+ * [Ruling of record 6912661484] The sets behind one field's merged vote, as
+ * {@link PermissionEvaluator.fieldVoteSources} reports them.
+ */
+export interface FieldVoteSources {
+  /** Sets whose own row votes the field readable. */
+  readers: string[];
+  /** Sets whose own row votes the field unreadable. */
+  hiders: string[];
+  /** Sets whose own row votes the field editable. */
+  editors: string[];
+  /** Sets whose own row votes the field uneditable. */
+  lockers: string[];
+  /** Sets whose `viewAllFields` bit casts the read vote on the field. */
+  viewAllFields: string[];
+}
+
+/**
  * Operation type mapping to permission checks.
  *
  * `transfer` is pre-mapped to its RBAC bit (#1883) even though the dedicated
@@ -567,6 +584,50 @@ export class PermissionEvaluator {
     }
 
     return result;
+  }
+
+  /**
+   * [Field-axis split, ruling of record 6912661484] WHO cast each vote
+   * {@link getFieldPermissions} merges, per field it names — the vote source
+   * the access explanation's `fls` layer reports as a field's channel. Same inputs, same vote
+   * functions, no `judge` (the reader holds no row, so a conditioned entry
+   * is `unjudged`, as in the row-blind mask): it never decides a field, it
+   * only names the sets behind the merge's answer.
+   *
+   *  - `readers` / `hiders`: sets whose own row votes the read bit open / closed;
+   *  - `editors` / `lockers`: sets whose own row votes the edit bit open / closed;
+   *  - `viewAllFields`: sets whose `viewAllFields` bit casts the read vote
+   *    (`viewAllFieldsReadVote`, asked per set, so a set's own closing row
+   *    still beats its own bit). It never casts an edit vote.
+   *
+   * Set names are in `permissionSets` order. A field no set names is absent:
+   * it follows the object grant.
+   */
+  fieldVoteSources(
+    objectName: string,
+    permissionSets: PermissionSet[],
+  ): Record<string, FieldVoteSources> {
+    const out: Record<string, FieldVoteSources> = {};
+    const nameOf = (ps: PermissionSet): string => String((ps as { name?: unknown }).name ?? '?');
+    for (const ps of permissionSets) {
+      if (!ps.fields) continue;
+      for (const [key, perm] of Object.entries(ps.fields)) {
+        if (!key.startsWith(`${objectName}.`)) continue;
+        const fieldName = key.substring(objectName.length + 1);
+        const when = (perm as { when?: string }).when;
+        const vote = fieldPermissionVote(perm, when === undefined ? 'matched' : 'unjudged');
+        if (!vote) continue;
+        const src = (out[fieldName] ??= { readers: [], hiders: [], editors: [], lockers: [], viewAllFields: [] });
+        (vote.readable ? src.readers : src.hiders).push(nameOf(ps));
+        (vote.editable ? src.editors : src.lockers).push(nameOf(ps));
+      }
+    }
+    for (const [fieldName, src] of Object.entries(out)) {
+      for (const ps of permissionSets) {
+        if (viewAllFieldsReadVote([ps], objectName, fieldName)) src.viewAllFields.push(nameOf(ps));
+      }
+    }
+    return out;
   }
 
   /**

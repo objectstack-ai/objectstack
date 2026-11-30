@@ -29,6 +29,11 @@
       "file": "packages/objectql/src/registry.ts",
       "class": "SchemaRegistry",
       "card": "#33949"
+    },
+    {
+      "file": "packages/services/service-knowledge/src/knowledge-service.ts",
+      "class": "KnowledgeService",
+      "card": "#38660"
     }
   ],
   "exceptions": [
@@ -160,6 +165,18 @@
       "member": "judgePicklistArrival",
       "card": "#33949",
       "reason": "first-pass stay (the #33949 split codemod of PR #34285, kept in its branch history, not committed; the first pass of the engine codemod): bare-this: its body uses `this` other than as `this.member`, which needs the identity port (#30020 R1); a later pass on #33949 moves it, as the engine's fourth pass (#30055, #30020) moved the engine's"
+    },
+    {
+      "file": "packages/services/service-knowledge/src/knowledge-service.ts",
+      "member": "constructor",
+      "card": "#38660",
+      "reason": "state-owning: gate reading, constructor logic (reads `defaultTopK` and `enabledByConfiguration` off the options into the instance's own fields with `??` and `===`; the state is the instance's)"
+    },
+    {
+      "file": "packages/services/service-knowledge/src/knowledge-service.ts",
+      "member": "knowledgeTools",
+      "card": "#38660",
+      "reason": "bare-this: its body hands the service itself to `createKnowledgeTools(this)`, so the tool executor calls the service; a facet body is handed the host, not the service, so moving it would hand the executor the host"
     }
   ],
   "ceilings": [
@@ -189,6 +206,13 @@
       "baseLines": 6326,
       "baseCommit": "c27f4ab0d6",
       "maxLines": 6426,
+      "ruling": "6897467376"
+    },
+    {
+      "file": "packages/services/service-knowledge/src/knowledge-service.ts",
+      "baseLines": 1658,
+      "baseCommit": "4c4a984345",
+      "maxLines": 1758,
       "ruling": "6897467376"
     }
   ]

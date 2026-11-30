@@ -65,6 +65,17 @@ export interface RecordPageColumnsProps {
    */
   fullPage?: boolean;
   /**
+   * The object's `pinOverview` (`ObjectSchema.pinOverview`, ADR-0085's Note of
+   * 2026-11-27), passed by the host on the desktop full page alone. `false`
+   * on a full page: never pinned; the details are its first tab, open by
+   * default, and their fields are laid out by their own width (up to three
+   * columns) as on a page whose details are its only face, a page whose
+   * details hold a related table and a narrow page included. Absent or
+   * `true`: pinned as derived. Without `fullPage` (a drawer, a pane) it is
+   * not read.
+   */
+  pinOverview?: boolean;
+  /**
    * The width the reader dragged the pinned left column to, from the host's
    * preference store (per person, per object), and the setter that keeps a
    * new one. Absent: 400, and a drag holds for this view only.
@@ -453,13 +464,19 @@ const DetailsWidthHandle: React.FC<{
  *
  * Pinned (objectstack#35890, figure 41; `recordPagePinsDetails` — a full page
  * with room for both columns, another tab, and no related table among the
- * fields): the details are a left column (400 px, dragged by the reader, and
+ * fields, of an object that does not declare `pinOverview: false`): the
+ * details are a left column (400 px, dragged by the reader, and
  * narrowing on their own to leave the tabs 400 — `clampDetailsWidth`), no
  * longer a tab. Beside them sit the tab row without 「详情」 and the open
  * tab, the first of the row when the address names none. The two scroll
  * apart. Narrowed out of the pinned layout, the page keeps the tab it showed:
  * the implied one is written to the address (`onEnlargeRelated` with
  * `replace`).
+ *
+ * A full page of an object that declares `pinOverview: false` is never
+ * pinned: 「详情」 is its first tab, open by default, and its fields take the
+ * columns their own width allows, up to three, at any width and whether or
+ * not its details hold a related table.
  *
  * A strip the page places (`record:path`, `record:highlights`, a slotted
  * page's `highlights`; the default page places none since objectstack#35891)
@@ -479,6 +496,7 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   columns,
   footer,
   fullPage = false,
+  pinOverview,
   detailsWidth,
   onDetailsWidthChange,
   onShownTabChange,
@@ -598,13 +616,20 @@ export const RecordPageColumns: React.FC<RecordPageColumnsProps> = ({
   const [frameEl, setFrameEl] = React.useState<HTMLDivElement | null>(null);
   const [gridEl, setGridEl] = React.useState<HTMLDivElement | null>(null);
   const contentWidth = useContentWidth(contentEl);
-  const pinned = recordPagePinsDetails(contentWidth, columns, fullPage) && otherTabs.length > 0;
+  const pinned = recordPagePinsDetails(contentWidth, columns, fullPage, pinOverview) && otherTabs.length > 0;
   const pinnedHeight = usePinnedHeight(pinned ? gridEl : null, frameEl);
   // objectstack#36147 — the field area is one column wherever it is drawn
   // beside other tabs or as one of them: a drawer, a phone, a narrow page and
   // the pinned left column. Only a full page whose details are its only face
-  // (no other tab, objectstack#35890 item 4) keeps laying them out by width.
-  const detailsFillPage = fullPage && otherTabs.length === 0 && resolved.hidden.length === 0;
+  // (no other tab, objectstack#35890 item 4) keeps laying them out by width,
+  // and so does every full page of an object that declares `pinOverview:
+  // false` (ADR-0085's Note of 2026-11-27): its details are the page's first
+  // tab and their own width decides their columns, whether or not the page
+  // would have pinned (a related table among the fields, a narrow page,
+  // every other tab hidden). The host passes the key on the desktop full page
+  // alone, so a phone keeps its one-column field list.
+  const detailsFillPage =
+    fullPage && ((otherTabs.length === 0 && resolved.hidden.length === 0) || pinOverview === false);
 
   // The open tab: the address's when it names one this page has; pinned, the
   // first of the row otherwise (it is implied, never written, until the page
