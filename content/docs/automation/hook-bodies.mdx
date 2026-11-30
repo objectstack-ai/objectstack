@@ -452,7 +452,9 @@ The extractor scans each body for known patterns and adds the matching capabilit
 | Pattern in source | Inferred capability |
 |---|---|
 | `*.object(…).find / findOne / count / aggregate / get / list` | `api.read` |
+| The same read leaves on a bound handle — `const h = ctx.api.object('x'); h.find(…)` | `api.read` |
 | `*.object(…).insert / update / updateById / updateMany / upsert / delete / deleteMany / patch / remove / create` | `api.write` |
+| `*.transaction(…)` — `ctx.api.transaction(…)`, the same call on an alias of `ctx.api` (`const api = ctx.api; api.transaction(…)`), `?.` allowed on either side, or the member destructured off it (`const { transaction } = ctx.api; transaction(…)`) | `api.transaction` |
 | `ctx.crypto.randomUUID` | `crypto.uuid` |
 | `ctx.log.info / warn / error / debug` | `log` |
 | `*.title(<argument>)` — the related-record form only; bare `ctx.title()` names this record and needs no token | `api.read` |
