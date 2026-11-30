@@ -4684,6 +4684,14 @@ const ko = {
       more_one: '외 {{count}}개',
       more_other: '외 {{count}}개',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '계속 조사',
+      hint: '이 답변이 멈춘 지점부터 이미 읽은 내용을 유지한 채 이어갑니다',
+      left: '{{count}}회 더 가능',
+      left_one: '{{count}}회 더 가능',
+      left_other: '{{count}}회 더 가능',
+    },
     questionCard: {
       aiAsks: 'AI 질문:',
       progress: '질문 {{current}}/{{total}}',

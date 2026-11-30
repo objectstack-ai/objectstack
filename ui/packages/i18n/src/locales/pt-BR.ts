@@ -4776,6 +4776,15 @@ const pt = {
       more_many: '+{{count}} outros',
       more_other: '+{{count}} outros',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continuar',
+      hint: 'Retomar de onde esta resposta parou, mantendo o que já foi lido',
+      left: 'mais {{count}} vezes',
+      left_one: 'mais {{count}} vez',
+      left_many: 'mais {{count}} vezes',
+      left_other: 'mais {{count}} vezes',
+    },
     questionCard: {
       aiAsks: 'A IA pergunta:',
       progress: 'Pergunta {{current}} de {{total}}',

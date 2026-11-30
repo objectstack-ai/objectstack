@@ -352,6 +352,7 @@ export function ChatPane({
     sendMessage,
     stop,
     reload,
+    resumeTurn,
     clear,
     setMessages,
   } = useObjectChat({
@@ -926,6 +927,8 @@ export function ChatPane({
         hideClearBar
         onStop={isLoading ? stop : undefined}
         onReload={reload}
+        // The Continue control under an answer the server says may be carried on.
+        onResumeTurn={resumeTurn}
         // objectstack#34462 — busy while a turn's attachments are still being
         // read, too: a message typed then queues behind that turn.
         isLoading={isLoading || preparingTurn}

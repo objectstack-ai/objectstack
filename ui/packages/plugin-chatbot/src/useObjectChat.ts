@@ -13,6 +13,7 @@ import { DefaultChatTransport } from 'ai';
 import { generateUniqueId } from './utils';
 import { emitAiUsageRefresh } from './aiUsageEvents';
 import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
+import { resumeTurnRequest } from './resumeTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
@@ -349,6 +350,13 @@ export interface UseObjectChatReturn {
   stop: () => void;
   /** Reload / retry the last assistant message */
   reload: () => void;
+  /**
+   * Carry a stopped turn on (API mode only; undefined in local mode): sends
+   * `resume: { turnId }` with no new user message, and the rest of the answer
+   * streams into the same turn. Offered by the Continue control under an
+   * answer whose turn end says it may be resumed.
+   */
+  resumeTurn?: (turnId: string) => void;
   /** Clear all messages */
   clear: () => void;
   /**
@@ -795,6 +803,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
         const parts: SdkChatMessage['parts'] = storedAnswerParts(normalized.content, {
           charts: msg.charts,
           recordCitations: msg.recordCitations,
+          turnEnd: msg.turnEnd,
         });
         if (msg.reasoning) {
           parts.push({ type: 'reasoning', text: msg.reasoning });
@@ -1085,6 +1094,15 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
     [aiSendMessage, onSend, apiMessages],
   );
 
+  // A resume adds no user message: the SDK sends the conversation as it
+  // stands and streams into the last answer (see `resumeTurnRequest`).
+  const resumeTurn = useCallback(
+    (turnId: string) => {
+      void aiSendMessage(undefined, resumeTurnRequest(turnId));
+    },
+    [aiSendMessage],
+  );
+
   // objectui#8342 — the honest half of the deliberately-loose surface. The
   // published member takes `unknown[]`; the SDK's own `setMessages` takes only
   // its `UIMessage[]`, and parameters are contravariant, so passing the SDK
@@ -1174,6 +1192,7 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
       sendMessage,
       stop,
       reload: regenerate,
+      resumeTurn,
       clear,
       // ADR-0013 D2: let the host re-hydrate the thread from the server after
       // a stream-transport failure (the reply may already be persisted

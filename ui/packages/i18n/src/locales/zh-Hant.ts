@@ -4939,6 +4939,14 @@ const zhHant = {
       more_one: '還有 {{count}} 個',
       more_other: '還有 {{count}} 個',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: '繼續查',
+      hint: '從這則回答停下的地方接著查，已讀過的內容不會重讀',
+      left: '還可繼續 {{count}} 次',
+      left_one: '還可繼續 {{count}} 次',
+      left_other: '還可繼續 {{count}} 次',
+    },
     questionCard: {
       aiAsks: 'AI 問：',
       progress: '第 {{current}}/{{total}} 題',

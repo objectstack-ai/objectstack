@@ -5624,6 +5624,14 @@ const en = {
       more_one: '+{{count}} more',
       more_other: '+{{count}} more',
     },
+    // The Continue control under an answer the server says may be carried on.
+    continueTurn: {
+      label: 'Continue',
+      hint: 'Pick up where this answer stopped, keeping what it already read',
+      left: '{{count}} more times',
+      left_one: '{{count}} more time',
+      left_other: '{{count}} more times',
+    },
     // The question card the AI asks a clarifying question on, in the composer's place.
     questionCard: {
       aiAsks: 'AI asks:',

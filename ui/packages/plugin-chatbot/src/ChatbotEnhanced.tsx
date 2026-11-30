@@ -76,6 +76,7 @@ import { detectPackageRemovedResult } from './mapMessages';
 import { AnswerSourceBlock, type AnswerSourceBlockProps } from './AnswerSource';
 import { RecordCitations } from './RecordCitations';
 import { DraftReviewCard } from './chat/DraftReviewCard';
+import { ContinueTurnButton, resumableTurnOf } from './chat/ContinueTurnButton';
 import type {
   ChatbotEnhancedMessage,
   ChatbotEnhancedProps,
@@ -217,6 +218,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onClear,
       onStop,
       onReload,
+      onResumeTurn,
       onUpgrade,
       disabled = false,
       readOnly = false,
@@ -759,6 +761,11 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       return byTurn;
     }, [messages, saveAnswers, readOnly, conversationId]);
 
+    // The last answer the server says may be carried on, if any: Continue
+    // sits under it while nothing streams and the view is interactive.
+    const resumableTurn =
+      onResumeTurn && !readOnly && !isLoading ? resumableTurnOf(messages) : undefined;
+
     // A draft action the server refused to this caller
     // (`report_authoring_requires_manage_metadata`) is not offered again on
     // any answer of the mounted chat.
@@ -1095,6 +1102,9 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                         under every step. */}
                     {!isUser && !isEmptyAssistantStreaming && hasVisibleProse ? (
                       renderActionBar(message, questionPending)
+                    ) : null}
+                    {resumableTurn && onResumeTurn && resumableTurn.messageId === message.id ? (
+                      <ContinueTurnButton turn={resumableTurn} onResumeTurn={onResumeTurn} />
                     ) : null}
                       </div>
                     </div>
