@@ -7,7 +7,7 @@ fix(lint)!: refuse a list view grouped by a field the engine does not group by
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — skills/objectstack-ui/rules/list-views.md
+Skills-docs: follow-up #38655
 
 <!-- adr-0087: registered publish-refuses-list-view-grouping-the-engine-does-not-group-by -->
 
