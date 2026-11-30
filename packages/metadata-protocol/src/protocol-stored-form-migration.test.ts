@@ -733,6 +733,19 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         expect(census.precheck.holds[0]!.action).toContain(`'${SUITE}'`);
     });
 
+    it('the same holds where the pair door refuses the base that leaves the row in place: the base is read as the App\'s by its App (ruling record 7265816895)', () => {
+        const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
+        const census = planStoredForms(input([
+            viewFormRow(SUITE_PAIR, { enabled: null, overrides: SUITE, isDefault: true }),
+            viewFormRow(SUITE, { enabled: true }),
+        ], { ...over((base) => (base === MODULE ? { ok: false, cause: 'app_author', refusal: 'refused' } : { ok: true, pair: SUITE_PAIR, basedOn: '2.0.0' })), ships }));
+        expect(census.forms.map((f) => [f.address, f.outcome])).toEqual([
+            [{ kind: 'base', packageId: MODULE }, 'hold'],
+            [{ kind: 'base', packageId: SECOND }, 'hold'],
+        ]);
+        expect(census.precheck.canSwitch).toBe(false);
+    });
+
     it('control: a package-less row two packages serve, internal over one and over a linked base at the other, holds at both', () => {
         const ships = { [NAME]: [shippedBy(MODULE, null), shippedBy(SECOND)] };
         const census = planStoredForms(input([viewFormRow(SUITE, { enabled: null, isDefault: true }), viewFormRow(undefined, { enabled: true })], { ...over(), ships }));

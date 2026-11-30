@@ -637,7 +637,7 @@ export function storedFormHoldAction(
                 return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
                     + ' the release it is running until the App ships a version without it; every address keeps answering as it does today meanwhile.'
                     + (detail.contested === 'two_addresses'
-                        ? ' Once one package of the App ships the form, the row is read at that address alone and moves there.'
+                        ? ' Once one package of the App ships the form, the row is read at that address alone and takes what that address gives it.'
                         : '');
             }
             return `Only the author of the App${detail.app !== undefined ? ` '${detail.app}'` : ''} can remove this cause. The deployment stays on`
@@ -678,7 +678,7 @@ function addressWords(address: StoredFormAddress): string {
  * The cause is the App author's (`app_author`): no administrator's exit that
  * leaves every address's answer as it is was measured. A row read at two
  * addresses is read at one once one package of the App ships the form, and
- * then moves there. No new cause, plan kind or "not counted" kind comes with
+ * then takes what that address gives it. No new cause, plan kind or "not counted" kind comes with
  * it.
  */
 function holdContestedPairSlots(
@@ -686,6 +686,7 @@ function holdContestedPairSlots(
     plans: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[],
     holds: StoredFormHold[],
     pairFix: StoredFormPlanInput['pairFix'],
+    installed: InstalledManifestLookup,
 ): void {
     const slotOf = (plan: StoredFormAddressPlan): string | undefined =>
         (plan.outcome === 'keep' || plan.outcome === 'move') && (plan.destination.kind === 'pair_override' || plan.destination.kind === 'pair_form')
@@ -695,7 +696,11 @@ function holdContestedPairSlots(
     const pairAt = (address: StoredFormAddress): string | undefined => {
         if (address.kind !== 'base') return undefined;
         const fix = pairFix(address.packageId);
-        return fix.ok ? fix.pair : undefined;
+        if (fix.ok) return fix.pair;
+        // A base whose pair the ensure door refuses still has the App's pair id
+        // where its App can be read: the address is then of that App all the same.
+        const id = pairOf(address.packageId, installed);
+        return id.ok ? id.value : undefined;
     };
     const bySlot = new Map<string, number[]>();
     plans.forEach(({ plan }, index) => {
@@ -729,7 +734,7 @@ function holdContestedPairSlots(
             const at = served.map((index) => plans[index]!.plan.address);
             const others = [...held].filter(([other]) => other !== place).map(([, entry]) => entry.row);
             const refusal = (at.length > 1
-                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and the row would move into '${pair}' under the name '${name}' from either.`
+                ? `The read serves ${rowWords(row)} at ${at.map(addressWords).join(' and ')}, and a move into '${pair}' under the name '${name}' is planned for it at ${served.filter((index) => slotOf(plans[index]!.plan) === pair).length > 1 ? 'more than one of them' : 'one of them only'}.`
                 : `${rowWords(row)} would move into '${pair}' under the name '${name}'.`)
                 + (others.length > 0 ? ` So would ${others.map(rowWords).join(' and ')}.` : '')
                 + ' A pair holds one row of a type and name, and a row declares one base (ADR-0146 D2), so no destination can be given.';
@@ -980,7 +985,7 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address, folded) });
         }
 
-        holdContestedPairSlots(name, plansOfName, holds, input.pairFix);
+        holdContestedPairSlots(name, plansOfName, holds, input.pairFix, input.installed);
 
         // Each plan names the rows another address reads too, and what it does.
         for (const { plan, rows } of plansOfName) {
