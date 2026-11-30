@@ -56,6 +56,8 @@ const fixture = vi.hoisted(() => ({
   packagesStatus: 200,
   /** How many times the package list was asked for. */
   packagesReads: 0,
+  /** The package list never answers: an order that waits on it is never ready. */
+  packagesHang: false,
 }));
 
 const CLIENT = {
@@ -99,6 +101,7 @@ const fetchMock = vi.fn(async (url: string) => {
   const u = String(url);
   if (u === '/api/v1/packages') {
     fixture.packagesReads += 1;
+    if (fixture.packagesHang) return new Promise<Response>(() => {});
     if (fixture.packagesStatus !== 200) return json(fixture.packagesStatus, { success: false });
     return json(200, {
       success: true,
@@ -134,6 +137,7 @@ beforeEach(() => {
   fixture.locale = 'en-US';
   fixture.packagesStatus = 200;
   fixture.packagesReads = 0;
+  fixture.packagesHang = false;
 });
 afterEach(() => {
   cleanup();
@@ -298,6 +302,19 @@ describe('on /studio/~all/metadata/flow, the source filter and ‹ › agree wit
     fixture.packagesStatus = 500;
     expect(await orderedNames('?source=artifact')).toEqual(['authored_flow', ...SYSTEM]);
     expect(await orderedNames('?source=runtime')).toEqual(['loose_flow']);
+  });
+});
+
+describe('objectstack#38620 — ‹ › under "Loose" never ask for the package list', () => {
+  it('source=loose walks the package-less flows with no package-list request, and does not wait on one', async () => {
+    fixture.packagesHang = true;
+    expect(await orderedNames('?source=loose')).toEqual(['loose_flow']);
+    expect(fixture.packagesReads).toBe(0);
+  });
+
+  it('CONTROL — a source value the package verdict narrows still asks for the package list', async () => {
+    expect(await orderedNames('?source=runtime')).toEqual(['authored_flow', 'loose_flow']);
+    expect(fixture.packagesReads).toBeGreaterThan(0);
   });
 });
 
