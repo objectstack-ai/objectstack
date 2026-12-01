@@ -15,6 +15,12 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
+// `SchemaForm` reaches `celAuthoring`'s dynamic `@objectstack/lint` import and
+// the anchors a dynamic `@object-ui/plugin-detail` one; their first load is
+// paid here, at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@object-ui/plugin-detail';
 import { SchemaForm } from './SchemaForm';
 import { registerBuiltinAnchors } from './anchors';
 import { getMetadataResource } from './registry';

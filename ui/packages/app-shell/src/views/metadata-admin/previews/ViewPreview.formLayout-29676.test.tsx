@@ -24,6 +24,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import { SchemaRendererProvider } from '@object-ui/react';
+import { ComponentRegistry } from '@object-ui/core';
 import type { DataSource } from '@object-ui/types';
 import { ViewPreview } from './ViewPreview';
 import * as ViewPreviewModule from './ViewPreview';
@@ -140,8 +141,7 @@ describe('objectstack#29676 at spec 19 — the module builds no form canvas sche
     expect(screen.queryByRole('tab', { name: 'Overview' })).toBeNull();
   });
 
-  it('CONTROL: the `object-form` renderer is registered here, so a form route would have drawn', async () => {
-    const { ComponentRegistry } = await import('@object-ui/core');
+  it('CONTROL: the `object-form` renderer is registered here, so a form route would have drawn', () => {
     expect(ComponentRegistry.get('object-form')).toBeTruthy();
   });
 });
