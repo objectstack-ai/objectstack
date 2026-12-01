@@ -22,10 +22,18 @@ describe('view-schema (spec-derived View authoring metadata)', () => {
     expect(JSON.stringify(schema)).toContain('kanban');
   });
 
-  it('derives the form-variant JSONSchema (recursive strict FormFieldSchema)', () => {
+  it('derives the form JSONSchema from the `form` item schema (recursive strict FormFieldSchema)', () => {
+    // A form is a `form` item since `@objectstack/spec` 19 (ADR-0159 D7), and
+    // `ViewSchema`'s `form` slot is a tombstone that derives no object schema,
+    // so the source is `FormSchema`: the item's binding beside its layout body.
     const schema = getFormVariantSchema();
     expect(schema).toBeTruthy();
+    expect(schema?.type).toBe('object');
     expect(JSON.stringify(schema)).toContain('sections');
+    expect(Object.keys(schema?.properties ?? {})).toEqual(expect.arrayContaining(['name', 'object', 'type', 'sections']));
+    expect(schema?.properties?.type?.enum).toEqual(['simple', 'tabbed', 'wizard']);
+    // The item authors no `data` (it is bound by `object`), unlike a view body.
+    expect(schema?.properties).not.toHaveProperty('data');
   });
 
   it('derives the ListColumn JSONSchema', () => {
