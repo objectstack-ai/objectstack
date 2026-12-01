@@ -1448,14 +1448,14 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     });
   }
 
-  it('③ a pair held as booted code: its own old-shape row moves into the pair\'s own `form` row, the pair door is not asked, and both doors answer the same before and after (ablate: read the pair from the address kind)', async () => {
+  it('③ a pair held as booted code: its own old-shape row moves into the pair\'s own `form` row, the pair door is not asked, and both doors answer 404 before --apply and serve the form after it (ADR-0159 D7) (ablate: read the pair from the address kind)', async () => {
     const b = await booted({});
     b.engine.registerApp({ id: PAIR, name: 'forms37086custom', version: '1.0.0', namespace: 'ftt_custom', dependencies: { [BASE]: '^1.0.0' } } as any);
     await b.engine.syncSchemas();
     await b.seedRow('view', NAME, PAIR, viewItem(true));
     const doors = async () => [answered(await b.get()), answered(await b.post())];
-    const answers = await doors();
-    expect(answers[0]![0]).toBe(200);
+    // [ADR-0159 D7] A stored old-shape row is served as no form until the ceremony moves it.
+    expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
     const result = await apply(b);
     expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.destination])).toEqual([
       [{ kind: 'base', packageId: PAIR }, 'move', { kind: 'pair_form', base: BASE, pair: PAIR }],
@@ -1464,7 +1464,9 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     expect(result.written.map((w: any) => [w.row.type, w.row.packageId])).toEqual([['form', PAIR]]);
     expect(await activeBodies(b, 'form', NAME, PAIR)).toEqual([expect.not.objectContaining({ overrides: expect.anything() })]);
     expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
-    expect(await doors()).toEqual(answers);
+    const after = await doors();
+    expect(after[0]![0]).toBe(200);
+    expect(after[1]![0]).not.toBe(404);
   });
 
   it('③ a pair held as booted code that ships the name itself: its own old-shape row over the pair\'s own form moves into the pair\'s own `form` row, the pair door is not asked, and both doors answer the same before and after (ablate: the pair read from the address kind where the pair ships the name)', async () => {
@@ -1730,17 +1732,19 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     await openOnBothDoors(b);
   });
 
-  it('the pair\'s own item (ruling 7250977204): a row bound to a read-only package that ships no form of the name moves into the pair declaring no `overrides`, and the public address answers byte-equal before and after', async () => {
+  it('the pair\'s own item (ruling 7250977204): a row bound to a read-only package that ships no form of the name moves into the pair declaring no `overrides`, and the public address answers 404 before --apply and serves the form after it (ADR-0159 D7)', async () => {
     const b = await booted({});
     await b.seedRow('view', NAME, BASE, viewItem(true));
-    const before = await b.get();
-    expect(before.status).toBe(200);
+    // [ADR-0159 D7] A stored old-shape row is served as no form until the ceremony moves it.
+    expect(answered(await b.get())).toEqual([404, 'FORM_NOT_FOUND']);
     const result = await apply(b);
     expect(result.written).toEqual([expect.objectContaining({ destination: { kind: 'pair_form', base: BASE, pair: PAIR } })]);
     const [moved] = await activeBodies(b, 'form', NAME, PAIR);
     expect(moved).toBeDefined();
     expect(moved).not.toHaveProperty('overrides');
-    expect(JSON.stringify(await b.get())).toBe(JSON.stringify(before));
+    const after = await b.get();
+    expect(after.status, JSON.stringify(after.body)).toBe(200);
+    expect(after.body).toMatchObject({ slug: SLUG, label: 'Contact us' });
   });
 
   it('the census and the run agree where the store seals the destination: the pair\'s own item for a row bound to a read-only package that ships no form of the name, where another package ships the name as a `form` item, holds the upgrade in the census, and --apply writes nothing (ablate: the census read of the store\'s seal)', async () => {
@@ -1861,7 +1865,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   }
 
   for (const open of [false, true]) {
-    it(`a row the read serves at another address than the package it is bound to (ruling record 7254350842): a module ships the form on its own object, the row bound to its App is ${open ? 'open' : 'switched off'}; it moves into the pair as the module's declared override, and both doors answer as before (ablate: plan the row at the package it is bound to)`, async () => {
+    it(`a row the read serves at another address than the package it is bound to (ruling record 7254350842): a module ships the form on its own object, the row bound to its App is ${open ? 'open' : 'switched off'}; it moves into the pair as the module's declared override, and both doors answer 404 before --apply and as the moved row says after it (ADR-0159 D7) (ablate: plan the row at the package it is bound to)`, async () => {
       const b = await booted({});
       const MODULE = `${BASE}.desk`;
       const TICKET = 'ftt_ticket';
@@ -1879,14 +1883,14 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
       await b.engine.syncSchemas();
       await b.seedRow('view', TICKET_FORM, BASE, { name: TICKET_FORM, object: TICKET, viewKind: 'form', label: 'Stored', config: { ...body(open, TICKET_SLUG), data } });
       const doors = async () => [answered(await b.get(TICKET_SLUG)), (await b.get(TICKET_SLUG)).body?.label ?? null];
-      const before = await doors();
-      expect(before).toEqual(open ? [[200, undefined], 'Stored'] : [[404, 'FORM_NOT_FOUND'], null]);
+      // [ADR-0159 D7] A stored old-shape row is served as no form until the ceremony moves it.
+      expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], null]);
       const result = await apply(b);
       expect(result.census.forms.filter((f: any) => f.form === TICKET_FORM).map((f: any) => [f.address.packageId, f.outcome, f.destination?.kind])).toEqual([[MODULE, 'move', 'pair_override']]);
       const [moved] = await activeBodies(b, 'form', TICKET_FORM, PAIR);
       expect(moved).toMatchObject({ overrides: { package: MODULE } });
       expect(await rawRows(b, 'view', TICKET_FORM, BASE)).toEqual([]);
-      expect(await doors()).toEqual(before);
+      expect(await doors()).toEqual(open ? [[200, undefined], 'Stored'] : [[404, 'FORM_NOT_FOUND'], null]);
       if (open) expect(answered(await b.post(TICKET_SLUG))).not.toEqual([404, 'FORM_NOT_FOUND']);
       else expect(answered(await b.post(TICKET_SLUG))).toEqual([404, 'FORM_NOT_FOUND']);
     });
