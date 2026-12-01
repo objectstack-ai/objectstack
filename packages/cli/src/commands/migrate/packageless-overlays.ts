@@ -73,7 +73,12 @@ function reasonOf(row: CensusRow): string {
           ? `save each of its views into '${row.pair}' as a single view named <object>.<view> (?package=${row.pair}) — `
             + `one '${row.base}' ships declaring overrides: { package: '${row.base}', basedOn }, a new one declaring nothing — `
           : `save its content into '${row.pair}' in a shape that declares overrides: { package: '${row.base}', basedOn } — `)
-        + `then delete this row with a delete naming ${row.boundToBase ? `'${row.base}'` : 'no package'}.`;
+        // A container stored before protocol 19 may hold `form` / `formViews` members: its row is deleted
+        // only after the protocol-19 switch has moved them (the order the `cli.mdx` row gives).
+        + (row.type === 'view'
+          ? 'then, only once `os migrate protocol --to 19 --apply` has moved its form members, delete this row'
+          : 'then delete this row')
+        + ` with a delete naming ${row.boundToBase ? `'${row.base}'` : 'no package'}.`;
     case 'foreign_declaration':
       return `its body already carries an \`overrides\` key that does not name '${row.base}'. Left as it is: `
         + (row.boundToBase
