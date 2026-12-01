@@ -28,9 +28,9 @@ From any app, **"Design in App Studio"** opens the same application in design mo
 | **Interface** | Apps, navigation, views, pages, and dashboards |
 | **Access** | Permission sets as a matrix of object/field grants, plus sharing configuration |
 
-Two properties make Studio safe to hand to non-developers:
+An administrator's own Studio edits have no review step. Two properties still make Studio safe to hand to non-developers:
 
-- **Draft → publish.** Changes save as drafts and go live only when published, with a change list to review first.
+- **Your saves go live; the AI assistant's drafts wait.** A Save in Studio publishes the change at once, and a Save that would remove a published field or change its type asks first, naming what it does to existing records. Changes the AI assistant drafts do not go live on their own: they wait on the **Pending** tab of the package's **Overview** page until you review and publish them.
 - **Same gate as code.** A change that would break the app (a dangling reference, an invalid predicate) is rejected by the same validation that checks hand-written metadata — there is no "UI edits bypass review" back door.
 
 ## Setup — where the platform is administered
