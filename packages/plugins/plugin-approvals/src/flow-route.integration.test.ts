@@ -45,10 +45,11 @@
  * both sides on purpose: the trunk is served unchanged.
  */
 
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { ObjectQL } from '@objectstack/objectql';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { AutomationEngine, InMemorySuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
+import { AutomationEngine, AutomationServicePlugin, InMemorySuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
@@ -222,6 +223,45 @@ const REVIEWED_THEN_LEGAL = {
     { id: 'r4', source: 'legal', target: 'done' },
   ],
 };
+
+/**
+ * [#38838] One node fanning out over two UNCONDITIONAL edges to two approval
+ * steps: the engine runs both targets together, both open a request, and only
+ * the first holds the run's suspension — the second's decision never moves the
+ * run. Refused at authoring now; the refusal is pinned at the publish door below.
+ */
+/** Each step's decision routed by its exact label, as the metadata door requires. */
+const ROUTED_DECISIONS = [
+  { id: 'f3', source: 'a_review', target: 'ok', label: 'approve' },
+  { id: 'f4', source: 'a_review', target: 'no', label: 'reject' },
+  { id: 'f5', source: 'b_review', target: 'ok', label: 'approve' },
+  { id: 'f6', source: 'b_review', target: 'no', label: 'reject' },
+];
+const unconditionalFanOut = (name: string) => ({
+  name, label: 'Fan out', type: 'autolaunched',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    step('a_review', 'A', 'u_mgr'),
+    step('b_review', 'B', 'u_dir'),
+    { id: 'ok', type: 'end', label: 'Ok' },
+    { id: 'no', type: 'end', label: 'Rejected' },
+  ],
+  edges: [
+    { id: 'f1', source: 'start', target: 'a_review' },
+    { id: 'f2', source: 'start', target: 'b_review' },
+    ...ROUTED_DECISIONS,
+  ],
+});
+
+/** [#38838] The same two steps behind two edge conditions out of one node: one is taken. */
+const conditionalFanOut = (name: string) => ({
+  ...unconditionalFanOut(name),
+  edges: [
+    { id: 'f1', source: 'start', target: 'a_review', condition: 'record.amount < 1000' },
+    { id: 'f2', source: 'start', target: 'b_review', condition: 'record.amount >= 1000' },
+    ...ROUTED_DECISIONS,
+  ],
+});
 
 /** What `flow_steps` serves for every `contract_approval` request: its trunk. */
 const CONTRACT_TRUNK = ['manager_review', 'legal_finance_joint', 'executive_signoff', 'gm_signoff'];
@@ -698,40 +738,20 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     expect('outcome' in (await read(runner, manager)).flow_route).toBe(false);
   });
 
-  it('[N2] a node fanning out to two approval steps opens two requests of one run; the sibling is not where the decided one went', async () => {
+  it('[#38838] CONTROL: a conditional fan-out (one edge taken) still registers, and its one request resumes the run', async () => {
+    // The shape the fan-out refusal below must leave alone: the conditions out
+    // of one node are evaluated one after another, so one branch runs, one
+    // request opens, and that request's decision moves the run to its end.
     const svc = newService();
-    const fan = {
-      name: 'witness_fan_out', label: 'Fan out', type: 'autolaunched',
-      nodes: [
-        { id: 'start', type: 'start', label: 'Start' },
-        step('a_review', 'A', 'u_mgr'),
-        step('b_review', 'B', 'u_dir'),
-        { id: 'ok', type: 'end', label: 'Ok' },
-      ],
-      // Two unconditional edges out of one node: the engine runs both targets together.
-      edges: [
-        { id: 'f1', source: 'start', target: 'a_review' },
-        { id: 'f2', source: 'start', target: 'b_review' },
-        { id: 'f3', source: 'a_review', target: 'ok', label: 'approve' },
-        { id: 'f4', source: 'b_review', target: 'ok', label: 'approve' },
-      ],
-    };
-    const automation = bootEngine(svc, fan);
-    const first = await submit(automation, fan.name);
+    const name = 'witness_conditional_fan_out';
+    const automation = bootEngine(svc, conditionalFanOut(name));
+    const a = await submit(automation, name);
     const opened: any[] = await engine.find('sys_approval_request', {
-      where: { flow_run_id: first.flow_run_id }, context: SYSTEM,
+      where: { flow_run_id: a.flow_run_id }, context: SYSTEM,
     } satisfies EngineQueryOptions);
-    // Measured, not assumed: the flow parses and both steps open, pending side by side in ONE run.
-    expect(opened.map((r) => [r.flow_node_id, r.status]).sort()).toEqual([['a_review', 'pending'], ['b_review', 'pending']]);
-    const a = opened.find((r) => r.flow_node_id === 'a_review');
-    const b = opened.find((r) => r.flow_node_id === 'b_review');
-    expect(b.created_at > a.created_at, 'b opened after a, while a was pending').toBe(true);
-
-    await decide(svc, a, 'u_mgr', 'approve');
-    const outcome = (await read(svc, a)).flow_route.outcome;
-    // Read from the opening, b (opened after a opened) would be served as where a's approval went.
-    expect(outcome?.step, 'the sibling opened before a was decided is not a later step').toBeUndefined();
-    expect(outcome?.status).toBe('approved');
+    expect(opened.map((r) => [r.flow_node_id, r.status])).toEqual([['a_review', 'pending']]);
+    expect(await decide(svc, a, 'u_mgr', 'approve'), 'nothing pending after the one decision').toBeUndefined();
+    expect((await automation.getRun(a.flow_run_id))?.status, 'the decision moved the run to its end').toBe('completed');
   });
 
   it('CONTROL: a run of the edited body itself, read on a replica that holds that body, serves "ended"', async () => {
@@ -744,5 +764,93 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     expect(await decide(runner, manager, 'u_mgr', 'approve'), 'nothing pending at the end').toBeUndefined();
     expect(await readerEngine.getRunFlowChecksum(manager.flow_run_id)).toBe(readerEngine.getFlowBodyChecksum(await readerEngine.getFlow(name)));
     expect((await read(reader, manager)).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+  });
+});
+
+/**
+ * [#38838] A node fanning out to two approval steps over unconditional edges is
+ * refused at publish, the authoring-time half of the limit #3267 ruled 禁 for a
+ * region body: a durable pause where the run cannot park. Measured before the
+ * rule on this file's own rig: the flow registered and ran, ONE run held two
+ * `pending` requests, only the first held the run's suspension, and deciding
+ * the second answered `RESUME_TARGET_LOST`. The rule lives in the flow schema
+ * (`flow-concurrent-pause.ts`, beside the region rule), so every door that
+ * parses a flow refuses it; pinned here at the metadata door a Studio save and
+ * publish reach, with the ADR-0112 envelope, and at `registerFlow`.
+ *
+ * ⚠️ Direction, measured: on the unfixed schema the active save, the publish
+ * and the registration below all succeed (RED); the control is green on both.
+ * The read-side guard for a sibling request (`routeOutcome` measures "later"
+ * from the decision) keeps its own unit pin in `approval-route.test.ts`.
+ */
+describe('[#38838] a fan-out to two approval steps is refused at publish', () => {
+  const PKG = 'app.crm';
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let protocol: any;
+
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  /** Real kernel, real ObjectQL engine and metadata protocol, real automation engine, the real approvals plugin. */
+  async function boot() {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new ApprovalsServicePlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    protocol = kernel.getService('protocol');
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    (ql.registry as any).installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app', namespace: 'crm' }, 'authored');
+    await ql.syncSchemas();
+  }
+  const activeRows = async (name: string) =>
+    ((await ql.find('sys_metadata', { where: { type: 'flow', name }, context: { isSystem: true } })) as any[])
+      .filter((r) => r.state === 'active');
+  const refusalText = (err: any) => JSON.stringify({ message: err?.message, issues: err?.issues ?? err?.details });
+  const LEAD = 'Node `start` fans out to concurrent branches that each reach a node that parks the run';
+
+  it('an active save is refused with 422 INVALID_METADATA, naming the fan-out and both branches', async () => {
+    await boot();
+    const err = await protocol.saveMetaItem({
+      type: 'flow', name: 'fan_out_active', item: unconditionalFanOut('fan_out_active'), packageId: PKG,
+    }).catch((e: any) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+    expect(refusalText(err)).toContain(LEAD);
+    expect(refusalText(err)).toContain('edge `f2` (`start` → `b_review`) reaches `b_review` (`approval`)');
+    expect(await activeRows('fan_out_active')).toEqual([]);
+  });
+
+  it('a draft is not refused; its publish is, with the same envelope', async () => {
+    await boot();
+    const saved = await protocol.saveMetaItem({
+      type: 'flow', name: 'fan_out_draft', item: unconditionalFanOut('fan_out_draft'), packageId: PKG, mode: 'draft',
+    });
+    expect(saved.success).toBe(true);
+    const err = await protocol.publishMetaItem({ type: 'flow', name: 'fan_out_draft', packageId: PKG }).catch((e: any) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+    expect(refusalText(err)).toContain(LEAD);
+    expect(await activeRows('fan_out_draft')).toEqual([]);
+  });
+
+  it('the engine refuses to register it, so a stored copy never runs either', () => {
+    const automation = new AutomationEngine(silent);
+    installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
+    expect(() => automation.registerFlow('fan_out_engine', unconditionalFanOut('fan_out_engine'))).toThrow(LEAD);
+  });
+
+  it('CONTROL: the conditional fan-out (one edge taken) publishes', async () => {
+    await boot();
+    const out = await protocol.saveMetaItem({
+      type: 'flow', name: 'fan_out_conditional', item: conditionalFanOut('fan_out_conditional'), packageId: PKG,
+    });
+    expect(out.success).toBe(true);
+    expect(await activeRows('fan_out_conditional')).toHaveLength(1);
   });
 });

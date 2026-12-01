@@ -92,7 +92,9 @@ export const FLOW_STRUCTURAL_NODE_TYPES: readonly string[] = ['start', 'end'];
 
 /**
  * The node types a structured region body may not contain — the population the
- * `FlowSchema.superRefine` region rule below keys on.
+ * `FlowSchema.superRefine` region rule below keys on, and the one its sibling,
+ * the concurrent-branch rule (`flow-concurrent-pause.ts`), keys on too: two of
+ * these on concurrent branches of one fan-out are refused for the same reason.
  *
  * ⚠️ **Read the contents, not the name.** This is NOT every type that can
  * pause; it is the four that pause UNCONDITIONALLY, on every execution, decided
