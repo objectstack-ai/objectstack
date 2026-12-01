@@ -4927,21 +4927,19 @@ type WithFormSectionAlias = { sections?: unknown; groups?: unknown };
  * ## Why `.overwrite()` and not `.transform()` (measured, #6926)
  *
  * Both fold identically at parse. `.transform()` returns a `ZodPipe`, and this
- * schema is consumed as an OBJECT in two places in this file that a pipe breaks:
- * {@link FormViewOverlayWireSchema} builds the flattened form-overlay union
- * member with `FormViewSchema.extend(...)` (a pipe has no `.extend`), and
- * {@link selectViewMetadataBranch} reads `._zod.def.shape.type` through
- * `overlayTypeValues` — which a pipe answers with an EMPTY set, i.e. a silent
- * mis-dispatch rather than an error. Splitting into an object schema plus a
+ * schema is consumed as an OBJECT in this file in ways a pipe breaks: the
+ * `form` item ({@link FormSchema}) is built from its shape, and the flattened
+ * form-overlay member (retired in protocol 19, ADR-0159 D7) was built with
+ * `FormViewSchema.extend(...)` (a pipe has no `.extend`). Splitting into an object schema plus a
  * piped export would require re-applying the fold on the overlay branch by
  * hand, which is the re-transcription that lets two doors disagree.
  *
  * `.overwrite()` is zod 4's "transform that does not change the type", which is
  * precisely what a `FormSectionSchema[]` → `FormSectionSchema[]` alias fold is.
  * It keeps the schema a `ZodObject`, and `.extend()` INHERITS the check, so the
- * fold reaches every parse door with one declaration: `FormViewSchema` itself,
- * `ViewSchema.form` / `.formViews.*`, both `ViewItemSchema` form arms, and the
- * flattened `formOverlay` member of `ViewMetadataSchema`. The cost is that the
+ * fold reaches every parse door with one declaration: `FormViewSchema` itself
+ * and the `form` item built from it (the `view` doors that held a form body
+ * were retired in protocol 19, ADR-0159 D7). The cost is that the
  * INFERRED output type still declares `groups?` even though a parsed form never
  * carries it; the runtime contract is the enforced one. (Narrowing the exported
  * `FormViewParsed` by hand is not the fix — ADR-0122's gate requires it to read
@@ -5585,7 +5583,7 @@ function checkFormViewBody(view: any, ctx: z.RefinementCtx): void {
   //
   // Scoped to the doors where the body claims to be a COMPLETE authored form
   // view (`ViewSchema.form` / `formViews`, the ViewItem config arms). The
-  // flattened runtime-overlay member (`FormViewOverlayWireSchema` =
+  // flattened runtime-overlay member (the retired form overlay, built as
   // `.extend(flattenedViewOverlayFields()).strip()`) is exempt: an overlay is
   // a partial patch over a shadowed registry entry — `{ type: 'wizard' }`
   // beside the required `object`+`viewKind` binding, with `sections` supplied
@@ -6048,6 +6046,48 @@ const VIEW_WRAP_REMEDY =
   + '`defineView({ listViews: { my_view: { … } } })`.';
 
 /**
+ * [ADR-0159 D7, #37112] The three old form shapes, RETIRED in protocol 19: a
+ * form is a `form` item (`forms:`), never a member of a `view`. Each shape
+ * answers with its prescription: the container's `form` and `formViews`
+ * ({@link ViewSchema}, `retiredKey`) and the `form` member of
+ * {@link ViewKindSchema} (a `viewKind: 'form'` item or flattened body).
+ *
+ * The source conversion `view-forms-to-form-items` moves each form a source
+ * authors in `views[]` to `forms[]`; stored rows move only through the
+ * deployment's switch (`os migrate protocol --to 19 --apply`). A stored row the
+ * switch did not move is still read, never refused at the read: the kept
+ * withdrawal reader and rule 11's replacement check read its raw body
+ * (`projectViewForms`, ADR-0159 D6 rules 10 and 11), and no `view` or `form`
+ * read serves its form content.
+ *
+ * Declared ABOVE {@link ViewSchema} on purpose: under `OS_EAGER_SCHEMAS=1`
+ * every `lazySchema` factory runs at module init in file order, and a `const`
+ * below its first eager reader is a TDZ error.
+ */
+const VIEW_FORM_RETIRED =
+  '`view.form` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7) — a form is its own metadata type, and '
+  + 'a `view` holds lists only. Move the form to the stack\'s `forms:` as a `form` item named `OBJECT.form` '
+  + '(`defineForm({ name, object, sections, … })`, the body at the top level and bound with `object`); a '
+  + 'record\'s New and Edit dialogs lay out by the object\'s `fieldGroups` and read no form, so a create or '
+  + 'edit form that nothing else opens is deleted, not moved. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const VIEW_FORM_VIEWS_RETIRED =
+  '`view.formViews` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7) — a form is its own metadata type, '
+  + 'and a `view` holds lists only. Move each entry to the stack\'s `forms:` as a `form` item named '
+  + '`OBJECT.KEY` (`defineForm({ name, object, sections, … })`, the body at the top level and bound with '
+  + '`object`); the name stays the one it is served under, so a `type: \'form\'` action and a public link keep '
+  + 'reaching it. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const VIEW_KIND_FORM_RETIRED =
+  "`view.viewKind: 'form'` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7) — a form is its own metadata "
+  + 'type, and a view item is a list. Save the form as a `form` item (`forms:`, or `PUT /api/v1/meta/form/NAME`) '
+  + 'with its `config` body at the top level and `object` naming the object it submits into; the name stays '
+  + '`OBJECT.KEY`. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
  * Master View Schema
  * Can define multiple named views.
  */
@@ -6058,7 +6098,6 @@ const VIEW_WRAP_REMEDY =
  * @example
  * {
  *   list: { type: "grid", columns: ["name"] },
- *   form: { type: "simple", fields: ["name"] },
  *   listViews: {
  *     "all": { label: "All", filter: [] },
  *     "my": { label: "Mine", filter: [["owner", "=", "{current_user_id}"]] }
@@ -6103,7 +6142,7 @@ export const ViewSchema = lazySchema(() => strictObject({
   // entry is a claim about the schema, and claims need verifying like code.
   guidance: Object.fromEntries(
     ['type', 'columns', 'data', 'viewKind', 'filters', 'sort']
-      .map((k) => [k, `\`${k}\` belongs to a single VIEW, not to the container. ${VIEW_WRAP_REMEDY} The container's own keys are \`list\`, \`form\`, \`listViews\`, \`formViews\`.`]),
+      .map((k) => [k, `\`${k}\` belongs to a single VIEW, not to the container. ${VIEW_WRAP_REMEDY} The container's own keys are \`list\` and \`listViews\`.`]),
   ),
 }, {
     // Item identity. The container is a registered metadata item, so the door
@@ -6118,9 +6157,11 @@ export const ViewSchema = lazySchema(() => strictObject({
     label: I18nLabelSchema.optional().describe('Human-readable label shown in metadata lists.'),
     object: z.string().optional().describe('Object this container binds to — how a stack-level `views: [...]` entry says which object its views belong to; read by `getViewsByObject()` / `GET /meta/view?object=`.'),
     list: ObjectListViewSchema.optional(), // Default list view (views mode — dropdown userFilters allowed, no tabs; ADR-0047)
-    form: FormViewSchema.optional(), // Default form view
+    // [ADR-0159 D7] RETIRED in protocol 19 — see {@link VIEW_FORM_RETIRED}.
+    form: retiredKey(VIEW_FORM_RETIRED),
     listViews: z.record(z.string(), ObjectListViewSchema).optional().describe('Additional named list views (views mode — dropdown userFilters allowed, no tabs; ADR-0047)'),
-    formViews: z.record(z.string(), FormViewSchema).optional().describe('Additional named form views'),
+    // [ADR-0159 D7] RETIRED in protocol 19 — see {@link VIEW_FORM_VIEWS_RETIRED}.
+    formViews: retiredKey(VIEW_FORM_VIEWS_RETIRED),
   /**
    * ADR-0010 §3.7 — Package-level protection envelope. Package
    * authors declare lock policy here, in a code package's source;
@@ -6156,10 +6197,6 @@ export const ViewSchema = lazySchema(() => strictObject({
  *     data: { provider: 'object', object: 'task' },
  *     columns: ['subject', 'status', 'priority', 'due_date'],
  *   },
- *   form: {
- *     type: 'simple',
- *     sections: [{ label: 'Details', fields: [{ field: 'subject' }] }],
- *   },
  * });
  * ```
  */
@@ -6167,13 +6204,11 @@ export function defineView(config: z.input<typeof ViewSchema>): ViewParsed {
   const parsed = ViewSchema.parse(config);
   const viewCount =
     (parsed.list ? 1 : 0) +
-    (parsed.form ? 1 : 0) +
-    Object.keys(parsed.listViews ?? {}).length +
-    Object.keys(parsed.formViews ?? {}).length;
+    Object.keys(parsed.listViews ?? {}).length;
   if (viewCount === 0) {
     throw new Error(
       'defineView: the container defines no views — nothing registers and no view appears in the Console. '
-      + 'Declare at least one of `list`, `form`, `listViews`, `formViews`. '
+      + 'Declare at least one of `list`, `listViews`. '
       + 'If you passed a flat list view ({ name, label, type, columns, ... }), wrap it: '
       + 'defineView({ list: { type, data, columns, ... } }).'
     );
@@ -6261,10 +6296,15 @@ const VIEW_SCOPE_RETIRED = {
 export const ViewScopeSchema = enumWithRetiredValues(['package', 'shared'], VIEW_SCOPE_RETIRED)
   .describe('View identity layer: package | shared.');
 
-/** Discriminator for the kind of view a {@link ViewItemSchema} carries. */
-export const ViewKindSchema = z
-  .enum(['list', 'form'])
-  .describe('Whether `config` is a ListView (list family) or a FormView.');
+/**
+ * Discriminator for the kind of view a {@link ViewItemSchema} carries: a list.
+ *
+ * [ADR-0159 D7] `form` was a member until protocol 19 and is RETIRED: it
+ * answers with {@link VIEW_KIND_FORM_RETIRED}'s prescription. A form is a
+ * `form` item.
+ */
+export const ViewKindSchema = enumWithRetiredValues(['list'], { form: VIEW_KIND_FORM_RETIRED })
+  .describe('The family of the view: a list (`form` was retired in protocol 19 — a form is a `form` item).');
 
 /**
  * [#20085] Prescriptions for the view item's two retired identity keys —
@@ -6418,9 +6458,13 @@ function viewItemBaseShape() {
  * read off {@link VIEW_METADATA_MEMBERS}: `config: 42` type-checked while both
  * doors refuse it.
  */
-function viewItemArmShape<K extends 'list' | 'form', C extends z.ZodTypeAny>(viewKind: K, config: C) {
+function viewItemArmShape<K extends 'list', C extends z.ZodTypeAny>(viewKind: K, config: C) {
   return {
-    viewKind: z.literal(viewKind),
+    // [ADR-0159 D7] A list is the one kind; a retired `form` answers with its
+    // prescription rather than zod's bare literal mismatch.
+    viewKind: z.literal(viewKind, {
+      error: (issue) => (issue.input === 'form' ? VIEW_KIND_FORM_RETIRED : undefined),
+    }),
     config,
     ...viewItemBaseShape(),
   };
@@ -6437,7 +6481,7 @@ function viewItemArmShape<K extends 'list' | 'form', C extends z.ZodTypeAny>(vie
  * carried a full copy of both config types (+170 KB of `view.zod.d.ts`,
  * measured); annotated, the file is smaller than when `config` was erased.
  */
-type ViewItemArmShape<K extends 'list' | 'form', C extends z.ZodTypeAny> = ReturnType<typeof viewItemArmShape<K, C>>;
+type ViewItemArmShape<K extends 'list', C extends z.ZodTypeAny> = ReturnType<typeof viewItemArmShape<K, C>>;
 
 /**
  * [#19920] {@link ViewItemArmShape} plus the wire arm's round-trip keys: the
@@ -6445,7 +6489,7 @@ type ViewItemArmShape<K extends 'list' | 'form', C extends z.ZodTypeAny> = Retur
  * object type rather than an intersection, so the annotation is IDENTICAL to
  * the type the spread infers, not merely assignable to it.
  */
-type ViewItemWireArmShape<K extends 'list' | 'form', C extends z.ZodTypeAny> = {
+type ViewItemWireArmShape<K extends 'list', C extends z.ZodTypeAny> = {
   [P in keyof (ViewItemArmShape<K, C> & ReturnType<typeof viewItemWireFields>)]:
     (ViewItemArmShape<K, C> & ReturnType<typeof viewItemWireFields>)[P];
 };
@@ -6544,14 +6588,11 @@ const VIEW_ITEM_SURFACE = {
  * at all**, parsed clean. That is #1535's `workflows: [...]` replayed on the
  * surface with the highest author density in the file.
  */
-export const ViewItemSchema: z.ZodDiscriminatedUnion<[
-  z.ZodObject<ViewItemArmShape<'list', typeof ListViewSchema>, z.core.$strict>,
-  z.ZodObject<ViewItemArmShape<'form', typeof FormViewSchema>, z.core.$strict>,
-], 'viewKind'> = lazySchema(() =>
-  z.discriminatedUnion('viewKind', [
-    strictObject(VIEW_ITEM_SURFACE, viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.'))),
-    strictObject(VIEW_ITEM_SURFACE, viewItemArmShape('form', FormViewSchema.describe('Form view configuration.'))),
-  ]),
+export const ViewItemSchema: z.ZodObject<ViewItemArmShape<'list', typeof ListViewSchema>, z.core.$strict> = lazySchema(() =>
+  // [ADR-0159 D7] One arm: a view item is a list. The `form` arm was retired in
+  // protocol 19 (a form is a `form` item), and `viewKind: 'form'` answers with
+  // its prescription ({@link VIEW_KIND_FORM_RETIRED}).
+  strictObject(VIEW_ITEM_SURFACE, viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.'))),
 );
 
 /**
@@ -6654,7 +6695,7 @@ function viewItemWireFields() {
     columnState: retiredKey(VIEW_COLUMN_STATE_RETIRED),
     // [#20051] Pinned ABSENT, refused by name — see
     // {@link VIEW_ITEM_OPTIONS_REFUSED}. `z.never()` rather than the form
-    // overlay's `z.undefined()` ({@link FORM_OVERLAY_OPTIONS_REFUSED}): this
+    // overlay's former `z.undefined()` (retired in protocol 19): this
     // member is published on its own as `ViewItemWire.json`, and `never` has a
     // JSON Schema form (`not: {}`) where `undefined` has none.
     options: z.never({ error: () => VIEW_ITEM_OPTIONS_REFUSED }).optional()
@@ -6697,12 +6738,6 @@ const LIST_OVERLAY_WIRE_SURFACE: StrictObjectOptions = {
   aliases: VIEW_WIRE_ALIASES,
 };
 
-/** [#26711] The unknown-key refusal of member 4, the flattened form overlay. */
-const FORM_OVERLAY_WIRE_SURFACE: StrictObjectOptions = {
-  surface: 'this inline form view',
-  history: VIEW_WIRE_HISTORY,
-  aliases: VIEW_WIRE_ALIASES,
-};
 
 /**
  * [#26711] Close a wire member's TOP level, with its own unknown-key refusal.
@@ -6744,20 +6779,12 @@ function closeWireMember<Shape extends z.core.$ZodShape, Config extends z.core.$
  * `config.sort[].id`) are still removed before the parse by
  * {@link stripViewConsoleDecorations} on the wire door.
  */
-export const ViewItemWireSchema: z.ZodDiscriminatedUnion<[
-  z.ZodObject<ViewItemWireArmShape<'list', typeof ListViewSchema>, z.core.$strict>,
-  z.ZodObject<ViewItemWireArmShape<'form', typeof FormViewSchema>, z.core.$strict>,
-], 'viewKind'> = lazySchema(() =>
-  z.discriminatedUnion('viewKind', [
-    strictObject(VIEW_ITEM_WIRE_SURFACE, {
-      ...viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.')),
-      ...viewItemWireFields(),
-    }),
-    strictObject(VIEW_ITEM_WIRE_SURFACE, {
-      ...viewItemArmShape('form', FormViewSchema.describe('Form view configuration.')),
-      ...viewItemWireFields(),
-    }),
-  ]),
+export const ViewItemWireSchema: z.ZodObject<ViewItemWireArmShape<'list', typeof ListViewSchema>, z.core.$strict> = lazySchema(() =>
+  // [ADR-0159 D7] One arm, as {@link ViewItemSchema}: the `form` arm was retired.
+  strictObject(VIEW_ITEM_WIRE_SURFACE, {
+    ...viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.')),
+    ...viewItemWireFields(),
+  }),
 );
 
 /**
@@ -7039,36 +7066,6 @@ const INLINE_VIEW_KIND_REQUIRED =
   + '(`{ name, object, viewKind, config: { … } }`), or make it a container. '
   + VIEW_WRAP_REMEDY;
 
-/** The other flattened overlay family — the `viewKind` the given arm does NOT judge. */
-function otherViewKind(kind: 'list' | 'form'): 'list' | 'form' {
-  return kind === 'list' ? 'form' : 'list';
-}
-
-/**
- * [#20186] The refusal one flattened overlay member gives a body that names the
- * OTHER family's `viewKind`.
- *
- * Each member judges exactly one `viewKind`, so a body is judged by the arm its
- * `viewKind` names and by no other. Before this, both members shared one
- * `list | form` enum, and a `viewKind: 'list'` body the list member refused
- * (it carried no `columns`) was ACCEPTED by the form member, which `.strip()`s
- * every list key unread: its `sort`, `searchableFields` and `timeline` were
- * never judged, and the write door stored them as sent.
- *
- * Seen only by a consumer that parses one member directly
- * (`VIEW_METADATA_MEMBERS.formOverlay.safeParse(…)`): through the union, the
- * member the body does not claim is muted in favour of the one it does
- * ({@link focusClaimedBranch}), so the author reads the claimed arm's own
- * diagnosis. So the text says where the diagnosis is, not how to "fix" a
- * `viewKind` that is correct.
- */
-function overlayViewKindArmMismatch(kind: 'list' | 'form'): string {
-  const other = otherViewKind(kind);
-  return `This is the flattened ${kind.toUpperCase()} overlay member, which judges \`viewKind: "${kind}"\` only. `
-    + `A \`viewKind: "${other}"\` body is judged by the ${other} overlay member `
-    + `(\`VIEW_METADATA_MEMBERS.${other}Overlay\`), and that member's issues are its diagnosis.`;
-}
-
 /**
  * Identity + structural-guard fields layered onto the two "flattened runtime
  * overlay" members. The `config`/`list`/`form`/`listViews`/`formViews` guards
@@ -7097,7 +7094,7 @@ function overlayViewKindArmMismatch(kind: 'list' | 'form'): string {
  * `viewKind: 'form'` type-checked, through the list member, as every union
  * type read off {@link VIEW_METADATA_MEMBERS}, while both doors refuse it.
  */
-function flattenedViewOverlayFields<K extends 'list' | 'form'>(kind: K) {
+function flattenedViewOverlayFields<K extends 'list'>(kind: K) {
   return {
     // No grammar, deliberately: the write path stamps this name rather than an
     // author writing it, so a flat overlay name is legal here while the SAME
@@ -7115,7 +7112,8 @@ function flattenedViewOverlayFields<K extends 'list' | 'form'>(kind: K) {
       .enum([kind], {
         error: (issue) => {
           if (issue.input === undefined) return INLINE_VIEW_KIND_REQUIRED;
-          return issue.input === otherViewKind(kind) ? overlayViewKindArmMismatch(kind) : undefined;
+          // [ADR-0159 D7] The retired form family answers with its prescription.
+          return issue.input === 'form' ? VIEW_KIND_FORM_RETIRED : undefined;
         },
       })
       .describe(
@@ -7400,7 +7398,7 @@ function assertViewIdentity(body: unknown, ctx: z.RefinementCtx): boolean {
 const ViewContainerWireSchema = lazySchema(() =>
   ViewSchema.refine(containerHasAView, {
     message:
-      'A view container must define at least one of `list`, `form`, `listViews`, or `formViews`.',
+      'A view container must define at least one of `list` or `listViews`.',
   }),
 );
 
@@ -7427,7 +7425,7 @@ const ViewContainerWireSchema = lazySchema(() =>
  * source files.
  *
  * Declared on the list overlay member only. The form overlay pins the bag
- * absent with its own text ({@link FORM_OVERLAY_OPTIONS_REFUSED}), and the
+ * absent with its own text (until it was retired in protocol 19), and the
  * view item record with {@link VIEW_ITEM_OPTIONS_REFUSED}.
  */
 const LIST_OVERLAY_OPTIONS_REFUSED =
@@ -7437,21 +7435,6 @@ const LIST_OVERLAY_OPTIONS_REFUSED =
   + 'same key, or remove `options`. A grid has no per-kind block: its settings (`columns`, `sort`, '
   + '`filter`, …) are top-level keys of the view. Stored views are folded on read. '
   + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
-
-/**
- * [#20051] The refusal the flattened FORM overlay gives an `options` bag.
- *
- * `options` is list-view vocabulary, so a body carrying it is a list overlay —
- * the same structural-guard reasoning as `config` / `list` / `form` pinned
- * absent in {@link flattenedViewOverlayFields}. Without this pin the form
- * member, which `.strip()`s and requires no list key, would ACCEPT a list
- * overlay the list member refused over its `options` bag (a column-less,
- * type-less personalization body reaches it), and the bag would be stored
- * unjudged after all.
- */
-const FORM_OVERLAY_OPTIONS_REFUSED =
-  'A form view carries no `options` bag: `options.kanban`, `options.timeline` and the other per-kind blocks '
-  + 'belong to a list view. Remove `options`, or save this body as a list view (`viewKind: "list"` with its `columns`).';
 
 /** [#20186] The list type a flattened list overlay that names none parses to. */
 const LIST_OVERLAY_DEFAULT_TYPE = 'grid';
@@ -7465,15 +7448,6 @@ const LIST_OVERLAY_TYPE_NEEDS_COLUMNS =
   + 'config, and a full config lists its columns: add `columns: ["field_a", "field_b"]`. A patch on the view '
   + 'it shadows (`sort`, `hiddenFields`, `rowHeight`, `inlineEdit`, …) sets no `type` and needs no `columns`: '
   + 'remove `type` to save this body as a patch on the view it shadows.';
-
-/**
- * [#20186] The refusal the flattened FORM overlay gives a field LIST under
- * `columns`.
- */
-const FORM_OVERLAY_COLUMNS_IS_A_COUNT =
-  'On a form view `columns` is the NUMBER of body columns (an integer, 1 or more), not a list of fields, '
-  + 'and this body says `viewKind: "form"`. A list of fields is a list view\'s `columns`: if this is a '
-  + 'list view, set `viewKind: "list"`; if it is a form, list its fields in `sections: [{ fields: [...] }]`.';
 
 /**
  * [#20186] The two keys the flattened LIST overlay member declares differently
@@ -7596,25 +7570,6 @@ function applyListOverlayTypeDefault<T extends { type?: unknown }>(view: T): T {
 }
 
 /**
- * [#20186] `columns` on the flattened FORM overlay: the form's own count,
- * refused with {@link FORM_OVERLAY_COLUMNS_IS_A_COUNT} when a field list
- * arrives there. A clone of {@link FormViewSchema}'s own `columns` schema with
- * an error map added, so its constraints are that schema's and cannot drift.
- */
-function formOverlayColumnsField(): z.ZodOptional<z.ZodNumber> {
-  const optional = (FormViewSchema as unknown as { shape: { columns: z.ZodOptional<z.ZodNumber> } }).shape.columns;
-  const count = optional.unwrap();
-  const withPrescription = count.clone({
-    ...count._zod.def,
-    // The def's issue type is `never` for a number's own map; the runtime hands
-    // it the raw issue, whose `input` is what this reads.
-    error: (issue: { input?: unknown }) => (Array.isArray(issue.input) ? FORM_OVERLAY_COLUMNS_IS_A_COUNT : undefined),
-  });
-  const description = optional.description;
-  return description ? withPrescription.optional().describe(description) : withPrescription.optional();
-}
-
-/**
  * [#6391] Member 3 of {@link ViewMetadataSchema} — a flattened runtime LIST
  * overlay: an inline `ListView` config at the top level plus the optional
  * identity/round-trip fields a personalization PUT carries. Published as
@@ -7675,32 +7630,11 @@ const ListViewOverlayWireSchema = lazySchema(() =>
     .overwrite(applyListOverlayTypeDefault),
 );
 
-/**
- * [#6391] Member 4 of {@link ViewMetadataSchema} — a flattened runtime FORM
- * overlay, published as `VIEW_METADATA_MEMBERS.formOverlay`. Same construction
- * as {@link ListViewOverlayWireSchema}, and closed at the top level the same way
- * (#26711).
- *
- * [#20051] `options` is pinned ABSENT here — see
- * {@link FORM_OVERLAY_OPTIONS_REFUSED} for the fall-through it closes.
- *
- * [#20186] It judges `viewKind: 'form'` only. Before, it was the union's
- * fall-through for every flattened body the list member refused — a
- * column-less `viewKind: 'list'` patch among them — and it accepted those with
- * their list keys stripped unread. Its `columns` (the form's body-column
- * COUNT) now answers a field list with {@link FORM_OVERLAY_COLUMNS_IS_A_COUNT}.
- */
-const FormViewOverlayWireSchema = lazySchema(() =>
-  // `.safeExtend()`: this member now re-declares a key the form shape carries
-  // (`columns`, see {@link formOverlayColumnsField}), and {@link FormViewSchema}
-  // carries refinements, which `.extend()` refuses to combine with an overwrite.
-  // The two differ in that throw only — the refinements ride along either way.
-  closeWireMember(FormViewSchema.safeExtend({
-    ...flattenedViewOverlayFields('form'),
-    options: z.undefined({ error: () => FORM_OVERLAY_OPTIONS_REFUSED }).optional(),
-    columns: formOverlayColumnsField(),
-  }), FORM_OVERLAY_WIRE_SURFACE),
-);
+// [ADR-0159 D7] Member 4, the flattened FORM overlay (`viewKind: 'form'` at the
+// top level), was retired in protocol 19 with the `form` member of
+// {@link ViewKindSchema}: a form is a `form` item. A flattened body that names
+// `viewKind: 'form'` is judged by the list overlay member, which answers with
+// {@link VIEW_KIND_FORM_RETIRED}'s prescription.
 
 /**
  * [#6391] The branch names of {@link ViewMetadataSchema}'s union, in
@@ -7711,7 +7645,7 @@ const FormViewOverlayWireSchema = lazySchema(() =>
  * branch by name via {@link VIEW_METADATA_MEMBERS}, or let
  * {@link diagnoseViewMetadata} name the branch for it.
  */
-export const VIEW_METADATA_BRANCHES = ['viewItem', 'container', 'listOverlay', 'formOverlay'] as const;
+export const VIEW_METADATA_BRANCHES = ['viewItem', 'container', 'listOverlay'] as const;
 
 /** [#6391] One branch of {@link ViewMetadataSchema}'s union, by name. */
 export type ViewMetadataBranch = (typeof VIEW_METADATA_BRANCHES)[number];
@@ -7738,10 +7672,9 @@ export const VIEW_METADATA_MEMBERS = {
   viewItem: ViewItemWireSchema as typeof ViewItemWireSchema,
   // 2. Non-empty defineView container.
   container: ViewContainerWireSchema,
-  // 3/4. Flattened runtime overlay — inline ListView / FormView config + identity,
-  //      each judging only the `viewKind` it names (#20186).
+  // 3. Flattened runtime overlay — inline ListView config + identity (#20186).
+  //    [ADR-0159 D7] Its form twin was retired in protocol 19.
   listOverlay: ListViewOverlayWireSchema,
-  formOverlay: FormViewOverlayWireSchema,
 } as const satisfies Record<ViewMetadataBranch, z.ZodTypeAny>;
 
 /**
@@ -7857,12 +7790,10 @@ export function selectViewMetadataBranch(body: unknown): ViewMetadataBranch | nu
   if (b.list !== undefined || b.form !== undefined || b.listViews !== undefined || b.formViews !== undefined) {
     return 'container';
   }
-  if (b.viewKind === 'form') return 'formOverlay';
-  if (b.viewKind === 'list') return 'listOverlay';
-  if (typeof b.type === 'string') {
-    if (overlayTypeValues(FormViewSchema).has(b.type)) return 'formOverlay';
-    if (overlayTypeValues(ListViewSchema).has(b.type)) return 'listOverlay';
-  }
+  // [ADR-0159 D7] A flattened `viewKind: 'form'` body is claimed by the list
+  // overlay, whose `viewKind` answers it with the retirement's prescription.
+  if (b.viewKind === 'list' || b.viewKind === 'form') return 'listOverlay';
+  if (typeof b.type === 'string' && overlayTypeValues(ListViewSchema).has(b.type)) return 'listOverlay';
   return null;
 }
 
@@ -8437,15 +8368,31 @@ export function expandViewContainerWithDiagnostics(object: string, container: an
   return { items: out, collisions };
 }
 
+/** A served view item: a list (ADR-0159 D7). */
+export type ServedViewItem = ExpandedViewItem & { viewKind: 'list' };
+
 /**
- * Expand an aggregated view container into independent ViewItems.
+ * Expand an aggregated view container into the independent ViewItems a `view`
+ * serves.
  *
- * Thin wrapper over {@link expandViewContainerWithDiagnostics} that discards the
- * collision diagnostics — the shape every runtime loader consumes. Behaviour is
- * unchanged: colliding names are still renamed so the registry key stays unique.
+ * A wrapper over {@link expandViewContainerWithDiagnostics} that discards the
+ * collision diagnostics — the shape every runtime loader consumes. Colliding
+ * names are still renamed so the registry key stays unique.
+ *
+ * [ADR-0159 D7] A view serves lists only since @objectstack/spec 19, so the
+ * form members of a stored old-shape container (`form`, `formViews`) are not
+ * served: they are dropped here, never refused, and the stored row is not
+ * rewritten. The form family is expanded after the list family, so dropping it
+ * renames no list. The raw expansion, forms included, stays on
+ * {@link expandViewContainerWithDiagnostics} for the readers that must still
+ * see a stored old-shape form: the projection ({@link projectViewForms}), which
+ * the kept withdrawal reader and the replacement check read (ADR-0159 D6 rules
+ * 10 and 11), and the conversions that move such a form to a `form` item.
  */
-export function expandViewContainer(object: string, container: any): ExpandedViewItem[] {
-  return expandViewContainerWithDiagnostics(object, container).items;
+export function expandViewContainer(object: string, container: any): ServedViewItem[] {
+  return expandViewContainerWithDiagnostics(object, container).items.filter(
+    (item): item is ServedViewItem => item.viewKind === 'list',
+  );
 }
 
 // ───────────────────────────────────────────────────────────────────────────
