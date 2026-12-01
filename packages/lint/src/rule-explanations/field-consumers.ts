@@ -42,7 +42,7 @@ export const FIELD_NO_CONSUMERS_EXPLANATION: RuleExplanation = {
       'an API client, a hook or package this stack does not carry, a Studio-authored view. Ignore ' +
       'the warning for such a field.',
     // Held equal to `CONSUMER_ROOTS` / `CARRIER_ROOTS` by `rule-explanations.test.ts`.
-    'Roots scanned: objects, views, pages, apps, flows, dashboards, reports, datasets, actions, hooks, ' +
+    'Roots scanned: objects, views, forms, pages, apps, flows, dashboards, reports, datasets, actions, hooks, ' +
       'jobs, emailTemplates, agents, tools, skills, apis, webhooks, sharingRules, analyticsCubes ' +
       '(consumers) · translations, data, mappings, permissions (carriers). Test fixtures are never ' +
       'scanned: the rule reads metadata, not a repository, so a field that only a test reads is ' +
