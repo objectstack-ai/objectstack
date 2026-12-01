@@ -457,8 +457,11 @@ describe('a read the organization wall denied answers nothing, whatever a before
 describe('the hooks’ view of the driver’s tenantIds is never the driver’s own array', () => {
   const MEMBER: ExecutionContext = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
 
-  /** A `group` engine whose driver, as it reads, first lets a kept hook view change its `tenantIds`. */
-  async function groupEngineWithKeptView() {
+  /**
+   * A `group` engine whose driver, as it reads, first runs `change` — an
+   * array changed after the build — with the hooks' view kept from `beforeFind`.
+   */
+  async function groupEngineChangingAtRead(change: (keptInput: any) => void) {
     const { engine } = await makeEngine();
     engine.setTenancyPostureProvider(() => 'group');
     const kept: { input?: any } = {};
@@ -467,8 +470,7 @@ describe('the hooks’ view of the driver’s tenantIds is never the driver’s 
     const driver: any = (engine as any).getDriver('dopt_task');
     const find = driver.find;
     driver.find = async (o: string, ast: unknown, options: any) => {
-      const view = kept.input?.options?.tenantIds;
-      if (Array.isArray(view)) view.push('org_c');
+      change(kept.input);
       seen.push([...(options?.tenantIds ?? [])]);
       return find.call(driver, o, ast, options);
     };
@@ -476,14 +478,14 @@ describe('the hooks’ view of the driver’s tenantIds is never the driver’s 
   }
 
   it('a change to the view’s array after the build does not change what the driver reads', async () => {
-    const { engine, seen } = await groupEngineWithKeptView();
+    const { engine, seen } = await groupEngineChangingAtRead((input) => input.options.tenantIds.push('org_c'));
     await engine.find('dopt_task', { where: {}, context: MEMBER });
     expect(seen).toEqual([[ORG, 'org_b']]);
   });
 
   it('a caller’s own tenantIds array is copied for the driver: a later change to it does not reach the driver', async () => {
-    const { engine, seen } = await groupEngineWithKeptView();
     const asked = [ORG];
+    const { engine, seen } = await groupEngineChangingAtRead(() => asked.push('org_c'));
     await engine.find('dopt_task', { where: {}, tenantIds: asked, context: MEMBER } as unknown as EngineQueryOptions);
     expect(seen).toEqual([[ORG]]);
   });
