@@ -1260,34 +1260,46 @@ function withoutNames(
 }
 
 /**
- * [#29959, #34662] A `record.` / `previous.` read — the gate of every flattened
- * record-root pass ({@link firstTypeMismatch}'s and `validate.ts`'s date-text
- * one), so the two can never disagree on whether a source reads a root.
- * [#35295] Spelled member-wise or by index (`record['borrow_date']`,
- * `previous["due_date"]`): the typed env types the index read as the member
- * read, and the run hands both the same text, so the gate admits both.
+ * [#29959, #34662] A `record.` / `previous.` read spelled member-wise — the gate
+ * of {@link firstTypeMismatch}'s flattened record-root pass. [#35295] It stays
+ * member-only: that pass answers before the date-text family is asked, so
+ * opening it to the index spelling would hand an index read the text/boolean
+ * mismatch verdict, which can stand a date-text refusal down to a warning and
+ * refuses an ordering against a text field the runtime answers. The date-text
+ * family has its own gate, {@link RECORD_ROOT_DATE_TEXT_READ_RE}.
  */
-export const RECORD_ROOT_READ_RE = /(?<![\w$.])(?:record|previous)\s*[.[]/;
+export const RECORD_ROOT_READ_RE = /(?<![\w$.])(?:record|previous)\s*\./;
+
+/**
+ * [#35295] The gate of `validate.ts`'s flattened record-root date-text pass: a
+ * `record.` / `previous.` read spelled member-wise or by index
+ * (`record['borrow_date']`, `previous["due_date"]`). The typed env types the
+ * index read as the member read and the run hands both the same text, so the
+ * date-text verdicts — and only those — reach both spellings.
+ */
+export const RECORD_ROOT_DATE_TEXT_READ_RE = /(?<![\w$.])(?:record|previous)\s*[.[]/;
 
 /**
  * [#29959] The `record.<field>` / `previous.<field>` read of a field of
  * `celType` in a flattened condition, as written — what
- * {@link firstTypeMismatch}'s record-root pass names. [#35295] An index read
- * (`record['due_date']`) is that read too, the one {@link RECORD_ROOT_READ_RE}
- * admits, so it is named as its member spelling (`record.due_date`) — as
- * {@link typedFieldRef} names it for a call — never as the bare name its
- * quoted key would otherwise match. `null` when the field is read by neither
- * spelling (a key computed at run time), so the message names no field.
+ * {@link firstTypeMismatch}'s record-root pass names. `null` when no such read
+ * is spelled member-wise (an index read, say), so the message names no field.
+ * [#35295] With `indexReads` (the date-text pass, which
+ * {@link RECORD_ROOT_DATE_TEXT_READ_RE} opens to the index spelling) an index
+ * read (`record['due_date']`) is named too, by its member spelling
+ * (`record.due_date`) — as {@link typedFieldRef} names it for a call — never as
+ * the bare name its quoted key would otherwise match.
  */
 function offendingRecordRead(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   celType: FieldCelType,
+  indexReads = false,
 ): { field: string; root: 'record' | 'previous' } | null {
   for (const [name, t] of Object.entries(fieldCelTypes)) {
     if (t !== celType) continue;
-    const m = new RegExp(`(?<![\\w$.])(record|previous)(?:\\.${name}(?![\\w$])|\\s*\\[\\s*(['"])${name}\\2\\s*\\])`)
-      .exec(source);
+    const index = indexReads ? `|\\s*\\[\\s*(['"])${name}\\2\\s*\\]` : '';
+    const m = new RegExp(`(?<![\\w$.])(record|previous)(?:\\.${name}(?![\\w$])${index})`).exec(source);
     if (m) return { field: name, root: m[1] as 'record' | 'previous' };
   }
   return null;
@@ -1595,7 +1607,7 @@ export function firstDateTextVerdict(
       | { valid?: boolean; type?: unknown; error?: { message?: string } }
       | undefined;
     if (!result) return null;
-    const read = rootTypes ? offendingRecordRead(source, rootTypes, 'timestamp') : null;
+    const read = rootTypes ? offendingRecordRead(source, rootTypes, 'timestamp', true) : null;
     const named = read
       ? { field: read.field, root: read.root }
       : { field: offendingField(source, fieldCelTypes, 'timestamp', scope) };

@@ -586,7 +586,7 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
       // The run faults on the date-only text, exactly as the bare spelling does.
       expect(run(source), source).toMatchObject({ ok: false });
     }
-    expect(run('timestamp(borrow_date) < now()')).toMatchObject({ ok: false });
+    expect(run('timestamp(borrow_date) < now()')).toMatchObject({ ok: false, error: { message: expect.stringContaining('ISO 8601') } });
   });
 
   it('CONTROL: a datetime field under timestamp(), and the prescribed parse, stay clean and evaluate', () => {
@@ -667,11 +667,12 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
 describe('a flow condition types bare names and record. / previous. reads in one pass, index reads included (#35295)', () => {
   const fieldTypes = {
     title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime', returned_at: 'datetime', status: 'select',
+    active: 'boolean',
   };
   const CONDITION: ExprSchemaHint = { fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
   const ROW = {
     title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z',
-    returned_at: '2026-11-20T09:30:00.000Z', status: 'open',
+    returned_at: '2026-11-20T09:30:00.000Z', status: 'open', active: true,
   };
   const run = (source: string, extra: Record<string, unknown> = {}) => celEngine.evaluate(
     { dialect: 'cel', source },
@@ -775,16 +776,46 @@ describe('a flow condition types bare names and record. / previous. reads in one
     }
     const r = run(index);
     expect(r.ok, index).toBe(false);
-    expect(r.ok ? '' : r.error.message, index).not.toMatch(/Unknown variable|undeclared reference/i);
+    expect(r.ok ? '' : r.error.message, index).toMatch(/no such overload|no matching overload|ISO 8601/);
   });
 
-  it('the index read takes the member spelling\'s other root verdicts too: date arithmetic and the text mismatch', () => {
-    for (const [index, member] of [
-      ["record['due_date'] + 1 > 5", 'record.due_date + 1 > 5'],
-      ["previous['title'] > 5", 'previous.title > 5'],
+  it('the index read takes the date-text verdicts and no other: arithmetic against a number is the date-text refusal, a text mismatch is not judged here', () => {
+    const got = refusalOf("record['due_date'] + 1 > 5");
+    expect(got.code).toBe('date-text-arithmetic-run-fails');
+    expect(param(got, 'reference')).toBe('record.due_date');
+    const r = run("record['due_date'] + 1 > 5");
+    expect(r.ok ? '' : r.error.message).toMatch(/no such overload/);
+    // The text/boolean mismatch pass sees an index read as it did before: never opened to it by this spelling.
+    const mismatch = check("previous['title'] > 5");
+    expect([...mismatch.errors, ...mismatch.warnings].map((e) => e.code)).not.toContainEqual(expect.stringMatching(/^type-mismatch/));
+  });
+
+  const NO_OUTCOME: ExprSchemaHint = { ...CONDITION, faultOutcome: undefined };
+
+  it('an index read\'s text mismatch never stands a date-text refusal down to a warning: refused as before, on either arm', () => {
+    for (const [source, family] of [
+      ["due_date - borrow_date > duration('1h') && record['title'] > 5", 'date-text-arithmetic'],
+      ["record['active'] > 5 && isoDate(picked_up_at) == 'x'", 'date-text-call'],
     ] as const) {
-      expect({ ...refusalOf(index), source: member }).toEqual(refusalOf(member));
-      expect(run(index).ok, index).toBe(false);
+      for (const [hint, arm] of [[NO_OUTCOME, 'run-may-fail'], [CONDITION, 'run-fails']] as const) {
+        const r = check(source, hint);
+        expect(r.ok, `${source} (${arm})`).toBe(false);
+        expect(r.errors.map((e) => e.code), `${source} (${arm})`).toEqual([`${family}-${arm}`]);
+        expect(r.warnings, `${source} (${arm})`).toEqual([]);
+      }
+      expect(run(source).ok, source).toBe(false);
+    }
+  });
+
+  it('CONTROL: an ordering of a date read against a text field through the index spelling stays clean, as before, and evaluates', () => {
+    for (const source of [
+      "record['due_date'] > record['title']",
+      "due_date > record['title']",
+      "record['due_date'] > title",
+      "record['title'] < record['due_date']",
+    ]) {
+      for (const hint of [CONDITION, NO_OUTCOME]) expect(check(source, hint), source).toEqual({ ok: true, errors: [], warnings: [] });
+      expect(run(source), source).toMatchObject({ ok: true });
     }
   });
 

@@ -24,7 +24,7 @@ import {
   firstDateTextVerdict,
   firstTypeMismatch,
   inferCelType,
-  RECORD_ROOT_READ_RE,
+  RECORD_ROOT_DATE_TEXT_READ_RE,
   parseCelToAst,
   parseCelToAstWithReason,
   printCelAst,
@@ -951,7 +951,9 @@ const DATE_TEXT_FAMILY_RE = /^date-text-(?:call|arithmetic)(?:-|$)/;
  * asked only once the roots alone answered nothing, so every verdict they
  * prove keeps its arm, and what it adds leans on a bare name: where a node can
  * rebind one (`bareNamesUnproven`) it takes the bare name's weaker arm
- * ({@link dateArm}).
+ * ({@link dateArm}). The pass reads a root spelled by index too
+ * (`record['borrow_date']`, its own gate `RECORD_ROOT_DATE_TEXT_READ_RE`): the
+ * date-text verdicts are the only ones that reach the index spelling.
  */
 function recordRootDateTextIssue(
   source: string,
@@ -962,7 +964,7 @@ function recordRootDateTextIssue(
   faultOutcome: ExprSchemaHint['faultOutcome'],
   bareNamesUnproven: boolean | undefined,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
-  if (!RECORD_ROOT_READ_RE.test(source) || !Object.values(celFieldTypes).includes('timestamp')) return null;
+  if (!RECORD_ROOT_DATE_TEXT_READ_RE.test(source) || !Object.values(celFieldTypes).includes('timestamp')) return null;
   const dateOnly = new Set(Object.keys(celFieldTypes).filter((name) => fieldTypes[name] === 'date'));
   const judged = (bare: Readonly<Record<string, FieldCelType>>, arm: DateArm | null) => {
     const found = dateTextIssue(source, bare, 'flattened', role, arm, dateOnly, celFieldTypes);

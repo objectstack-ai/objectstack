@@ -1354,7 +1354,7 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
       code: 'date-arithmetic-run-fails',
       params: { operands: 'google.protobuf.Timestamp + int', reference: 'due_date' },
     }]);
-    expect(run('due_date + 1 > 5')).toMatchObject({ ok: false });
+    expect(run('due_date + 1 > 5')).toMatchObject({ ok: false, error: { message: expect.stringContaining('no such overload') } });
     for (const root of ['record', 'previous'] as const) {
       const source = `${root}.due_date + 1 > 5`;
       const errors = errorsOf(source);
