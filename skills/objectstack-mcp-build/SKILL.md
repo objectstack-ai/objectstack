@@ -74,21 +74,20 @@ helper.
 
 | The reply shows | What you do |
 |:--|:--|
-| `verdict.refusals` not empty | A publish would refuse the draft. For each one read `rule`, `path` and `hint`, fix the item as the hint says, and save the whole item again, until none is left. |
+| `verdict.refusals` not empty | A publish would refuse the draft. For each one read `rule`, `path` and `hint`, fix the item as the hint says, and save again, until none is left. A fix that renames the item leaves the old-name draft, which blocks the package's publish: delete it with `delete_metadata_draft`, or say it remains. |
 | `verdict.publishable: true` | The item is done. Tell the user what `verdict.advisories` say. |
-| `verdict: null` | The draft is saved and not judged; `verdictWithheld` or `verdictError` says why. Say so, and do not call it publishable. |
+| `verdict: null` | The draft is saved and not judged; `verdictWithheld` or `verdictError` says why. Say so. |
 
 - Never clear a refusal by dropping what the user asked for. Where the hint
   leaves a choice only the user can make, ask.
-- `list_drafts` before you report: every pending draft in the environment,
-  each with its verdict. Not all are yours. `delete_metadata_draft` discards
-  a draft, never a published item.
+- `list_drafts` before you report. Not all its drafts are yours.
 
 ## 5. Hand over to a person
 
 - Nothing you saved is live. Never say an item is published, live or in use,
   and never look for another way to publish.
-- Report each draft you saved: its type, name and package, whether its
-  verdict is publishable, and any refusal you could not repair.
+- Report each draft you saved as that `list_drafts` judges it, not as a
+  save's reply did: its type, name and package, any refusal left, and that it
+  is publishable, or passed a check, only where that verdict says so.
 - Give the save reply's `review` routes as written (`changes` for the package,
-  `item` for one draft): Console routes where a person reviews and publishes.
+  `item` for one draft).
