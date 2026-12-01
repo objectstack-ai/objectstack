@@ -86,8 +86,10 @@ function closeQuote(text: string, open: number): number {
 /**
  * C. Does any `defineView({ … })` hold a `form` member in its OWN braces?
  * A small scanner, not a parser: it tracks bracket depth, skips strings and
- * comments, and reads a word only where a key can stand (after `{` or `,` at
- * depth 1). A `form` nested deeper belongs to something else.
+ * comments, and reads a word only where a key of the container itself can
+ * stand: `keyPosition` is true after the container's opening brace and after a
+ * comma at depth 1, and nowhere else. A `form` nested deeper belongs to
+ * something else.
  */
 function containerAuthorsForm(text: string): boolean {
   const call = /\bdefineView\s*\(\s*\{/g;
@@ -110,7 +112,7 @@ function containerAuthorsForm(text: string): boolean {
       }
       if (c === '"' || c === "'" || c === '`') {
         const end = closeQuote(text, i);
-        const quotedKey = depth === 1 && keyPosition && text.slice(i + 1, end) === 'form';
+        const quotedKey = keyPosition && text.slice(i + 1, end) === 'form';
         if (quotedKey && /^\s*:/.test(text.slice(end + 1, end + 40))) return true;
         i = end;
         keyPosition = false;
@@ -130,7 +132,7 @@ function containerAuthorsForm(text: string): boolean {
         keyPosition = depth === 1;
         continue;
       }
-      if (depth === 1 && keyPosition) {
+      if (keyPosition) {
         word.lastIndex = i;
         const key = word.exec(text)?.[0];
         if (key !== undefined) {
@@ -221,6 +223,7 @@ describe('view is lists only — the retired form slots are authored nowhere an 
     // A `form` that is not the container's own member: nested deeper, or a value.
     expect(judge("defineView({ object: 'task', list: { rowActions: [{ form: 'task.edit' }] } })", '.ts')).toEqual([]);
     expect(judge("defineView({ object: 'task', list: { type: form } })", '.ts')).toEqual([]);
+    expect(judge("defineView({ object: 'task', list: { type: 'grid', form: 'task.edit' } })", '.ts')).toEqual([]);
     expect(judge("defineView({ object: 'task', list: {} }); const form = defineForm({ form: 1 });", '.ts')).toEqual([]);
     // A comment and a string inside a container are not members.
     expect(judge("defineView({\n  object: 'task', // list, form\n  list: { label: 'the form, again' },\n})", '.ts')).toEqual([]);
