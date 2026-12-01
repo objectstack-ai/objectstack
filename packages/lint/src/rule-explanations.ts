@@ -12,23 +12,14 @@
  * table holds, so the pointer is never printed for a rule that has nothing to
  * show.
  *
- * ⛔ One copy. The text of an entry is not repeated in the rule's message or hint,
+ * ⛔ One copy. The text below is not repeated in the rule's message or hint,
  * and a rule's message does not paraphrase it: an author who wants the "why"
  * runs the command. One deliberate overlap: a functional-completeness verdict
  * (`@objectstack/spec/kernel`'s `FUNCTIONAL_COMPLETENESS_RULES`) still names
  * the runtime site that makes it true, because ADR-0078 §6 keeps that
  * citation in the finding's own message.
  *
- * ## One file per rule family, and why the table imports nothing else
- *
- * The entries live under `rule-explanations/`, one file per rule family, and
- * this index assembles them into `RULE_EXPLANATIONS`. A new entry goes into its
- * family's file; a new family gets its own file there, never a section here.
- * Paragraphs that several families reference are written once in
- * `rule-explanations/shared.ts`. A family file imports nothing but its
- * siblings and, as a type, `RuleExplanation` from here, and this index imports
- * nothing but the family files (`rule-explanations.test.ts` holds both), so
- * the entry reaches nothing outside this table:
+ * ## Why this module imports nothing
  *
  * It is published as its own entry, `@objectstack/lint/rule-explanations`, as
  * well as from the root barrel, because the CLI's finding printer reads it on
@@ -52,6 +43,28 @@
  * the two sets disjoint.
  */
 
+/** The long-form explanation of one author-time rule. */
+export interface RuleExplanation {
+  /** The rule id this explains — the `rule` of every finding it covers. */
+  rule: string;
+  /**
+   * A short noun phrase that completes "`os explain <id>` for …" on the CLI's
+   * `rule:` line, e.g. `what counts as a consumer`.
+   */
+  covers: string;
+  /** The reasoning, one paragraph per entry, in reading order. */
+  paragraphs: readonly string[];
+}
+
+// ── One file per rule family ─────────────────────────────────────────────────
+// The entries live under `rule-explanations/`, one file per rule family, and
+// this index assembles them into `RULE_EXPLANATIONS` below. A new entry goes
+// into its family's file; a new family gets its own file there, never a
+// section here. Paragraphs several families reference are written once in
+// `rule-explanations/shared.ts`. A family file imports nothing but its
+// siblings and, as a type, `RuleExplanation` from here, and this index imports
+// nothing but the family files (`rule-explanations.test.ts` holds both), so the
+// published entry still imports nothing: the bundle inlines the families.
 import { FIELD_NO_CONSUMERS_EXPLANATION } from './rule-explanations/field-consumers.js';
 import {
   FIELD_SUMMARY_WITHOUT_OPERATIONS_EXPLANATION,
@@ -430,20 +443,6 @@ import {
   STATE_MACHINE_NO_INITIAL_STATES_EXPLANATION,
   ACTION_NO_OBJECT_BINDING_EXPLANATION,
 } from './rule-explanations/publish-time-inert-refusals.js';
-
-
-/** The long-form explanation of one author-time rule. */
-export interface RuleExplanation {
-  /** The rule id this explains — the `rule` of every finding it covers. */
-  rule: string;
-  /**
-   * A short noun phrase that completes "`os explain <id>` for …" on the CLI's
-   * `rule:` line, e.g. `what counts as a consumer`.
-   */
-  covers: string;
-  /** The reasoning, one paragraph per entry, in reading order. */
-  paragraphs: readonly string[];
-}
 
 export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Object.freeze({
   [FIELD_NO_CONSUMERS_EXPLANATION.rule]: FIELD_NO_CONSUMERS_EXPLANATION,
