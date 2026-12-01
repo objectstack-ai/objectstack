@@ -85,7 +85,8 @@
  * item and a view lists only (ADR-0159), so a container that holds a `form` or
  * `formViews` slot stopped parsing. Each form is lifted out of its container
  * as a `defineForm` item named `OBJECT.KEY` (the name it was served under),
- * body verbatim, as the major's own source conversion moves it. The specimen
+ * body verbatim but for its `data` binding, which the item states as `object`,
+ * as the major's own source conversion moves it. The specimen
  * is untouched again: the same sections carry a `name`, and the same three do
  * not.
  *
@@ -311,7 +312,6 @@ export const SnapshotTaskForms = [
     name: 'showcase_task.edit',
     object: 'showcase_task',
     type: 'simple',
-    data: taskData,
     sections: [
       {
         label: 'Task',
@@ -335,7 +335,6 @@ export const SnapshotTaskForms = [
     name: 'showcase_task.tabbed',
     object: 'showcase_task',
     type: 'tabbed',
-    data: taskData,
     sections: [
       { name: 'overview', label: 'Overview', columns: 2, fields: ['title', 'project', 'assignee', 'status'] },
       { name: 'schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date', 'progress'] },
@@ -347,7 +346,6 @@ export const SnapshotTaskForms = [
     name: 'showcase_task.wizard',
     object: 'showcase_task',
     type: 'wizard',
-    data: taskData,
     sections: [
       { name: 'step_basics', label: 'Basics', columns: 1, fields: ['title', 'project'] },
       { name: 'step_assign', label: 'Assignment', columns: 1, fields: ['assignee', 'priority'] },
@@ -359,7 +357,6 @@ export const SnapshotTaskForms = [
     name: 'showcase_task.split',
     object: 'showcase_task',
     type: 'tabbed',
-    data: taskData,
     sections: [
       { name: 'split_task', label: 'Task', columns: 1, fields: ['title', 'status', 'assignee'] },
       { name: 'split_schedule', label: 'Schedule', columns: 1, fields: ['start_date', 'due_date', 'progress'] },
@@ -371,7 +368,6 @@ export const SnapshotTaskForms = [
     name: 'showcase_task.quick',
     object: 'showcase_task',
     type: 'simple',
-    data: taskData,
     sections: [{ label: 'Quick Edit', columns: 1, fields: ['status', 'priority', 'progress'] }],
   }),
 ];
@@ -456,7 +452,6 @@ export const SnapshotContactForms = [
     name: 'showcase_contact.form',
     object: 'showcase_contact',
     type: 'simple',
-    data: contactData,
     sections: [
       { name: 'contact', label: 'Contact', columns: 2, fields: ['name', 'email', 'phone'] },
       { name: 'work', label: 'Work', columns: 2, fields: ['company', 'title', 'account'] },
@@ -469,7 +464,6 @@ export const SnapshotContactForms = [
     name: 'showcase_contact.create',
     object: 'showcase_contact',
     type: 'simple',
-    data: contactData,
     title: 'New contact',
     sections: [
       {
@@ -659,7 +653,7 @@ export const SnapshotTranslationBundle = {
           default: { label: '联系人' },
         },
         // The four NAMED headings of the default form — and nothing for
-        // `formViews.create`'s "Who is this?", which has no name to key on.
+        // the `create` form's "Who is this?", which has no name to key on.
         _sections: {
           contact: { label: '联系方式' },
           work: { label: '工作信息' },
