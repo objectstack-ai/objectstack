@@ -1232,7 +1232,28 @@ export const CEILINGS = new Map([
   // 「发布版 skills/objectstack-pm-dispatch 删」). A row for a file the walk cannot
   // read is red, not a skip (#4690), so the rows go with the files; the bundle
   // total drops by the two ceilings, which is the ratchet's ordinary direction.
-  ['skills/objectstack-query/SKILL.md', 4607], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547)
+  // 4607 -> 2240 (#34770): the entry becomes a router. It keeps four first checks, the calling
+  // convention as one type-checked block (a find, a system read, an aggregate) with the
+  // closed-set rule and the operator names as one list, seven traps (each is accepted and
+  // answers, wrong or slow, with no error), `## Full-Text Search` (no rules file holds it and
+  // objectstack-ui names the section), the removal table the three rules files point at, and a
+  // routing table. Nothing MOVED: what left is CUT behind what already says it, the three
+  // rules files (rows below), the contract (`data/filter.zod.ts` describes each operator,
+  // `data/data-engine.zod.ts` holds each method's option keys, and the engine's refusal of an
+  // unknown key prints the legal ones) or the published query-syntax page. No row rises and
+  // no row is added; `rules/filters.md` falls 5 with it (row below). The router was first
+  // measured at 8989 bytes; the parity round then put back, paid in the entry, the
+  // `$icontains` example of the case-sensitivity trap and the stored-mirror prescription for a
+  // search by a related record's title. The review round then added, paid in the entry, that
+  // `$like` / `$ilike` match the whole value (8984 -> 8987 bytes, the same 2240 tokens), and
+  // the second review round, also paid in the entry, that the engine silently drops a dotted
+  // search field listed beside real ones (8987 -> 8984). The file is 18455 bytes (18428
+  // priced) -> 8984 (8957 priced) -> 2240 tokens, pinned AT the measurement; with the filters
+  // row the sum of all ceilings falls by 2372.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8957 / 4)
+  ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —
   // priced `src/views/**`, `src/apps/**`, dashboards and reports but never the
@@ -1912,7 +1933,14 @@ export const CEILINGS = new Map([
   // bytes: 9876 landed -> 10382, +506 -> 127 tokens, the row's 4 tokens of
   // headroom absorbed, ceiling +123, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10382 / 4)
-  ['skills/objectstack-query/rules/filters.md', 2596],
+  // 2596 -> 2591 (#34770): LOWERED. Two pointers named SKILL.md sections the router no longer
+  // has. The line under the operator list said "Purpose, SQL equivalent, case sensitivity:
+  // SKILL.md, Filter Operators"; it now names the contract (`data/filter.zod.ts`) for what
+  // each operator does and the entry's trap 2 for case sensitivity. The sibling-keys note
+  // drops its "(SKILL.md, Logical Operators)" parenthesis. No teaching moved in or out:
+  // 10382 -> 10361 bytes (-21); the ceiling follows the file down to the measurement.
+  //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10361 / 4)
+  ['skills/objectstack-query/rules/filters.md', 2591],
   ['skills/objectstack-query/rules/pagination.md', 1289], // -93 to the measurement (was 1382)
 
   // objectstack-ui `rules/` — the five files the #14296 item 1 split created.
