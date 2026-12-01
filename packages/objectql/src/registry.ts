@@ -1016,13 +1016,12 @@ export function extendContributionRefusal(
 }
 
 /**
- * [ADR-0029 D9.2a, 2026-10-30 note; ruling of record 6524229156, letter C′] A
- * tenant body carries a rule of the same `name` as a rule a code layer ships —
- * the owner's or an extension's — and changes more than its `message` and
- * `active`. A rule's identity within an object is its name, so the copy IS the
- * packaged rule: the tenant may reword it or switch it off, and its condition
- * and type belong to the package. Refused, never run beside the packaged rule
- * and never silently replaced by it.
+ * [ADR-0029 D9.2a, 2026-10-30 note; ruling of record 6524229156, letter C′] A tenant body carries a rule of
+ * the same `name` as a rule a code layer ships — the owner's or an extension's — and changes more than its
+ * `message` and `active`. A rule's identity within an object is its name, so the copy IS the packaged rule: the
+ * tenant may reword it or switch it off, and its condition and type belong to the package. Refused, never run
+ * beside the packaged rule and never silently replaced by it. [Ruling of record 7302979086] `switchedOffPackageId`
+ * names the disabled package the copy was judged against: a rule name only that package ships stays reserved for it.
  *
  * The ADR-0112 envelope (`code` + `status: 422`), never a bare throw.
  */
@@ -1037,20 +1036,11 @@ class ValidationRuleCopyRefusedError extends Error {
   readonly ruleName: string;
   /** Every key the copy changes from the packaged rule, `type` first. */
   readonly changedKeys: readonly string[];
-  /**
-   * [ruling 7302979086] The switched-off package whose rule the copy was judged
-   * against: the name is one only that disabled package ships, still reserved
-   * for it. `undefined` when the rule is one the served object enforces.
-   */
-  readonly switchedOffPackageId: string | undefined;
 
-  constructor(objectName: string, ruleName: string, changedKeys: readonly string[], switchedOffPackageId?: string) {
+  constructor(objectName: string, ruleName: string, changedKeys: readonly string[], readonly switchedOffPackageId?: string) {
     const keys = changedKeys.map((k) => `\`${k}\``).join(', ');
-    const whose = switchedOffPackageId === undefined
-      ? 'is a packaged rule'
-      : `is a packaged rule of package "${switchedOffPackageId}", which is switched off and keeps the rule's name until it is uninstalled`;
-    super(
-      `Object "${objectName}": validation rule "${ruleName}" ${whose}, and this copy changes ` +
+    const whose = switchedOffPackageId === undefined ? '' : ` of package "${switchedOffPackageId}", which is switched off and keeps the rule's name until it is uninstalled`;
+    super(`Object "${objectName}": validation rule "${ruleName}" is a packaged rule${whose}, and this copy changes ` +
         `${keys}. On a packaged rule only \`message\` and \`active\` may be changed; its condition and ` +
         'type belong to the package. To change the condition, add a rule under a new name, or change it ' +
         'in the package.',
@@ -1059,7 +1049,6 @@ class ValidationRuleCopyRefusedError extends Error {
     this.objectName = objectName;
     this.ruleName = ruleName;
     this.changedKeys = changedKeys;
-    this.switchedOffPackageId = switchedOffPackageId;
   }
 }
 
@@ -3174,22 +3163,15 @@ export class SchemaRegistry {
   }
 
   /**
-   * [ADR-0029 D9.2a, 2026-10-30 note] The refusal of a tenant body for object
-   * `name` that carries a copy of a packaged validation rule — same `name` as
-   * a rule a code layer ships — changing anything but the rule's `message` and
-   * `active`: its `type`, its condition, or any other key the package owns.
-   * `null` when every copy changes at most those two, and when no code layer
-   * ships a rule of any name the body carries (rules of new names add).
+   * [ADR-0029 D9.2a, 2026-10-30 note] The refusal of a tenant body for object `name` that carries a copy of a
+   * packaged validation rule — same `name` as a rule a code layer ships — changing anything but the rule's
+   * `message` and `active`: its `type`, its condition, or any other key the package owns. `null` when every copy
+   * changes at most those two, and when no code layer ships a rule of any name the body carries (new names add).
    *
-   * Judged against the code layers registered NOW [ruling of record
-   * 7302979086, option B]: a name an enabled layer ships is judged against the
-   * rule the served fold enforces, never against a disabled extender's rule of
-   * that name, which the fold withholds; a name only a disabled package's code
-   * extension ships stays reserved — a disable is reversible, and the package
-   * takes the name back on re-enable — and is judged against that package's
-   * rule, the refusal naming the package as switched off
-   * (`switchedOffPackageId`). The first changed rule is named, with every key
-   * it changes.
+   * Judged against the code layers registered NOW [ruling of record 7302979086, letter B]: a name an enabled layer
+   * ships against the rule the served fold enforces, never a disabled extender's rule of that name; a name only a
+   * disabled package's code extension ships stays reserved for it (a disable is reversible) and is judged against
+   * that package's rule, the refusal naming the package switched off. The first changed rule is named, with its keys.
    */
   tenantRuleCopyRefusal(name: string, body: unknown): Error | null {
     // [#33949 codemod] The body moved to `registry-object-registration.ts` (see `ObjectRegistrationHost`).
