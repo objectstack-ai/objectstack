@@ -11618,10 +11618,13 @@ async function selfTest() {
       const kinds = (evs) => evs.map((e) => e.event).join(',');
       const early = timelineAsQueued(QUEUED_EARLY('os-zhuang'), landed, names);
       const reAddLast = [...EJECTED('os-zhuang'), { event: 'added_to_merge_queue', actor: { login: 'os-zhuang' }, created_at: '2026-11-15T04:59:59Z' }];
+      // A queue-bot removal inside the window that an add FOLLOWS is not the terminal queue event: nothing is dropped.
+      const addAfter = [...QUEUED_EARLY('os-zhuang').slice(0, 2), { event: 'added_to_merge_queue', actor: { login: 'objectstack-fleet[bot]' }, created_at: '2026-11-15T04:59:59Z' }];
       const unnamed = timelineAsQueued(QUEUED_EARLY('os-zhuang'), landed, {});
       return typeof names.enqueueEvent === 'string' && typeof names.dequeueEvent === 'string' &&
         kinds(early) === 'added_to_merge_queue' &&
         kinds(timelineAsQueued(reAddLast, landed, names)) === kinds(reAddLast) &&
+        kinds(timelineAsQueued(addAfter, landed, names)) === kinds(addAfter) &&
         kinds(timelineAsQueued(QUEUED_EARLY('os-zhuang', { gap: 2 }), landed, names)) === 'added_to_merge_queue,removed_from_merge_queue' &&
         kinds(unnamed) === 'added_to_merge_queue,removed_from_merge_queue' &&
         timelineAsQueued(null, landed, names).length === 0
