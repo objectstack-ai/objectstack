@@ -36,7 +36,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MetadataPlugin } from '@objectstack/metadata';
 import { RecordChangeTriggerPlugin } from '@objectstack/trigger-record-change';
-import { defineStack, defineView, defineFlow } from '@objectstack/spec';
+import { defineForm, defineStack, defineView, defineFlow } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { definePermissionSet, describeAnchorForbiddenBits } from '@objectstack/spec/security';
 import { SystemUserId } from '@objectstack/spec/system';
@@ -134,14 +134,14 @@ const create = (key: 'lead' | 'hooked' | 'flowed'): ApiEndpoint => ({
 const intakeData = { provider: 'object' as const, object: OBJ.intake };
 const IntakeViews = defineView({
   list: { label: 'Intake', type: 'grid', data: intakeData, columns: [{ field: 'name' }] },
-  formViews: {
-    intake: {
-      type: 'simple',
-      data: intakeData,
-      sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
-      sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${FORM_SLUG}` },
-    },
-  },
+});
+/** The public form, a `form` item (ADR-0159): `OBJECT.KEY`, bound by `object`. */
+const IntakeForm = defineForm({
+  name: `${OBJ.intake}.intake`,
+  object: OBJ.intake,
+  type: 'simple',
+  sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${FORM_SLUG}` },
 });
 
 const fixtureStack = defineStack({
@@ -157,6 +157,7 @@ const fixtureStack = defineStack({
   requires: ['automation', 'triggers'],
   objects: [object(OBJ.lead), object(OBJ.hooked), object(OBJ.flowed), object(OBJ.intake)],
   views: [IntakeViews],
+  forms: [IntakeForm],
   flows: [AssignFlow],
   permissions: [GuestWriter, GuestWriterTransfer],
   apis: [create('lead'), create('hooked'), create('flowed')],

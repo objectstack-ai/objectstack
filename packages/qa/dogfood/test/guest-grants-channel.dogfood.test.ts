@@ -38,7 +38,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MetadataPlugin } from '@objectstack/metadata';
-import { defineStack, defineView } from '@objectstack/spec';
+import { defineForm, defineStack, defineView } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { definePermissionSet } from '@objectstack/spec/security';
 import type { ApiEndpoint } from '@objectstack/spec/api';
@@ -157,14 +157,14 @@ const endpoints: ApiEndpoint[] = [
 const intakeData = { provider: 'object' as const, object: OBJ.intake };
 const IntakeViews = defineView({
   list: { label: 'Intake', type: 'grid', data: intakeData, columns: [{ field: 'name' }] },
-  formViews: {
-    intake: {
-      type: 'simple',
-      data: intakeData,
-      sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
-      sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${FORM_SLUG}` },
-    },
-  },
+});
+/** The public form, a `form` item (ADR-0159): `OBJECT.KEY`, bound by `object`. */
+const IntakeForm = defineForm({
+  name: `${OBJ.intake}.intake`,
+  object: OBJ.intake,
+  type: 'simple',
+  sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${FORM_SLUG}` },
 });
 
 const fixtureStack = defineStack({
@@ -178,6 +178,7 @@ const fixtureStack = defineStack({
   },
   objects,
   views: [IntakeViews],
+  forms: [IntakeForm],
   permissions: [GuestReader, FoldSet, EveryoneReader],
   apis: endpoints,
 } as any);
