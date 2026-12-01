@@ -205,10 +205,13 @@ describe('a paid invoice\'s lines are closed: adding, removing and moving one is
 describe('what changes by design: the paid header, its delete, and an edit of a line are refused too', () => {
   it('an edit of the paid header is refused whole, not only its readonlyWhen field', async () => {
     const f = await invoicesWithLines();
+    const header = async () => (await f.engine.find('showcase_invoice', { where: { id: f.paid } }, SYSTEM as never))[0] as any;
+    const before = await header();
+    expect(before.region, 'the fixture header is not already in the region the write asks for').not.toBe('emea');
     const err = await refusalOf(f.engine.update('showcase_invoice', { id: f.paid, region: 'emea', tax_rate: 99 }, USER as never));
     expectRecordLocked(err, 'record_closed');
-    const row: any = (await f.engine.find('showcase_invoice', { where: { id: f.paid } }, SYSTEM as never))[0];
-    expect([row.region ?? null, Number(row.tax_rate), row.status]).toEqual([null, 0, 'paid']);
+    const after = await header();
+    expect([after.region, Number(after.tax_rate), after.status]).toEqual([before.region, Number(before.tax_rate), 'paid']);
   }, 30000);
 
   it('a delete of the paid invoice is refused, and its line stays', async () => {
