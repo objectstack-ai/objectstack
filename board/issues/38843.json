@@ -1,0 +1,31 @@
+{
+  "number": 38843,
+  "kind": "issue",
+  "title": "knowledge: E0 offline pre-evaluation — today's windows against the segmenter service on the 132-question set, keyword-only and hybrid at several keyword weights (script here, run by the data holder)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T04:44:01Z",
+  "updated_at": "2026-12-01T04:45:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38843",
+  "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\nCarries row **E0** of topic #38711 (中文关键词检索质量). The topic keeps every other row.\n\n## 维护者速读\n\n- 做什么：写一个离线重算脚本，把提问分别用现在的 2/3 字滑窗和新的切词服务切词，在明规 132 题上算只用关键词、以及几种向量权重下混合检索的 hit@1/3/8，和只用向量对比。不改任何产品代码。\n- 谁跑：数据（132 题、约 6 万段条款和向量）只在 #38671 报告人本地。dev 写脚本并用合成小夹具自测，报告人在本地数据上跑，把结果表贴回本卡。\n- 为什么先做：最便宜地回答「问题侧切词修好后，混合检索能不能赢过纯向量」，决定 #38711 后面 B8b、E1 投入多少。\n- 需要你做的：无。\n\n## Ruling and inputs\n\n- **Who runs it.** The maintainer chose, in this account's fleet project on 2026-11-30, between \"the data holder runs it locally\", \"data handed to the dev\" and \"the reporter does E0 alone\". The answer, verbatim: 「数据持有人本地跑 (Recommended)」. So the dev writes and self-tests the script; the holder of #38671's data runs it and posts the numbers here.\n- **Segmenter.** The question side uses `@objectstack/service-segmenter` from `main` (#38710 step 1, PR #38744, merged). The baseline is `keywordTerms()` in `@objectstack/core`, which equals today's adapters' sliding windows.\n- **Prior measurements this run must answer:**\n  - #38671's offline recompute: hybrid hit@3 71.4% against vector-only 88.6% on 70 questions with a gold clause.\n  - os-bob's local run on #38711 (comment 7275798786, 15 + 12 questions on PG17): jieba-cut questions tie today's cut on quality. Without unit scope, natural-language questions fell from 5 to 2 found. That row is the one to re-measure.\n\n## What\n\n1. An offline recompute script, by default under `packages/services/service-segmenter/bench/` (the dev picks by precedent: #38719 claims `packages/plugins/knowledge-pgvector/bench/**`, and names the place in the PR). It is not shipped and not run in CI.\n   - **Input:** files the holder exports from the local store:\n     - the questions with their gold clause ids, and the unit scope where the original run used one;\n     - the passages: id, text, unit;\n     - for each question, the vector leg's ranked ids, so no embedding call is needed.\n     The script documents the exact shape.\n   - **Keyword leg:** the adapters' rule, reproduced offline as #38671 did: BM25-IDF weighting, 40 candidates (topK 8 × 5). It runs twice: with today's windows (core `keywordTerms()`) and with the segmenter service (platform defaults, no administrator entries).\n   - **Fusion:** RRF k = 60 at equal weight (today's `fuse()`, the 0.5 case), plus a few keyword weights below it (for example 0.33 and 0.25), named as parameters.\n   - **Output:** hit@1, hit@3 and hit@8 for vector-only, keyword-only (both cuts) and hybrid (both cuts × each weight), with and without unit scope.\n2. A self-test on a small synthetic fixture checked into the bench folder. It shows the pipeline end to end and pins one number per row, so the holder's run starts from a script known to work.\n\n## Not in scope\n\n- Any product code, adapter or `fuse()` change. The weight is B8b (#38671), and the formal evaluation on PostgreSQL is E1.\n- Index-side segmentation: out of scope on #38711 (seat record there).\n- Holding out questions is E1's rule. E0 reports the full set and says that its supplementary dictionary was not tuned on these questions.\n\n## Acceptance\n\n- The script runs with `node` on the holder's export with no network and no database. The README in the bench folder gives the export shape and one command.\n- The self-test is green in the package tests, or as a separate command named in the PR.\n- The holder posts the result table on this card. The seat then reports to the maintainer, on #38711, how much of B8b and E1 the numbers support."
+}

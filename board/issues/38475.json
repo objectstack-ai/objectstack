@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T05:06:08Z",
-  "updated_at": "2026-11-29T05:50:55Z",
+  "updated_at": "2026-12-01T06:05:55Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38475",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ① (an owed `Skills-docs:` follow-up of a narrowed kind) · Source: fleet (#38369, PR #38470: `Clause-②: no (narrowing)`, `Metadata-protocol: narrowed`; L1-a 7251041412 names the owed line)\n\n## What happens\n\n#38369 builds the ADR-0161 dated note (ruling 7248214179 on #38368, 1A 2A 3A 4A): a knowledge service that is mounted but has no embedder, or no deployment store, is **held**, not enabled. Its sources are listed but not built, synced or searched; MCP does not list `search_knowledge`; search and rebuild answer `503 SERVICE_UNAVAILABLE` and name the missing half; boot logs one line; saving the embedder settings and restarting enables it. A host that mounts the service itself is unaffected. It lands in three serial PRs: PR #38470 (held state), then the save refusal, then the `status` / `rebuild` wording.\n\nThe AI skill (`skills/objectstack-ai/SKILL.md:243–246`, read at 7e1b2229) still teaches \"A shipped item mounts the knowledge service and its store\", which reads as \"shipped ⇒ searchable\". After #38369 that is incomplete: an AI author who ships a source on a deployment with no embedder sees it listed and never answering, with nothing in the skill to say why.\n\n## Expected\n\n- [ ] The sentence says a shipped item mounts the service and its store, and that the service stays held (listed, not searchable, `503` naming the missing half) until an embedder and the deployment store are configured and the server restarts.\n- [ ] The wording follows what all three #38369 PRs land (the save refusal and the `os knowledge status` / `rebuild` text included), read from main after #38369 closes.\n- [ ] No new example. Net added bytes stay within the skills ratchet (standing ruling 6513306068): duplicates are cut first.\n\nBlocked-by: #38369\nGrade: area:ai · documentation · reach: AI authors shipping `knowledge_source` items to self-hosted deployments · evidence: read (SKILL.md at 7e1b2229; PR #38470 body; ruling 7248214179)\nSuggested-grade: p3\nSize: XS\nRelated: #38369, PR #38470, #38368, #37000, #38346."

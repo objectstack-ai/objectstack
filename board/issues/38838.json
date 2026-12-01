@@ -1,0 +1,34 @@
+{
+  "number": 38838,
+  "kind": "issue",
+  "title": "approvals: a node fanning out to two approval steps opens two pending requests in one run, and the second has no suspension, so deciding it never moves the run",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T03:40:16Z",
+  "updated_at": "2026-12-01T07:56:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38838",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the #37218 dev while answering L2 item F3 on PR #38825 (dev report 7299896145; L2 record 7299347767). ⛔ Not a claim. `domain:*` and the queue are triage's.\n\n## 维护者速读\n\n- 出了什么事：流程里一个节点用两条无条件出边连到两个审批步骤时，一个 run 会同时开出两个待审请求。只有第一个挂着 run 的挂起，第二个底下没有挂起。\n- 用户看到的：第二个请求的审批人可以批，但批了流程不会往下走，请求成了孤儿。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured\n\n- `packages/plugins/plugin-approvals/src/flow-route.integration.test.ts`, describe `[N2] a node fanning out to two approval steps opens two requests of one run`, on PR #38825's head `e8c5a1eb`: a flow whose `start` node has two unconditional out-edges to two approval steps registers (parses) and runs; one run then holds two `pending` approval requests. Only `a_review` holds the run's suspension; `b_review` is `pending` with none under it.\n- Mechanism (read at `origin/main`): unconditional out-edges run their targets under `Promise.all` (`packages/services/service-automation/src/dag-traversal.ts`, the \"Unconditional edges: execute in parallel\" branch). The one-pending-per-record guard in `packages/plugins/plugin-approvals/src/approval-service.ts` is a find-then-insert, not atomic, so both approval nodes pass it.\n- reach: the measured path is flow registration plus execute — the same `registerFlow` door a metadata save of a flow reaches. Not yet driven over HTTP; whoever takes this card confirms it once through the public save and trigger.\n\n## Expected\n\nOne of, decided by whoever builds it (a design choice, not a ruling here):\n- authoring refuses an approval step reached by a parallel unconditional fan-out (as it already refuses an approval inside `parallel`, `loop` and `try_catch` regions), loud at publish; or\n- the engine serialises the two approval steps so each pending request has a suspension behind it.\nIn both, no `pending` approval request may exist whose decision cannot resume its run.\n\n## Notes\n\n- Pre-existing on `main`; PR #38825 does not introduce it and stays scoped to #37218. That PR's `routeOutcome` change (measuring \"later\" from the decision) already keeps such a sibling from being served as a decided request's step.\n- Dedupe: `approval fan-out two pending requests` (50 hits: #37218 open, the rest closed and unrelated, e.g. #24751, #37767), `orphan pending approval no suspension` (19: #37218, #27877 closed — a `map` resume, different), `approval unconditional edges parallel` (16: #37218, #28951 closed — unrelated). No open card covers it.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 · reach: measured through flow registration + execute (integration test) · effect: an approver's decision silently does nothing, the run never resumes."
+}

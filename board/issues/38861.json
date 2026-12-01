@@ -1,0 +1,31 @@
+{
+  "number": 38861,
+  "kind": "issue",
+  "title": "docs: the purge does not erase the copies in audit, activity and notifications — say so, and say how long each lasts",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T07:15:34Z",
+  "updated_at": "2026-12-01T08:05:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38861",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① a defect with a named landing point. Source: maintainer ruling on #37391 (2026-12-01T07:13Z, 「定擦除为方向,先改文档」). That ruling makes erasure the direction, built only on a trigger, and orders the platform texts corrected now.\nGrading: `area:docs · Task · p3 · reach: operators and authors who read the purge as a privacy-erasure door · evidence: the texts below on main`. The grade is the parent's.\n\n## What is wrong\nThe platform texts present the permanent purge as if it erased a record's data. It does not. Copies of the field values stay in the audit log, the activity feed and notifications until each one expires on its own retention.\n\n## Texts to correct (wording only, `Metadata-protocol: none`)\n1. `packages/spec/src/data/data-engine.zod.ts`: the `permanent` docblock calls the purge \"the privacy-erasure door\".\n2. The recycle-bin reference page under `content/docs/`.\n3. The audit plugin's retention section (`packages/plugins/plugin-audit/README.md`).\n4. The audit package page's compliance line.\n\nThe dev re-checks all four on `main` first; the ruling's analysis did not re-run its premises.\n\n## Done when\nEach text says that a purge removes the record and its recycle-bin entry, but does not erase the copies in audit, activity or notifications. Each names how long each copy lasts, or where its retention is set. No text calls the purge a privacy-erasure door. No behaviour changes.\nPart of #37391."
+}

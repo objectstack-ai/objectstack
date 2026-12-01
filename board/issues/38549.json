@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:spec",
-    "needs-user-decision",
+    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T09:05:26Z",
-  "updated_at": "2026-11-29T13:10:45Z",
+  "updated_at": "2026-12-01T07:13:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38549",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFiling gate: ① (a) inconsistency escalated by the contract-tier L2 of PR #38541 (record 7253506178, §③), filed at seat repo:objectstack#5's request. Source: fleet.\nGrading: area:ux · p3 · reach: an author or AI setting a located action block's own `location` in metadata or JSX · evidence: read in the tree (the `action:group` / `action:bar` arms take `location` from the full action vocabulary), not run as a defect.\nDedupe: `\"action:group\" location record` (open issues) → #38045 only (the quick-actions bar, ruled A, record 7251596106); no open card covers the other two blocks.\nRelated: #38045, PR #38541.\n\n## 维护者速读\n\n- 问题：三个带\"位置\"的操作块对\"能不能把自己的位置设成 record\"答法不一：快捷操作栏（record:quick_actions）按 #38045 的裁决拒收 record，而 action:group 和 action:bar 仍照收，并且按字面只画声明了 record 的操作。\n- 本卡只记录这个不一致，不提修法。#38045 的裁决只覆盖快捷操作栏，另外两个块要不要同样收窄，需要你定。\n- 要你做的：待席位整理成决策后请你定。\n\n## What the tree says (main after PR #38541's head aeb79b98)\n\n- `record:quick_actions` `location`: `RecordQuickActionsLocationSchema` (the action vocabulary less `record`); `record` is refused at parse with a prescription naming `record_page` (PR #38541, ruling A 7251596106).\n- `action:group` `location` (`packages/spec/src/ui/component.zod.ts`, `ActionGroupPropsSchema`): `ActionLocationSchema.optional()`, the full vocabulary, `record` included; it renders \"only the members whose `locations` include this location\", so at `record` it draws only actions that literally declare `record`.\n- `action:bar`: its registration takes the same full vocabulary (L2 record 7253506178 §③; ruling A lists the generic `action:bar` under \"Not ruled\").\n- So after PR #38541 the three located blocks answer \"can a block be set to `record`?\" two ways.\n\n## Ask\n\nA maintainer decision first (this goes beyond ruling A, which covers the quick-actions bar only): narrow `action:group` and `action:bar` the same way, keep them as they are, or another answer. Not dispatchable until then.\n\nSize: unknown until decided"

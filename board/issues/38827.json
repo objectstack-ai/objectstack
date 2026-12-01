@@ -1,0 +1,37 @@
+{
+  "number": 38827,
+  "kind": "pull_request",
+  "title": "fix(objectql): a read keeps its organization wall, whatever a before-hook hands back",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T02:51:13Z",
+  "updated_at": "2026-12-01T06:34:35Z",
+  "closed_at": "2026-12-01T06:34:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-01T06:34:33Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38827",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户无感：读取记录时，组织隔离墙在任何前置钩子之后依然成立，被拒绝的调用者读不到记录，正常调用者只读到隔离墙允许的组织的记录；在多组织并集下，交给数据驱动的组织范围始终留在并集之内；应用自动化以提升权限写入时，若选项里的组织范围含有不是组织标识的值，会被拒绝。\n属于组织隔离墙的加固，替使用应用自动化与外部数据源的部署方守住跨组织读取的边界。\n若出错，受影响的是读取结果变少（被拒绝或被收窄），或某次写入的组织范围被判定或拒绝；可以直接撤回本次改动。\n无\n\n## What changes\n\n- A read that the organization wall denies answers nothing (`find`: no rows, `findOne`: `null`), whatever a before-hook hands back, on a tenant object and on a federated one.\n- A read the wall admits answers only the organizations the wall admits, whatever query or tenant options its before-hooks leave, at the plain door and through an elevation, on a tenant object and on a federated one.\n- Under a union of organizations, whichever source computed it (a recorded wall verdict or the engine's own facts), and on every verb that takes the read scope, the driver's tenant scope stays inside the union: the organization beside the union is the active organization where the union holds it, else the union's first. For a non-empty union the built-in drivers answer the same rows as before. A tenant key that names an active organization outside a recorded union is now judged as asking beyond the scope wherever a tenant-key check applies: a read under a recorded wall, and an elevation's read or write.\n- The read's driver options and every later step of the read run on the context as it stood before the before-hooks.\n- An elevation's tenant options are judged by the values they hold, each read once. An element that names no organization is outside the wall, so a read narrows it and an elevated write carrying one is refused (403).\n- A pin for the existing rule that, where the engine projects no tenant scope, any explicit tenant key is judged.\n\n`count` and `aggregate` run no before-hook and are unchanged. The write verbs' own code is unchanged; an elevated write is affected only through the tenant-option rule above.\n\n## Tests\n\n<details><summary>Red before / green at head (4794a08a; the last commit is text only)</summary>\n\n- `packages/objectql/src/engine-driver-options.test.ts` + `engine-driver-read-scope.test.ts`: head 44 / 44. This round's 2 new pins are red at 32dc148c (42 passed there).\n- `packages/plugins/plugin-security/src/app-automation-organization-wall.test.ts`: head 66 / 66. This round's 1 new pin is red at 32dc148c (65 passed there).\n- `packages/plugins/organizations/src/elevated-organization-wall.read-boundary.wall.test.ts` (real stack: Auth, Security, Organizations, App plugins, `isolated`, actions and data reads over HTTP, sandboxed hooks, a federated object): head 11 / 11; 3 failed / 8 passed at 14477bc8.\n- Earlier rounds: 2 + 1 red at 14477bc8, and 8 + 2 + 5 red at d97aaaea, each on the pins of its round.\n- Two existing pins that asserted the organization beside a union was the active organization outside it now assert a member of the union (`engine-driver-read-scope.test.ts`, `engine-external-tenant-scope.test.ts`).\n\n</details>\n\n<details><summary>Ablation (each guard removed alone, restored with the blob equal to HEAD and an empty diff)</summary>\n\n- The union member beside a recorded union: 3 pins red.\n- An elevation's tenant option read once: 1 pin red.\n- The deny guard: 3 unit pins and 5 real-stack pins red.\n- The wall's filter on a read whose driver has no tenant scope: 2 real-stack pins red.\n- The recorded wall bounding a read's tenant options: 1 unit pin and 1 real-stack pin red.\n- The pre-hook context for the read's later steps: 1 pin red.\n- An option element that names no organization: 1 pin red.\n- The hooks' view copy: 2 red. The driver's own copy: 1 red. The plugin judge's plain copy: 1 + 1 red. The no-projection branch: 1 red.\n\n</details>\n\n<details><summary>Package suites and typecheck</summary>\n\n- `@objectstack/objectql` at 04b6d006: 645 files, 14648 passed, 1 failed (an existing pin of the old union projection, updated in 6e1a6562; that file re-run 18 / 18). The full suite was not re-run after that test-only commit.\n- `@objectstack/plugin-security`: 290 files, 7366 passed, 45 skipped.\n- `@objectstack/organizations`: 24 files, 356 passed.\n- `typecheck` exit 0 for objectql and plugin-security at this round's code; organizations at 32dc148c (no change to it since).\n\n</details>\n\n## Acceptance notes\n\n- `engine-find.ts` is over 1,000 lines; this PR adds only calls and the boundary branch there, and the new rules live in `engine-driver-options.ts`.\n- The federated-column census in `federated-injected-column-readers.test.ts` gains two rows for the new boundary filter.\n- Accepted deviation: the read's pre-hook context copy is shallow beyond the organization access set. Only in-process hook code could reach a nested value; a sandboxed hook cannot reach the host context at all.\n- Accepted deviation: the boundary filter selects its reads by the federated-object predicate, which today agrees with the predicate for an object whose driver is handed no tenant scope.\n\n## Verification\n\nRead first: `packages/objectql/src/engine-find.ts` (the boundary in `find` / `findOne`), then `packages/objectql/src/engine-driver-options.ts` (`recordedVerdictOf`, `recordedWallDeniesRead`, `withRecordedWallOnUnscopedRead`, `recordedVerdictTenantScopeCheck`, `readScopeContextOf`, and `driverReadScope`'s union case and the `buildDriverOptions` docblock on it), then `packages/plugins/plugin-security/src/app-automation-organization-wall.ts`.\n\nTwo minutes: `pnpm --filter @objectstack/organizations exec vitest run src/elevated-organization-wall.read-boundary.wall.test.ts` — expect 11 passed.\n\n<details><summary>Local gates (6e1a6562; at 4794a08a re-run: objectql typecheck, query-options-erasure, nul-bytes, all exit 0)</summary>\n\n`dispatch-gates --ran`: 73 derived, 70 run with exit 0 (`check:query-options-erasure` included), 3 NOT MEASURED (two need dist of packages this diff does not touch, one self-test needs history a shallow clone lacks).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYoU1G7WCkzfbwJCEae\n<!-- signed: security#2 · os-justin · session_01QSeKYoU1G7WCkzfbwJCEae -->\n"
+}

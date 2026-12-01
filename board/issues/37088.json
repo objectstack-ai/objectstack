@@ -2,8 +2,8 @@
   "number": 37088,
   "kind": "issue",
   "title": "First-party sources author forms as `form` items: examples move to `forms:`, skills and docs teach `forms:` (ADR-0159, card ④a)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-24T19:21:58Z",
-  "updated_at": "2026-12-01T02:21:19Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T02:45:37Z",
+  "closed_at": "2026-12-01T02:45:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 12,
   "locked": false,

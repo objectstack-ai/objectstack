@@ -1,0 +1,36 @@
+{
+  "number": 38856,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the app sidebar names an unlabelled object entry by its label once the object read lands",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T06:10:08Z",
+  "updated_at": "2026-12-01T07:01:15Z",
+  "closed_at": "2026-12-01T07:01:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T07:01:12Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38856",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB7Un8hgmYaC4XFXQuvaosiq)_\n\nFixes #38835\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:最终用户直接打开应用里的某个对象页面(链接、刷新、新标签页)时,侧边栏菜单不再显示对象的英文接口名,而是显示对象的显示名称。\n- 为什么做:Studio 搭出来的应用,菜单项默认继承对象名称;这条修复让最终用户每天看到的菜单名称正确。\n- 出错会怎样:最坏情况是菜单名称更新慢一拍,只影响侧边栏文字,不改动任何数据,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`useNavTargetLabel` (the resolver an unlabelled nav entry asks for its target's current label, cloud#2021 letter-A ruling) now answers, per resolver instance, the first answer it gave for each target. A new resolver is made on every metadata version, so nothing is kept across versions.\n\n**Root cause.** The sidebar rows are memoised: `ui/packages/layout/src/NavigationRenderer.tsx:2184` (`React.memo(NavigationItemRow, sameRowAnswers)`), and the comparator at `:2226` compares `resolveNavItemLabel(item, t, prev.resolveTargetLabel, locale)` with the same call on `next.resolveTargetLabel`, both asked when the comparison runs. The resolver at `ui/packages/app-shell/src/hooks/useNavTargetLabel.ts` (the `object` arm, via `readObjectsByName`) reads `MetadataProvider`'s object scopes, which are refs (`scopesRef`, `MetadataProvider.tsx:2077` `readObjectScope`). When the by-name object read lands, the provider bumps its version and the sidebar gets a new resolver, but the PREVIOUS resolver, asked now, reads the same live scope and answers the label too. The comparator sees equal answers, skips the row, and the row keeps the machine name it was first drawn with.\n\n**The card's premise, corrected.** The view publish is not the trigger. On a fresh showcase boot at `13a0d3fe`, with the repairs package and app built through the REST doors and no view at all, a fresh browser opened on `/apps/com.example.repairs/repairs_repair_ticket` showed `repairs_repair_ticket` / `repairs_repair_asset` in 3 of 3 runs, and on `/apps/repair_center/repairs_repair_ticket` in 2 of 3. The app's landing route (`/apps/repair_center`) showed labels 3 of 3. It is a race between the first sidebar render and the by-name read; QA's deep link after the publish met it. The server answers were right throughout: `GET /meta/object/NAME`, `GET /meta/object?names=…` and `GET /meta/app/repair_center/bundle` carried both labels before and after the publish.\n\n`MetadataProvider.tsx`, `UnifiedSidebar.tsx` and the cited rulings there are untouched.\n\n## Tests\n\nNew file `ui/packages/app-shell/src/hooks/useNavTargetLabel.answersAsOfItsRender-38835.test.tsx` (no shared harness file exists for this hook; the existing pins are card-named files). It mounts the real `NavigationRenderer` with `useNavTargetLabel({ byName: true })`, as `UnifiedSidebar` wires it, over a hand-rolled context shaped like the provider: one live scope store, and a new context value per landing.\n\n- a row first drawn while the read is on the wire shows the label after it lands;\n- it keeps the object's label after a later landing composes the object's views (the card's \"after a view publish\" half);\n- one resolver keeps its first answer; the next resolver answers anew;\n- CONTROL: an object the scope never answers keeps its machine name.\n\n<details><summary>Readings (head decf5827)</summary>\n\n- card file: `Test Files 1 passed (1)`, `Tests 4 passed (4)`.\n- ablation (the snapshot line replaced through `scripts/ablation-replace.mjs`, mutation landed, blob c945e490 to f2a1b55a, restored to HEAD): `Tests 3 failed | 1 passed (4)`; the control stays green.\n- neighbouring label pins at decf5827 (`useNavTargetLabel*`, `UnifiedSidebar.navLabel*`, `nav-label-inherits*`): `Test Files 4 passed (4)`, `Tests 19 passed (19)`.\n- wider app-shell sweep at 148cd16e (every `UnifiedSidebar.*` test, `useRecentItemLabel*`, `useNavigationSync*`, `navSurface`, `SearchResultsPage.navLabel*`, `metadata-admin/previews/`): `Test Files 204 passed (204)`, `Tests 2179 passed (2179)`. The only later commit moves the answer-once wrapper into a module function.\n- `pnpm --filter @object-ui/app-shell type-check` (source and `tsconfig.test.json`, which includes the new test): exit 0 at decf5827.\n- eslint on both changed source files: 0 problems.\n\n</details>\n\n## Acceptance notes\n\n- Same family, not fixed here: `useNavTargetIcon` and `useNavTargetColor` are compared by `sameRowAnswers` the same way. If either reads live state, an object's icon or colour can stick the same way. Not measured here (the repro objects declare no icon or colour); reported to the zone.\n- The comparator itself (`sameRowAnswers`, `@object-ui/layout`) assumes a resolver's answers are fixed for its identity, and nothing in `NavTargetLabelResolver`'s documentation says so. That is a layout-package question outside this claim; reported to the zone.\n\n## Verification\n\nRead first (by risk):\n1. `ui/packages/app-shell/src/hooks/useNavTargetLabel.ts`: the `answeringOnce` wrapper and the `useMemo` that calls it.\n2. `ui/packages/app-shell/src/hooks/useNavTargetLabel.answersAsOfItsRender-38835.test.tsx`: the first case.\n\n<details><summary>Real-app readings</summary>\n\nShowcase backend (`pnpm dev -- --fresh`) plus the Console dev server, headless Chrome, a fresh context per run, sidebar text read after 12 s:\n\n- unfixed, deep route `/apps/com.example.repairs/repairs_repair_ticket`: raw names, 2 of 2 runs (Console dev server); pre-publish on the built console, 3 of 3.\n- fixed, no view published: `[\"Repair Ticket\",\"Repair Asset\"]` 6 of 6 (two deep routes, three runs each).\n- fixed, after publishing view container `repairs_qa_repair_asset_views` on `repairs_repair_asset`: labels 9 of 9 (both object pages and the app landing, three runs each), and 3 of 3 more on the final head.\n\n</details>\n\nTwo-minute check: boot showcase, create a package with two objects and an app whose object nav entries carry no `label`, then open `/apps/PACKAGE_ID/FIRST_OBJECT` in a fresh private window. Expected: the sidebar shows both objects' labels, not their API names.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfcCk7a8bQdgyaxzu7)_\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 38837,
+  "kind": "issue",
+  "title": "Approvals: for a run started on a package flow's base and decided after an override is published, flow_route and flow_steps name the override's node labels while the request's step label is the base's",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T03:29:32Z",
+  "updated_at": "2026-12-01T04:04:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38837",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiling gate: ① a product defect with a reproduction · Source: fleet (QA run record #38832, off-clause probe P4). The full evidence is on #38832.\n\nFound on main `d97aaaea`, showcase boot B, beside `automation.package-flow-override` acceptance[2] (which passed: the run's request `step_label` is the base's).\n\n**Reproduction:**\n1. Follow `automation.package-flow-override`: in Studio, Customize the showcase flow it drives and edit a node label of its approval step; the first save makes the override at the `.custom` pair (ensure + draft PUT with `overrides`), not yet published.\n2. Start a run on the base flow so it parks on the approval step.\n3. Publish the override.\n4. Read that run's approval request (and finish it).\n\n**Expected:** the request reads one flow consistently: the route and steps name the node by the label of the flow the run actually ran (the base), matching the request's own `step_label`.\n\n**Actual:** the request's `step_label` is the base's, but its `flow_route` / `flow_steps` render the override's node label.\n\n**Mechanism (read from code, not confirmed by a fix):** `ApprovalService.attachFlowRoute` and the `flow_steps` read (`packages/plugins/plugin-approvals/src/approval-service.ts` ~:12016) label steps from the flow body armed NOW, the reader's label else the node's authored label. The same code already refuses to judge \"ended\" unless the run provably ran the armed body (`ranArmedBody`), but the labels are not held to that rule.\n\n**Done when:** a request whose run did not run the armed body names its steps by the labels its rows stored (or the body it ran), not the armed override's.\n\nGrading: area:workflow · Bug · Impeded (a value shown wrongly) · rare configuration (a run in flight across an override publish) · measured → p3.\n\nBusiness reason: an approver of an in-flight request sees a route that does not match the step they are deciding. Reader: the `domain:server` lane, plugin-approvals route and step labels.\n\nDedupe: `approval step_label override base run flow_route` → 1 (the record); `flow override in-flight run route shows override label` → 144, no open match (closed #30062); `approval request route flow_steps override base version` → 2, closed #31696. No open card.\n\nQA-source: #38832 · automation.package-flow-override · observed beside the clauses"
+}

@@ -1,0 +1,30 @@
+{
+  "number": 38875,
+  "kind": "issue",
+  "title": "flows: when two conditioned out-edges of one node both hold and the first branch pauses, the second branch never runs (silently dropped)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T08:19:11Z",
+  "updated_at": "2026-12-01T08:19:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38875",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the #38838 dev while sizing the fan-out refusal (os-dev-report 7304672031, shape S7). ⛔ Not a claim. `domain:*` and the queue are triage's.\n\n## 维护者速读\n\n- 出了什么事：一个普通节点有两条带条件的出边，两个条件都成立，且第一条分支走到一个会挂起的步骤（如审批）时，第二条分支永远不会执行，也没有任何报错。\n- 用户看到的：流程看起来正常结束了，但本该同时触发的另一条分支被悄悄丢掉。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured\n\n- Through `registerFlow` + execute on the real engine and approval service (the same `registerFlow` door a metadata save reaches; not yet driven over HTTP): `x1 -[true]-> a_review`, `x1 -[true]-> b_review`. `a_review` pauses, the suspension unwinds the edge loop, `b_review` never opens, and after `a_review`'s decision the run completes with `b_review` never run.\n- Mechanism (read, not yet re-measured here): conditioned out-edges of a non-decision node run one after another in `packages/services/service-automation/src/dag-traversal.ts`; the engine comment there says every conditioned edge whose condition holds runs, so a later true branch is dropped whenever an earlier one pauses. An inclusive decision (`mode: inclusive`) takes the same sequential loop and was not measured separately.\n\n## Expected\n\nNo branch whose condition holds is silently dropped. Either the remaining true branches run (resume order made explicit), or the shape is refused loud — at publish where it is static, at run time where it is not. The builder measures and chooses, by the precedent of #38838 (PR #38871) and the region rule (#3267).\n\n## Notes\n\n- PR #38871 refuses the concurrent (unconditional) fan-out form at publish and, by its \"any path counts\" reading, also refuses two conditioned branches that both reach a pausing step on a fan-out; this card is the SEQUENTIAL conditioned-edge loop of one node, which that parse rule does not cover. Re-measure on main after #38871 merges.\n- Dedupe: `conditional edges pause drops sibling branch` (11 hits: #38838 open; the rest closed and unrelated, e.g. #31527, #28942), `inclusive decision pause later branch never runs` (18: #38838; #37375, #36055 closed, unrelated). No open card covers it.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 (a branch silently lost, no error) · reach: measured through registerFlow + execute.\n\nBlocked-by: #38667"
+}

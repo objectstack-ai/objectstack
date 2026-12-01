@@ -1,0 +1,32 @@
+{
+  "number": 38872,
+  "kind": "pull_request",
+  "title": "fix(app-shell): binding an Object to a nav item no longer raises a false spec banner",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T08:04:08Z",
+  "updated_at": "2026-12-01T08:14:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38872",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67x31oKEazvHnx8haURrkK2RH)_\n\nFixes #38834\n\n## What changes\n\n- `AppNavInspector.tsx`: the nav-item `patch` now removes every key an update clears to `undefined`, after the `omit` pass. Before, the key stayed on the item with an `undefined` value. One place covers the three call sites that wrote one: the Object field (`{ objectName: v, object: undefined }`), the URL field (`{ url: v, href: undefined }`), and every type or landing-mode switch (the `clearedTargetPatch` keys).\n- New pin `AppNavInspector.objectBinding-38834.test.tsx`: five cases, listed under Verification.\n- Patch changeset for `@object-ui/app-shell`.\n\n`clientValidation.ts` is not touched. The live check judging the buffer is right; the buffer was wrong. Teaching the validator to ignore `undefined`-valued keys would widen the change to every editor. It would also hide a producer bug (Prime Directive #12: fix the producer).\n\n## Why\n\nThe editor's live spec check (`validateMetadataDraft`, `mode: 'edit'`) judges the in-memory buffer. The app's nav-item member is a closed shape, and a strict schema counts a key as present whatever its value. The save goes through JSON, which drops `undefined`-valued keys, so the PUT body is clean and the banner clears after Save. That matches the card's QA reading.\n\nBefore-reading against the built spec, `AppSchema.safeParse` at `origin/main` 6d163f41, on an app whose one nav item is `{ id, type: 'object', label, objectName }`:\n\n| Item | Verdict |\n|:--|:--|\n| with `object: undefined` (what the Object field wrote) | `navigation.0: Unrecognized key(s) on this 'object' navigation item: 'object'.` |\n| key removed (what the inspector writes now) | clean |\n| JSON round trip of the first (what the save sends) | clean |\n\nThe type switch was worse than the card's case: switching a `page` item to `object` wrote 18 `undefined`-valued keys (`pageName`, `viewName`, `recordId`, `recordMode`, `filters`, `dashboardName`, `reportName`, `url`, `target`, `params`, `path`, `kind`, `href`, `route`, `object`, `page`, `dashboard`, `report`). The banner named every one of them.\n\n## Verification\n\nClause-②: no\nMetadata-protocol: none\n\nPin, `pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/inspectors/AppNavInspector.objectBinding-38834.test.tsx`:\n\n1. Binding an Object writes `{ id, type, label, objectName }` with no `object` key, and the merged buffer judges clean through `validateMetadataDraft('app', …, { mode: 'edit' })`.\n2. A legacy `object` key is removed by the bind, so the migration still runs.\n3. Switching `page` to `object` writes no `undefined`-valued key. The buffer's only issue is the missing `objectName`, which is a real one, and no stale key is named.\n4. Setting a URL writes no `href` key.\n5. CONTROL: a buffer carrying a real off-spec `object: 'x'` is still refused.\n\n- On `origin/main`, before the fix: cases 1 to 4 red, control green.\n- With the fix (2df19a92): 5/5 green.\n- Ablation, with only the new line removed and the test kept: 4 red, 1 green (the control). Restored, and `git hash-object` equals HEAD.\n- Neighbours: every `AppNavInspector*.test.tsx`, `nav-target.test.ts` and `ResourceEditPage.navDeepLink-11153.test.tsx` (7 files, 47 tests) are green with the fix.\n- eslint on both touched files: 0 errors. The 15 warnings on `AppNavInspector.tsx` are all on lines this PR does not touch (`no-explicit-any`, one `set-state-in-effect`). `check:new-line-citations` found 0 new citations.\n- NOT MEASURED: `@object-ui/app-shell` `type-check`. Locally it red with 1,463 TS2307 errors (unbuilt `@object-ui/*` declarations in this worktree), none on a changed line. This is left to CI's `Type Check UI`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01J8VVAnsDfTerM1qwiSeNPp\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01J8VVAnsDfTerM1qwiSeNPp)_\n"
+}

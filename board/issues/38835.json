@@ -1,0 +1,37 @@
+{
+  "number": 38835,
+  "kind": "issue",
+  "title": "App sidebar shows raw object names (repairs_repair_ticket, repairs_repair_asset) instead of their labels after a view publish on one of the app's objects",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T03:27:56Z",
+  "updated_at": "2026-12-01T07:02:00Z",
+  "closed_at": "2026-12-01T07:01:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38835",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiling gate: ① a product defect (user-visible) with a reproduction · Source: fleet (QA run record #38832, off-clause probe P2). The full evidence is on #38832.\n\nFound on main `d97aaaea`, showcase boot A. Reproduced in a fresh browser context.\n\n**Reproduction:**\n1. Build the package `com.example.repairs` with app `repair_center` (objects `repairs_repair_ticket`, `repairs_repair_asset`) as in `studio-authoring.first-run-loop` and `studio-authoring.object-designer-roundtrip`. The app's nav items are object entries with no `label` of their own.\n2. Author and publish a list view for `repairs_repair_asset`: `PUT /api/v1/meta/view/...?mode=draft&package=com.example.repairs` (container `repairs_qa_repair_asset_views`), then publish.\n3. Open the Repair Center app in a fresh browser context and read its sidebar.\n\n**Expected:** the sidebar shows each object's label, since the nav items carry no label and the object labels are served.\n\n**Actual:** the sidebar shows the raw names `repairs_repair_ticket` and `repairs_repair_asset`. `GET /api/v1/meta/app/repair_center/bundle` carries `objects[].item.label`; the nav items carry no label, so the label fallback is not applied on this path.\n\n**Done when:** an object nav item without its own label shows the object's label in the sidebar, before and after a view publish on that object.\n\nGrading: area:records · Bug · UX (machine names shown to end users) · end users, daily · measured → p2.\n\nBusiness reason: end users of an app built in Studio see API names in the menu once a builder publishes a view. Reader: the `domain:ui` lane, the app sidebar's nav-label resolution.\n\nDedupe: `sidebar raw object name label navigation after view publish` → 58, no open match; `app sidebar shows API name instead of label navigation item` → 73, no open match (open #33353 is a checklist hand-over list); `nav item without label object label fallback sidebar` → 62, none open.\n\nQA-source: #38832 · studio-authoring.view-authoring-live · observed beside the clauses"
+}

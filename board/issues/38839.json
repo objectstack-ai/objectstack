@@ -1,0 +1,31 @@
+{
+  "number": 38839,
+  "kind": "issue",
+  "title": "approvals: flow_route later-step comparison drops a request stamped in the same millisecond as the decision, and the no-checksum gloss names fewer causes than the code",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T03:49:36Z",
+  "updated_at": "2026-12-01T08:20:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38839",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① the nit rule (accepted deviations on a landing PR each owe a card) · Source: fleet — PR #38825 (#37218), contract-review delta record 7300022646 at head `e8c5a1eb`, nits accepted at L1. ⛔ Not a claim.\n\n## What happens\n\nPR #38825 makes `routeOutcome` (`packages/plugins/plugin-approvals/src/approval-route.ts`) measure the \"later\" step of a decided request from its decision: other rows' `created_at` against this row's `completed_at`.\n\n- [ ] **Tie-break (N1).** A request whose `created_at` equals the decision's `completed_at` (same millisecond) is dropped (~approval-route.ts:191). A sibling opened before the decision cannot tie, so a tie can only be a real later step; dropping it would leave the decided request reading \"the approval ended here\" once the run ends. Reaching it needs decide → resume → open inside one millisecond, plausible only on an in-memory driver. Expected: count a tie as later (non-strict on the right side), with a pin.\n- [ ] **Gloss (N2).** The contract's gloss \"failed after a resume and can still be restored\" (`packages/spec/src/contracts/approval-service.ts`, the no-checksum causes) is narrower than the code, which also answers no checksum for an ancestor failed by a stranded descendant and for a dropped snapshot. `false` is right for all of them; the sentence should name them. Expected: the sentence, the guide (`content/docs/automation/approvals.mdx`) and the changeset-era wording agree with `runRecordFlowChecksum` / `readTerminalFlowChecksum`.\n\nNeither changes a served answer on any write path measured in the tree (every write that leaves `pending` stamps `completed_at`).\n\nGrading: area:workflow · Task · Suggested-grade: p3 (a corner needing a sub-millisecond chain; a text precision) · reach: read from code, not measured · lands after PR #38825 merges (same files).\nDedupe: `routeOutcome tie completed_at` → #37218 only; `no checksum gloss strand ancestor` → #37218 only.\n\nBlocked-by: #38825"
+}

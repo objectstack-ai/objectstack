@@ -1,0 +1,32 @@
+{
+  "number": 38863,
+  "kind": "issue",
+  "title": "check-governed-merges: the maintainer's own queue merges read as seat BREACH rows when the queue removal is stamped one second before merged_at",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T07:20:19Z",
+  "updated_at": "2026-12-01T08:05:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38863",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① a measured defect with a named landing point. Source: the decision-round thread's reading of all 12 BREACH rows on #34178 (2026-12-01), spot-checked by the seat on #37072.\nGrading: `area:fleet · domain:skills · Bug · reach: the weekly governed-merges audit announces the maintainer's own merges as seat violations (2 new rows on 2026-11-29) · evidence: timelines below`. Suggested grade p2; the grade is triage's.\n\n## What happens\nOn all 12 BREACH rows of #34178 (PRs #37072 #36775 #36067 #35673 #35709 #33355 #33577 #33589 #33394 #32841 #32839 #32313):\n- `added_to_merge_queue` is by `os-zhuang`, the only account in `GOVERNED_APPROVERS` (`scripts/pm/check-governed-queue-guard.mjs`).\n- `removed_from_merge_queue` (by `github-merge-queue[bot]`) is stamped **one second before** `merged_at`. Example, #37072: added 2026-11-24T19:16:14Z by os-zhuang, removed 19:34:41Z, merged 19:34:42Z.\n\nThe reader is `readLandingClearance` in `scripts/pm/check-governed-merges.mjs`. It keeps timeline events with `created_at < merged_at`, so the removal survives the cut. `enqueuerFromTimeline` then sees a removal as the newest queue event and answers \"undetermined\". The enqueue leg clears nothing, and the row falls through to the record leg. The docblocks (around lines 5400 and 11536) assume the removal \"shares the merge's instant\", which held only on the three measured PRs.\n\nControls: #33555 and #33632 (os-zhuang, removal == merged_at) clear. #33616 was enqueued by `objectstack-fleet[bot]`, which is a real seat landing.\n\n## Done when\n1. The queue's terminal removal that belongs to the merge (by `github-merge-queue[bot]`, within a small window before `merged_at`) is not read as the newest queue event, so the enqueuer is read from the `added_to_merge_queue` before it.\n2. There is a pin for the minus-one-second shape, and the docblocks state the measured window.\n3. Re-run on #34178's 12 rows: the os-zhuang enqueues clear on the enqueue leg.\n\n## Smaller finding, for the same PR or a sibling\n8 of the 10 non-security rows fail the record leg only because of phrasing the reader does not accept: `must-fix 0 · should-fix 0`, `S1 closed.`, `F1 (must-fix on <sha>): fixed.`. Decide whether the reader widens or the record template is enforced. That choice goes in this card's PR body.\n\n`scripts/pm/check-governed-merges.mjs` is an always-H instrument, so its PR is Tier H.\nRefs #34178."
+}

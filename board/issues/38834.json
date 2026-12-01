@@ -1,0 +1,34 @@
+{
+  "number": 38834,
+  "kind": "issue",
+  "title": "Studio app Preview nav-item inspector: binding an Object raises a red \"does not match the spec — Unrecognized key(s) … object\" banner while the saved body is clean",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T03:27:09Z",
+  "updated_at": "2026-12-01T08:04:10Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38834",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiling gate: ① a product defect (user-visible) with a reproduction · Source: fleet (QA run record #38832, off-clause probe P1). The full evidence is on #38832.\n\nFound on main `d97aaaea`, showcase boot A, on both locale legs (en and zh-CN), during the first-run loop of a new package `com.example.repairs` (app `repair_center`).\n\n**Reproduction:**\n1. Create the package and its app as in `studio-authoring.first-run-loop` (App menu → Add app → New blank app; add the object `repairs_repair_ticket`).\n2. Open the app's Preview in Studio and select a navigation item to open the nav-item inspector.\n3. Bind an Object to the item in the inspector.\n\n**Expected:** no spec-mismatch banner, since what is saved conforms to the spec.\n\n**Actual:** a red banner \"does not match the spec — Unrecognized key(s) … `object`\" appears as soon as the Object is bound. The PUT body sent on Save is clean (no `object` key), and the banner is gone after Save. Reproduced on both legs.\n\nLikely the inspector validates its in-memory buffer, which carries an editor-side `object` key, against the nav-item schema before that key is mapped to the stored shape. Not confirmed in code.\n\n**Done when:** binding an Object in the nav-item inspector shows no banner unless the body that would be saved fails the spec.\n\nGrading: area:studio · Bug · UX (a false error on a valid edit) · builders, often · measured → p2.\n\nBusiness reason: a builder who adds a menu item sees a red spec error on a correct edit and either stops or hunts for a fault that is not there. Reader: the `domain:ui` lane, Studio app Preview nav-item inspector.\n\nDedupe: `nav item inspector \"does not match the spec\"` → 7, only QA records and closed #27521; `navigation inspector Unrecognized key object banner` → 23, only QA records; `\"Unrecognized key\" Studio inspector banner spurious` → 0. No open card.\n\nQA-source: #38832 · studio-authoring.first-run-loop · observed beside the clauses"
+}

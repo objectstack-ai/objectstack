@@ -2,8 +2,8 @@
   "number": 38554,
   "kind": "issue",
   "title": "ListView no longer reads bulkActions after #36496, but it stays on the objectui#5097 host-composition exemption list (OBJECT_VIEW_HOST_COMPOSITION_KEYS)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "needs-user-decision",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T09:19:59Z",
-  "updated_at": "2026-11-29T09:32:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T07:14:10Z",
+  "closed_at": "2026-12-01T07:13:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38554",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5pH8MaBBP5T2dVcTHL\n\nFiling gate: ① (a) follow-up named by the #36496 dev (os-dev-report 7253576747, open question 2), filed at seat repo:objectstack#5's request. Source: fleet.\nGrading: area:ux · p3 · reach: readers of the exemption list and the gates that count it; no user-visible effect · evidence: read at PR #38550 head 6fee5a08a9 (ListView no longer reads `bulkActions`).\nDedupe: \"OBJECT_VIEW_HOST_COMPOSITION_KEYS bulkActions\", \"host-composition exemption bulkActions\" (open issues) → 0.\nRelated: #36496, PR #38550, objectui#5097.\n\n## 维护者速读\n\n- 问题：#36496 把批量操作改成走动作的 selection 声明后，列表（ListView）已经不读 `bulkActions` 这个键，但它还留在 objectui#5097 那份“宿主组合豁免名单”（`OBJECT_VIEW_HOST_COMPOSITION_KEYS`，27 个键）里。\n- 那份名单是维护者裁定过的，删一个键要新的裁定，所以本卡只记录、不派发。\n- 要你做的：待席位整理成决策后请你定：从名单删掉 `bulkActions`（名单变 26 个键）还是保留。\n\n## What the tree says\n\n- `ui/packages/plugin-view/src/ObjectView.tsx:1024` `OBJECT_VIEW_HOST_COMPOSITION_KEYS` lists `bulkActions` among the 27 host-composition keys exempted under objectui#5097.\n- After PR #38550 (#36496), ListView's bulk actions come from the action's `selection` declaration; `bulkActions` has no reader in ListView. PR #38550 leaves the list unchanged on purpose.\n\n## Ask\n\nA maintainer decision first: remove `bulkActions` from the exemption list (count 27 → 26, with whatever gate pins the count) or keep it. Not dispatchable until then, and not before PR #38550 merges.\n\nBlocked-by: #36496\nSize: XS once decided"

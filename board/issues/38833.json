@@ -1,0 +1,38 @@
+{
+  "number": 38833,
+  "kind": "issue",
+  "title": "Studio All-metadata item page keeps \"Unpublished draft\" and the Discard/Publish strip after the item's draft is published outside the tab; only a reload clears them",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T03:26:19Z",
+  "updated_at": "2026-12-01T07:48:01Z",
+  "closed_at": "2026-12-01T07:48:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38833",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiling gate: ① a product defect with a reproduction · Source: fleet (QA run record #38832, maintainer-requested Studio hand-authoring round before 19.0.0-next.3). The full per-clause evidence is on #38832.\n\nFound on main `d97aaaea`, showcase boot B, Playwright chromium. Reproduced twice (rev1 and rev2), page idle, no gesture between the publish and the read.\n\n**Reproduction:**\n1. Fresh showcase boot; sign in as admin@objectos.ai.\n2. `POST /api/v1/packages {\"manifest\":{\"id\":\"com.example.qalab\",\"name\":\"QA Lab\",\"version\":\"0.1.0\",\"type\":\"app\",\"namespace\":\"qalab\",\"dependencies\":{\"com.example.showcase\":\"^0\"}}}`.\n3. `PUT /api/v1/meta/dashboard/qa_lifecycle_probe?mode=draft&package=com.example.qalab` with one widget `{id:\"w1\",type:\"bar\",title:\"Rev1\",dataset:\"showcase_task_metrics\",dimensions:[\"status\"],values:[\"task_count\"]}`; stage an app draft in the same package too.\n4. Open `/_console/studio/com.example.qalab/metadata/dashboard/qa_lifecycle_probe`. The header reads \"Unpublished draft · N pending\", the strip `[data-testid=resource-unpublished-changes]` offers Discard draft / Publish, and the Overview pill `[data-testid=studio-menu-overview-pending]` reads 2.\n5. Leave the tab open and visible. `POST /api/v1/meta/dashboard/qa_lifecycle_probe/publish` → 200. `GET /api/v1/meta/_drafts?package=com.example.qalab` now lists only the app.\n6. Wait 65 s (two 30 s `_drafts` polls are seen), then switch to another tab and back.\n\n**Expected:** the item's draft line and strip clear without a reload, within the poll interval or on switching back to the tab (the #32592 phase-1 contract, `PENDING_DRAFTS_POLL_MS`).\n\n**Actual:** the pill drops to 1, but the header still reads \"Unpublished draft · 1 pending\" and the strip still offers Discard draft / Publish for an item that has no draft. Both clear only on a page reload.\n\n**Mechanism (read from code, not confirmed by a fix):** `ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx` sets `hasDraft` only from the item's own load (`setHasDraft(!!draftReal)`, ~:1621) and from its own save/discard paths. Nothing ties it to the `usePendingDrafts` poll or focus refetch, so a publish made outside the tab (REST, MCP, another tab) leaves the page's draft state stale. The \"· N pending\" figure is the draft's changed-key count (`designer.draftReview.badge`, `draftChangeCount`), not the package count.\n\n**Done when:** with the page open, a publish of its item made elsewhere clears the header line and the strip on the next `_drafts` poll or tab refocus, with no reload; a test pins it.\n\nGrading: area:studio · Bug · UX (stale state that offers actions on a draft that no longer exists) · builders, often · measured → p2.\n\nBusiness reason: builders who publish from MCP, REST or a second tab see a draft that is gone and are offered Discard/Publish on it, so they cannot trust the page without reloading. Reader: the `domain:ui` lane, `ResourceEditPage.tsx`.\n\nDedupe: `\"resource-unpublished-changes\"` → 1 (the record); `Studio \"unpublished\" draft stale after publish reload` → 42, no open match (closed #32610 is the copilot-draft case on the designer pages, #35624 the view preview bar); `usePendingDrafts item header` → 5, all closed (#32592 phase 1). Related, not the same mechanism: open #33023 (phase 2, live change channel, held on start conditions).\n\nQA-source: #38832 · studio-authoring.draft-publish-lifecycle · acceptance[6]"
+}

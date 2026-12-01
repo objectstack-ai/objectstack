@@ -1,0 +1,37 @@
+{
+  "number": 38829,
+  "kind": "pull_request",
+  "title": "feat(rest): the record page composite lock carries lockSource, and the record page hides Delete on a master-held line",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T03:13:09Z",
+  "updated_at": "2026-12-01T04:43:27Z",
+  "closed_at": "2026-12-01T04:43:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T04:43:25Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38829",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFixes #37195\n\nClause-②: yes (widening: the record page composite's published `lock` gains `lockSource`, and the published `@object-ui/types` `RecordPagePayload.approvals.lock` gains the same optional `lockSource`)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:审批锁住主单时,明细行的记录页不再显示「删除」;明细行被自己的审批锁住、或没有被锁时,「删除」照旧显示。\n- 为什么做:把「被谁锁」这一条已定的裁决(表格已经按它隐藏删除)带到记录页,让记录页不再提供服务器必然拒绝的删除。\n- 出错会怎样:最坏情况是明细行在主单被锁时仍显示「删除」,点了之后服务器照样拒绝,数据不受影响;改动可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- **Spec** (`packages/spec/src/api/record-page.zod.ts`): the `approvals` part's `lock` gains the optional member `lockSource: 'record' | 'master'` beside `locked`. Before, the object was non-strict, so a parse silently stripped the kind. Regenerated `packages/spec/docs/references/api/record-page.md` with `gen:docs`.\n- **REST** (`packages/rest/src/record-page-routes.ts`): the composite now builds its lock through `recordLockPayload`, the projection both lock doors already serve (now exported from `approvals-routes.ts`; the package index does not re-export it). So the fifth door answers `lockSource` by construction, drops any other field a service returns, and serves `{ locked: true }` alone when the service names no kind. `null` still means unreadable, missing, or no lock service.\n- **Console** (`ui/packages/app-shell`): `useRecordApprovals` keeps the kind (`recordLock` passes it through; a new `lockSource` result field keeps it beside a visible pending request too, since the composite answers the lock either way). `recordLockAnswerOf` reads the lock door's untyped answer the way the grid's `useRowApprovalLocks` does; the composite answer is read through its type. A new helper `views/recordDeleteHeldByMaster.ts` holds the rule, and `RecordDetailView` only calls it: Delete goes on `lockSource: 'master'`, as the grid's row menu does.\n- **Types** (`ui/packages/types/src/data.ts`): the published `@object-ui/types` `RecordPagePayload.approvals.lock` gains the same optional `lockSource?: 'record' | 'master'`, so the client type matches the wire; the hook's composite path reads the kind through that type, and only the untyped lock-door fetch keeps a runtime narrowing (`recordLockAnswerOf`), as the grid does.\n\nRead first, by risk:\n1. `ui/packages/app-shell/src/hooks/useRecordApprovals.ts`, the seeded branch of `startRead`: the kind is kept beside a pending row, while `recordLock` stays `null` there as before.\n2. `packages/rest/src/record-page-routes.ts`, the `answerApprovals` lock lines.\n3. `packages/spec/src/api/record-page.zod.ts`, the widened `lock` object.\n\n## Tests\n\n- `packages/rest/src/record-page-routes.test.ts`: parity pin. The same mocked service answers both the composite and `GET /approvals/records/:object/:recordId/lock` on one server. The composite's `approvals.lock` equals the single door's `data` in the four card cases (own approval; line of a held master; self-held line under a held master; unheld) plus a locked answer naming no kind. A `null` answer stays a `null` lock.\n- `packages/spec/src/api/record-page.test.ts`: the parse keeps `lockSource` and refuses an unknown kind at `['lock', 'lockSource']`.\n- `ui/packages/app-shell/src/hooks/useRecordApprovals.lockSource-37195.test.tsx`: the seeded (composite) path in the same four cases, including the kind beside a visible pending row.\n- `ui/packages/app-shell/src/views/RecordDetailView.harness.test.tsx`, block `deleteFollowsLockSource-37195`: the real page's overflow menu has no Delete on `master`, and keeps Delete on `record`, unheld, and on a locked answer naming no kind.\n\nAblations, each restored with `git checkout HEAD`. Reverting the route to the old `{ locked }` projection turns 3 parity cases red (the 3 locked-with-kind cases; unheld and no-kind stay green, as expected). Dropping the view's `recordDeleteHeldByMaster` call turns the `master` case red.\n\n## Acceptance notes\n\n- PM hypothesis falsified: `MetadataLockSourceSchema` (`packages/spec/src/kernel/metadata-protection.zod.ts`) is the metadata-protection enum (`artifact | package | env-forced`), not the approval kind. The approval kind has no Zod schema anywhere in spec; it is a TypeScript literal union on `IApprovalService.getRecordLock`. The kind is therefore declared inline, in the one schema that needs it, with no new export: `check:api-surface` is unchanged.\n- `ui/packages/app-shell/src/views/recordPagePayload.ts` needed no change: it hands `answer.lock` through, now typed with `lockSource`.\n- The fallback read (an adapter without `getRecordPage`, or `refresh()` after a decision) does not ask the lock door when the viewer can see a pending request, as before. On that path a self-held line under a held master keeps Delete until the next page read. This fails open: the server still refuses with `RECORD_LOCKED`. The composite path, which is the record page's normal read, answers the kind in that case.\n- Out of scope, as the claim says: the two loose-id rows on the card (7152712740, 7153086539) stay open there. This build does not touch the doors' anchoring.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/record-page-routes.test.ts`. Expected: the five `lockSource` parity cases and the null case pass.\n\n<details><summary>Local gates (head 6fae497e85)</summary>\n\n- Local gates (head 6fae497e85): `dispatch-gates --ran`: 97 derived families, 96 run with exit 0 (including `pnpm --dir ui exec vitest run scripts/`: 172 files, 5159 tests passed), 1 NOT MEASURED: `check:dual-build-cjs-loads` PREREQUISITE NOT MET because there is no repo-wide dist (exit 3), owed to CI. `@object-ui/types` build (cache miss; `dist/data.d.ts` carries `lockSource`) and type-check exit 0; `@object-ui/app-shell` type-check exit 0; `@objectstack/spec check:generated` exit 0.\n- UI consumers of `useRecordApprovals` / `seedRecordApprovals` / `recordPagePayload`: 37 files, 331 tests passed (round 0).\n\n</details>\n\nL2: a published schema widens, so a contract-tier review is owed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYnrQ7UMtHofKQVjcH2)_\n\n"
+}
