@@ -127,6 +127,14 @@ export const LIST_DATASETS_MAX_CANDIDATES_PER_TERM = 5;
  * not for a question, and does not stop a matched measure. Both are the same
  * shape: the kind is the `measures.` or `dimensions.` prefix of `member`.
  *
+ * A measure that carries a `filter` and whose aggregated field the term names
+ * (the term equals, or is inside, that field's label or its name) is not
+ * offered for the term (ADR-0149 D3, the amendment note of 2026-12-01): the
+ * field answers the term under rule 4's labelled fallback, the measure is
+ * mentioned as a narrower declared metric, and `nextStep.note` names the
+ * field. Its dataset's entry still lists it. Which labels are tested, and the
+ * cases the note leaves to today's question, are the executor's account.
+ *
  * The entry is a pointer, `{ term, dataset, member }`, and carries no
  * `matchedOn`: that key states an equality a candidate does not have. It
  * carries no word the term was found near either. D3 rule 1 lets a substring,
@@ -225,8 +233,9 @@ export const DatasetNextStepSchema = lazySchema(() => z.object({
   ),
   note: z.string().min(1).describe(
     'The decision in words: finished text in the caller\'s locale, composed by the tool from this answer and never '
-    + 'typed by the model. The wording is the executor\'s; the schema declares the slot and fixes no text '
-    + '(ADR-0149 M1)',
+    + 'typed by the model. Besides this answer\'s members it may name one field: the field a term names that a '
+    + 'filtered measure listed here aggregates, which answers that term (ADR-0149 D3, the note of 2026-12-01). The '
+    + 'wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1)',
   ),
 }));
 
@@ -317,7 +326,10 @@ export const ListDatasetsOutputSchema = lazySchema(() => z.object({
     'Members offered as possible readings of a term that matched no member of any listed dataset: for a '
     + 'clarifying question when a measure is among the term\'s candidates. A term whose candidates are all '
     + 'dimensions is offered them as a possible grouping, not for a question, and does not stop a matched '
-    + 'measure. A candidate is not a match: its term has no entry in any dataset\'s `matches`. The '
+    + 'measure. A measure that carries a filter and whose aggregated field the term names (the term equals, or is '
+    + 'inside, that field\'s label or name) is not offered for that term: the field answers it, labelled as not '
+    + 'from a governed metric, and `nextStep.note` names the field and mentions the measure as a narrower declared '
+    + 'metric; its dataset\'s entry still lists it. A candidate is not a match: its term has no entry in any dataset\'s `matches`. The '
     + 'platform selects none: the list carries no score, and its order is the listing order stated here, not a '
     + 'ranking. Every candidate is a member this caller may read, listed in `datasets`. Terms in the order sent; '
     + 'for one term, datasets in the order listed, and each dataset\'s measures before its dimensions, as its '
