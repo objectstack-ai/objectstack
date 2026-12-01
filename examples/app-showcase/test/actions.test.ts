@@ -194,8 +194,8 @@ describe('showcase actions — the object-less (`global`) specimen', () => {
  *    an inline action (#6889). This is the corpus's own guard over that hole,
  *    and it is exactly how the old `element:button` line built while depending
  *    on the object branch;
- *  - `showcase_new_task` itself is `type: 'form'` at a FORM view, structurally
- *    identical to `showcase_log_time`.
+ *  - `showcase_new_task` itself is `type: 'form'` at a `form` item (ADR-0159),
+ *    structurally identical to `showcase_log_time`.
  */
 describe("showcase actions — a `type: 'modal'` target names a page (#6739)", () => {
   type AnyAction = { name?: unknown; type?: unknown; target?: unknown };
@@ -288,7 +288,7 @@ describe("showcase actions — a `type: 'modal'` target names a page (#6739)", (
     }
   });
 
-  it("`showcase_new_task` opens the Task form — type: 'form' at a FORM view", () => {
+  it("`showcase_new_task` opens the Task form — type: 'form' at a `form` item", () => {
     expect(NewTaskAction.type).toBe('form');
     expect(NewTaskAction.target).toBe('showcase_task.form');
 

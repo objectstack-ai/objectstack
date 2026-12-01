@@ -11,6 +11,7 @@ import * as ui from '@objectstack/spec/ui';
 import * as objects from '../src/data/objects/index.js';
 import { allFlows } from '../src/automation/flows/index.js';
 import { TaskViews, ProjectViews } from '../src/ui/views/index.js';
+import { TaskForm, TaskTabbedForm, TaskWizardForm, TaskSplitForm, TaskQuickForm } from '../src/ui/forms/index.js';
 import { ChartGalleryDashboard } from '../src/ui/dashboards/index.js';
 import { allReports } from '../src/ui/reports/index.js';
 import { allActions } from '../src/ui/actions/index.js';
@@ -56,8 +57,9 @@ describe('showcase coverage (introspected against the spec)', () => {
     expectFullCoverage('ListViewType', [...LIST_VIEW_TYPES], collectListViewTypes(views as never));
   });
 
-  it('covers every form-view type', () => {
-    expectFullCoverage('FormViewType', [...FORM_VIEW_TYPES], collectFormViewTypes(views as never));
+  it('covers every form layout type', () => {
+    const taskForms = [TaskForm, TaskTabbedForm, TaskWizardForm, TaskSplitForm, TaskQuickForm];
+    expectFullCoverage('FormViewType', [...FORM_VIEW_TYPES], collectFormViewTypes(taskForms));
   });
 
   it('covers every distinctly-renderable ChartType', () => {

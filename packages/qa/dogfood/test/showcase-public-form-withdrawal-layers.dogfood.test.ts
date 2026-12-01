@@ -1,13 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // A public form withdrawal is a kill switch, on a real showcase boot: any
-// metadata layer whose body of the same view explicitly withdraws the form's
+// metadata layer whose body of the same form explicitly withdraws the form's
 // intake (the link kept, a switch cleared) closes it, and layering may only
 // narrow intake, never re-open it.
 //
-// The showcase ships `showcase_inquiry.contact`, a FormView open to anonymous
-// intake at `/forms/contact-us`. The administrator saves it the way the editor
-// does (`PUT /meta/view/...` at their own session) — and since ADR-0131 D6
+// The showcase ships `showcase_inquiry.contact`, a `form` item (ADR-0159) open
+// to anonymous intake at `/forms/contact-us`. The administrator saves it the
+// way the editor does (`PUT /meta/form/...` at their own session) — and since ADR-0131 D6
 // retired the per-organization overlay axis, that save lands ENVIRONMENT-WIDE
 // even when the admin has an active organization.
 //
@@ -38,7 +38,7 @@ import { bootShowcase } from './showcase-boot.js';
 import { declaredOverride, ensurePair, inPair } from './customization-pair.js';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 
-const VIEW = '/meta/view/showcase_inquiry.contact';
+const FORM = '/meta/form/showcase_inquiry.contact';
 const BASE = 'com.example.showcase';
 const SYS = { isSystem: true } as const;
 
@@ -77,8 +77,8 @@ describe('showcase: a public form withdrawal at any metadata layer holds', () =>
   /** Save the form at the current scope with `allowAnonymous` set; answers status and body. */
   const save = async (allowAnonymous: boolean) => {
     const body = structuredClone(published);
-    body.config.sharing.allowAnonymous = allowAnonymous;
-    const res = await stack.apiAs(admin, 'PUT', inPair(VIEW, BASE), declaredOverride(body, BASE, '0.1.0'));
+    body.sharing.allowAnonymous = allowAnonymous;
+    const res = await stack.apiAs(admin, 'PUT', inPair(FORM, BASE), declaredOverride(body, BASE, '0.1.0'));
     return { status: res.status, json: (await res.json()) as Record<string, any> };
   };
 
@@ -96,12 +96,12 @@ describe('showcase: a public form withdrawal at any metadata layer holds', () =>
     admin = await stack.signIn();
     await ensurePair(stack, admin, BASE);
     ql = await stack.kernel.getServiceAsync('objectql');
-    const res = await stack.apiAs(admin, 'GET', VIEW);
+    const res = await stack.apiAs(admin, 'GET', FORM);
     expect(res.status).toBe(200);
     const json = (await res.json()) as { item?: Record<string, any> };
     const item = (json.item ?? json) as Record<string, any>;
     published = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
-    expect(published.config?.sharing).toMatchObject({ enabled: true, allowAnonymous: true });
+    expect(published.sharing).toMatchObject({ enabled: true, allowAnonymous: true });
     const orgs = await ql.find('sys_organization', { fields: ['id'], limit: 2, context: SYS });
     expect(orgs, 'the showcase boot holds exactly one organization').toHaveLength(1);
     organizationId = orgs[0].id;
@@ -131,13 +131,13 @@ describe('showcase: a public form withdrawal at any metadata layer holds', () =>
   it('the withdrawal is served to a session with no organization active (ADR-0131 D6)', async () => {
     await scope(null);
     try {
-      const res = await stack.apiAs(admin, 'GET', VIEW);
+      const res = await stack.apiAs(admin, 'GET', FORM);
       expect(res.status).toBe(200);
       const json = (await res.json()) as { item?: Record<string, any> };
       const item = (json.item ?? json) as Record<string, any>;
-      expect(item.config?.sharing, 'the no-organization read serves the withdrawal').toMatchObject({
+      expect(item.sharing, 'the no-organization read serves the withdrawal').toMatchObject({
         allowAnonymous: false,
-        publicLink: published.config.sharing.publicLink,
+        publicLink: published.sharing.publicLink,
       });
     } finally {
       await scope(organizationId);

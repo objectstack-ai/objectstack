@@ -3,19 +3,17 @@
 import { defineForm } from '@objectstack/spec';
 
 /**
- * [ADR-0159] The showcase's one authored `form` item: a public feedback form
- * on `showcase_inquiry`, served at its own address (`/forms/showcase-feedback`;
- * `/forms/contact-us` is the old-shape form in `inquiry.view.ts`, and two
- * forms on one address are refused).
+ * [ADR-0159] A public feedback form on `showcase_inquiry`, served at its own
+ * address (`/forms/showcase-feedback`; `/forms/contact-us` is the web-to-lead
+ * form in `inquiry.form.ts`, and two forms on one address are refused).
  *
  *   GET  /api/v1/forms/showcase-feedback          → resolved form + whitelisted schema
  *   POST /api/v1/forms/showcase-feedback/submit   → INSERT a showcase_inquiry
  *   GET  /api/v1/meta/form/showcase_inquiry.feedback
  *
  * The name is `OBJECT.KEY` and its prefix is the form's `object`; the body is
- * at the top level (no `config`, no `data`). ⛔ No action opens it: the console
- * reads forms from `view` until card ③ (#37087), so an action-opened `form`
- * item would answer not found.
+ * at the top level (no `config`, no `data`). Its public link is its consumer:
+ * no action opens it.
  */
 export const FeedbackForm = defineForm({
   name: 'showcase_inquiry.feedback',
