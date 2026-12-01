@@ -164,10 +164,19 @@ describe('ObjectHooksPanel — the AI assistant\'s pending draft of a hook (obje
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(door.resets[0]).toEqual({ type: 'hook', name: 'guard_hook', options: { state: 'draft', packageId: PKG } });
     expect(mockClient.publish).not.toHaveBeenCalled();
-    // The published row is what the list and the open hook hold now.
-    expect(await screen.findAllByText('Guard', undefined, { timeout: 8000 })).not.toHaveLength(0);
-    await waitFor(() => expect(screen.queryByTestId('studio-ai-draft-notice')).toBeNull());
-    expect(screen.queryByText('Guard (AI)')).toBeNull();
+    // The published row is what the list and the open hook hold now. The list
+    // re-read lands one commit before the open hook re-installs from it, so the
+    // list row reads `Guard` while the open hook still reads `Guard (AI)` for
+    // that commit: both halves are waited for together, never one then the other.
+    await waitFor(
+      () => {
+        expect(screen.queryAllByText('Guard (AI)')).toHaveLength(0);
+        expect(screen.getByTitle('Guard')).toHaveTextContent('Guard');
+        expect(screen.getAllByText('Guard').length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 8000 },
+    );
+    expect(screen.queryByTestId('studio-ai-draft-notice')).toBeNull();
   });
 
   it('discard over an unsaved edit asks first; declined, the draft and the edit stay', async () => {
