@@ -180,6 +180,17 @@ interface ChatPaneProps {
     userId?: string;
     onOpenConversation?: (conversation: { id: string; agentId?: string }) => void;
   };
+  /**
+   * objectstack#38463 — the host keeps its conversation where it is (the
+   * app's `ai:chat` page, ruling 7302940124): an answer's in-app record and
+   * list links and the draft review card's Studio links open in a new tab, at
+   * the address the same-tab path would navigate to, with the router's
+   * basename. Absent → they navigate in this tab (the drawer, ui ADR-0057 A3).
+   * The record-write card's 打开完整表单 stays in this tab on every host: its
+   * draft rides router state, which a new tab does not receive.
+   * @default false
+   */
+  openLinksInNewTab?: boolean;
 }
 
 export function ChatPane({
@@ -206,6 +217,7 @@ export function ChatPane({
   hideHeader = false,
   actionsInHost = false,
   emptyConversation,
+  openLinksInNewTab = false,
 }: ChatPaneProps) {
   const { t, language } = useObjectTranslation();
   const navigate = useNavigate();
@@ -230,15 +242,29 @@ export function ChatPane({
   // citation's own `object`/`id`, the pack's root record. Each click carries a
   // fresh `RECORD_SECTION_OPENED_STATE`, so clicking the same chip again opens
   // the section again.
+  //
+  // objectstack#38463 — under `openLinksInNewTab` the same address opens in a
+  // new tab instead. The opened-state value stays behind: it only tells a
+  // record page this tab already shows to open the section again, and a new
+  // tab's first render opens `?section=` on its own.
+  const routerRootHref = useHref('/');
+  const openInNewTab = useCallback(
+    (path: string) => {
+      window.open(documentHref(routerRootHref, path), '_blank', 'noopener,noreferrer');
+    },
+    [routerRootHref],
+  );
   const openRecord = useCallback(
     async (handoff: { objectName: string; recordId: string; anchor?: string }) => {
       const app = await appOfObject(handoff.objectName);
-      navigate(
-        recordOpenTarget(app, handoff),
-        handoff.anchor ? { state: { [RECORD_SECTION_OPENED_STATE]: nextSectionOpening() } } : undefined,
-      );
+      const to = recordOpenTarget(app, handoff);
+      if (openLinksInNewTab) {
+        openInNewTab(to);
+        return;
+      }
+      navigate(to, handoff.anchor ? { state: { [RECORD_SECTION_OPENED_STATE]: nextSectionOpening() } } : undefined);
     },
-    [navigate],
+    [navigate, openLinksInNewTab, openInNewTab],
   );
 
   // objectstack#31869 — a `/list/OBJECT` link in an answer opens that list.
@@ -251,9 +277,11 @@ export function ChatPane({
   const openList = useCallback(
     async (target: { objectName: string; view?: string; filter?: { logic: 'and' | 'or'; conditions: unknown[] } }) => {
       const app = await appOfObject(target.objectName);
-      navigate(listLinkTarget(app, target));
+      const to = listLinkTarget(app, target);
+      if (openLinksInNewTab) openInNewTab(to);
+      else navigate(to);
     },
-    [navigate],
+    [navigate, openLinksInNewTab, openInNewTab],
   );
 
   // cloud#3565 — 打开完整表单 on a record-write card. A create opens the New
@@ -283,8 +311,12 @@ export function ChatPane({
   // A draft review card's Studio links (the `data-draft-review` part) open in
   // the app, so a live-only card is still there when the person comes back;
   // the anchor's href carries the router's basename for a new tab.
-  const routerRootHref = useHref('/');
-  const openReviewLink = useCallback((path: string) => navigate(path), [navigate]);
+  // objectstack#38463 — under `openLinksInNewTab` a plain click opens that
+  // same href in a new tab, inside the click: nothing is awaited first.
+  const openReviewLink = useCallback(
+    (path: string) => (openLinksInNewTab ? openInNewTab(path) : navigate(path)),
+    [navigate, openLinksInNewTab, openInNewTab],
+  );
   const reviewLinkHref = useCallback((path: string) => documentHref(routerRootHref, path), [routerRootHref]);
 
   // The pane's root, measured by the composer-draft handoff below.
