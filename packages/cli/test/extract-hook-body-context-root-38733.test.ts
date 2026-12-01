@@ -68,6 +68,10 @@ describe('the card’s three bodies infer log, and the rule reads them', () => {
     // The review's S2: a body written without semicolons.
     { what: 'a local bound to ctx with no semicolon, then a member call', param: 'ctx', body: "const c = ctx\n  c.log.info('x')", faces: ['hook', 'action'] },
     { what: 'a local bound to ctx with no semicolon, then a member alias', param: 'ctx', body: "const c = ctx\n  const l = c.log\n  l.info('x')", faces: ['hook', 'action'] },
+    // [#38800] An action target's renamed second parameter, which the build rebinds as `var c = ctx;`.
+    { what: 'an action target’s renamed context parameter, called', param: 'input, c', body: "c.log.info('x');", faces: ['action'] },
+    { what: 'a local bound to an action target’s renamed context parameter’s member', param: 'input, c', body: "const l = c.log; l.info('x');", faces: ['action'] },
+    { what: 'a destructure off an action target’s renamed context parameter', param: 'input, c', body: "const { log } = c; log.info('x');", faces: ['action'] },
   ];
   for (const { what, param, body, faces } of bodies) {
     for (const face of faces) {
@@ -103,7 +107,7 @@ describe('CONTROL: a root assigned again, or a name that is no root, infers noth
     { what: 'a local bound to an expression on ctx', param: 'ctx', body: "const c = ctx || {}; const l = c.log; l.info('x');", face: 'action' },
     { what: 'a local bound to a member of ctx', param: 'ctx', body: "const c = ctx.input; const l = c.log; l.info('x');", face: 'action' },
     { what: 'a local bound to ctx with ?.', param: 'ctx', body: "const c = ctx; const l = c?.log; l.info('x');", face: 'action' },
-    // The action face runs `(input, ctx)` and rebinds no parameter: its first parameter is `input`.
+    // The action face runs `(input, ctx)`: a lone parameter is the first position, rebound to `input` (#38800).
     { what: 'an action target’s renamed first parameter', param: 'c', body: "const l = c.log; l.info('x');", face: 'action' },
   ];
   for (const { what, param, body, face } of controls) {
