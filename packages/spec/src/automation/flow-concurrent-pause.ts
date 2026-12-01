@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Two durable pauses on concurrent branches of one fan-out — refused at the
- * flow parse, so `objectstack validate`, the metadata save and publish, and
- * `registerFlow` all refuse it before any run (#38838).
+ * Two durable pauses on concurrent branches of one fan-out (#38838), and a
+ * branch that parks the run taken before its siblings (#38875) — refused at
+ * the flow parse, so `objectstack validate`, the metadata save and publish,
+ * and `registerFlow` all refuse them before any run.
  *
  * ## The limit
  *
@@ -58,15 +59,50 @@
  *  - a `fault` edge beside a success edge (the fault edge is taken only when
  *    the node fails, instead of its success edges).
  *
- * Accepted — leaves no orphan request, though not every branch runs:
+ * Not this rule's — never two pauses at once, but not every branch runs:
  *  - edge conditions on the fan-out node itself. They are evaluated one after
  *    another, never together, so two pauses never open; but when an earlier
- *    true branch pauses, a later true sibling never runs (measured) — a
- *    different defect from this one, not refused here;
+ *    true branch pauses, a later true sibling never runs (measured);
  *  - an `isDefault` edge beside an unconditional one. `traverseNext` takes the
  *    default edge, awaited, before the unconditional bucket (measured in
  *    review): one pause at most, and a pausing default edge unwinds the
  *    traversal before its unconditional sibling starts.
+ * Both are the sequential rule's, below.
+ *
+ * ## The sequential twin (#38875)
+ *
+ * `traverseNext` takes a node's out-edges in a fixed order within one
+ * traversal: its conditioned edges one after another, in declaration order —
+ * every one whose condition holds, except on a `decision` without
+ * `mode: 'inclusive'`, which takes only the first; then, when no condition
+ * held, its `isDefault` edges, one after another; then its unconditional
+ * edges, together. Each is awaited before the next. A pause unwinds that whole
+ * traversal, and a resumed run continues from the node that parked — never
+ * back at the node — so every edge the node would have taken after a branch
+ * that parks is silently never taken. No request is orphaned; a branch is
+ * lost. Refused: an edge whose branch reaches a pausing node (the same "any
+ * path" reading as above) when the same traversal would take another edge
+ * after it — one refusal per traversal, anchored at the first such edge,
+ * naming the edges it leaves untaken.
+ *
+ * Measured (`plugin-approvals`, real engine + approval service; the table is
+ * in the PR), with every condition `true`:
+ *  - lost, refused: two conditioned edges each to an approval; the first to an
+ *    approval and the second synchronous; the pause two hops down the first
+ *    branch; the same on a `decision` with `mode: 'inclusive'`; a conditioned
+ *    branch that pauses beside an unconditional sibling, whichever is declared
+ *    first, on any node, an exclusive `decision` included; an `isDefault`
+ *    branch that pauses beside an unconditional sibling;
+ *  - kept, accepted: the LAST conditioned branch pauses (the earlier ones have
+ *    run); an exclusive `decision` (one edge is taken); an `isDefault` edge
+ *    beside conditioned ones (it runs only when none held); a `fault` edge.
+ * Conditions are judged as if they may all hold, as above: two conditioned
+ * edges whose conditions exclude each other are refused too, and the
+ * prescription names the `decision` that makes the choice explicit.
+ *
+ * The same boundaries hold: a `subflow` / `map` whose child pauses drops the
+ * later siblings at run time all the same (measured), and is not judged by
+ * type here; a plugin-registered pausing type is invisible to a parse.
  *
  * ## What "concurrent" and "reaches" mean here — mirrored from the engine
  *

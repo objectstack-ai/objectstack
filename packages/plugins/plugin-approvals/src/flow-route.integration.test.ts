@@ -253,13 +253,69 @@ const unconditionalFanOut = (name: string) => ({
   ],
 });
 
-/** [#38838] The same two steps behind two edge conditions out of one node: one is taken. */
-const conditionalFanOut = (name: string) => ({
-  ...unconditionalFanOut(name),
+/**
+ * [#38838] The same two steps behind a `decision`'s two conditioned edges: one is taken.
+ * [#38875] Through a `decision`, not two edge conditions out of `start`: a
+ * non-decision node takes every conditioned edge whose condition holds, one
+ * after another, and a first branch that parks leaves the second untaken —
+ * that shape is refused at publish (the describe at the foot of this file).
+ */
+const conditionalFanOut = (name: string) => {
+  const base = unconditionalFanOut(name);
+  return {
+    ...base,
+    nodes: [...base.nodes, { id: 'route', type: 'decision', label: 'Route' }],
+    edges: [
+      { id: 'f0', source: 'start', target: 'route' },
+      { id: 'f1', source: 'route', target: 'a_review', condition: 'record.amount < 1000' },
+      { id: 'f2', source: 'route', target: 'b_review', condition: 'record.amount >= 1000' },
+      ...ROUTED_DECISIONS,
+    ],
+  };
+};
+
+/**
+ * [#38875] Two conditioned edges out of one non-decision node, both true: the
+ * card's shape. The node takes them one after another; `a_review` parks the
+ * run first, and on resume the run continues from `a_review`, never back at
+ * `x1`, so `b_review` is never taken. Refused at publish now.
+ */
+const conditionedBranchesBothTrue = (name: string) => ({
+  name, label: 'Conditioned branches', type: 'autolaunched',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    { id: 'x1', type: 'assignment', label: 'X1', config: { assignments: { took_x1: 'yes' } } },
+    step('a_review', 'A', 'u_mgr'),
+    step('b_review', 'B', 'u_dir'),
+    { id: 'ok', type: 'end', label: 'Ok' },
+    { id: 'no', type: 'end', label: 'Rejected' },
+  ],
   edges: [
-    { id: 'f1', source: 'start', target: 'a_review', condition: 'record.amount < 1000' },
-    { id: 'f2', source: 'start', target: 'b_review', condition: 'record.amount >= 1000' },
+    { id: 'c0', source: 'start', target: 'x1' },
+    { id: 'c1', source: 'x1', target: 'a_review', condition: 'true' },
+    { id: 'c2', source: 'x1', target: 'b_review', condition: 'true' },
     ...ROUTED_DECISIONS,
+  ],
+});
+
+/** [#38875] The prescription: the branch that parks is the last one `x1` takes, so the one before it has run. */
+const pausingBranchLast = (name: string) => ({
+  name, label: 'Pausing branch last', type: 'autolaunched',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start' },
+    { id: 'x1', type: 'assignment', label: 'X1', config: { assignments: { took_x1: 'yes' } } },
+    { id: 's_sync', type: 'assignment', label: 'Sync', config: { assignments: { took_sync: 'yes' } } },
+    step('a_review', 'A', 'u_mgr'),
+    { id: 'ok', type: 'end', label: 'Ok' },
+    { id: 'no', type: 'end', label: 'Rejected' },
+    { id: 'synced', type: 'end', label: 'Synced' },
+  ],
+  edges: [
+    { id: 'c0', source: 'start', target: 'x1' },
+    { id: 'c1', source: 'x1', target: 's_sync', condition: 'true' },
+    { id: 'c2', source: 'x1', target: 'a_review', condition: 'true' },
+    { id: 'c3', source: 's_sync', target: 'synced' },
+    ...ROUTED_DECISIONS.slice(0, 2),
   ],
 });
 
@@ -754,6 +810,22 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     expect((await automation.getRun(a.flow_run_id))?.status, 'the decision moved the run to its end').toBe('completed');
   });
 
+  it('[#38875] CONTROL: the branch that parks taken LAST, every earlier true branch has run, and the decision ends the run', async () => {
+    // The prescription the refusal at the foot of this file gives, run on the
+    // real engine: `s_sync` runs before `a_review` parks, one request opens,
+    // and its decision moves the run to its end.
+    const svc = newService();
+    const name = 'witness_pausing_branch_last';
+    const automation = bootEngine(svc, pausingBranchLast(name));
+    const a = await submit(automation, name);
+    expect(a.flow_node_id).toBe('a_review');
+    expect(await decide(svc, a, 'u_mgr', 'approve'), 'nothing pending after the one decision').toBeUndefined();
+    const run = await automation.getRun(a.flow_run_id);
+    expect(run?.status, 'the decision moved the run to its end').toBe('completed');
+    expect(run?.steps.filter((s) => s.status === 'success').map((s) => s.nodeId), 'the earlier true branch ran')
+      .toEqual(expect.arrayContaining(['x1', 's_sync', 'a_review']));
+  });
+
   it('CONTROL: a run of the edited body itself, read on a replica that holds that body, serves "ended"', async () => {
     const runner = newService();
     const reader = newService();
@@ -852,5 +924,89 @@ describe('[#38838] a fan-out to two approval steps is refused at publish', () =>
     });
     expect(out.success).toBe(true);
     expect(await activeRows('fan_out_conditional')).toHaveLength(1);
+  });
+});
+
+/**
+ * [#38875] A node whose conditioned out-edges both hold, the first leading to
+ * an approval, is refused at save and publish — the sequential twin of the
+ * fan-out refusal above, by the same ruling. Measured before the rule on the
+ * witness rig: the flow registered and ran, `a_review` opened and parked the
+ * run, `b_review` never opened, and after `a_review`'s decision the run
+ * completed with `b_review` never run, no error anywhere. The rule lives
+ * beside the fan-out rule (`flow-concurrent-pause.ts`), so every door that
+ * parses a flow refuses it; pinned here at the metadata door with the ADR-0112
+ * envelope, and at `registerFlow`.
+ *
+ * ⚠️ Direction, measured: on a spec built without the rule the active save,
+ * the draft save and the registration below all succeed (RED); the control is
+ * green on both.
+ */
+describe('[#38875] a branch that parks the run, taken before a sibling, is refused at publish', () => {
+  const PKG = 'app.crm';
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let protocol: any;
+
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  /** Real kernel, real ObjectQL engine and metadata protocol, real automation engine, the real approvals plugin. */
+  async function boot() {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.use(new ApprovalsServicePlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    protocol = kernel.getService('protocol');
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    (ql.registry as any).installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app', namespace: 'crm' }, 'authored');
+    await ql.syncSchemas();
+  }
+  const rows = async (name: string) =>
+    (await ql.find('sys_metadata', { where: { type: 'flow', name }, context: { isSystem: true } })) as any[];
+  const refusalText = (err: any) => JSON.stringify({ message: err?.message, issues: err?.issues ?? err?.details });
+  const LEAD = 'Node `x1` takes edge `c1` (`x1` → `a_review`) before `c2` (`x1` → `b_review`)';
+
+  it('an active save is refused with 422 INVALID_METADATA, naming the node, the parking branch and the untaken edge', async () => {
+    await boot();
+    const err = await protocol.saveMetaItem({
+      type: 'flow', name: 'branches_active', item: conditionedBranchesBothTrue('branches_active'), packageId: PKG,
+    }).catch((e: any) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+    expect(refusalText(err)).toContain(LEAD);
+    expect(refusalText(err)).toContain('reaches `a_review` (`approval`), a node that parks the run');
+    expect(await rows('branches_active')).toEqual([]);
+  });
+
+  it('a draft save is refused too: the flow schema is judged at every save, a draft included', async () => {
+    await boot();
+    const err = await protocol.saveMetaItem({
+      type: 'flow', name: 'branches_draft', item: conditionedBranchesBothTrue('branches_draft'), packageId: PKG, mode: 'draft',
+    }).catch((e: any) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+    expect(refusalText(err)).toContain(LEAD);
+    expect(await rows('branches_draft')).toEqual([]);
+  });
+
+  it('the engine refuses to register it, so a stored copy never runs either', () => {
+    const automation = new AutomationEngine(silent);
+    installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
+    expect(() => automation.registerFlow('branches_engine', conditionedBranchesBothTrue('branches_engine'))).toThrow(LEAD);
+  });
+
+  it('CONTROL: the branch that parks taken last publishes', async () => {
+    await boot();
+    const out = await protocol.saveMetaItem({
+      type: 'flow', name: 'branches_last', item: pausingBranchLast('branches_last'), packageId: PKG,
+    });
+    expect(out.success).toBe(true);
+    expect((await rows('branches_last')).filter((r) => r.state === 'active')).toHaveLength(1);
   });
 });
