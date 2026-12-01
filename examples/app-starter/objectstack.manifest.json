@@ -1,0 +1,4 @@
+{
+  "$schema": "https://schemas.objectstack.dev/template-manifest.json",
+  "businessFunctions": ["sales", "customer_service", "collaboration"]
+}
