@@ -1,5 +1,6 @@
 ---
 '@objectstack/metadata-protocol': patch
+'@objectstack/metadata-core': patch
 ---
 
 fix(metadata-protocol): concurrent saves on a connection with no transaction no longer collide on the history event number
@@ -20,3 +21,5 @@ When concurrent writes still keep the history row out, the save answers `409 CON
 None of these answers says "no record was written" about a row that was written. A history insert that fails for another reason (a dropped connection, say) is answered as before.
 
 Connections that give a transaction (Postgres, MySQL, file SQLite, the in-memory driver) are unchanged: one attempt, and a refused history row rolls the whole save back.
+
+In `@objectstack/metadata-core`, the `sys_metadata_history` object's docblock now says that `event_seq` is derived inside a transaction only where the connection gives one.
