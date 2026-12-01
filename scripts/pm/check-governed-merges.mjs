@@ -1257,6 +1257,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ the SIZE predicate: over the human-merge line threshold, whatever the paths': 44,
   '⭐ #18989: the guard is the CALLER\'s name, and the mirror is pinned to its owner': 16,
   '⭐ #19036: the sweep lists an OVERSIZED landing beside the governed ones': 20,
+  // The per-card count (ruling 7303003476): the split case both ways, its control, the card-limb words, the lift,
+  // the unread reading, the modes that read no card, `pullCardReading`'s refusals and counting, and the sweep's words.
+  '⭐ the per-card count (ruling 7303003476): a pull under the line is over it when its card totals more': 10,
   '⭐ the FORK predicate: head repo ≠ base repo is a proposal, never a delivery': 6,
   '⭐ the argv is CLOSED: a flag the mode does not read, or a second repository beside a bare --pr, is refused': 22,
   'the per-row repository scope (ruled B2, 2026-10-13)': 20,
@@ -1291,8 +1294,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // Raised 36 → 37 with the low-risk skills arm battery (#33501), 37 → 38 with its post-merge leg (#33603),
 // 38 → 39 with the weekly audit card's battery (#33814), 39 → 40 with the arm's ADR leg (#33539),
 // 40 → 41 with the guard-instrument rows and the `.claude/**` declaration split (#35321), 41 → 42 with the
-// stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612).
-const SELF_TEST_BATTERY_FLOOR = 43;
+// stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612), 43 → 44 with the per-card count
+// (ruling 7303003476).
+const SELF_TEST_BATTERY_FLOOR = 44;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3785,7 +3789,7 @@ export function renderSizeLines(size) {
   const own = `${s.changedLines} changed line(s) (+${s.additions} / -${s.deletions})`;
   if (!s.exceeds) return `  size: ${own} ≤ ${t} — under the human-merge threshold (generated files included in the count).${card}`;
   // Over BY THE CARD alone (ruling 7303003476): the pull's own number is under, and the verdict says so.
-  const reading = s.exceedsBy === 'card' ? `${own} on this pull, and its card's pulls total more (below),` : own;
+  const reading = s.exceedsBy === 'card' ? `the card total (below; this pull alone ${own})` : own;
   if (s.lifted) {
     return (
       `  ✅  SIZE LIFTED — ${reading} > ${t}, over the human-merge line, and an authorized APPROVED review lifts it\n` +
@@ -10730,6 +10734,58 @@ async function selfTest() {
       : respondWith({ changed_files: 1, additions: 1, deletions: 0, ...pullFrom('someone/r') })) });
   assert('⭐ --pr-reads-the-head-repo-off-its-own-GET-and-the-check-run-count-off-the-head-sha-on-the-same-channel',
     forkWalk.ok === true && forkWalk.fork.isFork === true && forkWalk.fork.headRepo === 'someone/r' && forkWalk.checks.total === 0 && forkWalk.checks.sha === 'feedface0001', JSON.stringify({ fork: forkWalk.fork, checks: forkWalk.checks }));
+
+  // ── ⭐ the per-card count (ruling 7303003476): the line is counted per card ─
+  //
+  // A pull under the line is over it when the open and merged pulls naming its
+  // card total more — the split case, two 2,000-line pulls on one card, is over
+  // in BOTH. `--pr` reads the total (`pullCardReading`, `card-size.mjs`) and
+  // hands it to `sizeVerdict` as `size.card`; `--test` and `--branch` read none
+  // and say so; the sweep says why it does not.
+  battery('⭐ the per-card count (ruling 7303003476): a pull under the line is over it when its card totals more');
+  const CARD_LINE = HUMAN_MERGE_LINE_THRESHOLD;
+  const cardNames = (pull) => [...String(pull?.body ?? '').matchAll(/(?:Fixes|Part of)\s+#(\d+)/g)].map((m) => Number(m[1]));
+  const cardRow = (number, body, add, extra = {}) => ({ number, state: 'open', merged_at: null, created_at: `2026-11-0${number % 9 + 1}T00:00:00Z`, additions: add, deletions: 0, body, head: { ref: 'x' }, ...extra });
+  const cardReaders = (rows, { loaded = true, named = true } = {}) => async () => (!loaded ? { available: false, reason: 'fixture: the guard did not load' } : {
+    available: true,
+    recognisers: named ? { available: true, namedCards: cardNames } : { available: true },
+    guard: {
+      makePullReader: () => async (n) => ({ view: cardPullView(rows.find((r) => r.number === n)) }),
+      makeTimelineReader: () => async () => rows.map((r) => ({ event: 'cross-referenced', source: { issue: { number: r.number, pull_request: {}, repository: { full_name: 'o/r' } } } })),
+    },
+  });
+  const splitA = cardRow(301, 'Part of #77', 2000);
+  const splitB = cardRow(302, 'Fixes #77', 2000);
+  const readA = await pullCardReading({ view: cardPullView(splitA), slug: 'o/r', readers: cardReaders([splitA, splitB]), api: {} });
+  const readB = await pullCardReading({ view: cardPullView(splitB), slug: 'o/r', readers: cardReaders([splitA, splitB]), api: {} });
+  const verdictA = testVerdict(['src/a.ts'], { repo: REPO, size: { additions: 2000, deletions: 0, card: readA } });
+  const verdictB = testVerdict(['src/b.ts'], { repo: REPO, size: { additions: 2000, deletions: 0, card: readB } });
+  assert('⭐ the-split-case-two-2000-line-pulls-on-one-card-are-OVER-the-line-in-BOTH-and-each-lands-by-human-merge',
+    readA.measured && readB.measured && verdictA.size.exceeds && verdictB.size.exceeds && landsByHumanMerge(verdictA) && landsByHumanMerge(verdictB) &&
+      verdictA.size.exceedsBy === 'card' && verdictA.size.changedLines === 2000, JSON.stringify({ a: verdictA.size.exceedsBy, b: verdictB.size.exceedsBy, readA }));
+  assert('control: a-2000-line-pull-alone-on-its-card-is-under-and-the-card-reading-rides-on-the-verdict',
+    (() => { const alone = testVerdict(['src/a.ts'], { repo: REPO, size: { additions: 2000, deletions: 0, card: { measured: true, cards: [], exceeds: false, over: [] } } }); return alone.size.exceeds === false && alone.size.exceedsBy === null && alone.size.card?.measured === true && !landsByHumanMerge(alone); })());
+  assert('a-pull-over-the-line-on-its-own-number-says-exceedsBy-pull-whatever-its-card-reads',
+    sizeVerdict({ additions: CARD_LINE + 1, deletions: 0, card: { measured: true, cards: [], exceeds: false } }).exceedsBy === 'pull');
+  assert('⛔ an-UNREAD-card-reading-never-raises-or-lowers-exceeds-here-each-caller-refuses-on-it',
+    (() => { const v = sizeVerdict({ additions: 10, deletions: 0, card: { measured: false, reason: 'r' } }); return v.exceeds === false && v.card.measured === false; })());
+  assert('⭐ the-LIFT-lifts-a-card-limb-exceed-too-an-authorized-approval-on-this-pull-lands-it-through-the-seat',
+    (() => { const v = sizeVerdict({ additions: 10, deletions: 0, card: readA }, authorizedVerdict([{ login: 'os-zhuang', commitId: LIFT_SHA }])); return v.exceeds === true && v.lifted !== null && sizeLimbFires(v) === false; })());
+  const cardWords = renderSizeLines(verdictA.size);
+  assert('the-words-say-the-CARD-total-put-it-over-name-the-card-its-pulls-and-the-ruling',
+    cardWords.includes('the card total (below; this pull alone 2000 changed line(s)') && cardWords.includes('card #77: 4000 changed line(s) across 2 pull(s)') && cardWords.includes('OVER the line BY THE CARD') && cardWords.includes('7303003476'), cardWords);
+  assert('⛔ --test-and---branch-read-no-card-and-SAY-so-a-silent-leg-would-read-as-a-clearance',
+    renderTestVerdict(testVerdict(['src/x.ts'], { repo: REPO, size: { additions: 10, deletions: 0 } })).includes('card total: NOT MEASURED'));
+  assert('⛔ pullCardReading-fails-closed-when-the-guard-or-the-naming-relation-did-not-load',
+    (await pullCardReading({ view: cardPullView(splitA), slug: 'o/r', readers: cardReaders([], { loaded: false }), api: {} })).measured === false &&
+      (await pullCardReading({ view: cardPullView(splitA), slug: 'o/r', readers: cardReaders([], { named: false }), api: {} })).measured === false &&
+      (await pullCardReading({ view: cardPullView(splitA), slug: 'o/r', readers: async () => { throw new Error('boom'); }, api: {} })).measured === false);
+  assert('a-closed-unmerged-sibling-does-not-count-toward-the-card-and-a-merged-one-does',
+    (await pullCardReading({ view: cardPullView(splitA), slug: 'o/r', readers: cardReaders([splitA, { ...splitB, state: 'closed' }]), api: {} })).exceeds === false &&
+      (await pullCardReading({ view: cardPullView(splitA), slug: 'o/r', readers: cardReaders([splitA, { ...splitB, state: 'closed', merged_at: '2026-11-05T00:00:00Z' }]), api: {} })).exceeds === true);
+  const sweepWords = renderReport({ window: { since: '2026-11-30T00:00:00Z' }, repos: [], scanned: 0, entries: [], lookups: 0 });
+  assert('the-sweep-says-it-reads-no-card-totals-and-names-where-the-per-card-line-is-held',
+    sweepWords.includes('does NOT read card totals') && sweepWords.includes('--handoff'), sweepWords.slice(0, 400));
 
   // ── ⭐ #19036: the sweep lists an OVERSIZED landing beside the governed ones ─
   //

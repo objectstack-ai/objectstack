@@ -56,14 +56,15 @@
  * refusal.
  */
 
+import { readFileSync } from 'node:fs';
 import process from 'node:process';
 import { isEntrypoint } from '../invoked-as.mjs';
 
-/** The labels that make a card a parent of work (an epic or tracker), exempt from accumulating. ⛔ A mirror of `card-pick.mjs`'s `PARENT_LABELS`, pinned equal by the self-test (that file cannot be imported at module scope here). */
+/** The labels that make a card a parent of work (an epic or tracker), exempt from accumulating. ⛔ A mirror of `card-pick.mjs`'s `PARENT_LABELS`, pinned equal by the self-test (that file's import graph reaches back here, so it is read as text). */
 export const CARD_EXEMPT_LABELS = Object.freeze(['pm:epic', 'tracking']);
 
 /** The citation every card reading carries. */
-export const CARD_SIZE_RULING = 'ruling 7303003476 on objectstack#38296 (per card: open and merged pulls naming it, epic/tracker cards exempt)';
+export const CARD_SIZE_RULING = 'ruling 7303003476: per card, the open and merged pulls naming it; epic/tracker cards exempt';
 
 /** How many cross-referenced pulls one card reading reads before it refuses rather than answer on a subset. */
 export const CARD_SIBLING_CAP = 60;
@@ -292,11 +293,15 @@ async function selfTest() {
   const lab = (name, at, event = 'labeled') => ({ event, label: { name }, created_at: at });
 
   let B = 'the mirror: CARD_EXEMPT_LABELS equals card-pick PARENT_LABELS';
+  // Read as TEXT, never imported: card-pick's graph reaches `check-governed-merges.mjs`, which imports this file, and
+  // an import from inside this self-test's top-level await deadlocks on that cycle (measured).
   try {
-    const cardPick = await import('./card-pick.mjs');
-    t(B, 'equal, in order', JSON.stringify(cardPick.PARENT_LABELS) === JSON.stringify(CARD_EXEMPT_LABELS), JSON.stringify(cardPick.PARENT_LABELS));
+    const text = readFileSync(new URL('./card-pick.mjs', import.meta.url), 'utf8');
+    const m = text.match(/export const PARENT_LABELS = Object\.freeze\((\[[^\]]*\])\);/);
+    const theirs = m ? JSON.parse(m[1].replace(/'/g, '"')) : null;
+    t(B, 'equal, in order', JSON.stringify(theirs) === JSON.stringify(CARD_EXEMPT_LABELS), JSON.stringify(theirs));
   } catch (error) {
-    t(B, 'card-pick.mjs loads', false, String(error?.message ?? error));
+    t(B, 'card-pick.mjs reads', false, String(error?.message ?? error));
   }
 
   B = 'cardPullView reads the REST row and nothing else';
