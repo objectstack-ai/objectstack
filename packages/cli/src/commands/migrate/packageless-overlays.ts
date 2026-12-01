@@ -66,7 +66,7 @@ function reasonOf(row: CensusRow): string {
     case 'cannot_declare':
       // [#30261] Its shape refuses the `overrides` key, so the move's declared save can never land.
       return (row.type === 'view'
-        ? 'it is a view container (list/listViews/form/formViews), and only a single view can declare an override, '
+        ? 'it is a view container (list/listViews), and only a single view can declare an override, '
         : 'its shape cannot carry an `overrides` declaration, ')
         + 'so it cannot be moved as one. Left as it is: '
         + (row.type === 'view'
