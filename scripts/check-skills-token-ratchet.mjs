@@ -1232,7 +1232,7 @@ export const CEILINGS = new Map([
   // 「发布版 skills/objectstack-pm-dispatch 删」). A row for a file the walk cannot
   // read is red, not a skip (#4690), so the rows go with the files; the bundle
   // total drops by the two ceilings, which is the ratchet's ordinary direction.
-  // 4607 -> 2241 (#34770): the entry becomes a router. It keeps four first checks, the calling
+  // 4607 -> 2240 (#34770): the entry becomes a router. It keeps four first checks, the calling
   // convention as one type-checked block (a find, a system read, an aggregate) with the
   // closed-set rule and the operator names as one list, seven traps (each is accepted and
   // answers, wrong or slow, with no error), `## Full-Text Search` (no rules file holds it and
@@ -1241,13 +1241,16 @@ export const CEILINGS = new Map([
   // rules files (rows below), the contract (`data/filter.zod.ts` describes each operator,
   // `data/data-engine.zod.ts` holds each method's option keys, and the engine's refusal of an
   // unknown key prints the legal ones) or the published query-syntax page. No row rises and
-  // no row is added; `rules/filters.md` falls 5 with it (row below). The file is 18455 bytes
-  // (18428 priced) -> 8989 (8962 priced) -> 2241 tokens, pinned AT the measurement; with the
-  // filters row the sum of all ceilings falls by 2371.
+  // no row is added; `rules/filters.md` falls 5 with it (row below). The router was first
+  // measured at 8989 bytes; the parity round then put back, paid in the entry, the
+  // `$icontains` example of the case-sensitivity trap and the stored-mirror prescription for a
+  // search by a related record's title. The file is 18455 bytes (18428 priced) -> 8984 (8957
+  // priced) -> 2240 tokens, pinned AT the measurement; with the filters row the sum of all
+  // ceilings falls by 2372.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8962 / 4)
-  ['skills/objectstack-query/SKILL.md', 2241], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2366 (was 4607)
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8957 / 4)
+  ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —
   // priced `src/views/**`, `src/apps/**`, dashboards and reports but never the

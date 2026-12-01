@@ -42,7 +42,7 @@ declare const engine: IDataEngine;
 declare const name: string;
 const rows = await engine.find('task', {
   where: { status: { $in: ['open', 'blocked'] }, title: { $icontains: 'launch' } },
-  fields: ['title', 'status', 'owner_id'], // owner_id: the foreign key `expand` reads
+  fields: ['title', 'status', 'owner_id'], // owner_id, the record owner ("assignee"), is the key `expand` reads
   orderBy: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'desc' }],
   limit: 20,
   expand: { owner_id: { object: 'user', fields: ['name', 'email'] } },
@@ -69,9 +69,7 @@ value or the protocol's `findData` `query`, never an engine bag.
 Operators, one example each in [filter rules](./rules/filters.md#operator-reference): `$eq`
 `$ne` `$gt` `$gte` `$lt` `$lte` `$in` `$nin` `$between` `$contains` `$notContains`
 `$startsWith` `$endsWith` `$icontains` `$like` `$ilike` `$null` `$exists` `$empty`. A bare
-value is equality, sibling keys AND, `$and` / `$or` take arrays and `$not` one condition. A
-condition under a relation field filters by the related record:
-`{ customer: { country: 'US' } }`.
+value is equality, sibling keys AND, `$and` / `$or` take arrays and `$not` one condition.
 
 ## Traps
 
@@ -80,20 +78,20 @@ Each is accepted and answers, wrong or slow, with no error.
 1. **A read with no `context` runs as whatever identity the caller carried.** In a hook, job
    or endpoint the org-scoping hooks then return **fewer rows**, indistinguishable from
    "there is no data". Pass `{ isSystem: true }` for a system read, otherwise the caller's
-   own context. On a read it sits in the bag or in a trailing `{ context }` argument, which
-   wins.
+   own context. On a read it may also be a trailing `{ context }` argument, which wins.
 2. **`$contains`, `$notContains`, `$startsWith` and `$endsWith` compare CASE-SENSITIVELY.**
-   Text a user typed wants `$icontains` (ASCII folding only).
+   Text a user typed wants `$icontains` (ASCII folding only):
+   `{ email: { $icontains: '@company.com' } }`.
 3. **A column with no value fails every ordering test**, in `where`, a measure's `filter` and
    `having` alike: `{ amount: { $lte: 0 } }` skips the rows with no amount. Say
    `{ $or: [{ amount: { $lte: 0 } }, { amount: { $null: true } }] }`. And `$null` misses a
    text field saved blank: `{ notes: { $empty: true } }` judges by the declared type (null,
    plus `''` on text, `[]` on a multi-value field).
-4. **`expand` reads the foreign key off each row.** A projection that drops it
-   (`fields: ['title']` beside `expand: { project: … }`) returns rows with no related data.
-   A key is a relation field (`lookup`, `master_detail`, `user`, `tree`); the engine skips
-   any other. Of a nested value only `fields`, `where` and a further `expand` (three levels)
-   take effect: to page or sort related records, query the related object.
+4. **`expand` reads the foreign key off each row.** A projection that drops it returns rows
+   with no related data. A key is a relation field (`lookup`, `master_detail`, `user`,
+   `tree`); the engine skips any other. Of a nested value only `fields`, `where` and a
+   further `expand` (three levels) take effect: to page or sort related records, query the
+   related object.
 5. **A page needs `orderBy`, and a keyset must match it.** Unsorted pages are not stable.
    Deep or infinite scroll is keyset paging, a `where` on the sort key past the last row
    seen, in the sort's direction (`$lt` under `desc`, `$gt` under `asc`), plus `limit`:
@@ -123,9 +121,10 @@ Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
 set is `400 INVALID_FIELD`. `count` and `aggregate` take the same pair, applied before
 counting or grouping.
 
-- **`search` never traverses.** `searchFields: ['project_id.name']` is refused. Mirror the
-  related title into a **stored** field of the queried object and search that
-  (**objectstack-data → Search Fields**).
+- **`search` never traverses**: a dotted path (`project_id.name`) is refused, and a relation
+  condition in `where` is a filter, not a search. To search by a related record's title,
+  mirror it into a **stored** field of the queried object (**objectstack-data → Search
+  Fields**) and name that: `searchFields: ['title', 'project_name']`.
 - **Six knobs validate, then do nothing**: `fuzzy`, `boost`, `operator`, `minScore`,
   `language`, `highlight` of the object form `search: { query, fields }`.
 
@@ -137,7 +136,7 @@ counting or grouping.
 | Removed | Write |
 |:--|:--|
 | `query.cursor` | keyset paging (trap 5) |
-| `query.joins` | `expand` to display, a relation condition in `where` to filter |
+| `query.joins` | `expand` to display; to filter, a condition under the relation field: `{ customer: { country: 'US' } }` |
 | `query.distinct` | `groupBy` the fields: one row per unique combination |
 | `query.windowFunctions` | report or dashboard metadata, or rank in app code |
 | aggregation `distinct: true` | `count_distinct` |
@@ -153,4 +152,3 @@ counting or grouping.
 | The whole language with examples | https://objectstack.ai/docs/protocol/objectql/query-syntax |
 | A list view's or nav item's `filter` (`VIEW_FILTER_OPERATORS`: `equals`, `icontains`, `is_null`, …), a dataset measure's `filter`, dashboards, reports | **objectstack-ui** |
 | Fields, indexes for sort keys, `searchableFields` | **objectstack-data** |
-| A business question answered from the app's records | **objectstack-ask** |
