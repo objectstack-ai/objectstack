@@ -233,16 +233,20 @@ names, a skill's `context` over MCP, `os validate` rules:
 
 ## Knowledge Sources (RAG)
 
-A RAG source is a **`knowledge_source`** metadata item (`KnowledgeSourceSchema`
-in `@objectstack/spec/ai`). Ship it in a package (`knowledgeSources`,
-`*.knowledge-source.ts` / `.yml`) or author it in Studio or over MCP;
-`KnowledgeServicePlugin({ sources })` and `registerSource` are a second door for
-the same schema. A source is identified by its package and `name`; the ☁️
-`search_knowledge` tool lists a package's source to agents as `NAMESPACE-NAME`
-(bare for one no package holds). A shipped item mounts the
-knowledge service and its store; where an app ships none, a run-time save is
-refused (`503 SERVICE_UNAVAILABLE`, nothing written) until you add
-`requires: ['knowledge']` to the stack and restart the server.
+A RAG source is a **`knowledge_source`** metadata item. Ship it in a package
+(`knowledgeSources`, `*.knowledge-source.ts` / `.yml`) or author it in Studio
+or over MCP; `KnowledgeServicePlugin({ sources })` and `registerSource` are a
+second door for the same schema. A source is identified by its package and
+`name`; the ☁️ `search_knowledge` tool lists a package's source to agents as
+`NAMESPACE-NAME` (bare for one no package holds). A shipped item mounts the
+knowledge service, which does not enable it: the service is
+**held** until an embedder provider is saved, the deployment's store is
+mounted, and the server restarts. Held sources are listed, never built or
+searched: `search_knowledge` is not offered, and a search or a run-time save
+answers `503 SERVICE_UNAVAILABLE` naming the missing half (nothing written).
+`os knowledge status` prints the state and why; `os knowledge rebuild` exits 1
+with it. Where an app ships none, the save answers that `503` until you add
+`requires: ['knowledge']`, restart, save an embedder provider and restart again.
 
 **A source is an egress and cost decision.** Its first build sends every listed
 field of every matching record to the embedding provider and keeps the text (and
@@ -259,6 +263,7 @@ object or field, when you may not search that object or query a field it reads.
 | `source.object` | The object whose records are indexed |
 | `source.content` | Non-empty list of the fields whose text is indexed, in order. `'*'` is refused: it would also send fields added later. Never ids or system fields |
 | `source.metadataFields` | Fields kept for search-time filtering (`status`, `owner_id`, `tags`) |
+| `source.documentBy` | The document unit: the single-valued `lookup` / `master_detail` field, listed in `metadataFields`, that links each record to its parent (a clause to its policy). Any other field is refused. Setting it rebuilds nothing; newly listing the field rebuilds the source in place |
 | `source.where` | ObjectQL `where`: keeps drafts and archived rows out |
 | `source.split` | How documents are cut into passages (below) |
 | `source.retrieval.mode` | `'vector'` (by meaning), `'keyword'` (by words: codes, clause numbers) or `'hybrid'`; omitted: the store's default (`hybrid` on `turso`, `pgvector`). A mode the store lacks fails a run-time save; shipped, every search (503). `memory` runs none |
@@ -321,6 +326,12 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 - **Attachment text goes through a field.** A `file` field in `content` adds
   no file text. Have the flow, hook or import that extracts the text write it
   to a `textarea` field (`contract.attachment_text`), and list that field.
+- **An app that cuts its own passages** writes each as a child record and
+  indexes the child object with `split: { strategy: 'whole' }` and
+  `documentBy`. The index stays one record = one document; `documentBy` is
+  the unit `granularity: 'record'` counts in `topK` and groups by unless
+  `groupBy` is sent (the parent is the hit's `groupValue`; a record with no
+  parent is its own hit).
 
 **Splitting (`split`).** The knowledge service cuts each document into passages
 for a store declaring `capabilities.chunks`; any other store receives whole
@@ -335,7 +346,7 @@ required; an omitted `split` means `recursive`:
 - `whole`: one passage per document. For short records only: a document over
   the embedder's input budget is removed from the index and reported.
 
-`maxChars`, the longest passage in characters (`whole` ignores it), overrides
+`maxChars`, in characters (`whole` ignores it), overrides
 the **Longest passage** setting (`knowledge.chunk_target`, else 800); the
 embedder's input limit can lower it. Adjacent pieces shorter than `minChars`
 (default 200) are merged in `recursive` text and in a `markdown` section that

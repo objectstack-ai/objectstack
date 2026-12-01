@@ -249,6 +249,7 @@
     "FLOW_SCREEN_COPY_KEYS (const)",
     "FLOW_SCREEN_FIELD_COPY_KEYS (const)",
     "FLOW_TERMINAL_MESSAGE_KEYS (const)",
+    "FORM_TYPE_SWITCH_MIGRATION_ID (const)",
     "FacetConfig (type)",
     "FacetConfigParsed (type)",
     "FacetConfigSchema (const)",

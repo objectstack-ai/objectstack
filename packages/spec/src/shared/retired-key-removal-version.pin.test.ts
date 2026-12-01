@@ -724,6 +724,18 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
       'permission-view-all-fields-beside-record-bypass',
     ),
   ],
+  // Protocol 19's form move (ADR-0159 card ⑤b, part 1): no tombstone yet (that
+  // is part 2), so the D3 entries are what an author and an operator meet.
+  'view-forms-to-form-items': [
+    semantic('D3 view-forms-move-to-form-type', 'view-forms-move-to-form-type', 'view-forms-to-form-items'),
+  ],
+  'translation-view-form-tails-to-forms': [
+    semantic(
+      'D3 translation-form-tails-move-to-forms',
+      'translation-form-tails-move-to-forms',
+      'translation-view-form-tails-to-forms',
+    ),
+  ],
 };
 
 /** Every major a prescription names as a release: `@objectstack/spec N[.x.y]` or `protocol N`. */

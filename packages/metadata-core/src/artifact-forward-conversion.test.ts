@@ -55,6 +55,10 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
   'permission-view-all-fields-beside-record-bypass',
 ];
 
+/** The door's TYPE-MOVE refusals (`TYPE_MOVES_NOT_REPLAYED_HERE`): the major-19 form move and its
+ *  translation companion stay with the switch (#37112 PR 1); pinned in the package-body test. */
+const DOOR_TYPE_MOVES: readonly string[] = ['view-forms-to-form-items', 'translation-view-form-tails-to-forms'];
+
 const versionTriple = (v: string): [number, number, number] =>
   v.split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10)) as [number, number, number];
 
@@ -69,7 +73,7 @@ function compareVersions(a: string, b: string): number {
 function openedByRule(floor: string): Map<string, string> {
   const opened = new Map<string, string>();
   for (const c of ALL_CONVERSIONS) {
-    if (c.retiredFromLoadPath !== true || DOOR_DEFAULT_FLIPS.includes(c.id)) continue;
+    if (c.retiredFromLoadPath !== true || DOOR_DEFAULT_FLIPS.includes(c.id) || DOOR_TYPE_MOVES.includes(c.id)) continue;
     if (compareVersions(floor, c.retiredAfter) <= 0) opened.set(c.id, c.retiredAfter);
   }
   return opened;

@@ -269,6 +269,12 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
    * Every write enforces the spec invariants: snake_case `id`, an explicit
    * `type`, and the caller-provided field clears — editing a legacy item
    * IS its migration to spec shape. `omit` names keys the write REMOVES.
+   *
+   * A key an update clears to `undefined` (the `clearedTargetPatch` keys, a
+   * legacy `object` / `href`) is REMOVED too, never kept with an `undefined`
+   * value: the editor's live spec check judges this buffer, and a strict
+   * schema refuses a present key whatever its value, while the save's JSON
+   * drops it — so a kept key is a banner on a body that saves clean.
    */
   const patch = (updates: Record<string, unknown>, omit: ReadonlyArray<string> = []) => {
     const nextType = (updates.type ?? node.type ?? navType ?? undefined) as string | undefined;
@@ -279,6 +285,7 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
       ...updates,
     };
     for (const key of omit) delete next[key];
+    for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key];
     onPatch(writeAt(draft, hops, next as NavItem));
   };
 

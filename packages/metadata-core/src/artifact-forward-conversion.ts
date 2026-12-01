@@ -480,8 +480,38 @@ const DEFAULT_FLIPS_NOT_REPLAYED_HERE: readonly string[] = [
 ];
 
 /**
+ * Registry entries this door never replays because they MOVE an item between
+ * metadata types, which the switch owns — not a default flip, and not a key a
+ * floor can date. Read wherever {@link DEFAULT_FLIPS_NOT_REPLAYED_HERE} is, and
+ * for the same reason: a conversion this door names stays with the strict
+ * parse (and, for these, the projection) whatever the artifact's floor says.
+ *
+ * - `view-forms-to-form-items` (protocol 19, ADR-0159 D7, #37112): moves each
+ *   form a package authors in `views[]` to `forms[]`, and deletes an internal
+ *   record form. Replayed here it would change what an INSTALLED package ships
+ *   at boot — its forms served as `form` items, its internal record forms gone
+ *   — before any deployment ran the switch, beneath the stored rows the
+ *   switch's census reasons about (a `.custom` override, a withdrawal) as a
+ *   package that ships them in the old shape. The ruling for PR 1 of #37112 is
+ *   one rule: nothing old-shape moves outside the switch before 19. A package
+ *   keeps its forms in `views[]`, read through the projection (ADR-0159 D5),
+ *   exactly as a stored row does (`STORED_ROWS_NOT_REWRITTEN`,
+ *   `@objectstack/spec`). The seam is decided again with the tombstone (PR 2).
+ * - `translation-view-form-tails-to-forms` (protocol 19, ADR-0159 D8): the
+ *   move's companion. A package that keeps its form in `views[]` keeps the
+ *   `_views` tail that form is read through.
+ */
+const TYPE_MOVES_NOT_REPLAYED_HERE: readonly string[] = [
+  'view-forms-to-form-items',
+  'translation-view-form-tails-to-forms',
+];
+
+/** Every id this door refuses by name, whatever the floor: the default flips and the type moves. */
+const REFUSED_HERE: readonly string[] = [...DEFAULT_FLIPS_NOT_REPLAYED_HERE, ...TYPE_MOVES_NOT_REPLAYED_HERE];
+
+/**
  * The window for a floor at or above the runtime label, decided per entry.
- * `closed` is the ids the door must NOT replay — {@link DEFAULT_FLIPS_NOT_REPLAYED_HERE}
+ * `closed` is the ids the door must NOT replay — {@link REFUSED_HERE}
  * (read first, whatever an entry's version says), every live entry, and every
  * retired entry the floor postdates. Two halves open the rest:
  *
@@ -500,12 +530,12 @@ const DEFAULT_FLIPS_NOT_REPLAYED_HERE: readonly string[] = [
 function idsTheFloorPostdates(
   floor: [number, number, number],
 ): { closed: string[]; opened: ArtifactReplayedRetirement[]; majorStep: string[] } | null {
-  const closed = [...DEFAULT_FLIPS_NOT_REPLAYED_HERE];
+  const closed = [...REFUSED_HERE];
   const opened: ArtifactReplayedRetirement[] = [];
   const majorStep: string[] = [];
   const firstReleaseOfMajor = floor[1] === 0 && floor[2] === 0;
   for (const conversion of ALL_CONVERSIONS) {
-    if (DEFAULT_FLIPS_NOT_REPLAYED_HERE.includes(conversion.id)) continue;
+    if (REFUSED_HERE.includes(conversion.id)) continue;
     if (conversion.retiredFromLoadPath !== true) {
       closed.push(conversion.id);
       continue;
@@ -564,7 +594,7 @@ export function applyArtifactForwardConversions<T>(
   }
 
   let verdict: ArtifactForwardConversionVerdict;
-  let excludeConversionIds: readonly string[] = DEFAULT_FLIPS_NOT_REPLAYED_HERE;
+  let excludeConversionIds: readonly string[] = REFUSED_HERE;
   let replayedRetirements: ArtifactReplayedRetirement[] = [];
   if (!floor) {
     verdict = 'converted-undeclared';

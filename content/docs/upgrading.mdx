@@ -151,6 +151,19 @@ the command that resolves it. Nothing is skipped silently — "shrug and serve" 
 the state that gate exists to delete. The refusal happens before the HTTP port
 binds, so a refused boot is a boot that never served traffic.
 
+**A protocol major can also move stored metadata between types.** At 19,
+forms leave `view` and become their own type; a deployment's stored forms in
+an old shape move with the major's switch, all or nothing:
+
+```bash
+os migrate protocol --to 19           # preview: what moves, and whether it can switch
+os migrate protocol --to 19 --apply --yes   # move them, check again, record the switch
+```
+
+A row that holds the switch is listed with the action for its cause, taken on
+the release you are running. See
+[What the upgrade command writes](/docs/deployment/stored-forms-upgrade#what-the-upgrade-command-writes).
+
 ### A runtime move can still force metadata edits
 
 The table at the top of this page says a runtime move does not touch your
