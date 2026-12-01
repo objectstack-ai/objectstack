@@ -43,7 +43,7 @@ import { defineSkill } from '@objectstack/spec';
 export default defineSkill({
   name: 'crm_case_management',
   label: 'Case Management',
-  instructions: 'Check for a duplicate case first.',
+  instructions: 'Check for duplicates first.',
   tools: ['query_records', 'action_crm_escalate_case'],
   triggerConditions: [{ field: 'objectName', operator: 'eq', value: 'support_case' }],
 });
@@ -56,12 +56,11 @@ export default defineSkill({
   `'both'`) names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
 - **Every `tools` name resolves** to a platform tool
-  (`PLATFORM_PROVIDED_TOOL_NAMES` and its siblings in
-  `@objectstack/spec/system`), an `action_<name>` this stack exposes (or
-  `action_*`) or a `stack.tools` record, or `os validate` warns
-  (`ai-skill-tool-unresolved`). Over MCP a skill is its `instructions`, as a
-  prompt: the HTTP door offers it only when the server lists every tool it
-  binds.
+  (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), an
+  `action_<name>` this stack exposes (or `action_*`) or a `stack.tools` record,
+  or `os validate` warns (`ai-skill-tool-unresolved`). Over MCP a skill is its
+  `instructions`, as a prompt: the HTTP door offers it only when the server
+  lists every tool it binds.
 - **`triggerConditions`** ☁️ route on context the client reports (`appName`,
   `objectName`, `recordId`, `selectionKind`, `userRole`): never access control,
   and a skill has no `permissions` key.
@@ -79,6 +78,8 @@ An Action reaches AI only when it opts in, `ai: { exposed: true, description }`
   UI-only, and in-app ☁️ a destructive one (`mode: 'delete'`,
   `variant: 'danger'`, unless `ai.requiresConfirmation` says otherwise) is
   skipped unless the host runs `enableActionApproval: true`.
+- **`confirmText` is dialog copy**: it gates no AI call;
+  `ai.requiresConfirmation: true` does.
 - **No page declares an AI button**: the shell's 「问 AI」 entry opens the
   assistant on the current record. Write no action.
 
@@ -92,7 +93,7 @@ the agent acts for confirms:
 
 - **Never send `confirm` to `run_action` or `resume_run`**: such a call is
   refused, on every action.
-- The call is handed to the person, who decides in the app:
+- The call is handed to the person, who decides in the app: at every AI door,
   `status: 'pending_confirmation'` with a `pendingId` is a success, so relay
   its message and do not retry. A host with no pending-confirmation service
   (the open build ships none) refuses 428,
@@ -145,8 +146,7 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 - **`content` is long free text**: a body, a `description`, with its title.
   Numbers, dates, statuses and names stay out (counts and filters go to the
   record tools, `aggregate_records`), and a `file` field adds no file text:
-  have the flow, hook or import that extracts it write a `textarea` field, and
-  list that.
+  have whatever extracts it write a `textarea` field, and list that.
 - **One source per corpus**; a skill's `instructions` say which to pass:
   `search_knowledge({ query, sourceIds: ['support_kb'] })`. `topK` is that
   tool's argument.
@@ -179,8 +179,6 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 
 - The confirmation rule, door by door: `ActionConfirmationRefusalReason` in
   `@objectstack/spec/contracts`.
-- https://objectstack.ai/docs/ai/ pages: `actions-as-tools` (dispatch,
-  approval ☁️), `connect-mcp` (clients, stdio), `knowledge-rag` (stores,
-  embedder), `agents`.
-- The action itself: objectstack-ui. Answering as the connected agent:
-  objectstack-ask.
+- https://objectstack.ai/docs/ai/ pages: `actions-as-tools` (dispatch),
+  `connect-mcp`, `knowledge-rag`, `agents`.
+- The action itself: objectstack-ui. Answering as the agent: objectstack-ask.
