@@ -225,8 +225,10 @@ describe('view is lists only — the retired form slots are authored nowhere an 
     expect(judge("defineView({ object: 'task', list: { type: form } })", '.ts')).toEqual([]);
     expect(judge("defineView({ object: 'task', list: { type: 'grid', form: 'task.edit' } })", '.ts')).toEqual([]);
     expect(judge("defineView({ object: 'task', list: {} }); const form = defineForm({ form: 1 });", '.ts')).toEqual([]);
-    // A comment and a string inside a container are not members.
-    expect(judge("defineView({\n  object: 'task', // list, form\n  list: { label: 'the form, again' },\n})", '.ts')).toEqual([]);
+    // A line comment, a block comment and a string inside a container are not members.
+    expect(judge("defineView({\n  object: 'task', // was: list, form, listViews\n  list: {},\n})", '.ts')).toEqual([]);
+    expect(judge("defineView({\n  object: 'task', /* gone, form: a form item now */\n  list: {},\n})", '.ts')).toEqual([]);
+    expect(judge("defineView({ object: 'task', description: 'list, form: both once', list: {} })", '.ts')).toEqual([]);
     // A member READ is not an authoring; neither is a bare scalar in code.
     expect(judge('const forms = view.formViews ? view.formViews : {};', '.ts')).toEqual([]);
     expect(judge('const item = { viewKind: form };', '.ts')).toEqual([]);
