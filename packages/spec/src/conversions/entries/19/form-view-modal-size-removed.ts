@@ -36,6 +36,13 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  * entry serves stored-row rehydration, assembled artifacts and
  * `os migrate meta --from 18`. Idempotent by construction (`stripKeys`).
  *
+ * Applies AFTER `view-forms-to-form-items` (ADR-0159 D7, #37112), which hands
+ * every form a source or an artifact authors in `views[]` to `forms[]`, where
+ * this entry deletes the key. Over sources the result is the one this entry
+ * gave alone; the notice names the address the form stands at on 19. A stored
+ * `view` row never takes the move (`stored.ts`), so over one this entry still
+ * deletes the key from the form where the row holds it.
+ *
  * Its D3 entry is `ui-form-view-modal-size-retired`.
  */
 const formViewModalSizeRemoved: MetadataConversion = {
@@ -83,29 +90,29 @@ const formViewModalSizeRemoved: MetadataConversion = {
           ],
         },
       ],
+      // The fixture is written over the surfaces a form stands at once
+      // `view-forms-to-form-items` (ordered first) has run: a form a source
+      // authors in `views[]` has left for `forms[]` by the time this entry
+      // reads the stack, so a view form here would be the move's case, not
+      // this one's. This entry's reach over view forms is unchanged, and is
+      // held where it still serves — over a STORED `view` row, which the move
+      // never rewrites (`stored.ts`; the move's own test pins it).
       views: [
-        {
-          object: 'fms_task',
-          // The key goes; the rest of the form rides through.
-          form: { columns: 2, modalSize: 'full', sections: [{ label: 'Main', fields: ['title'] }] },
-          formViews: {
-            quick: { title: 'Quick', modalSize: 'lg' },
-            // A form without the key rides through by reference.
-            plain: { columns: 1 },
-          },
-        },
-        // A form view item record: the payload is `config`.
-        { name: 'fms_task.peek', object: 'fms_task', viewKind: 'form', config: { modalSize: 'sm' } },
         // A list payload is never judged.
         { name: 'fms_task.all', object: 'fms_task', viewKind: 'list', config: { type: 'grid', columns: ['title'] } },
       ],
       viewItems: [
         // An assembled flattened form overlay — the body IS the payload.
         { name: 'fms_task.side', object: 'fms_task', viewKind: 'form', modalSize: 'xl' },
+        // An assembled form item record: the payload is `config`.
+        { name: 'fms_task.peek', object: 'fms_task', viewKind: 'form', config: { modalSize: 'sm' } },
       ],
       forms: [
-        // A `form` item: the body is at the top level.
-        { name: 'fms_task.intake', object: 'fms_task', modalSize: 'default', sections: [{ label: 'Intake', fields: ['title'] }] },
+        // A `form` item: the body is at the top level. The key goes; the rest rides through.
+        { name: 'fms_task.intake', object: 'fms_task', columns: 2, modalSize: 'full', sections: [{ label: 'Intake', fields: ['title'] }] },
+        { name: 'fms_task.quick', object: 'fms_task', title: 'Quick', modalSize: 'lg' },
+        // A form without the key rides through by reference.
+        { name: 'fms_task.plain', object: 'fms_task', columns: 1 },
       ],
     },
     after: {
@@ -123,27 +130,21 @@ const formViewModalSizeRemoved: MetadataConversion = {
         },
       ],
       views: [
-        {
-          object: 'fms_task',
-          form: { columns: 2, sections: [{ label: 'Main', fields: ['title'] }] },
-          formViews: {
-            quick: { title: 'Quick' },
-            plain: { columns: 1 },
-          },
-        },
-        { name: 'fms_task.peek', object: 'fms_task', viewKind: 'form', config: {} },
         { name: 'fms_task.all', object: 'fms_task', viewKind: 'list', config: { type: 'grid', columns: ['title'] } },
       ],
       viewItems: [
         { name: 'fms_task.side', object: 'fms_task', viewKind: 'form' },
+        { name: 'fms_task.peek', object: 'fms_task', viewKind: 'form', config: {} },
       ],
       forms: [
-        { name: 'fms_task.intake', object: 'fms_task', sections: [{ label: 'Intake', fields: ['title'] }] },
+        { name: 'fms_task.intake', object: 'fms_task', columns: 2, sections: [{ label: 'Intake', fields: ['title'] }] },
+        { name: 'fms_task.quick', object: 'fms_task', title: 'Quick' },
+        { name: 'fms_task.plain', object: 'fms_task', columns: 1 },
       ],
     },
-    // `form`, `quick`, the item record, the assembled overlay and the `form`
-    // item: one each. The page block, `plain` and the list emit none.
-    expectedNotices: 5,
+    // The assembled overlay, the assembled item record, `intake` and `quick`:
+    // one each. The page block, `plain` and the list emit none.
+    expectedNotices: 4,
   },
 };
 

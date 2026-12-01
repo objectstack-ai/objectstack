@@ -109,9 +109,21 @@ const STORED_ONLY_COLLECTIONS: Readonly<Record<string, string>> = {
  *   have meant. The error direction is fewer fields read, never a field
  *   opened; the fix is adding `viewAllFields: true` to the entry through the
  *   metadata API.
+ * - `view-forms-to-form-items` (protocol 19, ADR-0159 D7, #37112): moves each
+ *   form a stack authors in `views[]` to `forms[]`, and deletes an internal
+ *   record form. This seam wraps one row in its own type's collection and
+ *   reads that collection back, so the move here would drop every form out of
+ *   every stored `view` row — a switched-off public form among them, and with
+ *   it the withdrawal that keeps its address closed. Not a default flip but a
+ *   move between types, which a one-row seam cannot express. A stored row
+ *   keeps its form, read through the projection (ADR-0159 D5), and moves
+ *   through the ceremony `os migrate protocol --to 19 --apply` runs
+ *   (`applyStoredFormsOf`, card ⑤a), which writes each `form` row and takes
+ *   the old-shape member away in one transaction.
  */
 const STORED_ROWS_NOT_REWRITTEN: readonly string[] = [
   'permission-view-all-fields-beside-record-bypass',
+  'view-forms-to-form-items',
 ];
 
 /**
