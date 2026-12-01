@@ -545,8 +545,8 @@ const WRITE_KEYS: ReadonlySet<string> = new Set([
 /**
  * [#20929] Keys whose array entries are INLINE CHILD COLLECTIONS: each entry
  * names its child object in `childObject` and the child's grid in `columns`.
- * That is a form view's `subforms` (`FormViewSchema.subforms`, on a view
- * container's `form` and on every `formViews` entry) and, since #20928, an
+ * That is a form's `subforms` (`FormViewSchema.subforms`, on a `forms:`
+ * item) and, since #20928, an
  * `object-master-detail-form` page block's `details`
  * (`ComponentPropsMap['object-master-detail-form']`). On both, `columns` is the
  * same `InlineGridColumnSchema` a relationship field's `inlineColumns` takes,

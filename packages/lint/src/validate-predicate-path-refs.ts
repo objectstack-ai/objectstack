@@ -795,8 +795,8 @@ function walkFields(
  * declare (#7010).
  *
  * Walks `views[]` through the shared {@link formViewSites} ladder — the entry
- * itself (the bare `defineMetadataForm` shape every `*.metadata-form.ts` uses), the container's
- * default `form`, and each `formViews.<key>` — and judges only the sites whose
+ * itself, the bare `defineMetadataForm` shape every `*.metadata-form.ts` uses —
+ * and judges only the sites whose
  * data source is `{ provider: 'schema', schemaId }`, resolving `schemaId`
  * through `opts.resolveSchema` (the canonical metadata-type registry by
  * default). A site bound to an ObjectQL object, or naming a `schemaId` no schema
