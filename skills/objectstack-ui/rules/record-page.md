@@ -2,9 +2,8 @@
 
 Read in order: each step is the remedy for the one before it; author `*.page.ts` only at step 3 or 4 (ADR-0085).
 
-**1 · The object's declarations produce the page.** With no page assigned, the
-Console synthesizes it from the object alone: `nameField` is the
-title, `stageField` the status tag beside it whose menu moves the stage (each
+**1 · The object's declarations produce the page.** With no page assigned,
+`nameField` is the title, `stageField` the status tag beside it whose menu moves the stage (each
 option declares `kind: 'open' | 'won' | 'lost'`; `false` suppresses it); there is
 no stage bar or key-field strip (`highlightFields` feeds hover cards, pickers and
 related-list columns). `fieldGroups` are the Details sections in array order,
@@ -15,21 +14,20 @@ pins the details left of the tabs, unless they hold a child table or no other
 tab exists; else one column, Details first.
 
 Two object keys re-arrange the standard page; write one only when asked, never
-a page file. Print and `kind: 'full' | 'html' | 'react'` pages read neither, and
-an object extension is refused both with guidance: the defining package declares them.
-- `pinOverview: false`: the desktop full page never pins, at any width: Details
-  is the first tab, open by default, its fields in up to three columns by width,
-  child table or not. Absent or `true`: derived as above. The side preview and a
-  phone are unchanged; a page too narrow to pin keeps Details first either way.
+a page file. Print and `kind: 'full' | 'html' | 'react'` pages read neither; an
+object extension is refused both (the defining package declares them).
+- `pinOverview: false`: the desktop full page never pins: Details is its first
+  tab, open by default, fields in up to three columns by width, child table or
+  not (`true` forces nothing). The side preview, a phone and a narrow page never
+  pin either way.
 - `fieldTabs: [{ key, groups }]`: the named `fieldGroups` leave Details for one
-  tab per entry, right after it and before the step 2 tabs, in order; the reader
-  cannot move or hide them. The first group's `label` and `icon` title the tab;
-  pinned, the first one opens beside Details. Refused: an undeclared group, a
-  group in two tabs, a `relatedList` group, a repeated `key`, and `fields`: that
-  is the form-level `FormSchema.fieldTabs` (same name, lists field names). The
-  entry form is unchanged.
+  tab per entry, right after it and before the step 2 tabs, in order; readers
+  cannot move or hide them. The first group's `label` and `icon` title the tab.
+  Refused: an undeclared group, a group in two tabs, a `relatedList` group, a
+  repeated `key`, and `fields` (the form-level `FormSchema.fieldTabs`, same
+  name, lists field names). The entry form is unchanged.
 
-**2 · The parent's `relatedLists` is the tab list.** Without it nothing changes:
+**2 · The parent's `relatedLists` is the tab list.** Without it
 every related list is a tab, then `sys_attachment` (with `enable.files`),
 `sys_approval_request`, `sys_activity`. Declared, only the named
 lists show, in order (unlisted approvals and the stream still follow): "tasks
@@ -48,8 +46,8 @@ slots it names (`header`, `actions`, `alerts`, `highlights`, `details`,
 `discussion`), each whole. No `tabs` slot: `slots.tabs`, `slots.related` and `slots.relatedLists` are
 refused by name. `isDefault: true` makes it the object's default record page.
 
-**4 · `kind: 'full'` is the escape hatch, on the desktop full page.** A page
-that looks nothing like the default (a chart tab, a bespoke strip) is `kind: 'full'`: `regions` drawn as authored ([Pages](./pages.md)).
+**4 · `kind: 'full'` is the escape hatch, on the desktop full page.** For a page
+that looks nothing like the default (a chart tab, a bespoke strip): `regions` drawn as authored ([Pages](./pages.md)).
 A phone and the drawer draw the standard page (steps 1–3); no key keeps a full page
 there, only a page named in the URL (a print page) draws everywhere. The standard page
 draws no `record_section` action: one that must show there also lists `record_page`.

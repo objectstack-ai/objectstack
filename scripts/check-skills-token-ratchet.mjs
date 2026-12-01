@@ -2218,7 +2218,21 @@ export const CEILINGS = new Map([
   // labels it (Activity) in place of the Chinese word, and step 5's "(one page at two
   // widths)" aside — step 1 already says layout follows the surface's width — is gone; the
   // ceiling follows the file down to the measurement (3961 bytes).
-  ['skills/objectstack-ui/rules/record-page.md', 990], // -1 to the measurement (was 991)
+  // 991 -> 990: -1 to the measurement.
+  // 990 -> 1249 (card #38680): step 1 teaches the two object keys that re-arrange the
+  // standard record page, `pinOverview` and the object-level `fieldTabs` (what each does on
+  // the desktop full page, the surfaces that do not read them, the object-extension refusal,
+  // the four `fieldTabs` parse refusals and the form-level `FormSchema.fieldTabs` it is not),
+  // and the one checked example declares both. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, 94
+  // bytes: step 1's false clause "never a key" and its "the Console synthesizes it from the
+  // object alone" (the title and the step's own heading say it), step 2's "nothing changes"
+  // (the default it introduces follows it), and step 4's second "is `kind: 'full'`" (its
+  // heading says it). Arithmetic against `main`'s 3959 bytes (headroom 0): the file is
+  // 3959 -> 4993 bytes, so the row moves +259, the measured remainder only. Pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/record-page.md) / 4) == ceil(4993 / 4)
+  ['skills/objectstack-ui/rules/record-page.md', 1249],
 
   // ── 2026-09-22 the #19715 split — decision batch #213 item 1 ─────────────
   // The maintainer ruled the four over-500-line published SKILL.md files split
