@@ -530,7 +530,8 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       reads.set(key, pending);
     }
     const read = await pending;
-    const labels = [read?.authored, read?.translated].filter((l) => l != null);
+    // A field label is one plain string (FieldSchema): anything else is no label.
+    const labels = [read?.authored, read?.translated].filter((l): l is string => typeof l === 'string' && l !== '');
     const aggregatedField: AggregatedField = {
       object,
       name: field,
@@ -625,8 +626,10 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     if (unresolved) {
       warnings.push('Some datasets or members could not be checked against this caller\'s permissions and are left out.');
     }
-    // [ADR-0149 M1 note] Composed last, from this answer alone: the entries
-    // and candidates above are the admitted members, and nothing else is read.
+    // [ADR-0149 M1 note] Composed last, from this answer: the entries and
+    // candidates above are the admitted members. [ADR-0149 D3, note of
+    // 2026-12-01] `namedFields` is read too: the field a term names, in no
+    // entry, aggregated by a filtered measure the answer lists.
     const nextStep = terms !== undefined
       ? composeDatasetNextStep({ terms, datasets: entries, candidates, namedFields, partial: warnings.length > 0, locales: sentence })
       : undefined;

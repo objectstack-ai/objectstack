@@ -580,14 +580,19 @@ export interface DatasetNextStepSource {
  * [ADR-0149 M1 note] `list_datasets`' `nextStep` for the answer it is about to
  * serve: the case the precedence above reports, every term sent that is in it,
  * and the sentence. `undefined` when no term was sent. Reads nothing but
- * `source`, which is the served answer.
+ * `source`: the served answer, and [ADR-0149 D3, note of 2026-12-01] the
+ * `namedFields` the candidate finder reported for it (a field a term names is
+ * in no entry of the answer; the measures taken out are).
  */
 export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNextStep | undefined {
   const unique = [...new Set(source.terms)];
   if (unique.length === 0) return undefined;
   const readings = unique.map((term) => readTerm(term, source.datasets, source.candidates, source.namedFields ?? []));
   // [note of 2026-12-01] A word answered by its field is a word for the thing
-  // measured: "which number is meant" (rule 5) is not owed beside it.
+  // measured: the unconditional "which number is meant" (rule 5,
+  // `groupingTail`) is not written on its account. The conditional sentence
+  // of the note of 2026-11-24 (`noNumberTail`) is: that note applies beside it
+  // as written, and the client, which read the question, judges it.
   const numberNamed = readings.some((r) => r.field !== undefined && !r.asks);
   const decision = DATASET_NEXT_STEP_PRECEDENCE.find((d) => readings.some((r) => r.decision === d))!;
   const reported = readings.filter((r) => r.decision === decision);
@@ -627,7 +632,7 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       sentences.push(...groupingCandidateSentences(reported, copy, members));
       if (asked.length === 0 && !beside && !numberNamed) sentences.push(copy.groupingTail);
       sentences.push(...leftOutSentences(decision, readings, copy, members));
-      if (asked.length === 0 && beside && !numberNamed) sentences.push(copy.noNumberTail);
+      if (asked.length === 0 && beside) sentences.push(copy.noNumberTail);
       break;
     }
     case 'no_measure': {
@@ -644,7 +649,7 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       if (!reported.some(fallsBack)) sentences.push(copy.groupingTail);
       else {
         sentences.push(copy.fallbackTail);
-        if (reported.some((r) => r.dimensions.length > 0) && !numberNamed) sentences.push(copy.noNumberTail);
+        if (reported.some((r) => r.dimensions.length > 0)) sentences.push(copy.noNumberTail);
       }
       break;
     }

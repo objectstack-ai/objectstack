@@ -130,12 +130,12 @@ export interface AggregatedField {
   /** The field's name, the measure's `field`. */
   readonly name: string;
   /**
-   * The field's labels: its authored label (a string, or an inline locale map,
-   * every locale a target) and the translation-bundle label resolved for the
-   * answer's locale. Empty when the host reads no label: the name alone is then
-   * tested.
+   * The field's labels: its authored label and the translation-bundle label
+   * resolved for the answer's locale, each one plain string (a field's label
+   * is a string, `FieldSchema`; there is no inline locale map to read).
+   * Empty when the host reads no label: the name alone is then tested.
    */
-  readonly labels: readonly unknown[];
+  readonly labels: readonly string[];
   /** The label a sentence names the field by, in the answer's locale; the name when absent. */
   readonly displayLabel?: string;
 }
@@ -224,13 +224,13 @@ export function isNearDatasetTerm(term: string, member: MatchableMember): boolea
 
 /**
  * [ADR-0149 D3, amendment note of 2026-12-01] Whether `normalizedTerm` NAMES
- * `field`: it equals, or is contained in, the field's label in any locale
- * given, or its name, both sides normalized as rule 1 normalizes. The
+ * `field`: it equals, or is contained in, one of the field's labels given
+ * (the authored one and the bundle one for the answer's locale), or its name, both sides normalized as rule 1 normalizes. The
  * containment runs one way, the term inside the label or the name. A test put
  * to a candidate, never a hit.
  */
 function namesField(normalizedTerm: string, field: AggregatedField): boolean {
-  const targets = [field.name, ...field.labels.flatMap(labelTargets)];
+  const targets = [field.name, ...field.labels];
   return targets.some((target) => normalizeDatasetTerm(target).includes(normalizedTerm));
 }
 

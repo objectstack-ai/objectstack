@@ -129,6 +129,9 @@ const FIELD = '「工时」指的是字段 工时（对象 "timesheet"、字段 
 const NARROWER = '计费工时（数据集：工时分析） 是基于该字段、口径更窄的已声明指标';
 const GROUPING_TAIL = '可能的分组维度不需要追问';
 const WHICH_NUMBER = '问用户想看哪个数字';
+/** The note of 2026-11-24's conditional sentence, and the outright question it replaces beside a fallback. */
+const ONLY_IF_NO_NUMBER = '只有当问题本身没有说要看哪个数字时，才改为问用户想看哪个数字。';
+const GROUPING_ALONE = '只有分组维度还不能回答：问用户想看哪个数字。';
 
 describe('[#38551] a term that names the field a filtered measure candidate aggregates', () => {
   it('the card\'s case: 工时 inside the bundle label of the field 计费工时 sums ⇒ no_measure, the field named, nothing asked', async () => {
@@ -307,6 +310,39 @@ describe('[#38551] a term that names the field a filtered measure candidate aggr
     expect(note).toContain(FIELD);
     expect(note).toContain('这些词改用对象查询工具');
     expect(note).not.toContain(ASK);
+  });
+
+  it('beside a grouping word the note of 2026-11-24 applies as written: the conditional which-number sentence, never the outright question', async () => {
+    const dims = [{ name: 'work_type', label: '类型', field: 'work_type', type: 'string' }];
+    const ds = [TIMESHEETS([BILLABLE], dims)];
+    // A word that equals a dimension (the no_measure branch).
+    const equal = await ask(ds, ['工时', '类型']);
+    expect(equal.nextStep!.decision).toBe('no_measure');
+    expect(equal.nextStep!.terms).toEqual(['工时', '类型']);
+    expect(equal.candidates).toBeUndefined();
+    expect(equal.nextStep!.note).toContain(FIELD);
+    expect(equal.nextStep!.note).toContain(ONLY_IF_NO_NUMBER);
+    expect(equal.nextStep!.note).not.toContain(GROUPING_ALONE);
+    // A word whose candidates are all dimensions (the candidates_only branch).
+    const near = await ask(ds, ['工时', '按类型']);
+    expect(near.nextStep!.decision).toBe('candidates_only');
+    expect(near.nextStep!.terms).toEqual(['按类型']);
+    expect(termCandidates(near, '按类型')).toEqual(['timesheets.dimensions.work_type']);
+    expect(termCandidates(near, '工时')).toEqual([]);
+    expect(near.nextStep!.note).toContain(FIELD);
+    expect(near.nextStep!.note).toContain(ONLY_IF_NO_NUMBER);
+    expect(near.nextStep!.note).not.toContain(GROUPING_ALONE);
+    // Beside an unknown word as well: the sentence once.
+    const unknown = await ask(ds, ['工时', '库存周转', '类型']);
+    expect(unknown.nextStep!.decision).toBe('no_measure');
+    expect(unknown.nextStep!.note).toContain(FIELD);
+    expect(unknown.nextStep!.note).toContain('「库存周转」没有匹配任何指标');
+    expect(unknown.nextStep!.note.split(ONLY_IF_NO_NUMBER)).toHaveLength(2);
+    expect(unknown.nextStep!.note).not.toContain(GROUPING_ALONE);
+    // The control: beside an unknown word and no grouping, no which-number sentence of either kind (as before).
+    const noGrouping = await ask(ds, ['工时', '库存周转']);
+    expect(noGrouping.nextStep!.decision).toBe('no_measure');
+    expect(noGrouping.nextStep!.note).not.toContain(WHICH_NUMBER);
   });
 
   it('the list_datasets description states the rule and the host-omission reading', () => {
