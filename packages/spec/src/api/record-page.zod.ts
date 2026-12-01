@@ -426,7 +426,7 @@ export const RecordPageResponseSchema = lazySchema(() => z.object({
   approvals: z.union([RecordPageApprovalsSchema, RecordPagePartErrorSchema]).optional().describe(
     'The approval part, when the request asked for it.',
   ),
-  dataLock: z.union([RecordLockSchema, RecordPagePartErrorSchema]).optional().describe(
+  dataLock: z.union([RecordLockSchema, RecordPageStreamRefusalSchema]).optional().describe(
     'The data lock part, when the request asked for it: the record\'s lock exactly as `GET /data/{object}/{id}/lock` '
     + 'answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. '
     + 'The approval part\'s own `lock` is a different read and is unchanged.',

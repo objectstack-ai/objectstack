@@ -215,4 +215,14 @@ describe('[#38995] the data lock part: asked by a flag, answered as the data loc
       expect(RecordPageResponseSchema.safeParse({ ...base, dataLock }).success, JSON.stringify(dataLock)).toBe(false);
     }
   });
+
+  it('refuses a part that carries a lock answer and a refusal at once, or anything beside the refusal: a refused read is never "unlocked"', () => {
+    for (const dataLock of [
+      { locked: false, error: refusal },
+      { locked: true, lockSource: 'record', lockReason: 'closed_state', error: refusal },
+      { error: refusal, extra: 1 },
+    ]) {
+      expect(RecordPageResponseSchema.safeParse({ ...base, dataLock }).success, JSON.stringify(dataLock)).toBe(false);
+    }
+  });
 });
