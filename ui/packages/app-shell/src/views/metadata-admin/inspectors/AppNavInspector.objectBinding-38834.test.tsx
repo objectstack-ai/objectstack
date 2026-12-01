@@ -74,10 +74,13 @@ function inspect(item: Record<string, unknown>) {
   return onPatch;
 }
 
-/** The app draft the single `onPatch` call wrote. */
-function writtenDraft(onPatch: ReturnType<typeof vi.fn>): { navigation: Array<Record<string, unknown>> } {
+/**
+ * The buffer after the single `onPatch` call: the inspector hands the editor a
+ * top-key merge patch (`{ navigation }`), which the editor spreads over the draft.
+ */
+function writtenDraft(onPatch: ReturnType<typeof vi.fn>): Record<string, unknown> & { navigation: Array<Record<string, unknown>> } {
   expect(onPatch).toHaveBeenCalledTimes(1);
-  return onPatch.mock.calls[0][0] as { navigation: Array<Record<string, unknown>> };
+  return { ...APP, ...(onPatch.mock.calls[0][0] as { navigation: Array<Record<string, unknown>> }) };
 }
 
 /** Keys the item carries with an `undefined` value — invisible to JSON, seen by the live check. */
@@ -121,14 +124,18 @@ describe('objectstack#38834 — AppNavInspector writes no undefined-valued key',
     expect(undefinedKeys(item)).toEqual([]);
   });
 
-  it('switching the type writes no undefined-valued key, and the buffer judges clean', async () => {
+  it('switching the type writes no undefined-valued key, and the buffer names no unrecognised key', async () => {
     const onPatch = inspect({ id: 'nav_home', type: 'page', label: 'Home', pageName: 'home' });
     await pick('Type', /^Object$/);
     const draft = writtenDraft(onPatch);
     const item = draft.navigation[0];
     expect(undefinedKeys(item)).toEqual([]);
     expect(item).toEqual({ id: 'nav_home', type: 'object', label: 'Home' });
-    expect(await liveIssues(draft)).toEqual([]);
+    // The item has no Object yet, so `objectName` is rightly reported missing;
+    // that is the ONLY issue, and no stale target key is named.
+    expect(await liveIssues(draft)).toEqual([
+      { path: 'navigation.0.objectName', message: expect.stringMatching(/expected string/) },
+    ]);
   });
 
   it('setting a URL writes no `href` key', () => {
