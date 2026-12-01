@@ -75,21 +75,26 @@ function makeEngine(mode: TransactionMode) {
   const hop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
   const engine: Record<string, unknown> = {
-    async find(table: string, opts: { where: Row }) {
+    async find(table: string, opts: { where: Row; limit?: number }) {
+      // A bound this stand-in does not implement is refused, never ignored.
+      if (opts?.limit !== undefined) throw new Error('stand-in engine: find with a limit is not implemented');
       await hop();
-      if (table === HISTORY) {
+      let found: Row[];
+      if (table === 'sys_metadata_history') {
         if (gate && Object.keys(opts.where).length === 0 && gate.waiting > 0) {
           gate.waiting -= 1;
           if (gate.waiting === 0) gate.release();
           await gate.ready;
         }
-        return history.filter((h) => matches(h, opts.where)).map((h) => ({ ...h }));
+        found = history.filter((h) => matches(h, opts.where));
+      } else {
+        found = Array.from(rows.values()).filter((r) => {
+          if (opts.where.type && r.type !== opts.where.type) return false;
+          if (opts.where.state && r.state !== opts.where.state) return false;
+          return true;
+        });
       }
-      return Array.from(rows.values()).filter((r) => {
-        if (opts.where.type && r.type !== opts.where.type) return false;
-        if (opts.where.state && r.state !== opts.where.state) return false;
-        return true;
-      }).map((r) => ({ ...r }));
+      return found.map((r) => ({ ...r }));
     },
     async findOne(table: string, opts: { where: Row }) {
       assertEngineFindOnePredicate(table, opts);
