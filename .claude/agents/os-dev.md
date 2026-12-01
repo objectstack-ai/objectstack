@@ -213,6 +213,7 @@ model: opus
 - 范围按本地验证范围节圈定;`packages/cli` 的卡本地只欠 `unit` 层,`integration` 层声明给 CI。
 - `packages/cli` 卡与 driver/kernel 启动路径的分层跑法住 pm-dispatch `references/dev-traps.md`,碰到才读。
 - Draft PR 指向 `main`,正文首行 `Fixes #<n>`;合并不应关卡时用 `Part of #<n>`,并说明留下哪一半。
+- ⛔ 不为压 3,000 行人审线拆卡:超线一个 PR 走人审。
 - 全量 dogfood ⛔ 不在本地跑:标题带 `!` 或 `Clause-②:` 带 `(narrowing)` 臂(yes/no 皆算)⇒ 席位给 PR 挂 `needs:dogfood-battery`,CI 在其 head 跑三段。
 - 落地门只读该 head 上 `Dogfood battery (opt-in)` 的 success,⛔ 不读报告;每次 push 换 head 即欠新一轮,dev 不自挂该标签。
 - 红 = 本改动的后果(陈旧 fixture)同 PR 修,余照报;⛔ 该类 PR 不改 `.github/workflows/dogfood-optin.yml`:不能自证。
