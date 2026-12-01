@@ -560,6 +560,8 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     for (const flow of flows) automation.registerFlow(flow.name, flow);
     return automation;
   };
+  /** The get, as the submitter reads it, through `svc`. */
+  const read = async (svc: ApprovalService, req: any): Promise<any> => svc.getRequest(req.id, asUser(SUBMITTER));
   const newService = (): ApprovalService => new ApprovalService({
     engine: engine as any,
     clock: { now: () => new Date(now += 1000) },
@@ -633,12 +635,12 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     const name = 'witness_restart';
     const first = bootEngine(svc, linear(name));
     const gm = await runLinearToEnd(svc, first, name);
-    expect((await svc.getRequest(gm.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+    expect((await read(svc, gm)).flow_route.outcome).toEqual({ status: 'approved', ended: true });
 
     // The restart: a new engine over the same store, nothing of the run in memory, the body registered after the run.
     const second = bootEngine(svc, linear(name));
     expect(await second.getRunFlowChecksum(gm.flow_run_id), 'the run\'s identity is read off its durable row').toMatch(/^sha256:/);
-    expect((await svc.getRequest(gm.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+    expect((await read(svc, gm)).flow_route.outcome).toEqual({ status: 'approved', ended: true });
   });
 
   it('a run, then the same content registered again in the same process: the read still serves "ended"', async () => {
@@ -647,7 +649,7 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     const automation = bootEngine(svc, linear(name));
     const gm = await runLinearToEnd(svc, automation, name);
     automation.registerFlow(name, linear(name) as any);
-    expect((await svc.getRequest(gm.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+    expect((await read(svc, gm)).flow_route.outcome).toEqual({ status: 'approved', ended: true });
   });
 
   it('a rollback made before the run started and undone after it: the body armed again is not the one the run ran', async () => {
@@ -667,7 +669,7 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     automation.rollbackFlow(name, 2);
     expect(automation.getFlowVersionHistory(name).at(-1)?.definition, 'the armed body is the newest registration').toBe(await automation.getFlow(name));
     // Not "the approval ended here, approved": it went on to legal, whose rejection was the last decision.
-    expect((await svc.getRequest(manager.id, asUser(SUBMITTER))).flow_route).toEqual({
+    expect((await read(svc, manager)).flow_route).toEqual({
       steps: [{ id: 'manager_review', label: 'Manager', state: 'done' }],
       ahead: 'decided',
     });
@@ -688,12 +690,12 @@ describe('the approval-ended witness is the content of the body the run ran, dur
 
     expect(Date.parse(readerEngine.getFlowVersionHistory(name).at(-1)!.createdAt), 'the reader registered its body before the run started')
       .toBeLessThan(Date.parse((await readerEngine.getRun(manager.flow_run_id))!.startedAt));
-    expect((await reader.getRequest(manager.id, asUser(SUBMITTER))).flow_route).toEqual({
+    expect((await read(reader, manager)).flow_route).toEqual({
       steps: [{ id: 'manager_review', label: 'Manager', state: 'done' }],
       ahead: 'decided',
     });
     // CONTROL: the runner, which holds the body the run ran, serves the same: the run hosts a child run.
-    expect('outcome' in (await runner.getRequest(manager.id, asUser(SUBMITTER))).flow_route).toBe(false);
+    expect('outcome' in (await read(runner, manager)).flow_route).toBe(false);
   });
 
   it('CONTROL: a run of the edited body itself, read on a replica that holds that body, serves "ended"', async () => {
@@ -705,6 +707,6 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     const manager = await submit(runnerEngine, name);
     expect(await decide(runner, manager, 'u_mgr', 'approve'), 'nothing pending at the end').toBeUndefined();
     expect(await readerEngine.getRunFlowChecksum(manager.flow_run_id)).toBe(readerEngine.getFlowBodyChecksum(await readerEngine.getFlow(name)));
-    expect((await reader.getRequest(manager.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+    expect((await read(reader, manager)).flow_route.outcome).toEqual({ status: 'approved', ended: true });
   });
 });
