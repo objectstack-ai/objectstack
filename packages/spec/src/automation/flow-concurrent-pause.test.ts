@@ -121,7 +121,7 @@ describe('a fan-out whose concurrent branches both reach a node that parks the r
       ['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }],
     ]);
     expect(refusalsOf(flow).map(([path]) => path)).toEqual(['edges.1']);
-    expect(refusalsOf(flow)[0][1]).toContain('route them through one `decision` so exactly one is taken');
+    expect(refusalsOf(flow)[0][1]).toContain('route them through one `decision` whose fallback edge is marked `isDefault: true`, so exactly one is taken');
   });
 
   it('three branches, two of which pause: one refusal, anchored on the second pausing branch', () => {
@@ -130,6 +130,50 @@ describe('a fan-out whose concurrent branches both reach a node that parks the r
       ['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }],
     ]);
     expect(refusalsOf(flow).map(([path]) => path)).toEqual(['edges.2']);
+  });
+});
+
+describe('a `decision` routing by label with no fallback edge runs every branch on a no-match run', () => {
+  // Measured in review on the real engine and the built-in `decision`
+  // executor: a record that matches no condition gets the `default` label, no
+  // out-edge claims it, and `traverseNext` runs every out-edge together.
+  const routed = (fallback: E[] = []) => flowOf([
+    { id: 'route', type: 'decision', label: 'Route', config: { conditions: [
+      { label: 'high', expression: 'record.amount > 1000' }, { label: 'low', expression: 'record.amount < 10' },
+    ] } },
+    approval('a_review'), approval('b_review'), end('ok'), end('other'),
+  ], [
+    ['start', 'route'], ['route', 'a_review', { label: 'high' }], ['route', 'b_review', { label: 'low' }],
+    ['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }],
+    ...fallback,
+  ]);
+  const unclaimed = (flow: Flow): Array<[string, string]> => {
+    const result = FlowSchema.safeParse(flow);
+    if (result.success) return [];
+    return result.error.issues
+      .filter((i) => i.message.includes('declares `config.conditions` but no fallback edge'))
+      .map((i) => [i.path.join('.'), i.message]);
+  };
+
+  it('is refused, anchored on the second pausing branch, prescribing the fallback edge', () => {
+    const refusals = unclaimed(routed());
+    expect(refusals.map(([path]) => path)).toEqual(['edges.2']);
+    expect(refusals[0][1]).toContain(
+      'Decision `route` declares `config.conditions` but no fallback edge — none of its out-edges is labelled '
+      + '`default` or marked `isDefault: true` — and its branches reach nodes that park the run: '
+      + 'edge `e1` (`route` → `a_review`) reaches `a_review` (`approval`); edge `e2` (`route` → `b_review`) reaches `b_review` (`approval`).',
+    );
+    expect(refusals[0][1]).toContain('Mark the fallback edge `isDefault: true` (or label it `default`)');
+    // The plain fan-out sentence does not fire as well: the label groups hold one edge each.
+    expect(refusalsOf(routed())).toEqual([]);
+  });
+
+  it('CONTROL: the same decision with its fallback edge marked `isDefault: true` parses', () => {
+    expect(parses(routed([['route', 'other', { isDefault: true }]]))).toBe(true);
+  });
+
+  it('CONTROL: the same decision with its fallback edge labelled `default` parses', () => {
+    expect(parses(routed([['route', 'other', { label: 'default' }]]))).toBe(true);
   });
 });
 
@@ -181,12 +225,23 @@ describe('controls: shapes that park at one place are accepted', () => {
     ]))).toBe(true);
   });
 
-  it('a default edge beside a conditional one is an "otherwise", not a concurrent branch', () => {
-    expect(parses(flowOf([step('x1'), approval('a_review'), approval('b_review'), end('ok')], [
+  it('an `isDefault` edge beside an UNCONDITIONAL sibling is taken on its own, never with it', () => {
+    // `traverseNext` awaits the default bucket before the unconditional one, so
+    // the two never run together; only the filter on `isDefault` keeps this
+    // node's concurrent set at one edge.
+    expect(refusalsOf(flowOf([step('x1'), approval('a_review'), approval('b_review'), end('ok')], [
       ['start', 'x1'],
-      ['x1', 'a_review', { condition: 'record.amount > 5' }], ['x1', 'b_review', { isDefault: true }],
+      ['x1', 'a_review'], ['x1', 'b_review', { isDefault: true }],
       ['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }],
-    ]))).toBe(true);
+    ]))).toEqual([]);
+  });
+
+  it('a `fault` edge beside a success edge to a second pausing node: the fault edge runs only instead', () => {
+    expect(refusalsOf(flowOf([step('x1'), approval('a_review'), approval('b_review'), end('ok')], [
+      ['start', 'x1'],
+      ['x1', 'a_review'], ['x1', 'b_review', { type: 'fault' }],
+      ['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }],
+    ]))).toEqual([]);
   });
 });
 

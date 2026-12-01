@@ -39,17 +39,34 @@
  *  - two edges carrying the same label out of an `approval`, to two approvals
  *    (the decision takes every edge with its label, together);
  *  - two branches each reaching an approval through an edge `condition`, both
- *    conditions holding.
+ *    conditions holding;
+ *  - a `decision` that declares `config.conditions` but no fallback edge (none
+ *    labelled `default`, none `isDefault: true`), whose labelled branches reach
+ *    two pausing nodes: when no condition matches, the executor picks the
+ *    `default` label, no edge claims it, and `traverseNext` runs EVERY out-edge
+ *    together (measured in review on the real engine and the built-in
+ *    `decision` executor).
  *
  * Correct — not refused:
  *  - one pausing branch beside branches that run synchronously, ending or not,
  *    reconverging after the pause or not (the synchronous work completes in
  *    line and the run parks at the one pause);
  *  - an approval after a `parallel` region (the region joins before it);
- *  - an `approval`'s `approve` / `reject` edges, or a `decision`'s branches,
- *    each to its own approval (one branch is taken);
- *  - edge conditions on the fan-out node itself (they are evaluated one after
- *    another, never together).
+ *  - an `approval`'s `approve` / `reject` edges, or the branches of a
+ *    `decision` that has a fallback edge, each to its own approval (one branch
+ *    is taken);
+ *  - a `fault` edge beside a success edge (the fault edge is taken only when
+ *    the node fails, instead of its success edges).
+ *
+ * Accepted — leaves no orphan request, though not every branch runs:
+ *  - edge conditions on the fan-out node itself. They are evaluated one after
+ *    another, never together, so two pauses never open; but when an earlier
+ *    true branch pauses, a later true sibling never runs (measured) — a
+ *    different defect from this one, not refused here;
+ *  - an `isDefault` edge beside an unconditional one. `traverseNext` takes the
+ *    default edge, awaited, before the unconditional bucket (read, not
+ *    measured): one pause at most, and a pausing default edge unwinds the
+ *    traversal before its unconditional sibling starts.
  *
  * ## What "concurrent" and "reaches" mean here — mirrored from the engine
  *
@@ -59,6 +76,11 @@
  * `approval`, an `approval_revise`, a `decision` that declares
  * `config.conditions`) runs only the edges carrying the picked label, so its
  * concurrent edges are grouped by `label`; every other node's are one group.
+ * One more group, for a `decision` that declares `config.conditions` and has
+ * no out-edge labelled `default` nor marked `isDefault`: the executor picks
+ * `default` when no condition matches, nothing claims it, and the engine then
+ * runs EVERY unconditional out-edge together — so that whole set is a group,
+ * and its refusal prescribes the fallback edge.
  *
  * A branch REACHES a pausing node along ANY path of the flow's edges from the
  * branch's target, conditions, defaults, faults and back-edges included — the
@@ -77,8 +99,12 @@
  *  - A plugin-registered pausing type is invisible to a parse (ADR-0018).
  *  - The top-level graph only: a region body may not hold a pausing node at
  *    all (the region rule), so a fan-out inside one cannot reach one.
- *  - A label-picking node whose picked label no out-edge carries runs every
- *    out-edge (the engine warns); that misauthoring is not modelled here.
+ *  - Any OTHER label a node picks that no out-edge carries also runs every
+ *    out-edge (the engine warns); that is not modelled here, because the
+ *    metadata door already refuses both shapes it can come from: a `decision`
+ *    condition label no edge carries (`flow-branch-label-unmatched`) and an
+ *    approval without exact `approve` / `reject` edges
+ *    (`flow-approval-decision-unrouted`).
  *
  * Reads the parsed top-level `nodes` / `edges` defensively: this runs inside
  * the `FlowSchema` parse, so a malformed member (no string `id`, an edge with
@@ -86,6 +112,7 @@
  */
 
 import { APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE } from './approval.zod';
+import { FLOW_DECISION_DEFAULT_BRANCH_LABEL } from './flow-altitude';
 
 /** One refusal, anchored on the edge that opens a further pausing branch. */
 export interface ConcurrentPauseRefusal {
@@ -135,17 +162,34 @@ function picksBranchByLabel(node: NodeView): boolean {
   return Array.isArray(conditions) && conditions.length > 0;
 }
 
+/** One set of a node's out-edges the engine runs together; `unclaimedDefault` marks the decision fallback group. */
+interface ConcurrentGroup { readonly edges: EdgeView[]; readonly unclaimedDefault?: true }
+
+/**
+ * True for a `decision` that picks a branch by label (it declares
+ * `config.conditions`) and has no out-edge to claim its no-match pick: none
+ * labelled `default`, none marked `isDefault`. `traverseNext` then considers
+ * every out-edge for a run that matches no condition.
+ */
+function decisionDefaultUnclaimed(node: NodeView, outEdges: readonly EdgeView[]): boolean {
+  if (node.type !== 'decision' || !picksBranchByLabel(node)) return false;
+  return !outEdges.some((e) => e.type !== 'fault' && (e.label === FLOW_DECISION_DEFAULT_BRANCH_LABEL || e.isDefault === true));
+}
+
 /** The groups of `node`'s out-edges the engine runs together, as `traverseNext` buckets them. */
-function concurrentGroups(node: NodeView, outEdges: readonly EdgeView[]): EdgeView[][] {
+function concurrentGroups(node: NodeView, outEdges: readonly EdgeView[]): ConcurrentGroup[] {
   const unconditional = outEdges.filter((e) => e.type !== 'fault' && !e.condition && e.isDefault !== true);
-  if (!picksBranchByLabel(node)) return [unconditional];
+  if (!picksBranchByLabel(node)) return [{ edges: unconditional }];
   const byLabel = new Map<string | undefined, EdgeView[]>();
   for (const edge of unconditional) {
     const group = byLabel.get(edge.label);
     if (group) group.push(edge);
     else byLabel.set(edge.label, [edge]);
   }
-  return [...byLabel.values()];
+  const groups: ConcurrentGroup[] = [...byLabel.values()].map((edges) => ({ edges }));
+  // A no-match run claims nothing, so every unconditional out-edge runs together.
+  if (decisionDefaultUnclaimed(node, outEdges)) groups.push({ edges: unconditional, unclaimedDefault: true });
+  return groups;
 }
 
 const named = (edge: EdgeView): string =>
@@ -194,7 +238,7 @@ export function concurrentPauseRefusals(
   };
 
   for (const node of nodes) {
-    for (const group of concurrentGroups(node, outEdges.get(node.id) ?? [])) {
+    for (const { edges: group, unclaimedDefault } of concurrentGroups(node, outEdges.get(node.id) ?? [])) {
       if (group.length < 2) continue;
       const pausing = group
         .map((edge) => ({ edge, pauses: pausesFrom(edge.target) }))
@@ -204,6 +248,21 @@ export function concurrentPauseRefusals(
         .map(({ edge, pauses }) =>
           `edge ${named(edge)} reaches ${pauses.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}`)
         .join('; ');
+      if (unclaimedDefault) {
+        out.push({
+          path: ['edges', pausing[1].edge.index],
+          message:
+            `Decision \`${node.id}\` declares \`config.conditions\` but no fallback edge — none of its out-edges is `
+            + `labelled \`${FLOW_DECISION_DEFAULT_BRANCH_LABEL}\` or marked \`isDefault: true\` — and its branches reach `
+            + `nodes that park the run: ${branches}. When a run matches none of the conditions, the decision picks the `
+            + `\`${FLOW_DECISION_DEFAULT_BRANCH_LABEL}\` branch, no edge claims it, and the engine runs EVERY out-edge `
+            + 'together; a run parks at one place only, so the pause on the other branch is left with nothing to '
+            + 'resume — an approval request opened there stays pending, and deciding it never moves the run. Mark '
+            + `the fallback edge \`isDefault: true\` (or label it \`${FLOW_DECISION_DEFAULT_BRANCH_LABEL}\`), so a run `
+            + 'that matches no condition takes exactly one branch.',
+        });
+        continue;
+      }
       out.push({
         path: ['edges', pausing[1].edge.index],
         message:
@@ -213,10 +272,10 @@ export function concurrentPauseRefusals(
           + 'with nothing to resume — an approval request opened there stays pending, and deciding it never '
           + 'moves the run. Chain the pausing steps one after another on a single branch; to have several '
           + 'people approve at once, use one `approval` step with several approver groups (`behavior: '
-          + "'unanimous'`); where only one of the branches should run, route them through one `decision` so "
-          + 'exactly one is taken. A `condition` further down a branch does not exempt it, because the flow '
-          + 'cannot be checked for which conditions may hold together; and a `parallel` region is no way out '
-          + 'either, because a region body cannot pause.',
+          + "'unanimous'`); where only one of the branches should run, route them through one `decision` whose "
+          + 'fallback edge is marked `isDefault: true`, so exactly one is taken. A `condition` further down a '
+          + 'branch does not exempt it, because the flow cannot be checked for which conditions may hold '
+          + 'together; and a `parallel` region is no way out either, because a region body cannot pause.',
       });
     }
   }
