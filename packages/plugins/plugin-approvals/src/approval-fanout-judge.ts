@@ -46,6 +46,8 @@ export interface FanOutStep {
   readonly nodeId?: unknown;
   readonly status?: unknown;
   readonly parentNodeId?: unknown;
+  /** When the step was logged, read by the caller's {@link FanOutInput.late}. */
+  readonly completedAt?: unknown;
 }
 
 /** One edge of a flow body, as the judge reads it. */
