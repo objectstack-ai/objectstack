@@ -29,6 +29,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { createRestApiPlugin } from './rest-api-plugin.js';
+import { RestServer } from './rest-server.js';
 
 type Handler = (req: any, res: any) => any;
 
@@ -115,8 +116,16 @@ async function bootRest(apiConfig: Record<string, unknown>, withApprovals: boole
     expect(payload, 'the discovery handler answered nothing').toBeDefined();
     return payload?.data ?? payload;
   };
-  const locksStatus = async (base: string) =>
-    (await call('POST', `${base}/approvals/records/account/locks`, { recordIds: ['r1'] })).status;
+  // The door refuses an anonymous caller before it looks for the service, so
+  // it is asked as a signed-in one: the reader whose list this is about.
+  const locksStatus = async (base: string) => {
+    const signedIn = vi.spyOn(RestServer.prototype as any, 'resolveExecCtx').mockResolvedValue({ userId: 'u_list_reader' });
+    try {
+      return (await call('POST', `${base}/approvals/records/account/locks`, { recordIds: ['r1'] })).status;
+    } finally {
+      signedIn.mockRestore();
+    }
+  };
   return { discovery, locksStatus };
 }
 
