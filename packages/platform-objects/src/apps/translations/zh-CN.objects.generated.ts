@@ -4774,53 +4774,53 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_search_term: {
-    label: "Search Term",
-    pluralLabel: "Search Terms",
-    description: "Words an administrator adds to search: custom words a question is cut to keep whole, and stop words dropped from it. One set for the whole deployment, layered over the platform words.",
+    label: "检索词条",
+    pluralLabel: "检索词条",
+    description: "管理员为检索添加的词：提问切词时保持完整的自定义词，以及从提问中去掉的停用词。整个部署共用一份，叠加在平台词之上。",
     fields: {
       id: {
         label: "ID"
       },
       term: {
-        label: "Term",
-        help: "The word, compared without regard to full-width or half-width forms or to case, such as 明规条款 or OA审批. A term holding punctuation other than a single space, such as R&D or 《员工手册》, is never found in a question."
+        label: "词条",
+        help: "词本身，比较时不区分全角半角和大小写，例如 明规条款 或 OA审批。含有单个空格以外标点的词条（例如 R&D 或 《员工手册》）在提问中永远找不到。"
       },
       kind: {
-        label: "Kind",
-        help: "Custom Word: kept whole wherever a question spells it. Stop Word: dropped from the terms a question is cut into, compared whole.",
+        label: "类型",
+        help: "自定义词：提问中出现时保持完整。停用词：从提问切出的词中去掉，整词比较。",
         options: {
-          word: "Custom Word",
-          stop_word: "Stop Word"
+          word: "自定义词",
+          stop_word: "停用词"
         }
       },
       purpose: {
-        label: "Purpose",
-        help: "The searches the term applies to. Only knowledge retrieval cuts questions into words today; record search is reserved.",
+        label: "用途",
+        help: "词条适用的检索。目前只有知识检索会把提问切成词；记录搜索为预留。",
         options: {
-          knowledge: "Knowledge Retrieval",
-          record_search: "Record Search",
-          both: "Both"
+          knowledge: "知识检索",
+          record_search: "记录搜索",
+          both: "两者"
         }
       },
       knowledge_source: {
-        label: "Knowledge Source",
-        help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
+        label: "知识源",
+        help: "词条只适用的那一个知识源，按调用方的叫法：包内知识源为 NAMESPACE-NAME，否则为裸名称。为空：部署中的所有知识源。"
       },
       enabled: {
-        label: "Enabled",
-        help: "Off: the record has no effect, and a disabled stop word of the same term as a platform stop word withdraws that stop word. A platform word cannot be disabled; make it a stop word instead."
+        label: "启用",
+        help: "关闭：该记录不起作用；与平台停用词相同的停用词被关闭时，会撤销该平台停用词。平台词不能关闭，可改为停用词。"
       },
       note: {
-        label: "Note",
-        help: "Why the term was added, for the next administrator."
+        label: "备注",
+        help: "添加该词条的原因，留给下一位管理员。"
       }
     },
     _validations: {
       search_term_no_edge_space: {
-        message: "A term cannot start or end with a space."
+        message: "词条首尾不能有空格。"
       },
       search_term_platform_word_not_disabled: {
-        message: "This term is a platform word and cannot be disabled. To stop it from being searched, make it a stop word instead."
+        message: "该词条是平台词，不能关闭。如果不想让它参与检索，请将它改为停用词。"
       }
     }
   },

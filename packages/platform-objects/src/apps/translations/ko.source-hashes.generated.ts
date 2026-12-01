@@ -173,6 +173,7 @@ export const koGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_scim_projection_grant.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_subject.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_user.fields.id.label": "00b0385c9c152888",
+  "objects.sys_search_term.fields.id.label": "00b0385c9c152888",
   "objects.sys_secret.fields.id.label": "00b0385c9c152888",
   "objects.sys_setting_audit.fields.id.label": "00b0385c9c152888",
   "objects.sys_setting_audit.fields.source.options.api": "4baeeff968e192d1",

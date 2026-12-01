@@ -321,6 +321,8 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_scim_projection_grant.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_subject.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_user.fields.id.label": "00b0385c9c152888",
+  "objects.sys_search_term.fields.id.label": "00b0385c9c152888",
+  "objects.sys_search_term.fields.note.label": "f78f61778f71bf68",
   "objects.sys_secret.fields.id.label": "00b0385c9c152888",
   "objects.sys_secret.fields.version.label": "b74a37c0879ec50e",
   "objects.sys_secret.label": "03cb32e33fa5cc45",

@@ -4774,53 +4774,53 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
     }
   },
   sys_search_term: {
-    label: "Search Term",
-    pluralLabel: "Search Terms",
-    description: "Words an administrator adds to search: custom words a question is cut to keep whole, and stop words dropped from it. One set for the whole deployment, layered over the platform words.",
+    label: "検索語",
+    pluralLabel: "検索語",
+    description: "管理者が検索に追加する語：質問を分割するときにそのまま残すカスタム語と、質問から取り除くストップワード。デプロイメント全体で 1 セットで、プラットフォームの語の上に重ねられます。",
     fields: {
       id: {
         label: "ID"
       },
       term: {
-        label: "Term",
-        help: "The word, compared without regard to full-width or half-width forms or to case, such as 明规条款 or OA审批. A term holding punctuation other than a single space, such as R&D or 《员工手册》, is never found in a question."
+        label: "語",
+        help: "語そのもの。全角・半角と大文字・小文字を区別せずに比較します（例：明规条款、OA审批）。半角スペース 1 つ以外の区切り記号を含む語（R&D、《员工手册》など）は、質問の中で見つかることはありません。"
       },
       kind: {
-        label: "Kind",
-        help: "Custom Word: kept whole wherever a question spells it. Stop Word: dropped from the terms a question is cut into, compared whole.",
+        label: "種類",
+        help: "カスタム語：質問に現れたとき、分割せずにそのまま残します。ストップワード：質問を分割した語から取り除きます（語全体で比較）。",
         options: {
-          word: "Custom Word",
-          stop_word: "Stop Word"
+          word: "カスタム語",
+          stop_word: "ストップワード"
         }
       },
       purpose: {
-        label: "Purpose",
-        help: "The searches the term applies to. Only knowledge retrieval cuts questions into words today; record search is reserved.",
+        label: "用途",
+        help: "この語が適用される検索。現在、質問を語に分割するのはナレッジ検索だけです。レコード検索は予約済みです。",
         options: {
-          knowledge: "Knowledge Retrieval",
-          record_search: "Record Search",
-          both: "Both"
+          knowledge: "ナレッジ検索",
+          record_search: "レコード検索",
+          both: "両方"
         }
       },
       knowledge_source: {
-        label: "Knowledge Source",
-        help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
+        label: "ナレッジソース",
+        help: "この語を適用する 1 つのナレッジソース。呼び出し側が使う名前で指定します：パッケージのソースは NAMESPACE-NAME、それ以外は名前のみ。空の場合：デプロイメントのすべてのナレッジソース。"
       },
       enabled: {
-        label: "Enabled",
-        help: "Off: the record has no effect, and a disabled stop word of the same term as a platform stop word withdraws that stop word. A platform word cannot be disabled; make it a stop word instead."
+        label: "有効",
+        help: "オフ：このレコードは効果を持ちません。プラットフォームのストップワードと同じ語のストップワードをオフにすると、そのストップワードは取り消されます。プラットフォームの語はオフにできません。代わりにストップワードにしてください。"
       },
       note: {
-        label: "Note",
-        help: "Why the term was added, for the next administrator."
+        label: "メモ",
+        help: "この語を追加した理由（次の管理者のために）。"
       }
     },
     _validations: {
       search_term_no_edge_space: {
-        message: "A term cannot start or end with a space."
+        message: "語の先頭と末尾にスペースは使えません。"
       },
       search_term_platform_word_not_disabled: {
-        message: "This term is a platform word and cannot be disabled. To stop it from being searched, make it a stop word instead."
+        message: "この語はプラットフォームの語のため、オフにできません。検索に使われないようにするには、ストップワードにしてください。"
       }
     }
   },
