@@ -6843,9 +6843,9 @@ export function defineViewItem(config: z.input<typeof ViewItemSchema>): ViewItem
 
 /**
  * [ADR-0159 D2] The prescription a `data` key on a `form` item answers with. A
- * `form` item's object binding has ONE rung, its `object`; the four-rung
- * resolution of an old-shape form ({@link anonymousFormObjectName}) lives only
- * inside {@link projectViewForms}. A form bound to a JSON Schema
+ * `form` item's object binding has ONE rung, its `object`; the rung
+ * resolution of a stored old-shape form ({@link anonymousFormObjectName}) lives
+ * only inside {@link projectViewForms}. A form bound to a JSON Schema
  * (`data.provider: 'schema'`) is a Studio metadata form
  * ({@link defineMetadataForm}), not a `form` item.
  */
@@ -8457,7 +8457,7 @@ export const PROJECTED_FORM_SOURCE_KEY = '_formDefinedIn' as const;
 export interface ProjectedFormItem {
   /** The name the form is served under today: a stored item's own `name`, or the name `expandViewContainer` gives a container's form. */
   name: string;
-  /** The object the form submits into, by today's four-rung resolution ({@link anonymousFormObjectName}). */
+  /** The object the form submits into, by the old shapes' rung resolution ({@link anonymousFormObjectName}). */
   object: string;
   /** The form body, unchanged, at the top level (ruled question 5), plus the item's own `label`, `overrides` and envelope. */
   [key: string]: unknown;
@@ -8532,7 +8532,7 @@ function projectedItem(
  *
  * - A projected item takes the name it is served under today (a stored item's
  *   own `name`; for a container, the name {@link expandViewContainerWithDiagnostics}
- *   gives it), `object` from today's four-rung resolution
+ *   gives it), `object` from the old shapes' rung resolution
  *   ({@link anonymousFormObjectName}), and its body UNCHANGED, lifted to the top
  *   level (ruled question 5). It is marked {@link PROJECTED_FORM_SOURCE_KEY}.
  * - ⛔ A projected item is never parsed by {@link FormSchema}: the authored-only
@@ -8585,7 +8585,7 @@ export function projectViewForms(body: unknown, options: { object?: string } = {
       const config = (item.config ?? {}) as Record<string, unknown>;
       const carrier: Record<string, unknown> = { ...v, label: item.label };
       // The doors read a container's forms as the items it expands to, so the
-      // four rungs are asked of the expanded item: the form's own
+      // rungs are asked of the expanded item: the form's own
       // `data.object`, else the object the container expands under.
       out.forms.push(projectedItem(item.name, anonymousFormObjectName({ object: item.object }, config) ?? item.object, config, carrier));
     }
@@ -8610,7 +8610,7 @@ export function projectViewForms(body: unknown, options: { object?: string } = {
  * [ADR-0159 D5] Every `form` item a set of `view` bodies carries, one per name
  * in scan order (the first body that projects a name keeps it): the source
  * half of the `form` read for one package's old shapes. A container comes
- * before the items it expands, so the four-rung `object` is the container's.
+ * before the items it expands, so the resolved `object` is the container's.
  */
 export function projectedFormsOf(bodies: ReadonlyArray<unknown>): ProjectedFormItem[] {
   const seen = new Set<string>();

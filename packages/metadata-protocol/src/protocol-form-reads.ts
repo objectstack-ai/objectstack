@@ -44,7 +44,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
-import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
+import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
@@ -381,6 +381,23 @@ function projectedServed(item: Record<string, unknown>, packageId: string | unde
  *   items included, so that the ceremony moves exactly the forms served today.
  */
 export type StoredShapeReading = 'major-19' | 'before-the-switch';
+
+/**
+ * [ADR-0159 D7] The by-name `view` answer a `view` read serves: a list, or no
+ * `item`, which both transports answer `404`: the answer of a name the served
+ * `view` list does not hold (`servedViewList`, `protocol-meta-list-reads.ts`).
+ * A stored old-shape form row at the name is not rewritten and not refused: it
+ * is left out of this served answer alone, and every reader of stored forms
+ * reads it raw ({@link storedViewRowHoldings}, `getViewItemsWithStoredForms`,
+ * the layered read). A new envelope: the answer it came from may be a cached
+ * one and is never mutated.
+ */
+export function servedViewItemAnswer<T>(answer: T): T {
+    const item = (answer as { item?: unknown } | null | undefined)?.item;
+    if (item === undefined || item === null || isServedViewItem(item)) return answer;
+    const { item: _item, ...rest } = answer as Record<string, unknown>;
+    return rest as T;
+}
 
 /**
  * [ADR-0159 D5, D7] The effective `form` list ({@link FormReadHost}): the

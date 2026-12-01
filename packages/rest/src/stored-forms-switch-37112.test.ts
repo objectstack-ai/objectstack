@@ -222,7 +222,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
     // Ablation: count an unreadable body as nothing to move → the switch is
     // recorded over a row whose links are closed only by its unreadability.
     it('a stored body the projection cannot read', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, { name: NAME, object: OBJECT, viewKind: 'form', config: 'not-a-form', sharing: sharing(false) });
       const rows = await allRows(b);
       const before = await doors(b);
@@ -240,7 +240,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
   describe('a kind the rulings do not count does not stop the switch', () => {
     // Ablation: count a draft as a hold → the switch is refused.
     it('an old-shape draft row: neither moved nor deleted, and the switch is recorded', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, viewItem(false), 'draft');
       const before = await doors(b);
       expect(before.get[0]).toBe(200);
@@ -255,8 +255,8 @@ describe('#37112 the protocol-19 switch through both doors', () => {
   describe('a deployment that can switch is switched, and both doors answer as before', () => {
     // Ablation: skip the ceremony and record the switch → the re-run census
     // still plans the move, and the verdict is false.
-    it('⛔ a stored withdrawal over a base\'s open old-shape form moves, and the form stays closed', async () => {
-      const b = await boot({ views: [container(true)] });
+    it('⛔ a stored withdrawal over a base\'s open form moves, and the form stays closed', async () => {
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, viewItem(false));
       const before = await doors(b);
       // The "before" reading: the stored switch-off closes the base's form.
@@ -270,7 +270,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
     });
 
     it('an internal record form is removed, and nothing a door answers changes', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', DFORM, BASE, { name: DFORM, object: OBJECT, viewKind: 'form', isDefault: true, config: { ...body(null), data: { provider: 'object', object: OBJECT } } });
       const before = await doors(b);
       expect(before.get[0]).toBe(200);
@@ -282,7 +282,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
     });
 
     it('a second run finds nothing to move: the switch is idempotent', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, viewItem(false));
       expect((await runSwitch(b)).switched).toBe(true);
       const rows = await allRows(b);

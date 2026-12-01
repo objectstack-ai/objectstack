@@ -30,6 +30,10 @@ import { z } from 'zod';
 import { GetUiViewResponseSchema, type GetUiViewFormScaffold } from '@objectstack/spec/api';
 import { FormViewSchema } from '@objectstack/spec/ui';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// The protocol reaches `@objectstack/lint` only through a dynamic import; paid
+// here at module scope so the first load lands during collection, not inside a
+// clocked window (`pnpm check:test-source-alias`).
+import '@objectstack/lint';
 
 /**
  * [ADR-0159 D7] The `type: 'form'` answer, `GetUiViewFormScaffold`: a view

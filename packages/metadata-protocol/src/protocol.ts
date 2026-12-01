@@ -1,7 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { formTypeWriteRefusal } from './protocol-form-writes.js';
-import { readInFormRequest, readUnreadableFormBodies } from './protocol-form-reads.js';
+import { readInFormRequest, readUnreadableFormBodies, servedViewItemAnswer } from './protocol-form-reads.js';
 import type {
     DataProtocol,
     FlowRegistration,
@@ -4161,7 +4161,9 @@ export class ObjectStackProtocolImplementation implements
         userTextLocales?: readonly string[],
     }) {
         // [#25467 E1] The body moved to `protocol-meta-item-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItem(protocolHost(this), request);
+        const answer = await getMetaItem(protocolHost(this), request);
+        // [ADR-0159 D7] A `view` read serves lists only, in every state it serves.
+        return (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'view' ? servedViewItemAnswer(answer) : answer;
     }
 
     /**
