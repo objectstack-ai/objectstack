@@ -58,26 +58,15 @@ with `enabled: false` withdraws a platform stop word or an earlier entry; the pl
 jieba's dictionary and are not withdrawn. The purpose `record_search` is reserved and refused with
 `NOT_IMPLEMENTED`.
 
-## The 检索词条 object
-
-The plugin also registers `sys_search_term` (检索词条, declared in `@objectstack/platform-objects`) on
-the manifest service: the administrator's search words, one set for the whole deployment, editable only
-with `manage_platform_settings`. A record's `term`, `kind`, `purpose` and `enabled` are a
-`SegmenterEntry` one to one; `knowledge_source` scopes it to one knowledge source (empty: every source).
-A platform word cannot be disabled by a record (it lives in jieba's dictionary); make it a stop word
-instead. **Nothing reads the records yet**, so the object has no Setup entry: the knowledge service
-passes them as `entries` in a later release.
-
 ## Exports
 
 | Export | What it is |
 |:---|:---|
-| `SegmenterServicePlugin` | The kernel plugin; registers the service under `segmenter`, and `sys_search_term`. |
-| `SEARCH_TERM_BUNDLE_ID` | The id of the manifest bundle that registers `sys_search_term`. |
+| `SegmenterServicePlugin` | The kernel plugin; registers the service under `segmenter`. |
 | `SegmenterService`, `createSegmenterService` | The service and its async constructor (one load of jieba). |
 | `SERVED_PURPOSES` | The purposes served: `knowledge`. |
 | `jiebaLoader`, `isNotInstalled`, `JIEBA_CUT_MODE` | The jieba load, its not-installed test, and the cut it runs (`cut`). |
-| `PLATFORM_WORDS`, `PLATFORM_STOP_WORDS` | The platform layer of words (`PLATFORM_WORDS` is `PLATFORM_SEARCH_WORDS` of `@objectstack/platform-objects`). |
+| `PLATFORM_WORDS`, `PLATFORM_STOP_WORDS` | The platform layer of words. |
 
 ## License
 
