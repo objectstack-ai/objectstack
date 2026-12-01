@@ -769,7 +769,7 @@ describe('the approval-ended witness is the content of the body the run ran, dur
 
 /**
  * [#38838] A node fanning out to two approval steps over unconditional edges is
- * refused at publish, the authoring-time half of the limit #3267 ruled 禁 for a
+ * refused at save and publish, the authoring-time half of the limit #3267 ruled 禁 for a
  * region body: a durable pause where the run cannot park. Measured before the
  * rule on this file's own rig: the flow registered and ran, ONE run held two
  * `pending` requests, only the first held the run's suspension, and deciding
@@ -778,8 +778,8 @@ describe('the approval-ended witness is the content of the body the run ran, dur
  * parses a flow refuses it; pinned here at the metadata door a Studio save and
  * publish reach, with the ADR-0112 envelope, and at `registerFlow`.
  *
- * ⚠️ Direction, measured: on the unfixed schema the active save, the publish
- * and the registration below all succeed (RED); the control is green on both.
+ * ⚠️ Direction, measured: on the unfixed schema the active save, the draft
+ * save and the registration below all succeed (RED); the control is green on both.
  * The read-side guard for a sibling request (`routeOutcome` measures "later"
  * from the decision) keeps its own unit pin in `approval-route.test.ts`.
  */
@@ -826,17 +826,17 @@ describe('[#38838] a fan-out to two approval steps is refused at publish', () =>
     expect(await activeRows('fan_out_active')).toEqual([]);
   });
 
-  it('a draft is not refused; its publish is, with the same envelope', async () => {
+  it('a draft save is refused too: the flow schema is judged at every save, a draft included', async () => {
+    // Measured: the schema half of the door runs on a draft (only the author-time
+    // lint waits for the promotion), so this never reaches the publish step.
     await boot();
-    const saved = await protocol.saveMetaItem({
+    const err = await protocol.saveMetaItem({
       type: 'flow', name: 'fan_out_draft', item: unconditionalFanOut('fan_out_draft'), packageId: PKG, mode: 'draft',
-    });
-    expect(saved.success).toBe(true);
-    const err = await protocol.publishMetaItem({ type: 'flow', name: 'fan_out_draft', packageId: PKG }).catch((e: any) => e);
+    }).catch((e: any) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
     expect(refusalText(err)).toContain(LEAD);
-    expect(await activeRows('fan_out_draft')).toEqual([]);
+    expect(await ql.find('sys_metadata', { where: { type: 'flow', name: 'fan_out_draft' }, context: { isSystem: true } })).toEqual([]);
   });
 
   it('the engine refuses to register it, so a stored copy never runs either', () => {
