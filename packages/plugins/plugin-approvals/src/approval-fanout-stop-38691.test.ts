@@ -22,7 +22,7 @@ import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
-import { ApprovalService, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
+import { ApprovalService } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
@@ -73,7 +73,7 @@ const flow = (name: string, nodes: unknown[], edges: unknown[], extra: Record<st
 /** `a` then `b`, each step's reject edge to the end. */
 const decided = (a: string, b: string) => [edge(a, b, 'approve'), edge(a, 'end', 'reject')];
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
 const sub = (id: string, flowName: string) => ({ id, type: 'subflow', label: id, config: { flowName } });
 
 const FLOWS = [
@@ -170,9 +170,7 @@ describe('[#38691] a top-level fan-out: a terminal run is read by the steps it l
   const field = async (object: string, id: string) => (await read(object, id))?.approval_status;
   const requestsOn = async (id: string) =>
     (await ql.find('sys_approval_request', { where: { record_id: id }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS })) as any[];
-  const steps = async (id: string) => (await requestsOn(id)).map((r) => [r.flow_node_id, r.status]);
   const marks = async (id: string) => (await requestsOn(id)).map((r) => r.unjudged_since != null);
-  const pendingOn = async (id: string) => (await requestsOn(id)).find((r) => r.status === 'pending' || r.status === 'returned');
   const timeline = async (requestId: string) =>
     (await ql.find('sys_approval_action', { where: { request_id: requestId }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS }) as any[])
       .map((a) => [a.action, a.actor_id ?? null, a.comment ?? null]);
@@ -192,22 +190,6 @@ describe('[#38691] a top-level fan-out: a terminal run is read by the steps it l
     const judge = (svc as any).judgeApprovalAfterDoor;
     (svc as any).judgeApprovalAfterDoor = async () => 'undetermined';
     try { return await fn(); } finally { (svc as any).judgeApprovalAfterDoor = judge; }
-  };
-  /** Move every mark on the record's requests past the reconciler's age bound. */
-  const age = async (id: string) => {
-    const past = new Date(Date.now() - 2 * RECONCILER_AGE_BOUND_MS).toISOString();
-    for (const r of await requestsOn(id)) {
-      if (r.unjudged_since != null) await ql.update('sys_approval_request', { id: r.id, unjudged_since: past }, { context: SYS });
-    }
-  };
-  const recordWrites = (object: string) => {
-    const writes: unknown[] = [];
-    const original = ql.update.bind(ql);
-    (ql as any).update = async (o: string, data: any, options?: any) => {
-      if (o === object && 'approval_status' in (data ?? {})) writes.push([data.approval_status, options?.context?.userId ?? null]);
-      return original(o, data, options);
-    };
-    return writes;
   };
 
 
