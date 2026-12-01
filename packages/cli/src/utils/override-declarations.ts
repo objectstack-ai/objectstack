@@ -34,8 +34,17 @@
  * Items are named the way the registry names them (`overrideWriteItemsOf`,
  * the walk the marketplace install door asks too): an `action` by
  * `<objectName>:<name>`, a `views:` container by the views it expands into.
+ *
+ * [ADR-0159 D4, D7-b; #37112] A package ships a `form` in either type: as a
+ * `forms:` item, or as an old shape its `views:` carry, read through the
+ * projection (`projectedFormNames`, `@objectstack/lint`, over
+ * `projectViewForms`). The publish door counts the base's `view` artifacts
+ * the same way (`overrideWriteVerdict`), so an override of a form a base still
+ * ships as a view is admitted here as it is there, and one of a form the base
+ * ships in neither type is refused here as it is there.
  */
 
+import { projectedFormNames } from '@objectstack/lint';
 import { judgeOverrideWrite, overrideWriteItemsOf, type OverrideWriteItem } from '@objectstack/metadata-protocol';
 import { OverrideDeclarationSchema } from '@objectstack/spec/kernel';
 import type { InstalledManifestLookup } from '@objectstack/metadata-core';
@@ -61,6 +70,8 @@ interface WalkedPackage {
   manifest: Record<string, unknown> | undefined;
   dependencies: string[];
   items: OverrideWriteItem[];
+  /** The form names its `views:` ship as an old shape, read through the projection. */
+  projectedForms: string[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -81,12 +92,19 @@ function packagesOf(parsed: Record<string, unknown>): WalkedPackage[] {
       manifest: body,
       dependencies: dependencyIds(body),
       items: overrideWriteItemsOf(body, `packages[${index}].manifest.`),
+      projectedForms: projectedFormNames(body),
     }));
   }
   const manifest = isRecord(parsed.manifest) ? parsed.manifest : undefined;
   const id = typeof manifest?.id === 'string' && manifest.id !== '' ? manifest.id : undefined;
   if (id === undefined) return [];
-  return [{ id, manifest, dependencies: dependencyIds(manifest), items: overrideWriteItemsOf(parsed, '') }];
+  return [{
+    id,
+    manifest,
+    dependencies: dependencyIds(manifest),
+    items: overrideWriteItemsOf(parsed, ''),
+    projectedForms: projectedFormNames(parsed),
+  }];
 }
 
 /** `id`'s dependency closure, followed through the packages this artifact carries. */
@@ -110,7 +128,10 @@ function closureOf(id: string, byId: ReadonlyMap<string, WalkedPackage>): string
 export function findOverrideDeclarationRefusals(parsed: Record<string, unknown>): OverrideDeclarationRefusalRow[] {
   const packages = packagesOf(parsed);
   const byId = new Map(packages.map((p) => [p.id, p]));
-  const shipped = new Map(packages.map((p) => [p.id, new Set(p.items.map((i) => `${i.type}\u0000${i.identity}`))]));
+  const shipped = new Map(packages.map((p) => [p.id, new Set([
+    ...p.items.map((i) => `${i.type}\u0000${i.identity}`),
+    ...p.projectedForms.map((name) => `form\u0000${name}`),
+  ])]));
   // The manifests this artifact carries, as the pair lookup reads installed
   // ones: who may declare an override of a base is its App's pair.
   const installed: InstalledManifestLookup = (packageId) => byId.get(packageId)?.manifest;
