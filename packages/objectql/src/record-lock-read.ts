@@ -82,11 +82,26 @@ export type ApprovalRecordLockProducer = (
   recordIds: readonly string[],
 ) => Promise<ReadonlyMap<string, 'record' | 'master'>>;
 
-/** The engine members the read uses. */
-export interface RecordLockReadHost extends Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions'> {
+/**
+ * The engine's store members the closed-state producer uses — the engine's
+ * update facet host (`updateHost`), which the closed-state lock's own write
+ * judgements are handed too.
+ */
+export type RecordLockStoreHost = Pick<ClosedStateLockHost, '_registry' | 'resolveObjectName' | 'getDriver' | 'buildDriverOptions'>;
+
+/**
+ * The engine itself, as the read sees it: its public read (the readability
+ * anchor, as the caller), and the object whose
+ * {@link APPROVAL_RECORD_LOCK_PRODUCER} slot is read at use.
+ */
+export interface RecordLockEngine {
   find(object: string, query: Record<string, unknown>): Promise<any[]>;
-  /** The engine itself, whose {@link APPROVAL_RECORD_LOCK_PRODUCER} slot is read at use. */
-  readonly facade: object;
+}
+
+/** What the two bodies are handed: the store host and the engine. */
+interface RecordLockReadHost {
+  readonly store: RecordLockStoreHost;
+  readonly engine: RecordLockEngine;
 }
 
 /** The refusal of a page over {@link RECORD_LOCKS_MAX_RECORD_IDS}, or of a malformed id list. */
@@ -122,7 +137,7 @@ interface ClosedStateLocks {
  * caller's organization scope.
  */
 async function closedStateLocks(
-  this: RecordLockReadHost,
+  this: RecordLockStoreHost,
   object: string,
   ids: readonly string[],
   context: ExecutionContext | undefined,
@@ -191,14 +206,14 @@ async function judge(
 ): Promise<Map<string, RecordLock>> {
   const out = new Map<string, RecordLock>();
   if (ids.length === 0) return out;
-  const closed = await closedStateLocks.call(this, object, ids, context);
-  const producer = approvalProducerOf(this.facade);
+  const closed = await closedStateLocks.call(this.store, object, ids, context);
+  const producer = approvalProducerOf(this.engine);
   const approval = producer ? await producer(object, ids) : new Map<string, 'record' | 'master'>();
   for (const id of ids) out.set(id, composeAnswer(id, closed, approval));
   return out;
 }
 
-function registryName(host: Pick<RecordLockReadHost, 'resolveObjectName'>, object: string): string {
+function registryName(host: Pick<RecordLockStoreHost, 'resolveObjectName'>, object: string): string {
   try {
     return host.resolveObjectName(object);
   } catch {
@@ -211,20 +226,23 @@ function registryName(host: Pick<RecordLockReadHost, 'resolveObjectName'>, objec
  * read it or it does not exist.
  */
 export async function getRecordLock(
-  this: RecordLockReadHost,
+  store: RecordLockStoreHost,
+  engine: RecordLockEngine,
   object: string,
   recordId: string,
-  context: ExecutionContext | undefined,
+  options?: { context?: ExecutionContext },
 ): Promise<RecordLock | null> {
+  const host: RecordLockReadHost = { store, engine };
+  const context = options?.context;
   const name = String(object ?? '').trim();
   const id = String(recordId ?? '').trim();
   if (!name || !id) return null;
   // The anchor, as the CALLER: any row the by-id read hands back counts.
-  const rows = await this.find(name, { where: { id }, fields: ['id'], limit: 1, context });
+  const rows = await engine.find(name, { where: { id }, fields: ['id'], limit: 1, context });
   const found = Array.isArray(rows) ? rows[0] : undefined;
   if (!found || found.id == null) return null;
   const spelled = String(found.id);
-  const answers = await judge.call(this, registryName(this, name), [spelled], context);
+  const answers = await judge.call(host, registryName(store, name), [spelled], context);
   return answers.get(spelled) ?? { locked: false };
 }
 
@@ -235,11 +253,14 @@ export async function getRecordLock(
  * (`400 VALIDATION_ERROR`); a blank id answers `null`.
  */
 export async function getRecordLocks(
-  this: RecordLockReadHost,
+  store: RecordLockStoreHost,
+  engine: RecordLockEngine,
   object: string,
   recordIds: readonly string[],
-  context: ExecutionContext | undefined,
+  options?: { context?: ExecutionContext },
 ): Promise<Array<RecordLock | null>> {
+  const host: RecordLockReadHost = { store, engine };
+  const context = options?.context;
   if (!Array.isArray(recordIds)) throw recordLocksRefusal('The page lock read takes a list of record ids.');
   if (recordIds.length > RECORD_LOCKS_MAX_RECORD_IDS) {
     throw recordLocksRefusal(
@@ -251,9 +272,9 @@ export async function getRecordLocks(
   const asked = [...new Set(ids.filter((id) => id !== ''))];
   if (!name || asked.length === 0) return ids.map(() => null);
   // The anchor, as the CALLER: a row counts only when its id IS the asked id.
-  const rows = await this.find(name, { where: { id: { $in: asked } }, fields: ['id'], limit: asked.length, context });
+  const rows = await engine.find(name, { where: { id: { $in: asked } }, fields: ['id'], limit: asked.length, context });
   const readable = new Set((Array.isArray(rows) ? rows : []).filter((r) => r && r.id != null).map((r) => String(r.id)));
   const readableAsked = asked.filter((id) => readable.has(id));
-  const answers = await judge.call(this, registryName(this, name), readableAsked, context);
+  const answers = await judge.call(host, registryName(store, name), readableAsked, context);
   return ids.map((id) => (readable.has(id) ? answers.get(id) ?? { locked: false } : null));
 }

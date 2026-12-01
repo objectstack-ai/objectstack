@@ -283,9 +283,7 @@ import { validate } from './engine-validate.js';
 // [#32768] The write-free `readonlyWhen` judgement's body; `judgeFieldWriteLock`
 // below hands it the members it reads (`FieldWriteLockHost`).
 import { judgeFieldWriteLock, type FieldWriteLock } from './engine-field-write-lock.js';
-// [ADR-0162 D9] The one lock read's body; `getRecordLock` / `getRecordLocks` below hand it a host.
-import { getRecordLock as getRecordLockBody, getRecordLocks as getRecordLocksBody, type RecordLockReadHost } from './record-lock-read.js';
-import type { RecordLock } from '@objectstack/spec/api';
+import * as RecordLockRead from './record-lock-read.js';
 // [#25522 cut 20] The `where`-lowering bodies (`QueryLoweringHost`), imported
 // after every module they import, so module evaluation order is unchanged.
 import { lowerRelationConditions, resolveSearchQueryableFields, resolveWhereTokens } from './engine-query-lowering.js';
@@ -4722,38 +4720,8 @@ export class ObjectQL implements IObjectQLEngine {
     return judgeFieldWriteLock.call(host, object, id, field, options);
   }
 
-  /**
-   * [ADR-0162 D9] The one lock read for one record, as the caller:
-   * `{ locked, lockSource?, lockReason? }`, both kinds present exactly when
-   * `locked` is true, composed from the closed-state judgement and the
-   * approvals producer when one is bound; `null` when the caller cannot read
-   * the record or it does not exist. See `record-lock-read.ts`.
-   */
-  getRecordLock(object: string, recordId: string, options?: { context?: ExecutionContext }): Promise<RecordLock | null> {
-    return getRecordLockBody.call(this.recordLockReadHost(), object, recordId, options?.context);
-  }
-
-  /**
-   * [ADR-0162 D9] {@link getRecordLock} for a page of records (at most
-   * `RECORD_LOCKS_MAX_RECORD_IDS`): entry `i` answers `recordIds[i]`. A row
-   * counts as readable only when the caller's read hands back the row whose
-   * id IS the asked id. See `record-lock-read.ts`.
-   */
-  getRecordLocks(object: string, recordIds: readonly string[], options?: { context?: ExecutionContext }): Promise<Array<RecordLock | null>> {
-    return getRecordLocksBody.call(this.recordLockReadHost(), object, recordIds, options?.context);
-  }
-
-  private recordLockReadHost(): RecordLockReadHost {
-    const readRegistry = () => this._registry;
-    return {
-      get _registry() { return readRegistry(); },
-      resolveObjectName: (...a) => this.resolveObjectName(...a),
-      getDriver: (...a) => this.getDriver(...a),
-      buildDriverOptions: (...a) => this.buildDriverOptions(...a),
-      find: (object, query) => this.find(object, query as EngineQueryOptions),
-      facade: this,
-    };
-  }
+  getRecordLock(object: string, recordId: string, options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLock(updateHost.of(this), this, object, recordId, options); }
+  getRecordLocks(object: string, recordIds: readonly string[], options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLocks(updateHost.of(this), this, object, recordIds, options); }
 
   private updateByIdExpecting(
     driver: IDataDriver,

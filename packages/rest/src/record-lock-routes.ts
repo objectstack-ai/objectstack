@@ -36,9 +36,9 @@
 
 import { RECORD_LOCKS_MAX_RECORD_IDS, type RecordLock } from '@objectstack/spec/api';
 import { recordNotFoundError } from '@objectstack/core';
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
+import { sendError as sendEnvelopeError, sendOk } from '@objectstack/types';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
-import { logUnexpectedRouteError, mapDataError } from './error-response.js';
+import { handleRouteError } from './error-response.js';
 import type { DataActionRouteHost } from './data-action-routes.js';
 
 /**
@@ -150,10 +150,7 @@ export function registerRecordLockEndpoints(this: RecordLockRouteHost, basePath:
                 if (lock === null) throw recordNotFoundError(object, id, context);
                 sendOk(res, recordLockAnswer(lock));
             } catch (error: any) {
-                const mapped = mapDataError(error, req.params?.object);
-                logUnexpectedRouteError(error, mapped);
-                if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
-                res.status(mapped.status).json(mapped.body);
+                handleRouteError(res, error, req.params?.object);
             }
         },
         metadata: {
@@ -195,10 +192,7 @@ export function registerRecordLockEndpoints(this: RecordLockRouteHost, basePath:
                     }),
                 });
             } catch (error: any) {
-                const mapped = mapDataError(error, req.params?.object);
-                logUnexpectedRouteError(error, mapped);
-                if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
-                res.status(mapped.status).json(mapped.body);
+                handleRouteError(res, error, req.params?.object);
             }
         },
         metadata: {

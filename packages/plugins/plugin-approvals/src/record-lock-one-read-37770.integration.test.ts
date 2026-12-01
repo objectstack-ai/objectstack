@@ -189,15 +189,15 @@ async function boot(options: { approvals: boolean } = { approvals: true }): Prom
   const svc = services.approvals as ApprovalService | undefined;
 
   for (const id of Object.values(I)) {
-    await engine.insert(INV, { id, title: id, stage: 'draft' }, { context: SYSTEM } as any);
+    await engine.insert(INV, { id, title: id, stage: 'draft' }, { context: SYSTEM });
   }
   const lineUnder: Array<[string, string]> = [
     [L.ofClosed, I.closed], [L.ofHeld, I.held], [L.ofBoth, I.both], [L.ofOpen, I.open], [L.hidden, I.open],
   ];
   for (const [id, master] of lineUnder) {
-    await engine.insert(LINE, { id, title: id, invoice: master }, { context: SYSTEM } as any);
+    await engine.insert(LINE, { id, title: id, invoice: master }, { context: SYSTEM });
   }
-  await engine.insert(MEMO, { id: 'memo_a', title: 'memo_a' }, { context: SYSTEM } as any);
+  await engine.insert(MEMO, { id: 'memo_a', title: 'memo_a' }, { context: SYSTEM });
 
   const requests = new Map<string, string>();
   if (svc) {
@@ -212,7 +212,7 @@ async function boot(options: { approvals: boolean } = { approvals: true }): Prom
   }
   // Closed after the approvals opened: a system write is bound by neither lock.
   for (const id of [I.closed, I.both]) {
-    await engine.update(INV, { id, stage: 'done' }, { context: SYSTEM } as any);
+    await engine.update(INV, { id, stage: 'done' }, { context: SYSTEM });
   }
   return { engine, svc, plugin, requests };
 }
@@ -241,7 +241,7 @@ describe('[ADR-0162 D9] ObjectQL#getRecordLock — one read for closed states an
     expect(await lockAs(rig, SUBMITTER, INV, I.hidden)).toEqual(OPEN);
     expect(await lockAs(rig, READER, INV, I.hidden)).toBeNull();
     expect(await lockAs(rig, READER, LINE, L.hidden)).toBeNull();
-    await rig.engine.update(INV, { id: I.hidden, stage: 'done' }, { context: SYSTEM } as any);
+    await rig.engine.update(INV, { id: I.hidden, stage: 'done' }, { context: SYSTEM });
     expect(await lockAs(rig, SUBMITTER, INV, I.hidden)).toEqual(CLOSED_OWN);
     expect(await lockAs(rig, READER, INV, I.hidden)).toBeNull();
   });
@@ -250,7 +250,7 @@ describe('[ADR-0162 D9] ObjectQL#getRecordLock — one read for closed states an
     const rig = await boot();
     const writeAs = async (object: string, id: string) => {
       try {
-        await rig.engine.update(object, { id, title: 'edited' }, { context: asUser(SUBMITTER) } as any);
+        await rig.engine.update(object, { id, title: 'edited' }, { context: asUser(SUBMITTER) });
         return 'written';
       } catch (err: any) {
         return String(err?.code ?? err?.message);
@@ -266,7 +266,7 @@ describe('[ADR-0162 D9] ObjectQL#getRecordLock — one read for closed states an
   it('tells a reader whose field permissions hide the state field that the record is closed', async () => {
     const rig = await boot();
     // The stand-in refuses the reader any query naming `stage`…
-    const direct = await rig.engine.find(INV, { where: { stage: 'done' }, context: asUser(READER) } as any)
+    const direct = await rig.engine.find(INV, { where: { stage: 'done' }, context: asUser(READER) })
       .then(() => 'read', (err: any) => String(err?.code));
     expect(direct).toBe('FIELD_NOT_ACCESSIBLE');
     // …and the lock read tells them all the same, naming neither field nor value.
