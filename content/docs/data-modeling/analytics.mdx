@@ -197,6 +197,16 @@ not certain:
   list is capped for each word.
 - A word whose candidates are all dimensions is read as a possible grouping,
   and is not asked about.
+- A word that names the field a filtered measure sums is not asked about for
+  that measure. "Names" means the word equals, or is inside, the field's label
+  or its name; where the deployment translates field labels, the label in the
+  person's language counts too. The AI answers from the field itself, says the
+  answer is not from a governed metric, and mentions the measure as a narrower
+  declared metric: "hours" over a `hours` field labelled "Hours" is answered
+  from that field, with "Billable hours" (`sum` of `hours` filtered to billable
+  entries) mentioned. A measure with no `filter`, a measure over a relationship
+  path, and a word that names two different fields through different measures
+  keep the question.
 
 The AI chooses which words of a question to look up. When it looks up a longer
 phrase ("overdue deliverables") or Chinese text without word breaks
