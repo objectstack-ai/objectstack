@@ -3,22 +3,26 @@
 /**
  * 检索词条 (`sys_search_term`) as `SegmenterServicePlugin` registers it, on a
  * REAL stack: `ObjectQL` over a real SQL driver (better-sqlite3 in memory) and
- * the real security layer (`SecurityPlugin`), with the object taken from the
- * bundle the plugin hands the manifest service.
+ * the real security layer (`SecurityPlugin`) under the `isolated` tenancy
+ * wall, with the object taken from the bundle the plugin hands the manifest
+ * service.
  *
  * What is pinned:
  *
  * - the plugin registers the object, and no Setup entry with it (nothing reads
  *   a record until step 2 of objectstack#38710, so no screen is offered yet);
- * - writes are the platform administrator's: a caller without
- *   `manage_platform_settings` is refused create, update and read with the
- *   permission envelope (`PERMISSION_DENIED`, 403), even with a full CRUD
- *   grant; a caller holding it creates and updates;
- * - one set for the deployment: no organization column, and a row written
- *   under one organization's caller is the row every organization's
- *   administrator reads;
+ * - reads and writes are the platform administrator's: a caller without
+ *   `manage_platform_settings` is refused create, update, delete and read
+ *   with the permission envelope (`PERMISSION_DENIED`, 403), even with a full
+ *   CRUD grant and even holding `modifyAllRecords`; a caller holding it
+ *   creates and updates;
+ * - one set for the deployment: no organization column, so under a wall that
+ *   scopes every read by organization (the system context's included), a row
+ *   written under one organization's caller is the row another organization
+ *   reads;
  * - a platform word cannot be disabled (the seat's cut): refused by the
- *   engine's validation, while making it a stop word, disabling a platform
+ *   engine's validation, which the HTTP boundary answers 400
+ *   `VALIDATION_FAILED`, while making it a stop word, disabling a platform
  *   stop word and disabling an administrator's own word are stored;
  * - the fields are the contract's entry one to one: records read back and
  *   passed as `entries` change the service's answer as the contract says.
@@ -32,6 +36,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SecurityPlugin } from '@objectstack/plugin-security';
 import { SysSearchTerm } from '@objectstack/platform-objects/system';
 import type { SegmenterEntry } from '@objectstack/spec/contracts';
+import { resolveThrownHttpError } from '@objectstack/types';
 import { SEARCH_TERM_BUNDLE_ID, SegmenterServicePlugin } from './segmenter-service-plugin.js';
 import { createSegmenterService } from './segmenter-service.js';
 
@@ -43,7 +48,15 @@ const MEMBER_SET = {
   label: 'Member',
   objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
 };
-/** The same grant, plus the capability. */
+/** The superuser bits on every object, without the platform capability. */
+const MODIFY_ALL_SET = {
+  name: 'modify_all',
+  label: 'Modify all records',
+  objects: {
+    '*': { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, viewAllRecords: true, modifyAllRecords: true },
+  },
+};
+/** The same grant as the member's, plus the capability. */
 const PLATFORM_ADMIN_SET = {
   name: 'platform_admin',
   label: 'Platform administrator',
@@ -51,8 +64,11 @@ const PLATFORM_ADMIN_SET = {
   systemPermissions: ['manage_platform_settings'],
 };
 
+const SETS = [MEMBER_SET, MODIFY_ALL_SET, PLATFORM_ADMIN_SET];
+
 const SYS_CTX = { isSystem: true, userId: 'usr_system' };
 const member = (tenantId = 'org_a') => ({ userId: 'usr_member', tenantId, positions: [], permissions: [MEMBER_SET.name] });
+const modifyAll = (tenantId = 'org_a') => ({ userId: 'usr_modify_all', tenantId, positions: [], permissions: [MODIFY_ALL_SET.name] });
 const admin = (tenantId = 'org_a') => ({
   userId: 'usr_admin', tenantId, positions: [], permissions: [PLATFORM_ADMIN_SET.name],
 });
@@ -66,7 +82,14 @@ interface Booted {
 
 async function boot(): Promise<Booted> {
   const bundles: Array<Record<string, any>> = [];
-  const services: Record<string, unknown> = { manifest: { register: (m: Record<string, any>) => bundles.push(m) } };
+  const services: Record<string, unknown> = {
+    manifest: { register: (m: Record<string, any>) => bundles.push(m) },
+    // The organization wall on: every read is scoped to the caller's
+    // organization, the driver's own scoping included, so a row only one
+    // organization's caller wrote is invisible to another organization's
+    // unless the object has no organization column.
+    tenancy: { posture: 'isolated', isolationActive: true },
+  };
   const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const ctx = {
     logger,
@@ -90,8 +113,8 @@ async function boot(): Promise<Booted> {
   services.objectql = engine;
   services.metadata = {
     get: async (type: string, name: string) =>
-      (type === 'permission' ? [MEMBER_SET, PLATFORM_ADMIN_SET].find((s) => s.name === name) : engine.getSchema(name)) ?? null,
-    list: async () => [MEMBER_SET, PLATFORM_ADMIN_SET],
+      (type === 'permission' ? SETS.find((s) => s.name === name) : engine.getSchema(name)) ?? null,
+    list: async () => SETS,
   };
   const security = new SecurityPlugin({ fallbackPermissionSet: 'member_default' });
   await security.init(ctx as never);
@@ -118,21 +141,25 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
     expect(stack.engine.getSchema(OBJECT)).toBeDefined();
   });
 
-  it('refuses create, update and read to a caller without manage_platform_settings, whatever its grant', async () => {
+  it('refuses create, update, delete and read to a caller without manage_platform_settings, whatever its grant', async () => {
     const { engine } = stack;
-    await expect(
-      engine.insert(OBJECT, { term: '明规条款', kind: 'word' }, { context: member() } as never),
-    ).rejects.toMatchObject(DENIED);
-
     const seeded = (await engine.insert(OBJECT, { term: '制度汇编', kind: 'word' }, { context: SYS_CTX } as never)) as { id: string };
-    await expect(
-      engine.update(OBJECT, { id: seeded.id, kind: 'stop_word' }, { context: member() } as never),
-    ).rejects.toMatchObject(DENIED);
-    await expect(engine.find(OBJECT, { context: member() } as never)).rejects.toMatchObject(DENIED);
+    // A full CRUD grant, and the superuser bits: neither is the capability.
+    for (const [who, caller] of [['member', member()], ['modifyAllRecords', modifyAll()]] as const) {
+      await expect(
+        engine.insert(OBJECT, { term: '明规条款', kind: 'word' }, { context: caller } as never), who,
+      ).rejects.toMatchObject(DENIED);
+      await expect(
+        engine.update(OBJECT, { id: seeded.id, kind: 'stop_word' }, { context: caller } as never), who,
+      ).rejects.toMatchObject(DENIED);
+      await expect(engine.delete(OBJECT, { where: { id: seeded.id }, context: caller } as never), who).rejects.toMatchObject(DENIED);
+      await expect(engine.find(OBJECT, { context: caller } as never), who).rejects.toMatchObject(DENIED);
+    }
 
-    // Nothing the refused caller sent landed.
-    const rows = (await engine.find(OBJECT, { where: { id: seeded.id }, context: SYS_CTX } as never)) as Array<Record<string, any>>;
-    expect(rows[0]).toMatchObject({ term: '制度汇编', kind: 'word' });
+    // Nothing the refused callers sent landed, and the seeded row stands.
+    const rows = (await engine.find(OBJECT, { where: { term: { $in: ['制度汇编', '明规条款'] } }, context: SYS_CTX } as never)) as Array<Record<string, any>>;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: seeded.id, term: '制度汇编', kind: 'word' });
   });
 
   it('lets a caller holding manage_platform_settings create and update, one set for every organization', async () => {
@@ -145,10 +172,16 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
     expect(created.organization_id).toBeUndefined();
 
     await engine.update(OBJECT, { id: created.id, kind: 'stop_word' }, { context: admin('org_a') } as never);
-    // Another organization's administrator reads the same row.
-    const seen = (await engine.find(OBJECT, { where: { id: created.id }, context: admin('org_b') } as never)) as Array<Record<string, any>>;
-    expect(seen).toHaveLength(1);
-    expect(seen[0]).toMatchObject({ term: '明规条款', kind: 'stop_word' });
+    // Another organization reads the same row. The administrator alone would
+    // not show it: the capability exempts its holder from the organization
+    // wall. The system context under organization org_b is scoped by the
+    // wall like any caller, so it reads the row only because the object has
+    // no organization column (with one, it reads none).
+    for (const [who, caller] of [['org_b administrator', admin('org_b')], ['org_b system', { ...SYS_CTX, tenantId: 'org_b' }]] as const) {
+      const seen = (await engine.find(OBJECT, { where: { id: created.id }, context: caller } as never)) as Array<Record<string, any>>;
+      expect(seen, who).toHaveLength(1);
+      expect(seen[0], who).toMatchObject({ term: '明规条款', kind: 'stop_word' });
+    }
   });
 
   it('refuses a record that disables a platform word, and stores what the cut keeps', async () => {
@@ -157,8 +190,10 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
       .insert(OBJECT, { term: '年假', kind: 'word', enabled: false }, { context: admin() } as never)
       .then(() => null, (e: unknown) => e as Record<string, any>);
     expect(refusal).not.toBeNull();
-    // The engine's validation refusal, attached to the field the rule names.
+    // The engine's validation refusal, attached to the field the rule names,
+    // and the answer the HTTP boundary gives it.
     expect(refusal).toMatchObject({ code: 'VALIDATION_FAILED', fields: [expect.objectContaining({ field: 'enabled' })] });
+    expect(resolveThrownHttpError(refusal)).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
 
     // Kept by the cut: the platform word made a stop word, a platform stop
     // word disabled, and an administrator's own word disabled.
@@ -171,9 +206,11 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
     }
     // An update that disables a platform word is refused the same way.
     const word = (await engine.insert(OBJECT, { term: '脱密期', kind: 'word' }, { context: admin() } as never)) as { id: string };
-    await expect(
-      engine.update(OBJECT, { id: word.id, enabled: false }, { context: admin() } as never),
-    ).rejects.toMatchObject({ code: 'VALIDATION_FAILED', fields: [expect.objectContaining({ field: 'enabled' })] });
+    const updateRefusal = await engine
+      .update(OBJECT, { id: word.id, enabled: false }, { context: admin() } as never)
+      .then(() => null, (e: unknown) => e as Record<string, any>);
+    expect(updateRefusal).toMatchObject({ code: 'VALIDATION_FAILED', fields: [expect.objectContaining({ field: 'enabled' })] });
+    expect(resolveThrownHttpError(updateRefusal)).toMatchObject({ status: 400, code: 'VALIDATION_FAILED' });
   });
 
   it("maps a record onto the contract's entry one to one", async () => {

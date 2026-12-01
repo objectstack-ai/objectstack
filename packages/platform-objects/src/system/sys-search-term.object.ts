@@ -93,7 +93,6 @@ export const SysSearchTerm = ObjectSchema.create({
       required: true,
       searchable: true,
       maxLength: 64,
-      trackHistory: true,
       description:
         'The word, compared without regard to full-width or half-width forms or to case, such as 明规条款 or OA审批. ' +
         'A term holding punctuation other than a single space, such as R&D or 《员工手册》, is never found in a question.',
@@ -109,7 +108,6 @@ export const SysSearchTerm = ObjectSchema.create({
         label: 'Kind',
         required: true,
         defaultValue: 'word',
-        trackHistory: true,
         description:
           'Custom Word: kept whole wherever a question spells it. Stop Word: dropped from the terms a question is cut into, compared whole.',
         group: 'Term',
@@ -126,7 +124,6 @@ export const SysSearchTerm = ObjectSchema.create({
         label: 'Purpose',
         required: true,
         defaultValue: 'knowledge',
-        trackHistory: true,
         description:
           'The searches the term applies to. Only knowledge retrieval cuts questions into words today; record search is reserved.',
         group: 'Term',
@@ -137,7 +134,6 @@ export const SysSearchTerm = ObjectSchema.create({
       label: 'Knowledge Source',
       required: false,
       maxLength: 255,
-      trackHistory: true,
       description:
         "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. " +
         'Empty: every knowledge source of the deployment.',
@@ -148,7 +144,6 @@ export const SysSearchTerm = ObjectSchema.create({
       label: 'Enabled',
       required: true,
       defaultValue: true,
-      trackHistory: true,
       description:
         'Off: the record has no effect, and a disabled stop word of the same term as a platform stop word withdraws that stop word. ' +
         'A platform word cannot be disabled; make it a stop word instead.',
@@ -159,7 +154,6 @@ export const SysSearchTerm = ObjectSchema.create({
       label: 'Note',
       required: false,
       maxLength: 1000,
-      trackHistory: true,
       description: 'Why the term was added, for the next administrator.',
       group: 'Term',
     }),

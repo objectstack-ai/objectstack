@@ -3548,6 +3548,9 @@ importers:
       '@objectstack/plugin-security':
         specifier: workspace:*
         version: link:../../plugins/plugin-security
+      '@objectstack/types':
+        specifier: workspace:*
+        version: link:../../types
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5

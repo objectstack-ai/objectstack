@@ -25,6 +25,8 @@ export default defineConfig({
       { find: /^@objectstack\/objectql$/, replacement: path.resolve(import.meta.dirname, '../../objectql/src/index.ts') },
       { find: /^@objectstack\/driver-sql$/, replacement: path.resolve(import.meta.dirname, '../../drivers/driver-sql/src/index.ts') },
       { find: /^@objectstack\/plugin-security$/, replacement: path.resolve(import.meta.dirname, '../../plugins/plugin-security/src/index.ts') },
+      // The HTTP status a refusal maps to at the boundary (`resolveThrownHttpError`).
+      { find: /^@objectstack\/types$/, replacement: path.resolve(import.meta.dirname, '../../types/src/index.ts') },
       {
         find: /^@objectstack\/platform-objects\/system$/,
         replacement: path.resolve(import.meta.dirname, '../../platform-objects/src/system/index.ts'),

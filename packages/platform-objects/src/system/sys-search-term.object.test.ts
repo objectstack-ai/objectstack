@@ -8,10 +8,12 @@ import { PLATFORM_SEARCH_WORDS, SysSearchTerm } from './sys-search-term.object.j
 
 /**
  * 检索词条 (`sys_search_term`, objectstack#38710 step 1): its declaration,
- * asserted on the built value. Who may write (the capability gate), the
- * import door and the platform-word refusal through the engine are pinned on
- * a real stack in `@objectstack/service-segmenter`
+ * asserted on the built value. Who may read and write (the capability gate),
+ * the deployment-wide row and the platform-word refusal through the engine
+ * are pinned on a real stack in `@objectstack/service-segmenter`
  * (`search-term-object.integration.test.ts`), the package that registers it.
+ * The import door is pinned in `@objectstack/rest`
+ * (`import-search-term-csv.test.ts`), the package that owns the route.
  * The rules here are EVALUATED: the format rule's regex through `RegExp`, the
  * cross-field predicate through the canonical CEL engine in the scope the rule
  * validator binds.
@@ -67,9 +69,6 @@ describe('sys_search_term — declaration', () => {
     const { userActions: _optIn, ...withoutOptIn } = SysSearchTerm as Record<string, unknown>;
     expect(resolveCrudAffordances(withoutOptIn as any).import).toBe(false);
     expect(SysSearchTerm.enable?.trackHistory).toBe(true);
-    for (const name of ['term', 'kind', 'purpose', 'knowledge_source', 'enabled', 'note']) {
-      expect(fields[name].trackHistory, name).toBe(true);
-    }
   });
 
   describe('a term has no space at either edge', () => {
@@ -103,6 +102,17 @@ describe('sys_search_term — declaration', () => {
 
     it("admits an administrator's own word disabled", () => {
       expect(fails({ term: '明规条款', kind: 'word', enabled: false })).toBe(false);
+    });
+
+    it("spells every platform word as its own comparison key, so the rule's raw text compare is the service's", () => {
+      // The rule above compares the stored term as written; the segmenter
+      // compares a term by its key (`keyOf` in service-segmenter's
+      // segmenter-service.ts: NFKC, trimmed, lower case character by
+      // character). For the two to agree, each platform word must already BE
+      // its key: a future word in upper case or full-width form would let
+      // its lower-case spelling be disabled past the rule.
+      const keyOf = (text: string): string => [...text.normalize('NFKC').trim()].map((c) => c.toLowerCase()).join('');
+      for (const term of PLATFORM_SEARCH_WORDS) expect(keyOf(term), term).toBe(term);
     });
 
     it('spells every platform word as a plain CEL string literal', () => {
