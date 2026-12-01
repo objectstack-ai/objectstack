@@ -56,6 +56,7 @@ import { FormSlotStore, type FormSlotHandoff, type FormSlotRequest } from './for
 import {
   buildMasterDetailBatch,
   buildMasterDetailEditBatch,
+  editBatchParentIndex,
   idOf,
   isBlankRow,
   sumRows,
@@ -269,7 +270,8 @@ function isBuiltFrom(
  *   the server's `/batch` and `emulateBatchTransaction` both do). The edit
  *   builder puts the parent at index 0 and then, collection by collection in
  *   the order it was handed them, one `create` per non-blank row without an
- *   id, in row order. Each such row is paired with the next create operation,
+ *   id, in row order; a parent update that closes the record goes last
+ *   instead (ADR-0162 D4), so the parent is skipped by its index, `parentIndex`. Each such row is paired with the next create operation,
  *   and the pair is checked ({@link isBuiltFrom}) before it is trusted. A pair
  *   that does not check out stops the pairing: the rows left unpaired stay
  *   creates, which is the behaviour before this advance, never a row updating
@@ -287,11 +289,12 @@ function childRowsAfterSave(
   ops: BatchTransactionOperation[],
   results: unknown,
   details: SavedDetailInput[],
+  parentIndex: number,
 ): SavedChildRows[] {
   const echoes = Array.isArray(results) ? results : [];
   const creates: Array<{ op: BatchTransactionOperation; echo: unknown }> = [];
   ops.forEach((op, k) => {
-    if (k > 0 && op.action === 'create') creates.push({ op, echo: echoes[k] });
+    if (k !== parentIndex && op.action === 'create') creates.push({ op, echo: echoes[k] });
   });
   let nextCreate = 0;
   let pairingLost = false;
@@ -317,9 +320,9 @@ function childRowsAfterSave(
       createdIds.set(row, id);
       written.set(id, pair.op.data ?? {});
     }
-    for (let k = 1; k < ops.length; k++) {
+    for (let k = 0; k < ops.length; k++) {
       const op = ops[k];
-      if (op.action === 'update' && op.object === childObject && op.id != null) {
+      if (k !== parentIndex && op.action === 'update' && op.object === childObject && op.id != null) {
         written.set(op.id, op.data ?? {});
       }
     }
@@ -687,13 +690,19 @@ interface HeaderRecordFeed {
    * when the object declares none.
    */
   objectHandLock: unknown;
+  /**
+   * The header object's `closedStates`, landed with its field names: the edit
+   * save writes a header write that closes the record last (ADR-0162 D4).
+   * `undefined` until then or when the object declares none.
+   */
+  objectClosedStates: unknown;
   /** Bumped per header record read started, so only the newest answer lands. */
   seq: number;
   listeners: Set<(landed: 'record' | 'objectFields') => void>;
 }
 
 function createHeaderRecordFeed(opening: Record<string, unknown>): HeaderRecordFeed {
-  return { record: opening, objectFields: null, objectHandLock: undefined, seq: 0, listeners: new Set() };
+  return { record: opening, objectFields: null, objectHandLock: undefined, objectClosedStates: undefined, seq: 0, listeners: new Set() };
 }
 
 /**
@@ -749,10 +758,15 @@ function observeHeaderReads(
             const answer = call(args);
             if (args[0] === objectName) {
               observe(answer, (objectSchema) => {
-                const served = objectSchema as { fields?: Record<string, unknown>; uiReadonlyWhen?: unknown } | null;
+                const served = objectSchema as {
+                  fields?: Record<string, unknown>;
+                  uiReadonlyWhen?: unknown;
+                  closedStates?: unknown;
+                } | null;
                 const fields = served?.fields;
                 feed.objectFields = fields ? Object.keys(fields) : [];
                 feed.objectHandLock = served?.uiReadonlyWhen ?? undefined;
+                feed.objectClosedStates = served?.closedStates ?? undefined;
                 feed.listeners.forEach((listener) => listener('objectFields'));
               });
             }
@@ -940,21 +954,28 @@ const preventSubmit = (event: React.FormEvent) => event.preventDefault();
  * reads the same evidence): the operation the server names as the failed one,
  * else each field it names that only line operations write (a field the
  * parent's own operation carries is the header form's to mark). The parent is
- * operation 0 in both batch builders. A refusal that names neither, a lock or
- * a permission denial, is on no collection.
+ * operation `parentIndex`: 0 in both batch builders, or the last operation of
+ * an edit batch whose header write closes the record (ADR-0162 D4). A refusal
+ * that names neither, a lock or a permission denial, is on no collection.
  */
-function refusedChildObjects(err: unknown, ops: readonly BatchTransactionOperation[]): Set<string> {
+function refusedChildObjects(
+  err: unknown,
+  ops: readonly BatchTransactionOperation[],
+  parentIndex: number,
+): Set<string> {
   const out = new Set<string>();
   const failed = (err as { details?: { failedOperation?: { index?: unknown } } } | null)?.details?.failedOperation?.index;
   if (typeof failed === 'number') {
-    if (failed > 0 && ops[failed]?.object) out.add(ops[failed].object);
+    if (failed !== parentIndex && ops[failed]?.object) out.add(ops[failed].object);
     return out;
   }
   const carries = (op: BatchTransactionOperation | undefined, field: string) =>
     !!op && op.action !== 'delete' && !!op.data && Object.prototype.hasOwnProperty.call(op.data, field);
   for (const { field } of extractFieldErrors(err) ?? []) {
-    if (carries(ops[0], field)) continue;
-    for (const op of ops.slice(1)) if (carries(op, field)) out.add(op.object);
+    if (carries(ops[parentIndex], field)) continue;
+    ops.forEach((op, k) => {
+      if (k !== parentIndex && carries(op, field)) out.add(op.object);
+    });
   }
   return out;
 }
@@ -2233,12 +2254,16 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
             },
           }))
         : null;
+      // [ADR-0162 D4] A header write that closes the record goes after the
+      // line writes, judged against the header object's `closedStates` as the
+      // header's own schema read served it.
       const ops = editDetails
         ? buildMasterDetailEditBatch(
             schema.objectName,
             String(schema.recordId),
             parentData,
             editDetails.map((d) => d.input),
+            { closedStates: headerReadRef.current?.feed.objectClosedStates },
           )
         : buildMasterDetailBatch(
             schema.objectName,
@@ -2251,12 +2276,15 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
               childSchema: childSchemasRef.current[e.config.childObject],
             })),
           );
+      const parentIndex = editDetails
+        ? Math.max(0, editBatchParentIndex(ops, schema.objectName, String(schema.recordId)))
+        : 0;
       let res: Awaited<ReturnType<typeof runBatchTransaction>>;
       try {
         res = await runBatchTransaction(dataSource, ops);
       } catch (err) {
         // A refusal on a placed collection marks the tab that holds it.
-        const refused = refusedChildObjects(err, ops);
+        const refused = refusedChildObjects(err, ops, parentIndex);
         slotStore.refuse(entries.filter((e) => refused.has(e.config.childObject)).map((e) => e.id));
         throw err;
       }
@@ -2269,7 +2297,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       // as a failed save with one baseline moved. Create mode has no baseline:
       // `handleSaved` empties the rows for the next entry.
       if (editDetails) {
-        const saved = childRowsAfterSave(ops, res?.results, editDetails);
+        const saved = childRowsAfterSave(ops, res?.results, editDetails, parentIndex);
         // objectui#10853 — these lines are now what the server holds, so a bus
         // re-read held behind them (this save's own echo included) is replayed
         // once the save has settled.

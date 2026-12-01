@@ -137,19 +137,55 @@ export function buildMasterDetailBatch(
 }
 
 /**
+ * [ADR-0162 D4] Does this header payload put the record into one of its
+ * object's closed states? `closedStates` is the object's declaration as the
+ * served definition carries it (`{ <select field>: [<closing value>, …] }`):
+ * the payload closes the record when it carries a listed field holding one of
+ * that field's listed values. A declaration in any other shape closes nothing.
+ */
+export function closesRecord(parentData: Record<string, any>, closedStates: unknown): boolean {
+  if (closedStates === null || typeof closedStates !== 'object' || Array.isArray(closedStates)) return false;
+  return Object.entries(closedStates as Record<string, unknown>).some(([field, values]) =>
+    Array.isArray(values)
+    && Object.prototype.hasOwnProperty.call(parentData, field)
+    && typeof parentData[field] === 'string'
+    && values.includes(parentData[field]));
+}
+
+/** What the edit builder is told about the header object. */
+export interface MasterDetailEditOptions {
+  /**
+   * The header object's `closedStates`, as its served definition carries it.
+   * A header write that closes the record is written after every line write
+   * ({@link closesRecord}).
+   */
+  closedStates?: unknown;
+}
+
+/**
  * Build cross-object batch operations for an ATOMIC master-detail EDIT: update
- * the existing parent (index 0), then per child collection diff the current
- * rows against the loaded snapshot into create / update / delete ops. The
- * parent id is already known, so children reference it directly (no `$ref`).
- * The whole set commits or rolls back as one transaction.
+ * the existing parent, then per child collection diff the current rows against
+ * the loaded snapshot into create / update / delete ops. The parent id is
+ * already known, so children reference it directly (no `$ref`). The whole set
+ * commits or rolls back as one transaction.
+ *
+ * The parent update is index 0, unless it closes the record
+ * ({@link closesRecord}, ADR-0162 D4): then it is the LAST operation. Inside
+ * one unit of work the closed-state lock is judged on the row as stored when
+ * each write reaches it, so a line write after the closing header write would
+ * meet a closed record and refuse the whole save. Read the parent's position
+ * with {@link editBatchParentIndex}, never as a fixed index.
  */
 export function buildMasterDetailEditBatch(
   parentObject: string,
   parentId: string,
   parentData: Record<string, any>,
   details: BatchEditDetailInput[],
+  options: MasterDetailEditOptions = {},
 ): BatchOp[] {
-  const ops: BatchOp[] = [{ object: parentObject, action: 'update' as const, id: parentId, data: parentWritable(parentData) }];
+  const parentOp: BatchOp = { object: parentObject, action: 'update' as const, id: parentId, data: parentWritable(parentData) };
+  const closing = closesRecord(parentData, options.closedStates);
+  const ops: BatchOp[] = closing ? [] : [parentOp];
   for (const d of details) {
     const withFk = (d.rows || []).map((r) => ({ ...r, [d.relationshipField]: parentId }));
     const { toCreate, toUpdate, toDelete } = diffRows(d.original || [], withFk);
@@ -187,7 +223,17 @@ export function buildMasterDetailEditBatch(
       ops.push({ object: d.childObject, action: 'delete', id });
     }
   }
+  if (closing) ops.push(parentOp);
   return ops;
+}
+
+/**
+ * Where {@link buildMasterDetailEditBatch} put the parent update in `ops`: the
+ * update of `parentId` on `parentObject` (0, or last when it closes the
+ * record). `-1` when the list holds none.
+ */
+export function editBatchParentIndex(ops: readonly BatchOp[], parentObject: string, parentId: string): number {
+  return ops.findIndex((op) => op.action === 'update' && op.object === parentObject && op.id === parentId);
 }
 
 export function diffRows(

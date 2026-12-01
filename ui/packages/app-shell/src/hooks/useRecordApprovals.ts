@@ -39,6 +39,16 @@
  * a composition without the approvals service answers it 501, the designed
  * "no lock service", which is read silently and never asked again
  * (objectstack#26632); any other failure still logs.
+ *
+ * Beside the approvals reads, the hook asks the data layer's ONE lock read
+ * (`GET /data/:object/:recordId/lock`, ADR-0162 D9) and hands it back as
+ * `dataLock`: whether the record is locked, by which lock (`lockReason`:
+ * `closed_state` or `approval`) and whose (`lockSource`). That answer, not the
+ * approvals-family lock, is what the record page's Edit and Delete and the
+ * console's edit dialog read ({@link openApprovalOf},
+ * {@link recordClosedByLock}); the approvals-family `recordLock` stays the
+ * approvals panel's and the approval tag's. The record page payload carries no
+ * data-layer lock, so this is one GET per read beside it.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -282,22 +292,58 @@ export function recordLockAnswerOf(answer: { locked?: unknown; lockSource?: unkn
   return source === 'record' || source === 'master' ? { locked: true, lockSource: source } : { locked: true };
 }
 
+/** Which lock holds a locked record, as the data layer's lock read names it. */
+export type RecordLockReason = 'closed_state' | 'approval';
+
 /**
- * The open approval on the record as the approvals read found it, reduced to
- * its lock policy — `resolveApprovalLock`'s `openApproval` input
- * (`@object-ui/react`). A pending request the viewer can read decides with its
- * own node's `lock_record`; without one, the server's record lock
- * (objectstack#25934) stands in for a reader outside the slate. `null` when
- * neither shows an open approval.
+ * The data layer's lock read for one record (`GET /data/:object/:id/lock`,
+ * ADR-0162 D9): `locked`, and on a locked record which lock holds it
+ * (`lockReason`, `closed_state` winning when both hold) and whose
+ * (`lockSource`). It answers every reader who can read the record, whether or
+ * not field permissions let them read the state field.
+ */
+export interface DataRecordLock {
+  locked: boolean;
+  lockSource?: ApprovalLockSource;
+  lockReason?: RecordLockReason;
+}
+
+/** The data lock read's answer off the wire, kept to the values the door serves (`RecordLockSchema`). */
+export function dataRecordLockOf(answer: { locked?: unknown; lockSource?: unknown; lockReason?: unknown } | null | undefined): DataRecordLock {
+  if (answer?.locked !== true) return { locked: false };
+  const source = answer.lockSource === 'record' || answer.lockSource === 'master' ? answer.lockSource : undefined;
+  const reason = answer.lockReason === 'closed_state' || answer.lockReason === 'approval' ? answer.lockReason : undefined;
+  return { locked: true, ...(source ? { lockSource: source } : {}), ...(reason ? { lockReason: reason } : {}) };
+}
+
+/**
+ * Is the record closed (ADR-0162), as the data lock read answered it: its own
+ * declared closed state, or its master's for a master-detail line. Only an
+ * answer says so; no answer is not closed (fail open: the server still refuses
+ * a write to a closed record). A record both closed and held answers closed.
+ */
+export function recordClosedByLock(approvals: Pick<UseRecordApprovalsResult, 'dataLock'>): boolean {
+  return approvals.dataLock?.locked === true && approvals.dataLock.lockReason === 'closed_state';
+}
+
+/**
+ * The open approval on the record, reduced to its lock policy —
+ * `resolveApprovalLock`'s `openApproval` input (`@object-ui/react`). A pending
+ * request the viewer can read decides with its own node's `lock_record`;
+ * without one, the data layer's lock read answering `lockReason: 'approval'`
+ * stands in for a reader outside the slate (objectstack#25934): it is answered
+ * to every reader, and also says when an approval holds the record between its
+ * steps (ADR-0162 D5). `null` when neither shows an open approval. The
+ * approvals-family `recordLock` is not read here: it is the approvals panel's.
  *
  * The record page and the console's edit dialog (objectstack#27138) both read
  * the lock through this, so the dialog cannot offer an edit the page locks.
  */
 export function openApprovalOf(
-  approvals: Pick<UseRecordApprovalsResult, 'pendingRequest' | 'recordLock'>,
+  approvals: Pick<UseRecordApprovalsResult, 'pendingRequest' | 'dataLock'>,
 ): { locked: boolean } | null {
   if (approvals.pendingRequest) return { locked: recordLockedByApproval(approvals.pendingRequest) };
-  return approvals.recordLock?.locked === true ? { locked: true } : null;
+  return approvals.dataLock?.locked === true && approvals.dataLock.lockReason === 'approval' ? { locked: true } : null;
 }
 
 /**
@@ -399,6 +445,14 @@ interface UseRecordApprovalsResult {
    * while its master is held.
    */
   lockSource: ApprovalLockSource | null;
+  /**
+   * The data layer's lock read for the record (ADR-0162 D9), the answer the
+   * record page's Edit and Delete read. `null` when there is no answer to
+   * give: no adapter is mounted, the read has not answered, the record is not
+   * one the reader can read (404), or the data engine has no lock read (501,
+   * latched). A later failed read keeps the last answer.
+   */
+  dataLock: DataRecordLock | null;
   refresh: () => Promise<void>;
 }
 
@@ -409,6 +463,7 @@ export function __resetRecordApprovalsStore(): void {
   listeners.clear();
   latestSeq.clear();
   recordLockAbsent = false;
+  dataLockAbsent = false;
 }
 
 function apiBase() {
@@ -541,6 +596,8 @@ interface ApprovalsSnapshot {
   recordLock: RecordLockAnswer | null;
   /** Which approval holds the record, whenever a lock answer named it. */
   lockSource: ApprovalLockSource | null;
+  /** The data layer's lock read (ADR-0162 D9), when it answered. */
+  dataLock: DataRecordLock | null;
 }
 
 const EMPTY_ROWS: ApprovalRequestLite[] = [];
@@ -551,6 +608,7 @@ const INITIAL_SNAPSHOT: ApprovalsSnapshot = Object.freeze({
   rows: EMPTY_ROWS,
   recordLock: null,
   lockSource: null,
+  dataLock: null,
 }) as ApprovalsSnapshot;
 
 interface ApprovalsEntry {
@@ -637,6 +695,50 @@ async function readRecordLock(objectName: string, recordId: string): Promise<Rec
   }
 }
 
+/** Set once the data lock read answered 501 (no lock read on this engine): not asked again. */
+let dataLockAbsent = false;
+
+/**
+ * The data layer's lock read (`GET /data/:object/:id/lock`, ADR-0162 D9), read
+ * as `readRecordLock` reads the approvals one: `null` for a record the reader
+ * cannot read (its by-id 404) and for a 501, which is latched silently; every
+ * other failure is logged and rejects, so the caller keeps its last answer.
+ */
+async function readDataRecordLock(objectName: string, recordId: string): Promise<DataRecordLock | null> {
+  const path = `/data/${encodeURIComponent(objectName)}/${encodeURIComponent(recordId)}/lock`;
+  try {
+    const body = await fetchJson<any>(path);
+    return dataRecordLockOf(body && typeof body.success === 'boolean' && 'data' in body ? body.data : body);
+  } catch (err: any) {
+    if (err?.status === 404) return null;
+    if (err?.status === 501) {
+      dataLockAbsent = true;
+      return null;
+    }
+    lockReadLogger.error('HTTP request failed', undefined, {
+      method: 'GET',
+      url: `${apiBase()}${path}`,
+      status: err?.status,
+      error: { code: err?.code, message: err?.message },
+    });
+    throw err;
+  }
+}
+
+/** The data lock read did not answer: the last answer stands. */
+const KEEP_DATA_LOCK = Symbol('keep');
+
+/** Send the data lock read; a failure, or a latched 501 before it, keeps the last answer. */
+async function readDataLock(objectName: string, recordId: string): Promise<DataRecordLock | null | typeof KEEP_DATA_LOCK> {
+  if (dataLockAbsent) return KEEP_DATA_LOCK;
+  try {
+    return await readDataRecordLock(objectName, recordId);
+  } catch {
+    // Logged by the read.
+    return KEEP_DATA_LOCK;
+  }
+}
+
 /**
  * What the record page's ONE read answered for this record's approvals
  * (objectstack#27627): the request rows, the pending one already enriched by
@@ -673,14 +775,27 @@ function startRead(
   recordId: string,
   readsLock: boolean,
   seeded?: Promise<SeededRecordApprovals>,
+  approvalsOff = false,
 ): Promise<void> {
   const seq = ++readSeq;
   latestSeq.set(key, seq);
   const entry = entries.get(key);
   if (entry) entry.read = true;
   publish(key, { loading: true });
+  // The data lock read goes out beside the approvals reads wherever an adapter
+  // is mounted, approvals routes served or not (ADR-0162 D9).
+  const dataLockRead = readsLock ? readDataLock(objectName, recordId) : Promise.resolve(KEEP_DATA_LOCK);
+  // The data lock's patch, for the approvals answer to carry: both land in one
+  // publish, so a closed record never draws an Edit between the two answers.
+  let dataLockPublished = false;
+  const dataLockPatch = async (): Promise<Partial<ApprovalsSnapshot>> => {
+    const dataLock = await dataLockRead;
+    dataLockPublished = true;
+    return dataLock === KEEP_DATA_LOCK ? {} : { dataLock };
+  };
   const promise = (async () => {
     try {
+      if (approvalsOff) return;
       if (seeded) {
         // The payload asked the list, the pending row's `getRequest` and the
         // lock as one read; the rows come enriched and the lock is answered
@@ -689,6 +804,7 @@ function startRead(
         const rows = answer.requests ?? [];
         const pending = rows.find((r) => r.status === 'pending');
         if (!answer.lock) recordLockAbsent = true;
+        const dataLockAnswer = await dataLockPatch();
         if (latestSeq.get(key) !== seq) return;
         // Typed by the payload (`RecordPagePayload.approvals.lock`, the spec's
         // `RecordPageApprovalsSchema`): the kind rides a locked answer only.
@@ -699,6 +815,7 @@ function startRead(
           answered: true,
           recordLock: !pending ? lock : null,
           lockSource: lock?.locked === true ? lock.lockSource ?? null : null,
+          ...dataLockAnswer,
         });
         return;
       }
@@ -724,8 +841,10 @@ function startRead(
           // leaves none; a failure after an answer keeps it, as the rows are.
         }
       }
+      const dataLockAnswer = await dataLockPatch();
       if (latestSeq.get(key) !== seq) return;
       publish(key, {
+        ...dataLockAnswer,
         rows: full ? rows.map((r) => (r === pending ? full : r)) : rows,
         available: true,
         answered: true,
@@ -741,6 +860,11 @@ function startRead(
       }
       // Other errors are transient — silently keep last state.
     } finally {
+      // Not carried by an approvals answer (none came): published on its own.
+      if (!dataLockPublished) {
+        const dataLock = await dataLockRead;
+        if (dataLock !== KEEP_DATA_LOCK && latestSeq.get(key) === seq) publish(key, { dataLock });
+      }
       if (inFlight.get(key)?.seq === seq) inFlight.delete(key);
       if (latestSeq.get(key) === seq) publish(key, { loading: false });
       if (!entries.has(key) && !inFlight.has(key)) latestSeq.delete(key);
@@ -811,8 +935,9 @@ export function useRecordApprovals(
     // Join the read on the wire, or the answer another consumer already has;
     // read only when neither exists. The entry may be new while a read is in
     // flight (StrictMode's replayed mount): that read publishes into it.
-    if (entry && !entry.read && !inFlight.has(readKey) && !unavailableRef.current) {
-      void startRead(readKey, objectName, recordId, readsLock);
+    // With the approvals routes absent, the data lock is still read.
+    if (entry && !entry.read && !inFlight.has(readKey) && (!unavailableRef.current || readsLock)) {
+      void startRead(readKey, objectName, recordId, readsLock, undefined, unavailableRef.current);
     } else if (entry && inFlight.has(readKey)) {
       entry.read = true;
       if (!entry.snapshot.loading) publish(readKey, { loading: true });
@@ -822,8 +947,8 @@ export function useRecordApprovals(
 
   const refresh = useCallback(async () => {
     if (!objectName || !recordId || !readKey) return;
-    if (unavailableRef.current) return;
-    await startRead(readKey, objectName, recordId, readsLock);
+    if (unavailableRef.current && !readsLock) return;
+    await startRead(readKey, objectName, recordId, readsLock, undefined, unavailableRef.current);
   }, [objectName, recordId, readKey, readsLock]);
 
   const requests = readKey === null ? EMPTY_ROWS : snapshot.rows;
@@ -862,6 +987,7 @@ export function useRecordApprovals(
     latestRequest,
     recordLock: readKey === null ? null : snapshot.recordLock,
     lockSource: readKey === null ? null : snapshot.lockSource,
+    dataLock: readKey === null ? null : snapshot.dataLock,
     refresh,
   };
 }
