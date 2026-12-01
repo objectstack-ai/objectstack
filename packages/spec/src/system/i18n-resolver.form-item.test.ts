@@ -2,10 +2,11 @@
 
 /**
  * [ADR-0159 card ② item 8] The `forms` translation family: a `form` item's
- * `label`, `description`, `title` and `submitBehavior` read `forms.NAME`
- * first; `title` and `submitBehavior` fall back to the `_views.KEY` tails a
- * pack keyed under the old view address carries; `_views.KEY.label` is never
- * read (a view's label names the view, not the form).
+ * `label`, `description`, `title` and `submitBehavior` read `forms.NAME`.
+ * Until protocol 19 `title` and `submitBehavior` fell back to the `_views.KEY`
+ * tails a pack keyed under the old view address carried; [ADR-0159 D8] those
+ * tails are tombstoned in protocol 19 and read by nothing, and `_views.KEY.label`
+ * was never read (a view's label names the view, not the form).
  */
 
 import { describe, expect, it } from 'vitest';
@@ -42,7 +43,7 @@ const ZH_VIEWS_ONLY = {
   },
 };
 
-describe('translateForm — the `forms` family, `_views` tails as fallback', () => {
+describe('translateForm — the `forms` family, and no `_views` tail since protocol 19', () => {
   it('composes a legal pack: the `forms` group is part of the translation data', () => {
     const parsed = TranslationDataSchema.safeParse(ZH_FORMS);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
@@ -59,12 +60,17 @@ describe('translateForm — the `forms` family, `_views` tails as fallback', () 
     });
   });
 
-  it('falls back to the `_views.KEY` tails for title and submitBehavior, never for the label', () => {
+  // [ADR-0159 D8] This case pinned the fallback until protocol 19; the
+  // fallback is gone, so a pack keyed only under the old address translates
+  // nothing of the form.
+  it('reads no `_views.KEY` tail for title, submitBehavior or the label (protocol 19)', () => {
     const bundle: TranslationBundle = { 'zh-CN': ZH_VIEWS_ONLY as any };
-    const out = translateForm(clone(FORM), bundle, { locale: 'zh-CN' }) as any;
-    expect(out.title).toBe('旧地址标题');
-    expect(out.submitBehavior.message).toBe('旧地址消息');
+    const doc = clone(FORM);
+    const out = translateForm(doc, bundle, { locale: 'zh-CN' }) as any;
+    expect(out.title).toBe('Contact us');
+    expect(out.submitBehavior.message).toBe('We will be in touch.');
     expect(out.label).toBe('Web to lead');
+    expect(out).toBe(doc);
   });
 
   it('`forms.NAME` wins over the `_views` tail when both are present', () => {

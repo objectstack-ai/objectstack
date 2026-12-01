@@ -13,6 +13,10 @@
  * key, the member named), a retired key's prescription in both channels the
  * protocol has for it, the alias spellings the #20456 census found, and a
  * clean body of each shape still saving with what the console writes.
+ *
+ * [ADR-0159 D7] Since protocol 19 the flattened form overlay member is
+ * retired (a view is a list). Its clean body is kept, and pinned refused with
+ * the D7 prescription whatever else it carries.
  */
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -23,7 +27,7 @@ import { ViewMetadataSchema, diagnoseViewMetadata, type ViewMetadataBranch } fro
 const DATA = { provider: 'object', object: 'crm_lead' } as const;
 
 /** One clean body per member the change closed, as the write path delivers it. */
-const CLEAN: Record<'viewItem' | 'listOverlay' | 'formOverlay', { body: Record<string, unknown>; surface: string }> = {
+const CLEAN: Record<'viewItem' | 'listOverlay', { body: Record<string, unknown>; surface: string }> = {
   viewItem: {
     body: {
       name: 'crm_lead.mine',
@@ -39,11 +43,11 @@ const CLEAN: Record<'viewItem' | 'listOverlay' | 'formOverlay', { body: Record<s
     body: { name: 'crm_lead.all', object: 'crm_lead', viewKind: 'list', type: 'grid', columns: ['name'], isPinned: true },
     surface: 'this inline list view',
   },
-  formOverlay: {
-    body: { name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form', type: 'simple' },
-    surface: 'this inline form view',
-  },
 };
+
+/** [ADR-0159 D7] The retired form overlay's clean body: refused since protocol 19. */
+const FORM_OVERLAY_BODY = { name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form', type: 'simple' };
+const FORM_KIND_RETIRED = /^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/;
 
 const MEMBERS = Object.keys(CLEAN) as Array<keyof typeof CLEAN>;
 
@@ -130,5 +134,18 @@ describe('the alias spellings the census found point at the declared key', () =>
     const { issues } = refusal({ ...CLEAN[member].body, id: 'crm_lead.mine' });
     expect(issues[0]).toMatchObject({ code: 'unrecognized_keys', keys: ['id'] });
     expect(issues[0]!.message).toContain('Did you mean `id` → `name`?');
+  });
+});
+
+describe('[ADR-0159 D7] the retired form overlay body is refused, whatever it carries', () => {
+  it.each([
+    ['clean', {}],
+    ['an unknown key', { zzz_junk_key: true }],
+    ['`objectName`', { objectName: 'crm_lead' }],
+    ['a top-level `id`', { id: 'crm_lead.mine' }],
+  ])('%s', (_label, extra) => {
+    const { branch, issues } = refusal({ ...FORM_OVERLAY_BODY, ...extra });
+    expect(branch).toBe('listOverlay');
+    expect(issues.some((i) => i.path[0] === 'viewKind' && FORM_KIND_RETIRED.test(i.message))).toBe(true);
   });
 });

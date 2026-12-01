@@ -34,10 +34,16 @@ const DATA = { provider: 'object', object: 'account' } as const;
 
 /** The minimal schema-valid container of the fork's probe: a default list and
  *  a default form → expands to `account.default` + `account.form`. */
+/** [ADR-0159 D7] A container holds lists only since protocol 19 (it carried a `form` before). */
 const CONTAINER = {
   name: 'account',
   object: 'account',
   list: { type: 'grid', columns: ['name'], data: DATA },
+} as const;
+
+/** The pre-19 container: the same list plus a view-held `form`, as a stored row may still hold it. */
+const OLD_SHAPE_CONTAINER = {
+  ...CONTAINER,
   form: { type: 'simple', sections: [{ label: 'Details', fields: [{ field: 'name' }] }] },
 } as const;
 
@@ -73,7 +79,7 @@ describe('AssembledViewArtifactSchema — the declared home for non-container vi
     expect(r.success, JSON.stringify((r as { error?: unknown }).error)).toBe(true);
   });
 
-  it('accepts a flattened form overlay (vocabulary branch 4)', () => {
+  it('[ADR-0159 D7] refuses a flattened form overlay (vocabulary branch 4 until protocol 19)', () => {
     const r = AssembledViewArtifactSchema.safeParse({
       name: 'account.form',
       object: 'account',
@@ -81,7 +87,7 @@ describe('AssembledViewArtifactSchema — the declared home for non-container vi
       type: 'simple',
       sections: [{ label: 'Details', fields: [{ field: 'name' }] }],
     });
-    expect(r.success, JSON.stringify((r as { error?: unknown }).error)).toBe(true);
+    expect(r.success).toBe(false);
   });
 
   it('refuses a container — containers travel in `views:`, not `viewItems:`', () => {
@@ -99,7 +105,7 @@ describe('partitionAssembledViewArtifacts — re-aggregation where a container e
     // the bare object key AND its expanded items (dual-read) — the exact 3-entry
     // set the fork's probe read back from `getMetaItems('view', pkg)`.
     const expanded = expandViewContainer('account', CONTAINER);
-    expect(expanded.map((v) => v.name).sort()).toEqual(['account.default', 'account.form']);
+    expect(expanded.map((v) => v.name).sort()).toEqual(['account.default']);
 
     const { views, viewItems, folded } = partitionAssembledViewArtifacts([
       CONTAINER,
@@ -107,7 +113,11 @@ describe('partitionAssembledViewArtifacts — re-aggregation where a container e
     ]);
     expect(views).toEqual([CONTAINER]);
     expect(viewItems).toEqual([]);
-    expect(folded.sort()).toEqual(['account.default', 'account.form']);
+    expect(folded.sort()).toEqual(['account.default']);
+  });
+
+  it('[ADR-0159 D7] an old-shape container expands to its lists only — its `form` is not served', () => {
+    expect(expandViewContainer('account', OLD_SHAPE_CONTAINER).map((v) => v.name)).toEqual(['account.default']);
   });
 
   it('keeps a standalone ViewItem — no container to re-aggregate from', () => {
@@ -185,5 +195,10 @@ describe('authored `viewItems:` is refused loudly (machine-assembled only)', () 
       views: [CONTAINER],
     });
     expect(r.success, JSON.stringify((r as { error?: unknown }).error)).toBe(true);
+    // [ADR-0159 D7] …and an old-shape container is refused at its `form`.
+    expect(ObjectStackDefinitionSchema.safeParse({
+      manifest: { id: 'com.test.app', name: 'test', version: '1.0.0', type: 'app' },
+      views: [OLD_SHAPE_CONTAINER],
+    }).success).toBe(false);
   });
 });

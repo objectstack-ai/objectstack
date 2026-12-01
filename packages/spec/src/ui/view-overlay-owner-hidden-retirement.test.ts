@@ -76,7 +76,8 @@ const RETIRED = [
 
 const MEMBERS = [
   ['listOverlay', VIEW_METADATA_MEMBERS.listOverlay, LIST_OVERLAY],
-  ['formOverlay', VIEW_METADATA_MEMBERS.formOverlay, FORM_OVERLAY],
+  // [ADR-0159 D7] The flattened form overlay member was retired in protocol 19;
+  // a form-bound overlay is refused by the door (pinned below).
 ] as const;
 
 type Issue = { code: string; path: PropertyKey[]; message: string; errors?: Issue[][] };
@@ -114,7 +115,9 @@ describe('overlay owner/hidden retirement — the tombstones, at every door that
       // `PUT /api/v1/meta/view/:name` body against.
       const door = getMetadataTypeSchema('view');
       expect(door).toBe(ViewMetadataSchema);
-      for (const overlay of [LIST_OVERLAY, FORM_OVERLAY]) {
+      // [ADR-0159 D7] A form-bound overlay is refused whatever it carries.
+      expect(door!.safeParse({ ...FORM_OVERLAY, [key]: value }).success).toBe(false);
+      for (const overlay of [LIST_OVERLAY]) {
         const r = door!.safeParse({ ...overlay, [key]: value });
         expect(r.success, `${overlay.viewKind} overlay`).toBe(false);
         if (r.success) continue;
@@ -138,13 +141,16 @@ describe('overlay owner/hidden retirement — the tombstones, at every door that
     });
   }
 
+  it('[ADR-0159 D7] a form-bound overlay without the keys is refused too: a view is a list since 19', () => {
+    const live = { isDefault: true, order: 2, scope: 'shared', label: 'Leads' } as const;
+    expect(ViewMetadataSchema.safeParse({ ...FORM_OVERLAY, ...live }).success).toBe(false);
+  });
+
   it('CONTROL: the same overlays without the keys pass every door, live round-trip keys intact', () => {
     const live = { isDefault: true, order: 2, scope: 'shared', label: 'Leads' } as const;
     for (const [label, schema, body] of [
       ['listOverlay member', VIEW_METADATA_MEMBERS.listOverlay, { ...LIST_OVERLAY, ...live }],
-      ['formOverlay member', VIEW_METADATA_MEMBERS.formOverlay, { ...FORM_OVERLAY, ...live }],
       ['door (list)', ViewMetadataSchema, { ...LIST_OVERLAY, ...live }],
-      ['door (form)', ViewMetadataSchema, { ...FORM_OVERLAY, ...live }],
       ['assembled (list)', AssembledViewArtifactSchema, { ...LIST_OVERLAY, ...live }],
     ] as const) {
       const r = schema.safeParse(body);
@@ -200,12 +206,24 @@ describe('overlay owner/hidden retirement — the D2 conversion', () => {
     // CONTROL: the live round-trip keys on the same row survive.
     expect(rehydrated.isDefault).toBe(true);
     expect(rehydrated.label).toBe('Edit lead');
-    // …and, because this row carries content (`isDefault`), the rehydrated row
-    // is what the write door accepts now, so a whole-row re-save of it saves.
-    // The row that carries NO content is the residue pinned below.
-    expect(ViewMetadataSchema.safeParse(rehydrated).success).toBe(true);
-    // CONTROL: the stored row itself, unconverted, is what the door now refuses.
+    // [ADR-0159 D7] This stored row is a FORM overlay: since protocol 19 the
+    // write door refuses it whatever it carries (a view is a list), so a
+    // whole-row re-save of it is refused with the D7 prescription. The stored
+    // row is not rewritten by the read (constraint 1); the list-bound twin
+    // below is the row a re-save still saves.
+    expect(ViewMetadataSchema.safeParse(rehydrated).success).toBe(false);
+    // CONTROL: the stored row itself, unconverted, is refused too.
     expect(ViewMetadataSchema.safeParse(stored).success).toBe(false);
+
+    // The list-bound twin: because this row carries content (`isDefault`), the
+    // rehydrated row is what the write door accepts, so a whole-row re-save of
+    // it saves. The row that carries NO content is the residue pinned below.
+    const storedList = { ...LIST_OVERLAY, label: 'All leads', isDefault: true, owner: 'usr_7', hidden: true };
+    const rehydratedList = applyConversionsToStoredItem('view', storedList) as Record<string, unknown>;
+    expect(rehydratedList).not.toHaveProperty('owner');
+    expect(rehydratedList).not.toHaveProperty('hidden');
+    expect(ViewMetadataSchema.safeParse(rehydratedList).success).toBe(true);
+    expect(ViewMetadataSchema.safeParse(storedList).success).toBe(false);
   });
 
   it('strips a flat row that has no `viewKind` yet — the write path heals that in, then would refuse the key', () => {

@@ -61,7 +61,8 @@ import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/regist
 import { defineStack } from '../stack.zod';
 import { ObjectFormPropsSchema } from './component.zod';
 import { REACT_BLOCKS, REACT_OVERLAY_SHADOWS } from './react-blocks';
-import { FormSchema, FormViewSchema, VIEW_METADATA_MEMBERS, ViewItemSchema, ViewSchema } from './view.zod';
+import { FormSchema, FormViewSchema, ViewItemSchema, ViewSchema } from './view.zod';
+import { FORM_ITEM_DOOR, RETIRED_VIEW_FORM_DOORS, expectRetiredViewFormDoorRefuses } from './retired-view-form-doors.testkit';
 
 const CONVERSION_ID = 'form-view-drawer-keys-removed';
 const D3_ID = 'ui-form-view-drawer-keys-retired';
@@ -85,21 +86,18 @@ type Door = { name: string; parse: (form: Record<string, unknown>) => Parse; at:
 
 const SECTIONS = [{ label: 'Main', fields: ['name'] }];
 
-/** Every door a form view payload is parsed through, with the path the payload sits at. */
+/**
+ * Every door a form view payload is parsed through, with the path the payload sits at.
+ *
+ * [ADR-0159 D7] Since protocol 19 a form body is judged by `FormViewSchema` and the `form` item
+ * only. The four view-held doors this table also listed (`view.form`, `view.formViews.*`, a
+ * `viewKind: 'form'` record, the flattened form overlay) refuse the whole form at their own key
+ * with the D7 prescription, whatever it carries — pinned per key below from
+ * {@link RETIRED_VIEW_FORM_DOORS}.
+ */
 const DOORS: readonly Door[] = [
   { name: 'FormViewSchema', parse: (f) => FormViewSchema.safeParse(f), at: [] },
-  { name: 'view.form', parse: (f) => ViewSchema.safeParse({ form: f }), at: ['form'] },
-  { name: 'view.formViews.*', parse: (f) => ViewSchema.safeParse({ formViews: { quick: f } }), at: ['formViews', 'quick'] },
-  {
-    name: 'ViewItem form record',
-    parse: (f) => ViewItemSchema.safeParse({ name: 'crm_lead.quick', object: 'crm_lead', viewKind: 'form', config: f }),
-    at: ['config'],
-  },
-  {
-    name: 'flattened form overlay',
-    parse: (f) => VIEW_METADATA_MEMBERS.formOverlay.safeParse({ ...f, object: 'crm_lead', viewKind: 'form' }),
-    at: [],
-  },
+  FORM_ITEM_DOOR,
 ];
 
 /** The issues a door reports under the payload — a wrapper may report others of its own. */
@@ -121,6 +119,16 @@ describe('FormView.drawerSide / drawerWidth — tombstones at every form-view do
     });
   }
 
+  for (const key of KEYS) {
+    it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))(`[ADR-0159 D7] %s refuses a form carrying \`${key}\` — at its own key, with the D7 prescription`, (_, door) => {
+      for (const value of VALUES[key]) expectRetiredViewFormDoorRefuses(door, { type: 'simple', sections: SECTIONS, [key]: value });
+    });
+  }
+
+  it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))('[ADR-0159 D7] CONTROL: %s refuses the same form without the keys too — a view is a list', (_, door) => {
+    expectRetiredViewFormDoorRefuses(door, { type: 'simple', sections: SECTIONS, columns: 2 });
+  });
+
   it.each(DOORS.map((d) => [d.name, d] as const))('CONTROL: %s still accepts the same form without the keys, a live key beside them included', (_, door) => {
     // [#36544] The live key was `modalSize` until it became a tombstone too.
     const r = door.parse({ type: 'simple', sections: SECTIONS, columns: 2 });
@@ -130,8 +138,9 @@ describe('FormView.drawerSide / drawerWidth — tombstones at every form-view do
   it('defineStack refuses them with the ADR-0112 envelope and the prescription', () => {
     let refusal: unknown;
     try {
+      // [ADR-0159 D7] The form is a `form` item since protocol 19 (it was a `formViews` entry).
       defineStack({
-        views: [{ object: 'crm_lead', formViews: { quick: { sections: SECTIONS, drawerSide: 'left', drawerWidth: '480px' } } }],
+        forms: [{ name: 'crm_lead.quick', object: 'crm_lead', sections: SECTIONS, drawerSide: 'left', drawerWidth: '480px' }],
       } as never);
     } catch (error) {
       refusal = error;
@@ -139,15 +148,15 @@ describe('FormView.drawerSide / drawerWidth — tombstones at every form-view do
     expect(refusal).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
     const issues = (refusal as { issues: { path: PropertyKey[]; message: string }[] }).issues;
     expect(issues.map((i) => i.path.join('.')).sort()).toEqual([
-      'views.0.formViews.quick.drawerSide',
-      'views.0.formViews.quick.drawerWidth',
+      'forms.0.drawerSide',
+      'forms.0.drawerWidth',
     ]);
     for (const issue of issues) {
       const key = issue.path[issue.path.length - 1] as (typeof KEYS)[number];
       expect(issue.message.startsWith(FIRST_SENTENCE[key]), issue.message).toBe(true);
     }
     expect(() => defineStack({
-      views: [{ object: 'crm_lead', formViews: { quick: { sections: SECTIONS, columns: 2 } } }],
+      forms: [{ name: 'crm_lead.quick', object: 'crm_lead', sections: SECTIONS, columns: 2 }],
     } as never)).not.toThrow();
   });
 
@@ -213,10 +222,12 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
       { conversionId: CONVERSION_ID, path: 'views[0].formViews.quick.drawerSide', from: 'drawerSide', to: '(removed)' },
       { conversionId: CONVERSION_ID, path: 'views[0].formViews.quick.drawerWidth', from: 'drawerWidth', to: '(removed)' },
     ]);
-    const parsed = ViewSchema.parse(out);
-    expect(parsed.formViews?.quick).not.toHaveProperty('drawerSide');
-    expect(parsed.formViews?.quick).not.toHaveProperty('drawerWidth');
-    expect(parsed.formViews?.quick?.columns).toBe(2);
+    // [ADR-0159 D7] The replayed row still holds a view-held form, which the 19 door refuses
+    // whatever it carries (a read serves the row's lists only; the stored row is not rewritten).
+    expect(out.formViews.quick).not.toHaveProperty('drawerSide');
+    expect(out.formViews.quick).not.toHaveProperty('drawerWidth');
+    expect(out.formViews.quick.columns).toBe(2);
+    expect(ViewSchema.safeParse(out).success).toBe(false);
     // A form without the keys is the author's and is never touched.
     expect(out.form).toBe(row.form);
     // Copy-on-write: the stored row is not mutated.
@@ -229,7 +240,8 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
     const out = applyConversionsToStoredItem('view', row, { onNotice: (n) => notices.push(n) }) as typeof row;
     expect(notices.filter(ours).map((n) => n.path)).toEqual(['views[0].config.drawerWidth']);
     expect(out.config).toEqual({ sections: SECTIONS });
-    expect(ViewItemSchema.safeParse(out).success).toBe(true);
+    // [ADR-0159 D7] A form view item is refused by the 19 door whatever its config carries.
+    expect(ViewItemSchema.safeParse(out).success).toBe(false);
   });
 
   it('never touches the `object-form` page block, whose drawer reads the keys', () => {
@@ -290,15 +302,8 @@ const MODAL_MIGRATE_SENTENCE = 'Run `os migrate meta --from 18` to list the mech
 /** Every value the key accepted while it was declared. */
 const MODAL_VALUES = ['sm', 'default', 'lg', 'xl', 'full'] as const;
 
-/** The form-view doors, and the `form` item (ADR-0159), whose body keys are the form view's by reference. */
-const MODAL_DOORS: readonly Door[] = [
-  ...DOORS,
-  {
-    name: '`form` item',
-    parse: (f) => FormSchema.safeParse({ name: 'crm_lead.intake', object: 'crm_lead', ...f }),
-    at: [],
-  },
-];
+/** The form-view doors: `FormViewSchema` and the `form` item (ADR-0159), whose body keys are the form view's by reference. */
+const MODAL_DOORS: readonly Door[] = DOORS;
 
 describe('FormView.modalSize — a tombstone at every form-view door', () => {
   it.each(MODAL_DOORS.map((d) => [d.name, d] as const))('%s refuses `modalSize`, whatever it carries, with its prescription', (_, door) => {
@@ -313,6 +318,10 @@ describe('FormView.modalSize — a tombstone at every form-view door', () => {
     }
   });
 
+  it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))('[ADR-0159 D7] %s refuses a form carrying `modalSize` — at its own key, with the D7 prescription', (_, door) => {
+    for (const value of MODAL_VALUES) expectRetiredViewFormDoorRefuses(door, { type: 'simple', sections: SECTIONS, modalSize: value });
+  });
+
   it.each(MODAL_DOORS.map((d) => [d.name, d] as const))('CONTROL: %s still accepts the same form without the key', (_, door) => {
     const r = door.parse({ type: 'simple', sections: SECTIONS, columns: 2 });
     expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
@@ -321,8 +330,12 @@ describe('FormView.modalSize — a tombstone at every form-view door', () => {
   it('defineStack refuses it with the ADR-0112 envelope and the prescription', () => {
     let refusal: unknown;
     try {
+      // [ADR-0159 D7] The two forms are `form` items since protocol 19 (a container's `form` and a `formViews` entry before).
       defineStack({
-        views: [{ object: 'crm_lead', form: { sections: SECTIONS, modalSize: 'full' }, formViews: { quick: { sections: SECTIONS, modalSize: 'lg' } } }],
+        forms: [
+          { name: 'crm_lead.form', object: 'crm_lead', sections: SECTIONS, modalSize: 'full' },
+          { name: 'crm_lead.quick', object: 'crm_lead', sections: SECTIONS, modalSize: 'lg' },
+        ],
       } as never);
     } catch (error) {
       refusal = error;
@@ -330,8 +343,8 @@ describe('FormView.modalSize — a tombstone at every form-view door', () => {
     expect(refusal).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
     const issues = (refusal as { issues: { path: PropertyKey[]; message: string }[] }).issues;
     expect(issues.map((i) => i.path.join('.')).sort()).toEqual([
-      'views.0.form.modalSize',
-      'views.0.formViews.quick.modalSize',
+      'forms.0.modalSize',
+      'forms.1.modalSize',
     ]);
     for (const issue of issues) {
       expect(issue.message.startsWith(MODAL_FIRST_SENTENCE), issue.message).toBe(true);
@@ -399,9 +412,10 @@ describe(`the D2 conversion ${MODAL_CONVERSION_ID}`, () => {
     expect(notices.filter(oursModal).map(brief)).toEqual([
       { conversionId: MODAL_CONVERSION_ID, path: 'views[0].formViews.quick.modalSize', from: 'modalSize', to: '(removed)' },
     ]);
-    const parsed = ViewSchema.parse(out);
-    expect(parsed.formViews?.quick).not.toHaveProperty('modalSize');
-    expect(parsed.formViews?.quick?.columns).toBe(2);
+    // [ADR-0159 D7] The replayed row still holds a view-held form, which the 19 door refuses.
+    expect(out.formViews.quick).not.toHaveProperty('modalSize');
+    expect(out.formViews.quick.columns).toBe(2);
+    expect(ViewSchema.safeParse(out).success).toBe(false);
     // A form without the key is the author's and is never touched.
     expect(out.form).toBe(row.form);
     // Copy-on-write: the stored row is not mutated.
@@ -414,7 +428,8 @@ describe(`the D2 conversion ${MODAL_CONVERSION_ID}`, () => {
     const out = applyConversionsToStoredItem('view', row, { onNotice: (n) => notices.push(n) }) as typeof row;
     expect(notices.filter(oursModal).map((n) => n.path)).toEqual(['views[0].config.modalSize']);
     expect(out.config).toEqual({ sections: SECTIONS });
-    expect(ViewItemSchema.safeParse(out).success).toBe(true);
+    // [ADR-0159 D7] A form view item is refused by the 19 door whatever its config carries.
+    expect(ViewItemSchema.safeParse(out).success).toBe(false);
   });
 
   it('a STORED `form` item converts its top-level body', () => {

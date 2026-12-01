@@ -126,15 +126,18 @@ const BRANCH_PINS: ReadonlyArray<readonly [ViewMetadataBranch, string, Record<st
     '`view.list.filterableFields` was removed',
     true,
   ],
+  // [ADR-0159 D7] The form overlay branch was retired in protocol 19 (a view
+  // is a list); its row became the container's own D7 tombstone, `view.form`,
+  // carrying the same body the retired branch was pinned with.
   [
-    'formOverlay',
-    'sections[].visibleOn',
+    'container',
+    'form (the D7 tombstone; the retired form overlay\'s row)',
     {
-      name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form',
-      type: 'simple', sections: [{ fields: ['name'], visibleOn: 'record.status == "open"' }],
+      name: 'crm_lead', object: 'crm_lead',
+      form: { type: 'simple', sections: [{ fields: ['name'], visibleOn: 'record.status == "open"' }] },
     },
-    '`view.form.sections[].visibleOn` was removed',
-    false,
+    '`view.form` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)',
+    true,
   ],
 ];
 
@@ -214,10 +217,10 @@ function walkNeverLeaves(): NeverLeaf[] {
  * is a deliberate edit here, and every entry must still be reached.
  */
 const REFUSED_ABSENT_LEAVES: Readonly<Record<string, RegExp>> = {
-  // The ViewItem record's top-level `options` bag, on both arms: the record's
-  // per-kind blocks live under `config` (stage (iv) of #20051, Q3).
+  // The ViewItem record's top-level `options` bag: the record's per-kind
+  // blocks live under `config` (stage (iv) of #20051, Q3). [ADR-0159 D7] One
+  // arm since protocol 19 (the form arm, `|1`, was retired).
   'viewItem.|0.options': /^A view item record carries no top-level `options` bag: .*Move each `options\.KIND` block to `config\.KIND`/,
-  'viewItem.|1.options': /^A view item record carries no top-level `options` bag: .*Move each `options\.KIND` block to `config\.KIND`/,
 };
 
 describe('§2 population — every non-catchall `never` leaf on this surface is a prescription', () => {

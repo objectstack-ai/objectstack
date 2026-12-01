@@ -47,7 +47,7 @@ import { ALL_CONVERSIONS } from '../conversions/registry';
 import { applyConversionsToStoredItem } from '../conversions/stored';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack } from '../stack.zod';
-import { FormFieldSchema, FormViewSchema, ViewMetadataSchema, type FormFieldInput } from './view.zod';
+import { FormFieldSchema, FormSchema, FormViewSchema, ViewMetadataSchema, type FormFieldInput } from './view.zod';
 
 /** The block as an author wrote it before the retirement — every key it declared. */
 const PICKER = { displayFields: ['name'], maxResults: 10, object: 'crm_contact' };
@@ -69,6 +69,16 @@ const viewItem = (fields: unknown[]) => ({
     sections: [{ label: 'About you', fields }],
     sharing: { allowAnonymous: true, publicLink: '/forms/contact' },
   },
+});
+
+/** [ADR-0159 D7] The same form as a `form` item (`forms:`, the `form` save door): body at the top level, bound with `object`. */
+const formItem = (fields: unknown[]) => ({
+  name: 'crm_inquiry.contact',
+  object: 'crm_inquiry',
+  label: 'Contact us',
+  type: 'simple',
+  sections: [{ label: 'About you', fields }],
+  sharing: { allowAnonymous: true, publicLink: '/forms/contact' },
 });
 
 describe('form field publicPicker retirement — the tombstone, at every door that carries a form field', () => {
@@ -107,13 +117,22 @@ describe('form field publicPicker retirement — the tombstone, at every door th
     expect(flat).toContain('"publicPicker"');
   });
 
-  it('the stored-view write door (ViewMetadataSchema, ViewItem branch) refuses it with the prescription', () => {
-    const r = ViewMetadataSchema.safeParse(viewItem(['subject', { field: 'contact', publicPicker: PICKER }]));
+  it('the `form` item door (FormSchema) refuses it with the prescription', () => {
+    const r = FormSchema.safeParse(formItem(['subject', { field: 'contact', publicPicker: PICKER }]));
     expect(r.success).toBe(false);
     if (r.success) return;
     expect(JSON.stringify(r.error.issues)).toMatch(PRESCRIPTION);
     // CONTROL: the same item without the key is accepted by the same door.
-    expect(ViewMetadataSchema.safeParse(viewItem(['subject', { field: 'contact' }])).success).toBe(true);
+    expect(FormSchema.safeParse(formItem(['subject', { field: 'contact' }])).success).toBe(true);
+  });
+
+  it('[ADR-0159 D7] the stored-view write door refuses a form view item whatever it carries, with the D7 prescription', () => {
+    for (const fields of [['subject', { field: 'contact', publicPicker: PICKER }], ['subject', { field: 'contact' }]]) {
+      const r = ViewMetadataSchema.safeParse(viewItem(fields));
+      expect(r.success).toBe(false);
+      if (r.success) continue;
+      expect(JSON.stringify(r.error.issues)).toContain("`view.viewKind: 'form'` was removed in @objectstack/spec 19.0.0");
+    }
   });
 
   it('the authoring door, defineStack, refuses it with the STACK_SCHEMA_INVALID envelope — never rewrites it', () => {
@@ -127,15 +146,13 @@ describe('form field publicPicker retirement — the tombstone, at every door th
           contact: { type: 'lookup', label: 'Contact', reference: 'crm_contact' },
         },
       }],
-      views: [{
-        formViews: {
-          contact: {
-            type: 'simple',
-            data: { provider: 'object', object: 'crm_inquiry' },
-            sections: [{ label: 'About you', fields: ['subject', field] }],
-            sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact' },
-          },
-        },
+      // [ADR-0159 D7] The form is a `form` item since protocol 19 (it was a `formViews` entry).
+      forms: [{
+        name: 'crm_inquiry.contact',
+        object: 'crm_inquiry',
+        type: 'simple',
+        sections: [{ label: 'About you', fields: ['subject', field] }],
+        sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/contact' },
       }],
     });
     let thrown: unknown;
@@ -240,14 +257,17 @@ describe('form field publicPicker retirement — the D2 conversion', () => {
     expect(twice.stack).toBe(once.stack);
   });
 
-  it('a STORED view row carrying the key replays clean through the rehydration seam, and the write door accepts the result', () => {
+  it('a STORED view row carrying the key replays clean through the rehydration seam; the form view door accepts the replayed body', () => {
     const stored = viewItem(['subject', { field: 'contact', publicPicker: PICKER }]);
     // Before: the retired key is refused at parse — the row a pre-retirement
     // author left behind would be badged invalid without the replay.
     expect(ViewMetadataSchema.safeParse(stored).success).toBe(false);
     const converted = applyConversionsToStoredItem('view', stored) as ReturnType<typeof viewItem>;
     expect(converted.config.sections[0]!.fields).toEqual(['subject', { field: 'contact' }]);
-    expect(ViewMetadataSchema.safeParse(converted).success).toBe(true);
+    // [ADR-0159 D7] The replayed row is still a form view item, which the 19 write door refuses
+    // whatever it carries; its replayed body is what the form view door accepts.
+    expect(ViewMetadataSchema.safeParse(converted).success).toBe(false);
+    expect(FormViewSchema.safeParse(converted.config).success).toBe(true);
   });
 
   it('is retired from the load path — a live author is refused at parse, never silently rewritten', () => {

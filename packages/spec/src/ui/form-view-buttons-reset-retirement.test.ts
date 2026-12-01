@@ -38,7 +38,8 @@ import { applyConversionsToStoredItem } from '../conversions/stored';
 import type { ConversionNotice } from '../conversions/types';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack } from '../stack.zod';
-import { FormViewSchema, VIEW_METADATA_MEMBERS, ViewItemSchema, ViewSchema } from './view.zod';
+import { FormViewSchema, ViewItemSchema, ViewSchema } from './view.zod';
+import { FORM_ITEM_DOOR, RETIRED_VIEW_FORM_DOORS, expectRetiredViewFormDoorRefuses } from './retired-view-form-doors.testkit';
 
 const CONVERSION_ID = 'form-view-buttons-reset-removed';
 const D3_ID = 'ui-form-view-buttons-reset-retired';
@@ -54,21 +55,18 @@ type Door = { name: string; parse: (form: Record<string, unknown>) => Parse; at:
 
 const SECTIONS = [{ label: 'Main', fields: ['name'] }];
 
-/** Every door a form view payload is parsed through, with the path the payload sits at. */
+/**
+ * Every door a form view payload is parsed through, with the path the payload sits at.
+ *
+ * [ADR-0159 D7] Since protocol 19 a form body is judged by `FormViewSchema` and the `form` item
+ * only. The four view-held doors this table also listed (`view.form`, `view.formViews.*`, a
+ * `viewKind: 'form'` record, the flattened form overlay) refuse the whole form at their own key
+ * with the D7 prescription, whatever it carries — pinned below from
+ * {@link RETIRED_VIEW_FORM_DOORS}.
+ */
 const DOORS: readonly Door[] = [
   { name: 'FormViewSchema', parse: (f) => FormViewSchema.safeParse(f), at: [] },
-  { name: 'view.form', parse: (f) => ViewSchema.safeParse({ form: f }), at: ['form'] },
-  { name: 'view.formViews.*', parse: (f) => ViewSchema.safeParse({ formViews: { quick: f } }), at: ['formViews', 'quick'] },
-  {
-    name: 'ViewItem form record',
-    parse: (f) => ViewItemSchema.safeParse({ name: 'crm_lead.quick', object: 'crm_lead', viewKind: 'form', config: f }),
-    at: ['config'],
-  },
-  {
-    name: 'flattened form overlay',
-    parse: (f) => VIEW_METADATA_MEMBERS.formOverlay.safeParse({ ...f, object: 'crm_lead', viewKind: 'form' }),
-    at: [],
-  },
+  FORM_ITEM_DOOR,
 ];
 
 /** The issues a door reports under the payload — a wrapper may report others of its own. */
@@ -88,6 +86,11 @@ describe('FormView.buttons.reset — a tombstone inside the live `buttons` block
     }
   });
 
+  it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))('[ADR-0159 D7] %s refuses a form carrying `buttons.reset`, or not — at its own key, with the D7 prescription', (_, door) => {
+    expectRetiredViewFormDoorRefuses(door, { sections: SECTIONS, buttons: { submit: { label: 'Save' }, reset: { show: true } } });
+    expectRetiredViewFormDoorRefuses(door, { sections: SECTIONS, buttons: { submit: { show: true, label: 'Save' }, cancel: { show: false } } });
+  });
+
   it.each(DOORS.map((d) => [d.name, d] as const))('%s still accepts `submit` and `cancel`', (_, door) => {
     const r = door.parse({ sections: SECTIONS, buttons: { submit: { show: true, label: 'Save' }, cancel: { show: false } } });
     expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
@@ -103,16 +106,17 @@ describe('FormView.buttons.reset — a tombstone inside the live `buttons` block
   it('defineStack refuses it with the ADR-0112 envelope and the prescription', () => {
     let refusal: unknown;
     try {
-      defineStack({ views: [{ object: 'crm_lead', formViews: { quick: { sections: SECTIONS, buttons: { reset: { show: true } } } } }] } as never);
+      // [ADR-0159 D7] The form is a `form` item since protocol 19 (it was a `formViews` entry).
+      defineStack({ forms: [{ name: 'crm_lead.quick', object: 'crm_lead', sections: SECTIONS, buttons: { reset: { show: true } } }] } as never);
     } catch (error) {
       refusal = error;
     }
     expect(refusal).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
     const issues = (refusal as { issues: { path: PropertyKey[]; message: string }[] }).issues;
-    expect(issues.map((i) => i.path.join('.'))).toEqual(['views.0.formViews.quick.buttons.reset']);
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['forms.0.buttons.reset']);
     expect(issues[0]!.message.startsWith(FIRST_SENTENCE)).toBe(true);
     expect(() => defineStack({
-      views: [{ object: 'crm_lead', formViews: { quick: { sections: SECTIONS, buttons: { cancel: { label: 'Back' } } } } }],
+      forms: [{ name: 'crm_lead.quick', object: 'crm_lead', sections: SECTIONS, buttons: { cancel: { label: 'Back' } } }],
     } as never)).not.toThrow();
   });
 
@@ -151,8 +155,9 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
     expect(notices.filter(ours).map(brief)).toEqual([
       { conversionId: CONVERSION_ID, path: 'views[0].formViews.quick.buttons.reset', from: 'reset', to: '(removed)' },
     ]);
-    const parsed = ViewSchema.parse(out);
-    expect(parsed.formViews?.quick?.buttons).toEqual({ cancel: { show: false } });
+    // [ADR-0159 D7] The replayed row still holds a view-held form, which the 19 door refuses.
+    expect(out.formViews.quick.buttons).toEqual({ cancel: { show: false } });
+    expect(ViewSchema.safeParse(out).success).toBe(false);
     // A form without `reset` is the author's and is never touched.
     expect(out.form).toBe(row.form);
     // Copy-on-write: the stored row is not mutated.
@@ -165,7 +170,8 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
     const out = applyConversionsToStoredItem('view', row, { onNotice: (n) => notices.push(n) }) as typeof row;
     expect(notices.filter(ours).map((n) => n.path)).toEqual(['views[0].config.buttons.reset']);
     expect(out.config).toEqual({ sections: SECTIONS, buttons: {} });
-    expect(ViewItemSchema.safeParse(out).success).toBe(true);
+    // [ADR-0159 D7] A form view item is refused by the 19 door whatever its config carries.
+    expect(ViewItemSchema.safeParse(out).success).toBe(false);
   });
 
   it('is idempotent by construction: a second replay converts nothing', () => {

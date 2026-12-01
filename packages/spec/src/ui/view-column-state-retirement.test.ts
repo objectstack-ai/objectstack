@@ -61,7 +61,8 @@ type Issue = { code: string; path: PropertyKey[]; message: string; errors?: Issu
 const MEMBERS = [
   ['viewItem', VIEW_METADATA_MEMBERS.viewItem, RECORD],
   ['listOverlay', VIEW_METADATA_MEMBERS.listOverlay, LIST_OVERLAY],
-  ['formOverlay', VIEW_METADATA_MEMBERS.formOverlay, FORM_OVERLAY],
+  // [ADR-0159 D7] The flattened form overlay member was retired in protocol 19;
+  // a form-bound row is refused by the door below.
 ] as const;
 
 describe('columnState retirement — the tombstone, at every door that parses a stored row', () => {
@@ -82,13 +83,16 @@ describe('columnState retirement — the tombstone, at every door that parses a 
   it('the `view` write door refuses every row shape carrying it, the claimed member locating the key', () => {
     const door = getMetadataTypeSchema('view');
     expect(door).toBe(ViewMetadataSchema);
-    for (const row of [LIST_OVERLAY, FORM_OVERLAY, RECORD]) {
+    for (const row of [LIST_OVERLAY, RECORD]) {
       const r = door!.safeParse({ ...row, columnState: VALUE });
       expect(r.success, JSON.stringify(row)).toBe(false);
       if (r.success) continue;
       const top = r.error.issues[0] as unknown as Issue;
       expect(top.message).toMatch(PRESCRIPTION);
     }
+    // [ADR-0159 D7] A form-bound row is refused whatever it carries: a view is a list.
+    expect(door!.safeParse({ ...FORM_OVERLAY, columnState: VALUE }).success).toBe(false);
+    expect(door!.safeParse({ ...FORM_OVERLAY }).success).toBe(false);
   });
 
   it('the assembled-manifest channel refuses it too — which is why the D2 conversion reaches `viewItems`', () => {
@@ -117,7 +121,6 @@ describe('columnState retirement — the tombstone, at every door that parses a 
     for (const [label, schema, body] of [
       ['viewItem member', VIEW_METADATA_MEMBERS.viewItem, { ...RECORD, isPinned: true }],
       ['listOverlay member', VIEW_METADATA_MEMBERS.listOverlay, { ...LIST_OVERLAY, isDefault: true }],
-      ['formOverlay member', VIEW_METADATA_MEMBERS.formOverlay, { ...FORM_OVERLAY, isDefault: true }],
       ['door (list)', ViewMetadataSchema, { ...LIST_OVERLAY, hiddenFields: ['name'] }],
     ] as const) {
       const r = schema.safeParse(body);

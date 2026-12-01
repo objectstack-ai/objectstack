@@ -231,17 +231,19 @@ describe('pipeAuthorableSide — the registered metadata-type roots (#5317)', ()
     const shape = zodShapeOf(schema!);
     expect(shape).not.toBeNull();
 
-    // Not a key count (89 today, and every view feature moves it) — one key that
-    // ONLY a given member declares, so the assertion fails if the merge ever
-    // silently collapses to a single member. All four members are represented,
-    // the first of them a nested union:
+    // Not a key count (every view feature moves it) — one key that ONLY a
+    // given member declares, so the assertion fails if the merge ever silently
+    // collapses to a single member. All three members are represented, the
+    // first of them a nested union:
     expect(Object.keys(shape ?? {})).toEqual(
       expect.arrayContaining([
         'isPinned', // member 0 only — and member 0 is itself a union
         'list', //     the defineView container member
         'pagination', // the flattened list-view member
-        'sections', //  the flattened form-view member
       ]),
     );
+    // [ADR-0159 D7] There were four members until protocol 19; the flattened
+    // form-view member left with the form arm, and its keys with it.
+    expect(Object.keys(shape ?? {})).not.toContain('sections');
   });
 });
