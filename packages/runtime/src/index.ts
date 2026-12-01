@@ -169,6 +169,7 @@ export {
   FORM_TYPE_SWITCH_PROTOCOL_MAJOR,
   recordFormTypeSwitchBirth,
   FormTypeSwitchBootRefusal,
+  FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE,
   FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME,
   assertFormTypeSwitched,
   assertFormTypeSwitchGuardNotReplaced,

@@ -94,9 +94,15 @@ export class IdentityObjectsPlugin implements Plugin {
    * `auth` service is registered by the time `init()` asks, and the pair is
    * refused there. And the v18 boot guard's (ADR-0131 D10 item 5; see
    * `AuthPlugin.optionalDependencies`): `start()` creates the Default
-   * Organization only once the guard has judged the database.
+   * Organization only once the guard has judged the database. And the
+   * protocol-19 boot guard's (ADR-0159 D7), for the same property: nothing
+   * `start()` writes is written before that guard's verdict.
    */
-  optionalDependencies: string[] = ['com.objectstack.auth', 'com.objectstack.organization-ownership-boot-guard'];
+  optionalDependencies: string[] = [
+    'com.objectstack.auth',
+    'com.objectstack.organization-ownership-boot-guard',
+    'com.objectstack.form-type-switch-boot-guard',
+  ];
   requiresServices: string[] = ['manifest'];
 
   private readonly options: IdentityObjectsPluginOptions;
