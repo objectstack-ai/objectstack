@@ -21,15 +21,14 @@ metadata:
 # AI Agent Design — ObjectStack AI Protocol
 
 > **☁️ marks a cloud / Enterprise surface**: the in-product `ask` / `build`
-> agents, chat, `/api/v1/ai/*`. The schemas are open, and the open edition's AI
-> path is **MCP**.
+> agents, chat, `/api/v1/ai/*`. The open edition's AI path is **MCP**.
 
 ## First checks
 
 1. **Version.** The installed `@objectstack/spec` wins over the `compatibility`
    line; a retired key is refused with its fix (objectstack-upgrade).
 2. **Read what exists**: the stack's `skills`, `knowledgeSources`, `aiContexts`,
-   `requires` and its objects' `actions`. Invent no tool name.
+   `requires` and its objects' `actions`.
 3. **Read the contract, never recall a key**:
    [references/_index.md](./references/_index.md) lists the `ai/*.zod.ts`
    schemas; their docblocks say which edition reads a key.
@@ -57,11 +56,11 @@ export default defineSkill({
   `'both'`) names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
 - **Every `tools` name resolves** to a platform tool
-  (`PLATFORM_PROVIDED_TOOL_NAMES` in `@objectstack/spec/system`; also
-  `MCP_DOOR_TOOL_NAMES` unless `mcpPrompt: false`), an `action_<name>` this
-  stack exposes (or `action_*`) or a `stack.tools` record, or `os validate`
-  warns (`ai-skill-tool-unresolved`). Over MCP a skill is its `instructions`,
-  as a prompt: the HTTP door offers it only when the server lists every tool it
+  (`PLATFORM_PROVIDED_TOOL_NAMES` and its siblings in
+  `@objectstack/spec/system`), an `action_<name>` this stack exposes (or
+  `action_*`) or a `stack.tools` record, or `os validate` warns
+  (`ai-skill-tool-unresolved`). Over MCP a skill is its `instructions`, as a
+  prompt: the HTTP door offers it only when the server lists every tool it
   binds.
 - **`triggerConditions`** ☁️ route on context the client reports (`appName`,
   `objectName`, `recordId`, `selectionKind`, `userRole`): never access control,
@@ -92,7 +91,7 @@ An action declaring `ai.requiresConfirmation: true` runs only once the person
 the agent acts for confirms:
 
 - **Never send `confirm` to `run_action` or `resume_run`**: such a call is
-  refused, on every action. (The two delete tools take `confirm: true`.)
+  refused, on every action.
 - The call is handed to the person, who decides in the app:
   `status: 'pending_confirmation'` with a `pendingId` is a success, so relay
   its message and do not retry. A host with no pending-confirmation service
@@ -126,13 +125,12 @@ import { KnowledgeSourceSchema, type KnowledgeSource } from '@objectstack/spec/a
 export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   name: 'support_kb',
   label: 'Support KB',
-  // adapter: omitted = the deployment's store
   source: {
     kind: 'object', // the one kind
     object: 'kb_article',
     // Egress: sent to the embedding provider. Named fields only, never '*'.
     content: ['title', 'body'],
-    metadataFields: ['category'], // search filters
+    metadataFields: ['category'],
     where: { published: true },
   },
 });
@@ -140,8 +138,10 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 
 - **Shipping**: under `knowledgeSources`, or saved in Studio or over MCP. A
   shipped source mounts the knowledge service; an app that ships none declares
-  `requires: ['knowledge']`, or a run-time save is refused (`503`). That save
-  needs `manage_knowledge_sources` beside `manage_metadata`.
+  `requires: ['knowledge']`. **Mounted is not enabled**: with no embedder at
+  boot, sources are held (`os knowledge status` says why): listed, never
+  searched, no `search_knowledge`. Unmounted or held, a run-time save is
+  refused (`503`).
 - **`content` is long free text**: a body, a `description`, with its title.
   Numbers, dates, statuses and names stay out (counts and filters go to the
   record tools, `aggregate_records`), and a `file` field adds no file text:
@@ -150,15 +150,17 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 - **One source per corpus**; a skill's `instructions` say which to pass:
   `search_knowledge({ query, sourceIds: ['support_kb'] })`. `topK` is that
   tool's argument.
-- **`split: { strategy: 'markdown', maxChars: 600 }`** cuts the passages:
-  `recursive` (the default), `markdown` (per heading section) or `whole`. They
-  never overlap.
+- **`split: { strategy: 'markdown', maxChars: 600 }`**: `recursive` (the
+  default), `markdown` (per heading section) or `whole`; passages never
+  overlap. An app cutting its own passages indexes those child records with
+  `strategy: 'whole'` and `documentBy` (the parent link):
+  `granularity: 'record'` without `groupBy` then answers one hit per parent.
 
 ## Common Pitfalls
 
 1. **Naming a provider.** Sampling sits under an agent's `model` (`temperature`
    0–2, `maxTokens`); the deployment's AI settings choose the provider, so
-   delete a `provider` key. `guardrails` ☁️ are limits, no gate.
+   delete a `provider` key.
 2. **Gating the action, not the state.** `ai.requiresConfirmation` guards the
    action's own door: an agent can still write the field with `update_record`,
    and it lands. An irreversible transition is the gated action **plus a lock
@@ -178,8 +180,7 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
 - The confirmation rule, door by door: `ActionConfirmationRefusalReason` in
   `@objectstack/spec/contracts`.
 - https://objectstack.ai/docs/ai/ pages: `actions-as-tools` (dispatch,
-  approval ☁️), `connect-mcp` (clients, stdio, scopes, prompts),
-  `knowledge-rag` (stores, embedder, retrieval, rebuilds), `agents` (`ask`,
-  `build`).
+  approval ☁️), `connect-mcp` (clients, stdio), `knowledge-rag` (stores,
+  embedder), `agents`.
 - The action itself: objectstack-ui. Answering as the connected agent:
   objectstack-ask.

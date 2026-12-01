@@ -167,6 +167,15 @@ const policies = await knowledge.search('parental leave', {
 });
 ```
 
+A source whose records are parts of a larger document, such as the clauses of
+a policy, can name that parent as its **document unit** (`source.documentBy`,
+[below](#an-app-that-cuts-its-own-passages)). For such a source
+`granularity: 'record'` with no `groupBy` answers one hit per parent record
+(the best passage among that parent's records), and `topK` counts parents. The
+parent's id is in the hit's `metadata`, under the field `documentBy` names. A
+record with no parent is still its own hit, and `granularity: 'chunk'`, an
+explicit `groupBy` and every source without `documentBy` answer as before.
+
 A record-level hit is checked against its record as it reads now: a record
 deleted, out of the source's `where`, or changed since it was indexed is not
 returned (its index entry is repaired in the background, unless the source
@@ -236,8 +245,8 @@ An AI client searches through one tool, `search_knowledge`, defined once by the 
 |:--|:--|
 | `query` | What to look for, in plain words. Required. |
 | `sourceIds` | Only these sources, by the ids every answer lists in `sources`. Omit to search them all. |
-| `topK` | At most this many hits, 1 to 20, default 5. Counts records or groups in the two modes below. |
-| `granularity` | `"chunk"` (the default): one hit per passage. `"record"`: one hit per record, its best passage. |
+| `topK` | At most this many hits, 1 to 20, default 5. Counts records (parent records, for a source that declares `documentBy`) or groups in the two modes below. |
+| `granularity` | `"chunk"` (the default): one hit per passage. `"record"`: one hit per record, its best passage. For a source that declares a document unit (`documentBy`), `"record"` answers one hit per parent record instead, which the hit carries as `groupValue`; a record with no parent is its own hit. |
 | `groupBy` | One hit per value of a field the source lists in `metadataFields`, such as `policy`: "which policies", not "which clauses". Implies `"record"`; refused with `"chunk"`. A source of indexed records that does not list the field answers nothing for that call; a file or web source still answers, one hit per document, with no `groupValue`. |
 | `scope` | Only inside these records: a list of `{ object, ids }`, as `KnowledgeSearchOptions.scope` reads it above. At most 10 entries of at most 500 ids. |
 
@@ -317,7 +326,7 @@ source: {
 }
 ```
 
-Keeping the index text on the same record, rather than in a second object with one row per unit, means a hit names the record people open, the search re-checks that record as the asking user, and `where` and `metadataFields` read the record's own fields. There is no second object to secure, keep in step with the first, or delete with it. The field is indexed like any other content field: its text is sent to the embedder, and a credential or internal field is never indexed.
+Keeping the index text on the same record, rather than in a second object with one row per unit, means a hit names the record people open, the search re-checks that record as the asking user, and `where` and `metadataFields` read the record's own fields. There is no second object to secure, keep in step with the first, or delete with it. An app that already keeps one row per unit indexes those rows instead ([below](#an-app-that-cuts-its-own-passages)). The field is indexed like any other content field: its text is sent to the embedder, and a credential or internal field is never indexed.
 
 **An optional top heading names the document.** The text the embedder sees is the passage: neither the record's title nor the department that owns it is in it unless the text says so. Starting the index text with one top-level heading that names them, with every unit one level below it, makes each passage's heading path begin with that heading:
 
@@ -339,6 +348,26 @@ Region 1 means Beijing, Shanghai, Guangzhou and Shenzhen.
 Article 7 is then one passage that begins `Group travel policy · Finance department > Article 7 Hotel limits`, the table and its note together, and a question that names the policy or the department matches it. Keep the top heading short: a heading path is written into the passage whole only while it leaves at least half of the passage length for text, and otherwise shortens to the unit's own heading (the hit's `headingPath` still lists all of it). A title that is already in the top heading needs no second `content` entry: a field listed before the index text would become a passage of its own, ahead of the first heading.
 
 Moving an existing source to this shape changes its `content` and `split`, so its index is rebuilt once ([below](#when-the-model-or-the-split-changes-rebuild)), and the rebuild sends the whole source to the embedding provider again.
+
+### An app that cuts its own passages
+
+Some apps already keep each unit as a record of its own: a clause object under a policy, an article under a contract, a section under a manual. Such an app has cut its own passages. Index the child object, one record per passage, and name the link to the parent as the source's **document unit**:
+
+```ts
+source: {
+  kind: 'object',
+  object: 'policy_clause',
+  content: ['body'],
+  metadataFields: ['policy'],     // the lookup from a clause to its policy
+  documentBy: 'policy',           // the document unit: one policy is one document
+  split: { strategy: 'whole' },   // one clause record is one passage
+}
+```
+
+- **Each passage is a child record, indexed with `split: { strategy: 'whole' }`.** The app's cut is the passage, and the service does not cut a clause again. A clause over the embedder's input budget is removed from the index and reported ([above](#splitting-documents-into-passages)), so keep each one within it.
+- **The index stays one record = one document.** `documentBy` changes nothing in it: a hit still names the clause record, and the search re-checks that record as the asking user. Setting or changing `documentBy` rebuilds nothing; listing the parent field in `metadataFields` for the first time rebuilds the source in place, as any new metadata field does.
+- **`documentBy` is the unit a search counts and groups by.** `granularity: 'record'` with no `groupBy` answers one hit per parent, the best passage among that policy's clauses, and `topK` counts parents. The parent's id is the hit's `metadata[documentBy]`, and also `groupValue` on a `search_knowledge` hit. A clause with no parent is its own hit, two sources never share a parent, and an explicit `groupBy` takes its place for that search.
+- **It must be a single parent link.** `documentBy` names a `lookup` or `master_detail` field of the indexed object that is listed in `metadataFields`, is not `multiple: true`, and is neither a credential nor an `internal` field. Any other field is refused, each time naming the fix: by the parse when `metadataFields` does not list it, at a save in Studio, the metadata API or MCP, and by `os validate` and the publish gate (`knowledge-source-document-by-not-parent-link`). Studio's source form offers the key as **Document unit**.
 
 ## Embedder input limits
 
