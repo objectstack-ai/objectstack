@@ -505,23 +505,32 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
    * is never tested). A relationship path, `*` or no field: no field, never
    * taken out. A read that fails tests the field's name alone.
    */
+  type FieldLabelRead = { readonly authored?: unknown; readonly translated?: unknown } | undefined;
+
   async function candidateMeasure(
     measure: Dataset['measures'][number],
     object: string,
     terms: readonly string[],
     locale: string | undefined,
     context: ExecutionContext | undefined,
+    reads: Map<string, Promise<FieldLabelRead>>,
   ): Promise<CandidateMeasure> {
     const field = measure.field;
     if (typeof field !== 'string' || field === '*' || field.includes('.')) return measure;
     if (!terms.some((t) => isNearDatasetTerm(t, measure))) return measure;
-    let read: { readonly authored?: unknown; readonly translated?: unknown } | undefined;
-    try {
-      read = await deps.readFieldLabel?.(object, field, context);
-    } catch (e) {
-      deps.logger?.warn(`[Analytics] list_datasets: the label of ${object}.${field} could not be read; its name alone is tested: ${e instanceof Error ? e.message : String(e)}`);
-      read = undefined;
+    // One read per field per answer, however many measures aggregate it.
+    const key = `${object}.${field}`;
+    let pending = reads.get(key);
+    if (pending === undefined) {
+      pending = Promise.resolve()
+        .then(() => deps.readFieldLabel?.(object, field, context))
+        .catch((e: unknown) => {
+          deps.logger?.warn(`[Analytics] list_datasets: the label of ${key} could not be read; its name alone is tested: ${e instanceof Error ? e.message : String(e)}`);
+          return undefined;
+        });
+      reads.set(key, pending);
     }
+    const read = await pending;
     const labels = [read?.authored, read?.translated].filter((l) => l != null);
     const aggregatedField: AggregatedField = {
       object,
@@ -562,6 +571,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // The admitted members of each listed dataset, in its entry's order: the
     // only members a candidate may name (ADR-0149 D3 amendment note).
     const listed: CandidateDataset[] = [];
+    const fieldLabelReads = new Map<string, Promise<FieldLabelRead>>();
     let unresolved = false;
     for (const dataset of loaded.datasets) {
       const admission = await service.admitDatasetCatalogEntry(dataset, context);
@@ -598,7 +608,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
         name: dataset.name,
         dimensions,
         measures: terms !== undefined
-          ? await Promise.all(measures.map((m) => candidateMeasure(m, dataset.object, terms, locale, context)))
+          ? await Promise.all(measures.map((m) => candidateMeasure(m, dataset.object, terms, locale, context, fieldLabelReads)))
           : measures,
       });
     }
