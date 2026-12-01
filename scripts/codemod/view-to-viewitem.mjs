@@ -12,21 +12,29 @@
  *       formViews: { default: { … } },
  *     })
  *
- * …to independent view entities authored with `defineViewItem`:
+ * …to independent entities: each list a view item authored with
+ * `defineViewItem`, and each form a `form` item authored with `defineForm`
+ * (a `view` holds lists only since protocol 19, ADR-0159 D7):
  *
  *     export const leadAll      = defineViewItem({ name: 'crm_lead.all',      object: 'crm_lead', viewKind: 'list', config: { … } })
  *     export const leadPipeline = defineViewItem({ name: 'crm_lead.pipeline', object: 'crm_lead', viewKind: 'list', config: { … } })
- *     export const leadForm     = defineViewItem({ name: 'crm_lead.default',  object: 'crm_lead', viewKind: 'form', config: { … } })
+ *     export const leadForm     = defineForm({     name: 'crm_lead.default',  object: 'crm_lead', sections: [ … ] })
+ *
+ * The `formViews` block above is the protocol-18 input this reporter reads;
+ * protocol 19 refuses it, and `os migrate meta --from 18` moves each entry to
+ * the stack's `forms:` (a record form that nothing else opens is deleted, not
+ * moved). The `[form]` lines of the report name those `form` items.
  *
  * WHY THIS IS A REPORTER, NOT AN AUTO-REWRITER
  * --------------------------------------------
  * The backend loader already performs an equivalent expansion at load time
  * (the "dual-read" path — see ADR-0017 §3.2 and
  * `packages/metadata/src/plugin.ts` → `expandViewContainer`). Existing
- * `defineView` sources therefore keep working unchanged; this migration is
- * OPTIONAL. Because it is optional, the tool deliberately does NOT mutate
- * source code — a regex/AST rewrite of arbitrary user code (spread configs,
- * computed keys, imported fragments, comments) is unsafe for marginal value.
+ * `defineView` list sources therefore keep working unchanged; for lists this
+ * migration is OPTIONAL (the forms are not: see above). Because it is
+ * optional, the tool deliberately does NOT mutate source code — a regex/AST
+ * rewrite of arbitrary user code (spread configs, computed keys, imported
+ * fragments, comments) is unsafe for marginal value.
  *
  * Instead it SCANS `*.view.ts` files and REPORTS, per `defineView` call site,
  * the exact `ViewItem` names the loader will generate — so a team can choose
