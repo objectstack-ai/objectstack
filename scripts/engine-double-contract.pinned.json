@@ -2377,6 +2377,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/protocol.translation-apps-door-38649.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/protocol.translation-target-door-38623.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -3674,6 +3689,16 @@
     {
       "file": "packages/plugins/plugin-approvals/src/admin-exemption-retired.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-mirror-unfinished-readings.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-mirror-unfinished-readings.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -5994,6 +6019,11 @@
     {
       "file": "packages/services/service-automation/src/runas-grant-resolution.integration.test.ts",
       "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-automation/src/step-child-runs.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

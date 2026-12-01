@@ -84,6 +84,18 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "Schlüssel",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "Gruppen",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "Durchsuchbare Felder",
         helpText: "Feldnamen, auf die die Abfrage $search passt (ADR-0061): der Standard für die Datensatzauswahl, die Schnellsuche der Liste und die globale Suche; eine Ansicht kann ihn einschränken. Nicht gesetzt, sucht die Suche im Namens-/Titelfeld und in kurzen Textfeldern. Jeder Eintrag muss ein gespeichertes Feld dieses Objekts benennen – ein unbekannter Name oder ein virtuelles Formelfeld wird bei der Veröffentlichung abgelehnt."
@@ -433,6 +445,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Ganzer Datensatz in der Oberfläche schreibgeschützt wenn",
         helpText: "CEL-Prädikat über den Datensatz (z. B. record.status in ['confirmed', 'done']) – solange es TRUE ist, kann niemand in der Konsole ein Feld eines bestehenden Datensatzes bearbeiten (Bearbeitungsdialog, Datensatzseite, Tabellen, Kanban, Kalender- und Gantt-Ziehen, Zeiterfassung); der Erstellungsdialog eines neuen Datensatzes wird nicht geprüft. Ein Feld, das eine eigene manuelle Sperre (uiReadonly eingeschaltet oder uiReadonlyWhen) festlegt, wird stattdessen danach beurteilt, sodass uiReadonlyWhen: false an einem Feld es bearbeitbar hält; ein ausgeschaltetes uiReadonly zählt nicht, und das Feld folgt dieser Sperre. Aktionen, Importe, die API und Flows schreiben weiterhin jedes Feld, beurteilt durch die Validierungen des Objekts. Liest die eigenen Spalten des Datensatzes. Der In-App-Assistent, der für eine Person handelt, beachtet dies noch nicht."
       },
+      closedStates: {
+        label: "Abgeschlossene Zustände",
+        helpText: "Zustände, in denen ein Datensatz abgeschlossen ist, als Zuordnung von einem einwertigen Auswahlfeld dieses Objekts zur Liste seiner Optionswerte, die den Datensatz abschließen, z. B. { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }. Solange ein Datensatz abgeschlossen ist, kann ihn niemand außer dem System bearbeiten oder löschen, und niemand kann seine Positionen hinzufügen, bearbeiten, verschieben oder entfernen. Jedes Feld muss seine Optionen selbst deklarieren; jeder Wert muss eine davon sein und darf nur einmal aufgeführt werden. Ein hier genanntes Feld oder eine hier genannte Option kann erst entfernt oder umtypisiert werden, wenn es aus dieser Zuordnung herausgenommen wurde."
+      },
       activityMilestones: {
         label: "Aktivitätsmeilensteine",
         helpText: "Zeitleisteneinträge, die ausgelöst werden, wenn ein Feld einen Wert erreicht (ADR-0052 §5b.2): Wenn eine Aktualisierung das beobachtete Feld auf den Wert setzt, schreibt das Audit-Plugin die Zusammenfassung des Meilensteins statt des Feldänderungseintrags in die Aktivitätszeitleiste des Datensatzes. Der erste passende Meilenstein gewinnt."
@@ -611,6 +627,10 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "actionLayout.record": {
         label: "Datensatz",
         helpText: "Die Datensatzkopfzeile (Datensatzseite, Seitenvorschau, Leiste unten auf dem Telefon), als {\"pinned\": [...], \"more\": [...]}: Namen von Aktionen in der Datensatzkopfzeile oder ihrem Menü „Mehr“. Höchstens 3 angeheftet. os validate lehnt einen Namen ab, der keine Aktion dieses Objekts ist oder nicht auf der Datensatzseite platziert ist; ein solcher Name zeichnet nichts."
+      },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
       },
       editMode: {
         label: "Bearbeitungsmodus",
@@ -3564,6 +3584,19 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.affinity": {
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "Suche",
+        helpText: "Wie eine Suche in dieser Quelle Passagen findet. Leer lassen für den Standard des Speichers. Eine Änderung löst keinen Neuaufbau aus."
+      },
+      "source.retrieval.mode": {
+        label: "Abrufmodus",
+        helpText: "Leer: der Standard des Speichers (hybrid bei turso und pgvector). Vektor ordnet Passagen nach Bedeutung; Stichwort nach den enthaltenen Wörtern, ohne Aufruf des Embedding-Anbieters, was zu Dokument- oder Klauselnummern passt; hybrid führt beides zusammen. Ein Modus, den der Speicher nicht ausführt, wird beim Speichern abgelehnt.",
+        options: {
+          vector: "Nur Vektor (nach Bedeutung)",
+          keyword: "Nur Stichwort (nach Wörtern)",
+          hybrid: "Hybrid (beides)"
+        }
       },
       "source.where": {
         label: "Records to index",

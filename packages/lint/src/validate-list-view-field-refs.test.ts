@@ -830,7 +830,9 @@ describe('#14282 — the measured exclusions: positions read CLIENT-SIDE', () =>
             objectField: 'owner.name',
           },
           tree: { parentField: 'owner.name' },
-          grouping: { fields: [{ field: 'owner.name' }] },
+          // [#38654] `grouping.fields` left this list: a grid sends it to the
+          // aggregate door, so it is judged there (its pins live in
+          // `validate-list-view-field-refs.group-field-38433.test.ts`).
           hiddenFields: ['owner.name'],
           fieldOrder: ['owner.name'],
         }),

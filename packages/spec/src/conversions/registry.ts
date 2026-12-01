@@ -145,6 +145,7 @@ import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-nam
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
 import { objectGridSingleClickEditRemoved } from './entries/19/object-grid-single-click-edit-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
+import { viewBulkActionsToActionSelection } from './entries/19/view-bulk-actions-to-action-selection.js';
 import { viewColumnStateRemoved } from './entries/19/view-column-state-removed.js';
 
 /**
@@ -360,6 +361,10 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: knowledgeSourceInertKeysRemoved, order: 3 },
   { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
+  // AFTER `actionLocationsActedOn`: it appends `selection` to the locations of
+  // the actions a view's `bulkActions` names, which that entry never rewrites,
+  // so the order is for reading, not for the result.
+  { conversion: viewBulkActionsToActionSelection, order: 5 },
   { conversion: viewColumnStateRemoved, order: 0.1 },
 ];
 

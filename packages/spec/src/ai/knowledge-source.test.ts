@@ -28,6 +28,7 @@ import { getMetadataTypeSchema } from '../kernel/metadata-type-schemas';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 import {
   KNOWLEDGE_AFFINITY_MAX_PLACES,
+  KNOWLEDGE_RETRIEVAL_MODES,
   KnowledgeSourceSchema,
   type KnowledgeSource,
   type KnowledgeSourceParsed,
@@ -413,5 +414,47 @@ describe('KnowledgeSourceSchema — `source.affinity`, the order for the caller 
   it('refuses an unknown key on an entry, never drops it', () => {
     const issues = issuesOf(withAffinity([{ ...BOOST, weight: 0.5 }]));
     expect(issues.map(([code, path]) => [code, path])).toEqual([['unrecognized_keys', 'source.affinity.0']]);
+  });
+});
+
+describe('KnowledgeSourceSchema — `source.retrieval`, how a source is searched (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
+  const withRetrieval = (retrieval: unknown): unknown => ({ ...SOURCE, source: { ...SOURCE.source, retrieval } });
+
+  it('positive control: each of the three modes parses and is kept as written; absent stays absent', () => {
+    expect(KNOWLEDGE_RETRIEVAL_MODES).toEqual(['vector', 'keyword', 'hybrid']);
+    for (const mode of KNOWLEDGE_RETRIEVAL_MODES) {
+      const r = KnowledgeSourceSchema.safeParse(withRetrieval({ mode }));
+      expect(r.success, mode).toBe(true);
+      if (r.success) expect(r.data.source.retrieval).toEqual({ mode });
+    }
+    expect('retrieval' in KnowledgeSourceSchema.parse(SOURCE).source).toBe(false);
+  });
+
+  it('accepts `retrieval: {}`, which declares nothing and adds no default', () => {
+    const r = KnowledgeSourceSchema.safeParse(withRetrieval({}));
+    expect(r.success).toBe(true);
+    if (r.success) expect(r.data.source.retrieval).toEqual({});
+  });
+
+  it('refuses a mode outside the three, naming the three', () => {
+    const issues = issuesOf(withRetrieval({ mode: 'semantic' }));
+    expect(issues.map(([code, path]) => [code, path])).toEqual([['invalid_value', 'source.retrieval.mode']]);
+    expect(issues[0]![2]).toMatch(/^`knowledge_source.source.retrieval.mode` is 'vector', 'keyword' or 'hybrid', got 'semantic'/);
+  });
+
+  it('refuses an unknown key under `retrieval` — `vectorWeight` included, which this version does not carry — never drops it', () => {
+    for (const key of ['vectorWeight', 'keywordWeight', 'fusion']) {
+      const issues = issuesOf(withRetrieval({ mode: 'hybrid', [key]: 0.5 }));
+      expect(issues.map(([code, path]) => [code, path]), key).toEqual([['unrecognized_keys', 'source.retrieval']]);
+    }
+  });
+
+  it('is published by the type\'s JSON Schema, so a document validated against it is not refused a release later', () => {
+    const json = z.toJSONSchema(KnowledgeSourceSchema, { io: 'input', unrepresentable: 'any' }) as unknown as {
+      properties: { source: { properties: Record<string, { properties?: Record<string, { enum?: unknown[] }>; additionalProperties?: unknown }> } };
+    };
+    const retrieval = json.properties.source.properties.retrieval;
+    expect(retrieval?.properties?.mode?.enum).toEqual(['vector', 'keyword', 'hybrid']);
+    expect(retrieval?.additionalProperties).toBe(false);
   });
 });

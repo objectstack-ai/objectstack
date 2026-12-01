@@ -368,7 +368,10 @@ export const aiEmbedderSettingsSpecifiers: SettingsManifest['specifiers'] = [
     description:
       'Text → vector provider used by knowledge sources and RAG. ' +
       'Independent from the chat provider above — mix providers freely ' +
-      '(e.g. OpenAI for chat + 阿里通义 for embeddings).' },
+      '(e.g. OpenAI for chat + 阿里通义 for embeddings). ' +
+      // [ADR-0161 K8, the dated note on item 12] What saving a provider sets off.
+      'Once a provider is saved and the server restarted, the content fields each knowledge source lists are sent ' +
+      'to this provider for every row the source matches, and the provider bills for them.' },
   { type: 'select', key: 'embedder_provider', label: 'Provider',
     required: false, default: 'none',
     // Read once, when the knowledge service boots (#37094): no hot replacement.

@@ -92,7 +92,8 @@ export const MarkDoneAction = defineAction({
   visible: 'has(record.done) && record.done != true',
   // No `record_section`: the Task Detail header already draws it, and its
   // quick-actions bar carries only what the header does not (one action row).
-  locations: ['record'],
+  // `selection`: the selection bar of every task grid (objectstack#36496).
+  locations: ['record', 'selection'],
   refreshAfter: true,
 });
 
@@ -197,8 +198,9 @@ export const RecalcEstimateAction = defineAction({
   // takes the standard page, which draws no `record_section` action — the
   // ⋯ overflow is where the action is found there. The authored header lists
   // its action ids and leaves this one out, so the full page still draws it
-  // once, in the bar.
-  locations: ['record_section', 'record_page'], component: 'action:menu',
+  // once, in the bar. `selection`: the selection bar of every task grid
+  // (objectstack#36496), one POST per selected record.
+  locations: ['record_section', 'record_page', 'selection'], component: 'action:menu',
   // The endpoint is record-scoped and rejects a body without an id. On a
   // record surface the page supplies it; invoked from a LIST ROW (see the
   // `legacy_row_actions` view) nothing else can, so name the body key the
@@ -212,7 +214,7 @@ export const RecalcEstimateAction = defineAction({
  * (objectui#3139). Since #17319 the ACTION declares the contract its body is
  * written for (`execution: 'aggregate'`, below) and the VIEW performs the
  * dispatch through a `bulkActionDefs` entry naming it with the same key and
- * value (see `task.view.ts` → `bulk_actions`); a bare-string wiring of it is
+ * value (see `task.view.ts` → `bulk_actions`); a `selection` placement of it is
  * now refused at authoring time instead of quietly recalculating one row. The
  * renderer then dispatches it ONCE for the whole selection, with every
  * selected id in `params._selectedIds` — the recalc endpoint's flow runs the
@@ -250,7 +252,7 @@ export const RecalcSelectionAction = defineAction({
   // #17319 — ONE dispatch for the whole selection, every id in
   // `params._selectedIds`. The view's `bulkActionDefs` entry still performs
   // the dispatch; this declares what the body was written to receive, so a
-  // bare-string `bulkActions` wiring of it is refused rather than silently
+  // `selection` placement of it is refused rather than silently
   // recalculating one row out of ten.
   execution: 'aggregate',
   // This toast shows only at the single-record placement below: the selection
@@ -271,10 +273,10 @@ export const LogTimeAction = defineAction({
   icon: 'clock',
   objectName: task,
   type: 'form',
-  // Targets the container's default FORM view, `showcase_task.form`.
-  // `showcase_task.default` is the LIST view (the container's main `list`
-  // implicitly claims the `default` key), so pointing a form action there opens
-  // a list as a form — now a build error (#2554).
+  // Targets the task's simple `form` item, `showcase_task.form`
+  // (`ui/forms/task.form.ts`). `showcase_task.default` is the default LIST
+  // view, so pointing a form action there opens a list as a form — a build
+  // error (#2554).
   target: 'showcase_task.form',
   locations: ['record_page', 'record_related'],
   refreshAfter: true,
@@ -283,7 +285,7 @@ export const LogTimeAction = defineAction({
 /**
  * headless command action — "New Task" (`locations: []`).
  *
- * `type: 'form'` + an `<object>.<view>` FORM-view target, structurally
+ * `type: 'form'` + an `OBJECT.KEY` `form` item target, structurally
  * identical to `LogTimeAction` above. It used to be `type: 'modal'` +
  * `target: 'showcase_component_gallery'` — a command labelled "New Task" whose
  * target named the showcase HOME PAGE, so the dispatch opened the welcome page
@@ -323,6 +325,57 @@ export const NewTaskAction = defineAction({
   type: 'form',
   target: 'showcase_task.form',
   locations: [],
+  refreshAfter: true,
+});
+
+/**
+ * [ADR-0159 D1] One door per form layout. A `form` item is a named form that
+ * something opens, so each of the task's layout forms (`ui/forms/task.form.ts`)
+ * is opened by one `type: 'form'` action: the two create layouts from the task
+ * list's toolbar, the two edit layouts from a task's row, where the form page
+ * loads the record it was opened on (`?recordId=`).
+ */
+export const NewTaskTabbedAction = defineAction({
+  name: 'showcase_new_task_tabbed',
+  label: 'New Task (Tabbed)',
+  icon: 'layout-panel-top',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.tabbed',
+  locations: ['list'],
+  refreshAfter: true,
+});
+
+export const NewTaskWizardAction = defineAction({
+  name: 'showcase_new_task_wizard',
+  label: 'New Task (Wizard)',
+  icon: 'list-ordered',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.wizard',
+  locations: ['list'],
+  refreshAfter: true,
+});
+
+export const EditTaskInTabsAction = defineAction({
+  name: 'showcase_edit_task_tabs',
+  label: 'Edit in Tabs',
+  icon: 'columns-2',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.split',
+  locations: ['record_row'],
+  refreshAfter: true,
+});
+
+export const QuickEditTaskAction = defineAction({
+  name: 'showcase_quick_edit_task',
+  label: 'Quick Edit',
+  icon: 'pencil',
+  objectName: task,
+  type: 'form',
+  target: 'showcase_task.quick',
+  locations: ['record_row'],
   refreshAfter: true,
 });
 
@@ -575,6 +628,10 @@ export const allActions = [
   RecalcSelectionAction,
   LogTimeAction,
   NewTaskAction,
+  NewTaskTabbedAction,
+  NewTaskWizardAction,
+  EditTaskInTabsAction,
+  QuickEditTaskAction,
   SubmitForSignoffAction,
   GenerateInvoicePdfAction,
   ActionParamGalleryAction,

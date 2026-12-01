@@ -253,8 +253,11 @@ describe('MAIN — the preprocess-wrapped collection key is IN the refusal set',
       'requiredPermissions',
       'validations',
       'activityMilestones',
+      // [ADR-0162 D1] `closedStates` — the object's closed states, a map keyed by its fields.
+      'closedStates',
       'highlightFields',
       'relatedLists',
+      'fieldTabs',
       'listViews',
       'searchableFields',
       'membershipKeys',
@@ -299,20 +302,27 @@ describe("TODAY-INVARIANCE — the fix moves no key on today's ObjectSchema", ()
   const setUnder = (shape: Record<string, unknown>, walk: Walk) =>
     Object.keys(shape).filter((key) => key !== 'fields' && walk(shape[key]));
 
-  it('all three candidate readings derive the SAME refusal set', async () => {
+  // [ADR-0162 D1] `closedStates` is the first collection key on the real shape
+  // whose record sits behind a preprocess stage (the `__proto__` guard): it is
+  // exactly the key this rule exists for. The landed reading and `in || out`
+  // carry it; the in-only reading misses it, and misses nothing else.
+  it('the landed rule and `in || out` derive the same refusal set; the in-only reading misses only the preprocess-wrapped `closedStates`', async () => {
     const shape = await realShape();
-    const inOnly = setUnder(shape, inOnlyWalk);
-    expect(setUnder(shape, authorableWalk), 'the landed rule moved a key on the real shape').toEqual(inOnly);
-    expect(setUnder(shape, eitherSideWalk), '`in || out` would move a key on the real shape').toEqual(inOnly);
-    expect(inOnly).toEqual([
+    const landed = setUnder(shape, authorableWalk);
+    expect(setUnder(shape, eitherSideWalk), '`in || out` would move a key on the real shape').toEqual(landed);
+    expect(setUnder(shape, inOnlyWalk)).toEqual(landed.filter((key) => key !== 'closedStates'));
+    expect(landed).toEqual([
       'attachedOnRead',
       'indexes',
       'fieldGroups',
       'requiredPermissions',
       'validations',
       'activityMilestones',
+      // [ADR-0162 D1] `closedStates` — the object's closed states, a map keyed by its fields.
+      'closedStates',
       'highlightFields',
       'relatedLists',
+      'fieldTabs',
       'listViews',
       'searchableFields',
       'membershipKeys',

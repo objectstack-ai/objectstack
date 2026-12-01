@@ -506,6 +506,67 @@ const FORBIDDEN_PATTERNS: Array<{ rx: RegExp; reason: string; face?: LoweringFac
   },
 ];
 
+/**
+ * [#38690] The step from a receiver to its member as the publish rule
+ * (`validate-action-body-capabilities`) reads it: `?.` or `.`, whitespace
+ * allowed on either side. `ctx.log.info`, `ctx?.log.info`, `ctx.log?.info` and
+ * `ctx . log . info` reach the same sandbox gate, so each infers its token.
+ */
+const MEMBER_STEP = String.raw`\s*\??\.\s*`;
+
+/**
+ * [#38690] A `ctx`-anchored member-leaf gate: `RECEIVER.MEMBER.LEAF` through
+ * {@link MEMBER_STEP} on both steps. No call is required (`\b` after the leaf,
+ * as before): `ctx.log.info?.(…)` and `ctx.log.info (…)` match, and so does a
+ * bare read of the leaf, which over-infers a grant the sandbox never checks.
+ */
+function memberLeafRx(receiver: string, member: string, leaves: string): RegExp {
+  return new RegExp(String.raw`${receiver}${MEMBER_STEP}${member}${MEMBER_STEP}(?:${leaves})\b`);
+}
+
+/**
+ * [#38690] The source with each comment blanked to spaces (offsets and newlines
+ * kept), strings and template literals left as they are. The publish rule reads
+ * a body with its comments blanked, so `ctx./* … *\/log.info(…)` and a member
+ * step broken by a line comment are a gated call to it; the patterns below read
+ * this copy as well as the source itself, so a comment between the steps does
+ * not hide the call, and a spelling inside a comment still infers what it
+ * inferred before. The walk is the rule's own (`maskBodySource` in
+ * `@objectstack/lint`) minus its blanking of strings.
+ */
+function blankComments(source: string): string {
+  const out = source.split('');
+  const blank = (from: number, to: number): void => {
+    for (let k = from; k < to; k++) if (out[k] !== '\n') out[k] = ' ';
+  };
+  let i = 0;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === '/' && source[i + 1] === '/') {
+      const nl = source.indexOf('\n', i);
+      const end = nl === -1 ? source.length : nl;
+      blank(i, end);
+      i = end;
+    } else if (ch === '/' && source[i + 1] === '*') {
+      const close = source.indexOf('*/', i + 2);
+      const end = close === -1 ? source.length : close + 2;
+      blank(i, end);
+      i = end;
+    } else if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1;
+      while (j < source.length && source[j] !== ch) {
+        if (source[j] === '\\') j++;
+        else if (ch !== '`' && source[j] === '\n') break;
+        j++;
+      }
+      i = j + 1;
+    } else {
+      i++;
+    }
+  }
+  return out.join('');
+}
+
 const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | 'api.transaction' | 'crypto.uuid' | 'log' | 'email.send' | 'activity.append' }> = [
   // Match `ctx.api.object(...)` directly OR a local alias like
   // `const api = ctx.api;` then `api.object(...)`. We accept any
@@ -540,12 +601,12 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // A read of a `transaction` FIELD (`ctx.input.transaction`) is no call and
   // infers nothing.
   { rx: /\.\s*transaction\s*(?:\?\.\s*)?\(|\{[^{}]*\btransaction\b[^{}]*\}(?:\s*\})*\s*=(?![=>])/, cap: 'api.transaction' },
-  { rx: /ctx\.crypto\.randomUUID\b/, cap: 'crypto.uuid' },
+  { rx: memberLeafRx('ctx', 'crypto', 'randomUUID'), cap: 'crypto.uuid' },
   // NO `ctx.crypto.hash` pattern: the `crypto.hash` token was removed in spec 17
   // (#4391) because the sandbox never installed the function. Inferring a
   // capability from a call that always threw is what let `os build` bless a
   // dead body — the inference was the amplifier, not the safety net.
-  { rx: /ctx\.log\.(?:info|warn|error|debug)\b/, cap: 'log' },
+  { rx: memberLeafRx('ctx', 'log', 'info|warn|error|debug'), cap: 'log' },
   // [#11293] `ctx.title(field)` — the RELATED-record form, and only that form.
   // `ctx.title()` resolves this record's title (formula included) from the
   // state the hook is already firing on — no read over its own columns, and
@@ -556,12 +617,14 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // `ctx.api.object(...).findOne()` would do and gets the same token.
   //
   // `[^)\s]` after the paren is what distinguishes the two: `ctx.title()` and
-  // `ctx.title( )` do not match, `ctx.title('account_id')` does. Receiver-loose
+  // `ctx.title( )` do not match, `ctx.title('account_id')` does, and [#38690]
+  // so do the optional call `ctx.title?.('account_id')` and `ctx?.title(…)`,
+  // which the publish rule reads as the same call. Receiver-loose
   // like the `.object(...)` patterns above, for the same reason — a local alias
   // (`const t = ctx.title`) must not silently UNDER-infer, since that failure
   // arrives as a sandbox refusal at run time, far from its cause. Over-inferring
   // grants a token the body may not use, which the sandbox simply never checks.
-  { rx: /\.\s*title\s*\(\s*[^)\s]/, cap: 'api.read' },
+  { rx: /\.\s*title\s*(?:\?\.\s*)?\(\s*[^)\s]/, cap: 'api.read' },
   // The two platform doors: a call to the door is what its token grants.
   //
   // ⛔ An over-inferred `email.send` is NOT harmless on a hook. A hook body may
@@ -574,8 +637,11 @@ const CAPABILITY_PATTERNS: Array<{ rx: RegExp; cap: 'api.read' | 'api.write' | '
   // to take the spelling out of the hook handler, and mail on a record change
   // goes through an action, a job or a flow. An action or a job body is
   // granted the token as before.
-  { rx: /ctx\.email\.send\b/, cap: 'email.send' },
-  { rx: /ctx\.activity\.append\b/, cap: 'activity.append' },
+  // [#38690] Every spelling the publish rule reads counts here too, so
+  // `ctx?.email.send(…)` and `ctx.email?.send(…)` on a hook are refused at
+  // build like `ctx.email.send(…)`.
+  { rx: memberLeafRx('ctx', 'email', 'send'), cap: 'email.send' },
+  { rx: memberLeafRx('ctx', 'activity', 'append'), cap: 'activity.append' },
 ];
 
 /** The read leaves the `api.read` pattern above names, as one alternation. */
@@ -747,17 +813,23 @@ export function extractLoweredBody(
     );
   }
 
-  // Infer capabilities from API surface usage.
+  // Infer capabilities from API surface usage, [#38690] over the source and
+  // over its comment-blanked copy (see blankComments).
   const inferred = new Set<ExtractedBody['capabilities'][number]>();
-  for (const { rx, cap } of CAPABILITY_PATTERNS) {
-    if (rx.test(source)) inferred.add(cap);
+  const aliases = bodyMemberAliases(parsed, face, rebind);
+  for (const scanned of new Set([source, blankComments(source)])) {
+    for (const { rx, cap } of CAPABILITY_PATTERNS) {
+      if (rx.test(scanned)) inferred.add(cap);
+    }
+    // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
+    if (callsObjectWriteThroughHandle(scanned)) inferred.add('api.write');
+    if (callsObjectReadThroughHandle(scanned)) inferred.add('api.read');
+    // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
+    // reaches the same members through the handler's own names, [#38690]
+    // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`,
+    // and [#38733] through a local bound once to the context itself.
+    for (const cap of reboundCapabilities(scanned, rebind, aliases)) inferred.add(cap);
   }
-  // [#35143] [#38653] The `.object(...)` write and read shapes one regex cannot read; see the helper.
-  if (callsObjectWriteThroughHandle(source)) inferred.add('api.write');
-  if (callsObjectReadThroughHandle(source)) inferred.add('api.read');
-  // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
-  // reaches the same members through the handler's own names.
-  for (const cap of reboundCapabilities(source, rebind)) inferred.add(cap);
 
   return {
     source,
@@ -1060,6 +1132,124 @@ function escapeRx(name: string): string {
   return name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** The members a body-local alias can stand for, each to the names bound to it. */
+type MemberLocals = Readonly<Record<'log' | 'crypto' | 'title' | 'email' | 'activity', readonly string[]>>;
+
+const NO_MEMBER_LOCALS: MemberLocals = { log: [], crypto: [], title: [], email: [], activity: [] };
+
+/** What {@link bodyMemberAliases} reads off a handler's body. */
+interface BodyAliases {
+  /**
+   * [#38733] Body-local names bound once to the WHOLE context (`const c = ctx`,
+   * or on the hook face `const c = hookCtx` off a renamed parameter). `ctx`
+   * itself and the hook face's own parameter names are not listed: the
+   * `ctx`-anchored patterns and {@link ParameterRebind.contextRoots} read them.
+   */
+  roots: readonly string[];
+  /** Body-local names bound once to ONE member of a context root. */
+  members: MemberLocals;
+}
+
+const NO_BODY_ALIASES: BodyAliases = { roots: [], members: NO_MEMBER_LOCALS };
+
+/** The gated leaves of each member-leaf gate, as one alternation, and the token the call needs. */
+const MEMBER_LEAVES: Readonly<Record<'log' | 'crypto' | 'email' | 'activity', { leaves: string; cap: ExtractedBody['capabilities'][number] }>> = {
+  log: { leaves: 'info|warn|error|debug', cap: 'log' },
+  crypto: { leaves: 'randomUUID', cap: 'crypto.uuid' },
+  email: { leaves: 'send', cap: 'email.send' },
+  activity: { leaves: 'append', cap: 'activity.append' },
+};
+
+const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title', 'email', 'activity']);
+
+/**
+ * [#38690] The body-local aliases of a capability-bearing member, in exactly
+ * the two shapes the publish rule (`validate-action-body-capabilities`,
+ * `memberReceivers`) credits as a receiver of `ctx.MEMBER`:
+ *
+ * - a local bound to the member itself: `const l = ctx.log` (not `ctx?.log`,
+ *   not a chain or an expression built on it);
+ * - a plain element destructured off `ctx`: `const { log } = ctx`,
+ *   `const { log: l } = ctx` (no default, no rest, no nesting).
+ *
+ * [#38733] `ctx` there stands for any CONTEXT ROOT, a name the body reaches the
+ * whole context through:
+ *
+ * - `ctx`, the one name the sandbox binds;
+ * - on the hook face, the handler's own parameter names the build rebinds to
+ *   `ctx` ({@link ParameterRebind.contextRoots}: `(c) => …`, an object-rest
+ *   element), when the body neither re-declares nor assigns them. The action
+ *   face rebinds no parameter (its wrapper is `(input, ctx)`), so it has none;
+ * - a local bound once to one of those two: `const c = ctx`, `const c = hookCtx`
+ *   (a plain name, not `ctx?.x`, not a chain). One level: a local bound to such
+ *   a local is no root.
+ *
+ * So `(c) => { const l = c.log }`, `(c) => { const { log } = c }` and
+ * `(ctx) => { const c = ctx; const l = c.log }` alias `ctx.log` as
+ * `const l = ctx.log` does. A root that is assigned again reaches no member
+ * through an alias.
+ *
+ * Either counts only when the name is declared once in the handler and never
+ * assigned or stepped again, so it stands for the member wherever it is read.
+ * Read off the handler's parse, so a string or a comment declares nothing.
+ * `title` is collected on the hook face alone: the host builds `ctx.title`
+ * only for hook bodies.
+ *
+ * Over-inferring here costs what the receiver-loose patterns above cost and no
+ * more: the token is inferred only for a CALL of the gated leaf off the alias,
+ * which is the call the sandbox gates.
+ */
+function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFace, rebind: ParameterRebind = NO_REBIND): BodyAliases {
+  const body = fn.body;
+  if (!body) return NO_BODY_ALIASES;
+  const declared = new Map<string, number>();
+  const reassigned = new Set<string>();
+  const rootCandidates: Array<{ local: string; from: string }> = [];
+  const candidates: Array<{ member: string; local: string; from: string }> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node)) {
+      for (const n of bindingNames(node.name)) declared.set(n, (declared.get(n) ?? 0) + 1);
+      const init = node.initializer;
+      if (init && ts.isIdentifier(node.name) && ts.isIdentifier(init)) {
+        rootCandidates.push({ local: node.name.text, from: init.text });
+      } else if (init && ts.isIdentifier(node.name) && ts.isPropertyAccessExpression(init)
+        && !init.questionDotToken && ts.isIdentifier(init.expression) && ALIASABLE_MEMBERS.has(init.name.text)) {
+        candidates.push({ member: init.name.text, local: node.name.text, from: init.expression.text });
+      } else if (init && ts.isIdentifier(init) && ts.isObjectBindingPattern(node.name)) {
+        for (const el of node.name.elements) {
+          if (el.dotDotDotToken || el.initializer || !ts.isIdentifier(el.name)) continue;
+          const key = el.propertyName === undefined ? el.name.text : ts.isIdentifier(el.propertyName) ? el.propertyName.text : undefined;
+          if (key !== undefined && ALIASABLE_MEMBERS.has(key)) candidates.push({ member: key, local: el.name.text, from: init.text });
+        }
+      }
+    } else if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left)
+      && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      reassigned.add(node.left.text);
+    } else if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && ts.isIdentifier(node.operand)
+      && (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)) {
+      reassigned.add(node.operand.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  const boundOnce = (n: string): boolean => declared.get(n) === 1 && !reassigned.has(n);
+  // [#38733] The context roots: `ctx`, the hook face's rebound parameter names
+  // the body leaves alone, and a local bound once to one of those.
+  const seeds = new Set(['ctx', ...rebind.contextRoots.filter((n) => !declared.has(n) && !reassigned.has(n))]);
+  const roots: string[] = [];
+  for (const { local, from } of rootCandidates) {
+    if (seeds.has(from) && !seeds.has(local) && boundOnce(local)) roots.push(local);
+  }
+  const isRoot = (n: string): boolean => seeds.has(n) || roots.includes(n);
+  const out: Record<'log' | 'crypto' | 'title' | 'email' | 'activity', string[]> = { log: [], crypto: [], title: [], email: [], activity: [] };
+  for (const { member, local, from } of candidates) {
+    if (member === 'title' && face !== 'hook') continue;
+    if (!isRoot(from) || !boundOnce(local)) continue;
+    out[member as keyof typeof out].push(local);
+  }
+  return { roots, members: out };
+}
+
 /**
  * The capability tokens a REBOUND body needs through the handler's own names
  * (#22837). {@link CAPABILITY_PATTERNS} spells `ctx.log.` and
@@ -1070,30 +1260,53 @@ function escapeRx(name: string): string {
  * renamed handler infers exactly what the same handler named `ctx` infers.
  * `api` needs nothing here: the `.object(…)` patterns are receiver-loose, and a
  * receiver-loose `.title(…)` already covers a context root.
+ *
+ * [#38690] `aliases` are the body-local names {@link bodyMemberAliases} binds
+ * to one member; each is read for a call of that member's gated leaf, so a
+ * handler that aliases `ctx.log` infers what the same handler calling
+ * `ctx.log.info(…)` infers. [#38733] Its `roots` are the locals bound once to
+ * the whole context, each read like the handler's own context names above.
  */
-function reboundCapabilities(source: string, rebind: ParameterRebind): Array<ExtractedBody['capabilities'][number]> {
+function reboundCapabilities(
+  source: string,
+  rebind: ParameterRebind,
+  aliases: BodyAliases = NO_BODY_ALIASES,
+): Array<ExtractedBody['capabilities'][number]> {
   const out: Array<ExtractedBody['capabilities'][number]> = [];
   const root = (n: string): string => String.raw`(?<![\w$])${escapeRx(n)}`;
+  // [#38690] A body-local alias is read the way the publish rule reads its
+  // receivers: a CALL of a gated leaf off it (`?.` allowed on either side), and
+  // for `title` a call with an argument. A field read is no call.
+  const aliasRoot = (n: string): string => String.raw`(?<![\w$.])${escapeRx(n)}`;
+  for (const member of ['log', 'crypto', 'email', 'activity'] as const) {
+    const { leaves, cap } = MEMBER_LEAVES[member];
+    for (const l of aliases.members[member]) {
+      if (new RegExp(String.raw`${aliasRoot(l)}\s*\??\.\s*(?:${leaves})(?![\w$])\s*(?:\?\.\s*)?\(`).test(source)) out.push(cap);
+    }
+    // [#38733] A local bound once to the whole context reaches the member the
+    // way `ctx` does, so its sibling of the `ctx`-anchored pattern is read.
+    for (const r of aliases.roots) {
+      if (memberLeafRx(aliasRoot(r), member, leaves).test(source)) out.push(cap);
+    }
+  }
+  for (const l of aliases.members.title) {
+    if (new RegExp(String.raw`${aliasRoot(l)}\s*(?:\?\.\s*)?\(\s*[^)\s]`).test(source)) out.push('api.read');
+  }
+  // [#38690] Each step through MEMBER_STEP, like the ctx-anchored patterns.
   for (const r of rebind.contextRoots) {
-    if (new RegExp(String.raw`${root(r)}\.log\.(?:info|warn|error|debug)\b`).test(source)) out.push('log');
-    if (new RegExp(String.raw`${root(r)}\.crypto\.randomUUID\b`).test(source)) out.push('crypto.uuid');
-    if (new RegExp(String.raw`${root(r)}\.email\.send\b`).test(source)) out.push('email.send');
-    if (new RegExp(String.raw`${root(r)}\.activity\.append\b`).test(source)) out.push('activity.append');
+    for (const member of ['log', 'crypto', 'email', 'activity'] as const) {
+      const { leaves, cap } = MEMBER_LEAVES[member];
+      if (memberLeafRx(root(r), member, leaves).test(source)) out.push(cap);
+    }
   }
-  for (const l of rebind.memberLocals.log) {
-    if (new RegExp(String.raw`${root(l)}\.(?:info|warn|error|debug)\b`).test(source)) out.push('log');
-  }
-  for (const l of rebind.memberLocals.crypto) {
-    if (new RegExp(String.raw`${root(l)}\.randomUUID\b`).test(source)) out.push('crypto.uuid');
-  }
-  for (const l of rebind.memberLocals.email) {
-    if (new RegExp(String.raw`${root(l)}\.send\b`).test(source)) out.push('email.send');
-  }
-  for (const l of rebind.memberLocals.activity) {
-    if (new RegExp(String.raw`${root(l)}\.append\b`).test(source)) out.push('activity.append');
+  for (const member of ['log', 'crypto', 'email', 'activity'] as const) {
+    const { leaves, cap } = MEMBER_LEAVES[member];
+    for (const l of rebind.memberLocals[member]) {
+      if (new RegExp(String.raw`${root(l)}${MEMBER_STEP}(?:${leaves})\b`).test(source)) out.push(cap);
+    }
   }
   for (const l of rebind.memberLocals.title) {
-    if (new RegExp(String.raw`${root(l)}\s*\(\s*[^)\s]`).test(source)) out.push('api.read');
+    if (new RegExp(String.raw`${root(l)}\s*(?:\?\.\s*)?\(\s*[^)\s]`).test(source)) out.push('api.read');
   }
   return out;
 }

@@ -25,6 +25,7 @@ import {
   resolveAiModelConfiguration,
   type AiProviderId,
 } from './ai-models.js';
+import { settingsBuiltinTranslations } from '../translations/index.js';
 
 /**
  * #8026 — the write-door cases below save a complete `openai` provider config,
@@ -832,3 +833,45 @@ class RouteHttp implements IHttpServer {
 }
 
 const platformAdmin = () => ({ enforced: true, permissions: ['manage_platform_settings'], userId: 'usr_admin' });
+
+/**
+ * [ADR-0161 K8, the dated note on item 12] The embedder section's help text
+ * says what saving a provider sets off: after a restart, every knowledge
+ * source's listed content fields go to that provider, which bills for them.
+ */
+describe('the embedder section says what saving a provider sets off', () => {
+  const SENTENCE =
+    'Once a provider is saved and the server restarted, the content fields each knowledge source lists are sent ' +
+    'to this provider for every row the source matches, and the provider bills for them.';
+  type Bundle = { settings: { ai: { groups: { embedder: { description: string } } } } };
+
+  it('the section declaration and its English copy carry the sentence', () => {
+    const group = aiEmbedderSettingsSpecifiers.find((s) => s.type === 'group' && (s as { id?: string }).id === 'embedder') as
+      | { description?: string }
+      | undefined;
+    expect(group?.description).toContain(SENTENCE);
+    expect((settingsBuiltinTranslations.en as Bundle).settings.ai.groups.embedder.description).toContain(SENTENCE);
+  });
+
+  it('every shipped locale says it: its copy names the restart and the bill', () => {
+    // Two words per locale, from its own sentence: the restart and the provider's bill.
+    const markers: Record<string, string[]> = {
+      'zh-CN': ['重启服务器', '计费'],
+      'zh-Hant': ['重新啟動伺服器', '計費'],
+      'ja-JP': ['再起動', '課金'],
+      'es-ES': ['reiniciado el servidor', 'factura'],
+      ar: ['إعادة تشغيل الخادم', 'رسومها'],
+      fr: ['serveur redémarré', 'facture'],
+      'pt-BR': ['reiniciar o servidor', 'cobra'],
+      ru: ['перезапуска сервера', 'счёт'],
+      de: ['neu gestartet', 'abrechnet'],
+      ko: ['다시 시작하면', '요금을 청구'],
+    };
+    const bundle = settingsBuiltinTranslations as Record<string, Bundle>;
+    expect(Object.keys(bundle).filter((l) => l !== 'en').sort()).toEqual(Object.keys(markers).sort());
+    for (const [locale, words] of Object.entries(markers)) {
+      const text = bundle[locale]!.settings.ai.groups.embedder.description;
+      for (const word of words) expect(text, locale).toContain(word);
+    }
+  });
+});

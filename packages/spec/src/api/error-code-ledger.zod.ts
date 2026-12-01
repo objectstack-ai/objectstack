@@ -961,6 +961,16 @@ export const ERROR_CODE_LEDGER = {
     // assembled vocabulary rejects, both 422/INVALID_METADATA. Provenance, not
     // identity, per this file's header.
     'INVALID_METADATA',
+    // [ADR-0162 D4, D8] 409 from the closed-state lock (`closed-state-lock.ts`):
+    // a write a system context does not make reaches a record whose stored
+    // state its object lists in `closedStates`, or a line of one, a cascade
+    // that reaches one, or a restore under one; a many-row write is refused
+    // whole before any row is written. `reason` tells the four apart, and
+    // `lockReason: 'closed_state'` tells it from the approval lock. Third
+    // EMITTER of the code `@objectstack/plugin-approvals` registers for the
+    // pending-approval lock and `@objectstack/rest` relays: one condition,
+    // the record is not open to change, one code. Provenance, not identity.
+    'RECORD_LOCKED',
     'ERR_READONLY_FIELD_REJECTED', // strictReadonlyWrites: the write would strip caller-supplied fields, so it was refused (#5126; since #6437 that covers the primary_key strip too — one code, `drops` carries the per-reason breakdown)
     'ERR_SUMMARY_RECOMPUTE',
     // [#8844] A system-context insert on a tenant-scoped application object

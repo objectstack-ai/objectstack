@@ -92,6 +92,9 @@ describe('reference-integrity suite — membership', () => {
       // resolves the same flow's CRUD write maps against that object.
       'validateNotifyEmailFieldRecipients',
       'validateReadonlyFlowWrites',
+      // [ADR-0162 D5, #37766] The approval opening conditions at authoring,
+      // the same two writes and the same subject as the member above.
+      'validateApprovalClosedStates',
       // [#13653] The hook-side half of the readonly write judgement: a body's
       // `ctx.api` update to a declared-`readonly` field, placed beside the flow
       // twin that asks the identical question one surface over.
@@ -219,7 +222,7 @@ describe('reference-integrity suite — every member actually runs', () => {
           name: 'all_leads',
           data: { provider: 'object', object: 'crm_lead' },
           // validateActionNameRefs: no such action.
-          bulkActions: ['mass_update'],
+          rowActions: ['mass_update'],
         },
         // validateTranslatableSections (#5417): a form section authored with a
         // `label` and no `name`. `_sections` is keyed by name, so this heading

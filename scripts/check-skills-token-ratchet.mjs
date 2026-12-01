@@ -564,7 +564,13 @@ export const CEILINGS = new Map([
   // text is 28990 -> ceil(28990 / 4) = 7248; the row moves +48, the measured
   // remainder only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28990 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7248],
+  // -1 (was 7248): #38692 phase 1a added the `source.retrieval.mode` row and
+  // paid for it in the same file: the `adapter` row's save refusal names the
+  // mounted stores alone, the one-slot sentence of the source's identity went
+  // (the registry's 409 names both doors), and "Rerank and hybrid weighting"
+  // became one clause. Banked at the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28987 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7247],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -572,7 +578,22 @@ export const CEILINGS = new Map([
   // longer has. Lowered to the measurement, per the shrink-only discipline.
   // 6319 -> 6314: A2′ — the release-stamp line left the count (see
   // STAMP_LINE_REPIN); the file's count fell by the same 5, headroom unchanged.
-  ['skills/objectstack-api/SKILL.md', 5333], // -981 to the measurement (was 6314)
+  // 6314 -> 5333: lowered to the measurement (-981).
+  // 5333 -> 2240 (#34770): the entry becomes a router. It keeps four first checks, the
+  // generated routes with the two request contracts a client gets wrong (the closed query set
+  // of the metadata list, an import mapping's `applyOn`), the `apiMethods` primitives and what
+  // derives from them, one type-checked declared endpoint, six traps (each passes the build
+  // and then answers wrong at run time, or is refused only at publish with the form to write)
+  // and a routing table. This skill has no hand-authored reference file, so nothing MOVED: the
+  // rest is CUT behind a pointer, to the contract (`api/*.zod.ts`, whose strict endpoint shape
+  // refuses a wrong key with the key to write), to the publish gates (`os validate` runs them
+  // and each rejection carries its fix) or to the published API pages. No row rises and no
+  // row is added. The file is 21359 bytes (21332 priced) -> 8986 (8959 priced) -> 2240
+  // tokens, pinned AT the measurement; the sum of all ceilings falls by the same 3093.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-api/SKILL.md) - 27) / 4) == ceil(8959 / 4)
+  ['skills/objectstack-api/SKILL.md', 2240],
   // 12511 -> 12643 (#11348): the flow value-expression section documented the
   // expression surface but not the function vocabulary (round/floor/ceil/abs/
   // min/max); an unknown function fails at RUNTIME, not at flow-save, so the
@@ -974,7 +995,24 @@ export const CEILINGS = new Map([
   // 6090 -> 6088: the action `visible` / `disabled` paragraph says "a list row" where it wrote
   // the retired action location word `list_item` (-7 bytes); the row follows the measurement
   // down, 24384 bytes (24357 priced) -> 24377 (24350 priced) -> 6088 tokens.
-  ['skills/objectstack-formula/SKILL.md', 6088], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090)
+  // 6088 -> 2243 (#34770): the entry becomes a router. It keeps four first checks, one
+  // type-checked block of the three tags, the roots and the advertised function names as one
+  // list (`packages/formula/src/skill-catalog-sync.test.ts` reads them here), eight traps and a
+  // routing table. This skill has no hand-authored reference file, so nothing MOVED: the rest
+  // is CUT behind a pointer, to the contract (`shared/expression.zod.ts` and the key's own
+  // schema), to `os validate` / `os build` (syntax, unknown functions, `date-text-call`,
+  // `list-equality` and the nullable-operand refusal are errors there) or to the published
+  // formulas page. No row rises and no row is added. The router was first measured at 8974
+  // bytes; the contract review of its PR then asked for two fixes, paid in the entry: the
+  // checked block's transition line gains its insert guard (`previous != null && `, +20) and
+  // the sentence on a condition that cannot evaluate names the hook again (+7), against one
+  // blank line and one comma (-2). The file is 24377 bytes (24350 priced) -> 8999 (8972
+  // priced) -> 2243 tokens, pinned AT the measurement; the sum of all ceilings falls by the
+  // same 3845.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-formula/SKILL.md) - 27) / 4) == ceil(8972 / 4)
+  ['skills/objectstack-formula/SKILL.md', 2243], //     -53 (was 6055), then -5 A2′ (was 6002), then +11 (was 5997), then +82 (was 6008), then -2 (was 6090), then -3845 (was 6088)
   // 6333 -> 6315: the top-level group list gains `packages` (`name` / `description` by
   // `manifest.id`, the `os lint` warning `i18n/missing-package` and what clears it), and the
   // `_relatedLists` row's remedy names both routes under a `.custom` arrangement (the owner's
@@ -1354,7 +1392,11 @@ export const CEILINGS = new Map([
   // 2262 -> 2228: the Action Types table drops its `ask_ai` row and the footnote under it
   // drops the same name, the type having left `ActionType` (ADR-0160 D7). 9075 bytes (9048
   // priced) -> 8937 (8910 priced) -> 2228 tokens; the row follows the measurement down.
-  ['skills/objectstack-ui/SKILL.md', 2228], // -34 to the measurement (was 2262)
+  // 2228 -> 2227 (#37105, ADR-0159 card 4, the skill): Trap 1, the routing table's form row
+  // and the Action Types `form` row name the `form` item (`forms:`, `defineForm`,
+  // `*.form.ts`) where they named a form view. 8937 bytes (8910 priced) -> 8933 (8906
+  // priced) -> 2227 tokens; net shrink, so the row follows the measurement down.
+  ['skills/objectstack-ui/SKILL.md', 2227], // -1 to the measurement (was 2228)
   // 8333 -> 6193: RE-LOCK at the landed count after the #19715 split (decision
   // batch #213 item 1, maintainer 「1 2 4 同意」): the worked R1, the report
   // template and the v17-canonical shapes block moved VERBATIM into
@@ -1821,7 +1863,17 @@ export const CEILINGS = new Map([
   // 3862 tokens, no headroom to absorb any of it, ceiling +396, the measured remainder, pinned
   // AT the measurement. Raise path 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
   //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(15448 / 4)
-  ['skills/objectstack-data/rules/validation.md', 3862],
+  // 3862 -> 4097 (#37909, ruling P3 7239726323, currency ruling A 7277046538): GAINS
+  // § Messages — Record Values in Holes, what a refused write's sentence does since rule
+  // messages render (the two roots, the formatters, the tenant currency and its empty hole, the
+  // field floor, translation first, plain text). PAID DOWN FIRST inside the file: § Incorrect vs
+  // Correct and its table-of-contents entry are gone, since its one example (a rule with no
+  // `events` runs on insert and update; scope it with `events: ['update']`) restates § Events.
+  // -699 bytes cut, +1638 added: 15448 -> 16387 bytes (+939) -> 4097 tokens, no headroom to
+  // absorb any of it, ceiling +235, the measured remainder, pinned AT the measurement. Raise path
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068).
+  //   ceil($(wc -c < skills/objectstack-data/rules/validation.md) / 4) == ceil(16387 / 4)
+  ['skills/objectstack-data/rules/validation.md', 4097],
 
   // objectstack-platform
   ['skills/objectstack-platform/references/plugin-hooks.md', 2413], // -215 to the measurement (was 2628)
@@ -2114,7 +2166,17 @@ export const CEILINGS = new Map([
   // line into `skills/objectstack-ui`; it authorises its own measured delta and no more.
   // 17790 -> 18039 bytes (+249) -> 4510 tokens, ceiling +62, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18039 / 4)
-  ['skills/objectstack-ui/rules/list-views.md', 4510],
+  // 4510 -> 4509 (#37105, ADR-0159 card 4, the skill): `## Form Views` becomes `## Forms` and
+  // teaches the `form` item: one checked `defineForm` example, the top-level body, the two
+  // refusals an author meets, the `forms` translation family, and one sentence on a form
+  // found inside a view. The container example loses its form member. PAID BY DELETION in
+  // this file: `## Field Conditional Rules in Forms` folds into one clause of the Forms
+  // paragraph, the third copy of the container scaffold (the `userActions: { search: false }`
+  // example) becomes its one key inline, and Master-Detail item 1 drops the sentence
+  // SKILL.md Trap 2 states word for word. 18039 -> 18035 bytes -> 4509 tokens; net shrink,
+  // so the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/list-views.md) / 4) == ceil(18035 / 4)
+  ['skills/objectstack-ui/rules/list-views.md', 4509], // -1 to the measurement (was 4510)
   // 2273 -> 2196 (#27059): LOWERED. The Surface bullet points at `rules/record-page.md`,
   // says create / edit is a modal or the `editMode: 'page'` route, and the Overlay-width
   // bullet moved there whole (the `size` bucket, the deprecated pixel keys); the ceiling
@@ -2134,7 +2196,11 @@ export const CEILINGS = new Map([
   // absorbed, ceiling +380, pinned AT the measurement. Authority as the `rules/actions.md`
   // row above.
   //   ceil($(wc -c < skills/objectstack-ui/rules/navigation.md) / 4) == ceil(10255 / 4)
-  ['skills/objectstack-ui/rules/navigation.md', 2559], // -5 to the measurement (was 2564)
+  // 2559 -> 2556 (#37105): Record Presentation says `form` item where it said form view,
+  // and its link follows the list-views heading that card renames to Forms. 10235 -> 10222
+  // bytes -> 2556 tokens; the row follows the measurement down.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/navigation.md) / 4) == ceil(10222 / 4)
+  ['skills/objectstack-ui/rules/navigation.md', 2556], // -3 to the measurement (was 2559)
   // 5501 -> 5692 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +191 tokens,
   // zero headroom to absorb any of it, ceiling +191. Maintainer ruling

@@ -248,6 +248,13 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'names the related object only to judge the join beside the federated test; it reads no row',
   },
+  // [ADR-0162 D4] The closed-state lock's line probe: a federated master
+  // declines the composed semi-join, and the lock reads the matched lines
+  // and their masters by id instead, so no subquery runs against it.
+  'closed-state-lock.ts#lineProbeServes :: isFederatedObject()': {
+    disposition: 'exempt',
+    why: 'a federated master declines the line probe, so no subquery is compiled against it; it reads no row',
+  },
   // [latest per group] A federated object refuses the one-row-per-group read
   // before anything is read, so no window is compiled against its remote table.
   'latest-per.ts#latestPerRegistryRefusal :: isFederatedObject()': {

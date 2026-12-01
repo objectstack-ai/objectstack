@@ -3,10 +3,10 @@
 // [#21331] Withdrawing a public form from anonymous intake takes effect on
 // every intake door, on a real showcase boot.
 //
-// The showcase ships `showcase_inquiry.contact`, a FormView with
+// The showcase ships `showcase_inquiry.contact`, a `form` item (ADR-0159) with
 // `sharing.allowAnonymous: true` at `/forms/contact-us`
 // (`showcase-public-form.dogfood.test.ts` pins that it serves). An
-// administrator withdraws it the way the editor does, with `PUT /meta/view/...`
+// administrator withdraws it the way the editor does, with `PUT /meta/form/...`
 // at their own session, once env-wide (no active organization) and once in
 // their organization (`orgContext: true` gives the admin one). After either
 // withdrawal both anonymous doors must refuse, and nothing may land:
@@ -35,7 +35,7 @@ import { bootShowcase } from './showcase-boot.js';
 import { declaredOverride, ensurePair, inPair } from './customization-pair.js';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 
-const VIEW = '/meta/view/showcase_inquiry.contact';
+const FORM = '/meta/form/showcase_inquiry.contact';
 const SHOWCASE = 'com.example.showcase';
 const SYS = { isSystem: true } as const;
 
@@ -77,10 +77,10 @@ describe('showcase: withdrawing the public contact form closes every intake door
     const body = structuredClone(published);
     const patch = typeof change === 'boolean' ? { allowAnonymous: change } : change;
     for (const [k, v] of Object.entries(patch)) {
-      if (v === undefined) delete body.config.sharing[k];
-      else body.config.sharing[k] = v;
+      if (v === undefined) delete body.sharing[k];
+      else body.sharing[k] = v;
     }
-    const res = await stack.apiAs(admin, 'PUT', inPair(VIEW, SHOWCASE), declaredOverride(body, SHOWCASE, '0.1.0'));
+    const res = await stack.apiAs(admin, 'PUT', inPair(FORM, SHOWCASE), declaredOverride(body, SHOWCASE, '0.1.0'));
     const json = (await res.json()) as { message?: string };
     expect(res.status, JSON.stringify(json)).toBe(200);
     return String(json.message ?? '');
@@ -94,13 +94,13 @@ describe('showcase: withdrawing the public contact form closes every intake door
     admin = await stack.signIn();
     await ensurePair(stack, admin, SHOWCASE);
     ql = await stack.kernel.getServiceAsync('objectql');
-    const res = await stack.apiAs(admin, 'GET', VIEW);
+    const res = await stack.apiAs(admin, 'GET', FORM);
     expect(res.status).toBe(200);
     const json = (await res.json()) as { item?: Record<string, any> };
     const item = (json.item ?? json) as Record<string, any>;
     // The editor's PUT body: the effective item without its read decorations.
     published = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
-    expect(published.config?.sharing?.allowAnonymous).toBe(true);
+    expect(published.sharing?.allowAnonymous).toBe(true);
   }, 120_000);
 
   afterAll(async () => {
@@ -130,7 +130,7 @@ describe('showcase: withdrawing the public contact form closes every intake door
   });
 
   it('withdrawn env-wide through `sharing.enabled: false` alone: both doors answer 404 FORM_NOT_FOUND and nothing lands', async () => {
-    expect(published.config.sharing.enabled).toBe(true);
+    expect(published.sharing.enabled).toBe(true);
     expect(await save({ enabled: false, allowAnonymous: true })).toMatch(/env-wide/);
     const closed = await probe();
     expect([closed.get, closed.getCode, closed.submit, closed.submitCode])

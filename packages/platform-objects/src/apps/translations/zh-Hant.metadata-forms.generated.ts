@@ -84,6 +84,18 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "鍵",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "分組",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "可搜尋欄位",
         helpText: "$search 查詢比對的欄位名（ADR-0061）：記錄選擇器、清單快速搜尋和全域搜尋的預設範圍，檢視可以再收窄。未設定時，搜尋使用名稱/標題欄位加上短文字欄位。每一項都必須是本物件已儲存的欄位——未知的名稱或虛擬的 formula 欄位會在發布時被拒絕。"
@@ -433,6 +445,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "記錄介面唯讀條件",
         helpText: "基於記錄的 CEL 述詞（例如 record.status in ['confirmed', 'done']）——為 TRUE 時，使用者無法在主控台中編輯既有記錄的任何欄位（編輯對話框、記錄頁、表格、看板、行事曆與甘特圖拖曳、工時表）；新記錄的建立對話框不做判斷。自行宣告了手動鎖定（開啟 uiReadonly，或 uiReadonlyWhen）的欄位依其自身宣告裁決，因此欄位上的 uiReadonlyWhen: false 可讓它保持可編輯；關閉 uiReadonly 不算，欄位仍隨此鎖定。動作、匯入、API 與流程仍可寫入每個欄位，並由物件的驗證規則裁決。讀取記錄自身的欄。代表使用者操作的應用程式內助理暫不遵循此設定。"
       },
+      closedStates: {
+        label: "已關閉狀態",
+        helpText: "記錄處於已關閉狀態的條件：一個對應表，鍵為本物件的單值選擇欄位，值為使記錄關閉的選項值清單，例如 { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }。記錄關閉後，除系統外任何人都不能編輯或刪除它，也不能新增、編輯、移動或刪除它的明細列。每個欄位都必須在自身上宣告選項；每個值必須是其中之一，且只列一次。這裡列出的欄位或選項，在從此對應表中移除之前不能刪除或變更類型。"
+      },
       activityMilestones: {
         label: "活動里程碑",
         helpText: "由欄位到達某個值觸發的時間軸條目（ADR-0052 §5b.2）：當一次更新把被監視的欄位變為該值時，稽核外掛會把該里程碑的摘要寫入記錄的活動時間軸，代替欄位變更條目。第一個比對的里程碑生效。"
@@ -611,6 +627,10 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "actionLayout.record": {
         label: "記錄",
         helpText: "記錄頁頭（記錄頁、側邊預覽、手機底欄），寫作 {\"pinned\": [...], \"more\": [...]}：放在記錄頁頭或其「更多」選單中的動作名稱。最多固定 3 個。os validate 會拒絕不是本物件動作、或未放在記錄頁上的名稱；這樣的名稱什麼也不顯示。"
+      },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
       },
       editMode: {
         label: "編輯方式",
@@ -3564,6 +3584,19 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
       "source.affinity": {
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "檢索",
+        helpText: "檢索此來源時如何查找段落。留空則使用儲存的預設方式。修改它不會觸發重建。"
+      },
+      "source.retrieval.mode": {
+        label: "檢索方式",
+        helpText: "留空：使用儲存的預設方式（turso 和 pgvector 為混合）。向量依含義排序段落；關鍵字依段落包含的詞語排序，不呼叫嵌入服務，適合文件編號或條款編號；混合則合併兩者。儲存不支援的方式在儲存時會被拒絕。",
+        options: {
+          vector: "僅向量（依含義）",
+          keyword: "僅關鍵字（依詞語）",
+          hybrid: "混合（兩者）"
+        }
       },
       "source.where": {
         label: "Records to index",

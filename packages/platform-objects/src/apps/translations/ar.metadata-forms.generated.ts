@@ -84,6 +84,18 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "المفتاح",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "المجموعات",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "الحقول القابلة للبحث",
         helpText: "أسماء الحقول التي يطابقها استعلام $search ‏(ADR-0061): القيمة الافتراضية لمنتقي السجلات والبحث السريع في القوائم والبحث العام؛ ويمكن لطريقة العرض تضييقها. عند عدم تعيينها، يستخدم البحث حقل الاسم/العنوان إضافة إلى الحقول النصية القصيرة. يجب أن يسمّي كل إدخال حقلًا مخزَّنًا من هذا الكائن — ويُرفض عند النشر الاسم المجهول أو حقل الصيغة الافتراضي."
@@ -433,6 +445,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "السجل كله للقراءة فقط في الواجهة عندما",
         helpText: "شرط CEL على السجل (مثل record.status in ['confirmed', 'done']) — ما دام TRUE لا يستطيع أحد تعديل أي حقل من سجل موجود في وحدة التحكم (مربع حوار التعديل، صفحة السجل، الجداول، كانبان، السحب في التقويم ومخطط جانت، جدول الدوام)؛ ولا يُقيَّم مربع حوار إنشاء سجل جديد. الحقل الذي يعلن قفله اليدوي الخاص (تفعيل uiReadonly، أو uiReadonlyWhen) يُحكم عليه بإعلانه، لذا فإن uiReadonlyWhen: false على حقل يبقيه قابلاً للتعديل؛ أما إيقاف uiReadonly فلا يُحتسب، ويتبع الحقل هذا القفل. تستمر الإجراءات والاستيراد وواجهة API والتدفقات في كتابة كل حقل، وتحكم عليها قواعد التحقق للكائن. يقرأ أعمدة السجل نفسه. المساعد داخل التطبيق الذي يعمل نيابة عن شخص لا يلتزم بهذا بعد."
       },
+      closedStates: {
+        label: "الحالات المغلقة",
+        helpText: "الحالات التي يكون فيها السجل مغلقًا، في صورة خريطة من حقل اختيار أحادي القيمة في هذا الكائن إلى قائمة قيم خياراته التي تغلق السجل، مثل { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }. ما دام السجل مغلقًا فلا يستطيع أحد غير النظام تعديله أو حذفه، ولا إضافة بنوده أو تعديلها أو نقلها أو إزالتها. يجب أن يعلن كل حقل خياراته بنفسه، وأن تكون كل قيمة واحدة منها مذكورة مرة واحدة. لا يمكن حذف حقل أو خيار مذكور هنا أو تغيير نوعه حتى يُزال من هذه الخريطة."
+      },
       activityMilestones: {
         label: "معالم النشاط",
         helpText: "إدخالات في الخط الزمني يُطلقها وصول حقل إلى قيمة (ADR-0052 §5b.2): عندما ينقل تحديثٌ الحقلَ المراقَب إلى القيمة، يكتب مكوّن التدقيق الإضافي ملخّص المَعلم في الخط الزمني لنشاط السجل بدلًا من إدخال تغيير الحقل. يفوز أول مَعلم يطابق."
@@ -611,6 +627,10 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "actionLayout.record": {
         label: "السجل",
         helpText: "رأس السجل (صفحة السجل، والمعاينة الجانبية، والشريط السفلي في الهاتف)، بالصيغة {\"pinned\": [...], \"more\": [...]}: أسماء الإجراءات الموضوعة في رأس السجل أو في قائمة «المزيد» الخاصة به. 3 مثبتة على الأكثر. يرفض os validate الاسم الذي ليس إجراءً لهذا الكائن أو غير الموضوع في صفحة السجل؛ ومثل هذا الاسم لا يرسم شيئًا."
+      },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
       },
       editMode: {
         label: "وضع التحرير",
@@ -3564,6 +3584,19 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.affinity": {
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "البحث",
+        helpText: "كيف يعثر البحث في هذا المصدر على المقاطع. اتركه فارغًا لاستخدام الوضع الافتراضي للمخزن. تغييره لا يعيد بناء أي شيء."
+      },
+      "source.retrieval.mode": {
+        label: "وضع الاسترجاع",
+        helpText: "فارغ: الوضع الافتراضي للمخزن (هجين في turso وpgvector). المتجه يرتّب المقاطع حسب المعنى؛ والكلمات المفتاحية حسب الكلمات التي تحتويها، دون استدعاء مزوّد التضمين، وهو ما يناسب أرقام المستندات أو البنود؛ والهجين يدمج الاثنين. يُرفض عند الحفظ أي وضع لا يشغّله المخزن.",
+        options: {
+          vector: "المتجه فقط (حسب المعنى)",
+          keyword: "الكلمات المفتاحية فقط (حسب الكلمات)",
+          hybrid: "هجين (كلاهما)"
+        }
       },
       "source.where": {
         label: "Records to index",

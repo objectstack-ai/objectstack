@@ -70,6 +70,7 @@ const result = AuthGateCodeSchema.parse(data);
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |

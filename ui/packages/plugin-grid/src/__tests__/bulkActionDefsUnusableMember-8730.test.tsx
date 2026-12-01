@@ -275,7 +275,7 @@ describe('object-grid `bulkActionDefs`: an unusable member is skipped (objectui#
     expect(lines[0]).toContain("'approve'");
     // WHAT TO DO: the other vocabulary is named, since that is where a bare
     // action name belongs.
-    expect(lines[0]).toContain('bulkActions');
+    expect(lines[0]).toContain("`'selection'`");
     fired.mockRestore();
 
     // No-fire leg, on a fresh render of a clean list.

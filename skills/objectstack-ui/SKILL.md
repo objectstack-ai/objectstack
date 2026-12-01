@@ -11,7 +11,7 @@ license: Apache-2.0
 compatibility: Requires @objectstack/spec 19.x (Zod v4 schemas)
 metadata:
   author: objectstack-ai
-  version: "19.0.0-next.2"
+  version: "19.0.0-next.3"
   domain: ui
   tags: view, app, page, dashboard, report, chart, action, widget, doc
 ---
@@ -41,10 +41,10 @@ metadata:
 
 Two more: [List Views](#list-views), [Actions](#actions).
 
-1. **New and Edit are the object's fields and `fieldGroups`, never a form
-   view**: they load no `form` or `formViews.create`, which parse.
+1. **New and Edit are the object's fields and `fieldGroups`, never a `form`
+   item**: they load no `form` item, which parses.
    `showOnCreate: false` keeps a field off every create surface (refused
-   beside `required: true`): [Form Views](./rules/list-views.md#form-views).
+   beside `required: true`): [Forms](./rules/list-views.md#forms).
 2. **A record entered with its line items is a parent field group naming the
    child** (`fieldGroups: [{ key: 'lines', label: 'Lines', relatedList:
    'invoice_line' }]`), before any custom page; without it nothing changes:
@@ -74,7 +74,7 @@ Two more: [List Views](#list-views), [Actions](#actions).
 | Authoring | In | Open first |
 |:--|:--|:--|
 | A list, board, calendar, gallery or gantt: columns, `filter`, quick filters, toolbar search, sorting, grouping | `src/views/*.view.ts` | [List Views](./rules/list-views.md) |
-| New / Edit form (field groups, `showOnCreate`, line items, field rules); a named or public form | the object; `src/views/*.view.ts` | [Form Views](./rules/list-views.md#form-views) |
+| New / Edit form (field groups, `showOnCreate`, line items, field rules); a public or action-opened form (`defineForm`, `forms:`) | the object; `*.form.ts` | [Forms](./rules/list-views.md#forms) |
 | An app and its navigation; who sees or opens it; object nav, a `filters` slice or an interface page | `src/apps/*.app.ts` | [Navigation](./rules/navigation.md) |
 | What a record page shows: related lists, a slotted or full page; how a record opens | the object | [Record Page](./rules/record-page.md) |
 | A button or operation: `locations`, visibility, dialog and toast copy, params, new tab, the body's `ctx`, refusing by code (`refusals`) | `src/actions/*.action.ts`, `*.actions.ts` | [Actions](./rules/actions.md) |
@@ -147,7 +147,7 @@ never its label ([Actions](./rules/actions.md)):
 | `modal` | Open the page named by `target`; a `body` runs only on `script` |
 | `flow` | Launch a screen/auto-launched flow by name; a multi-step operation is this, with a flow you also author |
 | `api` | Call a registered API endpoint |
-| `form` | Open a FormView by name (routed to `/_console/forms/:name`) |
+| `form` | Open the `form` item `target` names (`OBJECT.KEY`) on its own page |
 
 Every type but `script` requires `target`.
 

@@ -1,14 +1,14 @@
 ---
 title: View metadata — list, kanban, calendar
 navTitle: View Metadata
-description: Configure list views and form views — grid, kanban, calendar, gantt, and more
+description: Configure list views — grid, kanban, calendar, gantt, and more — and where an object's forms live
 ---
 
-A **View** defines how records of an Object are displayed to users. ObjectStack supports two main view categories: **List Views** for browsing records and **Form Views** for editing individual records.
+A **View** defines how records of an Object are listed for users: grid, kanban, calendar and the other list types. A hand-shaped **form** is not a view: it is a `form` item of its own, listed in the stack's `forms:` (see [Forms](#forms) below).
 
 ## The `defineView` Container
 
-Views are authored **per object** inside a `defineView({ ... })` container — the default `list`, named `listViews` and named `formViews` all live in one document. The loader expands the container into independently addressable `<object>.<key>` view items that power the view switcher.
+Views are authored **per object** inside a `defineView({ ... })` container: the default `list` and the named `listViews` live in one document, and the container holds lists only. The loader expands the container into independently addressable `<object>.<key>` view items that power the view switcher.
 
 {/* os:check */}
 ```typescript
@@ -42,19 +42,6 @@ export const TaskViews = defineView({
       filter: [{ field: 'priority', operator: 'equals', value: 'urgent' }],
     },
   },
-
-  // A named form, opened by a form action that targets `task.quick_triage`.
-  // The object's own create and edit forms need no form view: they lay out
-  // by the object's `fieldGroups` (see Form View below).
-  formViews: {
-    quick_triage: {
-      type: 'simple',
-      data,
-      sections: [
-        { name: 'triage', label: 'Triage', columns: 2, fields: ['status', 'assignee', 'due_date'] },
-      ],
-    },
-  },
 });
 ```
 
@@ -72,7 +59,7 @@ export default defineStack({
   **Do not author a flat view object** — `{ name: 'all_tasks', label: 'All
   Tasks', type: 'grid', columns: [...] }` at the top level is *not* a view
   container. Nothing registers from it and no view appears in the switcher.
-  Every view must live under `list`, `listViews`, or `formViews`, and each
+  Every view must live under `list` or `listViews`, and each
   view binds its object via `data: { provider: 'object', object: '...' }`.
 </Callout>
 
@@ -111,14 +98,13 @@ A List View controls how a collection of records is presented. It supports multi
 | `selection` | `object` | optional | Row selection mode |
 | `navigation` | `object` | optional | Row click navigation |
 | `rowActions` | `array` | optional | Per-row action buttons, by action name — see [Actions](/docs/ui/actions) |
-| `bulkActions` | `array` | optional | Bulk selection actions, by action name — see [Actions](/docs/ui/actions) |
 | `bulkActionDefs` | `array` | optional | Rich bulk action definitions — mass edits, and the aggregate single-call mode (below) |
 | `inlineEdit` | `boolean` | optional | Enable inline editing |
 | `exportOptions` | `object` | optional | Export menu configuration: `{ formats?, maxRecords?, includeHeaders?, fileNamePrefix?, streaming? }`. `formats` accepts `csv`, `xlsx`, `json` (default `['csv', 'json']`). `'pdf'` is not an export format: to let users print a list as shown, set the view's `allowPrinting`; a printable document (an invoice, a delivery order) is a page that declares `print` — see the [page reference](/docs/references/ui/page). A bare format array is the legacy spelling and lifts to `{ formats: [...] }` at parse |
 
 The view's machine name is its **key** in the container (`listViews.urgent` on
 object `task` becomes `task.urgent`); the default `list` claims `task.default`.
-List and form views share that one namespace — don't reuse a key.
+The object's lists share that one namespace — don't reuse a key.
 
 ### Base filter (`filter`)
 
@@ -239,14 +225,18 @@ columns: [
 
 ### Bulk Actions Over a Selection
 
-Two keys drive the multi-select toolbar. `bulkActions` names actions the object
-already declares, and each selected record is dispatched **once** — the action
-runs N times for N rows. `bulkActionDefs` carries richer entries: a mass edit
-through the data API (`operation: 'update'` + a patch), or the **aggregate**
-mode, where the action is called **once for the whole selection**.
+Two things drive the multi-select toolbar. An action placed at `selection`
+(`locations: [..., 'selection']`) is drawn on the selection bar of **every** grid
+view of its object, in the order the object's `actionLayout.selection` gives,
+and each selected record is dispatched **once** — the action runs N times for N
+rows. A view's own `bulkActionDefs` carry richer entries, first on that view's
+bar: a mass edit through the data API (`operation: 'update'` + a patch), or the
+**aggregate** mode, where the action is called **once for the whole selection**.
+Protocol 19 retired the view's `bulkActions` list; `os migrate meta --from 18`
+moves it onto the actions.
 
 ```typescript
-bulkActions: ['mark_done'],              // one dispatch per selected record
+// on the action: locations: ['record', 'selection'] — one dispatch per selected record
 bulkActionDefs: [
   // Mass edit — one bulk write, no action involved.
   { name: 'archive', operation: 'update', patch: { archived: true } },
@@ -290,9 +280,9 @@ A per-record run reports each record on its own: the result dialog lists every
 failed record with its refusal's `userMessage` when the handler threw one, else
 the error's message, and the error CSV keeps each failure's whole message.
 
-**Pick the right key for the dispatch you mean.** Per-record is
-`bulkActions: ['<name>']` — the bare-string form, which has nowhere to carry a
-flag and is promoted with the action's own label, params and `visible`.
+**Pick the right form for the dispatch you mean.** Per-record is the action
+placed at `selection`, which is promoted with the action's own label, params
+and `visible`.
 Aggregate is the def form, which is where `execution` lives. A def that says
 `operation: 'custom'` without `execution: 'aggregate'` is rejected at parse
 time: the renderer has no action attached to such a def, so it used to render a
@@ -303,14 +293,14 @@ action declares the contract its body was written for with the same key and the
 same two values the def uses — `execution: 'perRecord' | 'aggregate'` (see
 [Actions](/docs/ui/actions#declare-the-bulk-dispatch-contract)). Wiring a
 declared action the other way is refused by `os validate` / `os lint` /
-`os build` with `action-dispatch-contract-mismatch`, naming the action, the
-view and both contracts:
+`os build` with `action-dispatch-contract-mismatch`, naming the action, where
+it is wired and both contracts:
 
 ```typescript
-// actions: { name: 'export_zip', type: 'api', execution: 'aggregate', … }
-
-bulkActions: ['export_zip'],   // ⛔ refused — the bare string is the per-record
-                               //    contract; this body reads `_selectedIds`
+// actions: { name: 'export_zip', type: 'api', execution: 'aggregate',
+//            locations: ['selection'] }   // ⛔ refused — `selection` is the
+//                                         //    per-record contract; this body
+//                                         //    reads `_selectedIds`
 bulkActionDefs: [
   { name: 'export_zip', operation: 'custom', execution: 'aggregate' },  // ✅
 ]
@@ -324,7 +314,7 @@ written to serve both.
 `requiredPermissions: string[]` with `action.requiredPermissions` semantics —
 absent/empty always passes, several entries AND, unknown caller capabilities
 fail open (the server stays the authority). A def promoted from
-`bulkActions: ['<name>']` (or an aggregate def naming a declared action)
+an action placed at `selection` (or an aggregate def naming a declared action)
 inherits the action's own declaration instead, so this key matters chiefly for
 the `update`/`delete` data-plane forms, which dispatch no action and have
 nothing to inherit from. On those defs the gate governs **visibility only** —
@@ -481,20 +471,28 @@ The split pane beside an open record keeps the same switcher.
   draft to publish first. A user who opens a view that has since been deleted is told so, and
   the list shows its default view.
 
-## Form View
+## Forms
 
-A Form View is a hand-shaped form for a record. It lives in the same `defineView` container as the object's list views, and it is served only where it is asked for by name:
+A form is a hand-shaped layout of a record. It is not part of the object's view container: it is a `form` item of its own, built with `defineForm` and listed in the stack's `forms:` beside the views. Its `name` is `<object>.<key>`, the name it is served and opened by (`GET /api/v1/meta/form/<object>.<key>`), and it is served only where something asks for it by that name:
 
-- `formViews` holds **named forms**. Each one loads where something names it: a form action's `target` (`<object>.<key>`) or a public form (`sharing.enabled: true`) at its own link.
-- The Console's **create and edit forms load no form view**. They lay the record out by the object's `fieldGroups` and the field rules, and leave out of create every field marked `showOnCreate: false`; see [Create form vs edit form](/docs/ui/create-vs-edit-form). A non-public `form`, `formViews.default` or `formViews.create` still parses but changes nothing on those two forms, and `os validate` reports it as `form-view-internal-not-loaded`. The exception is one that a form action opens by name: it still loads where that action opens it, and is not reported. The action's `target` must be the form's served name written out, since an interpolated target names no form.
+- A **form action** opens it: its `target` is the form's name, written out (an interpolated target names no form).
+- A **public form** (`sharing.enabled: true`) serves it at its own link.
+
+A form neither of them reaches is reported by `os validate` as `form-consumer-less`.
+
+- The Console's **create and edit forms load no form item**. They lay the record out by the object's `fieldGroups` and the field rules, and leave out of create every field marked `showOnCreate: false`; see [Create form vs edit form](/docs/ui/create-vs-edit-form).
 
 ### Basic Structure
 
+{/* os:check */}
 ```typescript
-// One entry of `formViews`
-review: {
+// src/ui/forms/task.form.ts
+import { defineForm } from '@objectstack/spec';
+
+export const TaskReviewForm = defineForm({
+  name: 'task.review',
+  object: 'task',
   type: 'simple',
-  data: { provider: 'object', object: 'task' },
   sections: [
     {
       name: 'basic_information',
@@ -518,7 +516,18 @@ review: {
       ],
     },
   ],
-},
+});
+```
+
+Register it in your stack config, beside the views:
+
+```typescript
+// objectstack.config.ts
+export default defineStack({
+  // ...
+  views: [TaskViews],
+  forms: [TaskReviewForm],
+});
 ```
 
 ### Form Types
@@ -580,16 +589,16 @@ fields: [
 | `colSpan` | `1-4` | Absolute column span, clamped by the renderer to the current column count — grid-aligned at every surface width |
 | `widget` | `string` | Custom widget/component name |
 | `dependsOn` | `string` | Parent field for cascading |
-| `visibleWhen` | `string` | Visibility predicate (CEL); runtime form fields bind `record` (+ `previous`, `parent`) and, since objectui#6010, `current_user` — the identity scope page components and per-option predicates already bound (ADR-0089 D1). Form **sections** bind the same scope since objectui#6110 + objectui#6111. One surface still evaluates it unbound, where the predicate faults open: the public `/f/:slug` route, mounted outside any provider on purpose because an anonymous visitor has no principal — the authed `/forms/:name` publishes the session principal and binds normally. ⚠️ Either way the binding is **client-side only**: nothing on the write path evaluates a form-view field or section `visibleWhen`, so a `current_user.positions` test here hides controls and protects no data — declare permission-set [field-level security](/docs/permissions/field-level-security) for that. No `features.*` on any form-view predicate — refused at parse, see the boundary note below. (was `visibleOn`, ADR-0089) |
+| `visibleWhen` | `string` | Visibility predicate (CEL); runtime form fields bind `record` (+ `previous`, `parent`) and, since objectui#6010, `current_user` — the identity scope page components and per-option predicates already bound (ADR-0089 D1). Form **sections** bind the same scope since objectui#6110 + objectui#6111. One surface still evaluates it unbound, where the predicate faults open: the public `/f/:slug` route, mounted outside any provider on purpose because an anonymous visitor has no principal — the authed `/forms/:name` publishes the session principal and binds normally. ⚠️ Either way the binding is **client-side only**: nothing on the write path evaluates a form field or section `visibleWhen`, so a `current_user.positions` test here hides controls and protects no data — declare permission-set [field-level security](/docs/permissions/field-level-security) for that. No `features.*` on any form predicate — refused at parse, see the boundary note below. (was `visibleOn`, ADR-0089) |
 
 <Callout type="warn">
-**Form-view predicates may not name the `features.*` scope root** (ruled 2026-08-27, objectui#6262).
-A form view also renders on routes with no app context — the console's standalone `/forms/:name`
+**Form predicates may not name the `features.*` scope root** (ruled 2026-08-27, objectui#6262).
+A form also renders on routes with no app context — the console's standalone `/forms/:name`
 and the public `/f/:slug` — where `features` is unbound: the predicate faults and `visibleWhen`
 fails **open**, so the field or section a feature flag was meant to hide is shown to everyone.
-The spec therefore refuses `features.*` loudly at parse on **every** form-view predicate —
+The spec therefore refuses `features.*` loudly at parse on **every** form predicate —
 section-level, field-level at any nesting depth, and per-option `visibleWhen` authored inline in
-the form view. Gate by record state instead (`record.*`), or put the feature-gated surface on an
+the form. Gate by record state instead (`record.*`), or put the feature-gated surface on an
 app page or action, where `features.*` stays bound and stays legal. A record *field* named
 `features` is unaffected — `record.features.x` is member access, not the scope root.
 </Callout>
@@ -692,11 +701,11 @@ server's sentence, not "not found". A name that does not exist still reads "not 
 
 ## Complete Example
 
-One container covering a default grid, a kanban saved view, and a tabbed named form that a form action opens:
+One container covering a default grid and a kanban saved view, and a tabbed form that a form action opens:
 
 {/* os:check */}
 ```typescript
-import { defineView } from '@objectstack/spec';
+import { defineForm, defineView } from '@objectstack/spec';
 
 const data = { provider: 'object' as const, object: 'task' };
 
@@ -727,38 +736,39 @@ export const TaskViews = defineView({
     },
   },
 
-  formViews: {
-    full_review: {
-      type: 'tabbed',
-      data,
-      sections: [
-        {
-          name: 'details',
-          label: 'Details',
-          columns: 2,
-          fields: [
-            { field: 'title', span: 'full', required: true },
-            { field: 'status' },
-            { field: 'priority' },
-            { field: 'assignee' },
-            { field: 'due_date' },
-            { field: 'description', span: 'full' },
-          ],
-        },
-        {
-          name: 'system',
-          label: 'System',
-          collapsible: true,
-          collapsed: true,
-          columns: 2,
-          fields: [
-            { field: 'created_at', readonly: true },
-            { field: 'updated_at', readonly: true },
-          ],
-        },
+});
+
+// Opened by a form action whose `target` is 'task.full_review'.
+export const TaskFullReviewForm = defineForm({
+  name: 'task.full_review',
+  object: 'task',
+  type: 'tabbed',
+  sections: [
+    {
+      name: 'details',
+      label: 'Details',
+      columns: 2,
+      fields: [
+        { field: 'title', span: 'full', required: true },
+        { field: 'status' },
+        { field: 'priority' },
+        { field: 'assignee' },
+        { field: 'due_date' },
+        { field: 'description', span: 'full' },
       ],
     },
-  },
+    {
+      name: 'system',
+      label: 'System',
+      collapsible: true,
+      collapsed: true,
+      columns: 2,
+      fields: [
+        { field: 'created_at', readonly: true },
+        { field: 'updated_at', readonly: true },
+      ],
+    },
+  ],
 });
 ```
 

@@ -372,8 +372,8 @@ interface SoleHolderEnvelope {
     readonly name: string;
     readonly member: string | undefined;
     readonly data: unknown;
-    /** The holder whose envelope the entry wears. */
-    readonly holder: string;
+    /** The holder whose envelope the entry wears; `undefined` while no holder is served and it wears none (#33127 heal 2). */
+    readonly holder: string | undefined;
     /** The entry as registered: the heal touches the slot only while it still holds this object. */
     readonly registered: unknown;
 }
@@ -447,10 +447,16 @@ function healSoleHolderEnvelopes(registry: EnvelopeRegistry, records: Map<string
         }
         const holder = soleHolderOf(registry, record.canonicalType, record.name);
         if (holder === record.holder) continue;
-        const artifact = holder === null ? undefined : record.host.lookupArtifactItem(record.type, record.name, holder ?? undefined, record.member);
+        // [#33127 heal 2] No holder served (every holder disabled): the row
+        // wears none, as the hydrator lays it, and the record is kept, so the
+        // enable that serves one holder builds it under that holder's envelope.
+        // The lookup naming no package answered a disabled holder's artifact,
+        // and the record was dropped with nothing left to build again.
+        const artifact = typeof holder === 'string' ? record.host.lookupArtifactItem(record.type, record.name, holder, record.member) : undefined;
         const registered = mergeArtifactProtection(record.type, stateTenantAuthorship(withRowBinding(record.data, undefined)), artifact);
         registry.registerItem(record.type, registered, 'name');
         if (typeof holder === 'string' && artifact) records.set(key, { ...record, holder, registered });
+        else if (holder === undefined) records.set(key, { ...record, holder: undefined, registered });
         else records.delete(key);
     }
 }
@@ -920,10 +926,32 @@ export class ProtocolRegistryHydrationFacet {
         const envelopePackage = pairHolder !== NOT_A_PAIR_ROW
             ? pairHolder
             : options.packageId ?? (scoped ? soleHolderOf(registry, canonicalType, rowName) : undefined);
+        // [#34417, ruling 6942962369] …and a package-less `doc` row of a name
+        // two or more packages ship wears none either: it is the environment's
+        // own item, which answers first on every read naming no package, and
+        // never one holder's. A `doc` is no type the registry reads by package,
+        // so the lookup naming no package grafted the FIRST registered
+        // holder's envelope onto it, and that holder's exact address then
+        // served the environment's row under its name while the bare doors
+        // refused naming both.
+        const environmentDoc = canonicalType === 'doc' && !options.packageId
+            && [...shippingPackageIds(host.shippedArtifactsOf(type, rowName))].length > 1;
+        // [#33127 heal 2, #32354] …and a package-less row of a healed overlay
+        // type ({@link HEALED_OVERLAY_TYPES}) whose every holder is disabled
+        // wears none: a disabled package holds no name, so no holder is served
+        // to claim the row, and the lookup naming no package answered the
+        // first registered holder's artifact although that package is off.
+        // Worn, it withheld the environment's own row on the bare door with
+        // its holder, and the hydrator recorded no envelope, so the next
+        // enable had nothing to build again. It registers as the environment's
+        // tenant row and is recorded ({@link recordSoleHolderEnvelope}), so the
+        // enable that serves one holder builds it under that holder's envelope.
+        const noHolderServed = !options.packageId && envelopePackage === undefined && scoped
+            && HEALED_OVERLAY_TYPES.has(canonicalType) && holdersOfEvery(registry, canonicalType, rowName).length > 0;
         // [ADR-0150 D2] A stored permission row wears its own package's
         // envelope only ({@link ownPermissionEnvelope}), never the envelope of
         // another namespace's set the lookup falls back to.
-        const artifact = envelopePackage === null ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
+        const artifact = envelopePackage === null || environmentDoc || noHolderServed ? undefined : ownPermissionEnvelope(registry, canonicalType, boundPackageOf(options.packageId), host.lookupArtifactItem(
             type, (data as any).name, envelopePackage ?? undefined, bundleMemberOf(type, data),
         ));
         // [#29600] See the header: a dashboard, report or email-template row
@@ -1000,8 +1028,9 @@ export class ProtocolRegistryHydrationFacet {
         // of the key forgets it. [#33127] A package overlay slot is another key.
         const member = bundleMemberOf(type, data);
         if (!overlaySlot) recordSoleHolderEnvelope(registry, envelopeKey(type, rowName, member),
-            !options.packageId && typeof envelopePackage === 'string' && envelope && HEALED_OVERLAY_TYPES.has(canonicalType)
-                ? { host, type, canonicalType, name: rowName, member, data, holder: envelopePackage, registered }
+            !options.packageId && HEALED_OVERLAY_TYPES.has(canonicalType)
+                && ((typeof envelopePackage === 'string' && envelope) || noHolderServed)
+                ? { host, type, canonicalType, name: rowName, member, data, holder: noHolderServed ? undefined : envelopePackage as string, registered }
                 : undefined);
         await host.hydrateExpandedViewItems(type, data, options);
         return true;
@@ -1940,6 +1969,18 @@ export class ProtocolRegistryHydrationFacet {
                 registry.removePackageOverlaySlots(singular, name, memberKey, (id: string) => !bindings.has(id));
             }
             if (remainingRows.length > 0) {
+                // [#33904, ADR-0150 D4] A removed PACKAGE-LESS row (the
+                // environment's own action, which the delete naming no package
+                // removes) beside rows that are all bound to packages: those
+                // rows take their packages' overlay slots, so the bare slot's
+                // entry is the removed row's, and it is retired here. Kept, it
+                // went on standing as the environment's item, and the read
+                // naming no package refused naming it beside the package.
+                if (packageId === null && !slotRetired && remainingRows.every((row) => boundPackageOf(row.package_id) !== undefined)
+                    && typeof registry.removeOverlayEntry === 'function') {
+                    registry.removeOverlayEntry(singular, name, memberKey);
+                    if (type !== singular) registry.removeOverlayEntry(type, name, memberKey);
+                }
                 if (canonical === 'object' && !host.isArtifactBacked(canonical, name)) {
                     const bindings = new Set(remainingRows.map((row) => boundPackageOf(row.package_id) ?? 'sys_metadata'));
                     const owner = typeof registry.getObjectOwner === 'function' ? registry.getObjectOwner(name) : undefined;

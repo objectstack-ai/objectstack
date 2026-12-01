@@ -91,7 +91,7 @@ export const ComponentGalleryPage = definePage({
         // #6597's first fix wrote this as `type: 'modal'` + `target: 'showcase_task'`,
         // relying on objectui `useActionModal.resolveModalTarget` resolving a string
         // target page-first and then falling back to an OBJECT. It is now
-        // `type: 'form'` + the object's `edit` FORM view, matching the registered
+        // `type: 'form'` + the task's `form` item `showcase_task.form`, matching the registered
         // `NewTaskAction` of the same name (src/ui/actions/index.ts) — one action
         // name, one shape, in one corpus.
         //

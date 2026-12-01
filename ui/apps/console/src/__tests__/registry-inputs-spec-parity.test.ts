@@ -2956,10 +2956,6 @@ const MEMBER_PINS: Record<string, MemberPin> = {
     file: LIST_VIEW_PIN_FILE,
     pins: 'Members are the spec\'s `BulkActionDef` objects (`of: \'object\'`, the contract\'s single member kind): a definition list reaches the `object-grid` node `ListView` builds unchanged, member for member, and an absent key puts none there. The grid\'s own execution of a definition is `object-grid.bulkActionDefs`\'s pin (objectui#13047).',
   },
-  'list-view.bulkActions': {
-    file: LIST_VIEW_PIN_FILE,
-    pins: 'Members are action NAMES (`of: \'string\'`): the list reaches the `object-grid` node `ListView` builds as its `batchActions`, in order, and an absent key puts none there. The bar the grid draws from them is `object-grid.bulkActions`\'s pin (objectui#13047).',
-  },
   'list-view.calendar': {
     file: LIST_VIEW_PIN_FILE,
     pins: 'The calendar block\'s binding members `startDateField`, `endDateField` and `titleField`, each reaching the `object-calendar` node `ListView` builds under its own name; with no block, a `type: \'calendar\'` node hands the calendar no start date (objectui#13047).',

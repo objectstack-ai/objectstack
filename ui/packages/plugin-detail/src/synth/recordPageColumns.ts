@@ -37,18 +37,21 @@
  * ## Why the layout is derived, with one declared exception
  *
  * The tiers are the renderer's. No page template and no node type says
- * "columns", and one object key alone steers the layout: `pinOverview`
- * (`ObjectSchema.pinOverview`, a ruled exception recorded by ADR-0085's Note
- * of 2026-11-27), which keeps the wide full page from pinning the details
- * when it is `false` ({@link recordPagePinsDetails}). Everything else is
- * derived. The spec's page vocabulary is closed inside its own
+ * "columns", and two object keys alone steer the layout, both ruled
+ * exceptions recorded by ADR-0085's Note of 2026-11-27: `pinOverview`
+ * (`ObjectSchema.pinOverview`), which keeps the wide full page from pinning
+ * the details when it is `false` ({@link recordPagePinsDetails}), and
+ * `fieldTabs` (`ObjectSchema.fieldTabs`, objectstack#37802), which draws
+ * named field groups as tabs of their own right after the overview (their
+ * `fields:<key>` items). Everything else is derived. The spec's page vocabulary is closed inside its own
  * namespaces (`record:*`, `page:*`), so a columns node would be a type an
  * author — or an AI — could write and the spec could not judge, and a Studio
  * seed carrying it would be refused at save. The layout is therefore read off
  * the synthesized page itself, by the stable semantic `value` every tab item
  * carries (`buildDefaultTabs`, objectui#2257): `details` is the 概览 tab
  * (its path and highlights are the strip, the rest the details column),
- * `timeline` (the one stream, objectstack#27055) is the 动态 tab, and each
+ * `timeline` (the one stream, objectstack#27055) is the 动态 tab, each
+ * `fields:<key>` is a field tab (objectstack#37802), and each
  * `related:object.field`, `approvals` and `attachments` is a tab of its own
  * (objectstack#35595; 动态 last, objectstack#34590). The synthesized page has one region (`main`); a page with
  * any other region is not the synthesized page (objectstack#27055 removed the
@@ -58,6 +61,12 @@
  * value it does not know (an authored strip) — answers `null`,
  * and the host draws the page as written, tabs and all.
  */
+
+import {
+  RECORD_PAGE_FIELD_TAB_PREFIX,
+  deriveFieldGroupDetailEntries,
+  type ObjectDefLike,
+} from './buildDefaultPageSchema';
 
 /**
  * The console sidebar's width when it is expanded: `SIDEBAR_WIDTH` (16rem) of
@@ -187,13 +196,14 @@ export const RECORD_PAGE_PIN_MIN_WIDTH =
  */
 export function recordPagePinsDetails(
   contentWidth: number,
-  columns: Pick<DefaultPageColumns, 'details' | 'timeline' | 'related'> | null | undefined,
+  columns: (Pick<DefaultPageColumns, 'details' | 'timeline' | 'related'> & Pick<Partial<DefaultPageColumns>, 'fieldTabs'>) | null | undefined,
   fullPage: boolean,
   pinOverview?: boolean,
 ): boolean {
   if (pinOverview === false) return false;
   if (!fullPage || !columns || !(contentWidth >= RECORD_PAGE_PIN_MIN_WIDTH)) return false;
-  if (columns.timeline.length === 0 && columns.related.length === 0) return false;
+  // A field tab (objectstack#37802) is another tab to put beside the details.
+  if (columns.timeline.length === 0 && columns.related.length === 0 && !(columns.fieldTabs?.length)) return false;
   return relatedListIdsIn(columns.details).length === 0;
 }
 
@@ -224,10 +234,11 @@ export const RECORD_PAGE_TIMELINE_PANEL = 'timeline';
 
 /**
  * Where a synthesized tab's blocks land: the details column, the 动态 panel
- * (`timeline`, the last panel of the right column, objectstack#34590) or the
- * related panels before it.
+ * (`timeline`, the last panel of the right column, objectstack#34590), the
+ * related panels before it, or a field tab of its own (`fields`,
+ * objectstack#37802).
  */
-export type RecordPageColumn = 'details' | 'timeline' | 'related';
+export type RecordPageColumn = 'details' | 'timeline' | 'related' | 'fields';
 
 /**
  * The column a synthesized tab lands in, by the tab's stable `value`; `null`
@@ -246,7 +257,23 @@ export function recordPageColumnOfTab(value: unknown): RecordPageColumn | null {
   if (value === 'timeline' || value === 'activity' || value === 'history') return 'timeline';
   if (value === 'related' || value.startsWith('related:')) return 'related';
   if (value === 'approvals' || value === 'attachments') return 'related';
+  // objectstack#37802 — `fields:<key>`, a tab of the object's `fieldTabs`.
+  if (value.startsWith(RECORD_PAGE_FIELD_TAB_PREFIX) && value.length > RECORD_PAGE_FIELD_TAB_PREFIX.length) return 'fields';
   return null;
+}
+
+/**
+ * One field tab of the synthesized page (objectstack#37802, the object's
+ * `fieldTabs`): its `fields:<key>` id, its title and icon (its first group's,
+ * as the page item carries them, untranslated), the field groups its sections
+ * name in order, and its body (`record:details` nodes).
+ */
+export interface RecordPageFieldTab {
+  id: string;
+  label: unknown;
+  icon?: string;
+  groups: string[];
+  children: any[];
 }
 
 /** The synthesized record page, partitioned for its layout. */
@@ -273,6 +300,12 @@ export interface DefaultPageColumns {
   timeline: any[];
   /** Related lists in the strip's order, then Approvals and Attachments. */
   related: any[];
+  /**
+   * The field tabs (objectstack#37802), in the strip's order: right after the
+   * overview, before the related tabs. Absent on a hand-built partition, read
+   * as none.
+   */
+  fieldTabs?: RecordPageFieldTab[];
 }
 
 type PageNode = Record<string, any>;
@@ -320,6 +353,7 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
   // declared `relatedLists` may place attachments or approvals among its lists;
   // undeclared, the tabs already run lists, then attachments, then approvals).
   const related: any[] = [];
+  const fieldTabs: RecordPageFieldTab[] = [];
   for (const rawItem of items) {
     const item = asNode(rawItem);
     if (!item) return null;
@@ -329,7 +363,15 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
     const children = nodeList(item.children);
     if (column === 'details') details.push(...children);
     else if (column === 'timeline') timelineTabs.push(...children);
-    else related.push(...children);
+    else if (column === 'fields') {
+      fieldTabs.push({
+        id: item.value,
+        label: item.label,
+        ...(typeof item.icon === 'string' && item.icon ? { icon: item.icon } : {}),
+        groups: fieldGroupsIn(children),
+        children,
+      });
+    } else related.push(...children);
   }
 
   const before = components.slice(0, tabIndex);
@@ -339,7 +381,51 @@ export function buildDefaultPageColumns(page: unknown): DefaultPageColumns | nul
     details,
     timeline: [...components.slice(tabIndex + 1), ...timelineTabs],
     related,
+    fieldTabs,
   };
+}
+
+/**
+ * The field groups the `record:details` nodes among `nodes` draw, in order:
+ * each section's `group` (the reference form) or `name` (a resolved section).
+ */
+export function fieldGroupsIn(nodes: any[]): string[] {
+  const out: string[] = [];
+  for (const raw of nodes) {
+    const node = asNode(raw);
+    if (node?.type !== 'record:details') continue;
+    const props = { ...node, ...(asNode(node.properties) ?? {}) };
+    for (const section of nodeList(props.sections)) {
+      const s = asNode(section);
+      const key = typeof s?.group === 'string' ? s.group : typeof s?.name === 'string' ? s.name : undefined;
+      if (key !== undefined && !out.includes(key)) out.push(key);
+    }
+  }
+  return out;
+}
+
+/**
+ * The field tab (`fields:<key>`, objectstack#37802) whose groups hold the
+ * field `fieldName`, or `null` when the field is drawn in the overview or not
+ * at all. Read against the object's `fieldGroups` the way `record:details`
+ * resolves a group's members (`deriveFieldGroupDetailEntries`), so a cited
+ * section (`?section=`) inside a field tab opens that tab first.
+ */
+export function fieldTabIdOfField(
+  columns: Pick<Partial<DefaultPageColumns>, 'fieldTabs'> | null | undefined,
+  def: ObjectDefLike | undefined,
+  fieldName: string,
+): string | null {
+  const tabs = columns?.fieldTabs ?? [];
+  if (tabs.length === 0) return null;
+  const groupOfField = new Map<string, string>();
+  for (const entry of deriveFieldGroupDetailEntries(def) ?? []) {
+    if (typeof entry.key !== 'string') continue;
+    for (const field of entry.section.fields as Array<{ name: string }>) groupOfField.set(field.name, entry.key);
+  }
+  const group = groupOfField.get(fieldName);
+  if (group === undefined) return null;
+  return tabs.find((tab) => tab.groups.includes(group))?.id ?? null;
 }
 
 /**

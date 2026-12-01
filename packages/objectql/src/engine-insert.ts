@@ -35,6 +35,7 @@
  * this module.
  */
 
+import { judgeClosedStateCreate } from './closed-state-lock.js';
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import type { DataEngineInsertOptions, EngineCountOptions, EngineQueryOptions, HookContext, QueryAST } from '@objectstack/spec/data';
 import type { WriteObservabilityOptions } from '@objectstack/spec/contracts';
@@ -81,6 +82,7 @@ import type {
 } from './engine-top-level.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { InsertManyRowOutcome, ObjectQL as ObjectQLClass } from './engine.js';
+import { attachRuleMessageRendering } from './engine-rule-message-rendering.js';
 
 /**
  * The `ObjectQL` members the bodies of {@link InsertFacet} read — every one of
@@ -126,6 +128,10 @@ export interface InsertHost {
   invalidateOrganizationProbe: ObjectQLClass['invalidateOrganizationProbe'];
   isIssuedAutonumberCollision: ObjectQLClass['isIssuedAutonumberCollision'];
   readonly logger: ObjectQLClass['logger'];
+  /** [ADR-0162 D10] The caller's read door on a named master (the closed-state lock). */
+  masterDetailHeadersCallerReads: ObjectQLClass['masterDetailHeadersCallerReads'];
+  /** [ADR-0162 D4] The tenancy posture, read by the closed-state lock's line probe. */
+  resolveEnginePosture: ObjectQLClass['resolveEnginePosture'];
   mediaValueShapeStrictFor: ObjectQLClass['mediaValueShapeStrictFor'];
   opensAfterAbortUnit: ObjectQLClass['opensAfterAbortUnit'];
   ownershipQueueService: ObjectQLClass['ownershipQueueService'];
@@ -328,7 +334,7 @@ export class InsertFacet {
   }
 
   /** The body of `ObjectQL#insert`; the method's docblock there is its contract. */
-  static async insert(this: Pick<InsertHost, '_registry' | 'admittedViolationSink' | 'applyAutonumbers' | 'applyFieldDefaults' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'assignment' | 'autonumberCounters' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'createWithAutonumberResync' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'getSummaryDescriptors' | 'homeAmountServing' | 'inAfterAbortUnit' | 'initializeSummaryFields' | 'insertRecomputeListeners' | 'invalidateOrganizationProbe' | 'isIssuedAutonumberCollision' | 'logger' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'releaseSecretHandles' | 'resolveDefaultPermissions' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParents' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'resolveSystemInsertOrganization' | 'staticReadonlyCreateStrip' | 'triggerHooks' | 'validationMessageContext' | 'valueShapeStrictFor' | 'warnAutonumberReadersUnserved'>, object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any> {
+  static async insert(this: Pick<InsertHost, '_registry' | 'admittedViolationSink' | 'applyAutonumbers' | 'applyFieldDefaults' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'assignment' | 'autonumberCounters' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'createWithAutonumberResync' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'getSummaryDescriptors' | 'homeAmountServing' | 'inAfterAbortUnit' | 'initializeSummaryFields' | 'insertRecomputeListeners' | 'invalidateOrganizationProbe' | 'isIssuedAutonumberCollision' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'releaseSecretHandles' | 'resolveDefaultPermissions' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'resolveSystemInsertOrganization' | 'staticReadonlyCreateStrip' | 'triggerHooks' | 'validationMessageContext' | 'valueShapeStrictFor' | 'warnAutonumberReadersUnserved'>, object: string, data: any | any[], options?: DataEngineInsertOptions & WriteObservabilityOptions): Promise<any> {
     object = this.resolveObjectName(object);
     // [#22782, #34412] An aborting `afterInsert`, or a refusal after a `beforeInsert` hook's
     // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -612,6 +618,15 @@ export class InsertFacet {
       // context tells a handler whether it is one row of a batch. The scratch
       // is created once per CALL and shared by every row's context, before and
       // after — see `HookContext.dispatch`.
+      // [ADR-0162 D4, D10] The closed-state lock on a create of lines: each
+      // master the rows name, through the caller's read door first, then its
+      // stored state. After the gates and the engine's defaults, before the
+      // before-phase hooks; a many-row create is refused whole. A master a
+      // `beforeInsert` hook supplies afterwards is not judged here.
+      await judgeClosedStateCreate.call(this, object,
+        ((isBatch ? defaultedData : [defaultedData]) as Array<Record<string, unknown> | null | undefined>)
+          .filter((_row, i) => undeclaredPerRow[i] === undefined),
+        opCtx.context);
       const insertScope: Record<string, unknown> = {};
       // ── [#14259] ARM the hook-write recording, one PER ROW ───────────────
       //
@@ -1190,6 +1205,9 @@ export class InsertFacet {
         // Locale + translation hooks for the rejection messages (#3957) —
         // resolved once for the batch, identical for every row.
         const msgCtx = this.validationMessageContext(object, opCtx.context);
+        // [#37909] What a rule message's `{{ }}` holes may show on this write,
+        // and the currency they format in — computed once, beside the context.
+        await attachRuleMessageRendering(msgCtx, this.facade, this.logger, object, schemaForValidation, opCtx.context);
         // [#3407 / #5126] This is the strip site both standing notes on
         // `insert()` pointed at, so both members of `WriteObservabilityOptions`
         // discharge here — the same one-per-call choice `update` offers, and by

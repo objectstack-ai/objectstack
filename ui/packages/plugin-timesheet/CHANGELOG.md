@@ -1,5 +1,67 @@
 # @object-ui/plugin-timesheet
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- c279520: feat(plugin-timesheet): the object's whole-record hand lock (`uiReadonlyWhen`) holds here
+  
+  Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.uiReadonlyWhen`)
+  Metadata-protocol: added
+  
+  An object's `uiReadonlyWhen` is the hand lock of every field that declares none of its own: a timesheet cell edit judges the value field against the object's whole-record lock, through the one verdict of `@object-ui/core`. Writes outside the console are unchanged.
+- Updated dependencies [1332e2c]
+- Updated dependencies [bcb7e7f]
+- Updated dependencies [23cefa0]
+- Updated dependencies [6123f2b]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [5f741ed]
+- Updated dependencies [a56e1da]
+- Updated dependencies [e68d23b]
+- Updated dependencies [fce6f78]
+- Updated dependencies [fe0473d]
+- Updated dependencies [ffa9559]
+- Updated dependencies [c279520]
+- Updated dependencies [079edad]
+- Updated dependencies [c573d28]
+- Updated dependencies [eb03564]
+- Updated dependencies [319b06f]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [ce51400]
+- Updated dependencies [d528ebc]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [eec2bc3]
+- Updated dependencies [3d1de0b]
+- Updated dependencies [7b90456]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [887f4de]
+- Updated dependencies [9603893]
+- Updated dependencies [bc31d45]
+- Updated dependencies [d9c5f45]
+- Updated dependencies [c665d05]
+- Updated dependencies [ea82c96]
+- Updated dependencies [0124851]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [714124a]
+- Updated dependencies [dee7531]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [643519b]
+- Updated dependencies [e130fd4]
+- Updated dependencies [0b30bb6]
+- Updated dependencies [5fbb899]
+  - @object-ui/i18n@19.0.0-next.3
+  - @object-ui/types@19.0.0-next.3
+  - @object-ui/core@19.0.0-next.3
+  - @object-ui/components@19.0.0-next.3
+  - @object-ui/fields@19.0.0-next.3
+  - @object-ui/react@19.0.0-next.3
+  - @object-ui/permissions@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Patch Changes

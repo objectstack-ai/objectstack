@@ -84,6 +84,18 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "固定概览",
         helpText: "桌面宽屏记录页是否把概览（记录自己的字段）固定在左栏、其他页签排在旁边。未设置：只要页面够宽且有其他页签，就照旧固定；没动过的开关不写任何值，所以它显示为关闭，页面却仍然固定。设置为关闭后：桌面整页在任何宽度下都不再固定，概览是第一个页签并默认打开，字段按页面宽度最多排三列，概览里有子表时也一样。侧边预览和手机无论设不设都一样。"
       },
+      fieldTabs: {
+        label: "字段页签",
+        helpText: "在标准记录页上作为页签绘制的字段分组，紧跟在概览之后，按此顺序排在相关列表之前。每个页签列出它绘制的分组及顺序；概览保留没有页签认领的分组和不属于任何分组的字段。页签的标题和图标取自它的第一个分组。录入表单、打印页和自定义页面不受影响。同一分组被命名两次、字段分组里没有声明的分组，以及相关列表分组，都会被拒绝。"
+      },
+      "fieldTabs.key": {
+        label: "键",
+        helpText: "snake_case 格式的机器键，在本对象的字段页签中唯一；也是该页签在记录页上的地址（fields:键）。"
+      },
+      "fieldTabs.groups": {
+        label: "分组",
+        helpText: "此页签绘制的字段分组键，按顺序排列（至少一个）。由相关列表填充的分组留在概览中，在这里会被拒绝。"
+      },
       searchableFields: {
         label: "可搜索字段",
         helpText: "$search 查询匹配的字段名（ADR-0061）：记录选择器、列表快速搜索和全局搜索的默认范围，视图可以再收窄。未设置时，搜索使用名称/标题字段加上短文本字段。每一项都必须是本对象已存储的字段——未知的名称或虚拟的 formula 字段会在发布时被拒绝。"
@@ -433,6 +445,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "记录界面只读条件",
         helpText: "基于记录的 CEL 谓词（例如 record.status in ['confirmed', 'done']）——为 TRUE 时，用户无法在控制台中编辑已有记录的任何字段（编辑对话框、记录页、表格、看板、日历和甘特图拖动、工时表）；新建记录的创建对话框不做判断。自行声明了手动锁定（开启 uiReadonly，或 uiReadonlyWhen）的字段按其自身声明裁决，因此字段上的 uiReadonlyWhen: false 可让它保持可编辑；关闭 uiReadonly 不算，字段仍随此锁定。动作、导入、API 和流程仍可写入每个字段，并由对象的校验规则裁决。读取记录自身的列。代表用户操作的应用内助手暂不遵循此设置。"
       },
+      closedStates: {
+        label: "已关闭状态",
+        helpText: "记录处于已关闭状态的条件：一个映射，键为本对象的单值选择字段，值为使记录关闭的选项值列表，例如 { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }。记录关闭后，除系统外任何人都不能编辑或删除它，也不能新增、编辑、移动或删除它的明细行。每个字段都必须在自身上声明选项；每个值必须是其中之一，且只列一次。这里列出的字段或选项，在从此映射中移除之前不能删除或更改类型。"
+      },
       activityMilestones: {
         label: "活动里程碑",
         helpText: "由字段到达某个值触发的时间线条目（ADR-0052 §5b.2）：当一次更新把被监视的字段变为该值时，审计插件会把该里程碑的摘要写入记录的活动时间线，代替字段变更条目。第一个匹配的里程碑生效。"
@@ -611,6 +627,10 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "actionLayout.record": {
         label: "记录",
         helpText: "记录页头（记录页、侧边预览、手机底栏），写作 {\"pinned\": [...], \"more\": [...]}：放在记录页头或其「更多」菜单中的动作名称。最多固定 3 个。os validate 会拒绝不是本对象动作、或未放在记录页上的名称；这样的名称什么也不显示。"
+      },
+      "actionLayout.selection": {
+        label: "选中项",
+        helpText: "网格选中两行或以上时显示的选中栏（本对象的每个网格视图都显示），写作 {\"pinned\": [...], \"more\": [...]}：放在 selection 的动作名。最多固定 3 个；[] 不固定任何动作，所有动作（包括删除）都进入选中栏的「更多」。设置后，视图自己的批量动作定义排在「更多」最前；未设置时排在选中栏最前。os validate 会拒绝不是本对象动作、或未放在 selection 的名称；这样的名称不会显示。"
       },
       editMode: {
         label: "编辑方式",
@@ -3564,6 +3584,19 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       "source.affinity": {
         label: "按提问人排序",
         helpText: "可选。列出把与提问人相关的命中往前排的条目，例如 [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] 先排提问人本单位，再按上级单位逐级，最后其余；[{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] 让提问人负责的命中最多越过 3 条其他命中（1 到 20）。每个字段须列在筛选字段中，并指向用户（caller 为 user）或业务单位（caller 为 business_unit）；nearest 最多一条。不会丢弃命中，也不改分数，设置它不会触发重建。\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "检索",
+        helpText: "检索此来源时如何查找段落。留空则使用存储的默认方式。修改它不会触发重建。"
+      },
+      "source.retrieval.mode": {
+        label: "检索方式",
+        helpText: "留空：使用存储的默认方式（turso 和 pgvector 为混合）。向量按含义对段落排序；关键词按段落包含的词语排序，不调用嵌入服务，适合文件编号或条款编号；混合则合并两者。存储不支持的方式在保存时会被拒绝。",
+        options: {
+          vector: "仅向量（按含义）",
+          keyword: "仅关键词（按词语）",
+          hybrid: "混合（两者）"
+        }
       },
       "source.where": {
         label: "要索引的记录",

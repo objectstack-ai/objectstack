@@ -1515,7 +1515,8 @@ const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
       'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
       '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
-      '`.object(…)` (`const repo = ctx.api.object(\'x\'); repo.update(…)`). It does not parse or run ' +
+      '`.object(…)` (`const repo = ctx.api.object(\'x\'); repo.update(…)`). Each of those is also read ' +
+      'off a local bound once to `ctx` itself (`const c = ctx; c.api.object(…)`). It does not parse or run ' +
       'the body: the runtime save door may load no parser. A write spelled another way is not found, ' +
       'which leaves the author where the sandbox would.',
     'To fix it, add `\'api.write\'` to the action\'s `body.capabilities` (Studio\'s action inspector ' +
@@ -1540,7 +1541,8 @@ const BODY_GATES_READING =
   'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
   'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
   '`log` destructured from `ctx`), or, for the `ctx.api.object(…)` leaves, on a handle bound once to ' +
-  '`.object(…)`. It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
+  '`.object(…)`; each of those also off a local bound once to `ctx` itself (`const c = ctx; c.log.info(…)`). ' +
+  'It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
   'another way is not found, which leaves the author where the sandbox would.';
 
 const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
@@ -1552,9 +1554,8 @@ const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
       'reaches the call. A write without `api.write` has its own id, `action-body-write-capability-undeclared`.',
     BODY_GATES_READING,
     'To fix it, add the token the message names to the action\'s `body.capabilities` (Studio\'s action ' +
-      'inspector draws the list), or remove the call. Only a body the author wrote is judged: an action body ' +
-      'the build lowered from an inline `target` function is not, since its grant is the build\'s inference ' +
-      '(its writes are still judged under `action-body-write-capability-undeclared`).',
+      'inspector draws the list), or remove the call. An action body the build lowered from an inline ' +
+      '`target` function is judged the same way: its grant is the one the build inferred from its calls.',
   ],
 };
 
@@ -1570,7 +1571,8 @@ const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
     'To fix it, add the token the message names to the hook\'s `body.capabilities`, or remove the call. A hook ' +
       'body is never granted `email.send`, because a message cannot be taken back if the write that runs the ' +
       'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. ' +
-      'Only a body the author wrote is judged: a hook body the build lowered from an inline `handler` is not.',
+      'A hook body the build lowered from an inline `handler` is judged the same way: its grant is the one the ' +
+      'build inferred from its calls.',
   ],
 };
 
@@ -3410,8 +3412,8 @@ const ACTION_DISPATCH_CONTRACT_MISMATCH_EXPLANATION: RuleExplanation = {
   rule: 'action-dispatch-contract-mismatch',
   covers: 'how the two bulk wirings call an action',
   paragraphs: [
-    'A list view can wire one declared action two ways, and they hand the same body OPPOSITE input. ' +
-      '`bulkActions: [\'NAME\']`, the bare-string form, is `execution: \'perRecord\'`: the renderer ' +
+    'A selection can run one declared action two ways, and they hand the same body OPPOSITE input. ' +
+      'The action placed at `selection` is `execution: \'perRecord\'`: the renderer ' +
       'promotes the action to a def and dispatches it ONCE PER selected row, each call carrying that ' +
       'row\'s `recordId` and no `_selectedIds`. A `bulkActionDefs` entry with ' +
       '`execution: \'aggregate\'` dispatches ONCE for the whole selection, with every selected id in ' +
@@ -3423,11 +3425,11 @@ const ACTION_DISPATCH_CONTRACT_MISMATCH_EXPLANATION: RuleExplanation = {
       'reads like a selection bug rather than a wiring one.',
     'Nothing refuses it at runtime: `recordId` and `_selectedIds` are both builtin action params ' +
       '(ADR-0104), so the strict params gate admits either bag, and no single parse sees both ends — ' +
-      'the wiring lives on the view, the declaration on the action. The verdict names both contracts ' +
+      'an aggregate def lives on the view, the declaration on the action. The verdict names both contracts ' +
       'because the fix is a choice between them.',
     'To fix it, pick the contract the body is actually written for and make both ends say it: change the ' +
-      'action\'s `execution` to the wiring\'s when the body was written for the wiring, or rewire the view ' +
-      'to the declaration when it was written for the declaration. If the two wirings are both wanted, ' +
+      'action\'s `execution` to the wiring\'s when the body was written for the wiring, or rewire it ' +
+      '(the `selection` location or the view\'s def) to the declaration when it was written for the declaration. If the two wirings are both wanted, ' +
       'they are two actions: one call and N calls have different side effects, which is why the platform ' +
       'will not silently unify them.',
     'Not reported: an action that declares no `execution` (undeclared is not defaulted to either ' +
@@ -4512,14 +4514,22 @@ const LIST_VIEW_FIELD_DOTTED_EXPLANATION: RuleExplanation = {
     'Aggregate: a grouping level\'s `orderBy` is the operand of the `min` / `max` node the group ' +
       'header query orders its groups by. The header query compiles no join, so the data door\'s ' +
       'ingress refuses every dotted operand whatever its head (`assertAggregationFieldsExist`, ' +
-      '`400 INVALID_FIELD`), and the grouped view renders no group.',
+      '`400 INVALID_FIELD`), and the grouped view renders no group. A grouping level\'s `field` on a grid ' +
+      '(a list view whose `type` is `grid` or absent) is one `groupBy` column of that same query, and the ' +
+      'engine groups by the object\'s own fields by their bare names, 0 hops deep: a dotted name the object ' +
+      'does not declare is refused whatever its head or leaf (`assertGroupByTargetsAreStored`, ' +
+      '`400 INVALID_FIELD`), so `account.name` is refused exactly as `account.tags` is.',
     'The ways out are the doors\' own. At a projection position, name the whole column and read ' +
       'into its value in the client, or read the related record with `expand`; at a filter position, ' +
-      'filter on a column of the bound object itself. At either, denormalise the value onto the bound ' +
-      'object — a stored field, written when the source changes — and name that.',
+      'filter on a column of the bound object itself; at a grouping level whose head is a single-valued ' +
+      'relation, group by that relation itself, one group per related record. At any of them, denormalise ' +
+      'the value onto the bound object — a stored field, written when the source changes — and name that.',
     'Not judged, because each is read client-side out of the fetched row, where a dotted path ' +
-      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]` and every ' +
-      'renderer binding. `sort` keeps its own rule. Always an error: every judged position is ' +
+      'walks an embedded record: `gantt.quickFilters[].field`, `gantt.tooltipFields[]`, every ' +
+      'renderer binding. The grouping of every kind but a grid is not judged either, for another reason: ' +
+      'no door fails that view. A kanban board\'s one grouped count read is refused and absorbed, and the ' +
+      'board and the gallery read the name as a flat key of the row, walking no path, so a dotted name ' +
+      'there groups nothing. `sort` keeps its own rule. Always an error: every judged position is ' +
       'refused outright by its door.',
   ],
 };
@@ -4561,7 +4571,7 @@ const LIST_VIEW_GROUP_FIELD_UNGROUPABLE_EXPLANATION: RuleExplanation = {
       'and publishes, then opens on that error and renders no group.',
     'An error, so the publish is refused and `os validate` and `os build` fail. The verdict asks the same spec ' +
       'predicates the engine asks, so it refuses exactly the three storage classes the engine refuses. A dotted ' +
-      'name is refused by the engine on another ground, which this verdict does not report. Judged on a list view ' +
+      'name is refused by the engine on another ground, reported as `list-view-field-dotted`. Judged on a list view ' +
       'whose `type` is `grid` or absent (the default is `grid`); any other kind is not judged, because none was ' +
       'measured to send its grouping to the engine: a gallery groups the cards it fetched, and a kanban board ' +
       'keeps drawing its cards when its grouped count read is refused. Not judged either: a name that resolves ' +
@@ -4764,7 +4774,10 @@ const TRANSLATION_TARGET_UNKNOWN_EXPLANATION: RuleExplanation = {
       'stack declares or contributes into, and `apps.APP.navigation.ID` a navigation item `id` it ' +
       'declares or contributes; under an app this stack only contributes into ' +
       '(`manifest.navigationContributions`), the contributed ids alone, because the app\'s own ' +
-      'entries are declared and translated by the package that owns it. `dashboards.DASH` a ' +
+      'entries are declared and translated by the package that owns it. A platform app a stock ' +
+      'runtime serves (`setup`, `account`) resolves too and its navigation ids are not judged: the ' +
+      'runtime applies the key over the served app, whose items come from the plugins the ' +
+      'deployment composes. `dashboards.DASH` a ' +
       'dashboard, `.widgets.ID` a widget `id` on it, and `.actions.URL` a header action\'s ' +
       '`actionUrl`, not its label. `picklists.LIST` a picklist\'s `name` that a package of this ' +
       'stack declares. `positions.NAME` a position\'s `name` that a package of this stack ' +
@@ -5852,7 +5865,7 @@ const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
   paragraphs: [
     // The surfaces are held to the rule by its test, each fired.
     'These surfaces bind an action by NAME rather than by its `locations`, each through a plain ' +
-      'string the schema cannot check: a list view\'s `rowActions`, `bulkActions` and each ' +
+      'string the schema cannot check: a list view\'s `rowActions` and each ' +
       '`bulkActionDefs` entry with `execution: \'aggregate\'` (on a view\'s default `list`, each ' +
       '`listViews` entry, and an object\'s own `listViews`); a `record:quick_actions` component\'s ' +
       '`actionNames`; a `record:alert` call-to-action (`action.actionName`); a `page:header`\'s ' +
@@ -5868,8 +5881,8 @@ const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
     'To fix a miss, define the action — a `stack.actions` entry or an entry of the object\'s `actions` — ' +
       'placed where the surface looks for it, or remove the reference. A `page:header` draws only actions ' +
       'placed at `record` or `record_page`, so a header action needs one of the two in its ' +
-      '`locations`; the selection bar and an alert\'s call-to-action place an action by name, with no ' +
-      '`locations` entry.',
+      '`locations`; an aggregate `bulkActionDefs` entry and an alert\'s call-to-action place an action ' +
+      'by name, with no `locations` entry.',
     // The drawn locations are held to the rule by its test, over every location.
     'A `record:related_list` is the exception, and resolves the way its renderer does: against the ' +
       'RELATED object\'s own actions (written on it, or a `stack.actions` entry bound to it by ' +
@@ -6609,10 +6622,10 @@ const ACTION_NO_PLACEMENT_EXPLANATION: RuleExplanation = {
       'declaration that renders nothing.',
     // Held equal to `ACTION_LOCATIONS` (`@objectstack/spec/ui`) by the rule's test.
     'The locations an action can declare: `list`, `record`, `record_page`, `record_row`, ' +
-      '`record_related`, `record_section`. A list view places an action by NAME instead: naming it in ' +
-      '`bulkActions` or `bulkActionDefs` puts it on the selection bar, which the view drives, never ' +
-      '`locations` (an action that only makes sense over a selection has no single-record location). ' +
-      'A name in `rowActions` counts as placement too.',
+      '`record_related`, `record_section`, `selection`. `selection` is the selection bar a grid shows ' +
+      'once rows are selected (an action that only makes sense over a selection has no single-record ' +
+      'location). A list view can also place an action by NAME: an aggregate `bulkActionDefs` entry or ' +
+      'a name in `rowActions` counts as placement.',
     '`locations: []` is the documented headless shape and is never reported: the action stays callable ' +
       'over REST, MCP and AI and keeps its capability gate, params contract and audit trail while ' +
       'claiming no UI surface. ADR-0110 D3 refuses an undeclared handler, so a headless declaration is ' +

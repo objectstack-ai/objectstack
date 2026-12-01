@@ -25,12 +25,16 @@ import {
   keywordIndexDdl,
   keywordIndexName,
   keywordTerms,
+  metadataIndexDdl,
+  metadataIndexName,
+  metadataScopeForms,
   qualified,
   schemaDdl,
   vectorLiteral,
   vectorTable,
   vectorTableDdl,
 } from './sql.js';
+import { searchRefusalOf } from './errors.js';
 
 /** One answer of a query: its rows. */
 export interface PgQueryResult<R = Record<string, unknown>> {
@@ -102,6 +106,14 @@ export interface PgvectorKnowledgeAdapterOptions {
   buildLockIdleMs?: number;
   /** How many passage rows of a replaced generation one DELETE removes. @default 1000 */
   deleteBatchSize?: number;
+  /**
+   * The longest a search's ranking statement may run, in milliseconds:
+   * PostgreSQL's `statement_timeout`, set with `SET LOCAL` in the statement's
+   * own transaction (so it holds behind a transaction-mode pooler and never
+   * outlives the statement). A statement past it is stopped by the server and
+   * the search refused `TIMEOUT` (504). @default 10000
+   */
+  statementTimeoutMs?: number;
   /** Where the adapter reports what it cannot hand to a caller: an old generation it could not delete. */
   logger?: { warn?(message: string): void };
 }
@@ -123,6 +135,20 @@ const CONCURRENT_MODIFICATION = 'CONCURRENT_MODIFICATION';
 
 /** The `k` of reciprocal rank fusion: a passage at rank `r` of a leg adds `1 / (k + r)` to its score. */
 export const RRF_K = 60;
+
+/**
+ * The retrieval modes this adapter runs, and its default (ADR-0161, the dated
+ * note of 2026-11-30 under K8): all three, `hybrid` when a source declares none.
+ * A report, not configuration; the default does not move with what the
+ * database offers.
+ */
+export const RETRIEVAL = Object.freeze({
+  modes: Object.freeze(['vector', 'keyword', 'hybrid'] as const),
+  default: 'hybrid' as const,
+});
+
+/** The default of {@link PgvectorKnowledgeAdapterOptions.statementTimeoutMs}, in milliseconds. */
+export const DEFAULT_STATEMENT_TIMEOUT_MS = 10_000;
 
 /** A generation row: one complete index of one source under one fingerprint. */
 interface GenerationRow {
@@ -177,8 +203,17 @@ interface Readiness {
  * Two legs, merged by reciprocal rank fusion (`k` = {@link RRF_K}) before the
  * knowledge service re-checks each hit as the caller. Each leg ranks at most
  * `topK` passages; a passage's score is the sum of `1 / (k + rank)` over the
- * legs that rank it, divided by the score of a passage first in both, so it
- * lies in `(0, 1]`. Both legs run in one statement, so in one snapshot.
+ * legs that rank it, divided by the score of a passage first in every leg
+ * that runs, so it lies in `(0, 1]`. Both legs run in one statement, so in one
+ * snapshot.
+ *
+ * The search's retrieval mode (`AdapterSearchOptions.retrieval`, {@link
+ * RETRIEVAL}) names the legs that run: `hybrid` (the default) both, `vector`
+ * the vector leg alone, `keyword` the keyword leg alone — the leg left out is
+ * not written into the statement. Under one leg a passage's score is
+ * `61 / (60 + rank)`, so the first is 1. `keyword` does not embed the query:
+ * the keyword leg's passages of equal score are ranked by chunk id, and a
+ * query with no terms answers nothing.
  *
  * - The vector leg: an exact scan by cosine distance — no approximate index,
  *   so a 3072-wide model works (pgvector's HNSW index stops at 2000
@@ -277,7 +312,7 @@ interface Readiness {
  */
 export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
   readonly id: string;
-  readonly capabilities = { chunks: true } as const;
+  readonly capabilities = { chunks: true, retrieval: RETRIEVAL } as const;
   private readonly pool?: PgPoolLike;
   private readonly unavailable?: string;
   private readonly resolveEmbedder: () => IEmbedder | undefined;
@@ -285,12 +320,17 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
   private readonly queryPrefix: string;
   private readonly buildLockIdleMs: number;
   private readonly deleteBatchSize: number;
+  private readonly statementTimeoutMs: number;
   private readonly logger?: { warn?(message: string): void };
   private readiness?: Readiness;
   /** Widths whose passage table this adapter has created or found. */
   private readonly tables = new Set<number>();
   /** Widths whose passage table's keyword index this adapter has created or found. */
   private readonly keyed = new Set<number>();
+  /** Widths whose passage table's metadata index this adapter has found or created. */
+  private readonly metadataIndexed = new Set<number>();
+  /** Widths whose passage table's metadata index this adapter could not create: searched by a scan, warned once. */
+  private readonly metadataUnindexed = new Set<number>();
   /** The builder locks this adapter holds, by source id. */
   private readonly builders = new Map<string, BuilderLock>();
   /**
@@ -317,6 +357,12 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     this.deleteBatchSize = opts.deleteBatchSize ?? 1000;
     if (!Number.isInteger(this.deleteBatchSize) || this.deleteBatchSize < 1) {
       throw new RangeError(`knowledge-pgvector: deleteBatchSize must be a positive integer, got ${String(opts.deleteBatchSize)}`);
+    }
+    this.statementTimeoutMs = opts.statementTimeoutMs ?? DEFAULT_STATEMENT_TIMEOUT_MS;
+    if (!Number.isSafeInteger(this.statementTimeoutMs) || this.statementTimeoutMs < 1) {
+      throw new RangeError(
+        `knowledge-pgvector: statementTimeoutMs must be a positive integer, got ${String(opts.statementTimeoutMs)}`,
+      );
     }
     this.logger = opts.logger;
   }
@@ -535,6 +581,18 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     if (opts.organizationIds !== undefined && opts.organizationIds.length === 0) return [];
     // A record scope with no term that has ids ranks nothing (ADR-0161 K8, item 17).
     if (opts.scope !== undefined && !opts.scope.some((term) => term.ids.length > 0)) return [];
+    try {
+      return await this.searchAttempts(query, opts);
+    } catch (err) {
+      // A failure of the database is a coded refusal, never an empty answer
+      // (see `errors.ts`): the knowledge service skips a source whose search
+      // throws an uncoded error, and its caller would read "nothing matches".
+      throw searchRefusalOf(err, opts.source.name, { statementTimeoutMs: this.statementTimeoutMs });
+    }
+  }
+
+  /** {@link search}'s attempts: again while a completed build switches the source's index under it. */
+  private async searchAttempts(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]> {
     for (let attempt = 1; ; attempt++) {
       const hits = await this.searchAttempt(query, opts);
       if (hits !== undefined) return hits;
@@ -557,7 +615,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
    * passages are being deleted).
    */
   private async searchAttempt(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[] | undefined> {
-    const pool = this.requirePool();
+    this.requirePool();
     const readiness = await this.ready();
     // The embedder first: without one the service's fingerprint carries no
     // model or width, and comparing it would refuse a healthy index as one to
@@ -579,16 +637,34 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     const topK = Math.max(0, Math.floor(opts.topK));
     if (topK === 0) return [];
 
-    // The query is embedded before a connection is taken.
-    const [vector] = await embedder.embed([`${this.queryPrefix}${query}`]);
-    if (!Array.isArray(vector) || vector.length !== generation.dim) {
-      throw new Error(
-        `knowledge-pgvector: the embedder answered a ${Array.isArray(vector) ? vector.length : 'missing'}-wide query ` +
-          `vector, and this source's index holds ${generation.dim}-wide vectors.`,
+    // The legs the search's mode runs (ADR-0161, the dated note of 2026-11-30
+    // under K8); the service hands only a mode this adapter lists, and any
+    // other is refused, never run on a scale it was not built for.
+    const mode = opts.retrieval?.mode ?? RETRIEVAL.default;
+    if (!(RETRIEVAL.modes as readonly string[]).includes(mode)) {
+      throw Object.assign(
+        new Error(
+          `knowledge-pgvector does not run the retrieval mode '${String(mode)}': it runs ` +
+            `${RETRIEVAL.modes.map((m) => `'${m}'`).join(', ')}.`,
+        ),
+        { code: 'VALIDATION_ERROR', status: 400 },
       );
     }
-    const vectorLeg = !vector.every((x) => x === 0);
-    const terms = keywordTerms(query);
+    // The query is embedded before a connection is taken — never under
+    // `keyword`, which makes no query vector.
+    let vector: number[] = [];
+    if (mode !== 'keyword') {
+      const [embedded] = await embedder.embed([`${this.queryPrefix}${query}`]);
+      if (!Array.isArray(embedded) || embedded.length !== generation.dim) {
+        throw new Error(
+          `knowledge-pgvector: the embedder answered a ${Array.isArray(embedded) ? embedded.length : 'missing'}-wide query ` +
+            `vector, and this source's index holds ${generation.dim}-wide vectors.`,
+        );
+      }
+      vector = embedded;
+    }
+    const vectorLeg = mode !== 'keyword' && !vector.every((x) => x === 0);
+    const terms = mode === 'vector' ? [] : keywordTerms(query);
     if (!vectorLeg && terms.length === 0) return [];
     if (terms.length > 0) await this.ensureKeywordIndex(generation.dim);
 
@@ -616,7 +692,10 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       // organization filter so `topK` is filled from in-scope documents. Ids
       // and field names go as bound parameters. A `metadata` term holds for a
       // stored string or number equal to an id as text, or a list with such an
-      // element; a missing value or any other kind holds for nothing.
+      // element; a missing value or any other kind holds for nothing. It is
+      // written twice: as containment, a superset the metadata index serves
+      // (`metadataScopeForms`), so only the passages in scope are read and
+      // ranked, and as that exact match on each passage the index finds.
       const scopeTerms: string[] = [];
       for (const term of opts.scope) {
         if (term.ids.length === 0) continue;
@@ -626,12 +705,15 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
           scopeTerms.push(`source_record_id = ANY(${ids})`);
           continue;
         }
+        await this.ensureMetadataIndex(generation.dim);
         params.push(term.field);
         const value = `(metadata -> $${params.length}::text)`;
+        params.push(metadataScopeForms(term.field, term.ids));
         scopeTerms.push(
-          `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(${value}) WHEN 'array' THEN ${value} ` +
+          `(metadata @> ANY($${params.length}::jsonb[]) AND ` +
+            `EXISTS (SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(${value}) WHEN 'array' THEN ${value} ` +
             `ELSE jsonb_build_array(${value}) END) AS e(v) ` +
-            `WHERE jsonb_typeof(e.v) IN ('string', 'number') AND e.v #>> '{}' = ANY(${ids}))`,
+            `WHERE jsonb_typeof(e.v) IN ('string', 'number') AND e.v #>> '{}' = ANY(${ids})))`,
         );
       }
       where.push(`(${scopeTerms.join(' OR ')})`);
@@ -699,7 +781,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       );
       legs.push('SELECT chunk_id, NULL::bigint AS vpos, pos AS kpos FROM kw');
     }
-    const result = await pool.query<{
+    const result = await this.searchStatement<{
       chunk_id: string;
       document_id: string;
       source_record_id: string | null;
@@ -724,7 +806,7 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
       const now = await this.generations(opts.source.name);
       if (now.active?.generation !== generation.generation) return undefined;
     }
-    return fuse(result.rows, topK).map(({ row: r, score }) => ({
+    return fuse(result.rows, topK, mode === 'hybrid' ? 2 : 1).map(({ row: r, score }) => ({
       chunkId: r.chunk_id,
       documentId: r.document_id,
       sourceId: opts.source.name,
@@ -1052,6 +1134,45 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     this.keyed.add(dimensions);
   }
 
+  /**
+   * Makes the metadata index of a passage table made before the store kept one
+   * (`metadataIndexDdl`), at its first search with a `metadata` scope term; a
+   * table already checked is skipped. Looked up before it is made, so a table
+   * that has it is never locked for the statement. Making it holds the table's
+   * writes, not its reads, for as long as the build takes. Two processes making
+   * it at once: the one that loses finds it made.
+   *
+   * An index this adapter cannot create (a role without the right to) does not
+   * refuse the search: the index only makes a scoped search fast, and the
+   * statement holds the same exact match without it, so the search answers
+   * what it answered before the index existed, by a scan of the generation.
+   * Said once, with the statement to run, and not tried again by this adapter.
+   */
+  private async ensureMetadataIndex(dimensions: number): Promise<void> {
+    if (this.metadataIndexed.has(dimensions) || this.metadataUnindexed.has(dimensions)) return;
+    const pool = this.requirePool();
+    const name = qualified(this.schema, metadataIndexName(dimensions));
+    const present = async (): Promise<boolean> =>
+      (await pool.query<{ present: string | null }>('SELECT to_regclass($1) AS present', [name])).rows[0]?.present != null;
+    if (!(await present())) {
+      const statement = metadataIndexDdl(this.schema, dimensions);
+      try {
+        await pool.query(statement);
+      } catch (err) {
+        if (!(await present().catch(() => false))) {
+          this.metadataUnindexed.add(dimensions);
+          this.logger?.warn?.(
+            `knowledge-pgvector: the metadata index of the ${dimensions}-wide passage table could not be created ` +
+              `(${errorText(err)}); searches narrowed by a metadata scope term still answer, by a scan of every ` +
+              `passage of the source, and stay slow until a database owner runs: ${statement};`,
+          );
+          return;
+        }
+      }
+    }
+    this.metadataIndexed.add(dimensions);
+  }
+
   private async tableExists(dimensions: number): Promise<boolean> {
     if (this.tables.has(dimensions)) return true;
     const found = await this.requirePool().query<{ present: string | null }>(
@@ -1349,6 +1470,20 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     }
   }
 
+  /**
+   * A search's ranking statement, under the store's time limit: in a
+   * transaction of its own, `SET LOCAL statement_timeout` first, so the limit
+   * lasts exactly as long as the statement and depends on no session state (it
+   * holds behind a transaction-mode pooler). The server stops a statement past
+   * it with SQLSTATE `57014`, which {@link search} answers as `TIMEOUT`.
+   */
+  private async searchStatement<R>(text: string, params: unknown[]): Promise<PgQueryResult<R>> {
+    return this.inTransaction(async (client) => {
+      await client.query(`SET LOCAL statement_timeout = ${this.statementTimeoutMs}`);
+      return client.query<R>(text, params);
+    });
+  }
+
   /** Run `work` in one transaction: committed when it resolves, rolled back when it throws. */
   private async inTransaction<T>(work: (client: PgClientLike) => Promise<T>): Promise<T> {
     let value: T | undefined;
@@ -1377,16 +1512,19 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
 }
 
 /**
- * Reciprocal rank fusion of the two legs' rows (`vpos`, `kpos`: a row's rank
- * in each leg, or null): best first, at most `topK`; a tie goes to the better
+ * Reciprocal rank fusion of the legs' rows (`vpos`, `kpos`: a row's rank in
+ * each leg, or null): best first, at most `topK`; a tie goes to the better
  * vector rank, then to the chunk id. The score is the fused sum divided by
- * that of a row first in both legs.
+ * that of a row first in each of the `legs` the search's mode runs: under
+ * `hybrid` (two) exactly as before modes existed, under one leg
+ * `61 / (60 + rank)`. Exported for its pin test, not from the package entry.
  */
-function fuse<R extends { chunk_id: string; vpos: string | number | null; kpos: string | number | null }>(
+export function fuse<R extends { chunk_id: string; vpos: string | number | null; kpos: string | number | null }>(
   rows: readonly R[],
   topK: number,
+  legs: 1 | 2,
 ): Array<{ row: R; score: number }> {
-  const best = 2 / (RRF_K + 1);
+  const best = legs / (RRF_K + 1);
   const leg = (pos: string | number | null) => (pos === null ? 0 : 1 / (RRF_K + Number(pos)));
   const vectorRank = (row: R) => (row.vpos === null ? Infinity : Number(row.vpos));
   return rows

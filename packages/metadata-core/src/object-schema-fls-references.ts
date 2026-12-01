@@ -824,6 +824,8 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     requiredPermissions: keep, fileAccessDelegate: keep, schemaReadDelegate: keep, editMode: keep, enable: keep,
     // The record page layout switch (ADR-0085's Note of 2026-11-27): a boolean, no field name.
     pinOverview: keep,
+    // The record page's field tabs (the same Note): tab keys and field GROUP keys, no field name.
+    fieldTabs: keep,
     sharingModel: keep, externalSharingModel: keep, protection: keep,
     // [#25760] The per-object sharing opt-ins (`sharing.controlledByParent.ownerMayEdit`,
     // ADR-0055 §3 amendment): a block of booleans that names no field.
@@ -852,6 +854,13 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     // Expressions.
     titleFormat: expression,
     uiReadonlyWhen: objectHandLock,
+    // [ADR-0162 D1] The closed states: KEYED by a field of this object, each
+    // value a list of that field's option codes (literals, never a field
+    // reference). An entry whose key is a denied field goes — the field does
+    // not exist for that caller, nor do the states it closes on — and an
+    // emptied map is deleted. The engine judges the stored declaration
+    // whoever is served what; this is the served document only.
+    closedStates: recordOf(keep, true),
     // Rule entries — dropped whole when they mention a denied field.
     validations: ruleEntries,
     indexes: ruleEntries,

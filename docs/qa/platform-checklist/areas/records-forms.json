@@ -1062,7 +1062,7 @@
       "source": [
         "packages/spec/src/ui/view.zod.ts#FormViewSchema (FormViewSchema type enum: simple|tabbed|wizard; split, drawer and modal refused by name since 18.3.0, FORM_VIEW_TYPE_RETIRED)",
         "examples/app-showcase/src/coverage.ts#FORM_VIEW_TYPES (FORM_VIEW_TYPES — the 3 layouts)",
-        "examples/app-showcase/src/ui/views/task.view.ts#formViews (formViews incl. visibleWhen on notes)",
+        "examples/app-showcase/src/ui/forms/task.form.ts#TaskForm (the task's form items, showcase_task.form incl. visibleWhen on notes)",
         "ui/apps/console/src/components/FormPage.tsx#resolveSubmitBehavior (the named-form page at /forms/NAME: loads the served form view by name, edits the record ?recordId= names, draws tabbed and wizard, saves a wizard once on its last step) + ui/packages/app-shell/src/views/RecordFormPage.tsx (since #36425 loads no form view: lays the record out by the object's fieldGroups)",
         "docs/adr/0050-form-layout-vs-presentation.md (drawer/modal leave FormView.type and split is removed, enacted in spec 18.3.0; where a form opens is the caller's open mode) + examples/app-showcase/src/ui/pages/task-desk.page.ts (ObjectForm formType drawer + modal)"
       ],
@@ -2222,10 +2222,10 @@
     },
     {
       "id": "records-forms.action-location-matrix",
-      "title": "Action buttons surface at exactly their declared locations — list, record (page and row), record_page (button or ⋯), record_row, record_related, record_section — and each dispatches for real",
+      "title": "Action buttons surface at exactly their declared locations — list, record (page and row), record_page (button or ⋯), record_row, record_related, record_section, selection — and each dispatches for real",
       "since": "v15",
       "status": "active",
-      "revision": 19,
+      "revision": 20,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -2254,6 +2254,7 @@
         "record_row — showcase_quick_view / showcase_reopen_task / showcase_bulk_reassign in the row menu, and on no record page",
         "record_related — showcase_log_time on each row of the related-list section inside a record (the Tasks related list on a showcase_project record), and on no row of the showcase_task list view",
         "record_section — showcase_recalc_estimate in the Task Detail quick-actions bar (record:quick_actions resolves through the location filter)",
+        "selection — showcase_mark_done and showcase_recalc_estimate on the multi-select bar of every showcase_task grid view once two rows are selected (objectstack#36496: the actions are placed at selection; no view lists them), and in no list toolbar or row menu by that placement",
         "empty-locations semantics probe — an action with NO locations key renders on NO surface, and `locations: []` likewise (objectui#3142 collapsed the renderers onto one membership predicate, `actionRendersAt`; placement is a declaration, which is why recalc_selection has to name record_page)"
       ],
       "steps": [
@@ -2428,12 +2429,18 @@
           "date": "2026-11-29",
           "change": "Re-derived for protocol 19's location words (#36495; ACTION_LOCATIONS in packages/spec/src/ui/action.zod.ts), read off the showcase fleet as it now declares them and off objectui's placement predicate (ui/packages/types/src/ui-action.ts actionRendersAt: record answers both record_page and record_row; a folded action is component 'action:menu'). The variants matrix is the six new words: list (bulk_reassign), record (mark_done, on the row menu and the title bar), record_page (log_time and archive_task as buttons; open_docs and recalc_selection folded under ⋯), record_row (quick_view, reopen_task, bulk_reassign), record_related and record_section unchanged. The title, fixtures.requires[0], knownGaps[1], the probe variant and acceptance[0], [1], [2], [4] say the same. Corrections the re-read found: showcase_recalc_estimate declares a folded record_page beside record_section (the authored header's id list leaves it out, so the desktop page draws it in the bar only); archive_task joins the fleet list; showcase_task declares no actionLayout. Until 19 the words were list_toolbar, list_item, record_header and record_more. No clause's assertion changed beyond the vocabulary",
           "ref": "#38046"
+        },
+        {
+          "revision": 20,
+          "date": "2026-11-29",
+          "change": "ACTION_LOCATIONS gains its seventh word, selection (#36496): an action placed there is drawn on the multi-select bar of every grid view of its object, in the order the object's actionLayout.selection gives, and a list view's bulkActions is retired. The variants matrix adds the selection leg (showcase_mark_done and showcase_recalc_estimate, which the showcase now places at selection instead of listing them on the task bulk_actions view), the title names it, and enumSource.expect is 7. No other clause changed; the selection leg is not yet browser-run",
+          "ref": "#36496"
         }
       ],
       "enumSource": {
         "file": "packages/spec/src/ui/action.zod.ts",
         "export": "ACTION_LOCATIONS",
-        "expect": 6
+        "expect": 7
       }
     },
     {

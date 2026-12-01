@@ -44,15 +44,20 @@ import type {
 // P1.1 ListView Spec Alignment
 // ============================================================================
 describe('P1.1 ListView Spec Alignment', () => {
-  it('should accept rowActions and bulkActions as string arrays', () => {
+  it('should accept rowActions as a string array, and refuse the retired bulkActions (objectstack#36496)', () => {
     const schema: ListViewSchema = {
       type: 'list-view',
       objectName: 'Account',
       rowActions: ['edit', 'delete', 'clone'],
-      bulkActions: ['delete', 'assign', 'export'],
     };
     expect(schema.rowActions).toHaveLength(3);
-    expect(schema.bulkActions).toHaveLength(3);
+    const retired: ListViewSchema = {
+      type: 'list-view',
+      objectName: 'Account',
+      // @ts-expect-error — RETIRED in protocol 19: the actions are placed at `selection`
+      bulkActions: ['delete'],
+    };
+    expect(retired.type).toBe('list-view');
   });
 
   it('should accept spec-canonical bulkActions on ObjectGridSchema (#1763)', () => {

@@ -47,8 +47,21 @@ export interface UploadLinkRefusalCopy {
   notAllowed: string;
   /** `FIELD_NOT_ACCESSIBLE`: the field is read-only on the record (statically or in its current state). */
   fieldReadOnly: string;
-  /** `RECORD_LOCKED`: a pending approval locks the record. */
+  /**
+   * `RECORD_LOCKED` that carries no declared sentence of its own. A refusal
+   * that declares one (`userMessage`) is shown with that sentence instead
+   * (`storage-routes.ts` `relayUploadLinkRefusal`).
+   */
   recordLocked: string;
+  /**
+   * [ADR-0162 D8] The page's sentence for a record in one of its object's
+   * closed states. A closed-state refusal reaches this page with the engine's
+   * declared catalog sentence (`record_closed*`, worded in the link user's
+   * resolved context, `record-file-access.ts` `consumeUploadLinkFiles`) as
+   * its `userMessage`, and the page shows that sentence. Choosing this
+   * entry by the lock read's reason stays with ADR-0162 Execution item 2.
+   */
+  recordClosed: string;
   /** `RECORD_NOT_FOUND`: the record is gone, or out of the user's reach. */
   recordGone: string;
   /** Any `503`: the platform could not take the upload now. */
@@ -156,6 +169,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     fieldReadOnly: 'Nothing was attached: the field this link was made for is read-only on this record, so it cannot take a file.',
     recordLocked:
       'Nothing was attached: the record is locked while an approval is in progress. Ask for a new link once the approval is decided.',
+    recordClosed: 'Nothing was attached: the record is closed, so no file can be added to it.',
     recordGone: 'Nothing was attached: the record this link was made for no longer exists, or you can no longer reach it.',
     unavailable: 'The upload cannot be taken right now. Try again in a few minutes.',
     refused: (reason) => reason,
@@ -200,6 +214,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: '未添加任何文件：你已无法再向这条记录添加文件。',
     fieldReadOnly: '未添加任何文件：此链接对应的字段在这条记录上是只读的，无法接收文件。',
     recordLocked: '未添加任何文件：这条记录正在审批中，已被锁定。请在审批完成后索取新的链接。',
+    recordClosed: '未添加任何文件：这条记录已关闭，无法再添加文件。',
     recordGone: '未添加任何文件：此链接对应的记录已不存在，或你已无法访问它。',
     unavailable: '暂时无法接收上传。请几分钟后重试。',
     refused: (reason) => `上传被拒绝：${reason}`,
@@ -244,6 +259,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: '未新增任何檔案：你已無法再向這筆記錄新增檔案。',
     fieldReadOnly: '未新增任何檔案：此連結對應的欄位在這筆記錄上是唯讀的，無法接收檔案。',
     recordLocked: '未新增任何檔案：這筆記錄正在簽核中，已被鎖定。請在簽核完成後索取新的連結。',
+    recordClosed: '未新增任何檔案：這筆記錄已關閉，無法再新增檔案。',
     recordGone: '未新增任何檔案：此連結對應的記錄已不存在，或你已無法存取它。',
     unavailable: '暫時無法接收上傳。請幾分鐘後重試。',
     refused: (reason) => `上傳遭拒：${reason}`,
@@ -291,6 +307,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: '何も追加されませんでした: このレコードにはもうファイルを追加できません。',
     fieldReadOnly: '何も追加されませんでした: このリンクの項目はこのレコードでは読み取り専用のため、ファイルを受け付けません。',
     recordLocked: '何も追加されませんでした: 承認の処理中のため、レコードはロックされています。承認が完了してから新しいリンクを依頼してください。',
+    recordClosed: '何も追加されませんでした: レコードはクローズ済みのため、ファイルを追加できません。',
     recordGone: '何も追加されませんでした: このリンクのレコードは存在しないか、アクセスできなくなっています。',
     unavailable: '現在アップロードを受け付けられません。数分後にもう一度お試しください。',
     refused: (reason) => `アップロードが拒否されました: ${reason}`,
@@ -338,6 +355,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: '아무것도 추가되지 않았습니다: 이 레코드에 더 이상 파일을 추가할 수 없습니다.',
     fieldReadOnly: '아무것도 추가되지 않았습니다: 이 링크의 필드는 이 레코드에서 읽기 전용이므로 파일을 받을 수 없습니다.',
     recordLocked: '아무것도 추가되지 않았습니다: 승인이 진행 중이어서 레코드가 잠겨 있습니다. 승인이 결정된 후 새 링크를 요청하세요.',
+    recordClosed: '아무것도 추가되지 않았습니다: 레코드가 종료되어 파일을 추가할 수 없습니다.',
     recordGone: '아무것도 추가되지 않았습니다: 이 링크의 레코드가 더 이상 없거나 더 이상 접근할 수 없습니다.',
     unavailable: '지금은 업로드를 받을 수 없습니다. 몇 분 후에 다시 시도하세요.',
     refused: (reason) => `업로드가 거부되었습니다: ${reason}`,
@@ -384,6 +402,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: 'No se ha adjuntado nada: ya no puedes añadir archivos a este registro.',
     fieldReadOnly: 'No se ha adjuntado nada: el campo de este enlace es de solo lectura en este registro, así que no admite archivos.',
     recordLocked: 'No se ha adjuntado nada: el registro está bloqueado mientras hay una aprobación en curso. Pide un enlace nuevo cuando se haya resuelto la aprobación.',
+    recordClosed: 'No se ha adjuntado nada: el registro está cerrado, así que no se le puede añadir ningún archivo.',
     recordGone: 'No se ha adjuntado nada: el registro de este enlace ya no existe o ya no tienes acceso a él.',
     unavailable: 'Ahora mismo no se puede recibir la subida. Vuelve a intentarlo dentro de unos minutos.',
     refused: (reason) => `Se ha rechazado la subida: ${reason}`,
@@ -428,6 +447,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: 'لم يُرفق شيء: لم يعد بإمكانك إضافة ملفات إلى هذا السجل.',
     fieldReadOnly: 'لم يُرفق شيء: حقل هذا الرابط للقراءة فقط في هذا السجل، لذا لا يمكنه استقبال ملف.',
     recordLocked: 'لم يُرفق شيء: السجل مقفل أثناء وجود موافقة قيد الإجراء. اطلب رابطًا جديدًا بعد البت في الموافقة.',
+    recordClosed: 'لم يُرفق شيء: السجل مغلق، لذا لا يمكن إضافة ملف إليه.',
     recordGone: 'لم يُرفق شيء: سجل هذا الرابط لم يعد موجودًا، أو لم يعد بإمكانك الوصول إليه.',
     unavailable: 'لا يمكن استقبال الرفع الآن. حاول مرة أخرى بعد بضع دقائق.',
     refused: (reason) => `رُفض الرفع: ${reason}`,
@@ -475,6 +495,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: 'Rien n’a été joint : vous ne pouvez plus ajouter de fichier à cet enregistrement.',
     fieldReadOnly: 'Rien n’a été joint : le champ de ce lien est en lecture seule sur cet enregistrement, il ne peut donc pas recevoir de fichier.',
     recordLocked: 'Rien n’a été joint : l’enregistrement est verrouillé pendant qu’une approbation est en cours. Demandez un nouveau lien une fois l’approbation décidée.',
+    recordClosed: 'Rien n’a été joint : l’enregistrement est clôturé, on ne peut plus y ajouter de fichier.',
     recordGone: 'Rien n’a été joint : l’enregistrement de ce lien n’existe plus, ou vous n’y avez plus accès.',
     unavailable: 'L’envoi ne peut pas être reçu pour le moment. Réessayez dans quelques minutes.',
     refused: (reason) => `L’envoi a été refusé : ${reason}`,
@@ -521,6 +542,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: 'Nada foi anexado: você não pode mais adicionar arquivos a este registro.',
     fieldReadOnly: 'Nada foi anexado: o campo deste link é somente leitura neste registro, então não pode receber um arquivo.',
     recordLocked: 'Nada foi anexado: o registro está bloqueado enquanto uma aprovação está em andamento. Peça um novo link quando a aprovação for decidida.',
+    recordClosed: 'Nada foi anexado: o registro está encerrado, então não é possível adicionar arquivos a ele.',
     recordGone: 'Nada foi anexado: o registro deste link não existe mais, ou você não tem mais acesso a ele.',
     unavailable: 'O envio não pode ser recebido agora. Tente novamente em alguns minutos.',
     refused: (reason) => `O envio foi recusado: ${reason}`,
@@ -568,6 +590,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: 'Ничего не прикреплено: вы больше не можете добавлять файлы к этой записи.',
     fieldReadOnly: 'Ничего не прикреплено: поле этой ссылки в этой записи доступно только для чтения и не может принять файл.',
     recordLocked: 'Ничего не прикреплено: запись заблокирована, пока идёт согласование. Попросите новую ссылку, когда по согласованию будет принято решение.',
+    recordClosed: 'Ничего не прикреплено: запись закрыта, поэтому к ней нельзя добавить файл.',
     recordGone: 'Ничего не прикреплено: записи этой ссылки больше нет, или у вас больше нет к ней доступа.',
     unavailable: 'Сейчас загрузку принять невозможно. Попробуйте ещё раз через несколько минут.',
     refused: (reason) => `Загрузка отклонена: ${reason}`,
@@ -615,6 +638,7 @@ export const UPLOAD_LINK_COPY: Record<CopyLocale, UploadLinkCopy> = {
     notAllowed: 'Es wurde nichts angehängt: Sie können diesem Datensatz keine Datei mehr hinzufügen.',
     fieldReadOnly: 'Es wurde nichts angehängt: Das Feld dieses Links ist in diesem Datensatz schreibgeschützt und kann keine Datei aufnehmen.',
     recordLocked: 'Es wurde nichts angehängt: Der Datensatz ist gesperrt, solange eine Genehmigung läuft. Fordern Sie einen neuen Link an, sobald über die Genehmigung entschieden ist.',
+    recordClosed: 'Es wurde nichts angehängt: Der Datensatz ist abgeschlossen, daher kann keine Datei hinzugefügt werden.',
     recordGone: 'Es wurde nichts angehängt: Der Datensatz dieses Links existiert nicht mehr, oder Sie haben keinen Zugriff mehr darauf.',
     unavailable: 'Der Upload kann gerade nicht angenommen werden. Versuchen Sie es in einigen Minuten erneut.',
     refused: (reason) => `Der Upload wurde abgelehnt: ${reason}`,

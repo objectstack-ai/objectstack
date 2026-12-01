@@ -84,6 +84,18 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Pin Overview",
         helpText: "Whether the wide desktop record page pins the overview (the record's own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way."
       },
+      fieldTabs: {
+        label: "Field Tabs",
+        helpText: "Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused."
+      },
+      "fieldTabs.key": {
+        label: "Ключ",
+        helpText: "Machine key in snake_case, unique among this object's field tabs; the tab's address on the record page (fields:key)."
+      },
+      "fieldTabs.groups": {
+        label: "Группы",
+        helpText: "The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here."
+      },
       searchableFields: {
         label: "Поля поиска",
         helpText: "Имена полей, по которым ищет запрос $search (ADR-0061): значение по умолчанию для выбора записей, быстрого поиска в списке и глобального поиска; представление может его сузить. Если не задано, поиск использует поле названия/заголовка и короткие текстовые поля. Каждая запись должна указывать хранимое поле этого объекта — неизвестное имя или виртуальное поле формулы отклоняется при публикации."
@@ -433,6 +445,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Вся запись только для чтения в интерфейсе, когда",
         helpText: "Предикат CEL над записью (например, record.status in ['confirmed', 'done']) — пока он TRUE, никто не может изменить ни одно поле существующей записи в консоли (диалог редактирования, страница записи, таблицы, канбан, перетаскивание в календаре и диаграмме Ганта, табель); диалог создания новой записи не проверяется. Поле, объявившее собственную ручную блокировку (включённый uiReadonly или uiReadonlyWhen), оценивается по ней, поэтому uiReadonlyWhen: false у поля оставляет его редактируемым; выключенный uiReadonly не считается, и поле следует этой блокировке. Действия, импорт, API и потоки по-прежнему записывают каждое поле, и их оценивают проверки объекта. Читает собственные столбцы записи. Встроенный помощник, действующий от имени человека, пока это не учитывает."
       },
+      closedStates: {
+        label: "Закрытые состояния",
+        helpText: "Состояния, в которых запись закрыта: сопоставление однозначного поля выбора этого объекта со списком его значений вариантов, которые закрывают запись, например { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }. Пока запись закрыта, никто, кроме системы, не может её изменить или удалить, а также добавить, изменить, переместить или удалить её строки. Каждое поле должно само объявлять свои варианты; каждое значение должно быть одним из них и указываться один раз. Поле или вариант, указанные здесь, нельзя удалить или сменить им тип, пока они не убраны из этого сопоставления."
+      },
       activityMilestones: {
         label: "Вехи активности",
         helpText: "Записи ленты, создаваемые, когда поле достигает значения (ADR-0052 §5b.2): когда обновление переводит отслеживаемое поле в это значение, плагин аудита записывает в ленту активности записи сводку вехи вместо записи об изменении поля. Побеждает первая подходящая веха."
@@ -611,6 +627,10 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "actionLayout.record": {
         label: "Запись",
         helpText: "Заголовок записи (страница записи, боковой просмотр, нижняя панель на телефоне), в виде {\"pinned\": [...], \"more\": [...]}: имена действий в заголовке записи или его меню «Ещё». Не более 3 закреплённых. os validate отклоняет имя, которое не является действием этого объекта или не размещено на странице записи; такое имя ничего не показывает."
+      },
+      "actionLayout.selection": {
+        label: "Selection",
+        helpText: "The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {\"pinned\": [...], \"more\": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar's More. A view's own bulk action defs lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing."
       },
       editMode: {
         label: "Режим редактирования",
@@ -3564,6 +3584,19 @@ export const ruMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       "source.affinity": {
         label: "Order for the asker",
         helpText: "Optional. Lists entries that move hits related to the person asking up the answer, for example [{\"field\": \"business_unit\", \"caller\": \"business_unit\", \"mode\": \"nearest\"}] puts their own unit first, then its parent units, then the rest, and [{\"field\": \"owner\", \"caller\": \"user\", \"mode\": \"boost\", \"places\": 3}] lets a hit they own pass up to 3 others (1 to 20). Each field must be in Filter fields and point at users (caller user) or business units (caller business_unit); at most one nearest. Nothing is dropped or scored differently, and setting it rebuilds nothing."
+      },
+      "source.retrieval": {
+        label: "Поиск",
+        helpText: "Как поиск по этому источнику находит фрагменты. Оставьте пустым, чтобы использовать режим хранилища по умолчанию. Изменение ничего не перестраивает."
+      },
+      "source.retrieval.mode": {
+        label: "Режим поиска",
+        helpText: "Пусто: режим хранилища по умолчанию (гибридный в turso и pgvector). Векторный упорядочивает фрагменты по смыслу; по ключевым словам — по содержащимся в них словам, без обращения к провайдеру эмбеддингов, что подходит для номеров документов или пунктов; гибридный объединяет оба. Режим, который хранилище не выполняет, отклоняется при сохранении.",
+        options: {
+          vector: "Только векторный (по смыслу)",
+          keyword: "Только ключевые слова (по словам)",
+          hybrid: "Гибридный (оба)"
+        }
       },
       "source.where": {
         label: "Records to index",

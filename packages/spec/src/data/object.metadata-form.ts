@@ -85,6 +85,21 @@ export const objectForm = defineMetadataForm({
         // the tab list it lays out. A boolean row: an untouched switch writes
         // nothing, so an object keeps the derived pin until an author sets it.
         { field: 'pinOverview', type: 'boolean', colSpan: 1, helpText: 'Whether the wide desktop record page pins the overview (the record\'s own fields) to a left column beside the other tabs. Unset: it pins as before wherever the page is wide enough and has other tabs; an untouched switch writes nothing, so it reads off while the page still pins. Off once set: the desktop full page never pins, at any width, and the overview is its first tab, open by default, its fields laid out by width in up to three columns, also when the overview holds a related table. The side preview and a phone draw the same either way.' },
+        // ADR-0085 (Note of 2026-11-27, objectstack#37802) — the field tabs,
+        // the second key of that ruling, beside the layout switch: a repeater
+        // over the entry's two keys, as `fieldGroups` below. `groups` is a list
+        // of the object's own group keys, a `tags` row as a group's `fields`
+        // is; the parse refuses a key no group declares.
+        {
+          field: 'fieldTabs',
+          type: 'repeater',
+          colSpan: 2,
+          helpText: 'Field groups drawn as tabs of the standard record page, right after the overview, in this order, before the related lists. Each tab names the groups it draws, in order; the overview keeps the groups no tab names and the fields in no group. The tab takes its title and icon from its first group. The entry form, print pages and authored pages are unchanged. A group named twice, a group no Field Groups entry declares, and a related-list group are refused.',
+          fields: [
+            { field: 'key', label: 'Key', type: 'text', required: true, helpText: 'Machine key in snake_case, unique among this object\'s field tabs; the tab\'s address on the record page (fields:key).' },
+            { field: 'groups', label: 'Groups', type: 'tags', required: true, helpText: 'The field group keys this tab draws, in order (at least one). A group a related list fills stays in the overview and is refused here.' },
+          ],
+        },
         { field: 'searchableFields', widget: 'string-tags', colSpan: 2, helpText: 'Field names the $search query matches (ADR-0061): the default for the record picker, list quick-search and global search; a view may narrow it. Unset, search uses the name/title field plus short-text fields. Each entry must name a stored field of this object — an unknown name or a virtual formula field is refused at publish.' },
         // #19332 (flight G2a of ruling record 5861442317) — the object's field
         // groups, the ADR-0085 layout role beside `nameField` / `highlightFields`.
@@ -541,6 +556,10 @@ export const objectForm = defineMetadataForm({
         // machine it usually follows: the same CEL code row the field form
         // gives the field key.
         { field: 'uiReadonlyWhen', type: 'code', language: 'expression', colSpan: 2, helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person does not honour it yet." },
+        // [ADR-0162 D1] The states that close a record, beside the state
+        // machine and the hand lock: a map from a select field to its closing
+        // values, the same JSON row `validations` is edited in.
+        { field: 'closedStates', widget: 'json', colSpan: 2, helpText: 'States in which a record is closed, as a map from a single-value select field of this object to the list of its option values that close the record, e.g. { "status": ["paid", "void"], "approval_status": ["approved"] }. While a record is closed, no one but the system edits or deletes it, or adds, edits, moves or removes its lines. Each field needs its options declared on it; each value must be one of them, listed once. A field or option named here cannot be removed or retyped until it is taken out of this map.' },
         // #19332 (flight G2b of ruling record 5861442317) — the object's
         // declarative timeline milestones (ADR-0052 §5b.2), beside `validations`:
         // a milestone fires on a field reaching a value, the same transition a
@@ -772,7 +791,7 @@ export const objectForm = defineMetadataForm({
             { field: 'transfer', label: 'Change Owner', widget: 'json', helpText: 'The Change Owner action, single and bulk: on offers it, off hides it. Unset: on, except off on a controlled_by_parent detail. Offered only on an object whose records have a reassignable owner (ownership user or unset, no managedBy, not a sys_ object, owner_id not readonly and, on an external object, declared or mapped); turning it on anywhere else is refused. It gates the action only, not a plain edit of owner_id. A stored {enabled, visibleWhen, disabledWhen} object is edited key by key; write one in source to gate the action on each record.' },
           ],
         },
-        // [#36366] The action layout per scope. Each arm is an object of two
+        // [#36366, #36496] The action layout per scope. Each arm is an object of two
         // name lists (`pinned`, `more`), edited as JSON; the design mode edits
         // it on the page.
         {
@@ -782,6 +801,7 @@ export const objectForm = defineMetadataForm({
           fields: [
             { field: 'list', label: 'List', widget: 'json', helpText: 'The list page toolbar, as {"pinned": [...], "more": [...]}: action names placed on the list toolbar; $import / $export only in pinned. At most 3 pinned. Not pinned, the page still draws its own Import / Export menu. os validate refuses a name that is no action of this object or is not placed on the list toolbar; such a name draws nothing.' },
             { field: 'record', label: 'Record', widget: 'json', helpText: 'The record header (record page, side preview, phone bar), as {"pinned": [...], "more": [...]}: action names placed in the record header or its More menu. At most 3 pinned. os validate refuses a name that is no action of this object or is not placed on the record page; such a name draws nothing.' },
+            { field: 'selection', label: 'Selection', widget: 'json', helpText: 'The selection bar a grid shows once two or more rows are selected, on every grid view of this object, as {"pinned": [...], "more": [...]}: action names placed at selection. At most 3 pinned; [] pins none, so every action, Delete included, goes to the bar\'s More. With this set, a view\'s own bulk action defs lead the More; without it they lead the bar. os validate refuses a name that is no action of this object or is not placed at selection; such a name draws nothing.' },
           ],
         },
         { field: 'editMode', type: 'select', helpText: "Edit-interaction intent for records of this object. Absent, the renderer picks its own default. Cross-renderer intent, not styling.", options: [

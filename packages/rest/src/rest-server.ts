@@ -88,6 +88,9 @@ import {
     // Which form candidates the anonymous form doors serve — the one rule the
     // metadata protocol also judges organization-scoped `view` writes by.
     anonymousFormIntakeCandidates,
+    // [ADR-0159 D6 rule 9] …and the slug a `form` item's own `sharing` opens: such
+    // an item is its own one candidate, on the doors, the write gate and the admin read.
+    anonymousFormIntakeSlug,
     // `anonymousFormIntakeWithdrawnIn` (whether another body of the same view name withdraws a
     // candidate), read only by the anonymous form doors, moved with `registerFormEndpoints`'
     // body to `form-routes.ts` (#23050 slice 11).
@@ -4479,17 +4482,21 @@ export class RestServer {
             requestLocale: (i18n) => this.extractLocale(req, i18n),
             // [#21476] The uncached arm's share of the public-form intake
             // reason the cached arm states (`GET /meta/:type/:name`).
-            translateEnvelope: async (envelope, document, runtimeDocument) =>
-                this.translateMetaEnvelope(
+            // [ADR-0159] For a `form` item as for a `view`: a public form
+            // moved to its own type keeps the reason.
+            translateEnvelope: async (envelope, document, runtimeDocument) => {
+                const singular = RestServer.metaTypeSingular(type);
+                return this.translateMetaEnvelope(
                     req, type, environmentId, envelope as Record<string, any>,
-                    RestServer.metaTypeSingular(type) === 'view'
+                    singular === 'view' || singular === 'form'
                         ? stampAnonymousFormIntakeWarnings(
-                            document, await this.anonymousFormIntakeWarnings(environmentId, req, p, document),
+                            document, await this.anonymousFormIntakeWarnings(environmentId, req, p, document, singular),
                         )
                         : document,
                     undefined,
                     runtimeDocument,
-                ),
+                );
+            },
             // [ADR-0106 D1] The `action` item step's masker, the list chain's own.
             resolveObjectMasker: () => this.resolveObjectMasker(environmentId, req, 'object'),
         };
@@ -6440,23 +6447,41 @@ export class RestServer {
      * same tenancy read and the same object read as both anonymous doors
      * (`registerFormEndpoints`), so the reason is shown exactly when the doors
      * answer not-found. A view with no open public form reads nothing.
+     *
+     * [ADR-0159 D6 rule 9] …and of a `form` item, judged as the doors
+     * (`openFormAt`) and the write gate (`findPublicFormIntakeGaps`) judge it:
+     * the item itself is its one candidate, its own `sharing` opens the slug,
+     * its own `object` is what it submits into, and the warning sits at
+     * `sharing`, item-relative as the view's paths are.
      */
     private async anonymousFormIntakeWarnings(
         environmentId: string | undefined,
         req: any,
         p: RestProtocol,
-        view: unknown,
+        item: unknown,
+        type: 'view' | 'form' = 'view',
     ): Promise<Array<{ path: string; message: string }>> {
-        if (!view || typeof view !== 'object' || typeof (p as any).getMetaItems !== 'function') return [];
-        const candidates = anonymousFormIntakeCandidates(view);
+        if (!item || typeof item !== 'object' || typeof (p as any).getMetaItems !== 'function') return [];
+        const body = item as Record<string, any>;
+        let candidates: Array<{ object: string | undefined; slug: string; path: string }>;
+        if (type === 'form') {
+            const slug = anonymousFormIntakeSlug(body.sharing);
+            const object = typeof body.object === 'string' && body.object ? body.object : undefined;
+            candidates = slug === null ? [] : [{ object, slug, path: 'sharing' }];
+        } else {
+            candidates = anonymousFormIntakeCandidates(body).map((candidate) => ({
+                object: anonymousFormObjectName(body, candidate.form),
+                slug: candidate.slug,
+                path: anonymousFormSharingPath(body, candidate),
+            }));
+        }
         if (candidates.length === 0) return [];
         const tenancy = await this.resolveAnonymousFormTenancy(environmentId, req);
         const posture = anonymousFormIntakePosture(tenancy);
         let objects: Promise<any[]> | undefined;
         const readObjects = (): Promise<any[]> => (objects ??= this.readFormObjectDefinitions(p, environmentId));
         const warnings: Array<{ path: string; message: string }> = [];
-        for (const candidate of candidates) {
-            const object = anonymousFormObjectName(view, candidate.form);
+        for (const { object, slug, path } of candidates) {
             if (!object) continue;
             const unavailable = await anonymousFormIntakeUnavailability(
                 object,
@@ -6464,10 +6489,7 @@ export class RestServer {
                 async () => (await readObjects()).find((o: any) => o?.name === object),
             );
             if (!unavailable) continue;
-            warnings.push({
-                path: anonymousFormSharingPath(view as Record<string, any>, candidate),
-                message: anonymousFormIntakeUnavailableMessage(candidate.slug, unavailable),
-            });
+            warnings.push({ path, message: anonymousFormIntakeUnavailableMessage(slug, unavailable) });
         }
         return warnings;
     }

@@ -364,6 +364,9 @@ export type {
     StoredFormPrecheck,
     StoredFormRowRef,
 } from './protocol-stored-form-migration.js';
+// [ADR-0159 D7, card ⑤a] The ceremony's write half (`--apply`): the major's upgrade command calls it, ⛔ nothing else.
+export { applyStoredFormsOf } from './protocol-stored-form-apply.js';
+export type { StoredFormApplyResult, StoredFormRemoved, StoredFormRowKey, StoredFormWritten } from './protocol-stored-form-apply.js';
 
 // [#28412, ADR-0146 D9 item 1] The `package_id` column of the stored row a
 // registry body was hydrated from, recorded by the protocol's hydration and

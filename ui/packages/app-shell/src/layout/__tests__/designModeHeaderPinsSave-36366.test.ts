@@ -165,6 +165,17 @@ describe('saving the header pins (objectstack#36366)', () => {
     });
   });
 
+  it('objectstack#36496: the held `selection` arm (the multi-select bar, no header) survives a header save as held', async () => {
+    const extension = { extend: 'crm_lead', actionLayout: { selection: { pinned: ['mass_assign'], more: [] } } };
+    const { d, calls } = doors({ writable: false, extension });
+    await saveObjectPins(input({ record: { pinned: ['convert'] } }), TEXTS, d);
+    const save = calls.find((c) => c[0] === 'save');
+    expect(save?.[3]).toEqual({
+      extend: 'crm_lead',
+      actionLayout: { selection: { pinned: ['mass_assign'], more: [] }, record: { pinned: ['convert'] } },
+    });
+  });
+
   it('S3: a staged value that arranges as the object is served writes nothing', async () => {
     const served = { ...SERVED, actionLayout: { record: { pinned: ['log_call'] } } };
     const { d, calls } = doors({ writable: true });

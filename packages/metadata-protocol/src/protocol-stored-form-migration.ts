@@ -80,7 +80,12 @@
  *    D7-e: a row that stands over a linked base is never listed for removal).
  *    Not counted.
  *  - `hold` — the move needs the base's pair and the pair cannot be ensured
- *    (D7-c). Counted: the upgrade does not switch. The hold names the cause,
+ *    (D7-c). Counted: the upgrade does not switch. So does a move whose
+ *    destination row the store seals (ADR-0131 D6): every destination but a
+ *    declared override is written as an edit of the item a package ships at
+ *    the name, and a managed package that ships the name as a `form` item
+ *    seals it, so the census holds the row the run could not write
+ *    ({@link sealedDestinationHold}). The hold names the cause,
  *    repeats the ensure door's refusal, and gives the action for its cause.
  *    A slot of a pair that more than one plan claims holds too, at every
  *    claimant's address, the row named once ({@link holdContestedPairSlots};
@@ -96,7 +101,11 @@
  *    the served row carries no form at the name (a list, D7-d: every row of
  *    the name at the address stays as stored; a list alone over a base that
  *    ships the form is reported too), or the served row is internal and a row
- *    behind it declares a link ({@link INTERNAL_AHEAD_OF_LINKED_ROW}).
+ *    behind it declares a link ({@link INTERNAL_AHEAD_OF_LINKED_ROW}), or the
+ *    plan would move a form no door serves today (`served_by_no_door`: the
+ *    effective `form` read lists no form of the name at the address; the
+ *    plan is made first, so a hold it takes part in stands, and its move is
+ *    then left in place, whatever package the row is bound to).
  *
  * A body the projection cannot read (D6 rule 7) holds the upgrade wherever it
  * stands (D7-c, `unreadable`), and an address whose served row is one waits
@@ -117,7 +126,7 @@
  * input): no write, no registry mutation.
  */
 
-import { pairOf, pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
+import { pairOf, pairsOf, type InstalledManifestLookup, type PairOfRefusal } from '@objectstack/metadata-core';
 import { deriveViewContainerObject } from '@objectstack/spec';
 import {
     customizationBasePackageId,
@@ -135,6 +144,7 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
 import {
     orderedFormRowsAt,
+    readEffectiveForms,
     storedFormPlaces,
     type FormReadHost,
     type OrderedFormRow,
@@ -204,7 +214,14 @@ export type StoredFormLeftReason =
     /** {@link INTERNAL_AHEAD_OF_LINKED_ROW}. */
     | 'internal_ahead_of_linked_row'
     /** The served row is a body the projection cannot read: the address waits on its hold. */
-    | 'served_unreadable';
+    | 'served_unreadable'
+    /**
+     * A form no door serves today is left in place by the upgrade: the
+     * effective `form` read lists no form of the name at the address the plan
+     * is made at ({@link StoredFormPlanInput.servedToday}). Not a withdrawn
+     * form, which the read lists switched off and D7 moves with its switch.
+     */
+    | 'served_by_no_door';
 
 /** A folded row's withdrawal the destination carries (D7-d). */
 export interface StoredFormCarriedWithdrawal {
@@ -355,6 +372,13 @@ export type PairFixReading =
         readonly app?: string;
         /** The per-package pair an earlier version created that holds the namespace (ADR-0146 D3, merge question 12). */
         readonly earlierPair?: boolean;
+        /**
+         * The pair the door would ensure, where the only refusal is the base
+         * recording no version: a declared override has no `basedOn` to
+         * declare, while the pair's own `form` item declares none and moves
+         * (N14).
+         */
+        readonly pairWithoutBasedOn?: string;
     };
 
 /** The hold causes the pair door's refusal can carry. */
@@ -370,6 +394,19 @@ export interface StoredFormPlanInput {
     /** Every name a `type: 'form'` action opens, anywhere it is declared. */
     readonly actionTargets: ReadonlySet<string>;
     readonly pairFix: (base: string) => PairFixReading;
+    /**
+     * [ADR-0131 D6] The managed packages that ship `name` as a `form` item,
+     * where the store seals a `form` row of the name against a write as that
+     * item's edit; `[]` where it does not. Read as the run's write meets it
+     * ({@link storedFormSealedShippers}).
+     */
+    readonly sealedFormShippers: (name: string) => readonly string[];
+    /**
+     * Whether the effective `form` read the doors take their candidates from
+     * ({@link readEffectiveForms}) lists a form of `name` at `packageId` today
+     * (`undefined`: the environment's own address).
+     */
+    readonly servedToday: (name: string, packageId: string | undefined) => boolean;
     readonly objectHasFieldGroups: (object: string) => boolean;
     /** The stored `view` bodies the projection cannot read. */
     readonly unreadable: readonly { readonly type: string; readonly name: string; readonly packageId?: string; readonly reason: string; readonly links: readonly string[] }[];
@@ -1207,6 +1244,8 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
             addresses.some((other) => other !== here && rowsAt.get(addressKey(other))?.[0]?.place === place);
 
         const plansOfName: { plan: StoredFormAddressPlan; rows: readonly OrderedFormRow[] }[] = [];
+        /** The addresses (by their rows) whose served row no door serves today. */
+        const unservedAt = new Set<readonly OrderedFormRow[]>();
         for (const address of addresses) {
             const rows = rowsAt.get(addressKey(address))!;
             // An address where no row holds a form at the name has nothing to
@@ -1248,11 +1287,23 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                     : destinationOf(address, input);
             const atDestination = first!.place.type === 'form' && (
                 standsIn !== undefined
+                    // The pair's own `form` row, in a pair held as booted code (③).
+                    || (destination.kind === 'pair_form' && first!.overrideOf === undefined && first!.place.packageId === destination.pair)
                     || (address.kind === 'base'
                         ? first!.overrideOf === address.packageId
                         : address.kind === 'package'
                             ? first!.place.packageId === address.packageId
                             : first!.place.packageId === undefined));
+
+            // A form no door serves today is left in place by the upgrade
+            // (ADR-0159 D7, ruling record 7277149723): every plan that would
+            // move a row asks the effective `form` read whether it
+            // lists a form of the name at the address the plan is made at. The
+            // plan is still made, so a hold it takes part in stands; a move of
+            // it is left in place once every hold is read.
+            if (!atDestination && !input.servedToday(name, address.kind === 'environment' ? undefined : address.packageId)) {
+                unservedAt.add(rows);
+            }
 
             if (!atDestination) {
                 const internal = isInternal(first!, name, address, input, shipped);
@@ -1283,6 +1334,19 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                     });
                     continue;
                 }
+                // A form no door serves today is left in place before the pair
+                // door's hold (D7-c) or the store's seal is read: neither is a
+                // hold the rule keeps standing for it (ADR-0159 D7).
+                if (unservedAt.has(rows) && (destination.kind === 'hold' || sealedDestinationHold(name, served, destination, input) !== undefined)) {
+                    push({ ...base, outcome: 'left_in_place', reason: 'served_by_no_door' });
+                    continue;
+                }
+                const sealedBy = sealedDestinationHold(name, served, destination, input);
+                if (sealedBy !== undefined) {
+                    push({ ...base, outcome: 'hold', cause: sealedBy.cause, refusal: sealedBy.refusal, action: sealedBy.action });
+                    holds.push(sealedBy);
+                    continue;
+                }
                 if (destination.kind === 'hold') {
                     const action = storedFormHoldAction(destination.cause, {
                         base: (address as { packageId: string }).packageId,
@@ -1299,7 +1363,16 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 push({ ...base, outcome: 'keep', destination: keptDestination(address, first!), ...foldOf(first!, rest, served, behind, address, folded) });
                 continue;
             }
-            push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...foldOf(first!, rest, served, behind, address, folded) });
+            const fold = foldOf(first!, rest, served, behind, address, folded);
+            // A kept row the run writes (it carries a withdrawal) meets the
+            // store's seal the same way a moved row does (ADR-0131 D6).
+            const sealedKeep = atDestination && fold.carries !== undefined ? sealedDestinationHold(name, served, destination, input, 'kept') : undefined;
+            if (sealedKeep !== undefined) {
+                push({ ...base, outcome: 'hold', cause: sealedKeep.cause, refusal: sealedKeep.refusal, action: sealedKeep.action });
+                holds.push(sealedKeep);
+                continue;
+            }
+            push({ ...base, outcome: atDestination ? 'keep' : 'move', destination, ...fold });
         }
 
         const kept = keptRowsOf(plansOfName);
@@ -1323,6 +1396,16 @@ export function planStoredForms(input: StoredFormPlanInput): StoredFormCensus {
                 plan: { ...unfolded, behind, heldApart: apart.map((row) => rowRef(row, name)), ...foldOf(first!, kept, plan.served, behind, plan.address, folded) },
                 rows,
             };
+        });
+
+        // A form no door serves today is left in place by the upgrade: a move
+        // of it writes nothing (a hold it takes part in stands; the removal of
+        // an internal record form, which no public door serves by design, is
+        // ruling 3's and stays).
+        plansOfName.forEach(({ plan, rows }, index) => {
+            if (!unservedAt.has(rows) || plan.outcome !== 'move') return;
+            const { form, address, served, behind, untouched, alsoReadAt } = plan;
+            plansOfName[index] = { plan: { form, address, served, behind, untouched, alsoReadAt, outcome: 'left_in_place', reason: 'served_by_no_door' }, rows };
         });
 
         // Each plan names the rows another address reads too, and what it does.
@@ -1389,9 +1472,25 @@ function holdOf(fix: Extract<PairFixReading, { ok: false }>): DestinationReading
 function destinationOf(address: StoredFormAddress, input: Pick<StoredFormPlanInput, 'pairFix'>): DestinationReading {
     if (address.kind === 'package') return { kind: 'package_form', packageId: address.packageId };
     if (address.kind === 'environment') return { kind: 'environment_form' };
+    // A pair held as booted code that ships the name itself: the row read at
+    // it is the pair's own, whatever the pair ships (③).
+    const ownForm = bootedPairForm(address.packageId);
+    if (ownForm !== undefined) return ownForm;
     const fix = input.pairFix(address.packageId);
     if (!fix.ok) return holdOf(fix);
     return { kind: 'pair_override', base: address.packageId, pair: fix.pair, basedOn: fix.basedOn };
+}
+
+/**
+ * (③) A pair held as booted code is read-only, so it is read at a `base`
+ * address; the row read there is still the pair's own, and its destination is
+ * the pair's own `form` row, whether or not the pair's code ships the name.
+ * The pair is read by what its package is, not by the address kind, and the
+ * pair door is never asked for a pair of a pair (ADR-0146 D3).
+ */
+function bootedPairForm(packageId: string): DestinationReading | undefined {
+    const base = customizationBasePackageId(packageId);
+    return base === null ? undefined : { kind: 'pair_form', base, pair: packageId };
 }
 
 /**
@@ -1410,9 +1509,45 @@ function pairFormDestination(
 ): DestinationReading {
     if (ownPair !== undefined) return { kind: 'pair_form', base, pair: ownPair };
     if (address.kind === 'package') return { kind: 'pair_form', base, pair: address.packageId };
+    const ownForm = address.kind === 'base' && address.packageId === base ? bootedPairForm(base) : undefined;
+    if (ownForm !== undefined) return ownForm;
     const fix = input.pairFix(base);
-    if (!fix.ok) return holdOf(fix);
+    // [N14] The pair's own item declares no `basedOn`: a base that records no version holds no such move.
+    if (!fix.ok) return fix.pairWithoutBasedOn !== undefined ? { kind: 'pair_form', base, pair: fix.pairWithoutBasedOn } : holdOf(fix);
     return { kind: 'pair_form', base, pair: fix.pair };
+}
+
+/**
+ * [ADR-0131 D6] The hold of a plan that writes a destination row the store
+ * seals: a move, or a kept row that carries a withdrawal. The run writes every
+ * destination but a declared override (ADR-0146 D2, a runtime write) as an
+ * edit of the item a package ships at the name, and the store refuses that
+ * write on a `form` a managed package ships: the census reads the same seal,
+ * so the row holds here instead of failing the run. The cause is in the
+ * shipping package, its author's to remove.
+ */
+function sealedDestinationHold(
+    name: string,
+    served: StoredFormRowRef,
+    destination: DestinationReading,
+    input: Pick<StoredFormPlanInput, 'sealedFormShippers'>,
+    plan: 'moved' | 'kept' = 'moved',
+): StoredFormHold | undefined {
+    if (destination.kind === 'hold' || destination.kind === 'pair_override') return undefined;
+    const shippers = input.sealedFormShippers(name);
+    if (shippers.length === 0) return undefined;
+    const quoted = shippers.map((id) => `'${id}'`).join(' and ');
+    const into = destination.kind === 'pair_form' ? `'${destination.pair}'` : destination.kind === 'package_form' ? `'${destination.packageId}'` : 'the environment';
+    return {
+        row: served,
+        cause: 'app_author',
+        refusal: (plan === 'moved'
+            ? `The ${rowWords(served)} would move into ${into} as a \`form\` row '${name}'`
+            : `The ${rowWords(served)} is a \`form\` row '${name}' kept in ${into} that would be written to carry a withdrawal`)
+            + `, and ${quoted} ${shippers.length > 1 ? 'ship' : 'ships'}`
+            + ` a \`form\` item of that name: a managed package's item is sealed against every write onto it (ADR-0131 D6), so the row cannot be written there.`,
+        action: `The cause is in ${quoted}, its author's to remove. ${NO_MEASURED_EXIT}`,
+    };
 }
 
 /** The destination of a stored `form` override kept where it stands, when the pair door refuses an ensure now. */
@@ -1480,8 +1615,18 @@ function foldOf(
     const forms = rest.filter((row) => row.holding.kind === 'form');
     let layer: StoredFormPlace | undefined;
     if (address.kind === 'base' && first.overrideOf !== undefined) layer = rest.find((row) => row.overrideOf === undefined && !folded.has(row.place))?.place;
+    // [N4] Behind a served `form` row, the first `view` row is the row the
+    // effective `view` list serves here, the `form` row being no row of that
+    // type: its withdrawal closes the form today.
+    const firstOfItsType = (row: OrderedFormRow): boolean =>
+        first.place.type === 'form' && row.place.type === 'view' && rest.find((r) => r.place.type === 'view') === row;
+    // [N16] A declared override in another pair of the base than the served
+    // one's is read today in that pair's own per-package layer.
+    const ownPairLayer = (row: OrderedFormRow): boolean =>
+        first.overrideOf !== undefined && row.overrideOf !== undefined && row.place.packageId !== first.place.packageId;
     const closesToday = behind.some((row, i) => row.withdraws !== undefined
-        && (forms[i]?.place === layer || forms[i]?.moved !== undefined || folded.get(forms[i]!.place) === true));
+        && (forms[i]?.place === layer || forms[i]?.moved !== undefined || folded.get(forms[i]!.place) === true
+            || firstOfItsType(forms[i]!) || ownPairLayer(forms[i]!)));
     // The address that closes is the kept body's: it keeps its own link and switches it off.
     return { carries: { slug: served.link, from }, newlyClosed: !closesToday };
 }
@@ -1505,7 +1650,33 @@ function sharedSlugsOf(places: readonly StoredFormPlace[]): StoredFormCensus['sh
 // ── The host reading ────────────────────────────────────────────────────────
 
 /** The host members the census reads. */
-export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'findEnvironmentRows'>;
+export type StoredFormCensusHost = FormReadHost & Pick<ProtocolHost, 'shippedArtifactsOf' | 'isWritablePackage' | 'findEnvironmentRows' | 'isSealedManagedItem'>;
+
+/**
+ * [ADR-0131 D6] The managed packages that ship `name` as a `form` item, where
+ * the store seals a `form` row of the name: the predicate the protocol's doors
+ * ask ({@link ProtocolHost.isSealedManagedItem}), read for the census as the
+ * run's write meets it at the store. `[]` where nothing seals it.
+ */
+function storedFormSealedShippers(host: Pick<ProtocolHost, 'shippedArtifactsOf' | 'isSealedManagedItem'>, name: string): string[] {
+    if (!host.isSealedManagedItem('form', name)) return [];
+    const ids = host.shippedArtifactsOf('form', name)
+        .map((a) => (a as { _packageId?: unknown } | null)?._packageId)
+        .filter((id): id is string => typeof id === 'string' && id !== '');
+    const sorted = [...new Set(ids)].sort();
+    return sorted.length > 0 ? sorted : ['a managed package'];
+}
+
+/**
+ * [N5] Why no pair id can be derived from a base, in the planner's own words:
+ * one clause per reason `pairOf` gives, never the raw reason code.
+ */
+const PAIR_ID_REFUSAL_WORDS: Readonly<Record<PairOfRefusal, string>> = {
+    no_single_app: 'declares several Apps and its namespace picks none',
+    base_id_missing: 'has no package id',
+    base_is_customization_package: 'is itself a paired customization package, and a pair has no pair of its own',
+    base_id_invalid: 'is not a valid package id, and the pair\'s id is derived from it',
+};
 
 /**
  * [ADR-0159 D7-c] Whether `base`'s pair can be ensured for the move, read
@@ -1520,9 +1691,7 @@ export function storedFormPairFix(engine: ProtocolHost['engine'], base: string):
         return {
             ok: false,
             cause: 'app_author',
-            refusal: pairId.reason === 'no_single_app'
-                ? `Package '${base}' declares several Apps and its namespace picks none, so it has no paired customization package (ADR-0146 D3).`
-                : `Package '${base}' has no paired customization package: ${pairId.reason} (ADR-0146 D3).`,
+            refusal: `Package '${base}' ${PAIR_ID_REFUSAL_WORDS[pairId.reason]}, so it has no paired customization package (ADR-0146 D3).`,
         };
     }
     const pair = pairId.value;
@@ -1558,7 +1727,10 @@ export function storedFormPairFix(engine: ProtocolHost['engine'], base: string):
     }
     const basedOn = registry.getPackage(base)?.manifest?.version;
     if (typeof basedOn !== 'string' || basedOn === '') {
-        return { ok: false, cause: 'app_author', refusal: `Package '${base}' records no version, so an override of it has no \`basedOn\` to declare (ADR-0146 D2).`, app: appId };
+        return {
+            ok: false, cause: 'app_author', app: appId, pairWithoutBasedOn: pair,
+            refusal: `Package '${base}' records no version, so an override of it has no \`basedOn\` to declare (ADR-0146 D2).`,
+        };
     }
     return { ok: true, pair, basedOn };
 }
@@ -1585,6 +1757,15 @@ function collectFormActionTargets(value: unknown, out: Set<string>, depth = 0): 
 export async function listStoredForms(host: StoredFormCensusHost): Promise<StoredFormCensus> {
     const places = await storedFormPlaces(host);
     const installed = installedManifestsOfEngine(host.engine);
+    // The forms the read serves today, by package and name: the list the doors read.
+    const servedNow = new Set<string>();
+    const servedNames = new Set<string>();
+    for (const item of await readEffectiveForms(host, { type: 'form' }, 'served')) {
+        const { name, _packageId: packageId } = (item ?? {}) as { name?: unknown; _packageId?: unknown };
+        if (typeof name !== 'string') continue;
+        servedNames.add(name);
+        if (typeof packageId === 'string') servedNow.add(`${packageId}\u0000${name}`);
+    }
     const registry = (host.engine as unknown as { registry?: { listItems?: (type: string) => unknown[] } }).registry;
     const list = (type: string): unknown[] => {
         try {
@@ -1661,6 +1842,9 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
         isWritable: (packageId) => host.isWritablePackage(packageId),
         actionTargets,
         pairFix: (base) => storedFormPairFix(host.engine, base),
+        sealedFormShippers: (name) => storedFormSealedShippers(host, name),
+        // The environment's own address: a package-less row the read seats in a package's slot is served there (#21817).
+        servedToday: (name, packageId) => (packageId === undefined ? servedNames.has(name) : servedNow.has(`${packageId}\u0000${name}`)),
         objectHasFieldGroups: (object) => {
             const groups = (objects.get(object) as { fieldGroups?: unknown } | undefined)?.fieldGroups;
             return Array.isArray(groups) ? groups.length > 0 : isRecord(groups) && Object.keys(groups).length > 0;

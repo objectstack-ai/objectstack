@@ -131,6 +131,7 @@
     "data/ObjectExtensionRelatedListEntryObject",
     "data/ObjectExternalBinding",
     "data/ObjectFieldGroup",
+    "data/ObjectFieldTab",
     "data/ObjectOwnershipEnum",
     "data/ObjectRequiredPermissions",
     "data/OracleConfig",

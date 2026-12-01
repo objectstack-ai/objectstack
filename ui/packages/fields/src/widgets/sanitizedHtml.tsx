@@ -151,7 +151,8 @@ function childrenOf(parent: ParentNode): HastChild[] {
  * sanitizing path.
  *
  * `components` maps element names to the components the SANITIZED tree is
- * drawn with — the grid cell face draws headings as bold lines with it. It is
+ * drawn with — the grid cell face draws headings as bold lines with it, and
+ * the document face draws each table inside its own scroll box. It is
  * applied after the sanitiser has run, so it changes how a kept element is
  * drawn and never what is kept.
  */

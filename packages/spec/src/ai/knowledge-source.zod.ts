@@ -129,6 +129,61 @@ export const KnowledgeSplitSchema = lazySchema(() => strictObject(
 ));
 
 /**
+ * The retrieval modes a knowledge source may declare (ADR-0161, the dated note
+ * of 2026-11-30 under K8; ruling 7270218011 on #38692):
+ *
+ * - `vector`: only the vector leg runs, ranking passages by meaning.
+ * - `keyword`: only the keyword leg runs, ranking passages by the words they
+ *   hold. The embedder is not called and no query vector is made; passages of
+ *   equal keyword score are ranked by passage id, so the answer is
+ *   deterministic, and a question with no words to match answers nothing. It
+ *   suits exact lookups: a document number, a clause number, a name.
+ * - `hybrid`: both legs run, merged by the store's fusion.
+ *
+ * Which modes a store runs is the store's report (`AdapterCapabilities.retrieval`),
+ * never configuration. A source that declares a mode its store does not run is
+ * refused by the knowledge service, never silently searched another way.
+ */
+export const KNOWLEDGE_RETRIEVAL_MODES = ['vector', 'keyword', 'hybrid'] as const;
+
+/** One of {@link KNOWLEDGE_RETRIEVAL_MODES}. */
+export const KnowledgeRetrievalModeSchema = lazySchema(() => z.enum(KNOWLEDGE_RETRIEVAL_MODES, {
+  error: (issue) => (typeof issue.input === 'string'
+    ? `\`knowledge_source.source.retrieval.mode\` is 'vector', 'keyword' or 'hybrid', got '${issue.input}'. `
+      + 'Write `mode: \'vector\'` to rank by meaning alone, `mode: \'keyword\'` to rank by the words a passage holds '
+      + '(no embedding call), or `mode: \'hybrid\'` for both; leave `mode` out for the store\'s default.'
+    : undefined),
+}));
+
+/**
+ * How a source is searched (ADR-0161, the dated note of 2026-11-30 under K8):
+ * which legs the store runs. A declaration of the source, read on every search
+ * and never by a build, so it enters neither the index fingerprint nor the
+ * recipe hash: changing it rebuilds nothing. `retrieval: {}` declares nothing
+ * and reads as the key left out.
+ */
+export const KnowledgeRetrievalSchema = lazySchema(() => strictObject(
+  {
+    surface: 'this source\'s `retrieval`',
+    history: 'This shape is strict from birth — `retrieval` had no earlier spelling, so an unknown key here was never accepted.',
+  },
+  {
+    /**
+     * Which legs run: `vector`, `keyword` or `hybrid`
+     * ({@link KNOWLEDGE_RETRIEVAL_MODES}). Omitted: the store's default
+     * (`AdapterCapabilities.retrieval.default`; `hybrid` on turso and
+     * pgvector), today's behaviour. The knowledge service refuses a source
+     * whose store does not list the mode: at save, at registration when its
+     * store already resolves, once after boot, and on every search (the source
+     * is listed as refused). A store that reports no modes takes only a source
+     * that leaves the key out.
+     */
+    mode: KnowledgeRetrievalModeSchema.optional()
+      .describe('Which legs a search runs: vector, keyword or hybrid; omitted means the store\'s default'),
+  },
+));
+
+/**
  * `source.documentBy` must be one of `source.metadataFields`: a record-level
  * search groups each hit by the value the index stores beside its passage,
  * and the index stores only the listed fields. A cross-key rule, so a
@@ -449,6 +504,17 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      */
     affinity: z.array(KnowledgeAffinityEntrySchema).optional()
       .describe('How this source\'s hits are ordered for the caller: boost (by places) or nearest (own business unit first), by position, never by score'),
+    /**
+     * [ADR-0161, the dated note of 2026-11-30 under K8] How this source is
+     * searched: `retrieval.mode` names the legs the store runs
+     * ({@link KnowledgeRetrievalSchema}). Beside {@link affinity} and before
+     * it: the mode decides which passages the store ranks and their scores,
+     * then affinity re-orders them for the caller. Omitted: the store's
+     * default, as before this key. It enters neither the index fingerprint
+     * nor the recipe hash, so changing it rebuilds nothing.
+     */
+    retrieval: KnowledgeRetrievalSchema.optional()
+      .describe('How this source is searched: mode vector, keyword or hybrid; omitted means the store\'s default, and changing it rebuilds nothing'),
   },
 ).superRefine(refineObjectSource));
 
@@ -583,3 +649,6 @@ export type KnowledgeAffinityMode = z.input<typeof KnowledgeAffinityModeSchema>;
 export type KnowledgeAffinityModeParsed = z.infer<typeof KnowledgeAffinityModeSchema>;
 export type KnowledgeAffinityEntry = z.input<typeof KnowledgeAffinityEntrySchema>;
 export type KnowledgeAffinityEntryParsed = z.infer<typeof KnowledgeAffinityEntrySchema>;
+export type KnowledgeRetrievalMode = z.input<typeof KnowledgeRetrievalModeSchema>;
+export type KnowledgeRetrieval = z.input<typeof KnowledgeRetrievalSchema>;
+export type KnowledgeRetrievalParsed = z.infer<typeof KnowledgeRetrievalSchema>;

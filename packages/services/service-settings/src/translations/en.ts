@@ -308,7 +308,9 @@ export const en: PlatformTranslationData = {
         embedder: { title: 'Embedder',
           description:
             'Text → vector provider used by knowledge sources and RAG. ' +
-            'Independent from the chat provider above.' },
+            'Independent from the chat provider above. ' +
+            'Once a provider is saved and the server restarted, the content fields each knowledge source lists are sent ' +
+            'to this provider for every row the source matches, and the provider bills for them.' },
       },
       keys: {
         provider: {

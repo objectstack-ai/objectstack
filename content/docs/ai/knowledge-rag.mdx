@@ -131,13 +131,17 @@ hit's `title` is the value of the object's display field (`nameField`, else the
 derived title field).
 
 The two open stores, [pgvector](#self-hosted-vector-store-postgresql--pgvector)
-and [libSQL](#local-vector-store-a-libsql-file), search with two legs: the
-vector leg ranks by meaning, and a keyword leg ranks the passages that hold the
-query's terms as written — an order number, a model code like `X-200`, a
-person's name, a short term like 「出差」 — which a vector alone can rank
-below `topK`. The two rankings are merged by reciprocal rank fusion, so a hit's
-`score` is 1 for a passage first in both and 0.5 for one first in only one, and
-the merge happens before the permission re-check.
+and [libSQL](#local-vector-store-a-libsql-file), search with two legs by
+default: the vector leg ranks by meaning, and a keyword leg ranks the passages
+that hold the query's terms as written — an order number, a model code like
+`X-200`, a person's name, a short term like 「出差」 — which a vector alone can
+rank below `topK`. The two rankings are merged by reciprocal rank fusion, so a
+hit's `score` is 1 for a passage first in both and 0.5 for one first in only
+one, and the merge happens before the permission re-check. A source can run one
+leg alone with `source.retrieval.mode` (`'vector'`, or `'keyword'`, which calls
+no embedder); its first hit then scores 1. A score orders the hits of one
+source; it is not a measure of relevance, and scores of two sources are not
+comparable.
 
 ```ts
 const knowledge = ctx.getService('knowledge');
@@ -422,7 +426,7 @@ os knowledge status                    # each source: built, never built or due 
 os knowledge rebuild support_articles  # start a complete build and follow its progress
 ```
 
-`os knowledge rebuild` starts the build on the server and prints its progress — rows read, documents written, unchanged, purged, and those that cannot be indexed — until it ends; `--no-wait` returns once it has started. Both commands call the `knowledge` settings actions `rebuild` and `index_status` (`POST /api/settings/knowledge/rebuild` with `{ "source": "ID" }`). The server logs each build's start, its progress every ten seconds, and its result. The progress the commands read is the source's sync state (below), so behind a load balancer any node answers it. On the `memory` adapter the index itself lives in each server process: a rebuild fills the index of the node that ran it only, and the command says so when it ends.
+`os knowledge rebuild` starts the build on the server and prints its progress — rows read, documents written, unchanged, purged, and those that cannot be indexed — until it ends; `--no-wait` returns once it has started. Both commands call the `knowledge` settings actions `rebuild` and `index_status` (`POST /api/settings/knowledge/rebuild` with `{ "source": "ID" }`). The server logs each build's start, its progress every ten seconds, and its result. The progress the commands read is the source's sync state (below), so behind a load balancer any node answers it. On the `memory` adapter the index itself lives in each server process: a rebuild fills the index of the node that ran it only, and the command says so when it ends. Where the service is held ([Mounted is not enabled](#turning-it-on-requires-knowledge)), `os knowledge rebuild` starts nothing and exits 1 with the server's sentence, which names what is missing and the fix; `os knowledge status` prints the service's state first — not enabled, how many sources are held, and why — whenever the `index_status` answer carries it (its `enablement`).
 
 ### Each source's sync state
 

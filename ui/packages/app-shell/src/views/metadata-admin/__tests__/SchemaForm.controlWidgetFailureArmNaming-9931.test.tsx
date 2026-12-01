@@ -109,6 +109,7 @@ const FAILED_CTX: WidgetContext = {
   objectViews: failed('views: HTTP 503'),
   objectActions: failed('actions: HTTP 503'),
   datasets: failed('datasets: HTTP 503'),
+  knowledgeRetrieval: failed('index_status: HTTP 403'),
 };
 
 const LOADED_CTX: WidgetContext = {
@@ -118,6 +119,7 @@ const LOADED_CTX: WidgetContext = {
   objectViews: loaded([{ name: 'account.all', label: 'All' }]),
   objectActions: loaded([{ name: 'approve' }]),
   datasets: loaded([{ name: 'sales_metrics', label: 'Sales metrics', dimensions: [], measures: [] }]),
+  knowledgeRetrieval: loaded({ adapter: 'turso', mounted: true, modes: ['vector', 'keyword', 'hybrid'], default: 'hybrid' }),
 };
 
 interface ControlCase {
@@ -170,6 +172,8 @@ const CASES: ControlCase[] = [
   { key: 'secret', schema: { type: 'string' }, value: 's3cr3t', banner: null },
   // No catalog: the one face is the trigger, on every arm.
   { key: 'field-history', schema: { type: 'boolean' }, value: false, banner: null },
+  // A refused store read offers the three modes and lets the save judge: no block.
+  { key: 'knowledge-retrieval-mode', schema: { type: 'string' }, value: 'keyword', banner: null },
 ];
 
 /**

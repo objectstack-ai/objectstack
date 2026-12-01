@@ -106,6 +106,7 @@
  * the UI can highlight the specific input.
  */
 
+import type { RuleMessageRendering } from './rule-message-render.js';
 import {
   isMultiValueField as specIsMultiValueField,
   valueSchemaFor,
@@ -447,8 +448,11 @@ export interface ValidationMessageContext {
    * language: `i18n.sourceLocale`, else `defaultLocale`). So a request in the
    * authored language reads the label as written, never the `defaultLocale`
    * row `t()` would fall to, and a refusal names a field with the word the
-   * form showed. A thunk, asked only when a refusal names something: building
-   * the bundle reads every locale the service holds.
+   * form showed. A thunk, asked when a refusal names something, and [#37909]
+   * once per write to an object that has a rule and no `{{` in an authored
+   * message, to learn whether a translation of one carries a hole
+   * (`rendersRuleMessageHoles`): building the bundle reads every locale the
+   * service holds.
    *
    * Absent, or answering `undefined` (no i18n service, no locale): the
    * declared labels.
@@ -471,6 +475,15 @@ export interface ValidationMessageContext {
    * diverge from, and the catalog applies, as on `/meta`.
    */
   packagedRule?: (ruleName: string) => unknown;
+  /**
+   * [#37909, ruling P3] What an authored rule message's `{{ }}` holes may show
+   * and format with: the fields the caller may read unmasked, the tenant
+   * default currency and the reference timezone, computed by the engine once
+   * per write (`engine-rule-message-rendering.ts`), only for an object whose
+   * rule messages or their translations carry a hole. Absent, every hole
+   * renders empty.
+   */
+  rendering?: RuleMessageRendering;
 }
 
 /**

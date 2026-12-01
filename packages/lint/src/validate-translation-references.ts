@@ -221,6 +221,12 @@
  *   3. platform-prefixed, not in registry  → warn on the object key only
  *   4. unresolved, unprefixed              → warn on the object key only
  *
+ * Apps take rung 2 the same way: an `apps.<name>` key for a platform app a
+ * stock runtime serves (`PLATFORM_PROVIDED_APP_NAMES`: Setup, Account) that
+ * this stack does not declare resolves, and its navigation subtree is skipped
+ * WHOLLY, because the runtime folds the key over the served app while its
+ * items come from whichever capability plugins the deployment composes.
+ *
  * ── Contributed surfaces: what a package translates without declaring ────
  *
  * A package contributes into metadata another package owns through two
@@ -268,8 +274,9 @@
  * A `translation` item saved over the metadata API (Studio, REST `/meta`, an
  * MCP/AI author) reaches this rule through the runtime publish gate, which
  * hands it a per-write snapshot: the written item as `translations[0]`, beside
- * the live `objects` / `permissions` / `books` / `datasets` and nothing else
- * (`RuntimeStackContext`). {@link TranslationReferenceOptions.runtimeWriteType}
+ * the live `objects` / `permissions` / `books` / `datasets`
+ * (`RuntimeStackContext`) and, when the host states them, the served `apps`
+ * (#38649), and nothing else. {@link TranslationReferenceOptions.runtimeWriteType}
  * `translation` is that reading, and it changes three things:
  *
  *  1. **The entry is an ITEM, not a bundle.** `TranslationItemSchema` is one
@@ -284,10 +291,16 @@
  *     `objects.<name>.fields.<field>` with its `options` (only for a field that
  *     declares them inline: a picklist-bound field's served options are not in
  *     the snapshot), `._validations`, `._milestones` and `permissions.<name>`.
+ *     [#38649] `apps.<name>` and `apps.<name>.navigation.<id>` are judged
+ *     too, exactly when the snapshot carries `apps`: the gate puts the
+ *     environment's SERVED apps there on a `translation` write whose host
+ *     stated them (registry plus stored rows, every navigation contribution
+ *     folded in, the `GET /meta/app` answer), so a platform app the
+ *     deployment serves resolves and one it does not serve is an orphan
+ *     there, as nothing reads its key. Without `apps` the family is skipped.
  *     Every other family resolves into a collection the snapshot does not
- *     carry — views, pages, forms, stack-level actions, apps and their
- *     navigation (platform contributions included), dashboards, flows, hooks,
- *     picklists, positions, reports, mappings, books (whose implicit
+ *     carry — views, pages, forms, stack-level actions, dashboards, flows,
+ *     hooks, picklists, positions, reports, mappings, books (whose implicit
  *     per-package book is named by a package id the snapshot never sees) —
  *     and is skipped wholly. Measured on `examples/app-showcase`'s bundle:
  *     the full rule on that snapshot reports 85 orphans the whole stack does
@@ -305,6 +318,7 @@ import {
   FLOW_TERMINAL_MESSAGE_KEYS,
   deriveImplicitPackageBook,
   PAGE_FORM_COMPONENT_TYPE,
+  PLATFORM_PROVIDED_APP_NAMES,
   PAGE_TABS_COMPONENT_TYPE,
   hasPlatformObjectPrefix,
   isPlatformProvidedObjectName,
@@ -432,16 +446,24 @@ export interface TranslationReferenceOptions {
 
 /** [#38623] The groups the save door judges; see the module's save-door note. */
 const DOOR_JUDGED_GROUPS: ReadonlySet<string> = new Set(['objects', 'permissions']);
+/**
+ * [#38649] The group the save door judges only when the snapshot carries the
+ * environment's served apps (`stack.apps` present): the gate puts them there on
+ * a `translation` write whose host stated them, and nowhere else.
+ */
+const DOOR_SERVED_APPS_GROUP = 'apps';
 /** [#38623] The sub-keys of `objects.<name>` the save door judges. */
 const DOOR_JUDGED_OBJECT_KEYS: ReadonlySet<string> = new Set(['fields', '_validations', '_milestones']);
 
 /**
  * [#38623] One locale's data reduced to the families the save door judges:
- * `objects.<name>.(fields | _validations | _milestones)` and `permissions`.
+ * `objects.<name>.(fields | _validations | _milestones)` and `permissions`,
+ * and [#38649] `apps` when `judgeApps` (the snapshot carries the served apps).
  * Every other group and object sub-key is dropped, so no rung below reads it.
  */
-function doorJudgedSubset(data: AnyRec): AnyRec {
+function doorJudgedSubset(data: AnyRec, judgeApps: boolean): AnyRec {
   const out: AnyRec = {};
+  if (judgeApps && DOOR_SERVED_APPS_GROUP in data) out[DOOR_SERVED_APPS_GROUP] = data[DOOR_SERVED_APPS_GROUP];
   for (const group of DOOR_JUDGED_GROUPS) {
     if (!(group in data)) continue;
     if (group !== 'objects') {
@@ -2097,8 +2119,12 @@ export function validateTranslationReferences(
 
     // [#38623] At the save door the entry is one ITEM (its own `locale`), and
     // only the families the snapshot answers survive into the walk below.
+    // [#38649] `apps` is one of them exactly when the snapshot carries the
+    // served apps; a snapshot without them leaves the family unjudged.
     const localeEntries: Array<[string, unknown]> = atSaveDoor
-      ? (typeof bundle.locale === 'string' ? [[bundle.locale, doorJudgedSubset(bundle)]] : [])
+      ? (typeof bundle.locale === 'string'
+        ? [[bundle.locale, doorJudgedSubset(bundle, Array.isArray(stack.apps))]]
+        : [])
       : Object.entries(bundle);
     for (const [locale, rawData] of localeEntries) {
       if (!isRec(rawData)) continue;
@@ -2445,6 +2471,21 @@ export function validateTranslationReferences(
       for (const [appName, rawApp] of Object.entries(asRecord(rawData.apps))) {
         const appPath = `${base}.apps.${appName}`;
         const navIds = universe.apps.get(appName);
+        // A platform app a stock runtime serves beside this stack (Setup,
+        // Account) that the stack does not declare itself: the runtime folds
+        // this key over the served app, so it is no orphan. Its navigation is
+        // assembled from the capability plugins the deployment composes and is
+        // not visible from here, so the subtree is skipped WHOLLY, rung 2 of
+        // the object ladder for the same reason — and that holds for an app
+        // this stack only contributes into, too. At the save door the snapshot
+        // carries the served apps themselves, which are judged as they are.
+        if (
+          !atSaveDoor &&
+          (!navIds || universe.contributedOnlyApps.has(appName)) &&
+          PLATFORM_PROVIDED_APP_NAMES.has(appName)
+        ) {
+          continue;
+        }
         if (!navIds) {
           orphan(
             `${inLocale} · app "${appName}"`,

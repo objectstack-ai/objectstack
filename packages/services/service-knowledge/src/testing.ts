@@ -74,6 +74,15 @@
  * whose figure and exception words one passage holds, among passages that
  * hold the question's characters one by one and none of its words: the
  * passage is ranked.
+ *
+ * An adapter that declares `retrieval` reports its modes and default
+ * (`capabilities.retrieval`), and the same fixture is searched under each
+ * mode it lists: `vector` leaves that passage out, `keyword` answers it
+ * alone, and the default handed explicitly answers what no mode answers.
+ * Through a real `KnowledgeService`, every adapter is handed the mode a
+ * source declares, or its own default, or nothing when it reports no modes;
+ * a declared mode it does not list is refused at registration and at every
+ * search, and the source still indexes.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -85,7 +94,8 @@ import type {
   AdapterScopeTerm,
   AdapterSearchOptions,
 } from '@objectstack/spec/contracts';
-import type { KnowledgeDocument, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import type { KnowledgeDocument, KnowledgeRetrievalMode, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
+import { KNOWLEDGE_RETRIEVAL_MODES } from '@objectstack/spec/ai';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { KnowledgeService, type KnowledgeLogger } from './knowledge-service.js';
@@ -148,6 +158,19 @@ export interface KnowledgeAdapterContractOptions {
      * behaviour. Absent: `false`.
      */
     keywordLeg?: boolean;
+    /**
+     * `capabilities.retrieval` (ADR-0161, the dated note of 2026-11-30 under K8):
+     * the adapter reports the modes it runs and its default, and its search
+     * honours `AdapterSearchOptions.retrieval`. The report is checked against
+     * the three modes, and each listed mode is asserted by behaviour: `vector`
+     * leaves out the passage only the keyword leg ranks, `keyword` ranks by
+     * the query's words alone, `hybrid` answers what the default answers when
+     * it is the default. The `keyword` case needs `keywordLeg`; the `vector`
+     * case holds for a store with no keyword leg too, so a vector-only store
+     * (`modes: ['vector']`) attests.
+     * Absent: `false`.
+     */
+    retrieval?: boolean;
   };
 }
 
@@ -510,6 +533,7 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       expect(typeof adapter.beginBuild === 'function').toBe(opts.implements.builds);
       expect(typeof adapter.completeBuild === 'function').toBe(opts.implements.builds);
       expect(typeof adapter.dropSource === 'function').toBe(opts.implements.dropSource);
+      expect(adapter.capabilities?.retrieval !== undefined).toBe(opts.implements.retrieval === true);
       if (opts.implements.generations) {
         expect(opts.implements.builds && opts.implements.refusesOtherFingerprint).toBe(true);
       }
@@ -568,6 +592,81 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       });
     }
 
+    if (opts.implements.retrieval === true) {
+      describe('retrieval modes (ADR-0161, the dated note of 2026-11-30 under K8)', () => {
+        it('reports the modes it runs, each once and each one of the three, and a default it lists', async () => {
+          const adapter: IKnowledgeAdapter = await make();
+          const report = adapter.capabilities?.retrieval;
+          expect(report).toBeDefined();
+          if (report === undefined) return;
+          expect(report.modes.length).toBeGreaterThan(0);
+          expect(new Set(report.modes).size).toBe(report.modes.length);
+          for (const mode of report.modes) expect(KNOWLEDGE_RETRIEVAL_MODES).toContain(mode);
+          expect(report.modes).toContain(report.default);
+        });
+
+        /**
+         * The keyword-leg fixture: five passages hold the question's
+         * characters one by one (a bag-of-words embedder ranks them first by
+         * vector) and none of its words; one passage holds its figure and
+         * words, which the vector leg alone ranks below `topK`.
+         */
+        const QUESTION = '出差住宿费超标的话2000元以下除外的情况还要部门经理审批吗';
+        async function seeded(): Promise<{ adapter: IKnowledgeAdapter; a: KnowledgeSource; listed: readonly string[]; byDefault: string }> {
+          const adapter: IKnowledgeAdapter = await make();
+          const a = objectSource('retrieval_modes');
+          const spread = ['a', 'b', 'c', 'd', 'e'].map((n) =>
+            doc(a, `spread_${n}`, `出 差 住 宿 费 超 标 部 门 经 理 审 批 情 况 ${n}`),
+          );
+          await adapter.upsert([...spread, doc(a, 'clause', '采购单笔金额2000元以下除外，其余一律公开招标')], ctxOf(a));
+          const report = adapter.capabilities?.retrieval;
+          return { adapter, a, listed: report?.modes ?? [], byDefault: report?.default ?? '' };
+        }
+        const nonIncreasing = (hits: Array<{ score: number }>) => {
+          for (let i = 1; i < hits.length; i++) expect(hits[i - 1].score).toBeGreaterThanOrEqual(hits[i].score);
+        };
+
+        it('`vector` runs the vector leg alone: the passage only the keyword leg ranks is not answered', async () => {
+          const { adapter, a, listed } = await seeded();
+          if (!listed.includes('vector')) return;
+          const hits = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: 'vector' } });
+          expect(hits.map((h) => h.documentId)).not.toContain(`${a.name}:clause`);
+          nonIncreasing(hits);
+          // The vector leg still runs: a passage's own text ranks that passage first.
+          const own = await adapter.search('出 差 住 宿 费 超 标 部 门 经 理 审 批 情 况 c', { source: a, topK: 3, retrieval: { mode: 'vector' } });
+          expect(own[0]?.documentId).toBe(`${a.name}:spread_c`);
+          nonIncreasing(own);
+        });
+
+        it('`keyword` runs the keyword leg alone: only the passage holding the question\'s words is answered', async () => {
+          const { adapter, a, listed } = await seeded();
+          if (!listed.includes('keyword')) return;
+          expect(opts.implements.keywordLeg, 'the keyword case reads the keyword-leg fixture').toBe(true);
+          const hits = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: 'keyword' } });
+          expect(hits.map((h) => h.documentId)).toEqual([`${a.name}:clause`]);
+          // A query with no word any passage holds answers nothing under keyword alone.
+          expect(await adapter.search('zzqx', { source: a, topK: 3, retrieval: { mode: 'keyword' } })).toEqual([]);
+        });
+
+        it('`hybrid` ranks both legs; as the default it answers exactly what a search without the member answers', async () => {
+          const { adapter, a, listed, byDefault } = await seeded();
+          if (!listed.includes('hybrid')) return;
+          const hybrid = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: 'hybrid' } });
+          nonIncreasing(hybrid);
+          if (opts.implements.keywordLeg) expect(hybrid.map((h) => h.documentId)).toContain(`${a.name}:clause`);
+          if (byDefault === 'hybrid') {
+            expect(hybrid).toEqual(await adapter.search(QUESTION, { source: a, topK: 3 }));
+          }
+        });
+
+        it('the default mode, handed explicitly, answers exactly what a search without the member answers', async () => {
+          const { adapter, a, byDefault } = await seeded();
+          const explicit = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: byDefault as 'vector' } });
+          expect(explicit).toEqual(await adapter.search(QUESTION, { source: a, topK: 3 }));
+        });
+      });
+    }
+
     if (opts.implements.organizationIds) {
       describe('organizationIds (ADR-0161 K8, item 9)', () => {
         /** B's document outranks A's; a third document carries no organization. */
@@ -612,6 +711,74 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
         });
       });
     }
+
+    // objectstack#38692 phase 1a.
+    describe('the retrieval mode through KnowledgeService.search', () => {
+      const ROWS: Row[] = [{ id: 'r1', body: 'alpine meadow harbour', status: 'published' }];
+      const withMode = (id: string, mode?: KnowledgeRetrievalMode): KnowledgeSource =>
+        objectSource(id, mode === undefined ? {} : { retrieval: { mode } });
+
+      it('no mode declared: the adapter is handed its own default, or nothing when it reports no modes', async () => {
+        const source = withMode('mode_default');
+        const h = await serviceOver(make, ROWS, source);
+        await h.svc.reindexSource(source.name);
+        await h.svc.search('alpine meadow', { topK: 1, executionContext: SYSTEM });
+        const report = h.adapter.capabilities?.retrieval;
+        expect(lastOf(h.searched)?.retrieval).toEqual(report === undefined ? undefined : { mode: report.default });
+      });
+
+      for (const mode of KNOWLEDGE_RETRIEVAL_MODES) {
+        it(`'${mode}' declared: handed to the adapter when it lists it; when it does not, refused at registration in code and at every search, and a published item still indexes`, async () => {
+          const source = withMode(`mode_${mode}`, mode);
+          const probe: IKnowledgeAdapter = await make();
+          const listed = probe.capabilities?.retrieval?.modes.includes(mode) === true;
+          if (listed) {
+            const h = await serviceOver(make, ROWS, source);
+            await h.svc.reindexSource(source.name);
+            await h.svc.search('alpine meadow', { topK: 1, executionContext: SYSTEM });
+            expect(lastOf(h.searched)?.retrieval).toEqual({ mode });
+            return;
+          }
+          // Its adapter already registered: registration refuses it.
+          const refused = await serviceOver(make, ROWS, source).then(
+            () => undefined,
+            (err: unknown) => err,
+          );
+          expect(refused).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+          // Registered before its store: it still indexes, and every search refuses it, never run another way.
+          const svc = new KnowledgeService({ dataEngine: rowsEngine(ROWS) });
+          svc.registerSource(source);
+          const adapter: IKnowledgeAdapter = await make();
+          const search = vi.spyOn(adapter, 'search');
+          svc.registerAdapter('under_test', adapter);
+          expect(await svc.reindexSource(source.name)).toMatchObject({ ok: true, indexed: 1 });
+          expect(svc.reportUnsupportedRetrieval()).toEqual([source.name]);
+          // The only source asked for is refused, so the search answers the refusal, naming it.
+          const alone = await svc.search('alpine meadow', { topK: 1, executionContext: SYSTEM }).catch((e: unknown) => e);
+          expect(alone).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+          expect((alone as { refused?: unknown }).refused).toEqual([
+            expect.objectContaining({ sourceId: source.name, code: 'SERVICE_UNAVAILABLE', status: 503 }),
+          ]);
+          expect(search).not.toHaveBeenCalled();
+
+          // A published item, loaded after its store started (the loader's door): never refused
+          // there, it is registered and indexes, and the boot's reading and every search refuse it.
+          const published = new KnowledgeService({ dataEngine: rowsEngine(ROWS) });
+          const store: IKnowledgeAdapter = await make();
+          const storeSearch = vi.spyOn(store, 'search');
+          published.registerAdapter('under_test', store);
+          published.registerMetadataSource(source);
+          expect(published.getSource(source.name)).toBeDefined();
+          expect(await published.reindexSource(source.name)).toMatchObject({ ok: true, indexed: 1 });
+          expect(published.reportUnsupportedRetrieval()).toEqual([source.name]);
+          const refusedSearch = await published
+            .search('alpine meadow', { topK: 1, executionContext: SYSTEM })
+            .catch((e: unknown) => e);
+          expect(refusedSearch).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+          expect(storeSearch).not.toHaveBeenCalled();
+        });
+      }
+    });
 
     describe('the organization filter through KnowledgeService.search', () => {
       for (const posture of ['isolated', 'group'] as const) {

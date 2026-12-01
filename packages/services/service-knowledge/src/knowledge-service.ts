@@ -22,6 +22,7 @@ import {
 } from './knowledge-source-registry.js';
 import type { KnowledgeAdmissionDeps } from './knowledge-source-admission.js';
 import type { SearchScopeEntry } from './knowledge-search-scope.js';
+import type { KnowledgeRetrievalReading } from './knowledge-retrieval-mode.js';
 import type {
   KnowledgeBuildFence,
   KnowledgeBuildProgress,
@@ -283,6 +284,28 @@ export class KnowledgeService implements IKnowledgeService {
    */
   reportUnmountedAdapters(): string[] {
     return KnowledgeSourcesFacet.reportUnmountedAdapters.call(knowledgeServiceHost.of(this));
+  }
+
+  /**
+   * Say once, at `error`, which registered sources declare a retrieval mode
+   * (`source.retrieval.mode`) their mounted adapter does not run — the boot's
+   * reading, taken beside {@link reportUnmountedAdapters} (#38692 phase 1a,
+   * refusal point 3). Every search of such a source lists it in `refused`;
+   * it is still indexed. Answers the sources named.
+   */
+  reportUnsupportedRetrieval(): string[] {
+    return KnowledgeSourcesFacet.reportUnsupportedRetrieval.call(knowledgeServiceHost.of(this));
+  }
+
+  /**
+   * `source`'s retrieval mode as the operator reads it: the mode it declares,
+   * the one its searches run and where that came from, the modes its adapter
+   * runs, and whether its searches are refused (`knowledge-retrieval-mode.ts`).
+   * `undefined` while its adapter is not placed or not mounted. For a status
+   * answer, never for a search's answer.
+   */
+  describeRetrieval(source: KnowledgeSource): KnowledgeRetrievalReading | undefined {
+    return KnowledgeSourcesFacet.describeRetrieval.call(knowledgeServiceHost.of(this), source);
   }
 
   listAdapters(): string[] {
@@ -978,16 +1001,21 @@ export class KnowledgeService implements IKnowledgeService {
    * Each source is searched under the fingerprint the service expects of its
    * index ({@link planIndex}). An adapter whose index holds another — the
    * source needs a rebuild, or is being rebuilt — refuses with an ADR-0112
-   * coded error, and so may any adapter for a reason it codes. A coded refusal
-   * is not logged and dropped like a failure: the sources that can be searched
-   * answer, and when NONE can, the call is refused whole — this method throws
-   * a coded error naming each refused source with its code. When some answer,
+   * coded error, and so may any adapter for a reason it codes. An adapter
+   * that throws without both an ADR-0112 `code` and `status` (an embedder
+   * that cannot be reached, a timeout outside the store) is refused too, as
+   * `SERVICE_UNAVAILABLE` (503) under a platform sentence naming the source;
+   * its own message goes to the operator's `error` line only. No refused
+   * source is answered as no hits: the sources that can be searched answer,
+   * and when NONE can, the call is refused whole — this method throws a coded
+   * error naming each refused source with its code, its own `code` and
+   * `status` those of the first refusal in source order. When some answer,
    * the hits are theirs. A source that answers the first round and refuses the
    * refill is refused for the whole search, its first-round hits dropped: no
-   * source is both answered and named as refused. A refused source is named
-   * with its code and the adapter's one-sentence message; the adapter's
-   * `remedy`, operator text such as the SQL to run, goes to the `warn` log
-   * with it and never to the caller. The
+   * source is both answered and named as refused. A source refused with a
+   * code is named with that code and the adapter's one-sentence message; the
+   * adapter's `remedy`, operator text such as the SQL to run, goes to the
+   * `warn` log with it and never to the caller. The
    * return type of `IKnowledgeService.search` has no place to name them, so a
    * caller that must name them to its own caller (the `search_knowledge` tool)
    * reads {@link searchWithRefusals}.
@@ -998,10 +1026,11 @@ export class KnowledgeService implements IKnowledgeService {
 
   /**
    * {@link search}, answering the refused sources beside the hits: each
-   * source whose adapter refused with an ADR-0112 coded error, with its code.
-   * Throws a coded error when no source could be searched and at least one
-   * refused (the call refused whole, ADR-0161 K7, rule 5); the thrown error's
-   * `refused` lists them all.
+   * source whose adapter refused with an ADR-0112 coded error, with its code,
+   * and each whose adapter threw without one, as `SERVICE_UNAVAILABLE` (503)
+   * under a platform sentence. Throws a coded error when no source could be
+   * searched and at least one refused (the call refused whole, ADR-0161 K7,
+   * rule 5); the thrown error's `refused` lists them all.
    */
   searchWithRefusals(query: string, opts?: KnowledgeSearchOptions): Promise<KnowledgeSearchReport> {
     return KnowledgeSearchFacet.searchWithRefusals.call(knowledgeServiceHost.of(this), query, opts);
@@ -1481,8 +1510,10 @@ export class KnowledgeService implements IKnowledgeService {
    * are held like every other source), and the engine's own write is
    * admitted, so a shipped source still installs and is held.
    *
-   * `options.door` words the sentences for the door that asks (the gates and
-   * the status and code are the same at both): `save`, the default, for a
+   * `options.door` words the sentences for the door that asks, and decides
+   * whether the held refusal above applies (it does at `save`, never at
+   * `duplicate`; the gates, and their status and code, are the same at
+   * both): `save`, the default, for a
    * door that saves one item; `duplicate` for the package duplicate, which
    * copies a package's sources. Its caller is told the source cannot be
    * copied and to duplicate the package again, never to save the source, and

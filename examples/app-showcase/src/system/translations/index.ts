@@ -574,14 +574,19 @@ export const ShowcaseTranslationBundle = {
           showcase_quick_view: { label: '快速查看' },
           showcase_log_time: { label: '记录工时' },
           showcase_new_task: { label: '新建任务' },
+          // One door per layout form of `ui/forms/task.form.ts` (ADR-0159 D1).
+          showcase_new_task_tabbed: { label: '新建任务（分页）' },
+          showcase_new_task_wizard: { label: '新建任务（向导）' },
+          showcase_edit_task_tabs: { label: '分页编辑' },
+          showcase_quick_edit_task: { label: '快速编辑' },
           showcase_archive_task: {
             label: '归档',
             successMessage: "{{ record.title | default:'任务' }}已归档（演示——未修改任何数据）。",
             disabledReason: '请先将任务标记为完成。',
           },
         },
-        // Section headings of the six form-view projections in
-        // `ui/views/task.view.ts` (edit / tabbed / wizard / split / quick).
+        // Section headings of the task's `form` items in
+        // `ui/forms/task.form.ts` (form / tabbed / wizard / split / quick).
         // Each section there declares a stable `name`, which is the only
         // thing that makes the heading translatable — `ObjectForm` looks it
         // up as `objects.showcase_task._sections.<name>.label` and otherwise
@@ -599,7 +604,7 @@ export const ShowcaseTranslationBundle = {
           step_basics: { label: '基本信息' },
           step_assign: { label: '指派' },
           step_schedule: { label: '排期' },
-          // the `split` form view (tabbed since ADR-0050 made `type` a layout)
+          // the `split` form (tabbed since ADR-0050 made `type` a layout)
           split_task: { label: '任务' },
           split_schedule: { label: '排期' },
           // quick (#8231 remainder)
@@ -891,16 +896,10 @@ export const ShowcaseTranslationBundle = {
         _views: {
           default: { label: '客户询问' },
           triage: { label: '询问分流' },
-          // The public web-to-lead form's thank-you panel — the confirmation
-          // an anonymous visitor reads after submitting `/forms/contact-us`.
-          contact: {
-            submitBehavior: { title: '感谢您！', message: '我们已收到您的留言，专员会尽快与您联系。' },
-          },
         },
         // The public web-to-lead form's single section
-        // (`ui/views/inquiry.view.ts` `formViews.contact`). Declares a stable
-        // `name`, the only thing that makes the heading translatable
-        // (#8231).
+        // (`ui/forms/inquiry.form.ts`). Declares a stable `name`, the only
+        // thing that makes the heading translatable (#8231).
         _sections: {
           tell_us_about_yourself: { label: '介绍一下您自己' },
           // The authored `form` item's section (`ui/forms/feedback.form.ts`).
@@ -1372,9 +1371,13 @@ export const ShowcaseTranslationBundle = {
     // page heading: each reads the word its sidebar entry already uses
     // (`apps.showcase_app.navigation`), so the heading matches the link that
     // opened it.
-    // [ADR-0159 D8] The showcase's authored `form` item (`forms.<name>`),
-    // src/ui/forms/feedback.form.ts — read before any `_views` tail.
+    // [ADR-0159 D8] The showcase's `form` items (`forms.<name>`), src/ui/forms/.
     forms: {
+      // The public web-to-lead form's thank-you panel — the confirmation an
+      // anonymous visitor reads after submitting `/forms/contact-us`.
+      'showcase_inquiry.contact': {
+        submitBehavior: { title: '感谢您！', message: '我们已收到您的留言，专员会尽快与您联系。' },
+      },
       'showcase_inquiry.feedback': {
         label: '提交反馈',
         submitBehavior: {

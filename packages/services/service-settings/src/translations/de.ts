@@ -534,7 +534,10 @@ export const de: PlatformTranslationData = {
         observability: { title: 'Beobachtbarkeit' },
         embedder: {
           title: 'Embedder',
-          description: 'Text→Vektor-Anbieter für Wissensquellen und RAG. Unabhängig vom Chat-Anbieter oben.',
+          description:
+            'Text→Vektor-Anbieter für Wissensquellen und RAG. Unabhängig vom Chat-Anbieter oben. ' +
+            'Sobald ein Anbieter gespeichert und der Server neu gestartet ist, werden die Inhaltsfelder, die jede Wissensquelle ' +
+            'aufführt, für jede passende Zeile an diesen Anbieter gesendet, der sie abrechnet.',
         },
       },
       keys: {

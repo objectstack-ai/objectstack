@@ -117,6 +117,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Execução do registro",
         help: "Execução de automação que carrega o registro desta solicitação."
       },
+      between_steps_json: {
+        label: "Entre etapas",
+        help: "Nós do fluxo que ficam entre duas etapas da aprovação à qual esta solicitação pertence."
+      },
+      unjudged_since: {
+        label: "Não avaliada desde",
+        help: "Quando esta solicitação foi decidida, enquanto o que segue a decisão ainda não foi avaliado."
+      },
       node_config_json: {
         label: "Configuração do nó",
         help: "Instantâneo da configuração do nó de aprovação (aprovadores/comportamento) para solicitações conduzidas por nó."

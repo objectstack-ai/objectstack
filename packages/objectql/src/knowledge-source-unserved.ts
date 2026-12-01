@@ -20,7 +20,10 @@
  * The remedy it names is the one an author's save is refused with on such a
  * deployment (`authoredKnowledgeSourceRefusal`, `@objectstack/metadata-core`):
  * `requires: ['knowledge']` in the stack, then a restart, since the service is
- * composed at boot and never while the process runs. The items this line
+ * composed at boot and never while the process runs; then an embedder
+ * provider saved and one more restart, since a service the stack requires is
+ * enabled only with an embedder, and its embedder settings exist only once
+ * the service is mounted (ADR-0161 K8, the dated note on item 12). The items this line
  * finds are ones the stack does not ship, since a `knowledgeSources` entry
  * mounts the service by itself: they arrived by the engine's own write,
  * which is never refused (a package
@@ -56,14 +59,16 @@ export function describeUnservedKnowledgeSources(names: readonly string[], servi
 }
 
 /**
- * What mounts the service for an item on a deployment that runs none: the
- * token (or the plugin, for a host that composes its own kernel), then a
- * restart. The same remedy an author's save there is refused with.
+ * What mounts the service for an item on a deployment that runs none and
+ * serves the item: the token (or the plugin, for a host that composes its own
+ * kernel), a restart, then an embedder provider and one more restart. The
+ * same remedy an author's save there is refused with.
  */
 const UNSERVED_REMEDY =
-  "Declare requires: ['knowledge'] in the stack and restart — the service and the deployment's store are mounted " +
-  'at boot, never while the process runs — or, on a host that composes its own kernel, add KnowledgeServicePlugin ' +
-  '(@objectstack/service-knowledge) and a knowledge store;';
+  "Declare requires: ['knowledge'] in the stack and restart, then save an embedder provider and restart again — " +
+  "the service and the deployment's store are mounted at boot, never while the process runs, and the service the " +
+  'stack requires serves only once an embedder is configured — or, on a host that composes its own kernel, add ' +
+  'KnowledgeServicePlugin (@objectstack/service-knowledge) and a knowledge store;';
 
 /** What {@link announceUnservedKnowledgeSources} reads of its host. */
 export interface UnservedKnowledgeSourcesHost {

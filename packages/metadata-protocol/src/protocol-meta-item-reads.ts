@@ -72,7 +72,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
-import { canonicalIsoInstant } from './sys-metadata-repository.js';
+import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
 /**
  * [ADR-0150 D3, #32244] The package-scoped refusal `error` carries — the
@@ -1033,18 +1033,26 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // The package-less binding ({@link packagelessReadAddress}'s), selected
     // from those rows; the `version` below ({@link readVersionToken})
     // takes the same binding instead of reading it again.
-    const packagelessAddressed = readState === 'active' && !request.packageId
+    const packagelessRows = readState === 'active' && !request.packageId
         ? await host.packagelessAddress(
             PLURAL_TO_SINGULAR[request.type] ?? request.type, request.name, member, 'active', activeRows,
         )
         : undefined;
+    // [#33904, ADR-0150 D4, ruling 6942962369] …except that the
+    // environment's own action, a package-unbound row on an object no
+    // package's row binds ({@link holdsEnvironmentOwnAction}), is a second
+    // item of the name, never a package's customization: the read naming no
+    // package serves it, and its `version`, where it served the one package
+    // the rows are bound to.
+    const environmentAction = packagelessRows !== undefined && holdsEnvironmentOwnAction(request.type, activeRows ?? []);
+    const packagelessAddressed = environmentAction ? { ...packagelessRows, packageId: null } : packagelessRows;
     const packagelessBinding = packagelessAddressed?.packageId;
     // [#28238] The content, though, is {@link packagelessContentPackage}'s:
     // the code package that ships the name is a candidate too, so a row
     // another package stored under the name is not served for it.
     // [#32662] A pair address admitted at the one base whose stored row holds
     // the name serves that base's stored content ({@link admitExactQualifier}).
-    const contentPackageId = exactAddress?.storedRowBase ?? (request.packageId || (packagelessAddressed
+    const contentPackageId = exactAddress?.storedRowBase ?? (request.packageId || (environmentAction ? null : packagelessAddressed
         ? packagelessContentPackage(packagelessAddressed, host.shippedArtifactsOf(request.type, request.name))
         : undefined));
 

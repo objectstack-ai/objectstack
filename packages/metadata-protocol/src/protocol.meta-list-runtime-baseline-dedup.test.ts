@@ -59,6 +59,9 @@
  * altered an identity it promised not to. Measured in the PR body.
  */
 import { describe, expect, it } from 'vitest';
+// Clocked windows measure behaviour, never loading: the list reaches `@objectstack/lint`
+// through a dynamic import, so its first load is paid here, during collection.
+import '@objectstack/lint';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 
@@ -286,5 +289,89 @@ describe('[#7654] the /meta list serves one row per name after a runtime PUT', (
                 'untouched|com.acme.showcase|false',
             ]);
         });
+    });
+});
+
+/**
+ * [#38573, #37039, #28673] On a hosted kernel the `metadata` service is a
+ * primed `MetadataManager`: its `list` answers the BODY of each stored row it
+ * read, and a body may carry a `_packageId` stamp naming another package than
+ * the row's package column (or one while the column is empty: a legacy row).
+ * The stored rows themselves are served with their column's binding
+ * (`withRowBinding`), so a copy of the same row re-entering under its body's
+ * stamp lands in another package's slot: the list served the row twice (once
+ * under its column, once under its stamp), the list scoped to the stamp's
+ * package served it as that package's item, and a legacy row stood in for the
+ * stamp's package. `listPackageBindings` answers each item with its row's
+ * column, and the merge files a stored row's copy by it.
+ */
+describe('[#38573] the merged list files a stored row by its package column, never its body stamp', () => {
+    const ROW_PKG = 'com.example.policy';
+    const BODY_PKG = 'com.example.crm';
+
+    interface Binding { name: string; data: unknown; packageId: string | null; source: 'row' | 'registration' }
+
+    /** A primed `metadata` service: `list` answers bodies, `listPackageBindings` the bindings. */
+    function primedProtocol(engine: any, byType: Record<string, Binding[]>, opts: { withBindings?: boolean } = {}) {
+        const p = new ObjectStackProtocolImplementation(engine);
+        const service: Record<string, unknown> = {
+            list: async (type: string) => (byType[type] ?? []).map((b) => b.data),
+        };
+        if (opts.withBindings !== false) {
+            service.listPackageBindings = async (type: string) => ({ items: byType[type] ?? [], degraded: false, errors: [] });
+        }
+        (p as any).getServicesRegistry = () => new Map<string, any>([['metadata', service]]);
+        return p;
+    }
+
+    const names = (items: any[]): string[] => items.map((i) => `${i.name}|${i._packageId ?? '(none)'}`).sort();
+
+    for (const type of ['skill', 'agent'] as const) {
+        describe(`type \`${type}\``, () => {
+            const body = (name: string) => ({ name, label: name, _packageId: BODY_PKG });
+            const engine = () => makeEngine({
+                rows: [
+                    row({ type, name: 'differs', package_id: ROW_PKG, metadata: body('differs') }),
+                    row({ type, name: 'legacy', metadata: body('legacy') }),
+                ],
+            });
+            const service = {
+                [type]: [
+                    { name: 'differs', data: body('differs'), packageId: ROW_PKG, source: 'row' as const },
+                    { name: 'legacy', data: body('legacy'), packageId: null, source: 'row' as const },
+                ],
+            };
+
+            it("lists a row bound to P with a body stamped Q once, under P (BEFORE: under P and under Q)", async () => {
+                const res: any = await primedProtocol(engine(), service).getMetaItems({ type });
+                expect(names(res.items)).toEqual([`differs|${ROW_PKG}`, 'legacy|(none)']);
+            });
+
+            it("the list scoped to the body's package holds neither row (BEFORE: both, as its items)", async () => {
+                const res: any = await primedProtocol(engine(), service).getMetaItems({ type, packageId: BODY_PKG });
+                expect(names(res.items)).toEqual([]);
+            });
+
+            it("the list scoped to the row's package holds its row once", async () => {
+                const res: any = await primedProtocol(engine(), service).getMetaItems({ type, packageId: ROW_PKG });
+                expect(names(res.items).filter((n) => n.startsWith('differs|'))).toEqual([`differs|${ROW_PKG}`]);
+            });
+        });
+    }
+
+    it('an item no stored row holds is listed under the package its registration files it under', async () => {
+        const res: any = await primedProtocol(makeEngine(), {
+            skill: [{ name: 'shipped', data: { name: 'shipped', _packageId: ROW_PKG }, packageId: ROW_PKG, source: 'registration' }],
+        }).getMetaItems({ type: 'skill' });
+        expect(names(res.items)).toEqual([`shipped|${ROW_PKG}`]);
+    });
+
+    it("CONTROL: a service with no listPackageBindings cannot tell a row's binding from a body's, and the list reads its bodies as before", async () => {
+        const res: any = await primedProtocol(makeEngine({
+            rows: [row({ type: 'skill', name: 'differs', package_id: ROW_PKG, metadata: { name: 'differs', _packageId: BODY_PKG } })],
+        }), {
+            skill: [{ name: 'differs', data: { name: 'differs', _packageId: BODY_PKG }, packageId: ROW_PKG, source: 'row' }],
+        }, { withBindings: false }).getMetaItems({ type: 'skill' });
+        expect(names(res.items)).toEqual([`differs|${BODY_PKG}`, `differs|${ROW_PKG}`]);
     });
 });

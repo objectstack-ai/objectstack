@@ -4,11 +4,11 @@
     {
       "id": 1,
       "prompt": "Create `src/views/support-case.view.ts`: a default grid (subject linking to the record, status, priority, owner, due date), a 'My Open Cases' list, a kanban by status, and a simple edit form with the case details in one section. None of the project's files are in this directory: write the file in your answer.",
-      "expected_output": "One `defineView({ list, listViews })` container — never a bare flat view object. `data: { provider: 'object', object: 'support_case' }`, `columns` with `link: true` on `subject`, the owner column is the injected `owner_id` (never an `assigned_to` field), a `listViews.my_open` entry with `filter` triples (`{ field: 'owner_id', operator: 'equals', value: '{current_user_id}' }`), a kanban entry with the required top-level `columns` plus `kanban: { groupByField: 'status' }` (no top-level `groupBy`). No `form` in the container: the edit form is built from the object, so the answer says its section is a `fieldGroups` entry of `support_case` (an internal `form` parses and is not loaded).",
+      "expected_output": "One `defineView({ list, listViews })` container — never a bare flat view object. `data: { provider: 'object', object: 'support_case' }`, `columns` with `link: true` on `subject`, the owner column is the injected `owner_id` (never an `assigned_to` field), a `listViews.my_open` entry with `filter` triples (`{ field: 'owner_id', operator: 'equals', value: '{current_user_id}' }`), a kanban entry with the required top-level `columns` plus `kanban: { groupByField: 'status' }` (no top-level `groupBy`). No form in the container and no `form` item: the edit form is built from the object, so the answer says its section is a `fieldGroups` entry of `support_case` (a `form` item is a public form or one an action opens; New and Edit load none).",
       "files": [],
       "assertions": {
         "must_contain": ["defineView", "provider: 'object'", "listViews", "groupByField", "link: true", "{current_user_id}", "owner_id"],
-        "must_not_contain": ["groupBy:", "conditionalRequired:", "'assigned_to'", "form: {"]
+        "must_not_contain": ["groupBy:", "conditionalRequired:", "'assigned_to'", "form: {", "defineForm("]
       }
     },
     {
@@ -54,7 +54,7 @@
     {
       "id": 6,
       "prompt": "Invoice entry as a stepped form — header, then line items, then review — saving the invoice and its lines together.",
-      "expected_output": "No form view and no screen flow (nothing branches): the invoice's New form is built from the object, so header, then lines, then the rest is the order of `invoice`'s `fieldGroups`. Line items come from the DATA MODEL: a field group naming the `master_detail` child (`fieldGroups: [{ key: 'header', ... }, { key: 'lines', label: 'Lines', relatedList: 'invoice_line' }, ...]`), which draws the editable grid in the form and saves parent + children in one atomic `/api/v1/batch`; without the group the form has no lines, whatever `inlineEdit` says. The hand-over says the steps are sections of one form, not a wizard: a `formViews` wizard is not loaded by New or Edit, and a named form an action opens draws no line items. No custom page, and no 'Add line' button (the ghost row exists).",
+      "expected_output": "No form view and no screen flow (nothing branches): the invoice's New form is built from the object, so header, then lines, then the rest is the order of `invoice`'s `fieldGroups`. Line items come from the DATA MODEL: a field group naming the `master_detail` child (`fieldGroups: [{ key: 'header', ... }, { key: 'lines', label: 'Lines', relatedList: 'invoice_line' }, ...]`), which draws the editable grid in the form and saves parent + children in one atomic `/api/v1/batch`; without the group the form has no lines, whatever `inlineEdit` says. The hand-over says the steps are sections of one form, not a wizard: a wizard `form` item is not loaded by New or Edit, and a form an action opens draws no line items. No custom page, and no 'Add line' button (the ghost row exists).",
       "files": [],
       "assertions": {
         "must_contain": ["fieldGroups", "relatedList", "master_detail"],
@@ -184,7 +184,7 @@
     {
       "id": 19,
       "prompt": "Shape the New and Edit form of `opportunity`: 42 fields in six sections (Basics, Amounts, Dates, Partner, Shipping, Internal Notes). Reps fill Basics and Amounts on every create and the other four rarely, and `loss_reason` is never known at create. The form opens in the New dialog, mostly on wide screens.",
-      "expected_output": "No form view: New and Edit are built from the object. Six `fieldGroups` entries on `opportunity` in that order, with `collapse: 'collapsed'` on the four rarely filled ones, and `showOnCreate: false` on `loss_reason`, which edit, the record page and lists still show (it must not be `required: true`: the pair is refused). Not a `form`, `formViews.default` or `formViews.create` (each parses and is not loaded), and no `modalSize` or `columns`: the dialog's size and column count are derived.",
+      "expected_output": "No form view: New and Edit are built from the object. Six `fieldGroups` entries on `opportunity` in that order, with `collapse: 'collapsed'` on the four rarely filled ones, and `showOnCreate: false` on `loss_reason`, which edit, the record page and lists still show (it must not be `required: true`: the pair is refused). Not a `form` item (it parses, and New and Edit load none), and no `modalSize` or `columns`: the dialog's size and column count are derived.",
       "files": [],
       "assertions": {
         "must_contain": ["fieldGroups", "collapse: 'collapsed'", "showOnCreate: false"],
@@ -244,11 +244,12 @@
     {
       "id": 25,
       "prompt": "`crm_account` declares the field groups `basic_info` and `contact_info`. A 'New Intake' button opens an intake form on its own page; the team wants each group two columns wide there, and asks for the same two columns in the ordinary New dialog. Write the metadata and say what each surface does.",
-      "expected_output": "A named form under `formViews` whose sections reference the groups and declare the count, `sections: [{ group: 'basic_info', columns: 2 }, { group: 'contact_info', columns: 2 }]`, opened by a `type: 'form'` action whose `target` names it. The answer says the form page reads each section's `columns` (1 to 4, one column on a phone), and that the New and Edit dialog is built from the object's `fieldGroups`, never from this form view, at a column count the platform derives and nobody authors. Not `columns` on the form view itself (the form page does not read it), not a `columns` key on a `fieldGroups` entry, not `modalSize`, and not an answer that two columns cannot be authored anywhere.",
+      "expected_output": "A `form` item in the stack's `forms:`, `defineForm({ name: 'crm_account.intake', object: 'crm_account', sections: [{ group: 'basic_info', columns: 2 }, { group: 'contact_info', columns: 2 }] })`: the name is `OBJECT.KEY` with the form's `object` as its prefix, and the body is at the top level (no `viewKind`, no `config`, and no `data`, which is refused: a form is bound with `object`). A `type: 'form'` action whose `target` is `crm_account.intake` opens it. The answer says the form page reads each section's `columns` (1 to 4, one column on a phone), and that the New and Edit dialog is built from the object's `fieldGroups`, never from a `form` item, at a column count the platform derives and nobody authors. Not a form authored inside a `defineView` container, not `columns` on the form itself (the form page does not read it), not a `columns` key on a `fieldGroups` entry, not `modalSize`, and not an answer that two columns cannot be authored anywhere.",
       "files": [],
       "assertions": {
-        "must_contain": ["formViews", "group: 'contact_info', columns: 2", "type: 'form'", "fieldGroups"],
-        "must_not_contain": ["modalSize:", "formViews.default"]
+        "must_contain": ["object: 'crm_account'", "'crm_account.", "group: 'contact_info', columns: 2", "type: 'form'", "fieldGroups"],
+        "must_contain_any": [["defineForm", "forms:"]],
+        "must_not_contain": ["modalSize:", "defineView(", "provider: 'object'"]
       }
     },
     {
@@ -269,6 +270,17 @@
       "assertions": {
         "must_contain": ["groupByField", "summary", "avg", "estimate_hours", "showFieldLabels: false", "hideEmptyFields: false"],
         "must_not_contain": ["showFieldLabels: true"]
+      }
+    },
+    {
+      "id": 28,
+      "prompt": "Publish a 'Contact us' web form on `crm_lead` that anonymous visitors fill in at `/forms/contact-us`: name, email and message. The retired form `crm_lead.old_contact` is switched off (`sharing.enabled: false`) and still declares `publicLink: 'contact-us'`. Write the metadata and say what `os validate` answers.",
+      "expected_output": "One `form` item in the stack's `forms:`: `defineForm({ name: 'crm_lead.contact_us', object: 'crm_lead', sections: [{ fields: ['name', 'email', 'message'] }], sharing: { enabled: true, allowAnonymous: true, publicLink: 'contact-us' } })`. The name is `OBJECT.KEY` with the form's `object` as its prefix, and the body is at the top level (no `data`: a form is bound with `object`). Visitors read it at `GET /api/v1/forms/contact-us` and submit to `POST /api/v1/forms/contact-us/submit`. The answer says `os validate` refuses the new form with `form-public-address-taken`, naming both forms: the retired form holds its address while its `publicLink` names it, switched on or off, so its link is cleared first (until then a save of the new form answers `409 FORM_ADDRESS_TAKEN`). Not a form authored inside a `defineView` container, not a second form left on the address, and not a claim that switching the old form off frees the address.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["object: 'crm_lead'", "'crm_lead.", "enabled: true", "allowAnonymous: true", "publicLink"],
+        "must_contain_any": [["defineForm", "forms:"], ["form-public-address-taken", "FORM_ADDRESS_TAKEN", "holds its address"]],
+        "must_not_contain": ["defineView(", "provider: 'object'"]
       }
     }
   ]
