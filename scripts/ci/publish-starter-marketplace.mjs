@@ -805,16 +805,16 @@ const SELF_TEST_CASES = [
   },
   {
     label: 'the facet goes on the package upsert as business_functions, in the order the file gives',
-    fixture: { facets: { businessFunctions: ['collaboration', 'sales'] } },
+    fixture: { facets: { businessFunctions: ['customer_service', 'sales', 'collaboration'] } },
     check: async (dir) => {
       const f = fakeFetch([PKG_OK, VER_OK]);
       const r = await run({ appDir: dir, fetchImpl: f.impl });
       const problems = [];
       if (r.code !== 0) problems.push(`exit ${r.code}: ${r.err}`);
       const sent = f.calls[0]?.body?.business_functions;
-      if (JSON.stringify(sent) !== JSON.stringify(['collaboration', 'sales'])) problems.push(`the upsert sent business_functions ${JSON.stringify(sent)}`);
+      if (JSON.stringify(sent) !== JSON.stringify(['customer_service', 'sales', 'collaboration'])) problems.push(`the upsert sent business_functions ${JSON.stringify(sent)}`);
       if (f.calls[1] && 'business_functions' in f.calls[1].body) problems.push('the version body carries business_functions too');
-      if (!r.out.includes('business functions: collaboration, sales (primary collaboration; checked by @objectstack/spec 0.0.0-fixture)')) {
+      if (!r.out.includes('business functions: customer_service, sales, collaboration (primary customer_service; checked by @objectstack/spec 0.0.0-fixture)')) {
         problems.push(`no business-functions line:\n${r.out}`);
       }
       return problems;
