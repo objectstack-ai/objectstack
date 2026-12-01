@@ -55,6 +55,16 @@ import { ensureDefaultOrganizationExists } from '@objectstack/plugin-auth';
 import { assertEngineDeleteDispatch } from '@objectstack/metadata-core';
 import { describeSecurityPluginComposition, type SchemaMigrationComposition } from './schema-migration-plugins.js';
 
+// Pay the first load of what the source under test reaches through dynamic
+// `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+
 let dir: string;
 let file: string;
 let db: Database.Database;

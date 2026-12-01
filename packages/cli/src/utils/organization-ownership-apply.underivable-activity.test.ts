@@ -36,6 +36,17 @@ import {
   type OrganizationOwnershipApplyReport,
 } from './organization-ownership-apply.js';
 
+// Pay the first load of what the source under test reaches through dynamic
+// `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+
 let dir: string;
 let db: Database.Database;
 /** Every write statement the ceremony issued, in order. */
