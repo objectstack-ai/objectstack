@@ -52,6 +52,7 @@ export * from './router.zod';
 export * from './odata.zod';
 export * from './batch.zod';
 export * from './record-page.zod';
+export * from './record-lock.zod';
 export * from './app-bundle.zod';
 export * from './http-cache.zod';
 export * from './errors.zod';
