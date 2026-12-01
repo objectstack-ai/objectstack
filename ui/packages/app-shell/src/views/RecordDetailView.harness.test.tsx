@@ -3870,9 +3870,10 @@ describe('RecordDetailView.approvalActivityLine-35723', () => {
  * the server deletes it and cancels the request; an unheld record keeps it,
  * and so does a locked answer that names no kind (only an answer says so).
  *
- * The page reads the lock through `GET /approvals/records/:object/:id/lock`
- * (no `getRecordPage` on this adapter); the composite payload's half is pinned
- * in `useRecordApprovals.lockSource-37195.test.tsx`.
+ * Since objectstack#37773 the page reads that answer off the data layer's one
+ * lock read (`GET /data/:object/:id/lock`, ADR-0162 D9), under
+ * `lockReason: 'approval'`; the closed reason is pinned in
+ * `RecordDetailView.closedLock-37773` below.
  */
 describe('RecordDetailView.deleteFollowsLockSource-37195', () => {
   restoreAfterBlock();
@@ -3885,7 +3886,7 @@ describe('RecordDetailView.deleteFollowsLockSource-37195', () => {
     managedBy: 'platform',
     fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
   }];
-  const LOCK_PATH = `/approvals/records/${OBJECT_NAME}/${RECORD_ID}/lock`;
+  const LOCK_PATH = `/data/${OBJECT_NAME}/${RECORD_ID}/lock`;
   let lockGets: string[] = [];
 
   function respond(body: unknown): Response {
@@ -3960,11 +3961,11 @@ describe('RecordDetailView.deleteFollowsLockSource-37195', () => {
   });
 
   it('a line held by its master (`lockSource: master`) offers no Delete', async () => {
-    expect(await overflowAfterLockRead({ locked: true, lockSource: 'master' })).not.toContain('Delete');
+    expect(await overflowAfterLockRead({ locked: true, lockSource: 'master', lockReason: 'approval' })).not.toContain('Delete');
   });
 
   it('CONTROL: a record held by its own approval (`lockSource: record`) keeps Delete', async () => {
-    expect(await overflowAfterLockRead({ locked: true, lockSource: 'record' })).toContain('Delete');
+    expect(await overflowAfterLockRead({ locked: true, lockSource: 'record', lockReason: 'approval' })).toContain('Delete');
   });
 
   it('CONTROL: an unheld record keeps Delete, and so does a locked answer that names no kind', async () => {
@@ -3973,5 +3974,189 @@ describe('RecordDetailView.deleteFollowsLockSource-37195', () => {
     __resetRecordApprovalsStore();
     __clearRecordEditableCache();
     expect(await overflowAfterLockRead({ locked: true })).toContain('Delete');
+  });
+});
+
+// ── RecordDetailView.closedLock-37773 ───────────────────────────────────────
+
+/**
+ * objectstack#37773 (ADR-0162 item 4) — the record page reads the data layer's
+ * one lock read (`GET /data/:object/:id/lock`, ADR-0162 D9) and words the
+ * reason from `lockReason`: "closed" is not "in approval".
+ *
+ * - A closed record (its own state, or its master's): Edit drawn greyed with
+ *   the closed sentence, the 「Closed」 chip, no Delete — for either source.
+ * - A record both closed and held reads as closed.
+ * - A reader who may not see the state field: the served object here declares
+ *   no state field at all, and the page still says closed, showing neither the
+ *   field nor a value.
+ * - CONTROL: a record held by its own approval keeps today's page: no Edit,
+ *   Delete kept.
+ * - The approvals-family lock door is not what the affordances read: here it
+ *   answers unlocked throughout.
+ */
+describe('RecordDetailView.closedLock-37773', () => {
+  restoreAfterBlock();
+
+  const OBJECT_NAME = 'os_37773_invoice';
+  const RECORD_ID = 'INV-1';
+  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+  // No `status` field: the reader may not see the state field.
+  const OBJECTS = [{
+    name: OBJECT_NAME,
+    label: 'Invoice',
+    managedBy: 'platform',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+  }];
+  const DATA_LOCK_PATH = `/data/${OBJECT_NAME}/${RECORD_ID}/lock`;
+  const PENDING = {
+    id: 'req_inv', process_name: 'flow:invoice_review', object_name: OBJECT_NAME, record_id: RECORD_ID,
+    status: 'pending', submitter_id: 'u_other', pending_approvers: ['u_manager'], lock_record: true,
+  };
+  let dataLockGets: string[] = [];
+
+  function respond(body: unknown): Response {
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+
+  function stubWire(dataLock: Record<string, unknown>, requests: unknown[] = []) {
+    dataLockGets = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith(DATA_LOCK_PATH)) {
+        dataLockGets.push(url);
+        return respond({ success: true, data: dataLock });
+      }
+      // The approvals-family lock answers unlocked: it decides no affordance.
+      if (url.includes('/approvals/records/')) return respond({ success: true, data: { locked: false } });
+      if (url.includes('/approvals/requests?object=')) return respond({ data: requests });
+      if (url.endsWith('/approvals/requests/req_inv')) return respond(PENDING);
+      if (url.endsWith('/security/explain')) {
+        return respond({ allowed: true, record: { recordId: RECORD_ID, visible: true } });
+      }
+      return respond({ data: [] });
+    }));
+  }
+
+  function headerEdit(): HTMLButtonElement | null {
+    const bar = document.querySelector('[role="toolbar"]');
+    if (!bar) return null;
+    return (Array.from(bar.querySelectorAll('button'))
+      .find((b) => (b.textContent ?? '').trim().toLowerCase() === 'edit') as HTMLButtonElement | undefined) ?? null;
+  }
+
+  /** The reason a greyed header Edit gives: its accessible description, else its title. */
+  function editReason(button: HTMLButtonElement): string {
+    const describedBy = button.getAttribute('aria-describedby');
+    const described = describedBy
+      ? describedBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' ')
+      : '';
+    return `${described} ${button.getAttribute('title') ?? ''} ${button.parentElement?.getAttribute('title') ?? ''}`;
+  }
+
+  async function mountPage(dataLock: Record<string, unknown>, requests: unknown[] = []) {
+    stubWire(dataLock, requests);
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [] })),
+      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Invoice one' })),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    } as any;
+    const metadata = {
+      objects: OBJECTS, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
+      getItem: async () => null, getItemsByType: () => [],
+    } as any;
+    const adapter = { getClient: () => ({ approvals: { getRecordLock: vi.fn() } }) } as any;
+    render(
+      <MemoryRouter initialEntries={[`/apps/fin/${OBJECT_NAME}/${RECORD_ID}`]}>
+        <AdapterCtx.Provider value={adapter}>
+          <MetadataCtx.Provider value={metadata}>
+            <RecordDetailView
+              dataSource={dataSource}
+              objects={OBJECTS}
+              onEdit={() => {}}
+              objectNameOverride={OBJECT_NAME}
+              recordIdOverride={RECORD_ID}
+            />
+          </MetadataCtx.Provider>
+        </AdapterCtx.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(dataLockGets.length).toBeGreaterThan(0));
+    await waitFor(() => expect(document.querySelector('[role="toolbar"]')).toBeTruthy());
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+  }
+
+  async function overflowItems(): Promise<string[]> {
+    const trigger = screen.getByRole('button', { name: /more actions/i });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('menu')).toBeTruthy());
+    return screen.getAllByRole('menuitem').map((el) => (el.textContent ?? '').trim());
+  }
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    __resetRecordApprovalsStore();
+  });
+
+  it('a closed record: Edit greyed with the closed sentence, the Closed chip, no Delete — and no state field or value', async () => {
+    await mountPage({ locked: true, lockSource: 'record', lockReason: 'closed_state' });
+    await waitFor(() => expect(headerEdit()).toBeDisabled());
+    expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
+    const chip = await screen.findByTestId('record-closed-lock');
+    expect(chip).toHaveTextContent('Closed');
+    expect(chip).toHaveAttribute('title', CLOSED_SENTENCE);
+    // Not worded as an approval.
+    expect(screen.queryByTestId('record-approval-tag')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/in approval/i);
+    // The page shows neither the state field nor its value.
+    expect(document.body.textContent).not.toMatch(/\bstatus\b|\bpaid\b/i);
+    expect(await overflowItems()).not.toContain('Delete');
+  });
+
+  it('a line of a closed master: no Delete either, and Edit greyed with the closed sentence', async () => {
+    await mountPage({ locked: true, lockSource: 'master', lockReason: 'closed_state' });
+    await waitFor(() => expect(headerEdit()).toBeDisabled());
+    expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
+    expect(await overflowItems()).not.toContain('Delete');
+  });
+
+  it('a record both closed and held by an approval reads as closed', async () => {
+    await mountPage({ locked: true, lockSource: 'record', lockReason: 'closed_state' }, [PENDING]);
+    await waitFor(() => expect(screen.getByTestId('record-approval-tag')).toBeTruthy());
+    await waitFor(() => expect(headerEdit()).toBeDisabled());
+    expect(editReason(headerEdit()!)).toContain(CLOSED_SENTENCE);
+    // The approval's tag still names the approval, but not as the lock.
+    expect(screen.getByTestId('record-approval-tag')).not.toHaveAttribute('data-record-approval-locked');
+    expect(screen.getByTestId('record-closed-lock')).toBeTruthy();
+    expect(await overflowItems()).not.toContain('Delete');
+  });
+
+  it('CONTROL: a record held by its own approval keeps today\'s page: no Edit, Delete kept, no Closed chip', async () => {
+    await mountPage({ locked: true, lockSource: 'record', lockReason: 'approval' });
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(headerEdit()).toBeNull();
+    expect(screen.queryByTestId('record-closed-lock')).toBeNull();
+    expect(await overflowItems()).toContain('Delete');
+  });
+
+  it('CONTROL: an unlocked record keeps a live Edit and Delete', async () => {
+    await mountPage({ locked: false });
+    await waitFor(() => expect(headerEdit()).not.toBeNull());
+    expect(headerEdit()).not.toBeDisabled();
+    expect(screen.queryByTestId('record-closed-lock')).toBeNull();
+    expect(await overflowItems()).toContain('Delete');
   });
 });

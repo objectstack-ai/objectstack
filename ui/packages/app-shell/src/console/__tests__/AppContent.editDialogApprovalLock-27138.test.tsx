@@ -138,7 +138,11 @@ let served: Approvals = { requests: [], lock: false };
 // test body returns can reach a socket; handed back in `afterAll`.
 const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
   const url = String(input);
-  const body = url.includes('/approvals/records/')
+  // objectstack#37773 — the dialog's lock is the data layer's one lock read
+  // (`/data/:object/:id/lock`), answering `lockReason: 'approval'` here.
+  const body = /\/data\/[^/]+\/[^/]+\/lock$/.test(url)
+    ? { success: true, data: served.lock ? { locked: true, lockSource: 'record', lockReason: 'approval' } : { locked: false } }
+    : url.includes('/approvals/records/')
     ? { success: true, data: { locked: served.lock } }
     : url.includes('/approvals/requests?')
       ? { data: served.requests }
