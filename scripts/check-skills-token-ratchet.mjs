@@ -2916,7 +2916,7 @@ export const CEILINGS = new Map([
   // pinned AT the measurement. Raise path: the standing ruling (2026-10-27,
   // verbatim and untranslated) 「A:先削重复,余额按实测提高」, recognised per
   // ruling record 6513306068.
-  // 2990 -> 2243 (#34770): the entry becomes a router. It keeps the three questions asked
+  // 2990 -> 2242 (#34770): the entry becomes a router. It keeps the three questions asked
   // before any work (app or platform, own use or product, does the platform ship it), what is
   // written at each stage, the four checks with what each platform command covers, one
   // `bootStack` test, the platform-gap rules, the customer changeset and release rules, the
@@ -2929,15 +2929,15 @@ export const CEILINGS = new Map([
   // frontmatter: the stage-table rows that only named a later section, the sweep step's
   // parentheticals, the objectstack-upgrade routing row. With no other home, each a convention,
   // an example or a rationale and none a trap: the requirement-file template, the stale-bot
-  // note, the vitest set-up sentence, the `os explain` caveat; and the two routing rows for
+  // note, the changesets set-up command, the `os explain` caveat; and the two routing rows for
   // work outside the metadata project (objectstack-ask, objectui), which each skill's own
   // description still routes. No row rises and no row is added. The file is
-  // 11987 bytes (11960 priced) -> 8999 (8972 priced) -> 2243 tokens, pinned AT the
-  // measurement; the sum of all ceilings falls by the same 747.
+  // 11987 bytes (11960 priced) -> 8995 (8968 priced) -> 2242 tokens, pinned AT the
+  // measurement; the sum of all ceilings falls by the same 748.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 27) / 4) == ceil(8972 / 4)
-  ['skills/objectstack-project/SKILL.md', 2243],
+  //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 27) / 4) == ceil(8968 / 4)
+  ['skills/objectstack-project/SKILL.md', 2242],
 ]);
 
 /**

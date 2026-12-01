@@ -36,7 +36,7 @@ nothing of this business, have written the change?
   (§3).
 
 **2. Own use or product?** Ask the owner once whether the app is used by its
-own team or installed and upgraded by customers, and record it as a line in
+own team or installed and upgraded by customers, and record it as one line in
 the project's `AGENTS.md`: `Project kind: own use` or `Project kind: product`.
 Steps marked ★ apply only to a product.
 
@@ -100,9 +100,12 @@ platform command fails on it, then replace the test with
 `// RETIRED: <rule id>, checked by os <command>`.
 
 The app tests its own business facts, with `bootStack` from
-`@objectstack/verify` on the real engine: the numbers in its rules, who
-approves what, what a flow or an action does, and who sees which records
-**as this business intends** (`--rls` proves consistency, not intent).
+`@objectstack/verify` on the real engine: the numbers in its rules
+(`stack.hooks.run`: one real write as a user), who approves what and what a
+flow or an action does (`stack.flows.run`, `stack.actions.run`), and who sees
+which records **as this business intends** (`stack.rows`; `--rls` proves
+consistency, not intent). Add vitest, a `test` script and
+`@objectstack/verify` where missing.
 
 ```ts
 const stack = await bootStack(config); // objectstack.config.ts's default export
@@ -113,9 +116,7 @@ await expect(
 await stack.stop();
 ```
 
-`stack.hooks.run` is one real write as that user, `stack.flows.run` one flow
-run; `stack.actions.run`, `stack.seed` and `stack.rows` are in the package's
-README.
+`stack.seed` and each option are in the package's README.
 
 ## 3 · Platform gaps
 
@@ -133,8 +134,7 @@ README.
 ## 4 · ★ Describing a change for customers
 
 - Every PR that changes what ships adds a changeset (`pnpm changeset`), written
-  for the customer's administrator: what they can do now, in their words. No
-  issue numbers, no internal names.
+  for the customer's administrator: what they can do now, in their words.
 - A breaking change (anything removed, renamed or changed in meaning) is
   `major` and states: FROM → TO, the minimum `@objectstack/*` version, and the
   administrator's steps in order, a backfill (§5) first.
@@ -158,9 +158,8 @@ Bump:
    `PLATFORM-GAP` tests (§2) and the `PLATFORM-CANDIDATE` markers (§0).
 
 Data already installed:
-- Schema changes (`renamedFrom`; `os migrate plan` then `os migrate apply`,
-  `--allow-destructive` for a drop): objectstack-data `rules/field-types.md`
-  § Changing a field that has data.
+- Schema changes (`renamedFrom`; `os migrate plan` then `os migrate apply`):
+  objectstack-data `rules/field-types.md` § Changing a field that has data.
 - Removing a field or object, or changing what its value means, puts the old
   values out of reach once the new metadata is installed. Copy them first with
   a backfill script in `scripts/`:
