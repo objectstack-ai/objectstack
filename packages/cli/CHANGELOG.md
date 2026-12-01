@@ -1,5 +1,466 @@
 # @objectstack/cli
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
+  
+  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37895
+  
+  <!-- adr-0087: registered action-locations-acted-on -->
+  
+  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  
+  FROM → TO (each action is drawn in exactly the places it was drawn before):
+  
+  - `locations: ['list_toolbar']` → `locations: ['list']`.
+  - `locations: ['list_item']` → `locations: ['record_row']`.
+  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
+  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
+  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
+  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
+  
+  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
+  
+  Also in this change:
+  
+  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
+  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
+  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
+  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
+  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
+  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
+  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
+  
+  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
+- c4472c8: feat(metadata-protocol): the stored-form ceremony's write half, the `--apply` the next major's upgrade command runs (ADR-0159 D7)
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `applyStoredFormsOf(protocol, { actor })` runs the census `os migrate stored-forms` prints and acts on it, all or nothing with the switch: when the precheck counts any row, it writes nothing and every stored row stays byte-equal. Otherwise it ensures the `.custom` pairs the moves land in (they stay if the run fails; an empty pair changes no answer and the next run reuses it), then, in one transaction, writes each form that is kept with a carried withdrawal or moved as a `form` row at its destination, with its body as stored (a folded row's withdrawal switches the kept form off, its link kept; a declared override is written as its pair's own row), reads each one back, and only then deletes or re-saves the old rows: a view item row is deleted, a stored container is re-saved without the forms that left it (its lists and the forms it keeps byte-equal), and a container left with nothing is deleted. Internal record forms are removed the same way, with their bodies in the result. Forms left in place and drafts are not touched; a second run moves nothing. On a database whose default driver cannot roll a transaction back, a run that would write or take a row is refused before anything is written, naming the driver and what to do (run against a database whose driver supports transactions, or stay on the current release). It is exported for the major's upgrade command only; `os migrate stored-forms` stays read-only.
+  
+  The census gains three readings: a withdrawal in a `view` row a `form` row outranks at its place, and one in a second pair's declared override, are read today, so the fold does not name the form newly closed; a row bound to a package that ships no form of the name moves into the pair as its own item where the base records no version (that item declares no `basedOn`); and where no pair id can be derived from a base, the refusal names why in words. Two more keep the census and `--apply` in step: a move, or a kept row that carries a withdrawal, whose destination row the store seals (a managed package ships the form's name as a `form` item, and the destination is not a declared override) holds the upgrade, naming that package, instead of failing the run; and a form no door serves today is left in place by the upgrade, whatever package its row is bound to (`served_by_no_door`, a new member of the exported `StoredFormLeftReason`), which `os migrate stored-forms` prints; such a form does not hold the upgrade at the pair door or at a sealed destination either. On a database that cannot roll back, `os migrate stored-forms` says the upgrade's run will be refused (`runRefused` in `--json`).
+  
+  The operations page `content/docs/deployment/stored-forms-upgrade.mdx` says what the upgrade command writes.
+- 1d959b0: feat(cli): `os migrate stored-forms`, the read-only census and precheck of the stored-form ceremony (ADR-0159 D7)
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  The next protocol major stops reading the three old shapes of a form (a view container's `form`, a `formViews` entry, a `viewKind: 'form'` item). Its upgrade command moves the stored rows that still hold one, in the same run that switches to the major, all or nothing. `os migrate stored-forms` shows that outcome before the upgrade and writes nothing: for each form name at each package that can serve it, whether the row is kept, moved (into the base's paired `.custom` package as a declared override, into a writable package's own form row, or into the environment), folded into the served row, removed as an internal record form, or left in place; and whether the upgrade can switch, naming each row that holds it (its pair cannot be ensured, its form content cannot be read, or one slot of a paired `.custom` package is claimed by more than one move) with the action for its cause. A row bound to a read-only package that ships no form of its name moves into that package's paired `.custom` package as a form of its own. Old-shape drafts are listed: they are neither moved nor deleted, and cannot be published after the upgrade. A row read at several packages is named at each, and is removed only where it is an internal record form at every one of them; read at two packages of one App that would both move it, it holds the upgrade, since the App's `.custom` package holds one row of a form's name (as does a row that package already holds of the name, beside a row planned into it); read at several packages, of one App or several, that would not all move it or all remove it, it holds the upgrade at each of them; a row with a public link behind an internal form left in place holds the upgrade where another package would move it, and neither row is folded, moved or removed at any package (a plan that would do so holds); and a row that holds is folded into no other row. A withdrawal a folded row carries that no layer reads today is named newly closed.
+  
+  `listStoredFormsOf(protocol)` answers the census over a protocol instance; it and its types are exported (`StoredFormCensus` and the shapes it names). The start-up message for a stored view whose form content cannot be read now names the command. `orderedFormRowsAt` is the served-row order the effective `form` read already used, now read by the census too; the read serves what it served.
+  
+  The operations page is `content/docs/deployment/stored-forms-upgrade.mdx`.
+- 0a71cde: feat(cli): `os migrate meta --stored` lists the stored permission sets whose View All / Modify All no longer read fields in 19
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  From protocol 19, View All (`viewAllRecords`) and Modify All (`modifyAllRecords`) widen records only and cast no field vote, and a permission set stored in a deployment (`sys_metadata`, for example saved in Studio) is read with that meaning and never rewritten on upgrade. The upgrade asks for a one-step check of which stored sets are affected; `os migrate meta --stored` now prints it.
+  
+  On a preview and an `--apply` run alike, the command lists every stored permission set's `objects` entry, the `'*'` entry included, that carries `viewAllRecords: true` or `modifyAllRecords: true` and no `viewAllFields`, one line per entry with the set, its scope and the bits:
+  
+  ```text
+  ◆ 2 object entry(ies) in 1 stored permission set row(s) hold View All or Modify All and no `viewAllFields` — since protocol 19 they read no field another set hides; listed for review, never rewritten:
+    • permission/ops_auditor [env-wide] — objects entry 'ops_ticket' (viewAllRecords)
+    • permission/ops_auditor [env-wide] — objects entry '*' (viewAllRecords, modifyAllRecords)
+  ```
+  
+  The fix, where the set's holders should still read every field of that object: add `viewAllFields: true` to the entry through the metadata API (Studio's permission matrix has no control for it). Beside Modify All the set's own `readable: false` rows now bind and no edit is restored; grant an edit with an explicit `editable: true` field row. Declaring `viewAllFields` either way, `true` or `false`, takes the entry off the list.
+  
+  The list is read-only: it writes nothing, moves no count and does not change the exit code or the "already on protocol" verdict. `--type` narrows it like the rest of the report. It uses the same predicate as the source conversion `permission-view-all-fields-beside-record-bypass` (`os migrate meta --from 18`), so it names exactly the entries that conversion rewrites in a source.
+  
+  - `@objectstack/metadata-protocol`: `StoredMigrationReport` gains `viewAllFieldsReview` (exported type `StoredViewAllFieldsReview`: `id`, `name`, `organizationId`, `packageId`, `state`, `object`, `bits`), and `formatStoredMigrationReport` prints it. `os migrate meta --stored --json` carries the same key, as an empty list on a database with no `sys_metadata` table yet, and so do the `POST /meta/_migrate-stored` response payload and `client.meta.migrateStored()`, which return the same report.
+  - `@objectstack/spec`: the upgrade text of the protocol-19 semantic entry `permission-view-all-modify-all-cast-no-field-vote` no longer says that no command lists the affected stored sets; its description and its one-step check now name `os migrate meta --stored`. Text only: no schema, key or behaviour changes.
+- 7960019: fix(cli): `objectstack init -t app` places the item's fields through the group's `fields` list, as `objectstack generate object` does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The item object of the `app` template now writes `fieldGroups: [{ key: 'details', label: 'Details', fields: ['name', 'description', 'status'] }]` after the field map, and its fields no longer carry `group: 'details'`. That is how `objectstack generate object` and the `npm create objectstack` starter place fields, so a new project meets one style. Both spellings mean the same placement: the form and detail page show the same Details section, and `objectstack validate` and `objectstack lint` report nothing new. A project scaffolded by an earlier release keeps working unchanged. When you add a field to the item, list its name in the group's `fields` too.
+- fd9ac00: feat(service-knowledge): each source's sync state is one durable record, the same on every node
+  
+  Clause-②: yes (widening) — a new system object `sys_knowledge_sync_state` and its Setup entry, new `@objectstack/service-knowledge` exports (the store, its types, `KnowledgeIndexStatusBuild`, the Setup entry), new `index_status` members (`build.counts`, `failures`, `syncStateError`, `queue`) and the build status `interrupted`, and one more object in plugin-audit's exclusion roster; nothing a caller read before is removed
+  Metadata-protocol: none
+  
+  Each knowledge source now has one row in the new system object `sys_knowledge_sync_state` (declared in `@objectstack/platform-objects/system`, listed in the spec's platform object names, registered by `KnowledgeServicePlugin` with its manifest). The row holds the source (name, package, adapter, object), its last build (who started it, how it ended, its start and end times, its counts and one platform sentence) and its record syncs that failed and are not yet repaired (how many, first and last time, one sentence naming the record, the attempts and the kind of error). It never holds a field value or a provider's own error text.
+  
+  - Every node reads and writes the same row, so `index_status`, `os knowledge status` and Setup answer the same whichever node is asked, and a restart forgets nothing. A build that did not run is not written.
+  - A build writes its start, its counts at most every ten seconds, and its end, for every trigger. A build left `running` by a node that stopped is closed `interrupted` by the next boot (only while its build lease is free) or by the next node that takes the lease.
+  - Each dead-lettered record sync adds one failure; a sync that succeeds on a retry adds nothing. The first failure of a source asks for one reconcile of it after the quiet period. A completed reconcile clears the failures recorded before its walk and removes their dead letters; failures during the walk stay.
+  - `index_status` answers each source's `build` from the row: `counts` (pages, rows read, written, unchanged, purged, cannot be indexed) beside the members it carried before, `sourceId`, `progress` and `result` (both deprecated in favour of `counts`), filled from the same row; the status vocabulary adds `interrupted`. It also answers `failures`, and the queue's pending count under `queue`. A composition with no durable record (no manifest service or no data engine) answers this node's build record, as before.
+  - The `rebuild` action answers once the build holds the source's lease and its start is recorded. A build that did not start still answers `ok`, as before, with `build.status` `not-run` and the reason in the message.
+  - Setup gets a **Knowledge Sync Status** entry beside the Knowledge settings, for accounts with `manage_platform_settings`. The object is engine-owned with `get`/`list` only: no data door writes it.
+  - `os knowledge status` prints the last build, the failed syncs and the queue's pending count without the per-node caveat. `os knowledge rebuild` follows the build through the durable record and no longer infers its end from the index state; a rebuild the server did not start (`not-run`) now exits 1 at once, with or without `--no-wait`. On the `memory` adapter the index stays per process, which the command says when the build ends.
+  - `@objectstack/plugin-audit` leaves `sys_knowledge_sync_state` out of `sys_audit_log` and `sys_activity`, beside `sys_job_queue` and `sys_job_run`: the service's writes to a source's row (its start, progress every ten seconds, end, failures, clears) write no ledger or activity row.
+  - `@objectstack/service-knowledge` now depends on `@objectstack/platform-objects` at runtime (it was a dev dependency).
+  
+  Nothing to migrate: the table is created by schema sync, and the first build or failure fills it.
+- 9db1dc8: fix(cli): `os migrate plan` / `apply` on an artifact-only stack compose the capability its shipped items mount, as `os serve` of the same artifact does
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A stack served from its compiled artifact alone (`dist/objectstack.json`, no `objectstack.config.ts`) that ships a `knowledge_source` and lists no `requires: ['knowledge']` is served KnowledgeServicePlugin by `os serve`, which lays the standalone stack's result over the empty config before it reads the tokens the stack's items mount. `os migrate plan` and `apply` read those tokens off the loaded config only, which is empty on that stack, so they composed no knowledge service, their "Composed what `os serve` mounts" note named none, and the boot warned that the source was unserved. They now hand the standalone result to the served-platform composition and read the items off `serve`'s own merge (`mergeBootConfig`), so both boots compose one set. A stack with no such item composes what it did before.
+- 6eb23c8: fix(cloud-connection): the install-local answer names the pending Everyone suggestion an `isDefault` permission set leaves
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A managed `POST /api/v1/marketplace/install-local` of a package declaring a permission set with `isDefault: true` answered "App is now available in this runtime" and said nothing about the set being only suggested for every signed-in member. Installing never accepts the suggestion (ADR-0090 D5), so until a `manage_metadata` holder does, a member without a grant of the set is refused on what it grants.
+  
+  The answer now carries `pendingSuggestions`: one element per suggestion of the installed package (or of a member of the composed artifact it installed) that the deployment's record holds `pending` for the Everyone position. Each element has the advisory shape of `advisories` (`rule: 'audience-binding-suggestion-pending'`, `severity: 'warning'`, `where`, `path`, `message`, `hint`) plus `suggestionId`, `packageId`, `permissionSet` and `anchor`. The `hint` says where to accept it: Grant on the package's page in the console's Marketplace, or `POST /api/v1/security/suggested-bindings/:id/confirm`. The list is read through the security service's own suggestion listing, which reconciles the record before it reads, so an accepted, dismissed or baseline suggestion is never named. The install accepts nothing. The key is omitted when nothing is pending, when the body declares no `isDefault` set, and when the composition has no security service. A listing that throws is logged once at `warn` with its cause, and the install still succeeds. While a suggestion is pending, the answer's `note` says the app is available only to members holding one of its permission sets.
+  
+  `os package install` (and so `os deploy`) prints each pending set with its package and the `hint`, after the install summary. An answer without the list prints nothing new.
+- 681fec2: fix(cli): `os migrate meta --write` names the input that blocks a composed package, and the items a site sits in
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In a `composeStacks([…])` project, a site in package N is written only while every input before it is a stack literal, because only then can the command count which input built package N. When an earlier input is built by a helper, the site is still refused (`not written [helper]`), but the reason used to be that earlier input's own one ("the value is built by `createServiceStack(…)`, not written as a literal"), which read as if that input had built the site. It now says which input of `composeStacks(…)` built package N is unknown, names the earlier input that blocks the count and why, and keeps the refusal kind. A site in a package whose own input is helper-built still names that input's builder, as before.
+  
+  Each mechanical change left for the author is also printed with the items its path indexes into, by name, in a line such as: where packages[6] is `com.acme.sales`, permissions[3] is `sales_rep`. The path itself, the `--json` output and which sites are written do not change.
+- f5f77c8: docs: README links and the `os test` error point at the platform reference tables' new home
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The platform and wire-contract reference tables (kernel, api, qa and six others) are no longer pages on objectstack.ai. They are published as markdown in the repository, under `packages/spec/docs/references/`. The "API Reference" links in the `@objectstack/core`, `@objectstack/runtime` and `@objectstack/rest` READMEs now open those folders directly, without the redirect hop. When `os test` refuses a file that is not a valid Quality Protocol suite, its `Reference:` line now names the suite table's URL, `packages/spec/docs/references/qa/testing.md` on GitHub. Before, it named a docs file that no longer exists. Nothing an author can write changed.
+- 6cc2024: Clause-②: no
+  Metadata-protocol: none
+  
+  `os knowledge status` prints the knowledge service's state first when the server's `index_status` answer carries an `enablement` (the boot read the service as not enabled, so every source is held): the not-enabled line, the number of held sources, and the reason with its remedy. An answer without it prints exactly as before. The Settings → AI embedder section's help text now says that once a provider is saved and the server restarted, the content fields each knowledge source lists are sent to that provider for every row the source matches, and the provider bills for them (all shipped locales).
+- 4b57756: fix(runtime,cli,lint,spec)!: a sandboxed body's `ctx.api.object(X).updateById(id, patch)` writes the row
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered hook-action-body-system-identity-assignment-update-by-id-refused, publish-refuses-seeds-and-actions-that-save-and-do-not-work -->
+  
+  **BREAKING** for two authoring doors, which now refuse at save and in `os validate` a body that calls `updateById` where they already refused the same write spelled any other way:
+  
+  | FROM | TO |
+  |:--|:--|
+  | a `type: 'script'` action whose body calls `ctx.api.object(X).updateById(…)` without `api.write` in `body.capabilities`: saved, then threw at every run | refused as `action-body-write-capability-undeclared`; declare `api.write` in the action's `body.capabilities` |
+  | a `runAs: 'system'` hook, or a `type: 'script'` action, whose body calls `ctx.api.object('sys_user_position' \| 'sys_user_permission_set' \| 'sys_invitation' \| 'sys_member').updateById(…)`: saved, then threw `TypeError: not a function` at every run | refused at `body.source` with the existing prescription (a `runAs: 'user'` hook or flow, or the organization endpoints) |
+  
+  Neither body ever worked: before this change both threw `TypeError: not a function`, because the sandbox did not install `updateById`. Now that the call is installed, the first is refused for its missing `api.write` (INSUFFICIENT_PRIVILEGES) and the second by the run-time security middleware, and both are also refused at save. Stored metadata is not rewritten or refused at boot; the next save of such a body is refused with the fix named.
+  
+  An action body or hook body that called `ctx.api.object(X).updateById(id, patch)` threw `TypeError: not a function` and wrote nothing, although `HookObjectApi.updateById` and `IScopedObjectRepository.updateById` declare the member, the in-process repository serves it, and the hook-bodies guide teaches it as the way an action body persists. The QuickJS sandbox now installs `updateById` beside the other write leaves, behind the same `api.write` capability, so the call writes the record the id names and answers it. `update({ id, … })` is unchanged.
+  
+  The id is judged before the host is called: anything but a non-empty string or a non-zero number (an object, an array, `null`, `undefined`, `''`, `0`) is refused with `VALIDATION_ERROR` / 400 naming the call, and nothing is written. Such ids were already refused one layer down, with messages about filters; the refusal now names the argument. To write every row a filter matches, call `update(data, { where, multi: true })`.
+  
+  `objectstack build` now infers `api.write` for a lowered handler whose only write is `updateById`, so the body it produces is granted the call. The explanation of `action-body-write-capability-undeclared` and the build's `.create()` refusal list `updateById` among the sandbox's write leaves.
+- 5a77a70: feat(cli): a lowered hook or action handler is granted `api.transaction` when it calls `ctx.api.transaction(…)`, and `api.read` when it reads through a bound object handle
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `os build` lowers an inline hook `handler` or action `target` function to a `js` body and infers the body's `capabilities` from the calls in its source. Two calls the sandbox gates were never inferred, so a lowered handler making them was refused at the call (403 INSUFFICIENT_PRIVILEGES) on every run:
+  
+  - `ctx.api.transaction(fn)` — now infers `api.transaction`, whether it is called on `ctx.api`, on a local bound to `ctx.api` (`const api = ctx.api`), with `?.`, or after destructuring the member (`const { transaction } = ctx.api`). `api.write` stays its own grant, inferred from the writes inside the callback.
+  - a read through a bound handle — `const rows = ctx.api.object('x'); … rows.find(…)` — now infers `api.read`, the same way a write through a bound handle already inferred `api.write`. The other read shapes the direct pattern missed (`?.` before the leaf, an object argument holding a call) are read too.
+  
+  `ExtractedBody.capabilities`, published from `@objectstack/cli/hook-body`, widens to include `'api.transaction'` (seven tokens, the `HookBodyCapability` set of `@objectstack/spec`). A dependent with an exhaustive `switch` over the union gains one case to handle; nothing that was accepted before is refused.
+- 855c3e1: fix(cli): a lowered hook or action handler is granted the member capability it calls through a body-local alias of `ctx.log`, `ctx.crypto`, `ctx.email`, `ctx.activity` or `ctx.title`
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `os build` lowers an inline hook `handler` or action `target` function to a `js` body and infers the body's `capabilities` from the calls in its source. The member calls were inferred only when spelled off `ctx` itself (`ctx.log.info(…)`), so a handler that first took the member into a local was lowered without the token and refused by the sandbox at the call on every run, while `os validate` read the same body as granted. Now the extractor reads the same two alias shapes the publish check reads:
+  
+  - a local bound once to the member: `const l = ctx.log; l.info(…)`;
+  - a plain destructure off `ctx`: `const { log } = ctx`, `const { log: l } = ctx`.
+  
+  Through either, a call of `info`/`warn`/`error`/`debug` infers `log`, `randomUUID()` infers `crypto.uuid`, `send(…)` infers `email.send`, `append(…)` infers `activity.append`, and on a hook a `title(FIELD)` call with an argument infers `api.read`. A field read that is not a call, a local reassigned after its declaration, and a destructure with a default infer nothing. The `ExtractedBody.capabilities` union published from `@objectstack/cli/hook-body` is unchanged.
+  
+  As with `ctx.email.send(…)` spelled directly, a hook handler that calls `send(…)` through such an alias now carries `email.send` and is refused by the hook's parse at build time (a hook body is never granted mail), instead of shipping and failing at the call. Send mail on a record change from an action, a job or a flow.
+- 94b3463: feat(lint)!: a hook or action body beside a string `handler` or `target` is judged for every capability it calls, like any other body
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered lowered-hook-and-action-bodies-capabilities-judged -->
+  
+  **BREAKING** for the publish of a hook or action whose body sits beside a string `handler` or `target`, lowered by the build or written by hand, when that body calls a member the QuickJS sandbox gates without the member's token in `body.capabilities`. The rules took such a body for one the build lowered and skipped it: `hook-body-capability-undeclared` did not judge a hook body the build lowered, nor any hook body beside a string `handler` at the runtime publish doors, and `action-body-capability-undeclared` did not judge an action body beside a string `target` (its writes were judged, under `action-body-write-capability-undeclared`). Both judge it now, at the runtime publish doors and in `os validate` / `lint` / `compile` / `build`, with the token named. Such a body never worked: the sandbox refused the call with `403 INSUFFICIENT_PRIVILEGES` every time the body reached it. A body written by hand declares the token in `body.capabilities`; a build artifact is rebuilt.
+  
+  An inline `handler` or `target` function needs no change: `os build` infers the grant from each gated call the rule reads, in each spelling the rule reads. That is every gate of the rule's census through `ctx.MEMBER`, a local bound once to it, a destructure off `ctx`, a handle bound once to `ctx.api.object(…)` and a hook handler's destructured context parameter (and, past the rule, a renamed one), with `?.` or whitespace on either side of a step, the optional call `LEAF?.(…)`, and a comment between steps. Before this release `os build` read `ctx.log?.info(…)`, `ctx?.crypto.randomUUID()`, `ctx.activity?.append(…)`, `ctx.email?.send(…)`, `ctx.title?.(field)`, the same calls with whitespace or a comment between steps, and their rebound siblings as no call at all, so the handler lowered without the token and failed at the call; it now lowers with it. A hook handler that calls `ctx.email.send` in any of those spellings is refused by the hook parse at build, as `ctx.email.send(…)` already was: a hook body is never granted `email.send`. The build's reading is pinned against the rule's, spelling by spelling, by judging each one both ungranted (a finding) and lowered (none); it is a superset of the rule's reading by that enumeration, not by proof. Measured over the first-party example and connector apps, loaded, normalized and lowered as `os validate` does: no body newly refused.
+  
+  ## FROM → TO
+  
+  - A hook body beside a string `handler`, written by hand or left by a build artifact. FROM: `hooks: [{ …, handler: 'my_hook_fn', body: { language: 'js', source: "const l = ctx.log; l.info('x')", capabilities: [] } }]` published clean and threw at every run. TO: refused with `hook-body-capability-undeclared` naming `log`; declare `capabilities: ['log']`, or rebuild the artifact (the build grants `log`).
+  - An action body beside a string `target`, written by hand or left by a build artifact. FROM: `actions: [{ …, target: 'my_action_fn', body: { language: 'js', source: 'await ctx.api.transaction(async () => { … })', capabilities: ['api.write'] } }]` published clean and threw at every run. TO: refused with `action-body-capability-undeclared` naming `api.transaction`; declare `capabilities: ['api.write', 'api.transaction']`, or rebuild it.
+  - An inline handler that spells a gated call with `?.`. FROM: `handler: async (ctx) => { ctx.log?.info('x'); }` lowered to `capabilities: []` and failed at the call. TO: it lowers to `capabilities: ['log']` and runs.
+  
+  `os explain hook-body-capability-undeclared` and `os explain action-body-capability-undeclared` no longer say a lowered body is exempt. `@objectstack/lint` now exports `SANDBOX_CAPABILITY_GATES` and its `SandboxCapabilityGate` type, the sandbox's gate census the rule judges by. `@objectstack/spec` adds only the upgrade-guide entry `lowered-hook-and-action-bodies-capabilities-judged`.
+- 9dad158: fix(cli,lint)!: a gated call reached through a local bound once to `ctx`, or through a hook handler's renamed context parameter, is inferred by the build and judged at publish
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: not-required (already-registered hook-and-action-bodies-calling-an-ungranted-gate-refused) that entry already names any hook or action body source that calls a gated member without its token, through any receiver, with the declare-the-token remedy; this change widens which receivers the rule reads, not what it refuses -->
+  
+  **BREAKING** for the publish of a hook or action body that reaches a sandbox-gated member through a local bound once to `ctx` (`const c = ctx`), or, on a hook body the build lowered from a handler whose parameter is not named `ctx`, through that parameter, without the member's token in `body.capabilities`. `hook-body-capability-undeclared`, `action-body-capability-undeclared` and `action-body-write-capability-undeclared` read a gated call through receivers rooted at `ctx` alone, so `const c = ctx; c.log.info(…)`, `const c = ctx; const l = c.log; l.info(…)` and `const c = ctx; const { log } = c; log.info(…)` published clean, and the sandbox refused the call with `403 INSUFFICIENT_PRIVILEGES` every time the body reached it. Each receiver shape (`ROOT.MEMBER`, a local bound once to it, a destructure off `ROOT`, a handle bound once to `ROOT.api.object(…)`) is now read off each context root: `ctx`, and a local bound once to it and never assigned again. The body declares the token, or drops the call.
+  
+  `os build` infers the grant through the same roots, plus a hook handler's renamed parameter (`async (c) => …`, which it rebinds as `var c = ctx;`) and a local bound once to that parameter. Before this release `async (c) => { const l = c.log; l.info('x') }`, `async (c) => { const { log } = c; log.info('x') }` and `async (ctx) => { const c = ctx; const l = c.log; l.info('x') }` lowered with no `log` token and failed at the call; they now lower with it. A context root that is assigned again roots no alias. A hook handler that calls `send(…)` on an alias of `c.email` is refused by the hook parse at build, as `ctx.email.send(…)` already was. Measured over the first-party example and connector apps, loaded, normalized and lowered: every lowered body's grant byte-identical, and no body newly refused.
+  
+  ## FROM → TO
+  
+  - An action body written by hand. FROM: `body: { language: 'js', source: "const c = ctx; c.log.info('x')", capabilities: [] }` published clean and threw at every run. TO: refused with `action-body-capability-undeclared` naming `log`; declare `capabilities: ['log']`.
+  - An inline hook handler with a renamed context parameter. FROM: `handler: async (c) => { const l = c.log; l.info('x'); }` lowered to `capabilities: []` and failed at the call. TO: it lowers to `capabilities: ['log']` and runs.
+- Updated dependencies [3b900a8]
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1d19acf]
+- Updated dependencies [f3028c5]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [2568c7c]
+- Updated dependencies [74a15cb]
+- Updated dependencies [73ec085]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [6ee2a63]
+- Updated dependencies [88ae2f9]
+- Updated dependencies [bd5407e]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [ac0f928]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fce6f78]
+- Updated dependencies [c4472c8]
+- Updated dependencies [fc74cfb]
+- Updated dependencies [1d959b0]
+- Updated dependencies [fe0473d]
+- Updated dependencies [39e1ff3]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [5797c2a]
+- Updated dependencies [4ebe9a1]
+- Updated dependencies [9548be2]
+- Updated dependencies [04ca403]
+- Updated dependencies [1afd9c1]
+- Updated dependencies [1b516cf]
+- Updated dependencies [191235b]
+- Updated dependencies [9351562]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [2efcedd]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [e2a0e90]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [cb99e2d]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [bbd9733]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [809c270]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [adcaae4]
+- Updated dependencies [6e06729]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [93fa911]
+- Updated dependencies [a7e60c7]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [e81a44f]
+- Updated dependencies [d085e6c]
+- Updated dependencies [887f4de]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [7d6692e]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [61cde6d]
+- Updated dependencies [783a569]
+- Updated dependencies [ba2d960]
+- Updated dependencies [923c406]
+- Updated dependencies [e78d743]
+- Updated dependencies [6eb23c8]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [a2205a8]
+- Updated dependencies [c5281d0]
+- Updated dependencies [951c779]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [ba33ea2]
+- Updated dependencies [9b783ee]
+- Updated dependencies [f19ee34]
+- Updated dependencies [0771cdd]
+- Updated dependencies [6cc2024]
+- Updated dependencies [f7252bc]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [65d9617]
+- Updated dependencies [a705be0]
+- Updated dependencies [430bbbf]
+- Updated dependencies [688fddb]
+- Updated dependencies [a133c8a]
+- Updated dependencies [a5fe764]
+- Updated dependencies [a5fe764]
+- Updated dependencies [4bc5a0c]
+- Updated dependencies [24d808d]
+- Updated dependencies [2052c89]
+- Updated dependencies [c801993]
+- Updated dependencies [d042837]
+- Updated dependencies [f459c86]
+- Updated dependencies [d89d3e2]
+- Updated dependencies [75108ea]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [4a43d6c]
+- Updated dependencies [c02f972]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [696d02f]
+- Updated dependencies [3014176]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [5bb397d]
+- Updated dependencies [95a49ad]
+- Updated dependencies [4895661]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [f5da514]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [8426fa0]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [2f8383f]
+- Updated dependencies [94b3463]
+- Updated dependencies [8a7e65b]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [09eea10]
+- Updated dependencies [643519b]
+- Updated dependencies [59faf74]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [9dad158]
+- Updated dependencies [111ad63]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [0fc9eab]
+- Updated dependencies [f28091a]
+- Updated dependencies [5ca4e9e]
+- Updated dependencies [2d8b7fa]
+- Updated dependencies [f8dcd3e]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [f72f335]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [f782a12]
+- Updated dependencies [d753fd9]
+- Updated dependencies [23c311e]
+- Updated dependencies [d08d2ae]
+- Updated dependencies [560b558]
+- Updated dependencies [53a5506]
+- Updated dependencies [f8dcd3e]
+  - @objectstack/client@19.0.0-next.3
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/plugin-sharing@19.0.0-next.3
+  - @objectstack/objectql@19.0.0-next.3
+  - @objectstack/rest@19.0.0-next.3
+  - @objectstack/runtime@19.0.0-next.3
+  - @objectstack/metadata-protocol@19.0.0-next.3
+  - @objectstack/lint@19.0.0-next.3
+  - @objectstack/service-automation@19.0.0-next.3
+  - @objectstack/service-analytics@19.0.0-next.3
+  - @objectstack/mcp@19.0.0-next.3
+  - @objectstack/service-storage@19.0.0-next.3
+  - @objectstack/formula@19.0.0-next.3
+  - @objectstack/driver-sql@19.0.0-next.3
+  - @objectstack/plugin-security@19.0.0-next.3
+  - @objectstack/verify@19.0.0-next.3
+  - @objectstack/platform-objects@19.0.0-next.3
+  - @objectstack/cloud-connection@19.0.0-next.3
+  - @objectstack/plugin-approvals@19.0.0-next.3
+  - @objectstack/service-datasource@19.0.0-next.3
+  - @objectstack/service-messaging@19.0.0-next.3
+  - @objectstack/service-knowledge@19.0.0-next.3
+  - @objectstack/metadata-core@19.0.0-next.3
+  - @objectstack/console@19.0.0-next.3
+  - @objectstack/core@19.0.0-next.3
+  - @objectstack/plugin-audit@19.0.0-next.3
+  - @objectstack/types@19.0.0-next.3
+  - @objectstack/metadata@19.0.0-next.3
+  - @objectstack/service-settings@19.0.0-next.3
+  - @objectstack/driver-mongodb@19.0.0-next.3
+  - create-objectstack@19.0.0-next.3
+  - @objectstack/knowledge-pgvector@19.0.0-next.3
+  - @objectstack/service-queue@19.0.0-next.3
+  - @objectstack/plugin-auth@19.0.0-next.3
+  - @objectstack/account@19.0.0-next.3
+  - @objectstack/setup@19.0.0-next.3
+  - @objectstack/driver-memory@19.0.0-next.3
+  - @objectstack/driver-sqlite-wasm@19.0.0-next.3
+  - @objectstack/driver-turso@19.0.0-next.3
+  - @objectstack/observability@19.0.0-next.3
+  - @objectstack/plugin-email@19.0.0-next.3
+  - @objectstack/plugin-hono-server@19.0.0-next.3
+  - @objectstack/plugin-pinyin-search@19.0.0-next.3
+  - @objectstack/plugin-webhooks@19.0.0-next.3
+  - @objectstack/service-cache@19.0.0-next.3
+  - @objectstack/service-job@19.0.0-next.3
+  - @objectstack/service-mailbox@19.0.0-next.3
+  - @objectstack/service-package@19.0.0-next.3
+  - @objectstack/service-push@19.0.0-next.3
+  - @objectstack/service-realtime@19.0.0-next.3
+  - @objectstack/service-record-context@19.0.0-next.3
+  - @objectstack/service-sms@19.0.0-next.3
+  - @objectstack/trigger-api@19.0.0-next.3
+  - @objectstack/trigger-record-change@19.0.0-next.3
+  - @objectstack/trigger-schedule@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Minor Changes

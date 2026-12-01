@@ -1,18 +1,17 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { defineView, P } from '@objectstack/spec';
+import { defineView } from '@objectstack/spec';
 
 const data = { provider: 'object' as const, object: 'showcase_task' };
 
 /**
- * Task view gallery — a single object backing **all eight** list-view types
- * plus the simple / tabbed / wizard form layouts. This is the heart of the
- * view-layer coverage: the coverage manifest references each
- * `listViews.*.type` here.
+ * Task view gallery — a single object backing **all eight** list-view types.
+ * This is the heart of the view-layer coverage: the coverage manifest
+ * references each `listViews.*.type` here. The task's named forms, one per
+ * form layout, are `form` items in `ui/forms/task.form.ts` (ADR-0159).
  *
- * A form view's `type` is its LAYOUT only (ADR-0050). Where a record or its
- * form opens — the drawer, the full page — is the caller's open mode, declared
- * on the list's `navigation.mode` below, never on the form.
+ * Where a record or its form opens — the drawer, the full page — is the
+ * caller's open mode, declared on the list's `navigation.mode` below.
  */
 export const TaskViews = defineView({
   // Default list shown when the object is opened.
@@ -376,90 +375,6 @@ export const TaskViews = defineView({
         dimensions: ['status', 'priority'],
         values: ['est_hours'],
       },
-    },
-  },
-
-  // The default form. Since #36425 the Console's create and edit surfaces lay
-  // the record out by the object's fieldGroups and no longer load it there. It
-  // is not inert: three `type: 'form'` actions open it by its served name
-  // `showcase_task.form` (Log Time, New Task, and the Overview page's Create
-  // Task), and the console still loads a form opened by name, so the lint rule
-  // form-view-internal-not-loaded does not report it (#36545).
-  // simple ── single-section form ──────────────────────────────────────
-  form: {
-    type: 'simple',
-    data,
-    sections: [
-      {
-        // #8231 remainder — a stable `name` is the only thing that makes
-        // this heading translatable; see `_sections.task` in
-        // `system/translations/index.ts`.
-        name: 'task',
-        label: 'Task',
-        columns: 2,
-        fields: [
-          { field: 'title', required: true },
-          { field: 'project', required: true },
-          { field: 'assignee' },
-          { field: 'status', required: true },
-          { field: 'priority' },
-          { field: 'due_date' },
-          // View-level conditional visibility (FormField.visibleWhen, CEL):
-          // the notes box only appears while the task is Urgent. Data-level
-          // counterpart is `visibleWhen` on invoice.paid_on.
-          // Width via the semantic `span` (#2578): 'full' = whole row at any
-          // derived column count — the primary primitive; absolute colSpan
-          // is legacy and lint-discouraged.
-          { field: 'notes', visibleWhen: P`record.priority == 'urgent'`, span: 'full' },
-        ],
-      },
-    ],
-  },
-
-  formViews: {
-    // tabbed ── sections rendered as tabs ────────────────────────────────
-    tabbed: {
-      type: 'tabbed',
-      data,
-      sections: [
-        { name: 'overview', label: 'Overview', columns: 2, fields: ['title', 'project', 'assignee', 'status'] },
-        { name: 'schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date', 'progress'] },
-        { name: 'details', label: 'Details', columns: 1, fields: ['estimate_hours', 'labels', 'location', 'notes'] },
-      ],
-    },
-
-    // wizard ── step-by-step creation ────────────────────────────────────
-    wizard: {
-      type: 'wizard',
-      data,
-      sections: [
-        { name: 'step_basics', label: 'Basics', columns: 1, fields: ['title', 'project'] },
-        { name: 'step_assign', label: 'Assignment', columns: 1, fields: ['assignee', 'priority'] },
-        { name: 'step_schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date'] },
-      ],
-    },
-
-    // tabbed, two sections ── was the `split` form until `type` became a
-    // layout (ADR-0050): each section now gets its own tab instead of a pane.
-    // The key and the section names stay, so the `_sections.split_*`
-    // translations keep resolving.
-    split: {
-      type: 'tabbed',
-      data,
-      sections: [
-        { name: 'split_task', label: 'Task', columns: 1, fields: ['title', 'status', 'assignee'] },
-        { name: 'split_schedule', label: 'Schedule', columns: 1, fields: ['start_date', 'due_date', 'progress'] },
-      ],
-    },
-
-    // simple ── quick edit; was a `drawer` form until `type` became a layout
-    // (ADR-0050). Whoever opens it decides the container.
-    quick: {
-      type: 'simple',
-      data,
-      // #8231 remainder — `name` is what makes the heading translatable; see
-      // `_sections.quick_edit` in `system/translations/index.ts`.
-      sections: [{ name: 'quick_edit', label: 'Quick Edit', columns: 1, fields: ['status', 'priority', 'progress'] }],
     },
   },
 });

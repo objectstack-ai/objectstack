@@ -93,8 +93,8 @@ export const KIND_COVERAGE: Record<MetadataType, KindCoverage> = {
 
   // ── ui ──
   view: { status: 'demonstrated', files: ['src/ui/views/task.view.ts', 'src/ui/views/project.view.ts'] },
-  // [ADR-0159] One authored `form` item, a public form on an address no other form holds.
-  form: { status: 'demonstrated', files: ['src/ui/forms/feedback.form.ts'] },
+  // [ADR-0159] Public forms (feedback, the web-to-lead contact form) and the task's layout forms, each opened by an action.
+  form: { status: 'demonstrated', files: ['src/ui/forms/feedback.form.ts', 'src/ui/forms/inquiry.form.ts', 'src/ui/forms/task.form.ts'] },
   page: { status: 'demonstrated', files: ['src/ui/pages/index.ts'] },
   dashboard: {
     status: 'demonstrated',
@@ -311,7 +311,7 @@ export const COVERAGE = {
   },
   formViewTypes: {
     expected: FORM_VIEW_TYPES,
-    coveredBy: 'ui/views/task.view.ts form (simple) + formViews (tabbed/wizard, plus `split` (tabbed) and `quick` (simple))',
+    coveredBy: 'ui/forms/task.form.ts: showcase_task.form (simple), .tabbed, .wizard, plus .split (tabbed) and .quick (simple), each opened by a `type: \'form\'` action',
   },
   chartTypes: {
     source: 'ChartTypeSchema',
@@ -415,14 +415,11 @@ export function collectListViewTypes(views: Array<{ list?: { type?: string }; li
   return used;
 }
 
-/** Collect every form-view `type` from a set of `defineView` results. */
-export function collectFormViewTypes(views: Array<{ form?: { type?: string }; formViews?: Record<string, { type?: string }> }>): Set<string> {
+/** Collect every form layout `type` from a set of `form` items (`defineForm` results, ADR-0159). */
+export function collectFormViewTypes(forms: Array<{ type?: string }>): Set<string> {
   const used = new Set<string>();
-  for (const view of views) {
-    if (view.form?.type) used.add(view.form.type);
-    for (const fv of Object.values(view.formViews ?? {})) {
-      if (fv?.type) used.add(fv.type);
-    }
+  for (const form of forms) {
+    if (form?.type) used.add(form.type);
   }
   return used;
 }

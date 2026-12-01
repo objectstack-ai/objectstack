@@ -161,6 +161,9 @@ export function buildSession(execCtx?: ExecutionContext): HookContext['session']
  */
 export function buildProvenance(execCtx?: ExecutionContext): HookContext['provenance'] {
   const flowRunId = (execCtx as any)?.flowRunId;
+  // [ADR-0162 D5, "the hold"] The root run of `flowRunId`'s tree rides beside
+  // it, and only beside it: a root run id with no run id is no run's write.
+  const flowRootRunId = flowRunId ? (execCtx as any)?.flowRootRunId : undefined;
   const attributedUserId = (execCtx as any)?.attributedUserId;
   const performedBy = (execCtx as any)?.performedBy;
   const performedByClientId = performedBy?.clientId;
@@ -174,6 +177,7 @@ export function buildProvenance(execCtx?: ExecutionContext): HookContext['proven
   ) return undefined;
   return {
     ...(flowRunId ? { flowRunId: String(flowRunId) } : {}),
+    ...(flowRootRunId ? { flowRootRunId: String(flowRootRunId) } : {}),
     ...(attributedUserId ? { attributedUserId: String(attributedUserId) } : {}),
     ...(performedByClientId ? { performedByClientId: String(performedByClientId) } : {}),
     ...(performedByAgentId ? { performedByAgentId: String(performedByAgentId) } : {}),

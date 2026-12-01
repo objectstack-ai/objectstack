@@ -1114,10 +1114,7 @@ no plugins — plus the four-field ticket object, the view and the action listed
 renamed out of that page's `support_desk_` namespace into `my_app_`. That page's `support`
 app is **not** added, which is why the `UI:` row reads `1 Apps`: the starter's own. A
 section with nothing in it still prints its zero row (`Logic: 0 Flows`). The ticket view
-declares an internal create and edit form, so a real compile also prints one
-`form-view-internal-not-loaded` warning after the rules step and a
-`⚠ 1 author-time warning(s)` line under `Build complete`; the `os compile` transcript
-leaves both out. The walkthrough's `os generate` commands are **not** part of the fixture — run those
+declares lists only: the create and edit forms lay a ticket out by its field groups. The walkthrough's `os generate` commands are **not** part of the fixture — run those
 as well and the summary gains `my_app_customer`, a second action and `Logic: 1 Flows`.
 Timings are machine identity, and the rule count and artifact size track the CLI version;
 everything else is fixture identity and reproduces.

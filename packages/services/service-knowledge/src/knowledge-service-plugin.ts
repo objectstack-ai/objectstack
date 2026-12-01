@@ -138,6 +138,11 @@ interface EmbedderProvision {
  * answers the same error, which names the missing settings and the restart, so
  * an adapter that embeds refuses indexing and search with that text instead of
  * a bare "service not found". Nothing is sent anywhere.
+ *
+ * The error is coded at its source, ADR-0112 `SERVICE_UNAVAILABLE` (503), the
+ * code the held path refuses with (ADR-0161 K8, the dated note on item 12): a
+ * search reaching it answers 503 with this sentence and its remedy, never as an
+ * adapter outage under a platform sentence, and never empty.
  */
 class UnconfiguredEmbedder implements IEmbedder {
   readonly id = 'unconfigured';
@@ -150,7 +155,10 @@ class UnconfiguredEmbedder implements IEmbedder {
     throw this.refusal();
   }
   private refusal(): Error {
-    return new Error(`No embedder is configured, so nothing was embedded and nothing was sent: ${this.reason}.`);
+    return Object.assign(
+      new Error(`No embedder is configured, so nothing was embedded and nothing was sent: ${this.reason}.`),
+      { code: 'SERVICE_UNAVAILABLE', status: 503 },
+    );
   }
 }
 

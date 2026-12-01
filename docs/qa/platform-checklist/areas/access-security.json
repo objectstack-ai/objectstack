@@ -1771,7 +1771,7 @@
         "stale-console-bundle"
       ],
       "source": [
-        "examples/app-showcase/src/ui/views/inquiry.view.ts#formViews (formViews.contact: allowAnonymous, publicLink '/forms/contact-us', whitelist, submitBehavior)",
+        "examples/app-showcase/src/ui/forms/inquiry.form.ts#InquiryContactForm (the form item showcase_inquiry.contact: allowAnonymous, publicLink '/forms/contact-us', whitelist, submitBehavior)",
         "examples/app-showcase/src/data/objects/inquiry.object.ts#sharingModel (sharingModel private, publicFormGrant docblock, server-controlled status/source)",
         "examples/app-showcase/src/data/hooks/index.ts (guest-defaults stamping)",
         "packages/rest/src/rest-route-ledger.ts (forms family: GET /forms/:slug, POST /forms/:slug/submit)",

@@ -253,28 +253,29 @@ export const CustomerView = defineView({
 
 {/* os:check */}
 ```typescript
-// src/views/customer.view.ts
-import { defineView } from '@objectstack/spec';
+// src/forms/customer.form.ts
+import { defineForm } from '@objectstack/spec';
 
-// The same defineView container also carries the form layout. A form is a
-// list of sections, each holding fields.
-export const CustomerView = defineView({
-  form: {
-    type: 'simple',
-    data: { provider: 'object', object: 'customer' },
-    sections: [
-      {
-        name: 'company_information',
-        label: 'Company Information',
-        fields: ['name', 'industry', 'annual_revenue'],
-      },
-      {
-        name: 'contact',
-        label: 'Contact',
-        fields: ['primary_contact'],
-      },
-    ],
-  },
+// A form is its own item, listed in the stack's `forms:` beside the views
+// (a view container holds lists only). It is a list of sections, each
+// holding fields, served by its name where a form action or a public link
+// opens it.
+export const CustomerIntakeForm = defineForm({
+  name: 'customer.intake',
+  object: 'customer',
+  type: 'simple',
+  sections: [
+    {
+      name: 'company_information',
+      label: 'Company Information',
+      fields: ['name', 'industry', 'annual_revenue'],
+    },
+    {
+      name: 'contact',
+      label: 'Contact',
+      fields: ['primary_contact'],
+    },
+  ],
 });
 ```
 

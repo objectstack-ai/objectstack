@@ -11,6 +11,12 @@
  *  - What is loose is `isPackageLessItem` on the served `_packageId`, the one
  *    reading; never `classifyProvenance`, which also files a `.custom` pair
  *    item and a served overlay as "runtime".
+ *  - objectstack#38776 — and loose is what the door moves: a record the
+ *    platform registered (`_provenance: 'platform'` with no package, the
+ *    metadata service's `isPlatformOrigin`) is not loose, because the door's
+ *    judgement leaves it out (`isPlatformRecordRow`) and answers `NOT_LOOSE`.
+ *    The list's "Loose" value and the Packages page banner read this one
+ *    predicate, so neither offers a move the door refuses.
  *  - The answer is the server's. A refusal arrives as a 422 whose details are
  *    the whole answer (`outcome: 'refused'`, every item's own code and
  *    sentence), and is returned as that answer, never re-worded here. Any
@@ -35,9 +41,20 @@ export function looseItemKey(item: { type: string; name: string; member?: string
   return `${item.type}\u0000${item.name}\u0000${item.member ?? ''}`;
 }
 
-/** Whether a served row is loose: bound to no package (`isPackageLessItem`). */
-export function isLooseRow(item: { _packageId?: unknown } | null | undefined): boolean {
-  return isPackageLessItem(item);
+/**
+ * The `_provenance` the platform's own registration stamps
+ * (`MetadataProvenanceSchema`, `@objectstack/spec/kernel`; the metadata
+ * service's `PLATFORM_PROVENANCE`).
+ */
+const PLATFORM_PROVENANCE = 'platform';
+
+/**
+ * Whether a served row is loose: bound to no package (`isPackageLessItem`),
+ * and not a record the platform registered, which the move door never moves
+ * (objectstack#38776).
+ */
+export function isLooseRow(item: { _packageId?: unknown; _provenance?: unknown } | null | undefined): boolean {
+  return isPackageLessItem(item) && item?._provenance !== PLATFORM_PROVENANCE;
 }
 
 /** `items` with `more` added, each once, in the order first named. */

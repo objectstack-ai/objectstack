@@ -41,6 +41,9 @@ const ENTRIES = [
   { type: 'report', allowRuntimeCreate: true },
   { type: 'agent', allowRuntimeCreate: false, allowEnvironmentOverlay: false },
   { type: 'package', allowRuntimeCreate: true },
+  // The registry's own declaration (`DEFAULT_METADATA_TYPE_REGISTRY`): it takes
+  // a runtime create, and its Studio address opens Setup's Datasources page.
+  { type: 'datasource', allowRuntimeCreate: true },
 ];
 
 vi.mock('./useMetadata', async (importOriginal) => ({
@@ -61,6 +64,9 @@ beforeEach(() => {
     report: new Error('read failed'),
     agent: [{ name: 'a1' }],
     package: [{ name: 'p1' }],
+    // What `GET /meta/datasource` serves for the platform's `default`
+    // datasource (`DefaultDatasourcePlugin.registerVisibility`): no package.
+    datasource: [{ name: 'default', label: 'Default', driver: 'sqlite', config: {}, origin: 'code' }],
   };
 });
 afterEach(cleanup);
@@ -109,5 +115,43 @@ describe('the Packages page banner (objectstack#38150)', () => {
     await waitFor(() => expect(listCalls.length).toBe(3));
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByTestId('loose-items-banner')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#38776 — the banner counts only what the admin can move into a
+ * package, and each of its links opens a list where that move is offered.
+ * Pinned, each with its control:
+ *
+ *  - a datasource is never read nor linked: its Studio address opens Setup's
+ *    Datasources page (ADR-0146 D1; ADR-0084, amended 2026-11-26, decision
+ *    12), which draws no Loose list and offers no move, so the platform's
+ *    `default` datasource, served with no package, is not a loose item here;
+ *  - a record the platform registered (`_provenance: 'platform'`, no package)
+ *    is not counted: the move door refuses it as not loose (`isPlatformRecordRow`);
+ *    a package-less row of the same type with no such mark still counts.
+ */
+describe('only movable items are counted (objectstack#38776)', () => {
+  it('does not read or link the datasource type, whose list cannot move an item', async () => {
+    mount();
+    const banner = await screen.findByTestId('loose-items-banner');
+    expect(banner).toHaveTextContent('3 items belong to no package');
+    expect(within(banner).queryByTestId('loose-items-banner-datasource')).toBeNull();
+    expect(listCalls).not.toContain('datasource');
+  });
+
+  it('does not count a record the platform registered', async () => {
+    rows.flow = [{ name: 'f1' }, { name: 'builtin', _provenance: 'platform' }, { item: { name: 'builtin2', _provenance: 'platform' } }];
+    mount();
+    const banner = await screen.findByTestId('loose-items-banner');
+    expect(within(banner).getByTestId('loose-items-banner-flow')).toHaveTextContent('(1)');
+    expect(banner).toHaveTextContent('2 items belong to no package');
+  });
+
+  it('control: a package-less row the platform did not register is still counted', async () => {
+    rows.flow = [{ name: 'f1' }, { name: 'f4', _provenance: 'org' }];
+    mount();
+    const banner = await screen.findByTestId('loose-items-banner');
+    expect(within(banner).getByTestId('loose-items-banner-flow')).toHaveTextContent('(2)');
   });
 });

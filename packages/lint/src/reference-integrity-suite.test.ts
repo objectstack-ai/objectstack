@@ -92,6 +92,9 @@ describe('reference-integrity suite — membership', () => {
       // resolves the same flow's CRUD write maps against that object.
       'validateNotifyEmailFieldRecipients',
       'validateReadonlyFlowWrites',
+      // [ADR-0162 D5, #37766] The approval opening conditions at authoring,
+      // the same two writes and the same subject as the member above.
+      'validateApprovalClosedStates',
       // [#13653] The hook-side half of the readonly write judgement: a body's
       // `ctx.api` update to a declared-`readonly` field, placed beside the flow
       // twin that asks the identical question one surface over.

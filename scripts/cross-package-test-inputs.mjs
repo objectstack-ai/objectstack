@@ -1531,16 +1531,16 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
     //
     // The two `examples/app-crm` files are ADR-0159 card ②'s byte-equal pin
     // (`public-form-app-crm-byte-equal.test.ts`): it boots the CRM's lead
-    // object and its lead views, the container whose `formViews` entry is the
-    // first-party public form, and holds `GET /forms/contact-us` to the answer
-    // taken before the `form` type. An edit to either file can move that answer.
+    // object and its public Web-to-Lead `form` item (card ④ moved it out of
+    // the lead views' `formViews`), and holds `GET /forms/contact-us` to the
+    // answer taken before the `form` type. An edit to either file can move that answer.
     globs: [
       'content/docs/protocol/objectql/state-machine.mdx',
       'skills/objectstack-automation/SKILL.md',
       'packages/types/src/data-error-classification.ts',
       'packages/core/src/utils/import-runner.ts',
       'examples/app-crm/src/objects/index.ts',
-      'examples/app-crm/src/views/lead.view.ts',
+      'examples/app-crm/src/forms/lead.form.ts',
       'content/**',
       'docs/**',
       'skills/**',

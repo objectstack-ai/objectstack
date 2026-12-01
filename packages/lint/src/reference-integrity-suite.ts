@@ -133,6 +133,7 @@ import { validateActionBodyWrites } from './validate-action-body-writes.js';
 import { validateFlowNodeWrites } from './validate-flow-node-writes.js';
 import { validateNotifyEmailFieldRecipients } from './validate-notify-email-field-recipients.js';
 import { validateReadonlyFlowWrites } from './validate-readonly-flow-writes.js';
+import { validateApprovalClosedStates } from './validate-approval-closed-states.js';
 import { validateReadonlyHookWrites } from './validate-readonly-hook-writes.js';
 import { validateReadonlyActionWrites } from './validate-readonly-action-writes.js';
 import { validateReactPageProps } from './validate-react-page-props.js';
@@ -849,6 +850,21 @@ export const REFERENCE_INTEGRITY_RULES: readonly ReferenceIntegrityRule[] = [
     runtimeTypes: ['flow', 'object'],
     subjects: ['flows'],
     run: validateReadonlyFlowWrites,
+  },
+  // [ADR-0162 D5, Execution item 7; #37766 N45, maintainer ruling 7253749311,
+  // option D] An approval that could not show itself in progress on a field its
+  // object closes on is refused at authoring, at every door, by the one judge
+  // the approval's first request also asks (`@objectstack/metadata-core`,
+  // `approval-opening.ts`). The same two writes as the member above, for the
+  // same two reasons: a `flow` write judges the written flow against the live
+  // objects; an `object` write that starts to close on an approval's field
+  // judges the written package's live flows, carried as subjects, and the
+  // differential charges it only with the gaps it adds.
+  {
+    name: 'validateApprovalClosedStates',
+    runtimeTypes: ['flow', 'object'],
+    subjects: ['flows'],
+    run: validateApprovalClosedStates,
   },
   // [commit 36d287803] The SAME question as the member above, on the surface that had no
   // answer for it: a hook body's `ctx.api.object('x').update({ readonlyField })`.

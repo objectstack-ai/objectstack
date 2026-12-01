@@ -11,8 +11,16 @@
  *    is above zero.
  *  - The count is the list's own reading: one `GET /meta/:type` per type that
  *    takes runtime writes (a type that takes none holds no loose item), the
- *    type's own hide hook applied, `isPackageLessItem` on each row. No new
- *    server read: the list the link opens counts the same rows.
+ *    type's own hide hook applied, `isLooseRow` on each row. No new server
+ *    read: the list the link opens counts the same rows.
+ *  - objectstack#38776 — it counts only what the admin can move from the list
+ *    its link opens. A type whose Studio list draws no "Loose" value is not
+ *    read: the datasource, whose every Studio address opens Setup's
+ *    Datasources page (ADR-0146 D1; ADR-0084, amended 2026-11-26, decision
+ *    12: a connection is environment configuration, managed in Setup alone),
+ *    and any type that registers a list page of its own in place of the
+ *    default list. So the platform's `default` datasource, served with no
+ *    package, is never counted as a loose item.
  *  - A type whose read fails is left out of the count, and the banner says
  *    some types could not be counted, never a smaller number as if it were all.
  */
@@ -22,15 +30,30 @@ import { Link } from 'react-router-dom';
 import { Inbox } from 'lucide-react';
 import { useCanAuthorMetadata } from '../../hooks/useCanAuthorMetadata.js';
 import { useMetadataClient, useMetadataTypes, type RichMetadataTypeEntry } from './useMetadata.js';
-import { resolveResourceConfig } from './registry.js';
+import { getMetadataResource, resolveResourceConfig } from './registry.js';
 import { t, tFormat, translateMetadataType } from './i18n.js';
 import { isLooseRow } from './looseMove.js';
 import { LIST_LOOSE_SOURCE, LIST_SOURCE_PARAM } from './metadataListState.js';
 import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataAreaAddress } from '../studio-design/studioAddress.js';
+import { SETUP_KEPT_METADATA_TYPE } from '../studio-design/setupMetadataRedirect.js';
 
-/** The types whose loose rows are counted: those that take a runtime write. */
+/**
+ * Whether a type's Studio list offers the "Loose" value, and with it the move
+ * (objectstack#38776): not the type the area sends to Setup, and not a type
+ * whose own list page replaces the default list, which draws that value.
+ */
+function offersLooseList(type: string): boolean {
+  return type !== SETUP_KEPT_METADATA_TYPE && !getMetadataResource(type)?.ListPage;
+}
+
+/**
+ * The types whose loose rows are counted: those that take a runtime write and
+ * whose list the banner's link opens offers the move.
+ */
 export function looseCountTypes(entries: readonly RichMetadataTypeEntry[]): RichMetadataTypeEntry[] {
-  return entries.filter((e) => e.type !== 'package' && (e.allowRuntimeCreate || e.allowEnvironmentOverlay));
+  return entries.filter(
+    (e) => e.type !== 'package' && (e.allowRuntimeCreate || e.allowEnvironmentOverlay) && offersLooseList(e.type),
+  );
 }
 
 /** A type's "Loose" list on Studio's cross-package leg. */

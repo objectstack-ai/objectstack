@@ -10,9 +10,9 @@ import { ShowcaseTranslationBundle } from '../src/system/translations/index.js';
 /**
  * The object a view CONTAINER targets (#5420).
  *
- * A container (`defineView({ list, form, formViews })`) carries no top-level
+ * A container (`defineView({ list, listViews })`) carries no top-level
  * `name` — per `view.zod.ts` it is keyed implicitly by the object its default
- * list or form binds to, the same key objectql's `resolveMetadataItemName` and
+ * list binds to, the same key objectql's `resolveMetadataItemName` and
  * the i18n walker derive. Read structurally rather than through the spec types:
  * `data` is a union (an `api`-provider view has no `object` at all), and a guard
  * that only compiles for the `object` arm would stop compiling the day a
@@ -166,11 +166,13 @@ describe('showcase stack', () => {
     expect(asked).toEqual(['name', 'email', 'phone', 'company']);
 
     const contact = (stack.views ?? []).find((v) => targetObject(v) === 'showcase_contact') as
-      | { form?: unknown; formViews?: unknown }
+      | Record<string, unknown>
       | undefined;
     expect(contact, 'ContactViews must be registered (#5420)').toBeDefined();
-    expect(contact?.form).toBeUndefined();
-    expect(contact?.formViews).toBeUndefined();
+    // Lists only: the container authors no form member of any kind.
+    expect(Object.keys(contact ?? {}).filter((k) => k.startsWith('form'))).toEqual([]);
+    // Nor does any `form` item bind the contact (ADR-0159 D1: a record form is not one).
+    expect(((stack.forms ?? []) as Array<{ object?: string }>).filter((f) => f.object === 'showcase_contact')).toEqual([]);
   }, 60_000);
 
   it('registers UI, automation, security, and AI metadata', () => {
@@ -194,7 +196,7 @@ describe('showcase stack', () => {
 
 /**
  * #8231 — generalizes the "keys the contact form sections..." test above to
- * EVERY view container's `form`/`formViews`, and to every `record:details`
+ * EVERY `form` item's sections (ADR-0159), and to every `record:details`
  * section on every page. A section can silence
  * `translation-section-name-missing` completely just by getting a `name`,
  * with ZERO translation delivered: the bundle simply never gains a matching
@@ -206,7 +208,7 @@ describe('showcase stack', () => {
  *
  * Read on the COMPOSED stack, the same reachability principle the test above
  * documents: what the platform's i18n resolver and lint gates see is
- * `stack.views` / `stack.pages` / `stack.translations`, not the imported
+ * `stack.forms` / `stack.pages` / `stack.translations`, not the imported
  * modules.
  */
 describe('showcase form + page section i18n coverage (#8231)', () => {
@@ -224,10 +226,10 @@ describe('showcase form + page section i18n coverage (#8231)', () => {
   /**
    * Formerly KNOWN EXCLUSIONS, now named (#8231 remainder).
    *
-   * Three sections used to be excluded here — `showcase_task`'s
-   * `formViews.edit` ("Task") and `formViews.quick` ("Quick Edit"), and
-   * `showcase_contact`'s `formViews.create` ("Who is this?", since retired
-   * with the contact's other internal form, #36553). Naming them
+   * Three sections used to be excluded here — `showcase_task`'s edit form
+   * ("Task") and quick form ("Quick Edit"), and `showcase_contact`'s create
+   * form ("Who is this?", since retired with the contact's other internal
+   * form, #36553). Naming them
    * would have flipped a currently-PINNED finding in
    * `packages/lint/src/validate-translatable-sections.test.ts` and
    * `validate-translation-references.test.ts`, which imported `TaskViews` /
@@ -241,20 +243,12 @@ describe('showcase form + page section i18n coverage (#8231)', () => {
 
   function collectFormSections(): Found[] {
     const out: Found[] = [];
-    for (const container of (stack.views ?? []) as any[]) {
-      const containerObject: string | undefined =
-        container.list?.data?.object ?? container.form?.data?.object;
-      const forms: Record<string, any> = { ...(container.formViews ?? {}) };
-      if (container.form) forms.form = container.form;
-      for (const [viewKey, fv] of Object.entries(forms)) {
-        const sections = Array.isArray(fv?.sections) ? fv.sections : [];
-        const objectName: string | undefined = fv?.data?.object ?? containerObject;
-        if (!objectName) continue;
-        const where = viewKey === 'form' ? 'form' : `formViews.${viewKey}`;
-        sections.forEach((s: any) => {
-          out.push({ object: objectName, where, label: String(s?.label ?? '(untitled)'), name: s?.name });
-        });
-      }
+    for (const form of (stack.forms ?? []) as any[]) {
+      const sections = Array.isArray(form?.sections) ? form.sections : [];
+      if (typeof form?.object !== 'string') continue;
+      sections.forEach((s: any) => {
+        out.push({ object: form.object, where: `form "${form.name}"`, label: String(s?.label ?? '(untitled)'), name: s?.name });
+      });
     }
     return out;
   }

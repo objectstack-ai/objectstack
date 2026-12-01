@@ -1042,49 +1042,32 @@ export class DbQueueAdapter implements IQueueService {
 
   /**
    * Claim up to `max` due rows of `queue` for the main loop's per-message
-   * dispatch, one claim write per row.
+   * dispatch.
+   *
+   * [#38578] The claim is the same compare-and-set as the batch path's
+   * ({@link claimCandidates}): ONE write over the candidate ids, matched on
+   * `status: 'pending'` and due as well as id. A claim matched by id alone
+   * let two nodes that both read a row as pending both claim it — the second
+   * write overwrote the first node's lease — and both dispatch it, so a
+   * per-message consumer (a mail send) ran twice. Pacing is unchanged: at
+   * most `max` rows per tick, each handed to its handler alone by
+   * {@link pollOnce}.
    */
   private async claimBatch(queue: string, max: number): Promise<any[]> {
     const now = this.now();
-    const candidates = await this.readClaimCandidates(queue, max * 3, now); // over-fetch in case of CAS contention
-
-    const out: any[] = [];
-    for (const row of candidates ?? []) {
-      if (out.length >= max) break;
-      if (!this.isClaimable(row, now.getTime())) continue;
-
-      // CAS — only update if still pending (best-effort with engine.update which
-      // typically does row-level update by id; concurrent workers will overwrite
-      // each other but the dispatcher tolerates duplicate delivery via attempts).
-      try {
-        await this.engine.update(QUEUE_TABLE, {
-          id: row.id,
-          status: 'running',
-          locked_by: this.opts.workerId,
-          locked_until: new Date(now.getTime() + this.opts.leaseMs).toISOString(),
-          updated_at: now.toISOString(),
-        }, { context: SYSTEM_CTX });
-        out.push({ ...row, status: 'running' });
-        if (this.opts.soleWriter) this.unsettledLeases.set(String(row.id), now.getTime() + this.opts.leaseMs);
-      } catch (err) {
-        this.logger?.warn?.('DbQueueAdapter: claim CAS failed', err as any);
-      }
-    }
-    return out;
+    const nowMs = now.getTime();
+    // The read over-fetches so rows {@link isClaimable} turns away do not
+    // shorten the tick; the write takes at most `max` of the rest.
+    const candidates = (await this.readClaimCandidates(queue, max * 3, now) ?? [])
+      .filter((row: any) => this.isClaimable(row, nowMs))
+      .slice(0, max);
+    return this.claimCandidates(candidates, now, null, 'DbQueueAdapter: claim CAS failed');
   }
 
   /**
    * [#38548] The batch path's claim ({@link pollBatchOnce}): up to `max` due
-   * rows of `queue`, taken with ONE compare-and-set write over their id set.
-   *
-   * The write is matched on the unclaimed state as well as the ids —
-   * `status: 'pending'` and due — so a row another adapter claimed between
-   * this read and this write matches nothing, and two nodes draining one
-   * store never both run it. (A claim matched by id alone overwrites the
-   * other node's lease and both dispatch the row.) It is a `multi: true`
-   * write for the reason {@link reclaimExpired} gives. When the store answers
-   * fewer matched rows than were asked for, one read of the ids this worker
-   * now holds says which rows it won.
+   * rows of `queue`, taken with ONE compare-and-set write over their id set
+   * ({@link claimCandidates}).
    *
    * `inFlight` receives every candidate id BEFORE the write, and keeps the
    * won ones: a sole writer's lease entry is recorded only after the write, so
@@ -1095,13 +1078,46 @@ export class DbQueueAdapter implements IQueueService {
   private async claimSet(queue: string, max: number, inFlight: Set<string>): Promise<any[]> {
     const now = this.now();
     const nowMs = now.getTime();
-    const nowIsoText = now.toISOString();
     const candidates = (await this.readClaimCandidates(queue, max, now) ?? [])
       .filter((row: any) => this.isClaimable(row, nowMs))
       .slice(0, max);
+    return this.claimCandidates(candidates, now, inFlight, 'DbQueueAdapter: batch claim CAS failed');
+  }
+
+  /**
+   * [#38548][#38578] The claim write shared by {@link claimBatch} (main loop)
+   * and {@link claimSet} (batch path): take `candidates` with ONE
+   * compare-and-set write over their id set, and answer the rows won, in
+   * candidate order, marked `running`.
+   *
+   * The write is matched on the unclaimed state as well as the ids —
+   * `status: 'pending'` and due — so a row another adapter claimed between
+   * the candidate read and this write matches nothing, and two nodes draining
+   * one store never both run it. (A claim matched by id alone overwrites the
+   * other node's lease and both dispatch the row.) It is a `multi: true`
+   * write for the reason {@link reclaimExpired} gives. When the store answers
+   * fewer matched rows than were asked for, one read of the ids this worker
+   * now holds says which rows it won.
+   *
+   * A sole writer's lease entry ({@link unsettledLeases}) is recorded for won
+   * rows only, after the write; when the write fails it is recorded for every
+   * candidate, since a write that landed before the failure leaves rows
+   * `running` under this worker's lease and the sole writer reads again once
+   * that lease ends. `inFlight` (the batch path's) receives every candidate
+   * id before the write and keeps the won ones; the main loop passes none,
+   * as no reclaim runs while its own tick claims.
+   */
+  private async claimCandidates(
+    candidates: any[],
+    now: Date,
+    inFlight: Set<string> | null,
+    failureMessage: string,
+  ): Promise<any[]> {
     if (candidates.length === 0) return [];
+    const nowMs = now.getTime();
+    const nowIsoText = now.toISOString();
     const ids = candidates.map((row: any) => String(row.id));
-    for (const id of ids) inFlight.add(id);
+    if (inFlight) for (const id of ids) inFlight.add(id);
     const leaseUntilMs = nowMs + this.opts.leaseMs;
 
     let won: Set<string>;
@@ -1132,8 +1148,8 @@ export class DbQueueAdapter implements IQueueService {
         won = new Set((held ?? []).map((row: any) => String(row.id)));
       }
     } catch (err) {
-      this.logger?.warn?.('DbQueueAdapter: batch claim CAS failed', err as any);
-      for (const id of ids) inFlight.delete(id);
+      this.logger?.warn?.(failureMessage, err as any);
+      if (inFlight) for (const id of ids) inFlight.delete(id);
       // A write that landed before the failure leaves rows `running` under
       // this worker's lease; a sole writer reads again once that lease ends.
       if (this.opts.soleWriter) for (const id of ids) this.unsettledLeases.set(id, leaseUntilMs);
@@ -1143,7 +1159,7 @@ export class DbQueueAdapter implements IQueueService {
     const out: any[] = [];
     for (const row of candidates) {
       const id = String(row.id);
-      if (!won.has(id)) { inFlight.delete(id); continue; }
+      if (!won.has(id)) { inFlight?.delete(id); continue; }
       out.push({ ...row, status: 'running' });
       if (this.opts.soleWriter) this.unsettledLeases.set(id, leaseUntilMs);
     }

@@ -578,7 +578,22 @@ export const CEILINGS = new Map([
   // longer has. Lowered to the measurement, per the shrink-only discipline.
   // 6319 -> 6314: A2′ — the release-stamp line left the count (see
   // STAMP_LINE_REPIN); the file's count fell by the same 5, headroom unchanged.
-  ['skills/objectstack-api/SKILL.md', 5333], // -981 to the measurement (was 6314)
+  // 6314 -> 5333: lowered to the measurement (-981).
+  // 5333 -> 2240 (#34770): the entry becomes a router. It keeps four first checks, the
+  // generated routes with the two request contracts a client gets wrong (the closed query set
+  // of the metadata list, an import mapping's `applyOn`), the `apiMethods` primitives and what
+  // derives from them, one type-checked declared endpoint, six traps (each passes the build
+  // and then answers wrong at run time, or is refused only at publish with the form to write)
+  // and a routing table. This skill has no hand-authored reference file, so nothing MOVED: the
+  // rest is CUT behind a pointer, to the contract (`api/*.zod.ts`, whose strict endpoint shape
+  // refuses a wrong key with the key to write), to the publish gates (`os validate` runs them
+  // and each rejection carries its fix) or to the published API pages. No row rises and no
+  // row is added. The file is 21359 bytes (21332 priced) -> 8986 (8959 priced) -> 2240
+  // tokens, pinned AT the measurement; the sum of all ceilings falls by the same 3093.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-api/SKILL.md) - 27) / 4) == ceil(8959 / 4)
+  ['skills/objectstack-api/SKILL.md', 2240],
   // 12511 -> 12643 (#11348): the flow value-expression section documented the
   // expression surface but not the function vocabulary (round/floor/ceil/abs/
   // min/max); an unknown function fails at RUNTIME, not at flow-save, so the
@@ -2218,7 +2233,21 @@ export const CEILINGS = new Map([
   // labels it (Activity) in place of the Chinese word, and step 5's "(one page at two
   // widths)" aside — step 1 already says layout follows the surface's width — is gone; the
   // ceiling follows the file down to the measurement (3961 bytes).
-  ['skills/objectstack-ui/rules/record-page.md', 990], // -1 to the measurement (was 991)
+  // 991 -> 990: -1 to the measurement.
+  // 990 -> 1244 (card #38680): step 1 teaches the two object keys that re-arrange the
+  // standard record page, `pinOverview` and the object-level `fieldTabs` (what each does on
+  // the desktop full page, the surfaces that do not read them, the object-extension refusal,
+  // the four `fieldTabs` parse refusals and the form-level `FormSchema.fieldTabs` it is not),
+  // and the one checked example declares both. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN FIRST, 81
+  // bytes of restatement beside the 13 of step 1's false clause "never a key": step 1's "the
+  // Console synthesizes it from the object alone" (the title and the step's own heading say it), step 2's "nothing changes"
+  // (the default it introduces follows it), and step 4's second "is `kind: 'full'`" (its
+  // heading says it). Arithmetic against `main`'s 3959 bytes (headroom 0): the file is
+  // 3959 -> 4974 bytes, so the row moves +254, the measured remainder only. Pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-ui/rules/record-page.md) / 4) == ceil(4974 / 4)
+  ['skills/objectstack-ui/rules/record-page.md', 1244],
 
   // ── 2026-09-22 the #19715 split — decision batch #213 item 1 ─────────────
   // The maintainer ruled the four over-500-line published SKILL.md files split

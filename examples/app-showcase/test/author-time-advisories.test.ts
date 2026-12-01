@@ -135,13 +135,12 @@ export const ALLOWED_ADVISORIES: readonly Allowed[] = [
       + "org-scoped grant (showcase_ops and the other sets that carry readScope: 'org').",
   },
 
-  // ── Internal create / edit forms the Console no longer loads (warning) ────
+  // ── Internal create / edit forms, consumer-less `form` items (warning) ────
   // None. The showcase lays every object's create and edit forms out by its
-  // fieldGroups and showOnCreate, and declares no internal form it does not
-  // load. `view "showcase_task" · form` is not one: three `type: 'form'`
-  // actions open it by its served name `showcase_task.form` (Log Time, New
-  // Task, the Overview's Create Task), so it keeps loading and the rule does
-  // not report it (#36545). A new internal form fails this test unlisted.
+  // fieldGroups and showOnCreate, and its named forms are `form` items
+  // (ADR-0159), each with a consumer: a public link, or a `type: 'form'`
+  // action that opens it (`ui/forms/task.form.ts` lists each form's door). A
+  // new internal or consumer-less form fails this test unlisted.
 
   // ── Fixtures ─────────────────────────────────────────────────────────────
   { rule: 'flow-loop-body-uncontained', where: "flow 'showcase_nested_fan_out_reminders' · loop 'each_task' body → parallel 'fan_out_audiences' branch 0 · node 'notify_owner' (notify)", reason: NESTED_FAN_OUT },
@@ -157,6 +156,25 @@ export const ALLOWED_ADVISORIES: readonly Allowed[] = [
     where: 'object "showcase_project_membership"',
     reason: 'A junction row: every surface that lists it names it by its two masters (team and project), and it '
       + 'has no text field for nameField to point at. Records fall back to the stable Record #ID floor.',
+  },
+
+  // ── `form` items the lint does not read yet (#38804, warning) ──────────────
+  // Two lint rules read form content out of `views:` only. A `type: 'form'`
+  // action targeting an authored `form` item is reported as a target that
+  // resolves to no view, although the console opens it (the form page reads
+  // `/meta/form`); and a field only a `form` item collects is reported as
+  // consumed by nothing. Both come off this list when #38804 lands, and the
+  // stale check below then refuses the entries left behind.
+  ...['showcase_log_time', 'showcase_new_task', 'showcase_new_task_tabbed', 'showcase_new_task_wizard',
+    'showcase_edit_task_tabs', 'showcase_quick_edit_task'].map((name): Allowed => ({
+    rule: 'view-ref-form-target-missing',
+    where: `action '${name}' on object 'showcase_task'`,
+    reason: 'It opens a `form` item of ui/forms/task.form.ts; the rule checks form targets against views only (#38804).',
+  })),
+  {
+    rule: 'field-no-consumers',
+    where: 'object "showcase_inquiry" · field "message"',
+    reason: 'The public contact form (ui/forms/inquiry.form.ts) collects it; the rule does not walk `forms:` (#38804).',
   },
 
   // ── App shell (#35143): the derived list, and objects kept off navigation (warning) ──

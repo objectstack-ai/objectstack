@@ -876,23 +876,51 @@ describe('DbQueueAdapter — the batch path claims and settles with set writes',
     expect(rowsOf(engine, 'kb').every((r) => r.status === 'completed')).toBe(true);
   });
 
-  it('CONTROL — the main loop\'s claim, matched by id alone and unchanged here, lets both adapters claim the rows they both read', async () => {
-    // The same race over the per-message path. It reproduces the double claim
-    // on the main loop, which this change leaves alone on purpose (per-message
-    // queues keep their behaviour and pacing); it also shows the harness above
-    // can produce the interleaving the batch-path case is safe against.
+  it('the main loop claims a tick\'s rows with one compare-and-set write, so two adapters over one store hand each per-message message to one handler call', async () => {
+    // [#38578] The same race over the per-message path. Its claim used to be
+    // one write per row matched by id alone, and both adapters claimed and ran
+    // every row they both read (each message handled twice). It now takes the
+    // tick's rows with the batch path's claim: one write over the id set,
+    // matched on `pending` and due, so the loser of each row matches nothing.
     const engine = makeFakeEngine();
     const a = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, workerId: 'node-a' } });
     const b = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, workerId: 'node-b' } });
     for (let i = 0; i < 5; i++) await a.publish('mail', { i });
     const handled = new Map<string, number>();
-    const handler = async (m: { id: string }) => { handled.set(m.id, (handled.get(m.id) ?? 0) + 1); };
+    const handlerCalls: number[] = [];
+    const handler = async (m: { id: string; data: unknown }) => {
+      handlerCalls.push((m.data as { i: number }).i);
+      handled.set(m.id, (handled.get(m.id) ?? 0) + 1);
+    };
     await a.subscribe('mail', handler);
     await b.subscribe('mail', handler);
+    const writes = countWrites(engine);
     raceClaimReads(engine, 2);
 
-    await Promise.all([a.pollOnce(), b.pollOnce()]);
+    const [movedA, movedB] = await Promise.all([a.pollOnce(), b.pollOnce()]);
+    expect(movedA + movedB).toBe(5);
     expect(handled.size).toBe(5);
-    expect([...handled.values()]).toEqual([2, 2, 2, 2, 2]);
+    expect([...handled.values()]).toEqual([1, 1, 1, 1, 1]);
+    // One message per handler call, as before.
+    expect(handlerCalls).toHaveLength(5);
+    // One claim write per adapter tick, not one per row.
+    expect(writes.claim).toBe(2);
+    expect(rowsOf(engine, 'mail').every((r) => r.status === 'completed')).toBe(true);
+  });
+
+  it('the main loop keeps its pacing: at most batchSize messages per tick, in claim order', async () => {
+    const engine = makeFakeEngine();
+    const adapter = new DbQueueAdapter({ engine, options: { pollIntervalMs: 60_000, autoStart: false, leaseMs: 600_000, batchSize: 2 } });
+    for (let i = 0; i < 5; i++) await adapter.publish('mail', { i });
+    const seen: number[] = [];
+    await adapter.subscribe('mail', async (m: { data: unknown }) => { seen.push((m.data as { i: number }).i); });
+    const writes = countWrites(engine);
+
+    expect(await adapter.pollOnce()).toBe(2);
+    expect(await adapter.pollOnce()).toBe(2);
+    expect(await adapter.pollOnce()).toBe(1);
+    expect(await adapter.pollOnce()).toBe(0);
+    expect(seen).toEqual([0, 1, 2, 3, 4]);
+    expect(writes.claim).toBe(3);
   });
 });

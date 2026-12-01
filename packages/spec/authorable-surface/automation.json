@@ -161,6 +161,8 @@
     "automation/ExecutionLog:variables",
     "automation/ExecutionLog:waitMs",
     "automation/ExecutionStepLog:branch",
+    "automation/ExecutionStepLog:childRunIds",
+    "automation/ExecutionStepLog:childRunIdsTruncated",
     "automation/ExecutionStepLog:completedAt",
     "automation/ExecutionStepLog:droppedFields",
     "automation/ExecutionStepLog:durationMs",

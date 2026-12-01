@@ -336,6 +336,12 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       // the shipped corpus, 0 findings; its pins live in
       // `runtime-gate.object-readonly-flow-writes.test.ts`.
       'validateReadonlyFlowWrites',
+      // [ADR-0162 D5] The eighth, the same kind as the seventh: the written
+      // package's live flows as judged subjects, the opening conditions of an
+      // approval on a field the object closes on. No shipped object declares
+      // `closedStates`, so it reads nothing over the shipped corpus (0
+      // findings); its pins live in `runtime-gate.approval-closed-states.test.ts`.
+      'validateApprovalClosedStates',
     ]);
     // Every crossed member still judges flow snapshots — the #4463 P1 surface
     // is not narrowed by the member axis existing.
