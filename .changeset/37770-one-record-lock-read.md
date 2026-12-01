@@ -1,5 +1,5 @@
 ---
-'@objectstack/spec': patch
+'@objectstack/spec': minor
 '@objectstack/objectql': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/rest': patch
@@ -11,7 +11,7 @@
 feat(data): one record lock read, for closed states and approvals
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 An app can now ask whether a record is locked, and by which lock, in one read that covers both locks a record can be under: a declared closed state (an object's `closedStates`, or a `master_detail` line of a closed record) and an approval. Before this, a client could only ask the approvals read, which knows nothing of closed states, so a closed invoice looked editable until the save was refused.
 
