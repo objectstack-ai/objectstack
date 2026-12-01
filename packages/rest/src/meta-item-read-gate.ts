@@ -1863,9 +1863,9 @@ export function createMetaItemReadGate(
 
     if (metaType === 'form') {
         // [ADR-0159, card ② item 2] A `form` item's audience: the form's own
-        // `requiredPermissions` (a projected item carries its view item's gate
-        // too, `projectViewForms`). A caller refused a form's document at
-        // `/meta/view/NAME` is refused it at `/meta/form/NAME`, whole.
+        // `requiredPermissions`. [ADR-0159 D7] Since protocol 19 the served
+        // `form` read holds authored `form` items only, and no projection of
+        // a `view` item, so the gate judged here is always the form's own.
         return async (document) => {
             if (document == null) return serve(document);
             const ctx = await resolveCallerOnce();
@@ -3505,7 +3505,8 @@ const PACKAGED_BASE_ACCESSORS: ReadonlyMap<string, string> = new Map<string, str
     ['book', 'getPackagedBookBase'],
     ['mapping', 'getPackagedMappingBase'],
     // [ADR-0159, ADR-0029 D9.2a] A `form` override's own changed text outranks
-    // its base's catalog, the base an authored `form` item or an old shape's projection.
+    // its base's catalog. [ADR-0159 D7] The base is an authored `form` item:
+    // since protocol 19 `getPackagedFormBase` answers no projection of a view.
     ['form', 'getPackagedFormBase'],
 ]);
 

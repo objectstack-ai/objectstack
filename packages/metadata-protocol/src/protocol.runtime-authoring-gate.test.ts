@@ -1514,17 +1514,19 @@ describe('stored html page `requires` at load and at draft promotion (#20312)', 
 describe('public-form intake advisory on save and publish (#21476)', () => {
     const SLUG = 'contact-us';
     const NAME = 'showcase_inquiry';
-    /** The showcase's contact form: a container whose public form is `formViews.contact`. */
+    /** The body the showcase's public contact form carries, wherever it is held. */
+    const contactBody = () => ({
+        type: 'simple',
+        sections: [{ name: 'about', fields: [{ field: 'name' }, { field: 'email' }] }],
+        sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
+    });
+    /** [ADR-0159 D7] The showcase's contact form as protocol 19 holds it: a `form` item named `OBJECT.KEY`. */
+    const FORM = `${NAME}.contact`;
+    const contactForm = () => ({ name: FORM, object: NAME, ...contactBody() });
+    /** The shape before 19: a `view` container whose public form is `formViews.contact`. */
     const contactContainer = () => ({
         list: { type: 'grid', data: { provider: 'object', object: NAME }, columns: [{ field: 'name' }] },
-        formViews: {
-            contact: {
-                type: 'simple',
-                data: { provider: 'object', object: NAME },
-                sections: [{ name: 'about', fields: [{ field: 'name' }, { field: 'email' }] }],
-                sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
-            },
-        },
+        formViews: { contact: { ...contactBody(), data: { provider: 'object', object: NAME } } },
     });
     /** The bound object as the live registry holds it — `organization_id` injected at registration. */
     const inquiry = (tenancyDisabled: boolean) => ({
@@ -1557,10 +1559,10 @@ describe('public-form intake advisory on save and publish (#21476)', () => {
     }
 
     const put = (protocol: any, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'view', name: NAME, item: contactContainer(), ...extra });
+        protocol.saveMetaItem({ type: 'form', name: FORM, item: contactForm(), ...extra });
     const publish = async (protocol: any) => {
         await expect(put(protocol, { mode: 'draft' })).resolves.toMatchObject({ success: true });
-        return protocol.publishMetaItem({ type: 'view', name: NAME });
+        return protocol.publishMetaItem({ type: 'form', name: FORM });
     };
     const intake = (response: { advisories?: Array<{ rule: string }> }) =>
         (response.advisories ?? []).filter((a) => a.rule === PUBLIC_FORM_INTAKE_UNAVAILABLE);
@@ -1586,18 +1588,26 @@ describe('public-form intake advisory on save and publish (#21476)', () => {
                 expect(response.advisories).toEqual([{
                     severity: 'warning',
                     rule: PUBLIC_FORM_INTAKE_UNAVAILABLE,
-                    where: `view "${NAME}" · public form "/forms/${SLUG}"`,
-                    path: 'views[0].formViews.contact.sharing',
+                    where: `form "${FORM}" · public form "/forms/${SLUG}"`,
+                    path: 'forms[0].sharing',
                     message: anonymousFormIntakeUnavailableMessage(SLUG, {
                         object: NAME, posture, tenantField: 'organization_id',
                     }),
                     hint: expect.stringContaining('tenancy: { enabled: false }'),
                 }]);
                 // Never a refusal: the row landed active.
-                expect([...rows.values()].filter((r) => r.type === 'view' && r.state === 'active')).toHaveLength(1);
+                expect([...rows.values()].filter((r) => r.type === 'form' && r.state === 'active')).toHaveLength(1);
             });
         }
     }
+
+    it('[ADR-0159 D7] the same form held by a `view` container is refused at `formViews` on a walled posture, with no advisory and no row', async () => {
+        const { protocol, rows } = hostOn('isolated');
+        const err = await protocol.saveMetaItem({ type: 'view', name: NAME, item: contactContainer() }).catch((e: any) => e);
+        expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(err.issues.map((i: any) => i.path)).toContain('formViews');
+        expect(rows.size).toBe(0);
+    });
 
     it.each<[string, Tenancy, boolean]>([
         ['walled posture, object declared tenancy: { enabled: false }', 'isolated', true],

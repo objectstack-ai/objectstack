@@ -8,8 +8,10 @@ import { resolveRecordFormModalLayout } from '../utils/recordFormNavigation';
  * `mergeViewsIntoObjects` folds the `view` metadata type into object
  * definitions. The backend returns BOTH expanded first-class ViewItems
  * (`{ name: '<obj>.<key>', object, viewKind, config }`, ADR-0017) AND the
- * legacy aggregated container — these tests pin the routing so FORM-family
- * views stay out of the list-view switcher (`objectDef.listViews`).
+ * aggregated container. A view is a list since `@objectstack/spec` 19
+ * (ADR-0159 D7: a form is a `form` item, and the `view` read serves lists
+ * only), so these tests pin that the merge routes lists into the list-view
+ * switcher (`objectDef.listViews`) and merges no form from a `view`.
  */
 describe('mergeViewsIntoObjects', () => {
   const objects = [{ name: 'crm_activity', fields: {} }];
@@ -30,6 +32,8 @@ describe('mergeViewsIntoObjects', () => {
     label: 'Activity Calendar',
     config: { type: 'calendar', data: { object: 'crm_activity' }, calendar: { startDateField: 'due_date' } },
   };
+  // A row of the retired form family: no `view` read serves one any more. It
+  // is handed in here to pin what the merge does with it.
   const formDefault = {
     name: 'crm_activity.default',
     object: 'crm_activity',
@@ -38,14 +42,15 @@ describe('mergeViewsIntoObjects', () => {
     config: { type: 'simple', sections: [{ label: 'Details', fields: [{ field: 'subject' }] }] },
   };
 
-  it('routes form-family ViewItems into formViews, not listViews', () => {
+  it('a row of the retired form family reaches no list switcher, and no form is merged from it', () => {
     const [obj] = mergeViewsIntoObjects(objects, [listAll, listCalendar, formDefault]);
-    // List-family views populate the switcher…
+    // List views populate the switcher…
     expect(Object.keys(obj.listViews).sort()).toEqual(['crm_activity.all', 'crm_activity.calendar']);
-    // …and the form view is NOT among them (the original bug).
+    // …and the form row is NOT among them.
     expect(obj.listViews['crm_activity.default']).toBeUndefined();
-    // Form view is available separately for the record-form renderer.
-    expect(obj.formViews['crm_activity.default']).toBeTruthy();
+    // Nor is it merged anywhere else: a form is a `form` item, read by name.
+    expect(obj).not.toHaveProperty('formViews');
+    expect(obj).not.toHaveProperty('form');
   });
 
   it('flattens `config` to the renderer shape and preserves type/label/isDefault', () => {
@@ -73,16 +78,15 @@ describe('mergeViewsIntoObjects', () => {
     // `<obj>.<key>` identity now (objectui#3770), so the container can no longer
     // double-list them under short keys — but it still MUST be skipped: its own
     // `list` is structurally distinct from `listViews.all`, so expanding it would
-    // add a third `crm_activity.default` list tab (and force the container's
-    // `formViews.default` into a `_2` rename), and the ViewItem rows are the
+    // add a third `crm_activity.default` list tab, and the ViewItem rows are the
     // authoritative ones the runtime heals personalization onto.
     expect(Object.keys(obj.listViews).sort()).toEqual(['crm_activity.all', 'crm_activity.calendar']);
   });
 
   /**
    * Container gate (objectui#3770). A stack-packaged container is served
-   * UNEXPANDED, so this merge asks `expandViewContainer` for each view's runtime
-   * identity instead of deriving one. The previous derivation was
+   * UNEXPANDED, so this merge asks the spec's composer (`expandServedViewContainer`)
+   * for each view's runtime identity instead of deriving one. The previous derivation was
    * `list.name || 'list'` — a spelling no producer emits, which is why the
    * default list's translation key never resolved (the composer, the framework
    * loader and the i18n extractor all say `<object>.default`).
@@ -136,22 +140,24 @@ describe('mergeViewsIntoObjects', () => {
       expect(obj.listViews['crm_activity.all'].isDefault).toBe(true);
     });
 
-    it('routes the container form family into formViews only', () => {
+    // ADR-0159 D7: `form` and `formViews` are tombstones on the container, so
+    // no authored container carries them. A stored row written before
+    // protocol 19 still can, and the merge reads the SERVED expansion of it:
+    // its lists, and nothing of its forms.
+    it('a stored container that still names `formViews` contributes its lists only', () => {
       const container = {
         name: 'crm_activity',
         list: { type: 'grid', columns: [{ field: 'subject' }] },
         formViews: { compact: { type: 'simple' } },
       };
       const [obj] = mergeViewsIntoObjects(objects, [container]);
-      expect(obj.formViews['crm_activity.compact']).toBeTruthy();
+      expect(obj).not.toHaveProperty('formViews');
       expect(obj.listViews['crm_activity.compact']).toBeUndefined();
       // …and the list family is untouched by the form entry.
       expect(Object.keys(obj.listViews)).toEqual(['crm_activity.default']);
     });
 
-    it('takes a container\'s declared `form` as `.form`, never a named form beside it', () => {
-      // The default form is expanded AFTER the named ones, so arrival order
-      // cannot be what picks it.
+    it('a stored container that still names `form` merges no `.form`, and no named form beside it', () => {
       const container = {
         name: 'crm_activity',
         list: { type: 'grid', columns: [{ field: 'subject' }] },
@@ -159,31 +165,41 @@ describe('mergeViewsIntoObjects', () => {
         formViews: { quick: { type: 'simple', label: 'Quick log', sections: [{ name: 'quick', label: 'Quick', fields: [{ field: 'subject' }] }] } },
       };
       const [obj] = mergeViewsIntoObjects(objects, [container]);
-      expect(obj.form.name).toBe('crm_activity.form');
-      expect(obj.form.sections.map((s: any) => s.name)).toEqual(['details']);
-      expect(obj.formViews['crm_activity.quick'].isDefault).toBe(false);
+      expect(obj).not.toHaveProperty('form');
+      expect(obj).not.toHaveProperty('formViews');
+      expect(Object.keys(obj.listViews)).toEqual(['crm_activity.default']);
+      expect(obj.list.name).toBe('crm_activity.default');
+    });
+
+    it('a stored container that names forms only merges nothing onto its object', () => {
+      const container = {
+        name: 'crm_activity',
+        form: { type: 'simple', sections: [{ name: 'details', fields: [{ field: 'subject' }] }] },
+      };
+      const [obj] = mergeViewsIntoObjects(objects, [container]);
+      expect(obj).not.toHaveProperty('form');
+      expect(obj).not.toHaveProperty('formViews');
+      expect(obj.listViews).toEqual({});
+      expect(obj).not.toHaveProperty('list');
     });
   });
 });
 
 /**
- * `.form` is the served DEFAULT form only (objectui#11539).
+ * No form is merged from a `view` (ADR-0159 D7).
  *
- * `@objectstack/spec` `ViewSchema`: `form` is a container's "Default form
- * view", `formViews` are "Additional named form views". The served rows carry
- * that: the container's own `form` arrives as `OBJECT.form` with `isDefault`,
- * and a container with no `form` serves its named forms with no `isDefault`
- * key at all (objectstack#21500). The console used to make the FIRST form item
- * to arrive its create/edit `.form` whenever none was default, so a named-only
- * container rendered its first named form — in the `showcase_inquiry` case the
- * public, anonymous contact-us form — as the create and edit form.
+ * Until `@objectstack/spec` 19 a `view` read served form rows
+ * (`viewKind: 'form'`), and this merge put them on their object as
+ * `.formViews`, the default one as `.form` (objectui#11539). A form is now a
+ * `form` item: the `view` read serves lists only, and the console reads a form
+ * by its name through `/meta/form`. So a form row handed in here, in any
+ * arrival order and default or not, is merged nowhere, and the object's lists
+ * are what they are without it.
  *
- * Fixtures are served `view` rows in the shape the expansion emits
- * (`{ name, object, viewKind, label, config, order, scope, isDefault? }`), in
- * the order it emits them: named entries first, the container's own default
- * after them.
+ * Fixtures are `view` rows in the shape the expansion emitted before the
+ * major (`{ name, object, viewKind, label, config, order, scope, isDefault? }`).
  */
-describe('mergeViewsIntoObjects — `.form` is the served default form only (objectui#11539)', () => {
+describe('mergeViewsIntoObjects — no form is merged from a view (ADR-0159 D7)', () => {
   const row = (object: string, key: string, viewKind: 'list' | 'form', config: Record<string, any>, extra: Record<string, any> = {}) => ({
     name: `${object}.${key}`,
     object,
@@ -194,9 +210,8 @@ describe('mergeViewsIntoObjects — `.form` is the served default form only (obj
     ...extra,
   });
 
-  // examples/app-showcase `showcase_inquiry`: a default list, a named list, and
-  // ONE named form — the public contact-us form. No `form`, so no form row is
-  // default.
+  // `showcase_inquiry`: a default list, a named list, and ONE named form row,
+  // a public contact-us form.
   const inquiryData = { provider: 'object', object: 'showcase_inquiry' };
   const inquiryRows = [
     row('showcase_inquiry', 'triage', 'list', { type: 'grid', label: 'Inquiry Triage', data: inquiryData, columns: [{ field: 'name' }] }, { order: 0 }),
@@ -209,8 +224,7 @@ describe('mergeViewsIntoObjects — `.form` is the served default form only (obj
     }, { order: 2 }),
   ];
 
-  // examples/app-crm `crm_lead`: the named Web-to-Lead form, then the
-  // container's own `form`, the one default.
+  // `crm_lead`: a named form row, then a default form row.
   const leadData = { provider: 'object', object: 'crm_lead' };
   const leadWebToLead = row('crm_lead', 'web_to_lead', 'form', {
     type: 'simple',
@@ -223,8 +237,7 @@ describe('mergeViewsIntoObjects — `.form` is the served default form only (obj
     sections: [{ name: 'lead_information', label: 'Lead Information', fields: [{ field: 'name' }] }],
   }, { order: 3, isDefault: true });
 
-  // examples/app-showcase `showcase_contact`: a named `create` form, then the
-  // container's own `form`, the one default.
+  // `showcase_contact`: a named `create` form row, then a default form row.
   const contactCreate = row('showcase_contact', 'create', 'form', {
     type: 'simple',
     sections: [{ name: 'quick', label: 'Quick add', fields: [{ field: 'first_name' }] }],
@@ -241,43 +254,47 @@ describe('mergeViewsIntoObjects — `.form` is the served default form only (obj
   ];
   const byName = (merged: any[], name: string) => merged.find((o) => o.name === name);
 
-  it('a container with only named forms (`showcase_inquiry`) gets no `.form`; its named form stays reachable by name', () => {
+  it('a named form row beside lists (`showcase_inquiry`) is merged nowhere; the lists keep their own default', () => {
     const inquiry = byName(mergeViewsIntoObjects(objects, inquiryRows), 'showcase_inquiry');
     expect(inquiry).not.toHaveProperty('form');
-    expect(Object.keys(inquiry.formViews)).toEqual(['showcase_inquiry.contact']);
-    expect(inquiry.formViews['showcase_inquiry.contact'].isDefault).toBe(false);
-    // The list family keeps its own default.
+    expect(inquiry).not.toHaveProperty('formViews');
+    expect(Object.keys(inquiry.listViews).sort()).toEqual(['showcase_inquiry.default', 'showcase_inquiry.triage']);
     expect(inquiry.list.name).toBe('showcase_inquiry.default');
   });
 
-  it('create and edit take no layout from any form view of `showcase_inquiry` (objectstack-ai/objectstack#36425)', () => {
+  it('create and edit take no layout from any form row of `showcase_inquiry` (objectstack-ai/objectstack#36425)', () => {
     const inquiry = byName(mergeViewsIntoObjects(objects, inquiryRows), 'showcase_inquiry');
     expect(inquiry.form ?? inquiry.formViews?.default).toBeUndefined();
-    // The New/Edit dialog (AppContent, `useActionModal`) reads no form view at
+    // The New/Edit dialog (AppContent, `useActionModal`) reads no form at
     // all: the same answer as an object that declares none.
     expect(resolveRecordFormModalLayout(inquiry, 'auto')).toEqual({});
     expect(resolveRecordFormModalLayout(inquiry, 'auto'))
       .toEqual(resolveRecordFormModalLayout({ name: 'showcase_inquiry' } as any, 'auto'));
   });
 
-  it('`crm_lead` keeps its default when the default arrives AFTER the named Web-to-Lead form', () => {
-    const lead = byName(mergeViewsIntoObjects(objects, [leadWebToLead, leadForm]), 'crm_lead');
-    expect(lead.form.name).toBe('crm_lead.form');
-    expect(lead.form.sections?.map((s: any) => s.name)).toEqual(['lead_information']);
-    expect(lead.formViews['crm_lead.web_to_lead'].isDefault).toBe(false);
-  });
-
-  it('`showcase_contact` keeps its default whichever order its two forms arrive in', () => {
-    for (const rows of [[contactCreate, contactForm], [contactForm, contactCreate]]) {
-      const contact = byName(mergeViewsIntoObjects(objects, rows), 'showcase_contact');
-      expect(contact.form.name).toBe('showcase_contact.form');
-      expect(Object.keys(contact.formViews).sort()).toEqual(['showcase_contact.create', 'showcase_contact.form']);
+  it('a default form row is not `.form`, whichever side of a named form row it arrives on (`crm_lead`)', () => {
+    for (const rows of [[leadWebToLead, leadForm], [leadForm, leadWebToLead]]) {
+      const lead = byName(mergeViewsIntoObjects(objects, rows), 'crm_lead');
+      // No view item is bound to it, so the object is what it was.
+      expect(lead).toEqual({ name: 'crm_lead', fields: {} });
     }
   });
 
-  it('a named form arriving AFTER the default does not displace it', () => {
-    const lead = byName(mergeViewsIntoObjects(objects, [leadForm, leadWebToLead]), 'crm_lead');
-    expect(lead.form.name).toBe('crm_lead.form');
+  it('`showcase_contact` gets no form from its two form rows, in either order', () => {
+    for (const rows of [[contactCreate, contactForm], [contactForm, contactCreate]]) {
+      const contact = byName(mergeViewsIntoObjects(objects, rows), 'showcase_contact');
+      expect(contact).toEqual({ name: 'showcase_contact', fields: {} });
+    }
+  });
+
+  it('form rows alone do not hide the object\'s container: its lists still merge', () => {
+    // A form row is no view item, so it does not make the container beside it
+    // read as already expanded.
+    const container = { name: 'crm_lead', list: { type: 'grid', columns: [{ field: 'name' }] } };
+    const lead = byName(mergeViewsIntoObjects(objects, [leadForm, leadWebToLead, container]), 'crm_lead');
+    expect(Object.keys(lead.listViews)).toEqual(['crm_lead.default']);
+    expect(lead.list.name).toBe('crm_lead.default');
+    expect(lead).not.toHaveProperty('form');
   });
 });
 

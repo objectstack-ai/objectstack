@@ -28,6 +28,8 @@ const calendarItem = {
   },
 };
 
+// A row of the retired form family (ADR-0159 D7): no `view` read serves one
+// since `@objectstack/spec` 19. Kept to pin what the helpers answer for it.
 const formItem = {
   name: 'crm_lead.intake_form',
   object: 'crm_lead',
@@ -38,7 +40,7 @@ const formItem = {
 };
 
 describe('isAggregatedViewContainer', () => {
-  it('accepts a bare container with listViews/formViews', () => {
+  it('accepts a bare container, a stored one that names the retired `form` / `formViews` included', () => {
     expect(isAggregatedViewContainer({ name: 'crm_lead', listViews: {}, formViews: {} })).toBe(true);
     expect(isAggregatedViewContainer({ name: 'crm_lead', list: {} })).toBe(true);
     expect(isAggregatedViewContainer({ name: 'crm_lead', form: {} })).toBe(true);
@@ -57,15 +59,17 @@ describe('viewDisplayType', () => {
   it('reads config.type for an expanded list item', () => {
     expect(viewDisplayType(calendarItem)).toBe('calendar');
   });
-  it('reads config.type for an expanded form item', () => {
+  it('reads config.type whatever the row`s family: the family is not what names the type', () => {
     expect(viewDisplayType(formItem)).toBe('simple');
   });
   it('reads a flat legacy view`s top-level type', () => {
     expect(viewDisplayType({ name: 'x', type: 'grid' })).toBe('grid');
   });
-  it('falls back to the family when only viewKind is present', () => {
+  it('falls back to the family when only viewKind is present, and the family is `list`', () => {
     expect(viewDisplayType({ name: 'x', viewKind: 'list', config: {} })).toBe('list');
-    expect(viewDisplayType({ name: 'x', viewKind: 'form', config: {} })).toBe('form');
+  });
+  it('answers no type for the retired form family named alone (ADR-0159 D7)', () => {
+    expect(viewDisplayType({ name: 'x', viewKind: 'form', config: {} })).toBeUndefined();
   });
   it('returns undefined for an aggregated container', () => {
     expect(viewDisplayType({ name: 'crm_lead', listViews: {} })).toBeUndefined();

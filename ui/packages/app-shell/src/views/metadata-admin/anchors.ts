@@ -271,8 +271,10 @@ export function registerBuiltinAnchors(): void {
     },
   });
 
-  // A view is the canonical first-class ViewItem ({ viewKind, config }),
-  // bound to its object by the top-level `object` foreign key.
+  // A view is the canonical first-class ViewItem ({ viewKind: 'list', config }),
+  // bound to its object by the top-level `object` foreign key. A view is a
+  // list: `@objectstack/spec` 19 retired the form family (ADR-0159 D7), and a
+  // form is created as a `form` item, under its own type.
   registerMetadataResource({
     type: 'view',
     anchors: [{
@@ -284,13 +286,13 @@ export function registerBuiltinAnchors(): void {
       groupLabel: 'Views',
       order: 30,
     }],
-    createFields: ['label', 'name', 'object', 'viewKind', 'kind', 'formType'],
+    createFields: ['label', 'name', 'object', 'kind'],
     createDerive: [
       { from: 'label', to: 'name', transform: 'slugify', untilUserEdits: true },
     ],
     createSchema: {
       type: 'object',
-      required: ['label', 'name', 'object', 'viewKind'],
+      required: ['label', 'name', 'object'],
       properties: {
         label: { type: 'string', title: 'Label', description: 'Human-readable view name.' },
         name: {
@@ -305,83 +307,35 @@ export function registerBuiltinAnchors(): void {
           widget: 'ref:object',
           description: 'The object this view displays.',
         },
-        // The family discriminator (ViewItemSchema is a discriminated union on
-        // `viewKind`). Picks which config shape — and therefore which layout
-        // picker below — applies.
-        viewKind: {
-          type: 'string',
-          title: 'View family',
-          enum: ['list', 'form'],
-          default: 'list',
-          description:
-            'List views show many records as a collection (grid, kanban, …). Form views show one record as a field layout (simple, tabbed, …).',
-        },
-        // List-family layout. Shown only when `viewKind` is 'list'; its value
-        // becomes the list `config.type`.
+        // The list layout; its value becomes the list `config.type`.
         kind: {
           type: 'string',
           title: 'List layout',
           enum: ['grid', 'kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'chart'],
           default: 'grid',
           description: 'Pick a starter layout. Switch later in the designer.',
-          visibleWhen: "data.viewKind == 'list'",
-        },
-        // Form-family layout (FormViewSchema.type). Shown only when `viewKind`
-        // is 'form'; its value becomes the form `config.type`. The spec's three
-        // layouts only: `split`, `drawer` and `modal` left the enum in
-        // `@objectstack/spec` 18.3.0 (where a form opens is the caller's choice),
-        // so offering them here would build a body the server refuses.
-        formType: {
-          type: 'string',
-          title: 'Form layout',
-          enum: ['simple', 'tabbed', 'wizard'],
-          default: 'simple',
-          description: 'Pick a starter form layout. Switch later in the designer.',
-          visibleWhen: "data.viewKind == 'form'",
         },
       },
     },
     // Emit a canonical ViewItem. `name` is the globally-unique qualified id
-    // `<object>.<key>`; `viewKind` discriminates the config shape. A list view
-    // carries the chosen list layout (grid/kanban/…) at `config.type`; a form
-    // view carries the chosen form layout (simple/tabbed/…) at `config.type`
-    // with a `sections` body instead of `columns`.
+    // `<object>.<key>`, and `viewKind` is `list`, the one family a view item
+    // has (ADR-0159 D7). It carries the chosen list layout (grid/kanban/…) at
+    // `config.type`.
     createBuildBody: (draft) => {
       const object = String(draft.object ?? '');
       const key = String(draft.name ?? '');
       const qualifiedName =
         key.includes('.') || !object ? key : `${object}.${key}`;
-      const isForm = draft.viewKind === 'form';
-      const formType = (draft.formType as string) || 'simple';
-      const config = isForm
-        ? {
-            type: formType,
-            data: { provider: 'object', object },
-            // A `type: 'wizard'` form view must declare its steps: the spec
-            // refuses absent/EMPTY `sections` on the wizard variant at parse
-            // (objectstack#13622 D7, ruled 2026-08-31 — before that refusal
-            // the shape silently rendered as a plain simple form). Seed one
-            // starter step so a create→save that never opens the designer
-            // can't 422 once the platform runs a spec carrying the refusal —
-            // the same seed-the-required-shape move the flow anchor makes for
-            // its `type` enum (objectui#2326). Other form types keep the bare
-            // `[]`: only the wizard variant refuses emptiness, and seeding
-            // where nothing demands it would put fabricated structure into
-            // every authored view.
-            sections:
-              formType === 'wizard' ? [{ label: 'Step 1', fields: [] }] : [],
-          }
-        : {
-            type: (draft.kind as string) || 'grid',
-            columns: [],
-            data: { provider: 'object', object },
-          };
       return {
         name: qualifiedName,
         object,
-        viewKind: isForm ? 'form' : 'list',
+        viewKind: 'list',
         label: draft.label,
-        config,
+        config: {
+          type: (draft.kind as string) || 'grid',
+          columns: [],
+          data: { provider: 'object', object },
+        },
       };
     },
   });
