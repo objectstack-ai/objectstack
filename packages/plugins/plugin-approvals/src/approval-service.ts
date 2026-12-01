@@ -182,6 +182,7 @@ import { consolePageLink, type ConsolePageComposer } from './public-base-url.js'
 import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
 import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
+import { openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
 import {
   approvalMessageKey,
@@ -6468,7 +6469,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // the set, after which no request of the approval opened. Read for a
     // paused run as for an ended one: a failure routed to a pause outside
     // the set ended the approval as surely as one routed to an end.
+    // [#38988, N5] Of the steps the run logged by its end, as the stop reading
+    // ({@link loggedAfterEnd}): a failure another branch of a fan-out logged
+    // after the run had ended is no failure the flow went on from. Such a
+    // branch was open at the end, which the fan-out judge reads below. A
+    // paused run has no end, and every step it logged is read.
+    const ended = instantOf(run.completedAt);
     const routedFailure = (stop: string | undefined) => steps.find((s) => s?.status === 'failure'
+      && !loggedAfterEnd(s, ended)
       && !s.parentNodeId
       && typeof s.nodeId === 'string'
       && s.nodeId !== stop
@@ -6536,17 +6544,30 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (routed) {
       return { answer: 'read', over: true, endedWhy: routedWhy(routed), endedAt: typeof routed.startedAt === 'string' ? routed.startedAt : undefined, children };
     }
-    if (REACHED_AN_END.has(status)) return { answer: 'read', over: true, children };
     // A run that ended before the approval's latest request opened did not
     // stop it: the approval went on.
     const answered = instantOf(run.completedAt) < lastOpened;
     const endedAt = typeof run.completedAt === 'string' ? run.completedAt : undefined;
+    // [#38988 item 3, maintainer ruling 7329430078] A run that ended without
+    // completing, a refusing `end` included, while a branch of a fan-out from
+    // which a step can still follow had not finished: the approval ended
+    // between two steps (approval-fanout-judge.ts).
+    const openBranch = async () => (status === 'completed' || answered ? undefined : openBranchAtEnd({
+      steps, late: (s) => loggedAfterEnd(s, ended), body: await runFlowBody(automation, flow),
+      standsBetween: (node) => standsBetweenSteps(stamp, flow, node),
+    }));
+    if (REACHED_AN_END.has(status)) {
+      const open = await openBranch();
+      return { answer: 'read', over: true, children, ...(open !== undefined ? { endedWhy: openBranchWhy(runId, status, open), endedAt } : {}) };
+    }
     if (!stop) {
       return { answer: 'read', over: true, children, ...(answered ? {} : { endedWhy: `its run '${runId}' ended ${status}, at a node the plugin cannot place.`, endedAt }) };
     }
     if (!answered && standsBetweenSteps(stamp, flow, stop)) {
       return { answer: 'read', over: true, endedWhy: `its run '${runId}' ended ${status} at node '${stop}', between two steps.`, endedAt, children };
     }
+    const open = await openBranch();
+    if (open !== undefined) return { answer: 'read', over: true, endedWhy: openBranchWhy(runId, status, open), endedAt, children };
     return { answer: 'read', over: true, children };
   }
 
