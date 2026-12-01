@@ -727,6 +727,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
   private async writeTerminal(record: RunRecord): Promise<void> {
     const now = new Date().toISOString();
     const id = HISTORY_PREFIX + record.runId;
+    const snapshot = serializeConsumedSuspension(record.consumedSuspension, this.logger);
     const row = {
       id,
       // [#10101, the cloud#1395 Option A ruling] SUBJECT first, actor second:
@@ -808,7 +809,12 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       // `node_type` rides along because the resume authority gate (#3801) keys
       // on it: a suspension restored without it is one a `resumeAuthority`
       // check can only fall back on the live flow for.
-      ...serializeConsumedSuspension(record.consumedSuspension, this.logger),
+      ...snapshot,
+      // The body the run ran, by content (`RunRecord.flowChecksum`), on every
+      // terminal row, so a finished run still says which body it ran. A
+      // strand's row keeps its snapshot's pin first: a restore re-arms the
+      // pause pinned to it (#28405).
+      flow_checksum: snapshot.flow_checksum ?? record.flowChecksum ?? null,
     };
     const existing = await this.engine.find(TABLE, {
       where: { id }, limit: 1, context: SYSTEM_CTX,
@@ -926,6 +932,9 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       // say", which is a different and false statement.
       refusalMessage: row.refusal_message ?? undefined,
       nodeId: row.node_id ?? undefined,
+      // The body the run ran, by content; none on a row written before
+      // terminal rows carried it.
+      flowChecksum: readFlowChecksum(row),
       organizationId: row.organization_id ?? null,
       userId: row.user_id ?? undefined,
       // #7533 — read the trigger columns back. `?? undefined` (not `?? ''`):

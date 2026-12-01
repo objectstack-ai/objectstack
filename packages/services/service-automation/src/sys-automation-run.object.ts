@@ -176,9 +176,12 @@ export const SysAutomationRun = ObjectSchema.create({
     // continues on the body with this identity, not on the definition
     // registered under `flow_name` now; `flow_version` stays the author's
     // display number. Nullable: a row written before this column reads as "no
-    // identity" and resumes on the registered definition, as before. On a
-    // terminal row it is written only beside a consumed suspension (the
-    // snapshot columns below), so a restore re-arms the pause pinned to it.
+    // identity" and resumes on the registered definition, as before. A
+    // terminal row carries the body the run ran (`RunRecord.flowChecksum`,
+    // `run-flow-checksum.ts`), so a finished run still says which body it ran
+    // after a restart; beside a consumed suspension (the snapshot columns
+    // below) it is that snapshot's pin, so a restore re-arms the pause pinned
+    // to it.
     flow_checksum: Field.text({
       label: 'Flow Checksum',
       required: false,

@@ -16,6 +16,7 @@
  */
 
 import { withFlowRunSlot } from './flow-slots.js';
+import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
@@ -2015,7 +2016,15 @@ export async function resumeInternal(
         // [#31696] A persisted context keeps no slot stamp: a run of a slot
         // whose name two slots hold is stamped again, so its subflow calls
         // resolve from its own package.
-        const context = withFlowRunSlot(segmentContext, run.flowName);
+        // The body this segment runs, by content (`./run-flow-checksum.ts`):
+        // the run's own stamp, the pin of a run parked before the stamp, or
+        // none once the pinned body was lost and the run moved bodies.
+        const context = resumeRunFlowChecksum(
+            withFlowRunSlot(segmentContext, run.flowName),
+            runId,
+            run.flowChecksum,
+            target.unrecovered !== undefined,
+        );
 
         try {
             // [#18714] The child this run is parked on REFUSED — on either
