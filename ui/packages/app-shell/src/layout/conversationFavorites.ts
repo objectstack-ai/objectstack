@@ -7,6 +7,14 @@
  * target a history row opens (ui ADR-0057 Amendment A5, row 5). Its `href` is
  * the conversation's `/ai…` address, which a page without a drawer follows.
  *
+ * objectstack#38454 — a conversation starred on an app's `ai:chat` page
+ * reopens on that page. The page hands the title bar its own address
+ * (`/apps/APP/component/ai/chat?c=ID`), which is stored as the favourite's
+ * `href`, and the sidebar row follows it instead of opening the drawer
+ * ({@link conversationFavoritePage}). A favourite whose `href` is the `/ai…`
+ * address (every one the drawer stars, and every one stored before) opens in
+ * the drawer as it always has: nothing stored is rewritten.
+ *
  * A favourite's label follows the conversation: the sidebar reads each shown
  * conversation favourite once per mount and keeps the label its history row
  * carries. A conversation the server answers is gone or not this user's is
@@ -26,18 +34,21 @@ export function conversationFavoriteId(conversationId: string): string {
 
 /**
  * The favourite entry of a conversation with `agent` (a route or backend
- * name), labelled `label`: what the drawer's ☆ toggles.
+ * name), labelled `label`: what the title bar's ☆ toggles. `href` is the
+ * address of the page that starred it when that is not the drawer (the app's
+ * `ai:chat` page); absent, the entry's address is the drawer's `/ai…` one.
  */
 export function conversationFavoriteItem(input: {
   conversationId: string;
   agent: string;
   label: string;
+  href?: string;
 }): Omit<FavoriteItem, 'favoritedAt'> {
   const agent = agentRouteName(input.agent);
   return {
     id: conversationFavoriteId(input.conversationId),
     label: input.label,
-    href: aiAddressOf({ agent, conversationId: input.conversationId }, agentRouteName),
+    href: input.href || aiAddressOf({ agent, conversationId: input.conversationId }, agentRouteName),
     type: 'conversation',
     conversationId: input.conversationId,
     agent,
@@ -50,6 +61,17 @@ export function conversationFavoriteTarget(item: FavoriteItem): ChatDockTarget |
   return item.agent
     ? { agent: item.agent, conversationId: item.conversationId }
     : { conversationId: item.conversationId };
+}
+
+/**
+ * The page a conversation favourite reopens on: its `href`, when that is not
+ * the drawer's `/ai…` address (the app's `ai:chat` page starred it). `undefined`
+ * for a favourite the drawer opens, any favourite stored before pages could
+ * star one among them, and for any other favourite.
+ */
+export function conversationFavoritePage(item: FavoriteItem): string | undefined {
+  if (item.type !== 'conversation' || !item.conversationId || !item.href) return undefined;
+  return /^\/ai(?:[/?#]|$)/.test(item.href) ? undefined : item.href;
 }
 
 /**
