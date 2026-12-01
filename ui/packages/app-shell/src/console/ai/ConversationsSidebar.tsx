@@ -7,6 +7,10 @@
  *  - the console's chat drawer (objectstack#34608), which has no route: it
  *    passes {@link ConversationsSidebarProps.onSelectConversation} and its
  *    siblings, and the list calls them instead of navigating.
+ *
+ * objectstack#38454 — a host may also narrow the list to the rows it owns
+ * ({@link ConversationsSidebarProps.rowFilter}): the app's `ai:chat` page lists
+ * only the conversations it started for its app.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -49,6 +53,17 @@ export interface ConversationsSidebarProps {
   onNewConversation?: () => void;
   /** The drawer host's open conversation; read only with {@link onSelectConversation}. */
   activeConversationId?: string;
+  /**
+   * objectstack#38454 — the rows this host lists: a row the predicate refuses
+   * is never shown, the open conversation included, and its missing preview is
+   * never read from its detail route. Applied before the agent scoping above
+   * and the search box, so the empty state reads "no chats" when no row
+   * qualifies. The predicate is the host's own rule over the row as the list
+   * route returns it (its `metadata` included), e.g. the `ai:chat` page's
+   * `conversationBelongsToAskPage` (ui ADR-0057 Amendment A4). Absent → every
+   * row, scoped by agent alone.
+   */
+  rowFilter?: (conversation: ConversationListItem) => boolean;
 }
 
 function formatTimestamp(
@@ -152,6 +167,7 @@ export function ConversationsSidebar({
   onSelectConversation,
   onNewConversation,
   activeConversationId,
+  rowFilter,
 }: ConversationsSidebarProps) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
@@ -162,6 +178,8 @@ export function ConversationsSidebar({
     userId,
     apiBase,
     refreshKey,
+    // Only the rows this host lists read their missing previews.
+    selectBackfillRows: rowFilter ? (rows) => rows.filter(rowFilter) : undefined,
   });
 
   const [filter, setFilter] = useState('');
@@ -185,15 +203,21 @@ export function ConversationsSidebar({
     });
   }, [conversations, titleHints]);
 
+  // The host's own rows first (objectstack#38454): strict, no row is exempt.
+  // Not memoised on the predicate: its identity is the host's, and a host's
+  // memoised callback is no promise (ui AGENTS.md #10). Absent, the list is
+  // the memoised one above, so the unfiltered path is as it was.
+  const hostRows = rowFilter ? decoratedConversations.filter((c) => rowFilter(c)) : decoratedConversations;
+
   // Scope to this surface's agent. Lenient: a conversation with no agent yet
   // (freshly created, pre-first-message) and the currently-open one are always
   // kept so nothing the user is looking at can vanish from the list.
   const scoped = useMemo(() => {
-    if (!agentGroup) return decoratedConversations;
-    return decoratedConversations.filter(
+    if (!agentGroup) return hostRows;
+    return hostRows.filter(
       (c) => !c.agentId || agentGroup.has(c.agentId) || c.id === activeId,
     );
-  }, [decoratedConversations, agentGroup, activeId]);
+  }, [hostRows, agentGroup, activeId]);
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
