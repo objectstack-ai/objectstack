@@ -51,6 +51,17 @@
  * body `os build` lowered from a handler whose parameter is not named `ctx`
  * opens with `var NAME = ctx;`, so its parameter is such a local.
  *
+ * [#38801] "Declared once" counts what the cli extractor counts off its parse:
+ * every declarator of a `const` / `let` / `var` list, whatever its shape (a
+ * name, an object or array pattern at any depth) and wherever it stands in the
+ * list, and no `catch` binding, which is a parameter of its own block like a
+ * nested function's parameter. "Never reassigned" covers `=`, a compound
+ * assignment, a step, a destructuring assignment and a `for … of` / `for … in`
+ * head. A root or an alias may stand anywhere in its declarator list. The
+ * count is blind to scope, on both sides: a name declared again in a nested
+ * block is no root, and a `catch` binding read inside its block is read as the
+ * outer root.
+ *
  * Anything else is not judged (a dynamic method, `ctx.api['object']`, a local
  * bound to such a local, an alias of a member alias): a missed finding, never a
  * false one. A regular-expression literal is not blanked; one that spells a
@@ -109,7 +120,9 @@
  * ungranted (a finding) and lowered (none). So a fresh build of an inline
  * handler draws no finding here, and a lowered body this rule refuses is one
  * whose grant was lost after the build, which the sandbox refuses at the call.
- * The build's reading covers this rule's by that enumeration, not by proof: a
+ * [#38801] A second parity pin there feeds the same bodies to the build and to
+ * this rule for the declared-once count above, on the hook and the action
+ * spelling. The build's reading covers this rule's by that enumeration, not by proof: a
  * spelling outside it may still diverge, and the finding then names the token
  * the build missed.
  */
@@ -255,37 +268,226 @@ function closeParen(masked: string, open: number): number {
   return -1;
 }
 
-/** `name` is declared exactly once (`const|let|var`) and never assigned again. */
+/** Whitespace that is not a line terminator, and one line terminator, as JavaScript reads them. */
+const LINE_SPACE = String.raw`[^\S\r\n\u2028\u2029]`;
+const LINE_BREAK = String.raw`(?:\r\n?|[\n\u2028\u2029])`;
+
+/** The index just past the bracket that closes the one at `open` (any of `(`, `[`, `{`), or -1. */
+function closeBracket(masked: string, open: number): number {
+  let depth = 0;
+  for (let k = open; k < masked.length; k++) {
+    const c = masked[k];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      depth--;
+      if (depth === 0) return k + 1;
+    }
+  }
+  return -1;
+}
+
+/** The index of the bracket that opens the one closing at `close`, or -1. */
+function openBracket(masked: string, close: number): number {
+  let depth = 0;
+  for (let k = close; k >= 0; k--) {
+    const c = masked[k];
+    if (c === ')' || c === ']' || c === '}') depth++;
+    else if (c === '(' || c === '[' || c === '{') {
+      depth--;
+      if (depth === 0) return k;
+    }
+  }
+  return -1;
+}
+
+/**
+ * The index where an initializer starting at `from` ends: the first `,` or `;`
+ * outside brackets, a bracket that closes one opened before `from`, or the end.
+ */
+function initializerEnd(masked: string, from: number): number {
+  let depth = 0;
+  for (let k = from; k < masked.length; k++) {
+    const c = masked[k];
+    if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) return k;
+      depth--;
+    } else if (depth === 0 && (c === ',' || c === ';')) return k;
+  }
+  return masked.length;
+}
+
+/** Every identifier spelled inside a pattern: its bindings, and its keys and defaults besides. */
+function patternNames(pattern: string): string[] {
+  return pattern.match(/(?<![\w$])[A-Za-z_$][\w$]*/g) ?? [];
+}
+
+/** What {@link scanDeclarations} reads off a masked body. */
+interface DeclarationScan {
+  /** How many declarations each name has. */
+  counts: ReadonlyMap<string, number>;
+  /** The offset of every declarator's binding (a name, or the bracket opening a pattern). */
+  starts: ReadonlySet<number>;
+}
+
+let lastScan: { masked: string; scan: DeclarationScan } | undefined;
+
+/**
+ * [#38801] The declarations of a body, counted the way the cli extractor
+ * counts its `VariableDeclaration`s: every declarator of a `const`, `let`,
+ * `var` or `using` list, whatever its shape (a name, an object or array pattern
+ * at any depth) and wherever it stands in the list (`const c = ctx, l = c.log`
+ * declares both). A `catch` binding is not counted, on either side: like a
+ * nested function's parameter, it is a parameter of its own block.
+ *
+ * Every identifier inside a pattern counts, so a key or a default is counted
+ * too: an over-count makes a name no root and no receiver, a missed finding,
+ * never a false one. A regular-expression literal holding an unbalanced bracket
+ * inside an initializer can hide the declarators after it in the same list;
+ * that is the accepted remainder, as for the other shapes read below.
+ */
+function scanDeclarations(masked: string): DeclarationScan {
+  if (lastScan?.masked === masked) return lastScan.scan;
+  const counts = new Map<string, number>();
+  const starts = new Set<number>();
+  const count = (name: string): void => {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  };
+  const skipSpace = (k: number): number => {
+    while (k < masked.length && /\s/.test(masked[k])) k++;
+    return k;
+  };
+  const name = /[A-Za-z_$][\w$]*/y;
+  for (const keyword of masked.matchAll(/(?<![\w$.])(?:const|let|var|using)(?![\w$])/g)) {
+    let k = skipSpace((keyword.index ?? 0) + keyword[0].length);
+    for (;;) {
+      let end: number;
+      if (masked[k] === '{' || masked[k] === '[') {
+        end = closeBracket(masked, k);
+        patternNames(masked.slice(k, end < 0 ? masked.length : end)).forEach(count);
+        if (end < 0) break;
+      } else {
+        name.lastIndex = k;
+        const m = name.exec(masked);
+        if (!m) break;
+        count(m[0]);
+        end = k + m[0].length;
+      }
+      starts.add(k);
+      k = skipSpace(end);
+      if (masked[k] === '=' && masked[k + 1] !== '=' && masked[k + 1] !== '>') k = initializerEnd(masked, k + 1);
+      if (masked[k] !== ',') break;
+      k = skipSpace(k + 1);
+    }
+  }
+  const scan = { counts, starts };
+  lastScan = { masked, scan };
+  return scan;
+}
+
+/** Keywords after which an operand starts: a `[` there opens an array, a `++` there is a prefix. */
+const OPERATOR_KEYWORDS = new Set(['return', 'typeof', 'void', 'delete', 'await', 'yield', 'case', 'in', 'of', 'do', 'else', 'throw', 'new', 'instanceof']);
+
+/**
+ * Whether an operand ends just before `index` on the same line (a name that is
+ * no operator keyword, non-ASCII included, a `)` or a `]`), so a `[` there indexes it and a `++`
+ * there steps it.
+ */
+function operandBefore(masked: string, index: number): boolean {
+  const before = new RegExp(String.raw`([\w$)\]]|[^\s\x00-\x7F])${LINE_SPACE}*$`).exec(masked.slice(0, index));
+  if (!before) return false;
+  const word = /[A-Za-z_$][\w$]*$/.exec(masked.slice(0, (before.index ?? 0) + 1));
+  return !word || !OPERATOR_KEYWORDS.has(word[0]);
+}
+
+let lastAssigned: { masked: string; names: ReadonlySet<string> } | undefined;
+
+/**
+ * [#38801] The names a destructuring assignment or a `for … in` / `for … of`
+ * head assigns again: `[c] = …`, `({ c } = …)`, `for (c of …)`,
+ * `for ([c] of …)`. The cli extractor counts each as a reassignment, as it does
+ * `c = …`. Every identifier inside the pattern counts (an over-count is a
+ * missed finding, never a false one); a declaration's own pattern is no
+ * reassignment.
+ */
+function patternAssigned(masked: string): ReadonlySet<string> {
+  if (lastAssigned?.masked === masked) return lastAssigned.names;
+  const out = new Set<string>();
+  const { starts } = scanDeclarations(masked);
+  for (const m of masked.matchAll(/[\]}](?=\s*=(?![=>]))/g)) {
+    const open = openBracket(masked, m.index ?? 0);
+    if (open < 0 || starts.has(open)) continue;
+    if (masked[open] === '[' && operandBefore(masked, open)) continue;
+    patternNames(masked.slice(open, (m.index ?? 0) + 1)).forEach((n) => out.add(n));
+  }
+  for (const m of masked.matchAll(/(?<![\w$.])for\s*(?:await\s*)?\(\s*/g)) {
+    const k = (m.index ?? 0) + m[0].length;
+    if (/^(?:const|let|var|using)(?![\w$])/.test(masked.slice(k))) continue;
+    if (masked[k] === '[' || masked[k] === '{') {
+      const end = closeBracket(masked, k);
+      if (end > 0 && /^\s*(?:of|in)(?![\w$])/.test(masked.slice(end))) patternNames(masked.slice(k, end)).forEach((n) => out.add(n));
+      continue;
+    }
+    const head = /^([A-Za-z_$][\w$]*)\s+(?:of|in)(?![\w$])/.exec(masked.slice(k));
+    if (head) out.add(head[1]);
+  }
+  lastAssigned = { masked, names: out };
+  return out;
+}
+
+/**
+ * `name` is declared exactly once ({@link scanDeclarations}) and never assigned
+ * again: not by `=` or a compound assignment beyond the `declarations` its own
+ * declaration writes, not stepped, not destructured into, not a `for` head.
+ *
+ * [#38801] A step is read as JavaScript reads it: `i++` at the end of one line
+ * steps `i`, and the name opening the next line is not stepped.
+ */
 function boundOnce(masked: string, name: string, declarations: number): boolean {
   const id = escapeIdentifier(name);
-  const declared = masked.match(new RegExp(String.raw`\b(?:const|let|var)\s+${id}(?![\w$])`, 'g'))?.length ?? 0;
-  const inPattern = masked.match(new RegExp(String.raw`\b(?:const|let|var)\s*\{[^}]*(?<![\w$])${id}(?![\w$])[^}]*\}`, 'g'))?.length ?? 0;
-  if (declared + inPattern !== 1) return false;
+  if (scanDeclarations(masked).counts.get(name) !== 1) return false;
   const assigned =
     masked.match(new RegExp(String.raw`(?<![\w$.])${id}\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?![=>])`, 'g'))?.length ?? 0;
-  const stepped = masked.match(new RegExp(String.raw`(?:\+\+|--)\s*${id}(?![\w$])|(?<![\w$.])${id}\s*(?:\+\+|--)`, 'g'))?.length ?? 0;
-  return assigned === declarations && stepped === 0;
+  const prefixed = [...masked.matchAll(new RegExp(String.raw`(?:\+\+|--)\s*${id}(?![\w$])`, 'g'))].some((m) => !operandBefore(masked, m.index ?? 0));
+  const postfixed = new RegExp(String.raw`(?<![\w$.])${id}${LINE_SPACE}*(?:\+\+|--)`).test(masked);
+  return assigned === declarations && !prefixed && !postfixed && !patternAssigned(masked).has(name);
 }
+
+/**
+ * The end of an initializer that is a root or a member alias, with nothing
+ * after it: `;`, `,`, `}` or the end of the source, or a line break before a
+ * token that cannot continue the expression, so a body written without
+ * semicolons is read too. [#38801] That is JavaScript's own rule: the line
+ * terminator is `\n`, `\r\n`, a lone `\r`, U+2028 or U+2029, and the next
+ * line opens with `;`, `}`, `{`, a string or number literal, `++`, `--`, `!`
+ * (not `!=`), `~`, or an identifier (non-ASCII included) other than `in` /
+ * `instanceof`, or the source ends. A next line opening with `.`, `?`, `[`,
+ * `(`, a template, a binary operator or `in` / `instanceof` continues the
+ * initializer, and the local is no root and no alias.
+ */
+const INITIALIZER_END = String.raw`(?=\s*(?:[;,}]|$)|${LINE_SPACE}*${LINE_BREAK}\s*(?!\s)(?:[;}{'"\d~]|$|\+\+|--|!(?!=)|(?!(?:in|instanceof)(?![\w$]))[A-Za-z_$]|[^\x00-\x7F]))`;
+
+/**
+ * The end of a member alias's initializer: {@link INITIALIZER_END}, or a
+ * TypeScript cast after it (`const api = ctx.api as HookApi`), which leaves the
+ * value as it is. A lowered body carries no cast: the config's bundler strips
+ * types before the build reads the handler.
+ */
+const ALIAS_INITIALIZER_END = String.raw`(?:(?=\s+as\s)|${INITIALIZER_END})`;
 
 /**
  * [#38733] The names a body reaches the whole context through: `ctx`, and a
  * local bound once to it (`const c = ctx`, a plain name with nothing after it).
  * A hook body `os build` lowered from a handler whose parameter is not named
  * `ctx` opens with `var NAME = ctx;`, which is that local. One level: a local
- * bound to such a local is no root.
- *
- * "Nothing after it" is `;`, `,`, `}` or the end of the source, or a line
- * break followed by a token that cannot continue the expression, so a body
- * written without semicolons is read too: an identifier that is not `in` /
- * `instanceof`, `;`, `}` or the end. A next line opening with `.`, `?`, `[`,
- * `(`, a template, an operator or `in` / `instanceof` continues the
- * initializer, and the local is no root.
+ * bound to such a local is no root. [#38801] The local may stand anywhere in
+ * its declarator list (`const a = 1, c = ctx`).
  */
-const ROOT_INITIALIZER_END = String.raw`(?=\s*(?:[;,}]|$)|[ \t]*\r?\n\s*(?:[;}]|$|(?!(?:in|instanceof)(?![\w$]))[A-Za-z_$]))`;
-
 function contextRoots(masked: string): string[] {
   const roots = ['ctx'];
-  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx(?![\w$])${ROOT_INITIALIZER_END}`, 'g'))) {
+  const { starts } = scanDeclarations(masked);
+  for (const m of masked.matchAll(new RegExp(String.raw`(?<![\w$.])(${IDENT})\s*=\s*ctx(?![\w$])${INITIALIZER_END}`, 'g'))) {
+    if (!starts.has(m.index ?? -1)) continue;
     if (m[1] !== 'ctx' && !roots.includes(m[1]) && boundOnce(masked, m[1], 1)) roots.push(m[1]);
   }
   return roots;
@@ -299,13 +501,15 @@ function contextRoots(masked: string): string[] {
  */
 function memberReceivers(masked: string, member: string, roots: readonly string[] = contextRoots(masked)): string[] {
   const receivers: string[] = [];
+  const { starts } = scanDeclarations(masked);
   for (const root of roots) {
     const r = escapeIdentifier(root);
     receivers.push(String.raw`(?<![\w$.])${r}\s*\??\.\s*${member}(?![\w$])`);
-    for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*${r}\s*\.\s*${member}(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
-      if (boundOnce(masked, m[1], 1)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(m[1])}(?![\w$])`);
+    for (const m of masked.matchAll(new RegExp(String.raw`(?<![\w$.])(${IDENT})\s*=\s*${r}\s*\.\s*${member}(?![\w$])${ALIAS_INITIALIZER_END}`, 'g'))) {
+      if (starts.has(m.index ?? -1) && boundOnce(masked, m[1], 1)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(m[1])}(?![\w$])`);
     }
-    for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*${r}(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
+    for (const m of masked.matchAll(new RegExp(String.raw`\{([^{}]*)\}\s*=\s*${r}(?![\w$])${ALIAS_INITIALIZER_END}`, 'g'))) {
+      if (!starts.has(m.index ?? -1)) continue;
       for (const part of m[1].split(',')) {
         const bound = new RegExp(String.raw`^\s*${member}\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?$`).exec(part);
         if (!bound) continue;
