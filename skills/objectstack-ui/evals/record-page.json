@@ -114,6 +114,44 @@
           "relatedLists: ['quote_line'"
         ]
       }
+    },
+    {
+      "id": 7,
+      "prompt": "Our policy records are long documents. On a desktop the policy record page pins the details in a narrow left column beside the tabs; stop that, so the details are the first tab and use the page's width. The `policy` object is defined in our own package and has Tasks and Attachments tabs today.",
+      "expected_output": "One key on the `policy` object: `pinOverview: false`. The desktop full page then never pins, at any width: Details is the first tab, open by default, and its fields lay out by width in up to three columns; the Tasks and Attachments tabs follow as before. Absent or `true` the pin is derived from the width, so the key is written only for this. The side preview and a phone draw the same either way. It is declared on the object itself (an object extension is refused it). No page file, no `kind: 'full'` or slotted page, and no `relatedLists` change.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "pinOverview: false"
+        ],
+        "must_not_contain": [
+          "pinOverview: true",
+          "definePage(",
+          "kind: 'full'",
+          "kind: 'slotted'",
+          "slots: { tabs"
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "prompt": "On the policy record page, put the Content and Original field groups on a tab of their own, titled Content, right after the details; Basic stays in the details. The policy declares `fieldGroups: [{ key: 'basic', label: 'Basic', fields: ['title', 'owner'] }, { key: 'content', label: 'Content', fields: ['body'] }, { key: 'import', label: 'Original', fields: ['source_file'] }]`.",
+      "expected_output": "One key on the `policy` object, beside the `fieldGroups` it already declares: `fieldTabs: [{ key: 'content', groups: ['content', 'import'] }]`. An entry names field GROUPS, not fields: the two groups leave Details and draw as one tab right after it, before the related-list tabs, and the tab takes its title and icon from its first group, so `content` comes first and the entry carries no `label`. Basic stays in Details because no tab names it, and `relatedLists` is untouched (it is still the related-tab list). This is not the form-level `FormSchema.fieldTabs`, which shares the name and lists field names: `fields` on an entry here is refused. No page file, no `kind: 'full'` page, no form view sections.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "fieldTabs",
+          "groups: ['content', 'import']"
+        ],
+        "must_not_contain": [
+          "fieldTabs: [{ label",
+          "label: 'Content', groups",
+          "definePage(",
+          "kind: 'full'",
+          "slots: { tabs",
+          "sections:"
+        ]
+      }
     }
   ]
 }

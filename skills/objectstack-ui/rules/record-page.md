@@ -10,9 +10,24 @@ no stage bar or key-field strip (`highlightFields` feeds hover cards, pickers an
 related-list columns). `fieldGroups` are the Details sections in array order,
 each listing its members in `fields` (absent: the fields whose `group` names it);
 `editMode` (`'modal'` | `'page'`) is how Edit opens. Layout follows the surface's
-width, never a key: a full page fitting 320 px of details beside 400 px of tabs
+width: a full page fitting 320 px of details beside 400 px of tabs
 pins the details left of the tabs, unless they hold a child table or no other
 tab exists; else one column, Details first.
+
+Two object keys re-arrange the standard page; write one only when asked, never
+a page file. Print and `kind: 'full' | 'html' | 'react'` pages read neither, and
+an object extension is refused both with guidance: the defining package declares them.
+- `pinOverview: false`: the desktop full page never pins, at any width: Details
+  is the first tab, open by default, its fields in up to three columns by width,
+  child table or not. Absent or `true`: derived as above. The side preview and a
+  phone are unchanged; a page too narrow to pin keeps Details first either way.
+- `fieldTabs: [{ key, groups }]`: the named `fieldGroups` leave Details for one
+  tab per entry, right after it and before the step 2 tabs, in order; the reader
+  cannot move or hide them. The first group's `label` and `icon` title the tab;
+  pinned, the first one opens beside Details. Refused: an undeclared group, a
+  group in two tabs, a `relatedList` group, a repeated `key`, and `fields`: that
+  is the form-level `FormSchema.fieldTabs` (same name, lists field names). The
+  entry form is unchanged.
 
 **2 · The parent's `relatedLists` is the tab list.** Without it nothing changes:
 every related list is a tab, then `sys_attachment` (with `enable.files`),
@@ -57,8 +72,12 @@ import { ObjectSchema } from '@objectstack/spec/data';
 
 export const Quote = ObjectSchema.create({
   name: 'quote', sharingModel: 'private',
-  fields: { name: { type: 'text' }, amount: { type: 'currency' } },
-  fieldGroups: [{ key: 'basic', label: 'Basic', fields: ['amount', 'name'] }],
+  fields: { name: { type: 'text' }, amount: { type: 'currency' }, terms: { type: 'textarea' } },
+  fieldGroups: [
+    { key: 'basic', label: 'Basic', fields: ['amount', 'name'] },
+    { key: 'terms', label: 'Terms', fields: ['terms'] },
+  ],
+  pinOverview: false, fieldTabs: [{ key: 'terms', groups: ['terms'] }], // each only when asked
   relatedLists: [{ list: 'quote_line', label: 'Lines', columns: ['product'] }, 'sys_activity'],
 });
 ```
