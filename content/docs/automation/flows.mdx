@@ -1720,14 +1720,20 @@ active, a refused registration at the engine, an error at
 every path down a branch, through `condition`s, `decision`s and back-edges,
 since which conditions can hold together cannot be checked; two branches that
 merge into **one** approval are refused too, because the merged step runs once
-per arriving branch. Write instead:
+per arriving branch. So is a `decision` that declares `config.conditions` but
+no fallback edge (none labelled `default`, none `isDefault: true`) when two of
+its branches reach such a step: a run that matches no condition picks the
+`default` branch, no edge claims it, and every out-edge runs together. Mark the
+fallback edge `isDefault: true` (or label it `default`). Write instead:
 
 - the steps **one after another** on a single branch (`a_review` → `approve` →
   `b_review`);
 - **one** `approval` step with several approver groups and
   `behavior: 'unanimous'`, as above, when several people must sign off at
   once;
-- a `decision` in front of the steps when only **one** of them should run.
+- a `decision` in front of the steps when only **one** of them should run,
+  with its fallback edge marked `isDefault: true`, so a run that matches no
+  condition still takes exactly one branch.
 
 A `parallel` region is no way out: a region body may not hold a pausing step at
 all. Still accepted: one pausing branch beside branches that run without

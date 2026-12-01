@@ -14,14 +14,18 @@ export const entry: SemanticMigration = {
     + 'a type that parks the run on every execution (`approval`, `approval_revise`, `screen`, `wait`). '
     + 'The engine runs those out-edges together. On an `approval` / `approval_revise` node, and on a '
     + '`decision` that declares `config.conditions`, only the out-edges sharing ONE `label` run together, '
-    + 'so `approve` / `reject` edges to two steps are not the shape. Two branches merging into one pausing '
+    + 'so `approve` / `reject` edges to two steps are not the shape — unless the `decision` declares no fallback '
+    + 'edge (none labelled `default`, none `isDefault: true`): a run matching no condition picks `default`, no edge '
+    + 'claims it, and every out-edge runs together, so its branches are judged as one group. Two branches merging into one pausing '
     + 'node are the shape (the merged node runs once per arriving branch). ⛔ `subflow` and `map` are not '
     + 'in the population: whether they pause is decided by the child flow they name, a different record.',
   replacement:
     'Chain the pausing steps one after another on a single branch (`start → a_review → approve → '
     + 'b_review`); where several people must approve at once, use ONE `approval` step with several approver '
     + 'groups and `behavior: \'unanimous\'`; where only one of the branches should run, put a `decision` in '
-    + 'front of them so exactly one is taken. A `parallel` region is not a replacement: a region body may '
+    + 'front of them with its fallback edge marked `isDefault: true` (or labelled `default`), so exactly one is '
+    + 'taken even when no condition matches; a `decision` refused for having no fallback edge needs only that '
+    + 'edge marked. A `parallel` region is not a replacement: a region body may '
     + 'not hold a pausing node at all.',
   reason:
     'A run parks at ONE place. The engine runs a node\'s unconditional out-edges under `Promise.all`; when '
