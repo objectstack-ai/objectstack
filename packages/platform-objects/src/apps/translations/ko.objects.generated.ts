@@ -4773,6 +4773,57 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "검색어",
+    pluralLabel: "검색어",
+    description: "관리자가 검색에 추가하는 단어: 질문을 자를 때 그대로 유지하는 사용자 단어와 질문에서 제외하는 불용어입니다. 배포 전체에 하나의 세트이며 플랫폼 단어 위에 적용됩니다.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "단어",
+        help: "단어 자체이며 전각/반각과 대소문자를 구분하지 않고 비교합니다(예: 明规条款, OA审批). 공백 한 칸 이외의 구두점을 포함한 단어(예: R&D, 《员工手册》)는 질문에서 절대 찾을 수 없습니다."
+      },
+      kind: {
+        label: "종류",
+        help: "사용자 단어: 질문에 나타나면 그대로 유지합니다. 불용어: 질문을 자른 단어에서 제외하며 단어 전체로 비교합니다.",
+        options: {
+          word: "사용자 단어",
+          stop_word: "불용어"
+        }
+      },
+      purpose: {
+        label: "용도",
+        help: "단어가 적용되는 검색입니다. 현재 질문을 단어로 자르는 것은 지식 검색뿐이며, 레코드 검색은 예약되어 있습니다.",
+        options: {
+          knowledge: "지식 검색",
+          record_search: "레코드 검색",
+          both: "둘 다"
+        }
+      },
+      knowledge_source: {
+        label: "지식 소스",
+        help: "단어가 적용되는 하나의 지식 소스이며 호출자가 부르는 이름으로 지정합니다: 패키지의 소스는 NAMESPACE-NAME, 그 외에는 이름만. 비어 있으면 배포의 모든 지식 소스입니다."
+      },
+      enabled: {
+        label: "사용",
+        help: "끄면 이 레코드는 효과가 없으며, 플랫폼 불용어와 같은 단어의 불용어를 끄면 그 플랫폼 불용어가 철회됩니다. 플랫폼 단어는 끌 수 없으며 대신 불용어로 만드십시오."
+      },
+      note: {
+        label: "메모",
+        help: "이 단어를 추가한 이유(다음 관리자를 위해)."
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "단어의 앞뒤에 공백을 둘 수 없습니다."
+      },
+      search_term_platform_word_not_disabled: {
+        message: "이 단어는 플랫폼 단어이므로 끌 수 없습니다. 검색에 쓰이지 않게 하려면 불용어로 만드십시오."
+      }
+    }
+  },
   sys_task: {
     label: "작업",
     pluralLabel: "작업",

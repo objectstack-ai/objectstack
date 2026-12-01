@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { PLATFORM_SEARCH_WORDS } from '@objectstack/platform-objects/system';
+
 /**
  * The platform layer of words: what every deployment starts from, before any
  * entry a caller supplies. Both lists are for knowledge retrieval, compared
@@ -14,17 +16,12 @@
  * against the words around them: 一年有几天年假 keeps 年假, while 去年假期 still
  * cuts 去年 | 假期. On the sliding-window fallback they are windowed like any
  * other text.
+ *
+ * The list is `PLATFORM_SEARCH_WORDS` of `@objectstack/platform-objects`, read
+ * from there: the 检索词条 object (`sys_search_term`) refuses a record that
+ * would disable one of them, so the object and this service hold one list.
  */
-export const PLATFORM_WORDS: readonly string[] = Object.freeze([
-  // Leave and attendance
-  '年假', '年休假', '病假', '事假', '婚假', '产假', '陪产假', '丧假', '调休', '倒休',
-  // Expenses and budgets
-  '超预算', '差旅费', '住宿费', '交通费', '招待费', '报销单',
-  // Procurement and projects
-  '应急采购', '集中采购', '单一来源采购', '技改',
-  // Confidentiality
-  '脱密', '脱密期', '涉密', '保密期',
-]);
+export const PLATFORM_WORDS: readonly string[] = PLATFORM_SEARCH_WORDS;
 
 /**
  * Words dropped from every answer: the function words and question words of

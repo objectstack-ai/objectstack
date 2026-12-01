@@ -4773,6 +4773,57 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "Término de búsqueda",
+    pluralLabel: "Términos de búsqueda",
+    description: "Palabras que un administrador añade a la búsqueda: palabras personalizadas que se conservan enteras al dividir una pregunta y palabras vacías que se eliminan de ella. Un único conjunto para toda la implementación, superpuesto a las palabras de la plataforma.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "Término",
+        help: "La palabra, comparada sin distinguir formas de ancho completo o medio ni mayúsculas, como 明规条款 u OA审批. Un término que contiene puntuación distinta de un único espacio, como R&D o 《员工手册》, nunca se encuentra en una pregunta."
+      },
+      kind: {
+        label: "Tipo",
+        help: "Palabra personalizada: se conserva entera dondequiera que la pregunta la escriba. Palabra vacía: se elimina de los términos en que se divide la pregunta, comparada entera.",
+        options: {
+          word: "Palabra personalizada",
+          stop_word: "Palabra vacía"
+        }
+      },
+      purpose: {
+        label: "Finalidad",
+        help: "Las búsquedas a las que se aplica el término. Hoy solo la recuperación de conocimiento divide las preguntas en palabras; la búsqueda de registros está reservada.",
+        options: {
+          knowledge: "Recuperación de conocimiento",
+          record_search: "Búsqueda de registros",
+          both: "Ambas"
+        }
+      },
+      knowledge_source: {
+        label: "Fuente de conocimiento",
+        help: "La única fuente de conocimiento a la que se aplica el término, tal como la nombran quienes la llaman: NAMESPACE-NAME para la fuente de un paquete, el nombre sin más en otro caso. Vacío: todas las fuentes de conocimiento de la implementación."
+      },
+      enabled: {
+        label: "Habilitado",
+        help: "Desactivado: el registro no tiene efecto, y una palabra vacía desactivada con el mismo término que una palabra vacía de la plataforma retira esa palabra vacía. Una palabra de la plataforma no se puede desactivar; conviértala en palabra vacía."
+      },
+      note: {
+        label: "Nota",
+        help: "Por qué se añadió el término, para el próximo administrador."
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "Un término no puede empezar ni terminar con un espacio."
+      },
+      search_term_platform_word_not_disabled: {
+        message: "Este término es una palabra de la plataforma y no se puede desactivar. Para que no se busque, conviértalo en palabra vacía."
+      }
+    }
+  },
   sys_task: {
     label: "Tarea",
     pluralLabel: "Tareas",

@@ -10,6 +10,7 @@ import {
   SysMigration,
   SysMigrationJournal,
   SysPlatformSettingAudit,
+  SysSearchTerm,
   SysSecret,
   SysSettingAudit,
   SysTrustedKey,
@@ -54,6 +55,9 @@ const DEPLOYMENT_LEVEL = [
   ['sys_lifecycle_state', SysLifecycleState],
   // [ADR-0161] One row per knowledge source, written by the knowledge service.
   ['sys_knowledge_sync_state', SysKnowledgeSyncState],
+  // [objectstack#38710] 检索词条: one set of search words for the deployment,
+  // written by platform administrators (the capability gates writes too).
+  ['sys_search_term', SysSearchTerm],
 ] as const;
 
 describe('[ADR-0131 D7] deployment-level plumbing: no tenant column, platform-only reads', () => {
