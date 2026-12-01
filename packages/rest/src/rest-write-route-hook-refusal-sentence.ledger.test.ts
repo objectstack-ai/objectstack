@@ -66,7 +66,6 @@ import { REST_ROUTE_LEDGER } from './rest-route-ledger.js';
 import { sandboxFaultAnswer } from './error-response.js';
 import { isSandboxOwnFault } from '@objectstack/types';
 import { assertEngineUpdateDispatch } from '@objectstack/metadata-core';
-import { projectedFormsOf } from '@objectstack/spec/ui';
 
 const SENTENCE = 'Locked rows cannot be changed here.';
 const WRAPPER = `hook 'mz_guard' threw: Error: ${SENTENCE}`;
@@ -101,13 +100,11 @@ const WRITE_ROWS = REST_ROUTE_LEDGER.filter((row) => /^(POST|PUT|PATCH|DELETE) /
 // ─── the harness ────────────────────────────────────────────────────────────
 
 const SCHEMA = { name: OBJECT, label: 'Locked', fields: { name: { name: 'name', type: 'text' } } };
-const FORM_VIEW = {
-    name: 'mz_form', object: OBJECT, viewKind: 'form', _diagnostics: { valid: true },
-    config: {
-        data: { object: OBJECT },
-        sections: [{ fields: ['name'] }],
-        sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/mz-form' },
-    },
+/** [ADR-0159 D7] The public form as protocol 19 holds it: a `form` item, bound by `object`. */
+const FORM_ITEM = {
+    name: 'mz_form', object: OBJECT, _diagnostics: { valid: true },
+    sections: [{ fields: ['name'] }],
+    sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/mz-form' },
 };
 
 type Fn = (...args: any[]) => any;
@@ -130,10 +127,12 @@ const UNIT_CODE_FIELDS = {
 const READS: Record<string, Fn> = {
     getDiscovery: async () => ({ version: 'v0', routes: {} }),
     getMetaTypes: async () => [],
-    // [ADR-0159 D5] No `form` item: the form door reads FORM_VIEW through the projection.
-    getMetaItems: async (req: { type?: string }) => (req?.type === 'view' ? [FORM_VIEW] : req?.type === 'form' ? projectedFormsOf([FORM_VIEW]) : [SCHEMA]),
+    // [ADR-0159 D7] The form door reads FORM_ITEM off the `form` list; the `view` list holds no list here.
+    getMetaItems: async (req: { type?: string }) => (req?.type === 'view' ? [] : req?.type === 'form' ? [FORM_ITEM] : [SCHEMA]),
     // [#28409] The form doors' withdrawal layer beside the effective list.
-    getMetaItemsPerPackage: async (req: { type?: string }) => (req?.type === 'view' ? [FORM_VIEW] : []),
+    getMetaItemsPerPackage: async (req: { type?: string }) => (req?.type === 'form' ? [FORM_ITEM] : []),
+    // [ADR-0159 D7, D6 rule 10] No stored old-shape row for the withdrawal layer to read.
+    getViewItemsWithStoredForms: async () => [],
     // [ADR-0159 D6 rule 7] No stored body the projection cannot read.
     getUnreadableFormBodies: async () => [],
     // [ADR-0159 D5, D6] The form doors' five reads run as one request reading.
