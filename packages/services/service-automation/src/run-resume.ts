@@ -835,12 +835,13 @@ export async function loadSuspendedRun(this: Pick<RunResumeHost, 'loadSuspendedR
 /**
  * A suspension held in memory, handed out the way a store hands a row: the
  * same record with its own copy of `variables` (arrays and plain objects at
- * every depth, `copyHeldValue`). `null` for no entry.
+ * every depth, `copyHeldValue`) and of `steps` (`heldStepLog`). `null` for no
+ * entry.
  */
 function heldSuspensionCopy(run: SuspendedRun | undefined, logger: RunResumeHost['logger']): SuspendedRun | null {
     if (!run) return null;
     try {
-        return { ...run, variables: copyHeldValue(run.variables) as SuspendedRun['variables'] };
+        return { ...run, steps: heldStepLog(run.steps), variables: copyHeldValue(run.variables) as SuspendedRun['variables'] };
     } catch (err) {
         if (!(err instanceof HeldValueCycleError)) throw err;
         // A held value that contains itself has no copy. The run is still
@@ -852,8 +853,30 @@ function heldSuspensionCopy(run: SuspendedRun | undefined, logger: RunResumeHost
             `[automation] suspended run '${run.runId}': ${err.message} It is handed out as held, so what this ` +
                 `read writes into its values also changes the held pause.`,
         );
-        return run;
+        return { ...run, steps: heldStepLog(run.steps) };
     }
+}
+
+/**
+ * [#38988] A step log of its own, for a suspension held in memory: at the
+ * pause ({@link persistSuspendedRun}) and on each hand-out
+ * ({@link heldSuspensionCopy}), where a durable store copies the whole run.
+ *
+ * The run's log is a live array: the engine runs a node's unconditional
+ * out-edges together, and when one branch pauses the others go on appending
+ * to it. A store's snapshot ends at the pause because the store copied it; a
+ * held entry that IS the live array ends wherever the other branches got to,
+ * so a run cancelled or failed where it waited carried their steps, logged
+ * before its end, and a reader of where it stood placed it at their node.
+ *
+ * The array is copied and its entries are not: an entry is never written in
+ * place once logged. Its one rewrite, crediting a child run to the step that
+ * waited on it (`creditChildRun`), replaces the entry at its index, which a
+ * copied array does not see. A deep copy would walk every entry's arrays to
+ * guard against a write nothing makes.
+ */
+function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
+    return Array.isArray(steps) ? [...steps] : steps;
 }
 
 /** The body of {@link AutomationEngine.loadSuspendedRunStrict}, moved unedited; that method's docblock is its contract. */
@@ -1225,6 +1248,10 @@ export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRu
     // below, which re-seats this entry. The base window itself is
     // deliberately unchanged: while the save is still in flight a per-id
     // read still evicts, and bound 1 still carries it.
+    // [#38988] The held entry keeps the log as it stood at the pause
+    // (`heldStepLog`): the store below copies the run it is handed, the map
+    // does not, and other branches of a fan-out go on logging into `run.steps`.
+    run = { ...run, steps: heldStepLog(run.steps) };
     this.suspendedRuns.set(run.runId, run);
     if (this.store) {
         try {
