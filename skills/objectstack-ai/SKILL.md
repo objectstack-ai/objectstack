@@ -239,7 +239,7 @@ or over MCP; `KnowledgeServicePlugin({ sources })` and `registerSource` are a
 second door for the same schema. A source is identified by its package and
 `name`; the ☁️ `search_knowledge` tool lists a package's source to agents as
 `NAMESPACE-NAME` (bare for one no package holds). A shipped item mounts the
-knowledge service and its store, which does not enable it: the service is
+knowledge service, which does not enable it: the service is
 **held** until an embedder provider is saved, the deployment's store is
 mounted, and the server restarts. Held sources are listed, never built or
 searched: `search_knowledge` is not offered, and a search or a run-time save
@@ -263,7 +263,7 @@ object or field, when you may not search that object or query a field it reads.
 | `source.object` | The object whose records are indexed |
 | `source.content` | Non-empty list of the fields whose text is indexed, in order. `'*'` is refused: it would also send fields added later. Never ids or system fields |
 | `source.metadataFields` | Fields kept for search-time filtering (`status`, `owner_id`, `tags`) |
-| `source.documentBy` | The document unit: the single-valued `lookup` / `master_detail` field, listed in `metadataFields`, that links each record to its parent (a clause to its policy). Any other field is refused. Setting it rebuilds nothing |
+| `source.documentBy` | The document unit: the single-valued `lookup` / `master_detail` field, listed in `metadataFields`, that links each record to its parent (a clause to its policy). Any other field is refused. Setting it rebuilds nothing; newly listing the field rebuilds the source in place |
 | `source.where` | ObjectQL `where`: keeps drafts and archived rows out |
 | `source.split` | How documents are cut into passages (below) |
 | `source.retrieval.mode` | `'vector'` (by meaning), `'keyword'` (by words: codes, clause numbers) or `'hybrid'`; omitted: the store's default (`hybrid` on `turso`, `pgvector`). A mode the store lacks fails a run-time save; shipped, every search (503). `memory` runs none |

@@ -607,7 +607,20 @@ export const CEILINGS = new Map([
   // 29953 -> ceil(29953 / 4) = 7489; the row moves +88, the measured remainder
   // only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29953 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7489],
+  // 7489 -> 7499 (2026-12-01, the same two additions' review round): the
+  // `source.documentBy` row ended "Setting it rebuilds nothing" right after
+  // requiring the field in `metadataFields`. The key is in neither hash, but
+  // `metadataFields` is in the recipe hash, so listing the parent field there
+  // for the first time rebuilds the source in place; the row now says both
+  // halves. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST: the held sentence's "and
+  // its store" (the same sentence names the deployment's store as one of the
+  // halves the service waits for). Arithmetic in priced bytes (stamp line
+  // excluded), against 29953 (the row's 7489, headroom 0): the file is 29980 ->
+  // 30020 bytes, so the LANDED priced text is 29993 -> ceil(29993 / 4) = 7499;
+  // the row moves +10, the measured remainder only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29993 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7499],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
