@@ -1241,7 +1241,7 @@ describe('#21334 a container on another package\'s object never takes that packa
 
             it(`${c.arm}: on an unscoped kernel each registered expansion carries its container's tenant marker`, async () => {
                 const harness = showcaseHarness(undefined);
-                const { protocol, registry } = harness;
+                const { registry } = harness;
                 const m = MEMBER_CASES['listViews.*'];
                 await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
 
