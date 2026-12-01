@@ -588,6 +588,7 @@ import {
     getMetaItems,
     getMetaItemsForExecution,
     getMetaItemsPerPackage,
+    getViewItemsWithStoredForms,
     readFlattenedMetaItems,
 } from './protocol-meta-list-reads.js';
 // [#25467 E2 cut 1b] The metadata item reads and the layered reads.
@@ -3528,6 +3529,23 @@ export class ObjectStackProtocolImplementation implements
     async getMetaItemsPerPackage(request: { type: string; packageId?: string; previewDrafts?: boolean }) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
         return getMetaItemsPerPackage(protocolHost(this), request);
+    }
+
+    /**
+     * [ADR-0159 D7] The `view` list {@link getMetaItems} serves, WITH the form
+     * items of the stored old-shape rows it leaves out: a `view` read serves
+     * lists only since protocol 19, and a stored old-shape row is neither
+     * rewritten nor dropped by a read. A server-only extension, kept for one
+     * reader: **the anonymous form doors' withdrawal judgement**
+     * (`form-routes.ts` in `@objectstack/rest`), which reads every body the
+     * doors honoured (ADR-0159 D6 rule 10, the kept reader) and is never judged
+     * against a narrower layer than this one.
+     *
+     * ⛔ Never call this from a door that serves a caller a document: every
+     * such door serves {@link getMetaItems}.
+     */
+    async getViewItemsWithStoredForms(request: { packageId?: string; previewDrafts?: boolean } = {}) {
+        return getViewItemsWithStoredForms(protocolHost(this), request);
     }
 
     /** Contract: {@link readUnreadableFormBodies} [ADR-0159 D6 rule 7]; a server-only extension the anonymous form doors feature-detect. */

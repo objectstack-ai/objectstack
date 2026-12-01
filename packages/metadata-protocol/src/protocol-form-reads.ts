@@ -369,17 +369,33 @@ function projectedServed(item: Record<string, unknown>, packageId: string | unde
 }
 
 /**
- * [ADR-0159 D5] The effective `form` list ({@link FormReadHost}): the generic
- * `form` list, the projection of the served `view` list, and the cross-type
- * resolution at each address whose package authors the form as a `form` item.
- * See the module header for the three readings and how they combine.
+ * [ADR-0159 D7] Which reading of the stored old shapes a `form` read takes.
+ *
+ * - `'major-19'`, every read that serves or executes a form: the projection
+ *   serves no content. A stored old-shape row is never a served item, and
+ *   where the served-row order picks one at a package's address nothing of
+ *   that name is served from the package while it stands (rule 11's kept
+ *   replacement check, "After the major").
+ * - `'before-the-switch'`, the stored-form census alone (`listStoredForms`,
+ *   ADR-0159 D7-c): what the read served before the switch, the projected
+ *   items included, so that the ceremony moves exactly the forms served today.
+ */
+export type StoredShapeReading = 'major-19' | 'before-the-switch';
+
+/**
+ * [ADR-0159 D5, D7] The effective `form` list ({@link FormReadHost}): the
+ * generic `form` list, the projection of the served `view` list, and the
+ * cross-type resolution at each address whose package authors the form as a
+ * `form` item. See the module header for the three readings and how they
+ * combine, and {@link StoredShapeReading} for what the projection serves.
  */
 export async function readEffectiveForms(
     host: FormReadHost,
     request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
     audience: 'served' | 'execution',
+    reading: StoredShapeReading = 'major-19',
 ): Promise<unknown[]> {
-    return (await readEffectiveFormList(host, request, audience)).items;
+    return (await readEffectiveFormList(host, request, audience, reading)).items;
 }
 
 /**
@@ -411,9 +427,12 @@ export async function readEffectiveFormList(
     host: FormReadHost,
     request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
     audience: 'served' | 'execution',
+    reading: StoredShapeReading = 'major-19',
 ): Promise<{ type: string; items: unknown[] } & Record<string, unknown>> {
     // Every reading below reads through one request scope: each stored row set once.
     host = formRequestScope(host);
+    // [ADR-0159 D7] Whether a projected item is served (the census's reading only).
+    const servesProjection = reading === 'before-the-switch';
     const { packageId: scope, names, ...rest } = request;
     const unscoped = { ...rest, type: 'form', ...(names !== undefined ? { names } : {}) };
     const genericList = await host.readFlattenedMetaItems(unscoped, audience) as { items: unknown[] } & Record<string, unknown>;
@@ -506,8 +525,10 @@ export async function readEffectiveFormList(
             put(key, item);
             continue;
         }
-        // A stored `view` row is the served row at this address.
-        if (served.holding.kind === 'form') put(key, projectedServed(served.holding.item, pkg));
+        // A stored `view` row is the served row at this address. [ADR-0159 D7]
+        // Since protocol 19 it serves no content: nothing of the name is served
+        // from the package while it stands (rule 11's kept replacement check).
+        if (servesProjection && served.holding.kind === 'form') put(key, projectedServed(served.holding.item, pkg));
         // …else the closed reading: nothing is served for the name from the package.
     }
     // A package that authors the form but has no item in the generic list (its
@@ -541,7 +562,8 @@ export async function readEffectiveFormList(
                 continue;
             }
         }
-        put(key, item);
+        // [ADR-0159 D7] Since protocol 19 a projected item is not served.
+        if (servesProjection) put(key, item);
     }
     // …and a package-less `form` row that stood in at no such address is
     // listed as its own item, as the generic list serves it.

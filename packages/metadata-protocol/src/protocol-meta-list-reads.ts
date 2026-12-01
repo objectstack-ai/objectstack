@@ -20,7 +20,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
-import { isAggregatedViewContainer } from '@objectstack/spec/ui';
+import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
 import {
     type ItemAddress,
     type ItemLock,
@@ -96,7 +96,33 @@ export async function getMetaItems(host: FormReadHost, request: { type: string; 
     // generic read where the list names no package (`readEffectiveFormList`).
     if (canonical.type === 'form') return effectiveFormList(host, canonical, 'served');
     // Inside a form request's reading (`readInFormRequest`), through its scope.
-    return inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
+    const answer = await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
+    // [ADR-0159 D7] A `view` read serves lists only.
+    return canonical.type === 'view' ? servedViewList(answer) : answer;
+}
+
+/**
+ * [ADR-0159 D7] The `view` list a `view` read serves: lists only. A stored
+ * old-shape row is not rewritten and not refused (constraint: the stored seam
+ * stays on STORED_ROWS_NOT_REWRITTEN): its form items are left out of the
+ * served answer, and every reader of stored forms reads them raw
+ * ({@link getViewItemsWithStoredForms}, the stored-row reads of
+ * `protocol-form-reads.ts`). A new envelope; the scoped read it came from is
+ * shared by the request's other readings and is never mutated.
+ */
+function servedViewList<T extends { items: unknown[] }>(answer: T): T {
+    const items = answer.items.filter(isServedViewItem);
+    return items.length === answer.items.length ? answer : { ...answer, items };
+}
+
+/**
+ * The body of `ObjectStackProtocolImplementation#getViewItemsWithStoredForms`;
+ * the method's docblock there is its contract.
+ */
+export async function getViewItemsWithStoredForms(host: FormReadHost, request: { type?: string; packageId?: string; previewDrafts?: boolean }) {
+    // Inside a form request's reading (`readInFormRequest`), through its scope:
+    // the same read the served `view` list filters.
+    return inFormRequestScope(host).readFlattenedMetaItems({ ...request, type: 'view' }, 'served');
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItemsForExecution`; the method's docblock there is its contract. */

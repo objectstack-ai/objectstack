@@ -1757,10 +1757,11 @@ function collectFormActionTargets(value: unknown, out: Set<string>, depth = 0): 
 export async function listStoredForms(host: StoredFormCensusHost): Promise<StoredFormCensus> {
     const places = await storedFormPlaces(host);
     const installed = installedManifestsOfEngine(host.engine);
-    // The forms the read serves today, by package and name: the list the doors read.
+    // The forms the read serves today, by package and name: the list the doors
+    // read before the switch, the projected items included (ADR-0159 D7).
     const servedNow = new Set<string>();
     const servedNames = new Set<string>();
-    for (const item of await readEffectiveForms(host, { type: 'form' }, 'served')) {
+    for (const item of await readEffectiveForms(host, { type: 'form' }, 'served', 'before-the-switch')) {
         const { name, _packageId: packageId } = (item ?? {}) as { name?: unknown; _packageId?: unknown };
         if (typeof name !== 'string') continue;
         servedNames.add(name);
