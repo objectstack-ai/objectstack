@@ -370,6 +370,8 @@ export interface StdioDatasetToolsService {
     loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
     translationLocale?: (context: unknown) => Promise<string | undefined>;
     diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
+    /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale. */
+    readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown } | undefined>;
     maxQueryLimit?: number;
   }): {
     readonly definitions: ReadonlyArray<{ name: string; description: string }>;
@@ -888,6 +890,15 @@ async function inServedLocale(sources: ServedLocaleSources, served: readonly Obj
     [...served],
   );
   return Array.isArray(translated) ? (translated as ObjectDef[]) : [...served];
+}
+
+/** [ADR-0149 D3, note of 2026-12-01] A field's `label` on an object definition: `fields` keyed by name, or a list. */
+function datasetFieldLabelOf(def: ObjectDef | undefined, field: string): unknown {
+  const fields = (def as { fields?: unknown } | undefined)?.fields;
+  const found = Array.isArray(fields)
+    ? fields.find((f) => (f as { name?: unknown } | null)?.name === field)
+    : fields && typeof fields === 'object' ? (fields as Record<string, unknown>)[field] : undefined;
+  return found && typeof found === 'object' ? (found as { label?: unknown }).label : undefined;
 }
 
 /**
@@ -1957,6 +1968,13 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
   // is that one locale, so the executor's sentences speak the labels' language.
   // The stdio bridge has no delegation probe (an API key is not delegated), so
   // none is passed, as `query_records` here carries none.
+  // [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` reads one field's label
+  // for the term-names-field test from the object `describe_object` serves:
+  // the object as the principal is served it ({@link callerObjectView}), its
+  // authored label, and that object through this transport's `/meta` object
+  // translation ({@link inServedLocale}), its bundle label for the locale
+  // `loadDatasets` translates for. A field the principal is not served has no
+  // label; an object not served answers `undefined`.
   if (deps.datasetTools) {
     const service = deps.datasetTools;
     const loadDatasets = async () => {
@@ -1982,8 +2000,14 @@ export function createStdioDataBridge(deps: StdioDataBridgeDeps): McpDataBridge 
       const sources = defaultLocaleSources(deps.i18n, async () => undefined);
       return sources.requestLocale(await sources.resolveI18nService());
     };
+    const readFieldLabel = async (object: string, field: string) => {
+      const served = (await servedView.getObject(object)) as ObjectDef | undefined;
+      if (!served) return undefined;
+      const [localized] = await inServedLocale({ i18n: deps.i18n, protocol }, [served]);
+      return { authored: datasetFieldLabelOf(served, field), translated: datasetFieldLabelOf(localized, field) };
+    };
     const executor = (maxQueryLimit?: number) =>
-      service.datasetTools({ loadDatasets, translationLocale, ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
+      service.datasetTools({ loadDatasets, translationLocale, readFieldLabel, ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
     bridge.listDatasets = async (input) => executor().listDatasets(input, await resolvePrincipal());
     bridge.queryDataset = async (input, opts) => executor(opts.maxRows).queryDataset(input, await resolvePrincipal());
     bridge.datasetToolDefinitions = () => executor().definitions;
