@@ -139,9 +139,40 @@ describe('rule explanations (#22161)', () => {
     expect(indexBarrel.explainRule).toBe(explainRule);
   });
 
-  it('the module imports nothing, so its published entry stays free of the rule engine', () => {
-    const source = readFileSync(join(HERE, 'rule-explanations.ts'), 'utf8');
-    expect(source).not.toMatch(/^\s*import\s/m);
-    expect(source).not.toMatch(/^\s*export\s[^\n]*\sfrom\s/m);
+  it('the module imports nothing but its family files, so its published entry stays free of the rule engine', () => {
+    // Every import statement of a file, as [type-only, specifier]; a line that
+    // opens an import the pattern cannot read fails the count check below.
+    const importsOf = (source: string): Array<[boolean, string]> => {
+      const found = [...source.matchAll(/^\s*import\s+(type\s+)?\{[^}]*\}\s*from\s*'([^']+)';/gm)]
+        .map((m): [boolean, string] => [m[1] !== undefined, m[2]!]);
+      expect(found.length).toBe(source.match(/^\s*import\s/gm)?.length ?? 0);
+      return found;
+    };
+    const index = readFileSync(join(HERE, 'rule-explanations.ts'), 'utf8');
+    expect(index).not.toMatch(/^\s*export\s[^\n]*\sfrom\s/m);
+    const families = importsOf(index).map(([typeOnly, spec]) => {
+      expect(typeOnly, spec).toBe(false);
+      expect(spec).toMatch(/^\.\/rule-explanations\/[a-z0-9-]+\.js$/);
+      return spec.slice('./rule-explanations/'.length);
+    });
+    expect(families.length).toBeGreaterThan(0);
+    // Each family file reached from the index, and each sibling it reaches.
+    const seen = new Set<string>();
+    const queue = [...families];
+    while (queue.length > 0) {
+      const file = queue.shift()!;
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const source = readFileSync(join(HERE, 'rule-explanations', file.replace(/\.js$/, '.ts')), 'utf8');
+      expect(source, file).not.toMatch(/^\s*export\s[^\n]*\sfrom\s/m);
+      for (const [typeOnly, spec] of importsOf(source)) {
+        if (spec === '../rule-explanations.js') {
+          expect(typeOnly, `${file} imports the index as a value`).toBe(true);
+          continue;
+        }
+        expect(spec, `${file} imports outside its family directory`).toMatch(/^\.\/[a-z0-9-]+\.js$/);
+        queue.push(spec.slice(2));
+      }
+    }
   });
 });
