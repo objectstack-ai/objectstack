@@ -57,6 +57,7 @@ import { useAdapter } from '../providers/AdapterProvider.js';
 import { bearerAuthHeaders } from '../utils/authToken.js';
 import type { DecisionOutputDef } from '../utils/decisionOutputParams.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import type { RecordLockReason } from '@objectstack/spec/api';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -292,8 +293,8 @@ export function recordLockAnswerOf(answer: { locked?: unknown; lockSource?: unkn
   return source === 'record' || source === 'master' ? { locked: true, lockSource: source } : { locked: true };
 }
 
-/** Which lock holds a locked record, as the data layer's lock read names it. */
-export type RecordLockReason = 'closed_state' | 'approval';
+/** Which lock holds a locked record, as the data layer's lock read names it (the spec's own type). */
+export type { RecordLockReason };
 
 /**
  * The data layer's lock read for one record (`GET /data/:object/:id/lock`,
