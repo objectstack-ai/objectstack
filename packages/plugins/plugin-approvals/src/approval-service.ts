@@ -124,7 +124,7 @@ import {
 } from './approver-address.js';
 import { labelOrMachineName, requestDisplayLabels, slateLabelOf } from './display-labels.js';
 import { flowHostsChildRuns, flowRoute, type RouteFlowGraph } from './approval-route.js';
-import { ranArmedBody } from './run-body-witness.js';
+import { ranArmedBody as runRanArmedBody } from './run-body-witness.js';
 import {
   ADMIN_RESCUE_NOTE_SNAPSHOT_KEY,
   adminRescueNoteOf,
@@ -12111,10 +12111,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const run = await this.automation.getRun(runId);
       const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status) && await ranArmedBody(this.automation, runId, flow);
+      return !!status && TERMINAL_RUN_STATUSES.has(status) && await this.ranArmedBody(runId, flow);
     } catch {
       return false;
     }
+  }
+
+  /**
+   * [#35863] Whether run `runId` provably ran `flow`, the body armed now: the
+   * content checksum its durable row records equals `flow`'s. The witness and
+   * its fail-closed cases live in `./run-body-witness.ts`; "not known" (a run
+   * that recorded no checksum, a reader without the two engine reads) is
+   * never a guess.
+   */
+  private ranArmedBody(runId: string, flow: unknown): Promise<boolean> {
+    return runRanArmedBody(this.automation, runId, flow);
   }
 
   async listActions(requestId: string, context: ExecutionContext): Promise<ApprovalActionRow[]> {
