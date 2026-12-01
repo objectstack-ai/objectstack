@@ -81,13 +81,21 @@
  * — which sections carry a `name` — is untouched, and no finding depends on a
  * form's `type`.
  *
+ * A second one, for the same reason: protocol 19 made a form its own metadata
+ * item and a view lists only (ADR-0159), so a container that holds a `form` or
+ * `formViews` slot stopped parsing. Each form is lifted out of its container
+ * as a `defineForm` item named `OBJECT.KEY` (the name it was served under),
+ * body verbatim, as the major's own source conversion moves it. The specimen
+ * is untouched again: the same sections carry a `name`, and the same three do
+ * not.
+ *
  * Nothing else failed to survive the lift. `Field.lookup('showcase_account')` on
  * the contact object still points at an object this stack does not declare —
  * that is unchanged from the live-import tests, which composed the same partial
  * stack (`objects: [Contact]`), and no assertion here reads it.
  */
 
-import { defineView, P } from '@objectstack/spec';
+import { defineForm, defineView, P } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 const taskData = { provider: 'object' as const, object: 'showcase_task' };
@@ -97,12 +105,13 @@ const taskData = { provider: 'object' as const, object: 'showcase_task' };
  *
  * The container names itself nowhere — it binds through `list.data.object`, which
  * is the rung that attaches every finding below to `showcase_task` and the reason
- * their `where` lines carry no `view "…"` part. Its five form views are the
- * specimen: `tabbed` / `wizard` / `split` name every section they declare, while
- * `edit` ("Task") and `quick` ("Quick Edit") name none. The thirteen `listViews`
- * are carried in full precisely because they declare NO sections — an exhaustive
- * assertion over this container's findings is only exhaustive if the list layer
- * that must stay silent is really present.
+ * their `where` lines carry no `view "…"` part. Its five forms
+ * ({@link SnapshotTaskForms}) are the specimen: `tabbed` / `wizard` / `split`
+ * name every section they declare, while `edit` ("Task") and `quick`
+ * ("Quick Edit") name none. The thirteen `listViews` are carried in full
+ * precisely because they declare NO sections — an exhaustive assertion over
+ * this stack's findings is only exhaustive if the list layer that must stay
+ * silent is really present.
  */
 export const SnapshotTaskViews = defineView({
   list: {
@@ -288,68 +297,84 @@ export const SnapshotTaskViews = defineView({
       },
     },
   },
-
-  formViews: {
-    // ⛔ SPECIMEN — `edit`'s single section declares a label and NO `name`.
-    edit: {
-      type: 'simple',
-      data: taskData,
-      sections: [
-        {
-          label: 'Task',
-          columns: 2,
-          fields: [
-            { field: 'title', required: true },
-            { field: 'project', required: true },
-            { field: 'assignee' },
-            { field: 'status', required: true },
-            { field: 'priority' },
-            { field: 'due_date' },
-            { field: 'notes', visibleWhen: P`record.priority == 'urgent'`, span: 'full' },
-          ],
-        },
-      ],
-    },
-
-    // The named siblings — the contrast that makes the two specimens legible:
-    // one container, the same author, some sections addressable and some not.
-    tabbed: {
-      type: 'tabbed',
-      data: taskData,
-      sections: [
-        { name: 'overview', label: 'Overview', columns: 2, fields: ['title', 'project', 'assignee', 'status'] },
-        { name: 'schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date', 'progress'] },
-        { name: 'details', label: 'Details', columns: 1, fields: ['estimate_hours', 'labels', 'location', 'notes'] },
-      ],
-    },
-
-    wizard: {
-      type: 'wizard',
-      data: taskData,
-      sections: [
-        { name: 'step_basics', label: 'Basics', columns: 1, fields: ['title', 'project'] },
-        { name: 'step_assign', label: 'Assignment', columns: 1, fields: ['assignee', 'priority'] },
-        { name: 'step_schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date'] },
-      ],
-    },
-
-    split: {
-      type: 'tabbed',
-      data: taskData,
-      sections: [
-        { name: 'split_task', label: 'Task', columns: 1, fields: ['title', 'status', 'assignee'] },
-        { name: 'split_schedule', label: 'Schedule', columns: 1, fields: ['start_date', 'due_date', 'progress'] },
-      ],
-    },
-
-    // ⛔ SPECIMEN — `quick`'s single section declares a label and NO `name`.
-    quick: {
-      type: 'simple',
-      data: taskData,
-      sections: [{ label: 'Quick Edit', columns: 1, fields: ['status', 'priority', 'progress'] }],
-    },
-  },
 });
+
+/**
+ * The five forms of the shipped task container, each a `form` item (ADR-0159:
+ * from protocol 19 a form is its own item, served under `OBJECT.KEY`, and a view
+ * holds lists only). Their bodies are the snapshot's, verbatim; the key each
+ * sat under in the container is the last segment of its name.
+ */
+export const SnapshotTaskForms = [
+  // ⛔ SPECIMEN — `edit`'s single section declares a label and NO `name`.
+  defineForm({
+    name: 'showcase_task.edit',
+    object: 'showcase_task',
+    type: 'simple',
+    data: taskData,
+    sections: [
+      {
+        label: 'Task',
+        columns: 2,
+        fields: [
+          { field: 'title', required: true },
+          { field: 'project', required: true },
+          { field: 'assignee' },
+          { field: 'status', required: true },
+          { field: 'priority' },
+          { field: 'due_date' },
+          { field: 'notes', visibleWhen: P`record.priority == 'urgent'`, span: 'full' },
+        ],
+      },
+    ],
+  }),
+
+  // The named siblings — the contrast that makes the two specimens legible:
+  // one container, the same author, some sections addressable and some not.
+  defineForm({
+    name: 'showcase_task.tabbed',
+    object: 'showcase_task',
+    type: 'tabbed',
+    data: taskData,
+    sections: [
+      { name: 'overview', label: 'Overview', columns: 2, fields: ['title', 'project', 'assignee', 'status'] },
+      { name: 'schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date', 'progress'] },
+      { name: 'details', label: 'Details', columns: 1, fields: ['estimate_hours', 'labels', 'location', 'notes'] },
+    ],
+  }),
+
+  defineForm({
+    name: 'showcase_task.wizard',
+    object: 'showcase_task',
+    type: 'wizard',
+    data: taskData,
+    sections: [
+      { name: 'step_basics', label: 'Basics', columns: 1, fields: ['title', 'project'] },
+      { name: 'step_assign', label: 'Assignment', columns: 1, fields: ['assignee', 'priority'] },
+      { name: 'step_schedule', label: 'Schedule', columns: 2, fields: ['start_date', 'end_date', 'due_date'] },
+    ],
+  }),
+
+  defineForm({
+    name: 'showcase_task.split',
+    object: 'showcase_task',
+    type: 'tabbed',
+    data: taskData,
+    sections: [
+      { name: 'split_task', label: 'Task', columns: 1, fields: ['title', 'status', 'assignee'] },
+      { name: 'split_schedule', label: 'Schedule', columns: 1, fields: ['start_date', 'due_date', 'progress'] },
+    ],
+  }),
+
+  // ⛔ SPECIMEN — `quick`'s single section declares a label and NO `name`.
+  defineForm({
+    name: 'showcase_task.quick',
+    object: 'showcase_task',
+    type: 'simple',
+    data: taskData,
+    sections: [{ label: 'Quick Edit', columns: 1, fields: ['status', 'priority', 'progress'] }],
+  }),
+];
 
 const contactData = { provider: 'object' as const, object: 'showcase_contact' };
 
@@ -400,11 +425,11 @@ export const SnapshotContact = ObjectSchema.create({
 /**
  * Snapshot of `examples/app-showcase/src/ui/views/contact.view.ts`.
  *
- * The contrast this container carries in ONE file is the reason it was pinned:
- * the default `form` names all four of its sections (addressable, translatable,
- * and accepted by `validateTranslationReferences`), while the sparse
- * `formViews.create` override names none. One rule has to be silent about the
- * first and loud about the second.
+ * The contrast its forms ({@link SnapshotContactForms}) carry in ONE file is
+ * the reason it was pinned: the default form names all four of its sections
+ * (addressable, translatable, and accepted by `validateTranslationReferences`),
+ * while the sparse `create` form names none. One rule has to be silent about
+ * the first and loud about the second.
  */
 export const SnapshotContactViews = defineView({
   list: {
@@ -419,8 +444,17 @@ export const SnapshotContactViews = defineView({
     ],
     addRecord: { enabled: true },
   },
+});
 
-  form: {
+/**
+ * The two forms of the shipped contact container, each a `form` item: the
+ * default form (served as `showcase_contact.form`), whose four sections are
+ * all named, and the sparse `create` form, whose one section is not.
+ */
+export const SnapshotContactForms = [
+  defineForm({
+    name: 'showcase_contact.form',
+    object: 'showcase_contact',
     type: 'simple',
     data: contactData,
     sections: [
@@ -429,25 +463,24 @@ export const SnapshotContactViews = defineView({
       { name: 'status', label: 'Status', columns: 2, fields: ['stage', 'lead_score'] },
       { name: 'notes', label: 'Notes', columns: 1, fields: ['notes'] },
     ],
-  },
-
-  formViews: {
-    // ⛔ SPECIMEN — `create`'s single section declares a label and NO `name`.
-    create: {
-      type: 'simple',
-      data: contactData,
-      title: 'New contact',
-      sections: [
-        {
-          label: 'Who is this?',
-          columns: 1,
-          fields: ['name', 'email', 'phone', 'company'],
-        },
-      ],
-      submitBehavior: { kind: 'thank-you', title: 'Contact created', message: 'You can fill in the rest on the record.' },
-    },
-  },
-});
+  }),
+  // ⛔ SPECIMEN — `create`'s single section declares a label and NO `name`.
+  defineForm({
+    name: 'showcase_contact.create',
+    object: 'showcase_contact',
+    type: 'simple',
+    data: contactData,
+    title: 'New contact',
+    sections: [
+      {
+        label: 'Who is this?',
+        columns: 1,
+        fields: ['name', 'email', 'phone', 'company'],
+      },
+    ],
+    submitBehavior: { kind: 'thank-you', title: 'Contact created', message: 'You can fill in the rest on the record.' },
+  }),
+];
 
 /**
  * Snapshot of the `showcase_task` and `showcase_contact` nodes of

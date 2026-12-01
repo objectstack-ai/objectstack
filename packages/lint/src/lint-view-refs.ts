@@ -17,23 +17,26 @@
  *     the concrete #2554 breakage and is high-confidence, so it fails the build.
  *
  *   view-key-collision (#2554) — WARNING
- *     List and form views share one `<object>.<key>` namespace during expansion,
+ *     A container's views share one `<object>.<key>` namespace during expansion,
  *     and the default `list` implicitly claims `<object>.default`. A colliding
  *     key is renamed (`<object>.<key>` → `<object>.<key>_2`) so the registry key
  *     stays unique. The rename alone is only *fragile* — it breaks something only
  *     if that name is referenced — so it warns rather than failing the build.
  *
  *   view-ref-form-target-missing — WARNING
- *     A `type:'form'` target that resolves to no view is probably a typo, but it
- *     may also be a view this lint failed to collect (a non-standard container
- *     shape), so it warns rather than risk a false-positive build failure.
+ *     A `type:'form'` target that resolves to no form is probably a typo, but it
+ *     may also be a form another package ships, so it warns rather than risk a
+ *     false-positive build failure.
  *
  *   A target equal to the `name` of an authored `forms:` item (ADR-0159)
  *   resolves, and neither rule above fires on it: the console's form page
  *   reads `/meta/form/<target>` by that exact name, and the by-name `form`
  *   read (ADR-0159 D5) answers it from the item, whatever views share the
  *   name. The items are read through `stackForms`, the one walk every
- *   `form` rule shares; a target that is neither still warns.
+ *   `form` rule shares; a target that is neither still warns. From protocol 19
+ *   a `forms:` item is the ONLY form a target can open: a view holds lists
+ *   only, so a form a container still carries (the parse refuses it) satisfies
+ *   no target here.
  *
  *   view-ref-nav-view-missing — ERROR (fails the build)
  *     An app navigation entry whose `viewName` resolves to no list view on its
@@ -41,7 +44,7 @@
  *     `listViews` namespace the two rules above guard, and the more travelled one.
  *
  * Deliberately conservative to keep false positives near zero: only `type:'form'`
- * targets are checked (the one type that unambiguously names a form view),
+ * targets are checked (the one type that unambiguously names a form),
  * interpolated targets (`${…}`) are skipped as non-static, and non-qualified
  * targets (no `.`) are treated as opaque handler/modal refs rather than view
  * references.
@@ -200,12 +203,13 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
   const containers: Array<{ object: string; container: AnyRec }> = [];
   for (const v of recordsOf(stack.views)) {
     if (v.viewKind) {
-      // Already an independent, expanded ViewItem — index it directly.
-      const kind = v.viewKind === 'form' ? 'form' : 'list';
-      if (typeof v.name === 'string') {
-        indexKind(v.name, kind);
+      // Already an independent, expanded ViewItem — index it directly. [ADR-0159
+      // D7] A `viewKind: 'form'` item is a retired shape the parse refuses; it
+      // is no view a navigation entry can open and no form a target can.
+      if (v.viewKind !== 'form' && typeof v.name === 'string') {
+        indexKind(v.name, 'list');
         const owner = independentViewObject(v);
-        if (owner) indexForObject(owner, v.name, kind);
+        if (owner) indexForObject(owner, v.name, 'list');
       }
       continue;
     }
@@ -225,11 +229,15 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
   for (const { object, container } of containers) {
     const { items, collisions } = expandViewContainerWithDiagnostics(object, container);
     for (const it of items) {
-      indexKind(it.name, it.viewKind);
+      // [ADR-0159 D7] The expander still reads a form out of a container that
+      // carries one (a retired slot the parse refuses). It is served as no
+      // form from protocol 19, so it is indexed as neither kind.
+      if (it.viewKind !== 'list') continue;
+      indexKind(it.name, 'list');
       // Index under the item's OWN object (`it.object`), not the container's —
       // they are the same here, but the expander is the authority on which
       // object a produced item belongs to.
-      indexForObject(it.object ?? object, it.name, it.viewKind);
+      indexForObject(it.object ?? object, it.name, 'list');
     }
     for (const col of collisions) {
       findings.push({
@@ -254,7 +262,14 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
   const seenFormTargets = new Set<string>();
   // [ADR-0159 D1/D5] The names the authored `form` items are served under —
   // the exact name a form target must equal for the console's form page.
-  const formItemNames = new Set(stackForms(stack).filter((f) => f.definedIn === 'form').map((f) => f.name));
+  const formItems = stackForms(stack).filter((f) => f.definedIn === 'form');
+  const formItemNames = new Set(formItems.map((f) => f.name));
+  // The same items under their own object: what tells a navigation entry that
+  // the name it carries is a form's, not a list view's.
+  for (const form of formItems) {
+    indexKind(form.name, 'form');
+    if (form.object) indexForObject(form.object, form.name, 'form');
+  }
   const checkAction = (action: AnyRec, ownerObject?: string) => {
     if (!action || action.type !== 'form') return;
     const target = action.target;
@@ -274,11 +289,11 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       findings.push({
         where,
         message:
-          `Form action target '${target}' does not resolve to any view or form. A type:'form' action must point at ` +
-          `an existing form view or \`forms:\` item; at runtime this opens a blank/broken form.`,
+          `Form action target '${target}' does not resolve to any form. A type:'form' action must point at ` +
+          `an existing \`forms:\` item; at runtime this opens a blank/broken form.`,
         hint:
-          `Check for a typo, or a form view renamed by a key collision. Expected a form view named ` +
-          `'<object>.<formViewKey>', or the exact name of a \`forms:\` item.`,
+          `Check for a typo. Expected the exact name of a \`forms:\` item ('<object>.<key>'); a view holds ` +
+          `lists only, so a form is never named through one.`,
         rule: VIEW_REF_FORM_TARGET_MISSING,
         severity: 'warning',
       });
@@ -289,11 +304,10 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       findings.push({
         where,
         message:
-          `Form action target '${target}' resolves to a ${actual} view, not a form view. Opening a ${actual} ` +
+          `Form action target '${target}' resolves to a ${actual} view, not a form. Opening a ${actual} ` +
           `view through a form action renders an empty form (and a submit can silently no-op) at runtime.`,
         hint:
-          `Point target at a form view (viewKind 'form'). If the form view was renamed by a key collision, ` +
-          `fix the colliding key so '${target}' names the form again.`,
+          `Point target at a form: the exact name of a \`forms:\` item ('<object>.<key>').`,
         rule: VIEW_REF_FORM_TARGET_KIND,
         severity: 'error',
       });
@@ -355,13 +369,13 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       // silent are `os explain` text. The list views stay: they are the fix.
       message:
         `Navigation entry opens view '${viewName}' on object '${objectName}', which has no such list view` +
-        (isFormView ? ` (the name resolves to a FORM view)` : '') +
+        (isFormView ? ` (the name resolves to a FORM)` : '') +
         `, so it silently opens the default view. List views: ${viewRoster(available)}`,
       hint:
         `Correct the name, declare '${viewName}' in the object's \`listViews\`, or drop \`viewName\` ` +
         `to open the default view.` +
         (isFormView
-          ? ` A form view is reachable from a type:'form' action target, not from navigation.`
+          ? ` A form is reachable from a type:'form' action target, not from navigation.`
           : '') +
         suggestName(viewName, available),
       rule: VIEW_REF_NAV_VIEW_MISSING,

@@ -552,10 +552,11 @@ const IMPLICIT_FIELDS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The `_views` tails only a FORM view resolves — `title` (the form's heading,
- * `config.title`) and `submitBehavior` (its thank-you panel,
- * `config.submitBehavior`), both overlaid by `translateView`. The default
- * form's key is legal for these alone.
+ * [ADR-0159 D8] The two `_views` tails that were a FORM's — `title` (its
+ * heading) and `submitBehavior` (its thank-you panel). From protocol 19 a view
+ * holds lists only, the translator reads a form's copy at `forms.<name>`, and
+ * the translation schema refuses both tails under `_views`. Neither resolves
+ * anything there, whatever the view.
  */
 const FORM_ONLY_VIEW_TAILS: ReadonlySet<string> = new Set(['title', 'submitBehavior']);
 
@@ -563,17 +564,6 @@ const FORM_ONLY_VIEW_TAILS: ReadonlySet<string> = new Set(['title', 'submitBehav
 interface ObjectFacts {
   fields: Map<string, AnyRec>;
   views: Set<string>;
-  /**
-   * The `_views` keys of the FORM views this object's containers serve — each
-   * `formViews.<key>` entry, the default `form`, and a `viewKind: 'form'`
-   * item — the views a `_views.<view>.title` or `.submitBehavior` key
-   * addresses (`translateView` overlays them onto the form's `config.title`
-   * and `config.submitBehavior`). A list view carries neither, so either key
-   * over one resolves nothing. The default form's key is legal for those two
-   * alone ({@link FORM_ONLY_VIEW_TAILS}): its other `_views` tails stay
-   * non-keys (see {@link collectViewRecord}).
-   */
-  forms: Set<string>;
   actions: Map<string, AnyRec>;
   sections: Set<string>;
   /**
@@ -784,7 +774,6 @@ function emptyFacts(): ObjectFacts {
   return {
     fields: new Map(),
     views: new Set(),
-    forms: new Set(),
     actions: new Map(),
     sections: new Set(),
     sectionEntries: new Map(),
@@ -797,15 +786,17 @@ function emptyFacts(): ObjectFacts {
 
 /**
  * Register everything ONE view record contributes: the `_views` names it makes
- * legal, and the `_sections` names its form views declare — each under the
- * object that container actually binds.
+ * legal, and the `_sections` names it declares itself when it is a bare form
+ * view — each under the object that container actually binds. A form is a
+ * `forms:` item ([ADR-0159 D9]); its sections are registered where the stack's
+ * forms are read, not here.
  *
  * Two things about the real shape make this more than "read `view.name`", and
  * both were learned from the HotCRM corpus (~18k lines of shipped metadata),
  * where a first pass reported ~40 correct keys as orphans:
  *
  *  1. A view record is a CONTAINER, not a view. The default list sits at
- *     `list`; the named tabs at `listViews.<key>` and `formViews.<key>`.
+ *     `list`; the named tabs at `listViews.<key>`.
  *  2. The object binding lives INSIDE the container (`list.data.object`), not
  *     at the record root. A record-level lookup alone resolves to nothing on
  *     the canonical shape, which silently drops the whole record — a rule that
@@ -821,22 +812,14 @@ function emptyFacts(): ObjectFacts {
  * Every `_views` key therefore comes from the composer: the default list's
  * via {@link defaultListViewKey}, the named entries' via {@link namedViewKeys}
  * — asked, never re-derived. See those functions for the composer facts that
- * live there and nowhere else (collision renames included: `formViews.default`
- * beside a default `list` is registered as `default_2`, because the rename IS
- * the registry key — the map key it was written under resolves to the OTHER
- * view).
+ * live there and nowhere else (collision renames included: `listViews.default`
+ * beside a default `list` is registered under the renamed key, because the
+ * rename IS the registry key — the map key it was written under resolves to
+ * the OTHER view).
  *
- * A third thing was learned later, from the showcase (#5415): the container's
- * DEFAULT form (`form`) is a section anchor too. It is not one of the
- * `formViews.*` entries and it is not the record's own `sections` either, so
- * its named sections contributed NOTHING to the fact set — and a
- * bundle that correctly translated one of them was reported as keyed to a
- * section "nothing declares", with a hint advising the author to delete a
- * translation that renders. `ObjectForm` reads that form and resolves its
- * headings through the same `sectionLabel(object, section.name, …)` convention
- * as any named form view, so every anchor below feeds ONE collector: the list
- * of anchors is now a list of call sites, not four copies of a loop that can
- * drift apart one at a time.
+ * Every section anchor feeds ONE collector ({@link addFormSections}): the list
+ * of anchors is a list of call sites, not copies of a loop that can drift
+ * apart one at a time.
  */
 /**
  * Register the `_sections` names one form-ish container declares, under the
@@ -845,9 +828,9 @@ function emptyFacts(): ObjectFacts {
  * Form sections carry an OPTIONAL `name` that exists purely for the
  * `_sections` lookup (`ui/view.zod.ts`: "Stable section identifier for i18n
  * lookup"). A section without one cannot be translated at all, so it
- * contributes nothing here. A form view's container and a `form` item
- * (ADR-0159) both feed it: `translateForm` reads a form item's section
- * headings at `objects.<object>._sections.<name>`, as a form view's are read.
+ * contributes nothing here. A `form` item (ADR-0159) and a bare form view
+ * both feed it: `translateForm` reads a form item's section headings at
+ * `objects.<object>._sections.<name>`.
  */
 function addFormSections(container: AnyRec, binding: string | undefined, factsFor: (objectName: string) => ObjectFacts): void {
   if (!binding) return;
@@ -875,62 +858,35 @@ function collectViewRecord(view: AnyRec, factsFor: (objectName: string) => Objec
   const addView = (objectName: string | undefined, name: string | undefined) => {
     if (objectName && name) factsFor(objectName).views.add(name);
   };
-  const addForm = (objectName: string | undefined, name: string | undefined) => {
-    if (objectName && name) factsFor(objectName).forms.add(name);
-  };
-
   const addSections = (container: AnyRec, binding: string | undefined) =>
     addFormSections(container, binding, factsFor);
 
   const listBinding = isRec(view.list) ? bindingOf(view.list) : undefined;
   if (isRec(view.list)) addView(listBinding, defaultListViewKey(listBinding, view));
-  addView(recordObject ?? listBinding, strName(view.name));
-  if (view.viewKind === 'form') addForm(recordObject ?? listBinding, strName(view.name));
+  // [ADR-0159 D7] A `viewKind: 'form'` item is a retired shape: it is no view
+  // a `_views` key can address.
+  if (view.viewKind !== 'form') addView(recordObject ?? listBinding, strName(view.name));
 
   const named = namedViewKeys(view);
-  for (const family of ['listViews', 'formViews'] as const) {
-    const container = view[family];
-    if (!isRec(container)) continue;
-    const registryKeys = family === 'listViews' ? named.list : named.form;
+  const container = view.listViews;
+  if (isRec(container)) {
     let at = 0;
     for (const sub of Object.values(container)) {
       // Advance in lockstep with the composer: it makes an item for every
       // object-typed value (arrays included), so the index moves for each.
       if (!sub || typeof sub !== 'object') continue;
-      const registryKey = registryKeys[at++];
+      const registryKey = named[at++];
       if (!isRec(sub)) continue;
       const binding = bindingOf(sub) ?? listBinding;
       addView(binding, registryKey);
-      if (family === 'formViews') addForm(binding, registryKey);
       addSections(sub, binding);
     }
   }
 
-  // The container's default form — the one `defineView({ form: … })` declares
-  // and `ObjectForm` renders when no named form view is asked for. Bound the
-  // way the CLI i18n walker's `viewObjectName` resolves `view.form.data.object`
-  // (#5415), so the two agree on which object the headings belong to.
-  //
-  // Deliberately sections only, and #5164 is now settled enough to say WHY
-  // rather than defer: the composer does give the default form a runtime
-  // identity (`<object>.form`), but `_views.*` is a LIST-view convention —
-  // `viewLabel` / `viewDescription` resolve view tabs, and the i18n walker
-  // emits no `_views` entry for any form view (`i18n-walk.ts`: "form views
-  // have no counterpart in the `viewLabel` / `_views.*` resolver convention").
-  // A `_views` name registered here for the default form would make a key
-  // legal that no consumer ever reads. Its SECTIONS are a different matter —
-  // `ObjectForm` resolves those, which is exactly what #5415 established.
-  //
-  // Two `_views` tails of the default form ARE read: its `title` and its
-  // `submitBehavior`, which `translateView` overlays onto the served
-  // `<object>.form` item's `config.title` and `config.submitBehavior`. So its
-  // runtime key is registered as a FORM key only (`forms`), legal for those
-  // two and nothing else.
-  if (isRec(view.form)) {
-    const formBinding = bindingOf(view.form) ?? listBinding;
-    addSections(view.form, formBinding);
-    addForm(formBinding, defaultFormViewKey(formBinding, view));
-  }
+  // [ADR-0159 D7] The container's `form` and `formViews` are retired slots the
+  // parse refuses: no `_views` key and no section is registered from either.
+  // The forms an app authors are `forms:` items, registered with the stack's
+  // forms.
 
   addSections(view, recordObject ?? listBinding);
 }
@@ -1033,31 +989,15 @@ function defaultListViewKey(object: string | undefined, container: AnyRec): stri
 }
 
 /**
- * The bare `_views` key the RUNTIME assigns to a container's default `form` —
- * `form`, or the author's `form.name`, renamed on a collision. Asked of the
- * composer, like {@link defaultListViewKey}: the default form is the one form
- * item the composer marks `isDefault`.
- */
-function defaultFormViewKey(object: string | undefined, container: AnyRec): string | undefined {
-  if (!object || !isRec(container.form)) return undefined;
-  const item = expandViewContainer(object, container).find(
-    (i) => i.viewKind === 'form' && i.isDefault,
-  );
-  if (!item) return undefined;
-  const prefix = `${object}.`;
-  return item.name.startsWith(prefix) ? item.name.slice(prefix.length) : item.name;
-}
-
-/**
- * The bare `_views` keys the RUNTIME assigns to a container's NAMED entries —
- * `listViews.<key>` / `formViews.<key>` — in authoring order per family.
+ * The bare `_views` keys the RUNTIME assigns to a container's NAMED list
+ * views — `listViews.<key>` — in authoring order.
  *
  * {@link defaultListViewKey}'s sibling, and a thin reader of the same composer
  * (#6422, the named-branch limb of the #5164 ruling): the composer constructs
  * each named entry's identity from the MAP KEY alone — the inner `name` is
  * ignored — and renames on collision (`<object>.default` already claimed by
- * the default `list` ⇒ `formViews.default` is registered as
- * `<object>.default_2`). Both facts live in the composer and nowhere else, so
+ * the default `list` ⇒ `listViews.default` is registered under a renamed
+ * key). Both facts live in the composer and nowhere else, so
  * both are asked of it, never re-derived. The rename matters even though the
  * view-ref lint makes collisions a hard error: this rule must agree with the
  * registry, not with another rule staying strict — under a collision the map
@@ -1076,25 +1016,21 @@ function defaultFormViewKey(object: string | undefined, container: AnyRec): stri
  * different objects still gets each key filed under its own entry's binding by
  * the caller.
  */
-function namedViewKeys(container: AnyRec): {
-  list: Array<string | undefined>;
-  form: Array<string | undefined>;
-} {
+function namedViewKeys(container: AnyRec): Array<string | undefined> {
   const object = 'probe';
   const prefix = `${object}.`;
   const bare = (name: string) => (name.startsWith(prefix) ? name.slice(prefix.length) : name);
-  const countEntries = (v: unknown) =>
-    isRec(v) ? Object.values(v).filter((e) => !!e && typeof e === 'object').length : 0;
-  const listCount = countEntries(container.listViews);
-  const formCount = countEntries(container.formViews);
-  if (!listCount && !formCount) return { list: [], form: [] };
-  const items = expandViewContainer(object, container);
-  const keysOf = (kind: 'list' | 'form', count: number) =>
-    items
-      .filter((i) => i.viewKind === kind)
-      .slice(0, count)
-      .map((i) => bare(i.name));
-  return { list: keysOf('list', listCount), form: keysOf('form', formCount) };
+  const listCount = isRec(container.listViews)
+    ? Object.values(container.listViews).filter((e) => !!e && typeof e === 'object').length
+    : 0;
+  if (!listCount) return [];
+  // The whole container goes to the composer, as the registry expands it, so
+  // a rename it makes is the rename the registry makes; only the list keys
+  // are read back.
+  return expandViewContainer(object, container)
+    .filter((i) => i.viewKind === 'list')
+    .slice(0, listCount)
+    .map((i) => bare(i.name));
 }
 
 /**
@@ -1588,8 +1524,7 @@ function buildUniverse(stack: AnyRec): Universe {
     collectViewRecord(view, factsFor);
   }
   // [ADR-0159 card ②] A `form` item's named sections are `_sections` facts of
-  // the object it binds to (its one `object`), the same anchor a form view's
-  // sections are. Its own label, title and panel live in the `forms` family,
+  // the object it binds to (its one `object`). Its own label, title and panel live in the `forms` family,
   // keyed by its name, so it contributes no `_views` fact.
   // [ADR-0159 D8] …and the form's own `forms.<name>.sections` node, read
   // before that default: the same sections and entries, keyed by the form.
@@ -2208,33 +2143,38 @@ export function validateTranslationReferences(
 
         // _views.<name>
         for (const [viewName, rawView] of Object.entries(asRecord(rawNode._views))) {
-          const isForm = facts.forms.has(viewName);
-          // A `title` key translates a FORM view's heading only: over a list
-          // view it resolves nothing (a list view has no title), where the
-          // author most likely meant the tab's `label`.
-          if (isRec(rawView) && 'title' in rawView && !isForm && facts.views.has(viewName)) {
+          // [ADR-0159 D8] `title` and `submitBehavior` were a form's tails
+          // under `_views`. A view holds lists only, so neither resolves
+          // anything there: a form's heading and panel are keyed at the
+          // form's own node, `forms.<form name>`. Reported on a view the
+          // object declares, and on a key that carries nothing else (the
+          // key a form in a view used to be translated under).
+          const onlyFormTails = isRec(rawView)
+            && Object.keys(rawView).length > 0
+            && Object.keys(rawView).every((k) => FORM_ONLY_VIEW_TAILS.has(k));
+          if (isRec(rawView) && 'title' in rawView && (facts.views.has(viewName) || onlyFormTails)) {
             orphan(
               `${inLocale} · object "${objectName}" · view "${viewName}"`,
               `${objPath}._views.${viewName}.title`,
-              `View "${viewName}" of object "${objectName}" is not a form view, so no title resolves this key.`,
-              `A view's tab label is keyed \`_views.${viewName}.label\`; only a form view has a \`title\`.`,
+              `No view of object "${objectName}" carries a heading, so no title resolves this key: a view holds ` +
+                `lists only, and a form is its own item.`,
+              `Key a form's heading as \`forms.<form name>.title\` (the form's \`name\`, such as ` +
+                `"${objectName}.${viewName}"); a view's tab label is keyed \`_views.${viewName}.label\`.`,
             );
             continue;
           }
-          // A `submitBehavior` key translates a FORM view's thank-you panel
-          // only: a list view submits nothing, so the key resolves nothing.
-          if (isRec(rawView) && 'submitBehavior' in rawView && !isForm && facts.views.has(viewName)) {
+          if (isRec(rawView) && 'submitBehavior' in rawView && (facts.views.has(viewName) || onlyFormTails)) {
             orphan(
               `${inLocale} · object "${objectName}" · view "${viewName}"`,
               `${objPath}._views.${viewName}.submitBehavior`,
-              `View "${viewName}" of object "${objectName}" is not a form view, so no thank-you panel resolves this key.`,
-              `Only a form view has a \`submitBehavior\`; key its panel under that form's own \`_views\` entry, or drop it.`,
+              `No view of object "${objectName}" submits anything, so no thank-you panel resolves this key: a view ` +
+                `holds lists only, and a form is its own item.`,
+              `Key a form's panel as \`forms.<form name>.submitBehavior\` (the form's \`name\`, such as ` +
+                `"${objectName}.${viewName}"), or drop it.`,
             );
             continue;
           }
           if (facts.views.has(viewName)) continue;
-          // The default form's key is legal for its form-only tails alone.
-          if (isForm && isRec(rawView) && Object.keys(rawView).every((k) => FORM_ONLY_VIEW_TAILS.has(k))) continue;
           orphan(
             `${inLocale} · object "${objectName}" · view "${viewName}"`,
             `${objPath}._views.${viewName}`,
@@ -2259,9 +2199,9 @@ export function validateTranslationReferences(
                 `${inLocale} · object "${objectName}" · section "${sectionName}" · entry "${fieldName}"`,
                 `${objPath}._sections.${sectionName}.fields.${fieldName}`,
                 `Translations are keyed to entry "${fieldName}" of section "${sectionName}", which no ` +
-                  `form view section of that name on object "${objectName}" declares, so nothing reads them.` +
+                  `form section of that name on object "${objectName}" declares, so nothing reads them.` +
                   suggest(fieldName, entries),
-                `Key the entry by its \`field\` under a form view section's \`name\`, or drop the ` +
+                `Key the entry by its \`field\` under a form section's \`name\`, or drop the ` +
                   `translation. A bare field name authors no copy: translate the field itself at ` +
                   `\`objects.${objectName}.fields.${fieldName}\`.`,
               );

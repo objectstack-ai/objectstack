@@ -31,10 +31,11 @@
  * flipping its `sharing`, which is a write this rule would otherwise never see
  * again.
  *
- * - A `views[]` entry's forms: the bare form-view shape itself, the nested
- *   `form`, every `formViews` entry and the flattened `config` of a
- *   `viewKind: 'form'` item. The object is the one `anonymousFormObjectName`
- *   resolves, the rung order both anonymous doors submit by.
+ * - A `forms[]` item ([ADR-0159 D9]: from protocol 19 a form is its own item).
+ *   Its object is the one it names itself (`object`).
+ * - A `views[]` entry that is a bare form view (the entry itself carries the
+ *   panel). The object is the one `anonymousFormObjectName` resolves. A view
+ *   container holds lists only, so no form is read out of one.
  * - A page `object-form` component (`properties.submitBehavior`, the form
  *   view's own block by reference). Its object is its `properties.objectName`,
  *   else the binding the page walk resolves.
@@ -47,7 +48,7 @@
  *
  * A stack-level authoring rule (`authoring-rules.ts`): `os validate`,
  * `os build` and `os lint` run it over the whole stack, and the runtime publish
- * gate runs it on a `view` or `page` write, whose snapshot carries the
+ * gate runs it on a `form` or `page` write, whose snapshot carries the
  * `objects` collection as resolution context. An `object` write's snapshot
  * carries no views or pages, so retyping a named field under a published panel
  * is caught by the CLI commands and by the form's next publish.
@@ -71,9 +72,9 @@ export interface ThankYouRecordFieldFinding {
   severity: 'error';
   /** Diagnostic rule id: always {@link THANK_YOU_RECORD_FIELD}. */
   rule: string;
-  /** Human-readable location, e.g. `view "case_intake" · form`. */
+  /** Human-readable location, e.g. `form "case.intake"`. */
   where: string;
-  /** Config path of the panel, e.g. `views[0].form.submitBehavior`. */
+  /** Config path of the panel, e.g. `forms[0].submitBehavior`. */
   path: string;
   message: string;
   hint: string;
@@ -98,39 +99,36 @@ interface PanelSite {
   objectName: string | undefined;
   where: string;
   path: string;
-  /** Who reads the refusal: `view "x" · form`, `page "y" · component …`. */
+  /** Who reads the refusal: `form "x.intake"`, `page "y" · component …`. */
   owner: string;
-}
-
-/** Every form a `views[]` entry carries, in scan order, with its slot. */
-function viewForms(view: AnyRec): Array<{ form: AnyRec; slot: string }> {
-  const forms: Array<{ form: AnyRec; slot: string }> = [];
-  if ('submitBehavior' in view) forms.push({ form: view, slot: '' });
-  if (isRec(view.form)) forms.push({ form: view.form, slot: 'form' });
-  if (isRec(view.formViews)) {
-    for (const [key, fv] of Object.entries(view.formViews)) {
-      if (isRec(fv)) forms.push({ form: fv, slot: `formViews.${key}` });
-    }
-  }
-  if (view.viewKind === 'form' && isRec(view.config)) forms.push({ form: view.config, slot: 'config' });
-  return forms;
 }
 
 function panelSites(stack: AnyRec): PanelSite[] {
   const sites: PanelSite[] = [];
+  // [ADR-0159 D9] `forms[]` items: the panel sits at the form's own root, and
+  // the form names its object itself.
+  for (const { rec: form, path: formPath } of collectionEntries(stack.forms, 'forms')) {
+    if (form.submitBehavior === undefined) continue;
+    const owner = `form "${strName(form.name) ?? formPath}"`;
+    sites.push({
+      submitBehavior: form.submitBehavior,
+      objectName: strName(form.object),
+      where: owner,
+      path: `${formPath}.submitBehavior`,
+      owner,
+    });
+  }
+  // A `views[]` entry that is a bare form view carries the panel itself.
   for (const { rec: view, path: viewPath } of collectionEntries(stack.views, 'views')) {
-    const viewName = strName(view.name) ?? strName(view.object) ?? viewPath;
-    for (const { form, slot } of viewForms(view)) {
-      if (form.submitBehavior === undefined) continue;
-      const owner = `view "${viewName}"${slot ? ` · ${slot}` : ''}`;
-      sites.push({
-        submitBehavior: form.submitBehavior,
-        objectName: anonymousFormObjectName(view, form),
-        where: owner,
-        path: `${viewPath}${slot ? `.${slot}` : ''}.submitBehavior`,
-        owner,
-      });
-    }
+    if (!('submitBehavior' in view) || view.submitBehavior === undefined) continue;
+    const owner = `view "${strName(view.name) ?? strName(view.object) ?? viewPath}"`;
+    sites.push({
+      submitBehavior: view.submitBehavior,
+      objectName: anonymousFormObjectName(view, view),
+      where: owner,
+      path: `${viewPath}.submitBehavior`,
+      owner,
+    });
   }
   for (const { rec: page, path: pagePath } of collectionEntries(stack.pages, 'pages')) {
     const pageName = strName(page.name) ?? pagePath;
