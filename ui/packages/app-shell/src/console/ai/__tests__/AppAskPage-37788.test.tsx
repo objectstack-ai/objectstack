@@ -286,7 +286,8 @@ describe('AppAskPage recent conversations (objectstack#37790)', () => {
   it('draws nothing while the list fails, never an empty state', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
     mount();
-    await waitFor(() => expect(lists()).toHaveLength(1));
+    // objectstack#38454 — this list and the history beside it each read once.
+    await waitFor(() => expect(lists()).toHaveLength(2));
     await act(async () => {});
     expect(screen.queryByTestId('empty-conversation-recent')).not.toBeInTheDocument();
   });
@@ -340,7 +341,10 @@ describe('AppAskPage review follow-ups (objectstack#37908)', () => {
     mount('/apps/brightrule/component/ai/chat?c=conv-9');
     await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'conv-9'));
     await act(async () => {});
-    expect(conversationGets('conv-9')).toHaveLength(1);
+    // objectstack#38454 — the check's read hydrates the thread, which reads
+    // no history of its own; the one other read is the title bar's label
+    // (`useConversationLabel`, the drawer's same read, which the ☆ stores).
+    expect(conversationGets('conv-9')).toHaveLength(2);
   });
 
   it('an app with no package says it cannot keep conversations, and offers no question box', async () => {

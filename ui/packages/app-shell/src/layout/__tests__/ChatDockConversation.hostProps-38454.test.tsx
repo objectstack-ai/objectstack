@@ -105,12 +105,16 @@ const listed = () =>
   );
 
 describe('ChatDockConversation with no host props is the drawer, unchanged (objectstack#38454)', () => {
-  it('lists every row, runs the target\'s agent with its agent row and the shared empty conversation', async () => {
+  it('runs the target\'s agent, with its agent row and the shared empty conversation', async () => {
     renderDrawer({ agent: 'build', fresh: true });
     const pane = await screen.findByTestId('chat-pane');
     expect(pane).toHaveAttribute('data-agent', 'build');
     expect(pane).toHaveAttribute('data-hide-header', 'false');
     expect(pane).toHaveAttribute('data-empty-conversation', 'true');
+  });
+
+  it('lists every row of the agent, whatever app or surface started it', async () => {
+    renderDrawer({ agent: 'ask', fresh: true });
     await waitFor(() => expect(listed().sort()).toEqual(['d1', 'o1', 'p1']));
   });
 
