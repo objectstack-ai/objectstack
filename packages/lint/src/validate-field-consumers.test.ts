@@ -70,6 +70,26 @@ function placeInlineEdited(stack: AnyRec): AnyRec {
 }
 
 /**
+ * [ADR-0159 D7] Protocol 19 refuses a form a view container holds (`form`,
+ * `formViews`) at parse: a form is its own `form` item under `forms:`, bound
+ * by `object`. The suites below keep the form bodies they always judged and
+ * lay each out as that item, the way the 19 conversion moves it: named
+ * `OBJECT.KEY` after the slot that held it (the default `form` slot is
+ * `default`), its `data` binding lifted to `object`.
+ */
+function formItems(object: string, slots: { form?: AnyRec; formViews?: Record<string, AnyRec> } = {}): AnyRec {
+  const item = (key: string, body: AnyRec): AnyRec => {
+    const { data: _binding, ...rest } = body;
+    return { name: `${object}.${key}`, object, ...rest };
+  };
+  const forms = [
+    ...(slots.form ? [item('default', slots.form)] : []),
+    ...Object.entries(slots.formViews ?? {}).map(([key, body]) => item(key, body)),
+  ];
+  return forms.length > 0 ? { forms } : {};
+}
+
+/**
  * The HotCRM shape, reduced: two objects sharing a field NAME (`tax_rate`),
  * consumed on one and merely carried on the other, plus one field of every
  * verdict the rule distinguishes and one of every exemption it derives.
@@ -370,8 +390,8 @@ describe('validateFieldConsumers (#15922)', () => {
         ...extra,
       }).map((f) => `${f.object}.${f.field}`);
 
-    it('a form section field on the view bound to the object', () => {
-      expect(one({ views: [{ object: 'o', form: { data: { object: 'o' }, sections: [{ fields: ['x'] }] } }, { list: { data: { object: 'other' }, columns: [{ field: 'x' }] } }] })).toEqual([]);
+    it('a form section field on the `form` item bound to the object', () => {
+      expect(one(formItems('o', { form: { data: { object: 'o' }, sections: [{ fields: ['x'] }] } }))).toEqual([]);
     });
 
     it('a page component binding through the page object', () => {
@@ -720,7 +740,7 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
   const data = { provider: 'object', object: 'inv' };
   const columns = [{ name: 'qty' }];
 
-  const stack = (relationship: AnyRec, view: AnyRec = {}, extra: AnyRec = {}): AnyRec => placeInlineEdited({
+  const stack = (relationship: AnyRec, slots: Parameters<typeof formItems>[1] = {}, extra: AnyRec = {}): AnyRec => placeInlineEdited({
     objects: [
       { name: 'inv', fields: { name: { type: 'text' }, qty: { type: 'number' } } },
       {
@@ -733,7 +753,8 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
         },
       },
     ],
-    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] }, ...view }],
+    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
+    ...formItems('inv', slots),
     ...extra,
   });
 
@@ -752,12 +773,12 @@ describe('[#20929] validateFieldConsumers — an inline grid column names a fiel
     expect(verdicts(stack({ inlineEdit: 'grid', inlineColumns: columns }))).toEqual(CREDITED);
   });
 
-  it("a form view's `subforms[].columns`: the child is the entry's `childObject`, not the view's object", () => {
+  it("a `form` item's `subforms[].columns`: the child is the entry's `childObject`, not the form's object", () => {
     const form = { type: 'simple', data, subforms: [{ childObject: 'line', columns }] };
     expect(verdicts(stack({}, { form }))).toEqual(CREDITED);
   });
 
-  it("each `formViews` entry's `subforms[].columns`, the same way", () => {
+  it("a `form` item under any other key (an 18 `formViews` entry), `subforms[].columns` the same way", () => {
     const edit = { type: 'simple', data, subforms: [{ childObject: 'line', columns }] };
     expect(verdicts(stack({}, { formViews: { edit } }))).toEqual(CREDITED);
   });
@@ -828,12 +849,13 @@ describe('[#20951] validateFieldConsumers — a child collection credits its chi
   const data = { provider: 'object', object: 'inv' };
   const MASTER_DETAIL = { type: 'master_detail', reference: 'inv' };
 
-  const stack = (lineFields: AnyRec, view: AnyRec = {}, invoice: AnyRec = MASTER_DETAIL): AnyRec => placeInlineEdited({
+  const stack = (lineFields: AnyRec, slots: Parameters<typeof formItems>[1] = {}, invoice: AnyRec = MASTER_DETAIL): AnyRec => placeInlineEdited({
     objects: [
       { name: 'inv', fields: { name: { type: 'text' }, total: { type: 'number' }, line_total: { type: 'number' } } },
       { name: 'line', fields: { name: { type: 'text' }, invoice, ...lineFields } },
     ],
-    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] }, ...view }],
+    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
+    ...formItems('inv', slots),
   });
 
   /** `object.field` → verdict, for every field the rule reports. */
@@ -855,6 +877,15 @@ describe('[#20951] validateFieldConsumers — a child collection credits its chi
       });
     });
 
+    it('[ADR-0159 D7] the fixture is a `form` item the spec accepts, every child-collection key included', () => {
+      const laidOut = formItems('inv', {
+        form: { type: 'simple', data, subforms: [entry({ amountField: 'line_total', totalField: 'total', relationshipField: 'link' })] },
+      });
+      const [item] = laidOut.forms as AnyRec[];
+      const parsed = FormSchema.safeParse(item);
+      expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    });
+
     it("`amountField` credits the CHILD's field, `totalField` the PARENT's — each same-named counterpart stays reported", () => {
       const form = { type: 'simple', data, subforms: [entry({ amountField: 'line_total', totalField: 'total' })] };
       expect(verdicts(stack(lineFields, { form }))).toEqual({
@@ -864,7 +895,7 @@ describe('[#20951] validateFieldConsumers — a child collection credits its chi
       });
     });
 
-    it('each `formViews` entry, the same way', () => {
+    it('a `form` item under any other key (an 18 `formViews` entry), the same way', () => {
       const edit = { type: 'simple', data, subforms: [entry({ amountField: 'line_total', totalField: 'total' })] };
       expect(verdicts(stack(lineFields, { formViews: { edit } }))).toEqual({
         'inv.line_total': 'inert',
@@ -1103,7 +1134,8 @@ describe('[#21091] validateFieldConsumers — an inline collection reads its joi
       { name: 'ord', fields: { name: { type: 'text' }, notes: { type: 'textarea' } } },
       { name: 'itm', fields: { ...ITEM_FIELDS, ord: relationship } },
     ],
-    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] }, ...(extra.form ? { form: extra.form } : {}) }],
+    views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] } }],
+    ...formItems('ord', { form: extra.form }),
     ...(extra.details
       ? {
           pages: [{
@@ -1717,9 +1749,9 @@ describe('[#32256] validateFieldConsumers — an inline grid reads its line-posi
     expect(reported(stack({ ...LOOKUP, inlineEdit: 'grid' }))).toEqual(['sort_order']);
   });
 
-  it('a form view `subforms` entry reads it on its `childObject`', () => {
+  it('a `form` item `subforms` entry reads it on its `childObject`', () => {
     const entry = { childObject: 'lin', relationshipField: 'ord', columns: [{ name: 'qty' }] };
-    const s = stack(LOOKUP, { views: [{ list: { type: 'grid', data, columns: [{ field: 'name' }] }, form: { type: 'simple', data, subforms: [entry] } }] });
+    const s = stack(LOOKUP, formItems('ord', { form: { type: 'simple', data, subforms: [entry] } }));
     expect(reported(s)).toEqual(['sort_order']);
   });
 
