@@ -8283,9 +8283,15 @@ function cloneViewConfig(v: any): any {
 /**
  * A view-key collision detected while expanding one `defineView` container.
  *
- * List and form views share a single `<object>.<key>` namespace during
- * expansion (see {@link expandViewContainer}), and the default `list`
- * implicitly claims `<object>.default`. When a later view competes for a name
+ * The list views of a container share a single `<object>.<key>` namespace
+ * during expansion (see {@link expandViewContainer}), and the default `list`
+ * implicitly claims `<object>.default`. A view holds lists only since
+ * protocol 19 (ADR-0159 D7): a form is a `form` item under `forms:`, keyed by
+ * its own `name`, and takes no part in this namespace. Only a container stored
+ * before protocol 19 still carries form members; the form family is expanded
+ * after the list family, so such a member never takes a list's name, and a
+ * `view` read serves none of them ({@link expandServedViewContainer}).
+ * When a later view competes for a name
  * already taken, it is renamed (`<object>.<key>` → `<object>.<key>_2`) to keep
  * the runtime registry key unique. That rename is a silent footgun: references
  * to the requested name (form action `target`s, navigation `viewName`s) resolve
@@ -8321,13 +8327,15 @@ export interface ExpandViewResult {
  * The item carrying the declared default list is flagged `isDefault`; with no
  * `list`, the first named list is.
  *
- * Form family: `formViews` entries, then the default `form`. `ViewSchema` makes
+ * Form family, present only in a container stored before protocol 19 (a view
+ * holds lists only since; `ViewSchema` refuses both members): `formViews`
+ * entries, then the default `form`. Protocol 18's `ViewSchema` made
  * `form` the container's default form and `formViews` additional named forms, so
- * `form` is always served as its own item (`<object>.form`) and is the only form
- * item flagged `isDefault` — a named form never stands in for it, even one whose
- * body equals it. A container with no `form` declares no default form: none of
- * its named forms is flagged, and each is served only where it is asked for by
- * name.
+ * `form` is always expanded as its own item (`<object>.form`) and is the only
+ * form item flagged `isDefault` — a named form never stands in for it, even one
+ * whose body equals it. A container with no `form` declares no default form:
+ * none of its named forms is flagged. No `view` read serves a form item
+ * ({@link expandServedViewContainer}).
  *
  * Collisions are captured at the exact points the shared `used` set forces a
  * rename, so the diagnostic can never drift from the expansion it describes.
