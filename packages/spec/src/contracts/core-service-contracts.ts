@@ -45,6 +45,7 @@ import type { IWebhookService } from './webhook-service';
 import type { ITriggerApiService } from './trigger-api-service';
 import type { ICommentDoorsService } from './comment-doors-service';
 import type { IPersonalViewDoorsService } from './personal-view-doors-service';
+import type { ISegmenterService } from './segmenter-service';
 
 /**
  * The evidenced slot → contract bindings.
@@ -220,6 +221,15 @@ export interface ServiceSlotContracts extends CoreServiceContracts {
      * (`handlePersonalViewDoor`).
      */
     'personal-views': IPersonalViewDoorsService;
+    /**
+     * {@link ISegmenterService}, registered by `@objectstack/service-segmenter`:
+     * `SegmenterServicePlugin` registers it under `segmenter`
+     * (`SEGMENTER_SERVICE`) on every path, the sliding-window fallback
+     * included. Not a `CoreServiceName` member: an empty slot changes nothing
+     * at boot, and a reader answers with `keywordTerms` from
+     * `@objectstack/core` instead.
+     */
+    segmenter: ISegmenterService;
 }
 
 /**
