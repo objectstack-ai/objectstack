@@ -229,6 +229,29 @@ describe('#37112 a stored old-shape row on a major-19 build, at a package\'s ope
       expect(await b.rows()).toBe(stored);
     });
 
+    it('an item row beside an open stored `form` row of the name, both in the package\'s declared override: the `form` row is served, and both doors answer 404', async () => {
+      const b = await boot();
+      await b.install(PAIR);
+      await b.seedRow('form', NAME, PAIR, formItem(true, overrides));
+      expect(await doors(b)).toEqual(OPEN);
+      await b.seedRow('view', NAME, PAIR, oldShapeItem(false, overrides));
+      const stored = await b.rows();
+      // The stored `form` row is the served row of the address, open: the
+      // stored old-shape body is the only thing that closes it.
+      expect((await b.servedForms()).map(([, open]) => open)).toEqual([true]);
+      expect(await doors(b)).toEqual(CLOSED);
+      expect(await b.rows()).toBe(stored);
+    });
+
+    it('an item row beside an open stored `form` row of the name, both in no package: the `form` row is served, and both doors answer 404', async () => {
+      const b = await boot({});
+      await b.seedRow('form', NAME, null, formItem(true));
+      expect(await doors(b)).toEqual(OPEN);
+      await b.seedRow('view', NAME, null, oldShapeItem(false));
+      expect(await b.servedForms()).toEqual([[null, true]]);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+
     it('a container row bound to the package whose `formViews` entry of the name is switched off: both doors answer 404', async () => {
       const b = await boot();
       expect(await doors(b)).toEqual(OPEN);
