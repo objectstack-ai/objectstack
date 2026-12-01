@@ -7,7 +7,7 @@
 
 feat(service-analytics): a word that names the field a filtered measure candidate sums is answered from that field, not asked about
 
-Clause-②: no
+Clause-②: yes (widening) — `DatasetToolsDeps` gains an optional `readFieldLabel`
 Metadata-protocol: none
 
 `list_datasets` no longer offers, as a candidate to ask back about, a measure that carries a `filter` and whose aggregated base field the word names: the word equals, or is inside, that field's label or its name (ADR-0149 D3, the amendment note of 2026-12-01). "hours" beside a measure "Billable hours" that sums the field `hours` under a filter is now answered from the field: `nextStep.note` names the field (object and field name), says to answer it with the object query tools labelled as not from a governed metric, and mentions the measure as a narrower declared metric. The measure stays listed in its dataset's entry; it is only absent from `candidates` for that word.
