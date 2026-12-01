@@ -56,7 +56,7 @@ import type {
   PendingSchemaWork,
 } from '@objectstack/driver-sql';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
-import { ORGANIZATION_OWNERSHIP_MIGRATION_ID, StorageNameMapping } from '@objectstack/spec/system';
+import { FORM_TYPE_SWITCH_MIGRATION_ID, ORGANIZATION_OWNERSHIP_MIGRATION_ID, StorageNameMapping } from '@objectstack/spec/system';
 import { isDevelopmentBoot, isFederatedObject } from '@objectstack/core';
 import {
   doctorNodeEnv,
@@ -648,13 +648,21 @@ type BirthLogger = Parameters<RecordOrganizationOwnershipBirth>[1];
  * first `os serve` would refuse this database, and the command must not end
  * reporting success. The ceremony certifies such a database.
  *
+ * [ADR-0159 D7; ruling record 7308112533] The protocol-19 switch has the same
+ * birth half (`recordFormTypeSwitchBirth`), run through here on the same
+ * counts with its own failure sentence ({@link formTypeSwitchBirthFailure}):
+ * a store this flush created from empty holds no stored form, so its switch
+ * record is written as a birth marker and its first `os serve` is not refused.
+ *
  * Exported for its unit pin (`schema-migrate.birth-after-flush.test.ts`), which
  * holds the failed-write refusal without booting a kernel.
  */
-export async function recordBirthOfFlushedStore(
+export async function recordBirthOfFlushedStore<E>(
   kernel: { getService?: (name: string) => unknown },
-  recordBirth: RecordOrganizationOwnershipBirth,
+  recordBirth: (engine: E, logger?: BirthLogger) => Promise<unknown>,
   logger: BirthLogger | undefined,
+  /** What the thrown failure says, given the write's own message. The organization-ownership sentence when unset. */
+  describeFailure: (cause: string) => string = organizationOwnershipBirthFailure,
 ): Promise<void> {
   let engine: unknown;
   try {
@@ -664,18 +672,36 @@ export async function recordBirthOfFlushedStore(
   }
   if (!engine || typeof (engine as { getDriverForObject?: unknown }).getDriverForObject !== 'function') return;
   try {
-    await recordBirth(engine as Parameters<RecordOrganizationOwnershipBirth>[0], logger);
+    await recordBirth(engine as E, logger);
   } catch (error) {
-    throw new Error(
-      `This run created the database from empty, and its organization-ownership birth marker (sys_migration ` +
-        `'${ORGANIZATION_OWNERSHIP_MIGRATION_ID}') could not be written ` +
-        `(${error instanceof Error ? error.message : String(error)}). Without it the first 'os serve' takes this ` +
-        `database for one an earlier release created and refuses it. Fix the write, then run 'os migrate ` +
-        `organization-ownership --out PLAN' and 'os migrate organization-ownership --apply --plan-file PLAN ` +
-        `--backup-taken', which certifies it.`,
-      { cause: error },
-    );
+    throw new Error(describeFailure(error instanceof Error ? error.message : String(error)), { cause: error });
   }
+}
+
+/** The failure of the organization-ownership birth half after a flush: what was not written, and the ceremony that certifies the database. */
+function organizationOwnershipBirthFailure(cause: string): string {
+  return (
+    `This run created the database from empty, and its organization-ownership birth marker (sys_migration ` +
+    `'${ORGANIZATION_OWNERSHIP_MIGRATION_ID}') could not be written ` +
+    `(${cause}). Without it the first 'os serve' takes this ` +
+    `database for one an earlier release created and refuses it. Fix the write, then run 'os migrate ` +
+    `organization-ownership --out PLAN' and 'os migrate organization-ownership --apply --plan-file PLAN ` +
+    `--backup-taken', which certifies it.`
+  );
+}
+
+/**
+ * [ADR-0159 D7] The failure of the protocol-19 birth half after a flush: what
+ * was not written, and the command that records the switch on such a database.
+ * Exported for the same unit pin.
+ */
+export function formTypeSwitchBirthFailure(cause: string): string {
+  return (
+    `This run created the database from empty, and its protocol 19 birth marker (sys_migration ` +
+    `'${FORM_TYPE_SWITCH_MIGRATION_ID}') could not be written (${cause}). Without it the first 'os serve' takes ` +
+    `this database for one an earlier release created and refuses it. Fix the write, then run 'os migrate protocol ` +
+    `--to 19 --apply --yes', which records the switch.`
+  );
 }
 
 /**
@@ -1298,8 +1324,9 @@ export async function bootSchemaStack(
   const projectRoot = opts.projectRoot ?? process.cwd();
   const envLoad = loadProjectEnvFiles(projectRoot, { dev: opts.serveFlags?.dev === true });
 
-  const { createStandaloneStack, Runtime, resolveStandaloneDatabase, recordOrganizationOwnershipBirth } =
-    await import('@objectstack/runtime');
+  const {
+    createStandaloneStack, Runtime, resolveStandaloneDatabase, recordOrganizationOwnershipBirth, recordFormTypeSwitchBirth,
+  } = await import('@objectstack/runtime');
 
   // The inputs the database is resolved from — by `createStandaloneStack`
   // below, the occupancy probe before it, and the telemetry sibling's key.
@@ -1692,6 +1719,8 @@ export async function bootSchemaStack(
       // [ADR-0131 D10] The birth half the deferred boot could not run: only a
       // deferred boot holds DDL back, so only it can have created the store here.
       if (deferral) await recordBirthOfFlushedStore(kernel, recordOrganizationOwnershipBirth, deferral.logger);
+      // [ADR-0159 D7] …and the protocol-19 switch's, on the same counts.
+      if (deferral) await recordBirthOfFlushedStore(kernel, recordFormTypeSwitchBirth, deferral.logger, formTypeSwitchBirthFailure);
       return sortPendingSchemaWork(performed);
     },
     composition,
