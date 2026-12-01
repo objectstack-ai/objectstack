@@ -1,0 +1,32 @@
+{
+  "number": 38926,
+  "kind": "issue",
+  "title": "skills(objectstack-upgrade): the quickstart still runs `os migrate meta --from 16` / `--to 18`, so an 18 → 19 user following the shipped upgrade skill replays the wrong range",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:skills",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T13:23:08Z",
+  "updated_at": "2026-12-01T14:08:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38926",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect in a shipped skill (`skills/**`), measured against the 18 → 19 upgrade · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:skills · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every agent-led 18 → 19 upgrade that loads `objectstack-upgrade` · evidence: read at `ea6e312a`, against the upgrade measured in #38920.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · doc gap (upgrade skill quickstart)\n\n## Business reason\n\nThe skill is what an agent follows to do the GA upgrade. Its quickstart is written for a 16 → 18 move. An agent copying it on an 18.x project asks for the wrong range, and the replay check it teaches (`--from 16 --to 18`, `applied: []`) proves nothing about 19.\n\n## Where (files at `ea6e312a`)\n\n- `skills/objectstack-upgrade/SKILL.md` lines 74–76 and 84: `os migrate meta --from 16 --step`, `--json`, `--out`, and the replay `--from 16 --to 18 --json`.\n- `skills/objectstack-upgrade/evals/protocol-major-upgrade.json` lines 7, 10 and 37 pin `--from 16` / `--to 17` as the expected output.\n- `skills/objectstack-upgrade/references/examples-upgrade.md` lines 23 and 222, and `skills/objectstack-data/rules/indexing.md` line 31, use `--from 16`.\n\n## Expected\n\nThe quickstart reads the floor off `engines.protocol` and shows the current move (`--from 18`, replay `--from 18 --to 19`), or is written generically with 18 → 19 as its worked example. It names the 19 steps the run needed: `--write` may write nothing (#38879), the access-matrix rebuild, `os migrate apply --yes` in a non-interactive shell, and `--stored`. Evals move with it.\n\n## Reader\n\nThe domain:skills lane dev editing `objectstack-upgrade`. #34770 (open, os-steve, SKILL.md router restructure) touches the same SKILL.md; if it rewrites the quickstart, this card's lines ride it and this card closes against that PR.\n\n## Dedupe\n\nSearches (open and closed):\n- `objectstack-upgrade \"--from 16\"` → 69 hits: #31112 (open, one home per rule, structure only), #26303, #22123, #22120 (closed, earlier floor and wording fixes);\n- `skills upgrade quickstart 19` → 6 hits: #34770 (open, router restructure, does not name the range), #14307 (closed).\n\nNo open card covers the stale range.\n\nRelated: #34770, #38907 (sections B and E)."
+}

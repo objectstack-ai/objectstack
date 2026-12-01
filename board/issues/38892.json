@@ -1,0 +1,32 @@
+{
+  "number": 38892,
+  "kind": "issue",
+  "title": "skills objectstack-ui: teach the rest of the selection bar (menu move, two-row threshold, aggregate refusal) and fix eval case 24's self-contradiction",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:skills",
+    "enhancement",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T10:15:14Z",
+  "updated_at": "2026-12-01T11:05:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38892",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfcCk7a8bQdgyaxzu7\n\nFiling gate: follow-up from a landed Tier H change (#38552, PR #38890). Source: L2 record 7307849291 (N1, N2 and the case-24 note), os-dev report 7307675261 (out-of-scope findings), zone osa-ux.\n\n**Background.** PR #38890 moved the objectstack-ui actions rule and its evals from a list view's retired `bulkActions` to an action placed at `selection`. `skills/objectstack-ui/rules/actions.md` sits at its token ceiling (headroom 0), and the ratchet file `scripts/check-skills-token-ratchet.mjs` is held by #34770's claim, so three facts of the merged shape (#38550) were left untaught. Each is visible or refused at authoring time; nothing taught today is wrong.\n\n**What is left:**\n1. `skills/objectstack-ui/rules/actions.md`, the bulk bullet (L2 N1):\n   - With the object's `actionLayout.selection` arm set, a view's `bulkActionDefs` and the built-in Delete move to the selection bar's menu.\n   - The selection bar draws `selection` actions only once two rows are ticked (with one row ticked, the list page shows that record's own actions).\n   - An action placed at `selection` that declares `execution: 'aggregate'` is refused by `action-dispatch-contract-mismatch`.\n   About 100 bytes. Pay by trimming first; raise the actions.md row only for the measured rest, under ruling 6513306068 (「A:先削重复,余额按实测提高」).\n2. Same bullet (L2 N2): the sentence \"A `bulkActionDefs` entry ... runs it once for the selection\" lost the antecedent of \"it\" when the opening sentence was rewritten; name the action.\n3. `skills/objectstack-ui/evals/views-apps-actions-pages.json` case 24 (`id` 24, line ~237): `definePage` is in `must_not_contain` and also named in its own `expected_output` (\"not a `definePage` header listing action ids\"). The grader is a literal includes, so the reference answer fails its own case. Reword the expected_output without the token.\n\n**Done when:** the actions rule teaches the three facts and names the per-row action in the bulkActionDefs sentence; no eval case in the fixture carries a `must_not_contain` token in its own `expected_output`; `check:skill-examples` and the token ratchet pass.\n\nGrading: area:ux · domain:skills · Task · p3 (incomplete guidance, each case loud at authoring time). Lands Tier H (skills, fable mandatory).\n\nDedupe: `selection bar bulkActionDefs Delete menu` → no open match; `must_not_contain expected_output case 24` → no open match.\n\nBlocked-by: #34770\nRelated: #38552, #38550, #36496"
+}

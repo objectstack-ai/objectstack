@@ -1,0 +1,36 @@
+{
+  "number": 38927,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): a hand-over comment holds no card; claim when development starts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T13:23:21Z",
+  "updated_at": "2026-12-01T14:04:00Z",
+  "closed_at": "2026-12-01T14:03:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T14:03:58Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38927",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1hPSUXVWWaX4kvGfBzBT7q)_\n\nFixes #38916\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: the maintainer's words in this seat's project, 2026-12-01T13:02:07Z, verbatim: 「现在的技能是不是有问题，应该是开发的时候才认领卡片吧」; and his decision-card choice, 2026-12-01T13:03:07Z, verbatim: 「写进技能」 (both quoted in the Ruling section of the card this PR fixes).\n\n## 维护者速读\n\n- 用户无感:车队派发技能的认领一节多一句,写明只有负责人和没释放的认领才占卡,交接评论或指明某座位接手都不占卡,开发开工那一刻才认领。\n- 为什么做:这是你在决策卡上选的「写进技能」;之前交接评论被当成占位,几张卡一整天没人做。\n- 出错会怎样:只影响座位判断一张卡能不能领,不碰产品;合并前可直接撤回,合并后改一行即可。\n- 要你做什么:无。\n\n## What changes\n\n`.claude/skills/pm-dispatch/references/execution-duties.md`, section 认领(先认领后动工), one new line as the section's second line:\n\n```text\n- 占卡只认 assignee 与未释放的 `Claim:`;交接评论、点名接手席位都不占卡。开发开工时才认领,此前任何席位可领。\n```\n\nIt carries the sentence proposed to the maintainer and approved by him: 「卡只由负责人和没释放的认领占住；交接评论、或指明某座位接手，都不占卡。开发开工那一刻才认领，在此之前哪个座位都可以领。」, tightened to the section's register; every clause is kept (holders: assignee and unreleased `Claim:`; non-holders: hand-over comment and named successor seat; claim at development start; any seat may claim before that).\n\nThe optional matching phrase on the `Release:` line was not added: after the tightening below, the file has 6 bytes of headroom, and the new line already says a named successor seat holds nothing.\n\n### Byte accounting\n\nThe file was at 22819 bytes against its 22819 ceiling. The ceiling row in `scripts/pm/check-skill-line-ratchet.mjs` is not touched. Measured with `wc -c`: before 22819, after 22813 (new line +142 bytes, tightening -148 bytes). All tightening is in the same section, and no rule is dropped:\n\n| Line (before) | Change | Why no rule is lost |\n|:---|:---|:---|\n| 条款②入队闸门只读认领评论且只读行首键:…皆读不到,卡即不可读。 | 只读认领评论的行首键; drop 「,卡即不可读」 | 「皆读不到」 already states the consequence |\n| 谓词保持严格、⛔ 不放宽 | 谓词严格、⛔ 不放宽 | 「保持」 adds nothing |\n| 公开面 = 包构建后的入口声明所达,⛔ 不只数入口的再导出清单。 | drop the prohibition clause | the next line defines 所达 as re-exported names plus every type reachable through them, which is the same prohibition |\n| 末行 Serial constraints cleared 是落在评论里的读数,…等于没查。 | 是读数, 即没查 | the line sits under the claim-comment template; 「落在评论里」 is implied |\n| 限流不拆原子对:…配额尽则整对排队,永不留半个。 | drop 「,永不留半个」 | restates 「不拆原子对」 |\n| 更早的评论…⇒ 你输了,回 … | drop 「你输了,」 | the yield reply is the rule |\n| 让行是交接不是退场:连同让行评论交出已诊断的一切与已取的板面读数,… | 让行评论交出已诊断的一切与板面读数,… | the obligation (hand over diagnosis and board readings with the yield) is unchanged; the slogan also used 「交接」 for a yield, which the new line now defines as holding nothing |\n\n### Consistency sweep over `.claude/skills/pm-dispatch/**`\n\nNo line treats a hand-over comment or a named successor seat as holding a card. Two places read close enough to note (not edited, outside this PR's file surface):\n\n- `references/seat-lifecycle.md` lines 37 and 42-43: a seat going off shift releases in-flight cards with `Release:` + `Resume-from:` 「回队待兄弟席」, and 「下班席的在飞归同车道在线兄弟席」. Read with the new line, that routes the work to a sibling seat, who then claims with a new `Claim:` (line 43 says so); it does not make the release a hold. A reader could take 「归」 as a reservation.\n- `references/state-machine.md` line 50: the `Release:` line names 「会话/因/去向」 and 「下一任重新认领」. Consistent; 「去向」 is a destination, not a hold.\n\n## Tests\n\nNo code changes. Byte count: `wc -c` reads 22813 against the 22819 ceiling.\n\n## Acceptance notes\n\n- Read first: the new line, then the `让行` line (the only rewrite that changes more than a clause).\n- Two-minute check: `pnpm check:pm-skill-ratchet` exits 0 and `wc -c .claude/skills/pm-dispatch/references/execution-duties.md` prints 22813.\n\n## Verification\n\n<details><summary>Derived gates (dispatch-gates --commands, 21 families) on head 5eb330e43</summary>\n\nAll 21 run locally on head `5eb330e43`, each exit 0 (exit captured before any pipe), including `pnpm check:pm-skill-ratchet` (`check-skill-line-ratchet: declared cross-file moves: 1, total ceilings down 35 bytes`) and `pnpm check:pm-skill-id-lint` (`134 file(s) clean`). `check:doc-formula-expressions` first refused with exit 3 (PREREQUISITE NOT MET: `@objectstack/formula` and `@objectstack/lint` unbuilt); after `turbo run build` of those two it exited 0. `dispatch-gates --ran`: 21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfWWgrLkABDvbRjhAk)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfWWgrLkABDvbRjhAk\n"
+}

@@ -2,8 +2,8 @@
   "number": 38801,
   "kind": "issue",
   "title": "cli + lint: the hook-body extractor and the body-capability rule still disagree on which locals count as bound once (catch bindings, nested array patterns, one declarator list)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T19:48:42Z",
-  "updated_at": "2026-12-01T08:07:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T09:11:17Z",
+  "closed_at": "2026-12-01T09:11:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38801",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmaT5PwLmXgonaxjYG\n\nFiling gate: ① L1/L2 follow-ups of one PR, one card (`references/filing-gate.md`). Source: fleet — contract review record 7289942489 on PR #38799 (card #38733), S1, N3 and N4, routed here rather than holding that head.\nGrading: area:build · Bug · Suggested-grade: p2 · probed at the PR #38799 head by the reviewer (extractor and rule source run in scratch), not yet through `os build` end to end.\nDedupe: `catch binding declared once extractor`, `boundOnce memberReceivers declarator list` — only #38733 / #38690 and seat posts. No open card names these shapes.\nWho acts: the `area:build` lane seat that takes it, after PR #38799 merges (same files: `packages/cli/src/utils/extract-hook-body.ts`, `packages/lint/src/validate-action-body-capabilities.ts`).\n\nBlocked-by: #38733\n\n## Items\n\n- [ ] 1. (S1) The extractor's `declared` map counts every `VariableDeclaration` in the handler, including a `catch (NAME)` binding and an array-pattern element in a nested block. The rule's `boundOnce` counts only `const|let|var NAME` and object patterns. So `os build` lowers these with no grant and the rule then refuses the same body:\n  - `async (e) => { const { log } = e; try { … } catch (e) { log.error('x') } }`\n  - `async (c) => { const l = c.log; try { l.info('x') } catch (c) {} }`\n  - `async (ctx) => { const e = ctx; try { … } catch (e) {} e.log.info('x') }`\n\n  The class already exists on `main` for `ctx` (`const log = ctx.log; … catch (log) {}`). Remedy: make both sides count declarations the same way, and add parity rows that feed the same bodies to both.\n- [ ] 2. (N4) `const c = ctx, l = c.log; l.info('x')`: the rule finds the root but not the alias in the same declarator list, while the build infers `log`. Add it to the same parity set.\n- [ ] 3. (N3) Neither side counts a destructuring assignment (`[c] = [1]`) or `for (c of …)` as reassigning a root. Both sides agree, so this is lower priority; decide it with item 1."

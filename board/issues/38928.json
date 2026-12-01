@@ -1,0 +1,32 @@
+{
+  "number": 38928,
+  "kind": "issue",
+  "title": "cli: on 19, `os validate` passes a manifest still declaring `engines.protocol: '^18'` with a warning, while `os dev` with the same config refuses to start",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T13:23:38Z",
+  "updated_at": "2026-12-01T14:10:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38928",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect, reproduced through the public entries (`os validate`, `os dev`) · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:cli · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18.x project whose range is not moved (for example after the C2 rollback), measured in S1 · evidence: measured.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · C4\n\n## Business reason\n\n`os validate` is the check the upgrade loop tells users to run before booting. On 19 it reports green for the one thing that stops 19 from starting at all. A user whose `--write` was rolled back (the C2 card, which also undoes the range rewrite) sees validate green and then a boot refusal.\n\n## Reproduction (measured 2026-12-01, framework `ea6e312a`)\n\n1. S1 (blank app) upgraded to 19.0.0-next.3, all mechanical edits applied, `os validate` / `os build` green with `engines.protocol: '^19'`.\n2. Set `engines.protocol` back to `'^18'` in `objectstack.config.ts`.\n3. `npx os validate`: passes; the range is a warning only.\n4. `npx os dev -p 3100`: refuses to start (protocol incompatible); no data route answers.\n\n## Expected\n\n`os validate` on a 19 toolchain fails (non-zero exit) on a manifest range that admits 18 and not 19, with the same code and prescription the boot gives (`OS_PROTOCOL_INCOMPATIBLE`, registered `protocol-18-range-refused`, and the `os migrate meta --from 18` step). Validate and boot agree on the one refusal that happens before any metadata loads.\n\n## Reader\n\nThe domain:cli lane dev who owns `os validate`'s manifest checks. Acceptance pin: a `'^18'` manifest on 19 exits non-zero from `os validate` with the boot's code.\n\n## Dedupe\n\nSearches (open and closed):\n- `\"engines.protocol\" validate warning` → 60 hits; nearest #25793, #24029 (closed, range grammar);\n- `OS_PROTOCOL_INCOMPATIBLE validate` → 28 hits; #37229 (closed, the protocol-19 bump), #21727 (closed, install path);\n- `protocol validate \"^18\" dev refuses` → 1106 hits (noisy), none open on this.\n\nNo open card covers it.\n\nRelated: #37229, #38907 (section B)."
+}

@@ -1,7 +1,7 @@
 {
   "number": 32003,
   "kind": "issue",
-  "title": "[PM seat] repo:cloud · seat 4 — 🟢 os-bob · p1 only",
+  "title": "[PM seat] repo:cloud · seat 4 — ⏳ vacant · os-bob clocked out 2026-12-01",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,18 +13,16 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [
-    "os-bob"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-11-09T23:54:29Z",
-  "updated_at": "2026-11-29T00:10:23Z",
+  "updated_at": "2026-12-01T12:22:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 17,
+  "comments": 18,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/32003",
-  "body": "repo:cloud#4 · os-bob · session_012dn2AdARJtc4RgABPH7PHk\n\n**本贴是 `repo:cloud` 车道座位 4 的权威登记。** 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。由 os-bob 账户的会话负责。\n\n## 当前 PM\n\n**🟢 os-bob** · session `session_012dn2AdARJtc4RgABPH7PHk` · seated 2026-11-29T00:08Z on the account owner's word in this session, verbatim: 「重新上岗，只处理p1 任务」, then 「先加载最新的 pm-dispatch 技能，继续上岗，只处理 p1」.\n\n- **Scope:** `priority:p1` cards in objectstack-ai/cloud only. Cards taken this shift, on the owner's pick: cloud#5195, then cloud#5102 (rule 3).\n- `Patrol: none — 按需席` (the account owner drives this session; no routine).\n- `Mailbox: none` — opening one needs a branch push this session is not permitted; knock seat 4 by a comment on the card it holds instead. Owed: a mailbox when the push is allowed.\n- Successor-of: the shift-end brief 6895885018 (same session). Skill read at touch `c610020e2f`.\n- Stance, ledger and round reports live in the session.\n\n## 继承台账\n\nNone. Seat `repo:cloud#5` (hotlong) is off shift per the account owner's word in this session, 2026-11-29: 「hotlong 没token了，已下班」. Its in-flight p1 card cloud#5144 (PR #5187) is not taken by this seat unless the owner says so.\n\n## 热文件串行队\n\nNone.\n"
+  "body": "repo:cloud#4 · os-bob · session_012dn2Af3j32UkLgdzhb7Zu3\n\n**本贴是 `repo:cloud` 车道座位 4 的权威登记。** 座位贴协议见 `.claude/skills/pm-dispatch/references/seat-post-protocol.md`;只有在任座位 PM 编辑正文。由 os-bob 账户的会话负责。\n\n## 当前 PM\n\n**⏳ vacant** · vacant since 2026-12-01T12:19Z on the account owner's word, verbatim: 「cloud  座位下班」.\n\n- **Previous holder:** `os-bob` · session `session_012dn2AdARJtc4RgABPH7PHk`, seated 2026-11-29T00:08Z, scope `priority:p1` cards in objectstack-ai/cloud only.\n- **Who wrote this:** not the seat's own session. The owner gave the word in another session of the same account (`session_012dn2Af3j32UkLgdzhb7Zu3`, a project thread signing `repo:objectstack@os-bob` elsewhere), and that session wrote the clock-out from the board. What lived only in the seat session (stance, round reports) was not flushed and is not on this post.\n- **Clock-out brief:** the comment on this post that follows this body write.\n- `Patrol: none` (the seat had no routine). `Mailbox: none` (the seat never opened one).\n\n## 继承台账\n\nNothing held, no stay-behind.\n\n- `check-handover.mjs --session=session_012dn2AdARJtc4RgABPH7PHk --account=os-bob --repo=objectstack-ai/cloud` (window opened at 2026-11-29T00:00Z) exited 0 at this write: 4 open `pm:dispatched` cards in cloud, 0 assigned to `os-bob`.\n- The two cards taken this shift are closed: cloud#5195 (PR #5203) and cloud#5102 (closed on rules 1 and 2, PR #5105; rule 3 not done, by the owner's ruling recorded on the card).\n- Carried from the earlier shift-end brief 6895885018, unchanged by this shift: cloud#4153 with draft PR #4311, released there with its `Resume-from:`.\n- Seat `repo:cloud#5` (hotlong): this seat recorded it off shift on 2026-11-29 and did not take its card cloud#5144. Read that seat's own post for its state now.\n\n## 热文件串行队\n\nNone.\n"
 }

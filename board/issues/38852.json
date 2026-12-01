@@ -2,8 +2,8 @@
   "number": 38852,
   "kind": "issue",
   "title": "docs: build-without-code.mdx still says Studio \"changes save as drafts and go live only when published\", but on 19 an administrator's own save goes live at once and only AI-drafted changes wait",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:build",
     "bug",
     "domain:docs",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T05:56:47Z",
-  "updated_at": "2026-12-01T06:04:00Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T10:38:15Z",
+  "closed_at": "2026-12-01T10:38:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38852",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFound by the post-release npm smoke #38847 (cell B2, observation O-B1) and filed by the seat from runner `session_01QSeKYkQfk8UF89V4vVKhQh`'s report; the runner made no GitHub write.\n\nFiling gate: ① a wrong sentence in shipped documentation (North Star \"Priority\" rule 4), measured against the published `19.0.0-next.3`. Source: fleet.\n\n## What the docs say\n`content/docs/build-without-code.mdx` line 33, at the release tag `ea6e312a` and on main `13a0d3fe`: \"**Draft → publish.** Changes save as drafts and go live only when published, with a change list to review first.\"\n\n## What 19.0.0-next.3 does (real browser, fresh scaffold)\n- App Studio → Data → Object → New Object \"Ticket\" → Create: `PUT /api/v1/meta/object/…?mode=draft…` 200, then `POST …/publish` 200 at once; the toast reads \"Saved, live now: Ticket\".\n- Add field \"Severity\" → Save: PUT draft 200 plus publish 200; `GET /api/v1/meta/_drafts` is `{\"drafts\":[]}` right after.\n- The package page's Pending tab says \"Changes the AI assistant drafted wait here until you publish them. Your own saves go live at once.\"\n- A draft saved over REST (`PUT …?mode=draft`) does wait on the Pending tab and publishes through \"Publish all\".\n\n## Expected\nThe page describes the 19 loop: an administrator's own saves go live at once; changes the AI assistant drafts wait on the package's Pending tab for review and publish.\n\n## Business reason and who acts\n- A builder reading the page expects a review step before a Studio change reaches users, and does not get one. AI copies the sentence into what it writes.\n- Who acts: the seat owning `content/docs/build-without-code.mdx`; the App Studio redesign (#37424) is the behaviour the page should now describe.\n\n## Dedupe (open and closed)\n- \"build-without-code draft publish\": 19 hits, top 8 read, none about this page.\n- \"\\\"Saved, live now\\\"\": 2 hits (#38832, a QA record; #32289), neither about the docs.\n- \"Studio drafts AI assistant pending tab docs\": 18 hits, top 6 read, none about the docs.\n\nreach: the Console on a fresh `npm create objectstack@19.0.0-next.3` scaffold, measured in a real browser; the doc line read at the tag and on main.\n\nGrading: area:studio · Bug · Impeded (a wrong sentence in shipped docs) · builders, often · evidence measured.\n\nQA-source: #38847 · smoke:npm-19.0.0-next.3 · B2"

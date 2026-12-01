@@ -2,8 +2,8 @@
   "number": 38851,
   "kind": "issue",
   "title": "docs(getting-started): \"The packages you depend on\" and the drivers table describe the 18.x scaffold on 19 — the connector executors are listed as installed, and pg is said to be needed though the 19 scaffold boots on PostgreSQL without it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:build",
     "bug",
     "domain:docs",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T05:56:00Z",
-  "updated_at": "2026-12-01T06:03:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T10:17:05Z",
+  "closed_at": "2026-12-01T10:17:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38851",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFound by the post-release npm smoke #38847 (cells A1 and E1, observations O-A1 and O-E3) and filed by the seat from runner `session_01QSeKYkQfk8UF89V4vVKhQh`'s report; the runner made no GitHub write.\n\nFiling gate: ① a wrong sentence in shipped documentation (North Star \"Priority\" rule 4), measured against the published `19.0.0-next.3`. Source: fleet.\n\n## What the docs say, and what 19.0.0-next.3 does\nRead at the release tag `ea6e312a` and again on main `13a0d3fe`:\n\n1. **The connector executors.** `content/docs/getting-started/your-first-project.mdx`, \"The packages you depend on\", calls its table \"the entire framework surface you install\" and lists `@objectstack/connector-rest` · `-openapi` · `-mcp` (line 272). The paragraph at line 224 also tells the reader to install them.\n   - Measured: `npm create objectstack@19.0.0-next.3 my-app -- --skip-skills` writes **6** `@objectstack` pins (spec, runtime, plugin-hono-server; cli, skills and verify as dev). The 18.6.0 scaffold wrote 9, the three connector executors included. `@objectstack/skills` is installed but not in the table.\n2. **The PostgreSQL client.** `content/docs/data-modeling/drivers.mdx` line 47 says `pg` is an \"**optional** peer — install it yourself, or boot fails loudly\". `your-first-project.mdx` lines 270 and 280–281 say PostgreSQL \"also need[s] their client package\" and \"one install first … `npm install pg`\".\n   - Measured: on the stock 19 scaffold, with no `pnpm add pg`, `os dev -p PORT -d postgres://postgres@127.0.0.1:PORT/smoke190` boots with \"Driver: SqlDriver(pg)\", 40 plugins. `pg@8.23.1` arrives transitively: the lock shows `@objectstack/knowledge-pgvector@19.0.0-next.3` depending on `pg`, while `@objectstack/driver-sql@19.0.0-next.3` keeps `pg` as an optional peer.\n   - So the loud refusal the page promises could not be met on the stock scaffold (smoke cell E1 is PARTIAL for that reason).\n\n## Expected\nThe page describes the install a 19 scaffold actually makes: which pins it writes, and whether PostgreSQL needs its own client. If `pg` arriving through `knowledge-pgvector` is not intended, that is the fix instead, and the page stays. The card's first step is to decide which side is right.\n\n## Business reason and who acts\n- A builder (or an AI writing from the page) on the 19 line installs packages the scaffold no longer ships and is told a PostgreSQL boot needs a step it does not need. AI copies a wrong sentence into what it writes.\n- Who acts: the seat owning `content/docs/getting-started/` and `content/docs/data-modeling/drivers.mdx`, after one read of why `knowledge-pgvector` is in the runtime's dependency tree.\n\n## Dedupe (open and closed)\n- \"drivers.mdx pg install boot fails loudly\": 5 hits, none relevant (#14551 is an older self-hosting row, closed).\n- \"your-first-project connector-rest\": 5 hits, none relevant (#3056 added the executors to the preset, closed).\n- \"knowledge-pgvector pg dependency scaffold\": 0 hits.\n- \"packages you depend on scaffold pins\": 47 hits, top 6 read; #24909 (closed) is the 18.x missing-`pg` refusal, not this.\n\nreach: `npm create objectstack@19.0.0-next.3` plus a PostgreSQL 16.15 boot, measured; the doc lines read at the tag and on main.\n\nGrading: area:devpath · Bug · Impeded (a wrong sentence in shipped docs) · builders, often · evidence measured.\n\nQA-source: #38847 · smoke:npm-19.0.0-next.3 · E1"

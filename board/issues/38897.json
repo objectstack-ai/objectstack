@@ -1,0 +1,36 @@
+{
+  "number": 38897,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): count the 3,000-line review line per single PR on the seat side",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T10:30:56Z",
+  "updated_at": "2026-12-01T11:22:05Z",
+  "closed_at": "2026-12-01T11:22:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T11:22:03Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38897",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBAaFqBXVHz1V3gDNV3Gped3)_\n\nRefs #38296\n\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: 「也撤，全部只按单个 PR 算」 (the maintainer's choice on the seat's decision card, 2026-12-01 10:19:48Z, recorded on #38296 in comment 7308037857, to the question 「「按单个 PR 算」是否也撤掉席位那边的「按卡合计」?」)\n\n## 维护者速读\n\n- 用户无感：席位技能里 3,000 行人审线从「按卡合计」改成「按单个 PR 算」，和守卫脚本、开发指令一致。\n- 是你 10:19 选的「也撤，全部只按单个 PR 算」；只改四份席位文字（两处按卡合计，加四行「过线卡」改回原来的按 PR 写法），不碰脚本和守卫。\n- 「不为压线拆卡」只在开发指令里（#38878 那一行），席位文字不另加；「拆分仍交维护者」原文保留；撤回本 PR 即恢复按卡合计的文字。\n- 无。\n\n## What changes\n\nThe seat skill counted the 3,000-line human-review line per card in two places, and four more lines named an over-line card (「过线卡」, a term those two places defined). All of them now count per single PR:\n\n- `.claude/skills/pm-dispatch/references/landing-operations.md`, in the landing bullets:\n  - The 「行数线按卡计」 bullet and its example (two 2,000-line PRs of one card are both Tier H) become: the line is counted per single PR; a PR over 3,000 changed lines (additions + deletions, generated files included) is Tier H, and every other PR of the same card is tiered on its own size.\n  - The next bullet loses 「卡合计席位自加」 (the seat adding up the card total) and now says `--pr N`, the queue guard and the relay all read the single PR. It keeps 「拆分仍交维护者」 and 「派发令 ⛔ 不写「停下提拆分」」 as written.\n  - In the front-of-queue bullets, 「过线卡的 PR 须授权批准…」 goes back to its wording before #38280: 「逾 3,000 行须授权批准…」.\n- `.claude/skills/pm-dispatch/references/area-lease.md`: 「受管面与过线卡的 PR 区 ⛔ 不落」 becomes 「受管面与超 3000 行 PR 区 ⛔ 不落」. That is its wording before #38280, with the thousands comma dropped to fit the file's byte ceiling.\n- `.claude/skills/pm-dispatch/references/lanes/queue.md`: 「三因至过线卡」 and 「过线卡各 PR 的批准」 go back to 「三因至逾 3,000 行」 and 「逾 3,000 行 PR 的批准」, as before #38280.\n- `.claude/skills/pm-dispatch/SKILL.md`, in 路径分叉: 「按卡合计 >3000 行」 becomes 「单个 PR >3000 行」. The rest of the line (the four-part hand-off, no Tier S exception) is unchanged.\n\nNo script, guard, workflow or other rule file is touched. The guards already count per single PR.\n\n## Why\n\nThe maintainer ruled at 08:14Z that the guards count per single PR (#38296 comment 7305111979), and #38878 forbade a dev from splitting a card to dodge the line. The seat skill still told seats to add up a card's PRs. Asked whether that sum goes too, he chose 「也撤，全部只按单个 PR 算」 (comment 7308037857). This PR makes the seat text agree.\n\n## Tests\n\nText only. No code changed and no test applies.\n\n## Acceptance notes\n\n- **Round-1 contract review (comment 7308587752), each finding:**\n  - S1 (should-fix), the seat-side no-split clause went beyond the ruling: dropped. The no-split rule lives only in the dev instructions, as his card choice 「只在开发指令加一行」 said.\n  - S2 (should-fix), 「过线卡」 still appeared in `landing-operations.md`, `area-lease.md` and `lanes/queue.md` after its definition was removed: all four lines go back to their per-PR wording from before #38280.\n  - N1 (nit), the byte figures in this body were stale: corrected below.\n- The ratchet ceilings are not raised; every file holds under its row:\n  - `SKILL.md`: 33,324 of 33,327 bytes.\n  - `landing-operations.md`: 10,592 of 10,705 bytes.\n  - `area-lease.md`: 7,220 of 7,220 bytes.\n  - `lanes/queue.md`: 1,992 of 1,992 bytes.\n  - The widest-row pins are unchanged.\n- No other `.claude/**`, `AGENTS.md` or `skills/**` text sums PRs per card or names an over-line card. A search for 按卡计, 按卡合计, 卡合计, 过线卡, per-card and card total finds nothing else.\n- #38296 may already be closed by #38878, so this pull says `Refs`.\n- Changeset: none. `.claude/**` is not published (fast path), so `skip-changeset` rides on this create.\n\n**Read first:** `.claude/skills/pm-dispatch/references/landing-operations.md`, the two rewritten bullets after 「⛔ 两层不由席位批准」.\n\n## Verification\n\n**Two-minute check:** run `pnpm check:pm-skill-ratchet`. You should see `SKILL.md is 33324 bytes (ceiling 33327; headroom 3)`, `landing-operations.md is 10592 bytes (ceiling 10705; headroom 113)`, `area-lease.md is 7220 bytes (ceiling 7220; headroom 0)` and `lanes/queue.md is 1992 bytes (ceiling 1992; headroom 0)`.\n\n<details><summary>dispatch-gates command list</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` for these four paths derived 25 commands, all run locally on a fresh install at head `050a5efd`:\n\n- 24 passed (exit 0), among them `check:pm-skill-ratchet`, `check:pm-governed-merges`, `check:pm-expected-skips` and `check:doc-authoring`.\n- 1 PREREQUISITE NOT MET (exit 3): `pnpm --filter @objectstack/lint run check:doc-formula-expressions` needs the lint and formula packages built. Nothing was measured, and this diff touches no doc formula.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind. (None added.)\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (Except the quoted rule text and the 维护者速读, as the fleet rules allow.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziVTGyPT8jQDhRuAu5\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufziVTGyPT8jQDhRuAu5 -->\n"
+}

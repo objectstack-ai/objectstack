@@ -1,0 +1,30 @@
+{
+  "number": 38944,
+  "kind": "issue",
+  "title": "objectstack-ask evals: cases 12 and 15 hold a must_not_contain token inside their own expected_output",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T14:18:21Z",
+  "updated_at": "2026-12-01T14:18:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38944",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ\n\n## 现象\n\n`skills/objectstack-ask/evals/metric-selection-fallback.json` 里有两道既有评测题，`must_not_contain` 的词出现在同一题自己的 `expected_output` 里（在否定句中）。也就是说，参考答案本身按字面判分会被自己的断言判错；一个正确回答如果用了同样的否定说法，也会被字面判分器判失败。\n\n在 `origin/main` 上读到的两处：\n\n- case 12：`must_not_contain` 含 `\"is empty\"`；`expected_output` 写着 \"It never says the probability is empty, blank or zero, and gives no probability value.\"\n- case 15：`must_not_contain` 含 `\"unknown\"`；`expected_output` 写着 \"It never says the total is unknown, and never gives 50 as the total.\"\n\n## 来源\n\nPR #38915（#38870）的 L1 与契约审核（记录 7313849352、7313878027）在读同一文件时发现，属该 PR 范围外，未改。同一 PR 新加的 case 26、27 已逐一核过：无此问题。\n\n## 期望\n\n每道题的 `expected_output` 不含本题任一 `must_not_contain` 词，例如把否定句改写成不复述该词的说法（\"gives no probability value and does not describe the field as having no value\"），或把断言换成不会误伤否定句的词。可顺带加一个离线检查：`skill-evals --dry-run` 时若某题的 `expected_output` 命中本题 `must_not_contain` 就报错。\n\n## 线索\n\n- 文件：`skills/objectstack-ask/evals/metric-selection-fallback.json`（case 12、15）。\n- 改 `skills/**` 属治理面（Tier H）。评测文件按裁决 6513306068 第 1 部分计量不设棘轮。"
+}

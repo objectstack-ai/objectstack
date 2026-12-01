@@ -1,0 +1,32 @@
+{
+  "number": 38923,
+  "kind": "issue",
+  "title": "cli: `os migrate meta --stored` calls a stored view's bulk actions \"not declared as an action of that object\" when the package declares them, and ends green (exit 0) while the runtime serves that row as invalid",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T13:21:39Z",
+  "updated_at": "2026-12-01T14:06:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38923",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect, reproduced through the public entry (`os migrate meta --stored`) · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:cli · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18.x deployment with a Studio-saved list view whose list had `bulkActions`, measured in both upgrade subjects · evidence: measured.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · C3\n\n## Business reason\n\n`--stored` is the one command the upgrade docs give an operator to check the rows Studio saved. On a stored view that 19 can no longer use, it gives a wrong reason and a green result, so the operator believes the database is ready. The view is then served marked invalid until someone re-saves it by hand. A green exit over a row that is still broken is a false green on the GA path.\n\n## Reproduction (measured 2026-12-01, framework `ea6e312a`)\n\n1. On 18.6.0, take a list view whose `list` carries `bulkActions` naming actions the package declares on that object.\n2. Change a column and `PUT /meta/view` the body `GET` returned (what Studio's save does). The row is stored as an environment-wide overlay.\n3. Upgrade the project to 19.0.0-next.3 (pins, source migration, `os migrate apply --yes`).\n4. `npx os migrate meta --stored` (also with `--json`).\n\nActual:\n- 2 rows examined: 1 canonical, 1 skipped, 0 rewritten.\n- The view row's TODO says the actions it names are \"not declared as an action of that object\". They are declared, by the package, on that object.\n- The run ends \"✓ already on protocol 19 … nothing to rewrite\", exit 0, `--json` included.\n- The runtime then serves the row marked invalid. Re-saving it without `bulkActions` fixes it.\n\nSeen in S1 (enriched blank app) and S2 (18.6.0 showcase) alike.\n\n## Expected\n\n1. The reason names what is actually wrong: the stored row still carries the retired `bulkActions`, and its actions are declared (so the fix is a `selection` arm on those actions, or re-saving the view without `bulkActions`).\n2. A stored row that will be served invalid on 19 makes the run non-green: a non-zero exit (or a distinct status in `--json`) and a line that names the row and the fix. Where the conversion can be proven, `--stored --apply` rewrites it.\n\n## Reader\n\nThe domain:cli lane dev who owns `os migrate meta --stored` (the stored-row path beside the stored-forms conversion of #37111). Acceptance pins: a stored view with `bulkActions` naming package-declared actions gets the right reason and a non-zero exit; the runtime-invalid predicate and the `--stored` verdict agree.\n\n## Dedupe\n\nSearches (open and closed):\n- `\"--stored\" \"not declared\"` → 2163 hits (noisy), none on this message;\n- `\"migrate meta\" \"--stored\" view` → 240 hits: #37112 (open, view becomes lists only; stored forms, a different conversion) and #37375 (closed, the stored permission-set review list);\n- `\"--stored\" bulkActions` → 25 hits, nearest #36496 (closed, the retirement itself).\n\nNo open card covers it.\n\nRelated: #38550, #36496, #38907 (section B)."
+}

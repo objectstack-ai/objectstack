@@ -1,0 +1,32 @@
+{
+  "number": 38899,
+  "kind": "issue",
+  "title": "knowledge: E0 run — the data holder runs the offline recompute on the 132-question BrightRule set and posts the tables",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "pm:awaiting-maintainer",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T10:39:54Z",
+  "updated_at": "2026-12-01T11:04:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38899",
+  "body": "repo:objectstack@baozhoutao · baozhoutao · session_01RKKVngFfp7HBk6JUUr5vfN\n\nCarries the human half of row **E0** of topic #38711. The code half, #38843, is closed: PR #38886 merged as `b26bb22aa6`.\n\n## 维护者速读\n\n- 要谁做：@os-bob（#38671 的报告人，明规 132 题和条款数据在你本机）。\n- 做什么：按 `packages/services/service-segmenter/bench/README.md` 从本地库导出三个 JSON（题目 + 标准条款、段落、每题的向量排序），然后跑：\n  - 一次条款级；\n  - 一次制度级（README「second run」一节，用来对上 #38671 的 79.7%）。\n- 交付：把两张结果表贴在本卡评论里。\n- 之后：席位在 #38711 上汇报，这组数支持 B8b（融合权重）和 E1 做到什么程度。\n\nMaintainer-action: run `node packages/services/service-segmenter/bench/run.mjs` on the local BrightRule export (the 132 questions, their gold clauses, the passages and each question's vector ranking), once at clause level and once at policy level as the bench README's \"second run\" says — done when both printed result tables are posted as a comment on this card\n\n## Notes for the run\n\n- **Prerequisites:** `main` at or after `b26bb22aa6`, with `pnpm install` and a build of `@objectstack/core` and `@objectstack/service-segmenter`. The script refuses to run when jieba is not loaded, so it never reports the fallback as the segmenter.\n- **What to read:**\n  - The table gives hit@1, hit@3 and hit@8 for vector-only, keyword-only (today's windows and the segmenter) and hybrid at keyword weights 0.5, 0.33 and 0.25, with and without unit scope.\n  - The clause-level hit@1 is not comparable to #38671's 79.7%, which counts policies. The policy-level run reproduces that cell.\n- **Provenance (README):** the platform words include 年假 and 脱密, the two words missing from the questions quoted in the first measurement. Say so beside the segmenter rows.\n- **The row to watch:** os-bob's earlier local run (comment 7275798786 on #38711) had natural-language questions without scope fall from 5 to 2 with jieba-cut questions."
+}

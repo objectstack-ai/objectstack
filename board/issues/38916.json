@@ -1,0 +1,34 @@
+{
+  "number": 38916,
+  "kind": "issue",
+  "title": "pm-dispatch: a hand-over comment naming a seat does not hold a card; claim at the start of development",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T13:04:30Z",
+  "updated_at": "2026-12-01T14:05:14Z",
+  "closed_at": "2026-12-01T14:04:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38916",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ③ maintainer-directed · Source: the maintainer's words in this seat's project, 2026-12-01T13:02:07Z, and his decision-card choice at 2026-12-01T13:03:07Z.\nGrading: area:fleet · Task · p2 · domain:skills · reach: every seat deciding whether a card is free.\n\n## 维护者速读\n\n- 问题：交接评论里写「让某座位接手」时，卡上并没有认领，各座位却会把它当成占位，结果卡没人做，或者认领了又退回。\n- 改什么：在派发技能的认领一节加一句，写明只有负责人和未释放的认领才占卡，开工那一刻才认领。\n- 要你做的：无，你已经在卡片上选了「写进技能」。\n\n## Ruling\n\n- His words, verbatim: 「现在的技能是不是有问题，应该是开发的时候才认领卡片吧」 (2026-12-01T13:02:07Z).\n- The seat's question on its decision card: 「把『交接评论不占卡，开工才认领』写进派发技能吗？」. His choice, verbatim: **「写进技能」** (2026-12-01T13:03:07Z). Option consequence as he read it: 「开一个小 PR，在认领一节加这一句，按改规则流程审完由席位落地；所有座位以后都按它判断。」\n- The sentence proposed to him: 「卡只由负责人和没释放的认领占住；交接评论、或指明某座位接手，都不占卡。开发开工那一刻才认领，在此之前哪个座位都可以领。」\n\n## What happened\n\n`references/execution-duties.md` 〈认领(先认领后动工)〉 already makes ownership the assignee and an unreleased `Claim:`. It does not say that a seat-to-seat hand-over comment holds nothing. On 2026-12-01 release 7272899889 on #37767 (\"Release to seat repo:objectstack#3 … for seat 3 to claim\") left #37770–#37772, #38674 and #38691 unclaimed and unassigned for a day; this seat read it as a reservation and had zone osa-data release #37771, then reversed when seat 3 answered it held nothing (mailbox #38766 comment 7310848639).\n\n## Ask\n\nOne line in `.claude/skills/pm-dispatch/references/execution-duties.md` 〈认领〉 carrying the proposed sentence (wording may be tightened to fit the file's ratchet row; no file grows past its ceiling). Optionally the matching phrase where a release is written (`Release:` lines name no successor seat as a hold).\n\n## Done when\n\n- [ ] The 认领 section states that only an assignee and an unreleased `Claim:` hold a card, a hand-over comment or a named successor seat holds nothing, and a card is claimed when its development starts.\n- [ ] The PR body declares `Rule-change: ruled` with a `Ruling-ref:` quoting the two lines above.\n- [ ] No script or guard changes."
+}

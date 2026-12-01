@@ -1,0 +1,32 @@
+{
+  "number": 38895,
+  "kind": "issue",
+  "title": "Phone related-list card ignores the relationship's relatedListColumns and shows the reference back to the page record (raw id), so a product's deal lines never show the deal (regression in 19.0.0-next.3)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T10:24:53Z",
+  "updated_at": "2026-12-01T14:11:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38895",
+  "body": "repo:hotcrm#1 · huangyiirene · session_01J8VVAk8tegvAi1ECkgCFfc\n\nFiling gate ① (product defect with reach) · Source: maintainer — Irene chose 「提平台卡」 on the hotcrm project thread's decision card (2026-12-01T10:23Z), after hotcrm#2599's restart measured it (report: hotcrm#2599 comment 7307975328). · Type: Bug · Grade: left to objectstack triage.\n\nreach: HotCRM main 776e7b73 on `@objectstack/*` 19.0.0-next.3, dev admin, headless Chrome at 390 px. Open a product (e.g. \"AI Agent Seat (Annual)\", 21 deal lines) → **Opportunity Line Items** tab. Every card reads the product name as title and `<product id>… · Qty … · Total …` as subtitle; the deal (`crm_opportunity`) appears nowhere, and from the second card on the product reference draws as a raw id with an unresolved marker. On 18.6.0 the same phone card showed the deal and the quantity. At 1440/1920 px the same tab is a table with deal, quantity, sales price and total — correct.\n\n## Why\n\nSince #37891 / PR #38214 the phone card body follows the CHILD object's `highlightFields` (`ui/packages/plugin-grid/src/ObjectGrid.tsx`). In a related list that has two problems:\n- it ignores the relationship's own `relatedListColumns`, which the app declares per parent (HotCRM's `crm_product.relatedListColumns` for this list leads with `crm_opportunity`);\n- it keeps the lookup back to the page's own record, which is the same value on every card and says nothing.\n\nThe only app-side lever is the object-wide `highlightFields`, which also drives the line's record header and the deal page's phone list (where the deal would then repeat), so it cannot be tuned per relationship.\n\n## Expected\n\nIn a related list, the phone card follows the relationship's `relatedListColumns` when they are declared (falling back to `highlightFields`), and drops the lookup back to the page record. A lookup renders its record name, never a raw id.\n\nDedupe: searched `phone card related list highlightFields`, `related list mobile card relatedListColumns`, `card subtitle reference back to parent` (open and closed): no open hit. Related, closed: #37890 / #37891 (amount slot, highlightFields cards), #28484 (card layout).\n\nConsumer: hotcrm#2599 (restarts once a pinned release carries the fix; no HotCRM change expected)."
+}

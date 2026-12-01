@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T15:24:45Z",
-  "updated_at": "2026-12-01T06:31:57Z",
+  "updated_at": "2026-12-01T13:42:34Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38624",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmRar3Kkg6SpwVgaaVE\n\nFiling gate: ① product defect, named location, measured. Source: fleet (the #34217 dev's out-of-scope finding on PR #38622, measured on the built registry at origin/main ee9fd3d4).\nGrading: area:package · Bug · Suggested-grade: p2 · same family as #34217 (topic #36229, a disabled package must vanish everywhere).\nReader: seat repo:objectstack#3, zone o3-P (area:package p1/p2), once the open question below is answered.\nreach: named producer — `packages/metadata-protocol/src/protocol-authoring-gate.ts:734` calls `SchemaRegistry.tenantRuleCopyRefusal` on a tenant object save. Measured on the built registry (not through HTTP): an enabled extender and a later disabled extender ship a rule of the same name; a tenant copy that changes only the served rule's message is refused `INVALID_METADATA` (\"this copy changes condition\"), and a copy carrying the disabled rule's condition is accepted.\nDedupe: searched `tenantRuleCopyRefusal` (3 hits: #34217 open, #28448 and #27949 closed) and `packagedRules disabled` (2 hits: #34217, #33800 closed). #34217 (claimed by this seat, PR #38622) fixes the packaged base only and leaves this judgment untouched on purpose.\n\nBusiness reason: a tenant admin who edits the message of a validation rule an installed package ships is refused, while a copy that silently restores a disabled package's condition is accepted. The judgment should follow the rules the served object enforces.\n\n## What happens\n- `packages/objectql/src/registry-object-registration.ts` `tenantRuleCopyRefusal` (~:1512-1517) calls `packagedRules` over every contributor, disabled extenders included; `packagedRules` (~:1496-1507) merges by name, a later layer winning. The served fold withholds disabled extensions (`withholdDisabledExtensions`), so the two disagree.\n- Contract text, `tenantRuleCopyRefusal` docblock in `packages/objectql/src/registry.ts`: \"Judged against the code layers registered NOW, the packaged rule set the fold enforces\".\n\n## Open question (product semantics; not ruled by #34217)\n- A: judge against `withholdDisabledExtensions(contributors).kept`, as the fold does. A tenant may then save, with its own condition, a rule whose name ONLY a disabled package ships; on re-enable the package rule runs and `reportChangedRuleCopies` logs `validation_rule_copy_changed`. XS.\n- B: names an enabled layer ships are judged against the enabled rule; names only a disabled package ships stay reserved, judged against that package's rule. About 10 lines plus two pins, S.\n- C: leave it.\n- The dev recommends B: it fixes the measured wrong answer without allowing a save that collides with the package's rule on re-enable. A means a disabled package no longer reserves its names, which needs a product call.\n\n## Acceptance (once the route is chosen)\n- An enabled extender plus a later disabled extender with a same-name rule: a message-only tenant copy of the served rule is accepted; a copy carrying the disabled rule's condition is judged as the chosen route says. Pins for both, and a re-enable control."

@@ -1,0 +1,36 @@
+{
+  "number": 38878,
+  "kind": "pull_request",
+  "title": "docs(os-dev): never split a card to stay under the 3,000-line review line",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T08:57:47Z",
+  "updated_at": "2026-12-01T10:38:15Z",
+  "closed_at": "2026-12-01T10:38:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T10:38:12Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38878",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBAaFqBXVHz1V3gDNV3Gped3)_\n\nFixes #38296\n\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: 「开发的技能是否可以不要可以拆开绕过审核」 (the maintainer, project thread, 2026-12-01 08:15Z, recorded on #38296 in comment 7305111979), and his card choice \"只在开发指令加一行\" (2026-12-01 08:55Z, scope note 7305995610)\n\n## 维护者速读\n\n- 用户无感：开发子代理的指令里加一句，不准为了压到 3,000 行人审线以下把一张卡拆成多个 PR，超线就开一个 PR 走人审。\n- 是你撤掉\"守卫按卡合计\"之后要的替代做法：守卫照旧按单个 PR 计，改为在开发侧直接禁止拆卡绕审核。\n- 只改一行指令文字，不碰任何脚本；写错了直接撤回这一行即可。\n- 无。\n\n## What changes\n\n`.claude/agents/os-dev.md`, under \"Definition of done\", right after the draft-PR line, gets one new line:\n\n> - ⛔ 不为压 3,000 行人审线拆卡:超线一个 PR 走人审。\n\nThis is the dev side of the rule. The seat side, where a card's PRs are summed and a split card still goes to the maintainer, already stands in `references/landing-operations.md` and is unchanged. The guard instruments keep counting per single PR, per the maintainer's reversal in comment 7305111979. The per-card guard work in #38866 is withdrawn and closed unmerged.\n\n## Tests\n\nText only. No code changed and no test applies.\n\n## Acceptance notes\n\n- The line was compressed to 70 bytes to fit the file's byte ceiling in `check:pm-skill-ratchet` (33,477 of 33,491 bytes, headroom 14). The longer wording first proposed to the maintainer was 85 bytes over that ceiling. The clause it dropped, \"a split still goes to the maintainer\", is already the seat's rule in `landing-operations.md`.\n- Changeset: none. `.claude/**` is not published (fast path), so `skip-changeset` rides on this create.\n\n**Read first:** `.claude/agents/os-dev.md`, the added line under \"Definition of done\".\n\n## Verification\n\n**Two-minute check:** run `pnpm check:pm-skill-ratchet`. You should see `.claude/agents/os-dev.md is 33477 bytes (ceiling 33491; headroom 14)`.\n\n<details><summary>dispatch-gates command list</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` for this path derived 25 commands, all run locally:\n\n- 24 passed (exit 0), among them `check:pm-skill-ratchet` after the compression and `check:commit-card-trailers`.\n- 1 PREREQUISITE NOT MET (exit 3): `pnpm --filter @objectstack/lint run check:doc-formula-expressions` needs the lint and formula packages built. Nothing was measured, and this diff touches no doc formula.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind. (None added.)\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (Except the quoted rule line and the 维护者速读, as the fleet rules allow.)\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufziVTGyPT8jQDhRuAu5\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 38935,
+  "kind": "issue",
+  "title": "pm-dispatch: seat-lifecycle hand-over lines read as reserving a card for a sibling seat; align them with the claim-only rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T13:42:46Z",
+  "updated_at": "2026-12-01T14:05:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38935",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed from review findings on PR #38927 (contract review 7312969633 ③, L1 7312981991). Grading: area:fleet · Task · p3 · domain:skills · reach: seats deciding whether a released card is free.\n\n## 维护者速读\n\n- 问题：你刚批准写进技能的规则是「只有负责人和未释放的认领占卡，交接评论不占卡」。可技能里讲座位下班交接的两句话，还写着把卡「留给兄弟座位」，读起来像预留。\n- 改什么：把这两句改成「回队，任何座位开工时认领」，和新规则一致；不改流程。\n- 要你做的：无，这是落实你已经定下的规则。\n\n## What\n\n`.claude/skills/pm-dispatch/references/seat-lifecycle.md` on `main`:\n\n- line 37: 「收班 = 状态 flush + 在飞 `Release:`+`Resume-from:` 回队待兄弟席、不等落地」\n- line 42: 「下班席(…)的在飞归同车道在线兄弟席」\n\nBoth have the reservation shape of the 2026-12-01 incident (release 7272899889 on #37767 left five cards unclaimed but read as reserved for one seat). They do not contradict the new line in `execution-duties.md` 〈认领〉 (PR #38927, ruling quoted on #38916), but they invite the misreading.\n\n## Ask\n\nReword both so a released card returns to the queue and is claimed by whichever seat starts it; a sibling seat may be named as the natural taker, never as a holder. No file grows past its ratchet row.\n\n## Done when\n\n- [ ] Lines 37 and 42 no longer read as reserving a card for a seat.\n- [ ] PR body: `Rule-change: ruled`, `Ruling-ref:` the maintainer's 「写进技能」 choice as recorded on #38916.\n- [ ] No script or guard changes.\n\nRefs #38916, PR #38927."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 38925,
+  "kind": "issue",
+  "title": "cli: after `os migrate meta --from 18`, a project with a committed access-matrix.json fails `os build` with \"Access matrix drift\" on the migration's own `viewAllFields` edits, and nothing tells the user to run `--update-access-matrix`",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T13:22:36Z",
+  "updated_at": "2026-12-01T14:08:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38925",
+  "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect, reproduced through the public entry (`os build` after `os migrate meta`) · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:cli · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18.x project with a committed access matrix and a View All / Modify All entry, measured on the 18.6.0 showcase · evidence: measured.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · B2\n\n## Business reason\n\nOn the GA path the user does exactly what the tool says, and the next step, `os build`, stops on a gate that neither the tool, the v19 page nor the upgrade guide mentions. The drift is the migration's own output, so the user has to guess whether the build is reporting a real permission change or the upgrade itself.\n\n## Reproduction (measured 2026-12-01, framework `ea6e312a`)\n\n1. 18.6.0 showcase (it commits an access matrix), pins bumped to `19.0.0-next.3`.\n2. `os migrate meta --from 18`; apply its 138 mechanical edits, among them 5 `viewAllFields: true` additions.\n3. `os validate` green (after the listed validation-message brace fix).\n4. `os build` fails: \"Access matrix drift\", naming the 5 `viewAllFields` additions.\n5. `os build --update-access-matrix` regenerates it; build green.\n\n## Expected\n\n1. When the applied edits change what the committed access matrix records, `os migrate meta` (dry run and `--write`) says so and prints the next step: `os build --update-access-matrix`, then review and commit the matrix diff.\n2. The v19 page and the upgrade guide carry the same step in the upgrade loop.\n\n## Reader\n\nThe domain:cli lane dev who owns `os migrate meta`'s next-step output (and `compile.ts`'s `update-access-matrix` flag); the docs line rides the v19 docs card filed from the same record.\n\n## Dedupe\n\nSearches (open and closed):\n- `\"access matrix drift\"` → 10 hits, none on an upgrade;\n- `\"update-access-matrix\" migrate` → 2 hits, both closed (#27377 sweep, #24446 access-class comparison);\n- `access-matrix.json upgrade` → 12 hits, none open on this.\n\nNo open card covers it.\n\nRelated: #36055, #38907 (section B)."
+}

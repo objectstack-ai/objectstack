@@ -1,0 +1,35 @@
+{
+  "number": 38887,
+  "kind": "pull_request",
+  "title": "test(app-shell): the hooks panel's AI-draft discard case waits out the AI label instead of reading it once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "huangyiirene",
+    "id": 7665279,
+    "type": "User"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T09:25:51Z",
+  "updated_at": "2026-12-01T10:39:47Z",
+  "closed_at": "2026-12-01T10:39:45Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T10:39:45Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38887",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xNzHbYk18yx89SKfqeJ2c9k)_\n\nFixes #38877\n\n## What changes\n\n`ui/packages/app-shell/src/views/studio-design/ObjectHooksPanel.aiDraftNotice-36660.test.tsx`, case\n\"discard with nothing unsaved asks nothing, drops that one hook's draft at its package, and the live hook is back\":\nthe last check, a synchronous `expect(screen.queryByText('Guard (AI)')).toBeNull()`, becomes\n`await waitFor(() => expect(screen.queryAllByText('Guard (AI)')).toHaveLength(0), { timeout: 8000 })`.\nThis is the same wait the sibling case (\"discard over an unsaved edit, confirmed\") already uses. Test only:\nno product code changes, and no changeset.\n\n## Why\n\nThe 4-hourly full run on `6d163f41` ([run 46603840101](https://github.com/objectstack-ai/objectstack/actions/runs/46603840101),\n`Test UI (11/16)`) failed this case at line 170: `Found multiple elements with the text: Guard (AI)`. The two elements\nCI printed are a 12px `span` and the open hook's header `div`.\n\n**No commit in the card's range causes it.**\n\n- The test passes alone at `6d163f41` (3/3).\n- The whole `Test UI` shard 11/16 run locally at `6d163f41` (`vitest run --shard=11/16`) passes: 452 passed, 1 skipped,\n  the same 453 files CI ran.\n- The test's import graph (209 modules, an esbuild metafile walk with bare imports external) does not contain\n  `ResourceEditPage.tsx`, the only file #38860 changes, so the triage's first suspect is cleared. The only file the range\n  `00f97b30..6d163f41` touches inside that graph is `useNavTargetLabel.ts` (#38856). It arrives through the inspector\n  registry, and the hooks panel never renders it. `94d552cb` and `6d163f41` give this test the same tree, so a commit\n  bisect has nothing to find.\n\n**The race.** After the discard, `discardAiDraft` clears the AI mark and bumps the list nonce. The list re-read then\n`setListed`s the published row, and that commit draws the list row as \"Guard\". The open hook is re-buffered by the\ninstall effect (`useEffect` on `[selected, hooks, refusedHooks]` in `objectHooksBuffer.ts`), which runs one commit later.\n`findAllByText('Guard')` resolves on the first commit. I logged the DOM at that point on three runs, and every run showed\nthe same thing:\n\n```\n'Guard'      -> <span class=\"min-w-0 flex-1 truncate font-medium\">Guard</span>\n'Guard (AI)' -> <span class=\"min-w-0 flex-1 truncate text-[12px] font-medium\">Guard (AI)</span>\n                <div class=\"mt-1 truncate text-sm font-medium\" title=\"Guard (AI)\">Guard (AI)</div>\nnotice present: false\n```\n\nThese are exactly the two elements in the CI failure. The next line, `waitFor` on the notice, passes on its first check,\nso the case passed only when that wait's closing `setTimeout(0)` drain let React's scheduler (`setImmediate`) flush the\neffect first. On a loaded runner the timer can come first.\n\n**Forced.** I preloaded a module into the vitest workers (`NODE_OPTIONS=--import`) that delays `setImmediate` by 30 ms,\nso React's scheduled work lands after a `setTimeout(0)`, the order a loaded runner can give:\n\n| | forced | normal |\n|---|---|---|\n| before (main) | 1 failed, 6 passed: the same `Found multiple elements … Guard (AI)` at line 170 | 7 passed |\n| after (this PR) | 7 passed | 7 passed (3 runs) |\n\nThe one-commit gap between the list and the buffer is a passing frame the user never acts in, so the product stays\nas it is.\n\n## Verification\n\n- The file, normal: 7/7, three runs.\n- The file under the forced ordering: 7/7 (main: 1 failed, the CI error).\n- eslint on the file: exit 0.\n- Commit trailer check (pre-push): passed.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (none added)\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint on the touched file)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (test only: publishes nothing)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

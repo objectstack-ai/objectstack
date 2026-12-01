@@ -1,0 +1,30 @@
+{
+  "number": 38905,
+  "kind": "issue",
+  "title": "service-automation: move AutomationEngine's state into the modules that use it and retire the facade scaffolding (host block, doubled signatures and docblocks)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T11:30:04Z",
+  "updated_at": "2026-12-01T12:59:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38905",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ③ (a task the maintainer directed) · Source: maintainer — in seat repo:objectstack@os-justin's session, verbatim: 「我们是元数据运行引擎，客户不会调用我们的库吧？」 then 「为什么不直接处理」; ruling recorded on #38667 (comment 7309703845). ⛔ Not a claim.\n\n## 维护者速读\n\n- 要做什么：#38667 只把 engine 的方法搬进了 8 个 facet，状态仍全在 engine 上，facet 通过 host 块回读（105 个状态字段读取 + 138 个方法回调）。本卡把状态真正挪进使用它的模块，删掉 host 块与两边重复的签名和注释。\n- 为什么现在能做：维护者裁定 `AutomationEngine` 的发布声明不是客户契约，不再要求 d.ts 字节不变。\n- 不做会怎样：拆分后的 8 个文件仍是同一个大对象，耦合没减，还多了约 2,600 行脚手架要维护。\n- 要你做什么：无。\n\n## Measured (PR #38889 head `8b19bf8bbfdf`)\n\n- Host blocks in `engine.ts` (the `static { … }` at line 7469): 8 facets read **105** engine state getters and call back **138** engine methods. Largest: flowSlots 26 + 29, registration 19 + 39, extensions 16 + 21, run 9 + 26.\n- **56** distinct state fields are read by facets; **23** of them by two or more facets. The heaviest overlap is one cluster: `flows`, `flowSlots`, `flowVersionHistory`, `flowArms`, `flowStatusDisabled`, `policyDisabledFlows`, `sharedSlotTriggerWarned`, and the four `subflow*DeclinedFlows` sets are each read by registration + enablement + flowSlots (some by more). `store`, `executionLogs`, `suspendedRuns`, `maxLogSize` sit across dispatch / run / resume / flowSlots. `nodeExecutors`, `nodeTypeVocabularySealed`, `flowRefusals`, `connectors` across extensions / registration / flowSlots.\n- So the current eight facets cut along method themes, not state ownership; the state-ownership clusters look closer to three or four (a flow catalogue; runs and suspensions; node and connector extensions), to be confirmed by step 1.\n- `engine.ts` declares 213 TS `private` members; each appears by name in the emitted `.d.ts`, which is why the byte-identity constraint (now lifted) forbade any state move.\n- Re-check: `git show <head>:packages/services/service-automation/src/engine.ts | grep -nE \"Host\\.install\"` (8 hits) and count `get \\w+\\(\\)` per block.\n\n## Scope\n\n1. **Step 1, no code:** a state-ownership map posted on this card — every engine field, its writers and readers by module — and the cluster plan (which module owns which state, the narrow dependencies between them, construction order in the engine). The seat reviews it before step 2.\n2. **Step 2…n, one PR per cluster** (target ≤ ~1,000 changed lines each): the cluster's module owns its state and receives its dependencies in its constructor; `AutomationEngine` composes the modules and keeps one-line delegations for its public methods; the cluster's host entries are deleted; its docblocks live once (on the module, or on the engine method — one copy, not two). Each PR carries behaviour tests for the moved paths (the move verifier no longer applies once state moves).\n3. **End state:** the facet host mechanism (`engine-facet-hosts.ts` and the `static` host block) is gone; `engine.ts` is a composition root; the registered `engine.ts` ceiling row is lowered to the measured size.\n\nConstraints: `IAutomationService`, `ConnectorRegistrySurface` and the spec's flow contracts unchanged; workspace type check green (every in-repo caller compiles). Public `AutomationEngine` method signatures stay as they are by default (in-repo churn only), not as a contract. No new gate.\n\nBusiness reason: the automation engine is the core runtime of the workflow area; every workflow card (#38875, #38876 and the ones after) edits it. Real modules cut the cost and conflict surface of each of those edits; the scaffolding would otherwise be paid on every one.\n\nReader: seat repo:objectstack@os-justin dispatches it to os-dev once #38667 closes; step 1 first.\n\nDedupe: `AutomationEngine state facet host` (29 hits: #38667 open, the parent move; #25222 closed, the earlier move-only split; the rest closed and unrelated), `service-automation engine split` open (7 hits: #38667; #38876, #32062, #31763 unrelated; seat posts). No open card covers moving state.\n\nGrading: area:workflow · Task · severity n/a (structural; no defect) · reach n/a — not a defect card · evidence: measured on #38889's head · Suggested-grade: p2.\n\nBlocked-by: #38667"
+}

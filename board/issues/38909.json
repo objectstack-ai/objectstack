@@ -1,0 +1,35 @@
+{
+  "number": 38909,
+  "kind": "pull_request",
+  "title": "chore(pm): register retired seat number repo:objectstack#3 → os-steve in seat-numbers",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T11:57:06Z",
+  "updated_at": "2026-12-01T12:33:05Z",
+  "closed_at": "2026-12-01T12:33:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T12:33:03Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38909",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9DvcGhostmfvXpnbnGbb6bg)_\n\n## What this row does\n\nThe seat that signs as `repo:objectstack#3` (account `os-steve`, seat post #34584) is renaming to `repo:objectstack@os-steve`. The seat-post protocol has a renaming seat land its retired number's row in `scripts/pm/seat-numbers.mjs` first, and rename only after that PR merges.\n\nThis PR adds that one row to `SEAT_NUMBER_ACCOUNTS`:\n\n```js\nObject.freeze({ lane: 'repo:objectstack', number: 3, account: 'os-steve' }),\n```\n\nWith it, every reader that imports the table (card-pick, check-half-states, check-handover, check-owed-reviews, check-skill-line-ratchet, fleet-roster, fleet-write/execute, record-recognisers, round-open) resolves the old numbered name, still present in past signatures, claims and posts, to the `os-steve` account instead of treating it as an unknown seat.\n\nSurface: `scripts/pm/seat-numbers.mjs` only (1 file, +3 −1). Internal PM tooling, no published surface, so `skip-changeset`. Not a governed path.\n\nPart of #38415\n\n## Gates\n\nEach importer's self-test, run on this head, exit code read directly (not through a pipe):\n\n| Command | Exit |\n|:--|:--|\n| `node scripts/pm/card-pick.mjs --self-test` | 0 |\n| `node scripts/pm/check-half-states.mjs --self-test` | 0 |\n| `node scripts/pm/check-handover.mjs --self-test` | 0 |\n| `node scripts/pm/check-owed-reviews.mjs --self-test` | 0 |\n| `node scripts/pm/check-skill-line-ratchet.mjs --self-test` | 0 |\n| `node scripts/pm/fleet-roster.mjs --self-test` | 0 |\n| `node scripts/pm/fleet-write/execute.mjs --self-test` | 0 |\n| `node scripts/pm/record-recognisers.mjs --self-test` | 0 |\n| `node scripts/pm/round-open.mjs --self-test` | 0 |\n\nThe importer list was confirmed with `grep -rln seat-numbers scripts .claude --include=*.mjs`: these nine plus the table itself.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmPor5RrSQq1mbKKPgc\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z -->"
+}

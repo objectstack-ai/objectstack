@@ -1,0 +1,31 @@
+{
+  "number": 38900,
+  "kind": "issue",
+  "title": "pm: check a contract review record against its template when it is written, so off-template verdict phrasing is refused at authoring",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T10:55:37Z",
+  "updated_at": "2026-12-01T11:05:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38900",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\n## Problem\n\nThe weekly governed-merge audit (card #38863, PR #38896) found 8 contract review records whose verdict lines are off the template the reviewer is handed, so the queue guard's reader cannot read them:\n\n- `must-fix 0 · should-fix 0` instead of `No must-fix, no should-fix.`\n- `S1 closed.` and `F1 (must-fix on SHA): fixed.` instead of `S1: closed`\n\nThe template already spells both forms (`scripts/pm/record-recognisers.mjs`, the reviewer template block, lines 2555–2559 on `197e3ff3b`). Today the gap shows only after the fact: the queue refuses a seat landing on such a record, and the audit lists it as a breach.\n\n## Decision already taken\n\nDo not widen the reader. The audit and the queue read records through one reader, and the queue's acceptance is a contract we own on both ends (AGENTS.md Prime Directive #12: reject off-spec input at authoring, never accept a dialect). PR #38896's body, section \"Recommendation\", gives the reasoning; its L1 asked the seat to file this card.\n\n## Ask\n\nWhen a `## Contract review` record is written through the relay (`post-stamped.mjs`, and any other write path that posts such a record), run the same reader the queue guard uses on the body and refuse it, with the template line it should have used, when its verdict lines do not read. The reviewer then fixes the record while it can still be fixed.\n\n## Done when\n\n- Posting a record with any of the three phrasings above is refused at write time, naming the template form.\n- A record on the template is accepted unchanged.\n- No recogniser in `record-recognisers.mjs` accepts a new phrasing.\n\n## Scope note\n\nTouches `scripts/pm/**` write paths; if it touches `record-recognisers.mjs` it is Tier H (always-H instrument). Priority p3: after PR #38896 the 12 #34178 rows clear on the enqueue leg, so this matters only for seat landings, where the queue already refuses the phrasing.\n\nRefs #38863, #34178, PR #38896."
+}
