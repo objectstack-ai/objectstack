@@ -397,7 +397,9 @@ export interface ApprovalRequestRow {
      *
      * - `step` — the run's latest request, when that is a later one than
      *   this request: a request of the same `flow_run_id` opened after this
-     *   one, on any node (a later round of this request's own node too). A
+     *   one was decided, on any node (a later round of this request's own node
+     *   too). A request of the run opened while this one was still pending (a
+     *   node that fans out to two approval steps) is not a later one. A
      *   pending one wins over a decided one. Absent when no later request was
      *   opened in that run, so the approval stands at this request as far as
      *   the run's own requests tell. A request a `subflow` body or a `map`
@@ -423,10 +425,12 @@ export interface ApprovalRequestRow {
      *   last decision the record's approval took. `false` means "not known to
      *   have stopped": the run is still going, is a child run, ran a body that
      *   can start a child run, ran a body other than the one armed now,
-     *   recorded no checksum (it finished before runs kept one, or resumed on
-     *   another body when the one it started on could no longer be found),
-     *   was opened before the platform recorded which runs are root runs, or
-     *   cannot be read.
+     *   recorded no checksum (it finished before runs kept one, its body could
+     *   not be hashed, it was parked before runs kept one and its pause pinned
+     *   none, it resumed on another body when the one it started on could no
+     *   longer be found, or it failed after a resume and can still be
+     *   restored), was opened before the platform recorded which runs are root
+     *   runs, or cannot be read.
      *
      * Absent when nothing past this request is known: no later request was
      * opened and the approval is not known to have ended, or several later
