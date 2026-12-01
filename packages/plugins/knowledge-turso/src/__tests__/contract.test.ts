@@ -29,6 +29,7 @@ for (const kind of ['memory', 'file'] as const) {
         dropSource: true,
         keywordLeg: true,
         retrieval: true,
+        embedQuery: true,
       },
     });
   });

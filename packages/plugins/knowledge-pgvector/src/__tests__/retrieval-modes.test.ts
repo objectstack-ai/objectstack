@@ -135,12 +135,18 @@ describe('knowledge-pgvector: a question vector the service hands', () => {
     expect(vector).toHaveLength(embedder.dimensions);
   });
 
-  it('a handed queryVector is the one bound into the ranking, and the embedder is not called', async () => {
+  it('a handed queryVector is asked once, its answer is the one bound into the ranking, and the embedder is not called', async () => {
     const store = paramPool();
     const embedder = new FakeEmbedder();
     const adapter = new PgvectorKnowledgeAdapter({ pool: store.pool, embedder });
     const handed = await new FakeEmbedder().embed(['basalt column']).then(([v]) => v!);
-    await adapter.search('granite quarry', { source, topK: 5, index: { fingerprint: 'fp' }, queryVector: handed });
+    let asked = 0;
+    const queryVector = async (): Promise<readonly number[]> => {
+      asked += 1;
+      return handed;
+    };
+    await adapter.search('granite quarry', { source, topK: 5, index: { fingerprint: 'fp' }, queryVector });
+    expect(asked).toBe(1);
     expect(embedder.calls).toBe(0);
     expect(store.rankingParams).toHaveLength(1);
     expect(store.rankingParams[0]).toContain(`[${handed.join(',')}]`);
@@ -152,7 +158,7 @@ describe('knowledge-pgvector: a question vector the service hands', () => {
   it('a handed queryVector of another width is refused, as a vector the embedder answered is', async () => {
     const adapter = new PgvectorKnowledgeAdapter({ pool: paramPool().pool, embedder: new FakeEmbedder() });
     const refused = await adapter
-      .search('granite', { source, topK: 5, index: { fingerprint: 'fp' }, queryVector: [1, 0] })
+      .search('granite', { source, topK: 5, index: { fingerprint: 'fp' }, queryVector: async () => [1, 0] })
       .catch((e: unknown) => e);
     expect(String((refused as Error).message)).toContain('2-wide query vector');
   });
