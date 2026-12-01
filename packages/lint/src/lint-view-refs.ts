@@ -240,6 +240,10 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       indexForObject(it.object ?? object, it.name, 'list');
     }
     for (const col of collisions) {
+      // [ADR-0159 D7] Only a list view's rename moves a reference: the form the
+      // expander reads out of a retired container slot is served as no form
+      // from protocol 19, so nothing resolves through the name it lost.
+      if (col.viewKind !== 'list') continue;
       findings.push({
         where: `object '${object}' · view key '${col.key}'`,
         // [#22161] One verdict; the shared namespace and which references

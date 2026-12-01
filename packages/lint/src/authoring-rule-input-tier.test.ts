@@ -242,20 +242,29 @@ describe('premise 3 (FALSE): "the `visibleOn` alias survives until the parse"', 
   //     (`runAuthoringRules('lint', …)` over the normalized tier). There a
   //     predicate under a retired key is nobody's verdict, by design — pinned
   //     below as that door's reading, beside a canonical control.
+  //
+  // [ADR-0159 D9] The two form sites are a `forms[]` item's section and its
+  // field entry: a form is its own item from protocol 19, and the container
+  // slots these sites stood on under 18 (`form`, `formViews.<key>`) are
+  // refused by the parse at their own keys, before any alias key is read.
   /** The three alias sites, each carrying `predicate` under its RETIRED key. */
   const aliasSitesWith = (predicate: string): Array<[string, AnyRec]> => [
-    ['views[].form.sections[]', {
+    ['forms[].sections[]', {
       manifest,
-      views: [{
-        name: 'tier_form',
-        form: { type: 'simple', sections: [{ label: 'S', visibleOn: predicate, fields: [{ field: 'name' }] }] },
+      forms: [{
+        name: 'tier_task.intake',
+        object: 'tier_task',
+        type: 'simple',
+        sections: [{ label: 'S', visibleOn: predicate, fields: [{ field: 'name' }] }],
       }],
     }],
-    ['views[].formViews.edit.sections[]', {
+    ['forms[].sections[].fields[]', {
       manifest,
-      views: [{
-        name: 'tier_form2',
-        formViews: { edit: { type: 'simple', sections: [{ label: 'S', visibleOn: predicate, fields: [{ field: 'name' }] }] } },
+      forms: [{
+        name: 'tier_task.edit',
+        object: 'tier_task',
+        type: 'simple',
+        sections: [{ label: 'S', fields: [{ field: 'name', visibleOn: predicate }] }],
       }],
     }],
     ['pages[].regions[].components[]', {
@@ -323,9 +332,16 @@ describe('premise 3 (FALSE): "the `visibleOn` alias survives until the parse"', 
     // says so from the far side of the retirement.
     const bare = {
       manifest,
-      views: [{
-        name: 'tier_form3',
-        form: { type: 'simple', sections: [{ label: 'S', visibleWhen: "status == 'active'", fields: [{ field: 'name' }] }] },
+      objects: [{
+        name: 'tier_task',
+        label: 'Task',
+        fields: { name: { type: 'text', label: 'Name' }, status: { type: 'text', label: 'Status' } },
+      }],
+      forms: [{
+        name: 'tier_task.review',
+        object: 'tier_task',
+        type: 'simple',
+        sections: [{ label: 'S', visibleWhen: "status == 'active'", fields: [{ field: 'name' }] }],
       }],
     };
     const cli = quietly(() => cliTierFor(structuredClone(bare)));

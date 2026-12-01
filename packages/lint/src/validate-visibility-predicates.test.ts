@@ -278,27 +278,24 @@ describe('the layer a site declares for itself (#7815)', () => {
   });
 
   it('derives per SITE, not per stack — one entry can carry both kinds', () => {
-    // `formViews.<key>` sub-containers each declare their own `data`, so a
-    // stack-level layer would be wrong for one of these two no matter which
-    // value it took.
+    // A schema-bound form view declares its own `data`, and a `forms[]` item
+    // binds a business object by `object` (ADR-0159 D2), so a stack-level layer
+    // would be wrong for one of these two no matter which value it took.
     const stack = {
       views: [{
-        name: 'mixed',
+        name: 'meta',
+        data: { provider: 'schema', schemaId: 'field' },
+        sections: [{ fields: [{ field: 'a', visibleWhen: "data.type == 'grid'" }] }],
+      }],
+      forms: [{
+        name: 'account.live',
         object: 'account',
-        formViews: {
-          meta: {
-            data: { provider: 'schema', schemaId: 'field' },
-            sections: [{ fields: [{ field: 'a', visibleWhen: "data.type == 'grid'" }] }],
-          },
-          live: {
-            sections: [{ fields: [{ field: 'b', visibleWhen: "data.type == 'grid'" }] }],
-          },
-        },
+        sections: [{ fields: [{ field: 'b', visibleWhen: "data.type == 'grid'" }] }],
       }],
     };
     const findings = validateVisibilityPredicates(stack);
     expect(findings.map((f) => f.rule)).toEqual([VISIBILITY_ROOT_MISLAYERED]);
-    expect(findings[0].path).toBe('views[0].formViews.live.sections[0].fields[0]');
+    expect(findings[0].path).toBe('forms[0].sections[0].fields[0]');
   });
 
   it('`opts.layer` still governs every site that declares no data source', () => {
@@ -468,55 +465,64 @@ describe('visibility-bare-identifier (#6128 / #5149 requirement 3)', () => {
 
   // ── The traversal the rule was measured against ─────────────────────
   //
-  // `os build` on examples/app-showcase emits its single view-form predicate at
-  // `views[0].formViews.edit.sections[0].fields[6].visibleWhen`: on the runtime
-  // app shape a `views[]` entry is a view CONTAINER, and `sections` live under
-  // `form` / `formViews.<key>`. Reading only `views[].sections` reported clean
-  // on that stack — an `error`-level gate that cannot fire on the shape #5149's
-  // own repro used (an object create dialog's `type: 'tabbed'` form view).
+  // Under protocol 18 `os build` on examples/app-showcase emitted its single
+  // view-form predicate at
+  // `views[0].formViews.edit.sections[0].fields[6].visibleWhen`: a `views[]`
+  // entry was a view CONTAINER, and `sections` lived under `form` /
+  // `formViews.<key>`. Reading only `views[].sections` reported clean on that
+  // stack — an `error`-level gate that could not fire on the shape #5149's own
+  // repro used.
+  //
+  // [ADR-0159 D9] From protocol 19 a real stack carries its forms as `forms[]`
+  // items, so that is the site these cases reach. A view container holds lists
+  // only, and its retired `form` / `formViews` slots are no site.
   describe('reaches the form views a real stack actually carries', () => {
-    it('a container\'s named `formViews.<key>` — the shape app-showcase emits', () => {
+    it('a `forms[]` item — the shape app-showcase emits', () => {
       const stack = {
         views: [
           {
             name: 'showcase_task',
             list: { type: 'grid' },
-            formViews: {
-              edit: { type: 'simple', sections: [{ fields: [{ field: 'notes', visibleWhen: "priority == 'urgent'" }] }] },
-            },
+          },
+        ],
+        forms: [
+          {
+            name: 'showcase_task.edit',
+            object: 'showcase_task',
+            type: 'simple',
+            sections: [{ fields: [{ field: 'notes', visibleWhen: "priority == 'urgent'" }] }],
           },
         ],
       };
       expect(bareFindings(stack).map((f) => f.path)).toEqual([
-        'views[0].formViews.edit.sections[0].fields[0]',
+        'forms[0].sections[0].fields[0]',
       ]);
     });
 
-    it('names the sub-container in `where`, so two form views are distinguishable', () => {
+    it('names the form in `where`, so two forms of one object are distinguishable', () => {
       const stack = {
-        views: [
-          {
-            object: 'showcase_task',
-            formViews: {
-              edit: { sections: [{ visibleWhen: 'approved', fields: [] }] },
-              tabbed: { sections: [{ visibleWhen: 'approved', fields: [] }] },
-            },
-          },
+        views: [{ object: 'showcase_task', list: { type: 'grid' } }],
+        forms: [
+          { name: 'showcase_task.edit', object: 'showcase_task', sections: [{ visibleWhen: 'approved', fields: [] }] },
+          { name: 'showcase_task.tabbed', object: 'showcase_task', sections: [{ visibleWhen: 'approved', fields: [] }] },
         ],
       };
-      // No `name` on the container (the emitted-artifact shape) — it falls back
-      // to the `object` binding, and the surface tells the two forms apart.
       expect(bareFindings(stack).map((f) => f.where).sort()).toEqual([
-        'view "showcase_task" · formViews.edit',
-        'view "showcase_task" · formViews.tabbed',
+        'form "showcase_task.edit"',
+        'form "showcase_task.tabbed"',
       ]);
     });
 
-    it('a container\'s DEFAULT `form`', () => {
+    it('a container\'s retired `form` and `formViews` slots are no site (ADR-0159 D7)', () => {
+      // The parse refuses both keys by name. Paired with a form item carrying
+      // the same predicate, so the silence on the slots is a verdict about the
+      // slots and not about an unread stack.
+      const section = { visibleWhen: 'approved', fields: [] };
       const stack = {
-        views: [{ name: 'v', form: { sections: [{ visibleWhen: 'approved', fields: [] }] } }],
+        views: [{ name: 'v', form: { sections: [section] }, formViews: { edit: { sections: [section] } } }],
+        forms: [{ name: 'task.intake', object: 'task', sections: [section] }],
       };
-      expect(bareFindings(stack).map((f) => f.path)).toEqual(['views[0].form.sections[0]']);
+      expect(bareFindings(stack).map((f) => f.path)).toEqual(['forms[0].sections[0]']);
     });
 
     it('a bare form view whose `sections` sit at the top (the `defineMetadataForm` shape)', () => {
@@ -524,12 +530,13 @@ describe('visibility-bare-identifier (#6128 / #5149 requirement 3)', () => {
       expect(bareFindings(stack).map((f) => f.path)).toEqual(['views[0].sections[0]']);
     });
 
-    it('a name-keyed `views` map reports the KEY, not a synthetic index', () => {
-      const stack = {
-        views: { task_form: { formViews: { edit: { sections: [{ visibleWhen: 'approved', fields: [] }] } } } },
-      };
-      expect(bareFindings(stack).map((f) => f.path)).toEqual([
-        'views.task_form.formViews.edit.sections[0]',
+    it('a name-keyed collection reports the KEY, not a synthetic index', () => {
+      const section = { visibleWhen: 'approved', fields: [] };
+      expect(bareFindings({ views: { task_form: { sections: [section] } } }).map((f) => f.path)).toEqual([
+        'views.task_form.sections[0]',
+      ]);
+      expect(bareFindings({ forms: { task_intake: { object: 'task', sections: [section] } } }).map((f) => f.path)).toEqual([
+        'forms.task_intake.sections[0]',
       ]);
     });
 
@@ -1155,12 +1162,13 @@ describe('visibility-predicate-syntax (#6253)', () => {
       expect(syntaxFindings(formStack({ dialect: 'cel', source: 'country === "USA"' }))).toHaveLength(1);
     });
 
-    it('reaches a container\'s `formViews.<key>` — the shape a real stack emits', () => {
+    it('reaches a `forms[]` item — the shape a real stack emits', () => {
       const stack = {
-        views: [{ object: 'showcase_task', formViews: { edit: { sections: [{ fields: [{ field: 'n', visibleWhen: 'country === "USA"' }] }] } } }],
+        views: [{ object: 'showcase_task', list: { type: 'grid' } }],
+        forms: [{ name: 'showcase_task.edit', object: 'showcase_task', sections: [{ fields: [{ field: 'n', visibleWhen: 'country === "USA"' }] }] }],
       };
       expect(syntaxFindings(stack).map((f) => f.path)).toEqual([
-        'views[0].formViews.edit.sections[0].fields[0]',
+        'forms[0].sections[0].fields[0]',
       ]);
     });
 
@@ -1879,11 +1887,12 @@ describe('visibility-predicate-has-argument (#25281)', () => {
       expect(hasArgFindings(formStack({ dialect: 'cel', source: 'has(status)' }))).toHaveLength(1);
     });
 
-    it('reaches a container\'s `formViews.<key>`', () => {
+    it('reaches a `forms[]` item', () => {
       const stack = {
-        views: [{ object: 'showcase_task', formViews: { edit: { sections: [{ fields: [{ field: 'n', visibleWhen: 'has(status)' }] }] } } }],
+        views: [{ object: 'showcase_task', list: { type: 'grid' } }],
+        forms: [{ name: 'showcase_task.edit', object: 'showcase_task', sections: [{ fields: [{ field: 'n', visibleWhen: 'has(status)' }] }] }],
       };
-      expect(hasArgFindings(stack).map((f) => f.path)).toEqual(['views[0].formViews.edit.sections[0].fields[0]']);
+      expect(hasArgFindings(stack).map((f) => f.path)).toEqual(['forms[0].sections[0].fields[0]']);
     });
   });
 });
