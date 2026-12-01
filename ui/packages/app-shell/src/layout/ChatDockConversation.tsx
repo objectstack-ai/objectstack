@@ -93,7 +93,7 @@ export interface ChatDockConversationProps {
    * `{ activePackageId }`, ui ADR-0057 Amendment A4). Absent → the drawer's
    * key, the product alone, and a create with no metadata.
    */
-  conversationScope?: { key: string; createMetadata?: Readonly<Record<string, unknown>> };
+  hostScope?: { key: string; createMetadata?: Readonly<Record<string, unknown>> };
   /**
    * objectstack#38454 — the one agent this body runs (the page's `ask`). A
    * target's agent is then not read, so no bare `/ai/ID` is resolved, and the
@@ -140,7 +140,7 @@ const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
  *
  * objectstack#38454 — the app's `ai:chat` page mounts this same body in its
  * full-window presentation, with its own key, agent, history rows, start and
- * hydration read (the props from {@link ChatDockConversationProps.conversationScope}
+ * hydration read (the props from {@link ChatDockConversationProps.hostScope}
  * on). With none of them the body is the drawer's, unchanged.
  */
 export function ChatDockConversation({
@@ -159,7 +159,7 @@ export function ChatDockConversation({
   shareOpen: shareOpenProp,
   onShareOpenChange,
   onShownConversationChange,
-  conversationScope,
+  hostScope,
   pinnedAgent,
   historyRowFilter,
   renderEmptyState,
@@ -216,7 +216,7 @@ export function ChatDockConversation({
     ? `${apiBase}/agents/${encodeURIComponent(activeAgent)}/chat`
     : undefined;
   const product = chatProductOfAgent(activeAgent);
-  const scope = activeAgent ? (conversationScope?.key ?? chatConversationScope({ product })) : undefined;
+  const scope = activeAgent ? (hostScope?.key ?? chatConversationScope({ product })) : undefined;
   const requestedConversationId = legacyConversationId ? undefined : target?.conversationId;
   const forceNew = Boolean(target?.fresh) && !requestedConversationId;
   // The user the conversation resolves for (none until the agent is known).
@@ -236,7 +236,7 @@ export function ChatDockConversation({
     activeId: requestedConversationId,
     activeRecord,
     forceNew,
-    createMetadata: conversationScope?.createMetadata,
+    createMetadata: hostScope?.createMetadata,
   });
   // #2450 — hand the pane only a scope-matched conversation. Switching agents
   // changes the scope while the dock stays mounted; until the hook

@@ -199,7 +199,7 @@ export function AppAskPage() {
     () => (activeId ? { conversationId: activeId } : { fresh: true }),
     [activeId],
   );
-  const conversationScope = React.useMemo(
+  const hostScope = React.useMemo(
     () => (packageId ? { key: askPageConversationScope(packageId), createMetadata: askPageCreateMetadata(packageId) } : undefined),
     [packageId],
   );
@@ -316,7 +316,7 @@ export function AppAskPage() {
           apiBase={apiBase}
           appPackageId={packageId}
           pinnedAgent="ask"
-          conversationScope={conversationScope}
+          hostScope={hostScope}
           historyRowFilter={historyRowFilter}
           target={target}
           onTargetChange={onTargetChange}
