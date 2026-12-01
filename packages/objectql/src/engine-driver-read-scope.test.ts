@@ -146,8 +146,9 @@ describe('[ADR-0131 D8] the driver read scope is the verdict the wall RECORDED o
     });
     await engine.find('ds_task', {}, { context: GROUP_MEMBER });
     // The recorded verdict (e.g. a delegator intersection) wins over the
-    // caller's own membership list.
-    expect(last('find')).toMatchObject({ tenantId: ORG_A, tenantIds: [ORG_B] });
+    // caller's own membership list, and the `tenantId` beside the union is a
+    // member of it, never the active organization the union does not hold.
+    expect(last('find')).toMatchObject({ tenantId: ORG_B, tenantIds: [ORG_B] });
   });
 
   it('a recorded `organization` is the driver\'s equality', async () => {
