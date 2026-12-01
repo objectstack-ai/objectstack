@@ -46,4 +46,4 @@ The one-line fix: run `os migrate meta --from 18 --write` and apply by hand the 
 
 **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
 
-<!-- adr-0087: already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms -->
+<!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
