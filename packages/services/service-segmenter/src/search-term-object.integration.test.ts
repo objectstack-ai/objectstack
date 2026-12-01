@@ -177,7 +177,11 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
   });
 
   it("maps a record onto the contract's entry one to one", async () => {
-    const { engine } = stack;
+    // Its own stack and its own rows: no order dependence on the cases above.
+    const { engine } = await boot();
+    for (const row of [{ term: '年假', kind: 'stop_word' }, { term: '是否', kind: 'stop_word', enabled: false }]) {
+      await engine.insert(OBJECT, row, { context: admin() } as never);
+    }
     const rows = (await engine.find(OBJECT, { where: { term: { $in: ['年假', '是否'] } }, context: SYS_CTX } as never)) as Array<Record<string, any>>;
     const entries: SegmenterEntry[] = rows.map((r) => ({
       term: r.term, kind: r.kind, purpose: r.purpose, enabled: Boolean(r.enabled),
