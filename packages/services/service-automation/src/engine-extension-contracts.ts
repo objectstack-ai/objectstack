@@ -1,14 +1,16 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * [#38667] The trigger, connector and flow-function extension contracts and the resolvers a host attaches: `FlowTriggerBinding`, `FlowTrigger`, the connector action and hold shapes, `FlowFunction*` and the `Flow*Resolver` types: top-level declarations of `engine.ts`, moved out of it whole.
- *
- * A MOVE, not a redesign: each declaration below is the text it had in
- * `engine.ts`, in the same order, comments and docblocks included, unedited
- * but for an `export` on a declaration another module now reads. `engine.ts`
- * re-exports every name it exported before, so `index.ts` and every module
- * that imports `./engine.js` read what they read.
- */
+// [#38667] The trigger, connector and flow-function extension contracts and the
+// resolvers a host attaches: `FlowTriggerBinding`, `FlowTrigger`, the connector
+// action and hold shapes, `FlowFunction*` and the `Flow*Resolver` types:
+// top-level declarations of `engine.ts`, moved out of it whole.
+//
+// A MOVE, not a redesign: each declaration below is the text it had in
+// `engine.ts`, in the same order, comments and docblocks included, unedited
+// but for an `export` on a declaration another module now reads. `engine.ts`
+// re-exports every name it exported before, so `index.ts` and every module
+// that imports `./engine.js` read what they read.
+
 import type { FlowFunctionEffect } from '@objectstack/spec/automation';
 import type { AutomationContext, Logger } from '@objectstack/spec/contracts';
 import type { Connector, ConnectorOrigin, ConnectorState } from '@objectstack/spec/integration';

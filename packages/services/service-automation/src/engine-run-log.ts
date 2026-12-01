@@ -1,14 +1,16 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * [#38667] The run log: the log and history bounds, `nestedChildRunId`, `chainEntryOf`, `AutomationEngineOptions`, `StepLogEntry`, `compactStepLogForHistory` and `ExecutionLogEntry`: top-level declarations of `engine.ts`, moved out of it whole.
- *
- * A MOVE, not a redesign: each declaration below is the text it had in
- * `engine.ts`, in the same order, comments and docblocks included, unedited
- * but for an `export` on a declaration another module now reads. `engine.ts`
- * re-exports every name it exported before, so `index.ts` and every module
- * that imports `./engine.js` read what they read.
- */
+// [#38667] The run log: the log and history bounds, `nestedChildRunId`,
+// `chainEntryOf`, `AutomationEngineOptions`, `StepLogEntry`,
+// `compactStepLogForHistory` and `ExecutionLogEntry`: top-level declarations of
+// `engine.ts`, moved out of it whole.
+//
+// A MOVE, not a redesign: each declaration below is the text it had in
+// `engine.ts`, in the same order, comments and docblocks included, unedited
+// but for an `export` on a declaration another module now reads. `engine.ts`
+// re-exports every name it exported before, so `index.ts` and every module
+// that imports `./engine.js` read what they read.
+
 import type {
     ExecutionLog,
     ExecutionStepMetrics,

@@ -1,14 +1,17 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-/**
- * [#38667] Resume and suspension: the resume refusal codes, the engine-built resume signal, `applyResumeSignal`, `SuspendedRun`, the terminal run statuses, `RunRecord`, the consumed-suspension and restore shapes, and `SuspendedRunStore`: top-level declarations of `engine.ts`, moved out of it whole.
- *
- * A MOVE, not a redesign: each declaration below is the text it had in
- * `engine.ts`, in the same order, comments and docblocks included, unedited
- * but for an `export` on a declaration another module now reads. `engine.ts`
- * re-exports every name it exported before, so `index.ts` and every module
- * that imports `./engine.js` read what they read.
- */
+// [#38667] Resume and suspension: the resume refusal codes, the engine-built
+// resume signal, `applyResumeSignal`, `SuspendedRun`, the terminal run
+// statuses, `RunRecord`, the consumed-suspension and restore shapes, and
+// `SuspendedRunStore`: top-level declarations of `engine.ts`, moved out of it
+// whole.
+//
+// A MOVE, not a redesign: each declaration below is the text it had in
+// `engine.ts`, in the same order, comments and docblocks included, unedited
+// but for an `export` on a declaration another module now reads. `engine.ts`
+// re-exports every name it exported before, so `index.ts` and every module
+// that imports `./engine.js` read what they read.
+
 import type { FlowRunSummary } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, ResumeSignal, ScreenSpec } from '@objectstack/spec/contracts';
 import type { FlowInnerRefusal } from '@objectstack/spec/api';
