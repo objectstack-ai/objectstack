@@ -6467,20 +6467,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // A failure the flow routed, at the top level of the run, on a node of
     // the set, after which no request of the approval opened. Read for a
     // paused run as for an ended one: a failure routed to a pause outside
-    // the set ended the approval as surely as one routed to an end. On a
-    // terminal run, among the steps it logged by its end (`endedAt`, #38988):
-    // a failure another branch of a fan-out logged after it is not one the
-    // flow went on from ({@link loggedAfterEnd}).
-    const routedFailure = (stop: string | undefined, endedAt?: unknown) => {
-      const ended = instantOf(endedAt);
-      return steps.find((s) => s?.status === 'failure'
-        && !s.parentNodeId
-        && typeof s.nodeId === 'string'
-        && s.nodeId !== stop
-        && standsBetweenSteps(stamp, flow, s.nodeId)
-        && !(instantOf(s.startedAt) < lastOpened)
-        && !loggedAfterEnd(s, ended));
-    };
+    // the set ended the approval as surely as one routed to an end.
+    const routedFailure = (stop: string | undefined) => steps.find((s) => s?.status === 'failure'
+      && !s.parentNodeId
+      && typeof s.nodeId === 'string'
+      && s.nodeId !== stop
+      && standsBetweenSteps(stamp, flow, s.nodeId)
+      && !(instantOf(s.startedAt) < lastOpened));
     const routedWhy = (s: RunStepRead) => `its node '${String(s.nodeId)}' failed between two steps, and the flow went on without asking the next step.`;
 
     if (status === 'paused') {
@@ -6539,7 +6532,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     const stop = stopOf(steps, status, run.completedAt);
-    const routed = routedFailure(stop, run.completedAt);
+    const routed = routedFailure(stop);
     if (routed) {
       return { answer: 'read', over: true, endedWhy: routedWhy(routed), endedAt: typeof routed.startedAt === 'string' ? routed.startedAt : undefined, children };
     }

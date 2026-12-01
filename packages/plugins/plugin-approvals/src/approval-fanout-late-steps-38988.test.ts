@@ -14,8 +14,9 @@
  *  - a run that reached an `end` (`completed` or `refused`) passed every
  *    successful step, a late one included: a `refused` end unwinds the fan-out
  *    as a failure does, and the other branches go on;
- *  - the routed-failure reading took a failure another branch logged after the
- *    run had ended for one the flow went on from.
+ *  - the routed-failure reading takes a failure another branch logged after the
+ *    run had ended for one the flow went on from. That reading is held for
+ *    the maintainer's ruling (the last describe records it as it stands).
  *
  * Real kernel, real ObjectQL engine, real automation engine, real approval
  * node, driver-sql on better-sqlite3 `:memory:`.
@@ -93,7 +94,8 @@ const FLOWS = [
       edge('fork', 'note'), edge('fork', 'late'), edge('note', 'refuse'), edge('late', 'second'), ...decided('second', 'end')]),
   // After the first step `fork` fans out: `note`, on the way to the end, fails
   // unrouted and ends the run; `late`, between the two steps, fails after it.
-  flow('fork_fail_twice', [step('first', 'approver'), mark('fork'), mark('note'), mark('late'), step('second', 'approver2')],
+  // Only the late branch could have led to `second`.
+  flow('fork_fail_both', [step('first', 'approver'), mark('fork'), mark('note'), mark('late'), step('second', 'approver2')],
     [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
       edge('fork', 'note'), edge('fork', 'late'), edge('note', 'end'), edge('late', 'second'), ...decided('second', 'end')]),
 ];
@@ -221,7 +223,7 @@ describe('[#38988] a suspension held in memory: a run cancelled where it waited 
   });
 });
 
-describe('[#38988] a refused fan-out run and the routed-failure reading ignore steps logged after the run ended', () => {
+describe('[#38988] a refused fan-out run: a step another branch completed after the refusal is not passed', () => {
   let h: Harness;
   beforeEach(async () => { h = await boot(); });
   afterEach(async () => { await h?.shutdown(); });
@@ -242,9 +244,53 @@ describe('[#38988] a refused fan-out run and the routed-failure reading ignore s
     expect(await field('crm_invoice', 'i_refuse')).toBe('pending');
     expect(await marks('i_refuse')).toEqual([true]);
   });
+});
 
-  it('a refused run: a failure another branch logged after the refusal is not one the flow went on from', async () => {
-    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline } = helpers(h);
+/**
+ * Held out of this change: the routed-failure reading still takes a failure
+ * another branch logged after the run had ended for one the flow went on
+ * from. Ignoring it would make the reconciler agree with the door below,
+ * `approved`, while the late branch was the only one that could have led to
+ * the next step, which was never asked. Whether a step that can follow from a
+ * branch still open at the run's end counts as between two steps is the
+ * maintainer's to rule. These pins record the reading as it stands, and are
+ * expected to change with that ruling.
+ */
+describe('[#38988, held] a failure another branch logged after the run ended: the reading as it stands', () => {
+  let h: Harness;
+  beforeEach(async () => { h = await boot(); });
+  afterEach(async () => { await h?.shutdown(); });
+
+  it('fork_fail_both: the door writes approved, the reconciler recalled, and the next step is never asked', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('note', async () => { await sleep(30); throw new Error('note failed'); });
+    h.during.set('late', async () => { await sleep(120); throw new Error('late failed'); });
+
+    // The reconciler, reading the whole stored log.
+    await start('fork_fail_both', 'crm_invoice', 'i_both_rec');
+    await withoutDoor(() => settle(decide('i_both_rec', 'approve', 'approver')));
+    const rec = await settled('i_both_rec', 'late');
+    expect(rec.run.status).toBe('failed');
+    expect(rec.run.steps.map((s: any) => [s.nodeId, s.status]).slice(-2)).toEqual([['note', 'failure'], ['late', 'failure']]);
+    expect(Date.parse(rec.run.steps.at(-1).completedAt), 'failed after the run ended').toBeGreaterThan(Date.parse(rec.run.completedAt));
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    // The door, judging as the failure ends the run.
+    await start('fork_fail_both', 'crm_invoice', 'i_both_door');
+    await settle(decide('i_both_door', 'approve', 'approver'));
+    await settled('i_both_door', 'late');
+
+    expect(await field('crm_invoice', 'i_both_rec'), 'the reconciler').toBe('recalled');
+    expect(await field('crm_invoice', 'i_both_door'), 'the door').toBe('approved');
+    for (const id of ['i_both_rec', 'i_both_door']) {
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+    }
+    const why = String((await timeline(String(rec.first.id))).at(-1)![2]);
+    expect(why, 'the reconciler names the late branch').toMatch(/its node 'late' failed between two steps/);
+  });
+
+  it('a refused run: a failure another branch logged after the refusal is read as one the flow went on from', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
     await start('fork_refuse_fail', 'crm_invoice', 'i_refuse_fail');
     h.during.set('late', async () => { await sleep(120); throw new Error('late failed'); });
     await withoutDoor(() => settle(decide('i_refuse_fail', 'approve', 'approver')));
@@ -254,29 +300,10 @@ describe('[#38988] a refused fan-out run and the routed-failure reading ignore s
     expect([late.nodeId, late.status]).toEqual(['late', 'failure']);
     expect(Date.parse(late.completedAt), 'failed after the run was refused').toBeGreaterThan(Date.parse(run.completedAt));
 
-    const judged = (await h.svc.reconcileMarkedApprovals()).judged;
-    expect(judged, 'the run reached its end: the approval was not abandoned').not.toHaveProperty('abandoned');
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+    expect(await field('crm_invoice', 'i_refuse_fail')).toBe('recalled');
     expect((await requestsOn('i_refuse_fail')).length, 'no later step opened').toBe(1);
-    const said = (await timeline(String(first.id))).map((t) => String(t[2] ?? ''));
-    expect(said.some((t) => t.includes("'late'")), 'the late branch is named nowhere').toBe(false);
-  });
-
-  it('a failed run: a second failure another branch logged after the run ended is not one the flow went on from', async () => {
-    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline } = helpers(h);
-    await start('fork_fail_twice', 'crm_invoice', 'i_twice');
-    h.during.set('note', async () => { await sleep(30); throw new Error('note failed'); });
-    h.during.set('late', async () => { await sleep(150); throw new Error('late failed'); });
-    await withoutDoor(() => settle(decide('i_twice', 'approve', 'approver')));
-    const { first, run } = await settled('i_twice', 'late');
-    expect(run.status).toBe('failed');
-    expect(run.steps.map((s: any) => [s.nodeId, s.status]).slice(-2)).toEqual([['note', 'failure'], ['late', 'failure']]);
-    expect(Date.parse(run.steps.at(-1).completedAt), 'failed after the run ended').toBeGreaterThan(Date.parse(run.completedAt));
-
-    // The run ended at `note`, past the last step and on the way to the end.
-    const judged = (await h.svc.reconcileMarkedApprovals()).judged;
-    expect(judged, 'the run stopped after the last step: the approval was not abandoned').not.toHaveProperty('abandoned');
-    expect((await requestsOn('i_twice')).length, 'no later step opened').toBe(1);
-    const said = (await timeline(String(first.id))).map((t) => String(t[2] ?? ''));
-    expect(said.some((t) => t.includes("'late'")), 'the late branch is named nowhere').toBe(false);
+    const why = String((await timeline(String(first.id))).at(-1)![2]);
+    expect(why, 'the late branch is named').toMatch(/its node 'late' failed between two steps/);
   });
 });
