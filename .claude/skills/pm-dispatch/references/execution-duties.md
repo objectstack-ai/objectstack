@@ -99,6 +99,8 @@
 - 档位与 effort 的取值只住本节末〈定档〉:认领、派发、开线程与起子代理前照它定,⛔ 不凭记忆。
 - 实施卡文件面 ⛔ 不含 `docs/adr/**`、`skills/**`、`SKILL.md`、`os-dev.md`:各立 `domain:skills` 卡。
 - 例外仅新增:枚举行(见 `domains/skills.md`)随实施卡同笔,派发令文件面只点该行。
+- 双向钉例外:必需门禁双向钉住 `docs/adr/**` 文本与代码同集、两半单独各被实测拒(派发令引两条拒因)⇒ 一卡一 PR 带门禁改动与该词表值的完整 ADR 描述,文件面点名 ADR 与节;Tier H,一次契约审核档 L2。
+- 只限被钉词表及其描述;任一半单独实测绿 ⇒ 照旧拆卡,dev 报分叉;⛔ 两向都不静默改道。
 - ADR 记账行(resolved by/修订注记)归落地席:ACCEPT 记 `carrier:` 注,合并后同轮在 open「ADR revisions, week of …」卡
   追加一行(ADR、节、原文所说、现在实情、落地 PR),无 open 卡则开下周卡;周卡以一个受管 `docs/adr/**` PR 落地。
 - 只收与 `main` 矛盾的 ADR 文本;纯补记 ⛔ 不立。
