@@ -6,7 +6,7 @@
 // server that says nothing keeps its historical default (usable).
 
 import { describe, it, expect } from 'vitest';
-import { isServiceUsable } from './useDiscovery';
+import { isServiceUsable, isRouteWithheld } from './useDiscovery';
 
 describe('isServiceUsable (ADR-0076 D12)', () => {
   it('absent entry → usable (pre-15.1 default preserved)', () => {
@@ -40,5 +40,29 @@ describe('isServiceUsable (ADR-0076 D12)', () => {
 
   it('fully honest available service → usable', () => {
     expect(isServiceUsable({ enabled: true, status: 'available', handlerReady: true })).toBe(true);
+  });
+});
+
+// objectstack#38849 — an optional `routes` key is present exactly when the
+// surface is served (ADR-0076 D12), so only a document that ANSWERED without
+// it licenses skipping a request; no document, or one with no `routes` map,
+// says nothing.
+describe('isRouteWithheld (objectstack#38849)', () => {
+  it('no document yet → not withheld (nothing is known)', () => {
+    expect(isRouteWithheld(null, 'approvals')).toBe(false);
+    expect(isRouteWithheld(undefined, 'approvals')).toBe(false);
+  });
+
+  it('a document with no routes map → not withheld', () => {
+    expect(isRouteWithheld({ name: 'x' }, 'approvals')).toBe(false);
+  });
+
+  it('a routes map without the key → withheld', () => {
+    expect(isRouteWithheld({ routes: { data: '/api/v1/data' } }, 'approvals')).toBe(true);
+    expect(isRouteWithheld({ routes: { approvals: '' } }, 'approvals')).toBe(true);
+  });
+
+  it('a routes map with the key → not withheld', () => {
+    expect(isRouteWithheld({ routes: { approvals: '/api/v1/approvals' } }, 'approvals')).toBe(false);
   });
 });

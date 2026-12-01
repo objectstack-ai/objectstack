@@ -88,9 +88,10 @@ import { assertFileConstraints } from './file-reference-lifecycle.js';
  *    `sys_attachment` insert's own two questions). For a file field, the
  *    parent-EDIT verdict the attach rule asks (`mayEditAttachmentParent`),
  *    the field's writability as the security service answers it, the field's
- *    own `readonly` declaration, and [#32734] whether a pending approval
- *    locks the record (`IApprovalService.getRecordLock`, the judgement the
- *    record-lock hook enforces). A conditional lock (`readonlyWhen`) has no
+ *    own `readonly` declaration, and [#32734, ADR-0162 D9] whether the
+ *    record is locked, by its closed state or by an approval (the data
+ *    layer's one lock read, `getRecordLock` on the engine; the refusal's
+ *    sentence is chosen by the lock's reason). A conditional lock (`readonlyWhen`) has no
  *    judgement a door can ask without writing, so it is judged when the link
  *    is used.
  *  - **Using a link.** The upload acts as the user who minted it: their grants
@@ -453,6 +454,18 @@ export interface RecordFileEngine extends IDataEngine {
     field: string,
     options?: { context?: ExecutionContext },
   ): Promise<{ reason: string; phrase: string } | null>;
+  /**
+   * [ADR-0162 D9] The data layer's one lock read (ObjectQL's `getRecordLock`):
+   * whether the record is locked for a caller, and by which lock. The
+   * upload-link door asks it before it issues a field link and chooses its
+   * sentence by `lockReason`. Optional: an engine without it is asked through
+   * the approvals service instead, as before.
+   */
+  getRecordLock?(
+    object: string,
+    recordId: string,
+    options?: { context?: ExecutionContext },
+  ): Promise<{ locked: boolean; lockReason?: 'closed_state' | 'approval' } | null>;
 }
 
 /** What {@link RecordFileAccess} is composed over — each read at call time. */
@@ -499,7 +512,9 @@ export interface RecordFileAccessDeps {
   getI18n?(): UploadLinkLabelI18n | null | undefined;
   /**
    * [#32734] The approvals service, for whether a pending approval locks the
-   * record a field link would write. Absent (no approvals plugin), or without
+   * record a field link would write — asked only when the engine has no
+   * `getRecordLock` (ADR-0162 D9's one lock read, which already composes the
+   * approvals plugin's judgement). Absent (no approvals plugin), or without
    * `getRecordLock`: no lock is judged when the link is minted, and the
    * record-lock hook still refuses the write when it is used.
    */
@@ -542,6 +557,21 @@ function refuse(code: StandardErrorCode | RegisteredErrorCode, status: number, m
   err.code = code;
   err.status = status;
   throw err;
+}
+
+/**
+ * [ADR-0162 D9] The upload-link door's refusal of a locked record, its sentence
+ * chosen by the lock read's reason: a closed record is closed for good (no
+ * later link attaches anything), a held one only until the approval is over.
+ */
+function refuseLockedRecord(object: string, recordId: string, reason: 'closed_state' | 'approval' | undefined): never {
+  refuse(
+    'RECORD_LOCKED',
+    409,
+    reason === 'closed_state'
+      ? `You cannot attach a file to ${object}/${recordId}: the record is closed, so no file can be added to it.`
+      : `You cannot attach a file to ${object}/${recordId} now: it is locked while an approval is in progress.`,
+  );
 }
 
 function refuseUnusableLink(): never {
@@ -999,19 +1029,19 @@ export class RecordFileAccess implements ICallerRecordFileService, UploadLinkDoo
           refuse('FIELD_NOT_ACCESSIBLE', 403, `You cannot attach a file to ${object}.${field}: the field is ${lock.phrase}.`);
         }
       }
-      // [#32734] Nor does a record a pending approval locks: every edit of it
-      // is refused until the approval is decided, recalled or rejected. The
-      // approvals service's own answer, judged as the record-lock hook judges
-      // a write; `null` is a record the caller cannot read, refused above.
-      const approvals = this.deps.getApprovals?.();
-      if (approvals && typeof approvals.getRecordLock === 'function') {
-        const lock = await approvals.getRecordLock(object, recordId, caller);
-        if (lock?.locked === true) {
-          refuse(
-            'RECORD_LOCKED',
-            409,
-            `You cannot attach a file to ${object}/${recordId} now: it is locked while an approval is in progress.`,
-          );
+      // [#32734, ADR-0162 D9] Nor does a locked record: every edit of it is
+      // refused while it is closed or an approval holds it. The data layer's
+      // one lock read, as the caller, and the sentence chosen by its reason;
+      // `null` is a record the caller cannot read, refused above. An engine
+      // without the read is asked through the approvals service, as before.
+      if (typeof engine.getRecordLock === 'function') {
+        const lock = await engine.getRecordLock(object, recordId, { context: caller });
+        if (lock?.locked === true) refuseLockedRecord(object, recordId, lock.lockReason);
+      } else {
+        const approvals = this.deps.getApprovals?.();
+        if (approvals && typeof approvals.getRecordLock === 'function') {
+          const lock = await approvals.getRecordLock(object, recordId, caller);
+          if (lock?.locked === true) refuseLockedRecord(object, recordId, 'approval');
         }
       }
     }

@@ -278,6 +278,18 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    */
   cardFace?: boolean;
   /**
+   * [objectstack#38895] The fields the phone card's BODY reads, in priority
+   * order, in place of the object's `highlightFields`: its amount is the first
+   * that draws as money and its subtitle the next three, as for
+   * `highlightFields`. A related list passes the list its relationship
+   * declares (ADR-0035 §3/§4: the relationship's `relatedListColumns`, else the
+   * child's `highlightFields`), never the lookup back to the page's own
+   * record, which is the same value on every card. Absent: the object's
+   * `highlightFields`, else the shown columns. Only the card reads it; the
+   * table keeps its columns. A HOST prop, never authored metadata.
+   */
+  cardFields?: readonly string[];
+  /**
    * [objectstack#35702] The host's own wording of the record count that leads
    * the footer row (the list's 「42 records」, plural forms included). Absent ⇒
    * the grid's 「Count 42」.
@@ -979,6 +991,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   onColumnSummaryChange,
   residentSummaryRow,
   cardFace: hostCardFace,
+  cardFields: hostCardFields,
   summaryRowLead,
   onColumnSummaryPick,
   summaryPickFields,
@@ -4446,8 +4459,12 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
     // field-level security, so a field the viewer may not read is left out).
     // The fetches that feed this grid ask for those fields beside the name
     // field. An object that declares none keeps the shown columns' order.
-    const highlightNames = Array.isArray((objectSchema as any)?.highlightFields)
-      ? [...new Set(((objectSchema as any).highlightFields as unknown[])
+    // objectstack#38895 — a host's `cardFields` (a related list: the list its
+    // relationship declares, minus the key back to the page's record) stands
+    // in for `highlightFields` and is read the same way.
+    const declaredCardFields: unknown = hostCardFields ?? (objectSchema as any)?.highlightFields;
+    const highlightNames = Array.isArray(declaredCardFields)
+      ? [...new Set((declaredCardFields as unknown[])
           .filter((n): n is string => typeof n === 'string' && !!objectFields?.[n]))]
       : [];
     const followsHighlights = highlightNames.length > 0;

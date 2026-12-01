@@ -31,6 +31,7 @@ import { apiTriggerSecretRefRefusals } from './api-trigger-secret-ref.zod';
 import { apiTriggerSignatureRefusals } from './api-trigger-signature.zod';
 import { flowStartConfigRefusals } from './flow-start-config-refusals';
 import { saveNoticePlacementRefusals } from './save-notice-placement';
+import { concurrentPauseRefusals } from './flow-concurrent-pause';
 // [#23543 F3] The loose `config` keys of the two sibling-block node types — one
 // table, shared with the two D2 lifts that still run at rehydration.
 import { siblingBlockLooseConfigRefusals } from './flow-sibling-block-loose-keys';
@@ -91,7 +92,9 @@ export const FLOW_STRUCTURAL_NODE_TYPES: readonly string[] = ['start', 'end'];
 
 /**
  * The node types a structured region body may not contain — the population the
- * `FlowSchema.superRefine` region rule below keys on.
+ * `FlowSchema.superRefine` region rule below keys on, and the one its sibling,
+ * the concurrent-branch rule (`flow-concurrent-pause.ts`), keys on too: two of
+ * these on concurrent branches of one fan-out are refused for the same reason.
  *
  * ⚠️ **Read the contents, not the name.** This is NOT every type that can
  * pause; it is the four that pause UNCONDITIONALLY, on every execution, decided
@@ -1639,6 +1642,19 @@ export const FlowSchema = lazySchema(() => strictObject(
         });
       }
     });
+  }
+
+  // The same limit on the TOP-LEVEL graph (#38838): two durable pauses on
+  // concurrent branches of one fan-out. A node's unconditional out-edges run
+  // together, and a run parks at one place, so the second branch's pause is
+  // dropped — an approval opened there stays pending and its decision never
+  // moves the run. Refused when two or more concurrent branches may reach a
+  // node of the same population as the region rule above, by the same ruling
+  // (#3267 禁; the engine is not made to serialise the branches). What counts
+  // as concurrent, what "reach" means, the measured shapes and the boundaries
+  // (`subflow` / `map`, plugin types) are `flow-concurrent-pause.ts`'s header.
+  for (const refusal of concurrentPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)) {
+    ctx.addIssue({ code: 'custom', path: [...refusal.path], message: refusal.message });
   }
 
   // A blank string in a ledger `predicate` slot (#17493, ruling A) —

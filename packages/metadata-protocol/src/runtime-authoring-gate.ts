@@ -524,10 +524,12 @@ export function findPublicFormIntakeGaps(args: {
  * registered here ship, by name. A build machine cannot know what a tenant's
  * copy is a copy of, so `AUTHORING_RULES` must not judge it — the reason the
  * #6285 and #26188 rules live here. The judgement itself is the registry's
- * (`SchemaRegistry.tenantRuleCopyRefusal`), the same predicate its load report
- * reads, so the save and the load judge one way; the host asks it and hands
- * the verdict in ({@link PackagedRuleCopyRefusal}), and this function stays
- * pure.
+ * (`SchemaRegistry.tenantRuleCopyRefusal`), against the rules the served object
+ * enforces, as its load report judges, so the save and the load judge one way;
+ * a rule name only a switched-off package ships stays reserved for it and is
+ * judged against that package's rule (ruling of record 7302979086, letter B).
+ * The host asks it and hands the verdict in ({@link PackagedRuleCopyRefusal}),
+ * and this function stays pure.
  */
 export const VALIDATION_RULE_COPY_CHANGED = 'validation-rule-copy-changed';
 

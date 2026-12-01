@@ -34,6 +34,11 @@
       "file": "packages/services/service-knowledge/src/knowledge-service.ts",
       "class": "KnowledgeService",
       "card": "#38660"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "card": "#38667"
     }
   ],
   "exceptions": [
@@ -177,6 +182,55 @@
       "member": "knowledgeTools",
       "card": "#38660",
       "reason": "bare-this: its body hands the service itself to `createKnowledgeTools(this)`, so the tool executor calls the service; a facet body is handed the host, not the service, so moving it would hand the executor the host"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "constructor",
+      "card": "#38667",
+      "reason": "state-owning: the constructor writes the engine's own fields from its arguments (the logger, the run store wrapped slot-keyed, the execution-log bound, the run-summary log level, the scheduled-work policy and the credential resolver); the facade keeps the fields and the constructor"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "flowSlots",
+      "card": "#38667",
+      "reason": "state-owning: a field whose initializer builds the engine's slot table and hands it two arrow predicates over the engine's flow holders; it runs while the instance is constructed, so there is no stub to forward from"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "flowLedgerDisabled",
+      "card": "#38667",
+      "reason": "state-owning: a field whose initializer builds the activation projection with arrow readers over the engine's own state; it runs while the instance is constructed, so there is no stub to forward from"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "flowCallKey",
+      "card": "#38667",
+      "reason": "state-owning: a field holding the arrow the subflow guards are handed as the caller-to-flow key function; its identity is the field's value, so it stays a field"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "resolveCanonicalDescriptor",
+      "card": "#38667",
+      "reason": "private static: the body reads `AutomationEngine.MAX_ALIAS_HOPS`, a private static of the class, which a facet module outside the class cannot read"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "resolveResumeAuthority",
+      "card": "#38667",
+      "reason": "private static: the body reads `AutomationEngine.RESUME_AUTHORITY_WHEN_UNDECLARED`, a private static of the class, which a facet module outside the class cannot read"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "class": "AutomationEngine",
+      "member": "walkSuspensionChain",
+      "card": "#38667",
+      "reason": "private static: the body reads `AutomationEngine.MAX_SUSPENSION_CHAIN_DEPTH` and `AutomationEngine.LINKED_RUN_PREFIXES`, private statics of the class, which a facet module outside the class cannot read"
     }
   ],
   "ceilings": [
@@ -189,10 +243,10 @@
     },
     {
       "file": "packages/objectql/src/engine.ts",
-      "baseLines": 6853,
-      "baseCommit": "170ca481f0",
-      "maxLines": 6857,
-      "ruling": "7051956587"
+      "baseLines": 6860,
+      "baseCommit": "dd7675de60",
+      "maxLines": 6860,
+      "ruling": "7314474264"
     },
     {
       "file": "packages/drivers/driver-sql/src/sql-driver.ts",
@@ -213,6 +267,13 @@
       "baseLines": 1658,
       "baseCommit": "4c4a984345",
       "maxLines": 1758,
+      "ruling": "6897467376"
+    },
+    {
+      "file": "packages/services/service-automation/src/engine.ts",
+      "baseLines": 7735,
+      "baseCommit": "53e745f98a",
+      "maxLines": 7835,
       "ruling": "6897467376"
     }
   ]

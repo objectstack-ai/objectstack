@@ -303,9 +303,11 @@ import type * as M204 from './ai/dataset-tools.zod.js';
 import type * as M205 from './ai/object-query-source.zod.js';
 // The AI answer follow-up routes (saved questions, answer artifact, answer feedback) -- new module, next free index.
 import type * as M207 from './api/ai-answer.zod.js';
+// [ADR-0162 D9] The one record lock read's answer and page shapes -- new module, next free index.
+import type * as M208 from './api/record-lock.zod.js';
 
 // ---------------------------------------------------------------------------
-// 882 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
+// 888 isomorphic aliases: `z.input` === `z.infer`, so no `XParsed` is declared.
 //
 // That number is machine-checked, not hand-kept. The runtime companion at the
 // bottom of this file recomputes the pin count from the source and asserts that
@@ -727,6 +729,14 @@ export type Iso_api_realtime__RealtimePresenceSchema = Assert<Eq< z.input< typeo
 export type Iso_api_realtime__SubscriptionEventSchema = Assert<Eq< z.input< typeof M31.SubscriptionEventSchema >, z.infer< typeof M31.SubscriptionEventSchema > >>;
 export type Iso_api_realtime__SubscriptionSchema = Assert<Eq< z.input< typeof M31.SubscriptionSchema >, z.infer< typeof M31.SubscriptionSchema > >>;
 export type Iso_api_realtime__TransportProtocol = Assert<Eq< z.input< typeof M31.TransportProtocol >, z.infer< typeof M31.TransportProtocol > >>;
+
+// api/record-lock.zod.ts
+export type Iso_api_recordLock__GetRecordLocksRequestSchema = Assert<Eq< z.input< typeof M208.GetRecordLocksRequestSchema >, z.infer< typeof M208.GetRecordLocksRequestSchema > >>;
+export type Iso_api_recordLock__GetRecordLocksResponseSchema = Assert<Eq< z.input< typeof M208.GetRecordLocksResponseSchema >, z.infer< typeof M208.GetRecordLocksResponseSchema > >>;
+export type Iso_api_recordLock__RecordLockEntrySchema = Assert<Eq< z.input< typeof M208.RecordLockEntrySchema >, z.infer< typeof M208.RecordLockEntrySchema > >>;
+export type Iso_api_recordLock__RecordLockReasonSchema = Assert<Eq< z.input< typeof M208.RecordLockReasonSchema >, z.infer< typeof M208.RecordLockReasonSchema > >>;
+export type Iso_api_recordLock__RecordLockSchema = Assert<Eq< z.input< typeof M208.RecordLockSchema >, z.infer< typeof M208.RecordLockSchema > >>;
+export type Iso_api_recordLock__RecordLockSourceSchema = Assert<Eq< z.input< typeof M208.RecordLockSourceSchema >, z.infer< typeof M208.RecordLockSourceSchema > >>;
 
 // api/rest-server.zod.ts
 export type Iso_api_restServer__CrudOperation = Assert<Eq< z.input< typeof M32.CrudOperation >, z.infer< typeof M32.CrudOperation > >>;
@@ -1849,7 +1859,7 @@ describe('ADR-0122 type-alias convention', () => {
   // this title and the section header above the pin list — are now asserted
   // against the recomputed count below, so neither can go stale without a red
   // test naming it.
-  it('still declares all 882 isomorphic pins', () => {
+  it('still declares all 888 isomorphic pins', () => {
     // The truth of each pin is proved by tsc, not here — an `Assert<Eq<...>>`
     // that stops holding is a compile error with the alias named. What tsc
     // cannot notice is a pin that was DELETED: removing the assertion removes
@@ -2997,7 +3007,11 @@ describe('ADR-0122 type-alias convention', () => {
     // `KnowledgeRetrievalModeSchema` (`ai/knowledge-source.zod.ts`), a plain
     // enum with no default or transform
     // (Iso_ai_knowledgeSource__KnowledgeRetrievalModeSchema). +1 added.
-    expect(pins).toHaveLength(882);
+    // 882 -> 888 is #37770 (ADR-0162 D9): the one record lock read's shapes
+    // (`api/record-lock.zod.ts`), two closed enums, two unions of strict
+    // objects and two strict objects, none with a default or a transform
+    // (Iso_api_recordLock__*). +6 added.
+    expect(pins).toHaveLength(888);
 
     // The count is stated in PROSE twice as well — this case's title and the
     // section header above the pin list — and until commit c6b05c76a nothing read either

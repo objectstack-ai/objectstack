@@ -1,6 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { SchemaRegistry } from './registry';
 
 /**
@@ -291,5 +291,126 @@ describe('[#34901] the withheld-field reader and includeDisabledExtensions', () 
     expect(fieldsOf(registry.foldObjectExtendersOnto(OBJECT, owner)), 'control: unset, the served fold').toEqual(['name']);
     expect(fieldsOf(registry.getObject(OBJECT))).toEqual(['name']);
     expect(registry.isPackageDisabled(MODULE_PKG) && registry.isPackageDisabled(OTHER_PKG)).toBe(true);
+  });
+});
+
+/**
+ * [ADR-0029 D9.2a; ruling of record 7302979086, the maintainer's option B] The
+ * save door's judgment of a tenant's copy of a packaged validation rule
+ * (`tenantRuleCopyRefusal`) while an extender of the object is disabled.
+ *
+ * A rule name an enabled layer ships is judged against the rule the served
+ * fold enforces: an enabled extender's rule, never a later DISABLED
+ * extender's rule of the same name, which the fold withholds. A name only a
+ * disabled package ships stays reserved — the disable is a reversible pause and
+ * the package takes the name back on re-enable — and is judged against that
+ * package's rule; the refusal names the package as switched off. Only a CODE
+ * extender reserves a name, as only a code layer ships a packaged rule.
+ */
+describe('a tenant rule copy while an extender is disabled (ruling 7302979086, option B)', () => {
+  const APP_PKG = 'com.qa.rc.app';
+  const ENABLED_PKG = 'com.qa.rc.limits';
+  const DISABLED_PKG = 'com.qa.rc.credit';
+  const OBJECT = 'qr_account';
+  const SERVED_CONDITION = 'record.qr_amount > 100';
+  const DISABLED_CONDITION = 'record.qr_amount > 5';
+  const manifest = (id: string, type: string) =>
+    ({ id, name: id, version: '1.0.0', type, namespace: 'qr', ...(type === 'module' ? { dependencies: { [APP_PKG]: '^1.0.0' } } : {}) }) as any;
+  const rule = (name: string, condition: string, extra: Record<string, unknown> = {}) =>
+    ({ name, type: 'script', severity: 'error', message: `${name} says.`, condition, ...extra });
+  /** A tenant's object body carrying `rules`, as the save door hands it to the predicate. */
+  const tenantBody = (...rules: unknown[]) => ({ name: OBJECT, label: 'Account', fields: { name: { name: 'name', type: 'text' } }, validations: rules });
+
+  let registry: SchemaRegistry;
+  beforeEach(() => {
+    registry = new SchemaRegistry({ multiTenant: false });
+    (registry as any).logLevel = 'silent';
+    registry.installPackage(manifest(APP_PKG, 'app'), 'code');
+    registry.installPackage(manifest(ENABLED_PKG, 'module'), 'code');
+    registry.installPackage(manifest(DISABLED_PKG, 'module'), 'code');
+    registry.registerObject({
+      name: OBJECT, label: 'Account', fields: { name: { name: 'name', type: 'text', label: 'Name' } },
+    } as any, APP_PKG, 'qr', 'own');
+    registry.registerObject({
+      name: OBJECT,
+      fields: { qr_amount: { name: 'qr_amount', type: 'number', label: 'Amount' } },
+      validations: [rule('qr_amount_limit', SERVED_CONDITION)],
+    } as any, ENABLED_PKG, 'qr', 'extend');
+    // The LATER extender: its rule of the same name replaces the enabled one in the fold while it is enabled.
+    registry.registerObject({
+      name: OBJECT,
+      fields: { qr_credit: { name: 'qr_credit', type: 'number', label: 'Credit' } },
+      validations: [rule('qr_amount_limit', DISABLED_CONDITION), rule('qr_credit_positive', 'record.qr_credit < 0')],
+    } as any, DISABLED_PKG, 'qr', 'extend');
+    registry.disablePackage(DISABLED_PKG);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const servedRule = (name: string) => ((registry.getObject(OBJECT) as any)?.validations ?? []).find((r: any) => r.name === name);
+
+  it('precondition: the served fold enforces the enabled extender\'s rule and withholds the disabled package\'s', () => {
+    expect(servedRule('qr_amount_limit')?.condition).toBe(SERVED_CONDITION);
+    expect(servedRule('qr_credit_positive')).toBeUndefined();
+  });
+
+  it('a message-only copy of the served rule, and an `active`-only one, are accepted', () => {
+    expect(registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_amount_limit', SERVED_CONDITION, { message: 'Reworded.' })))).toBeNull();
+    expect(registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_amount_limit', SERVED_CONDITION, { active: false })))).toBeNull();
+  });
+
+  it('a copy carrying the disabled package\'s condition is judged against the served rule, and refused', () => {
+    const refusal = registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_amount_limit', DISABLED_CONDITION))) as any;
+    expect(refusal).toMatchObject({ code: 'INVALID_METADATA', status: 422, ruleName: 'qr_amount_limit', changedKeys: ['condition'] });
+    expect(refusal.switchedOffPackageId, 'judged against an enabled layer\'s rule').toBeUndefined();
+  });
+
+  it('a name only the disabled package ships stays reserved: a changed condition is refused, naming the package as switched off', () => {
+    const refusal = registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_credit_positive', 'record.qr_credit < 10'))) as any;
+    expect(refusal).toMatchObject({ code: 'INVALID_METADATA', status: 422, ruleName: 'qr_credit_positive', changedKeys: ['condition'] });
+    expect(refusal.switchedOffPackageId).toBe(DISABLED_PKG);
+    // …while its message and switch still follow the tenant.
+    expect(registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_credit_positive', 'record.qr_credit < 0', { message: 'Reworded.' })))).toBeNull();
+  });
+
+  it('the name stays reserved when the package that owns the object is disabled too', () => {
+    registry.disablePackage(APP_PKG);
+    const refusal = registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_credit_positive', 'record.qr_credit < 10'))) as any;
+    expect(refusal).toMatchObject({ code: 'INVALID_METADATA', status: 422, ruleName: 'qr_credit_positive' });
+    expect(refusal.switchedOffPackageId).toBe(DISABLED_PKG);
+    expect(registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_amount_limit', SERVED_CONDITION, { message: 'Reworded.' })))).toBeNull();
+  });
+
+  it('only a code extender reserves a name: a disabled tenant-authored extension\'s rule name is free', () => {
+    const TENANT_PKG = 'com.qa.rc.tenant';
+    registry.installPackage(manifest(TENANT_PKG, 'module'), 'code');
+    registry.registerObject({
+      name: OBJECT, _provenance: 'org', validations: [rule('qr_tenant_only', 'record.qr_amount > 1')],
+    } as any, TENANT_PKG, 'qr', 'extend');
+    registry.disablePackage(TENANT_PKG);
+    expect(registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_tenant_only', 'record.qr_amount > 2')))).toBeNull();
+  });
+
+  it('re-enable control: the package\'s rule is the packaged rule again, and nothing names it switched off', () => {
+    registry.enablePackage(DISABLED_PKG);
+    const refusal = registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_amount_limit', SERVED_CONDITION, { message: 'Reworded.' }))) as any;
+    expect(refusal).toMatchObject({ code: 'INVALID_METADATA', status: 422, ruleName: 'qr_amount_limit', changedKeys: ['condition'] });
+    expect(refusal.switchedOffPackageId).toBeUndefined();
+    expect(registry.tenantRuleCopyRefusal(OBJECT, tenantBody(rule('qr_amount_limit', DISABLED_CONDITION, { message: 'Reworded.' })))).toBeNull();
+  });
+
+  it('the load judges as the save door: a saved message-only copy runs the served rule unreported, and is reported once after re-enable', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const copyReports = () => errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('validation_rule_copy_changed'));
+    const body = tenantBody(rule('qr_amount_limit', SERVED_CONDITION, { message: 'Reworded.' }));
+    expect(registry.tenantRuleCopyRefusal(OBJECT, body), 'precondition: the save door accepts the copy').toBeNull();
+    registry.registerObject({ ...body, _provenance: 'org' } as any, APP_PKG, 'qr', 'overlay');
+    expect(servedRule('qr_amount_limit')).toMatchObject({ condition: SERVED_CONDITION, message: 'Reworded.' });
+    expect(copyReports(), 'the served fold agrees with the save door').toEqual([]);
+    expect((registry.getStorageObject(OBJECT) as any).validations.find((r: any) => r.name === 'qr_amount_limit'))
+      .toMatchObject({ condition: DISABLED_CONDITION, message: 'Reworded.' });
+    expect(copyReports(), 'the storage fold, which takes the disabled extension in, agrees too').toEqual([]);
+    registry.enablePackage(DISABLED_PKG);
+    expect(servedRule('qr_amount_limit')).toMatchObject({ condition: DISABLED_CONDITION, message: 'Reworded.' });
+    expect(copyReports()).toHaveLength(1);
   });
 });

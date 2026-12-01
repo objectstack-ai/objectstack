@@ -95,7 +95,8 @@ export interface NamespaceRename {
     copyNameRefusal(type: string, name: string): string | undefined;
     /**
      * The body as the copy writes it: every name the copy renames rewritten
-     * (an object's, and a flow's at the sites that call a flow, #38595),
+     * (an object's, a flow's at the sites that call a flow, #38595, and every
+     * renamed item's at a site of the derived index that names its type, #38644),
      * `name` set to {@link copyName}, a permission set's field-rule keys
      * following the renamed objects — or the collision that refuses it.
      * `item` is the body converted to today's protocol; `name` is its SOURCE
@@ -139,11 +140,6 @@ function isCapabilityType(type: string): boolean {
     return (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'capability';
 }
 
-/** A `flow` row, in either spelling of the type. */
-function isFlowType(type: string): boolean {
-    return (PLURAL_TO_SINGULAR[String(type)] ?? String(type)) === 'flow';
-}
-
 /**
  * [#38595] The keys that name an action's EXECUTOR beside its `target`: `type`
  * on an action (`ActionSchema`, an inline action, an `action:group` member, an
@@ -154,44 +150,76 @@ function isFlowType(type: string): boolean {
  */
 const FLOW_EXECUTOR_KEYS = ['type', 'actionType'] as const;
 
-/** The derived index's `object` sites, read by property wherever they occur. */
-const OBJECT_REFERENCE_PROPERTIES: ReadonlySet<string> = new Set(
-    (REFERENCE_SITES.byTarget.get('object') ?? []).map((site) => site.property),
-);
-/** The derived index's `flow` sites (`flowName`, a translation's `flows` keys), read by property wherever they occur. */
-const FLOW_REFERENCE_PROPERTIES: ReadonlySet<string> = new Set(
-    (REFERENCE_SITES.byTarget.get('flow') ?? []).map((site) => site.property),
-);
+/**
+ * [#38644] ⭐ THE SITE MAP IS THE DERIVED INDEX, EVERY TARGET OF IT: a
+ * property → the ONE metadata type it names, read off `REFERENCE_SITES.byTarget`
+ * whole — `objectName` → `object`, `flowName` → `flow`, `dashboardName` →
+ * `dashboard`, a translation's `pages` → `page`, and every site a later
+ * derivation adds — by property, wherever it occurs in any item, as the object
+ * and flow sites always were. There is no second, hand-kept list of nouns: a
+ * site the index answers is a site the rename follows (what a site renames is
+ * the copy's own items of that type, `planNamespaceRename` below).
+ *
+ * Two derived exclusions, both read off the index, never written here:
+ *  - a target the index itself cannot answer by key
+ *    (`unanswerableTargetTypes`, today `field`: its items are addressed
+ *    `<object>.<field>` while every site holds the bare field name — an
+ *    object's own `fields` record among them);
+ *  - a property the index lists under two targets: one value cannot be
+ *    renamed as two types, so it is renamed as neither (no such property
+ *    today; `package-namespace-rename-opening-sites-38644.test.ts` pins that).
+ */
+const REFERENCE_PROPERTY_TARGETS: ReadonlyMap<string, string> = (() => {
+    const targetsOf = new Map<string, Set<string>>();
+    for (const [target, sites] of REFERENCE_SITES.byTarget) {
+        for (const { property } of sites) {
+            const targets = targetsOf.get(property) ?? new Set<string>();
+            targets.add(target);
+            targetsOf.set(property, targets);
+        }
+    }
+    const unanswerable = new Set(REFERENCE_SITES.unanswerableTargetTypes);
+    const out = new Map<string, string>();
+    for (const [property, targets] of targetsOf) {
+        const [only] = targets;
+        if (targets.size === 1 && only !== undefined && !unanswerable.has(only)) out.set(property, only);
+    }
+    return out;
+})();
 
-/** The two nouns a reference site names, for the rename engine. */
-type ReferenceSiteNoun = 'object' | 'flow';
+/** The metadata type a reference site names (`'object'`, `'flow'`, `'dashboard'`, …), for the rename engine. */
+type ReferenceSiteNoun = string;
 
 /**
- * [#38595, #38685] Which reference site `node[key]` is, if any — the ONE
- * answer the rename engine's walk (`deepRewrite` below) and
+ * [#38595, #38685, #38644] Which reference site `node[key]` is, if any — the
+ * ONE answer the rename engine's walk (`deepRewrite` below) and
  * {@link flowReferencesOf} both read, so the duplicate's close withdraws
  * exactly what the rename rewrote as a flow name, never a second list.
  *
- * In order: a property of the derived index's `object` sites, then of its
- * `flow` sites; then the `name` of an entry under a site (`inherited`), which
- * names what the site names; then the one hand-written flow site.
+ * In order: a property of the derived index ({@link REFERENCE_PROPERTY_TARGETS});
+ * then the `name` of an entry under a site (`inherited`), which names what the
+ * site names; then the two hand-written flow sites.
  *
- * ⚠️ THE ONE HAND-WRITTEN FLOW SITE: an action's `target` when its executor
- * is `'flow'` ({@link FLOW_EXECUTOR_KEYS}). The derived index cannot carry it —
- * `target` names a URL, a script, a page, an endpoint or a form on the other
- * executors, so a property-wide site would rewrite those too, and its "Used
- * by" answer (`findReferencesToMeta`) would list them as flow references. The
- * site is keyed on the declared shape, the `target` beside a `'flow'`
- * executor in one object, and nothing else.
+ * ⚠️ THE HAND-WRITTEN FLOW SITES, each keyed on a declared shape and nothing
+ * else, because the property alone names a URL, a script, a page, an endpoint
+ * or a form on the other executors — a property-wide site would rewrite those
+ * too, and its "Used by" answer (`findReferencesToMeta`) would list them as
+ * flow references:
+ *  - an action's `target` when its executor is `'flow'` ({@link FLOW_EXECUTOR_KEYS});
+ *  - [#38644] a dashboard header action's `actionUrl` beside
+ *    `actionType: 'flow'` (`DashboardHeaderActionSchema`, which spells the
+ *    target `actionUrl`: "On every other `actionType` it names the script,
+ *    flow, page, endpoint or form").
  */
 function referenceSiteAt(
     node: Record<string, unknown>, key: string, inherited: ReferenceSiteNoun | undefined,
 ): ReferenceSiteNoun | undefined {
-    if (OBJECT_REFERENCE_PROPERTIES.has(key)) return 'object';
-    if (FLOW_REFERENCE_PROPERTIES.has(key)) return 'flow';
+    const derived = REFERENCE_PROPERTY_TARGETS.get(key);
+    if (derived !== undefined) return derived;
     if (inherited !== undefined && key === 'name') return inherited;
-    return key === 'target' && typeof node.target === 'string'
-        && FLOW_EXECUTOR_KEYS.some((executor) => node[executor] === 'flow')
+    if (key === 'target' && typeof node.target === 'string'
+        && FLOW_EXECUTOR_KEYS.some((executor) => node[executor] === 'flow')) return 'flow';
+    return key === 'actionUrl' && typeof node.actionUrl === 'string' && node.actionType === 'flow'
         ? 'flow'
         : undefined;
 }
@@ -209,8 +237,9 @@ export interface FlowReference {
  * depth: the sites the rename engine rewrites a renamed flow's name at
  * ({@link referenceSiteAt}) — a `flowName` (a `subflow` / `map` step's
  * `config`), a translation's `flows` keys, the `name` of an entry under such
- * a site, and a `target` beside a `'flow'` executor (an action, an inline
- * action in a view or page, an `action:button` block's `actionType`). The walk
+ * a site, a `target` beside a `'flow'` executor (an action, an inline
+ * action in a view or page, an `action:button` block's `actionType`), and a
+ * dashboard header action's `actionUrl` beside `actionType: 'flow'`. The walk
  * is the rename's own: the same site at the same node, carried into array
  * elements and record keys as the rename carries it, and never into a
  * capability list ({@link CAPABILITY_REFERENCE_KEYS}), which the rename walks
@@ -585,24 +614,51 @@ export function planNamespaceRename(input: NamespaceRenameInput): NamespaceRenam
     // ⛔ REFUSED, NEVER MERGED, exactly as at an object site: a renamed flow
     // name meeting one the item already holds there (a translation's `flows`
     // keyed by both `crm_child` and `crm2_child`) is a collision.
-    const flowRenames = new Map<string, string>();
-    for (const item of items) {
-        if (!isFlowType(item?.type) || typeof item.name !== 'string') continue;
-        const nn = renameName(item.name);
-        if (nn !== item.name) flowRenames.set(item.name, nn);
-    }
+    //
+    // [#38644] ⭐ AND SO FOR EVERY TYPE THE INDEX ANSWERS. A dashboard, a page
+    // and a report are copied under the prefix swap too, and are opened by
+    // name — an app's navigation `dashboardName` / `pageName` / `reportName`,
+    // a translation's `dashboards` / `pages` / `reports` keys. Left as
+    // written, the copy's menu opened the SOURCE's items and its labels
+    // translated them. So the flow rule above is the rule of every target type
+    // of the derived index ({@link REFERENCE_PROPERTY_TARGETS}): at a site
+    // naming type T, a value equal to the name of one of this copy's T items
+    // takes that item's copy name ({@link copyName}), whole and only whole,
+    // and a name the copy does not rename (another package's item, one the
+    // swap keeps) stays as written. Objects keep `renameMap`, the map every
+    // other object rule reads. The same collision refusal holds at every site.
     type ReferenceSiteRename = { readonly noun: ReferenceSiteNoun; readonly renames: ReadonlyMap<string, string> };
     const OBJECT_SITE: ReferenceSiteRename = { noun: 'object', renames: renameMap };
-    const FLOW_SITE: ReferenceSiteRename = { noun: 'flow', renames: flowRenames };
+    const NO_RENAMES: ReadonlyMap<string, string> = new Map();
+    // Read lazily: `copyName` is declared below, and no site is asked for before `rewrite`.
+    let siteRenames: Map<string, ReferenceSiteRename> | undefined;
+    const siteFor = (noun: ReferenceSiteNoun): ReferenceSiteRename => {
+        if (noun === 'object') return OBJECT_SITE;
+        if (siteRenames === undefined) {
+            const byType = new Map<string, Map<string, string>>();
+            for (const item of items) {
+                if (typeof item?.name !== 'string' || typeof item.type !== 'string') continue;
+                const singular = PLURAL_TO_SINGULAR[item.type] ?? item.type;
+                if (singular === 'object') continue;
+                const nn = copyName(item.type, item.name);
+                if (nn === item.name) continue;
+                const renames = byType.get(singular) ?? new Map<string, string>();
+                renames.set(item.name, nn);
+                byType.set(singular, renames);
+            }
+            siteRenames = new Map([...byType].map(([type, renames]) => [type, { noun: type, renames }]));
+        }
+        return siteRenames.get(noun) ?? { noun, renames: NO_RENAMES };
+    };
     // The site of `node[key]` — {@link referenceSiteAt}, the one answer
-    // `flowReferencesOf` reads too (the hand-written flow `target` site
-    // included) — with the renames it applies.
+    // `flowReferencesOf` reads too (the hand-written flow sites included) —
+    // with the renames it applies.
     const siteOf = (node: Record<string, unknown>, key: string, inherited: ReferenceSiteRename | undefined): ReferenceSiteRename | undefined => {
         const noun = referenceSiteAt(node, key, inherited?.noun);
-        return noun === 'object' ? OBJECT_SITE : noun === 'flow' ? FLOW_SITE : undefined;
+        return noun === undefined ? undefined : siteFor(noun);
     };
 
-    type ReferenceCollision = { at: string; shape: 'key' | 'entry'; noun: 'object' | 'flow'; moved: string; met: string };
+    type ReferenceCollision = { at: string; shape: 'key' | 'entry'; noun: ReferenceSiteNoun; moved: string; met: string };
     const deepRewrite = (v: any, collisions: ReferenceCollision[], site?: ReferenceSiteRename, at = ''): any => {
         if (typeof v === 'string') {
             const whole = site ? site.renames.get(v) : undefined;
