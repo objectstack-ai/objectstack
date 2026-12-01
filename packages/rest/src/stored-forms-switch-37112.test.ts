@@ -292,4 +292,27 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect(await allRows(b)).toBe(rows);
     });
   });
+
+  // [ADR-0159 D6 rules 10 and 11, D7] A stored old-shape container is a stored
+  // old-shape row like any other: its form members are read wherever a stored
+  // form is read, before the switch and after it.
+  describe('a stored container\'s form members are read as stored forms', () => {
+    it('⛔ a switched-off form member of a stored container keeps the base\'s open `form` item closed on both doors', async () => {
+      const b = await boot({ forms: [formItem(true)] });
+      expect((await doors(b)).get[0]).toBe(200);
+      await b.seedRow('view', OBJECT, BASE, { name: OBJECT, ...container(false) });
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+
+    it('the census counts an open form member of a package-less stored container, and the switch moves it', async () => {
+      const MEMBER = `${OBJECT}.intake.contact`;
+      const b = await boot({});
+      await b.seedRow('view', 'intake', null, { name: 'intake', ...container(true) });
+      const run = await runSwitch(b);
+      expect(run.before.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['move']);
+      expect(run.before.precheck.counts.move).toBe(1);
+      expect(run.switched).toBe(true);
+      expect(run.after?.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['keep']);
+    });
+  });
 });
