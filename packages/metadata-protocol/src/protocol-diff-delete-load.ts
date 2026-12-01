@@ -69,6 +69,7 @@ import { captureStoredExpressionChange, fillStoredExpressionChange } from './pro
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { isPlatformRecordRow } from '@objectstack/metadata';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 
@@ -728,7 +729,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     ? await host.packagelessDraftAddress(singularTypeForRepo, request.name, member)
                     : undefined;
                 if (draftAddress?.kind === 'ambiguous') {
-                    const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member);
+                    // [#38753] …or the one enabled holder beside a disabled package's draft ({@link soleEnabledRowHolder}).
+                    const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member)
+                        ?? soleEnabledRowHolder(host, singularTypeForRepo, request.name, member, draftAddress.candidates);
                     if (base === undefined) {
                         // [#34346] …naming the holders the read counts where a
                         // row is bound to a disabled package ({@link disabledRowHoldersRefusal}).
@@ -746,7 +749,9 @@ export class ProtocolDiffDeleteLoadFacet {
                     singularTypeForRepo, request.name, member, targetState,
                 );
                 if (request.packageId == null && draftAddress === undefined && rowsAtAddress.candidates.length > 1) {
-                    const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member);
+                    // [#38753] …or the one enabled holder beside a disabled package's row ({@link soleEnabledRowHolder}).
+                    const base = await packagelessRowHeldBaseAddress(host, singularTypeForRepo, request.name, member)
+                        ?? soleEnabledRowHolder(host, singularTypeForRepo, request.name, member, rowsAtAddress.candidates);
                     if (base === undefined) {
                         // [#34346, ADR-0150 D3/D5] Rows bound to a disabled
                         // package too are refused naming the holders the read
