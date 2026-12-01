@@ -233,7 +233,9 @@ export function AppAskPage() {
   // address and never re-checked. A first conversation replaces the fresh
   // address, as the first send always has; a switch between two is a step.
   const requestedIdRef = React.useRef(requestedId);
-  requestedIdRef.current = requestedId;
+  React.useLayoutEffect(() => {
+    requestedIdRef.current = requestedId;
+  });
   const onTargetChange = React.useCallback(
     (next: ChatDockTarget | undefined) => {
       const id = next?.conversationId;
