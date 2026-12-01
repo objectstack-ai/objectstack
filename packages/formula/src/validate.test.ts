@@ -1346,7 +1346,8 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
     errorsOf(source, hint).map((e) => ({ code: e.code, params: e.params }));
   /** What the run binds: the row under `record` (and `previous`), and its fields flattened bare. */
   const ROW = { title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z' };
-  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { ...ROW, record: ROW, previous: ROW });
+  // The engine's scope (`celScope`): bare names, `record` and `previous` all under `extra` (#35295).
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
 
   it('refuses date arithmetic on a date field through record. and previous. under the bare name\'s code, naming the read', () => {
     expect(verdicts('due_date + 1 > 5')).toEqual([{
@@ -1429,7 +1430,8 @@ describe('a flow condition that orders the bare date name before date arithmetic
   const verdicts = (source: string, hint: ExprSchemaHint = CONDITION) =>
     errorsOf(source, hint).map((e) => ({ code: e.code, params: e.params, message: e.message }));
   const ROW = { title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z' };
-  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { ...ROW, record: ROW, previous: ROW });
+  // The engine's scope (`celScope`): bare names, `record` and `previous` all under `extra` (#35295).
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
 
   it('refuses the mixed spelling with exactly the verdict the all-root spelling gets, naming the root read', () => {
     for (const [root, field, op] of [
