@@ -51,6 +51,17 @@
  * body `os build` lowered from a handler whose parameter is not named `ctx`
  * opens with `var NAME = ctx;`, so its parameter is such a local.
  *
+ * [#38801] "Declared once" counts what the cli extractor counts off its parse:
+ * every declarator of a `const` / `let` / `var` list, whatever its shape (a
+ * name, an object or array pattern at any depth) and wherever it stands in the
+ * list, and no `catch` binding, which is a parameter of its own block like a
+ * nested function's parameter. "Never reassigned" covers `=`, a compound
+ * assignment, a step, a destructuring assignment and a `for … of` / `for … in`
+ * head. A root or an alias may stand anywhere in its declarator list. The
+ * count is blind to scope, on both sides: a name declared again in a nested
+ * block is no root, and a `catch` binding read inside its block is read as the
+ * outer root.
+ *
  * Anything else is not judged (a dynamic method, `ctx.api['object']`, a local
  * bound to such a local, an alias of a member alias): a missed finding, never a
  * false one. A regular-expression literal is not blanked; one that spells a
@@ -109,7 +120,9 @@
  * ungranted (a finding) and lowered (none). So a fresh build of an inline
  * handler draws no finding here, and a lowered body this rule refuses is one
  * whose grant was lost after the build, which the sandbox refuses at the call.
- * The build's reading covers this rule's by that enumeration, not by proof: a
+ * [#38801] A second parity pin there feeds the same bodies to the build and to
+ * this rule for the declared-once count above, on the hook and the action
+ * spelling. The build's reading covers this rule's by that enumeration, not by proof: a
  * spelling outside it may still diverge, and the finding then names the token
  * the build missed.
  */
