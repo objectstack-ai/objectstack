@@ -50,8 +50,11 @@ export const MAX_PERSISTED_HISTORY_STEPS = 200;
  * history row's byte cap and cost the row the steps it keeps. A step whose
  * execution started more names the first ones started and carries
  * `childRunIdsTruncated: true`, so a reader never takes the list for all of
- * them. The same number as the approvals plugin's cap on the runs it reads
- * for one approval.
+ * them. The same number as the approvals plugin's cap on the runs one
+ * judgement of an approval reads (`MAX_RUNS_READ_PER_APPROVAL` in
+ * `@objectstack/plugin-approvals`): the plugin's real-engine reconciler
+ * suite ties the two, asserting that a step of a map of one item more names
+ * exactly that many runs.
  */
 export const MAX_STEP_CHILD_RUN_IDS = 200;
 
