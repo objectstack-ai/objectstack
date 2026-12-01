@@ -1,0 +1,302 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `view-forms-to-form-items` (protocol 19, ADR-0159 D7, #37112) — the move of
+ * every form a stack authors in `views[]` to `forms[]`.
+ *
+ * The fixture pair (conversions.test.ts) pins the common rewrite. This file
+ * pins the four security edges the card's claim rules as build rules, each
+ * with its ablation (the same input with the one fact that holds the form
+ * removed, which the move then deletes — so the pin is not vacuous):
+ *
+ *  - a switched-off public form in a record-form slot is MOVED, never deleted
+ *    (D7-a: deleting the withdrawal re-opens its address);
+ *  - a link-less `overrides` holder in a record-form slot is MOVED (D7-b: the
+ *    override is what keeps the base's address closed);
+ *  - the stored seam never runs the move (`STORED_ROWS_NOT_REWRITTEN`), while
+ *    `form-view-modal-size-removed` keeps its reach over a stored view form;
+ *  - every case the move cannot decide is left in place and reported.
+ *
+ * Plus its jurisdiction (the step-19 chain replays it, the load path does not),
+ * idempotence, and the chain replay from the support floor.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { applyConversions } from '../../apply.js';
+import { ALL_CONVERSIONS } from '../../registry.js';
+import { applyConversionsToStoredItem } from '../../stored.js';
+import type { ConversionNotice, ConversionTodoDetail } from '../../types.js';
+import { applyMetaMigrations } from '../../../migrations/chain.js';
+import { MIGRATIONS_BY_MAJOR, MIGRATION_SUPPORT_FLOOR } from '../../../migrations/registry.js';
+import { normalizeStackInput } from '../../../shared/metadata-collection.zod.js';
+
+const ID = 'view-forms-to-form-items';
+const MODAL_ID = 'form-view-modal-size-removed';
+const entry = () => ALL_CONVERSIONS.find((c) => c.id === ID)!;
+const SECTIONS = [{ fields: [{ field: 'subject' }] }];
+
+type Stack = Record<string, unknown>;
+
+/** Run the move alone, collecting its edits and TODOs. */
+function move(stack: Stack): { stack: Stack; edits: string[]; todos: ConversionTodoDetail[] } {
+  const edits: string[] = [];
+  const todos: ConversionTodoDetail[] = [];
+  const out = entry().apply(structuredClone(stack), (d) => edits.push(`${d.from} → ${d.to}`), {
+    reportTodo: (t) => todos.push(t),
+  });
+  return { stack: out, edits, todos };
+}
+
+const formsOf = (s: Stack) => (s.forms as Array<Record<string, unknown>> | undefined) ?? [];
+const viewsOf = (s: Stack) => (s.views as Array<Record<string, unknown>> | undefined) ?? [];
+
+describe(ID, () => {
+  it('is registered at protocol 19, retired from the load path, and wired into the step-19 chain before modal-size', () => {
+    expect(entry().toMajor).toBe(19);
+    expect(entry().retiredFromLoadPath).toBe(true);
+    const ids = MIGRATIONS_BY_MAJOR[19]!.conversionIds;
+    expect(ids).toContain(ID);
+    expect(ids.indexOf(ID)).toBeLessThan(ids.indexOf(MODAL_ID));
+  });
+
+  it('the load path never moves a form: the authoring funnel leaves `views[]` as written', () => {
+    const stack = { views: [{ object: 'fmv_case', formViews: { intake: { type: 'simple', sections: SECTIONS } } }] };
+    expect(applyConversions(structuredClone(stack))).toEqual(stack);
+    const normalized = normalizeStackInput(structuredClone(stack)) as Stack;
+    expect(viewsOf(normalized)[0]).toHaveProperty('formViews');
+    expect(normalized.forms).toBeUndefined();
+  });
+
+  describe('⛔ D7-a: a form that declares a public link is never deleted', () => {
+    const switchedOff = (sharing: Record<string, unknown>) => ({
+      views: [{ object: 'fmv_case', list: { type: 'grid', columns: ['subject'] }, form: { type: 'simple', sharing, sections: SECTIONS } }],
+    });
+
+    it('a switched-off public form in the default `form` slot moves with its switch and link', () => {
+      const sharing = { enabled: false, allowAnonymous: true, publicLink: '/forms/fmv-closed' };
+      const { stack, edits } = move(switchedOff(sharing));
+      expect(formsOf(stack)).toEqual([{ name: 'fmv_case.form', object: 'fmv_case', type: 'simple', sharing, sections: SECTIONS }]);
+      expect(edits).toEqual(['views[0].form → forms[name=fmv_case.form]']);
+      expect(viewsOf(stack)[0]).not.toHaveProperty('form');
+    });
+
+    it('ablation: the same form with no link is internal, and is deleted', () => {
+      const { stack, edits } = move(switchedOff({ enabled: false }));
+      expect(stack.forms).toEqual([]);
+      expect(edits).toEqual(['views[0].form → (removed)']);
+    });
+
+    it('a switched-off public `isDefault` item moves too', () => {
+      const sharing = { enabled: false, publicLink: '/forms/fmv-item' };
+      const { stack } = move({
+        views: [{ name: 'fmv_case.main', object: 'fmv_case', viewKind: 'form', isDefault: true, config: { type: 'simple', sharing, sections: SECTIONS } }],
+      });
+      expect(formsOf(stack).map((f) => [f.name, f.sharing])).toEqual([['fmv_case.main', sharing]]);
+      expect(stack.views).toBeUndefined();
+    });
+  });
+
+  describe('⛔ D7-b: a holder that declares `overrides` moves whatever its body', () => {
+    const holder = (withOverride: boolean) => ({
+      views: [{
+        name: 'fmv_case.create',
+        object: 'fmv_case',
+        viewKind: 'form',
+        ...(withOverride ? { overrides: { package: 'com.example.base', basedOn: '1.0.0' } } : {}),
+        config: { type: 'simple', sections: SECTIONS },
+      }],
+    });
+
+    it('a link-less override in a record-form slot moves with the declaration, and is listed for `os validate`', () => {
+      const { stack, todos } = move(holder(true));
+      expect(formsOf(stack)).toEqual([{
+        name: 'fmv_case.create', object: 'fmv_case', type: 'simple', sections: SECTIONS,
+        overrides: { package: 'com.example.base', basedOn: '1.0.0' },
+      }]);
+      expect(todos).toHaveLength(1);
+      expect(todos[0]!.reason).toContain('os validate');
+    });
+
+    it('ablation: without `overrides` the same item is internal, and is deleted', () => {
+      const { stack, todos } = move(holder(false));
+      expect(stack.forms).toEqual([]);
+      expect(todos).toEqual([]);
+    });
+
+    it('a container that declares `overrides` hands it to each form it moves', () => {
+      const { stack } = move({
+        views: [{ object: 'fmv_case', overrides: { package: 'com.example.base', basedOn: '1.0.0' }, form: { type: 'simple', sections: SECTIONS } }],
+      });
+      expect(formsOf(stack).map((f) => f.overrides)).toEqual([{ package: 'com.example.base', basedOn: '1.0.0' }]);
+    });
+  });
+
+  it('a form a `type: \'form\'` action opens by name moves, even in a record-form slot', () => {
+    const { stack } = move({
+      actions: [{ name: 'fmv_new', type: 'form', target: 'fmv_case.create' }],
+      views: [{ object: 'fmv_case', formViews: { create: { type: 'simple', sections: SECTIONS } } }],
+    });
+    expect(formsOf(stack).map((f) => f.name)).toEqual(['fmv_case.create']);
+  });
+
+  it('names a container\'s forms as they are served today: `formViews.default` beside the default list is `OBJECT.default_2`', () => {
+    const { stack, edits } = move({
+      views: [{
+        object: 'fmv_case',
+        list: { type: 'grid', columns: ['subject'] },
+        form: { type: 'simple', sections: SECTIONS },
+        formViews: { default: { type: 'simple', sharing: { enabled: true, publicLink: '/forms/fmv-x' }, sections: SECTIONS } },
+      }],
+    });
+    expect(edits.sort()).toEqual(['views[0].form → (removed)', 'views[0].formViews.default → forms[name=fmv_case.default_2]']);
+    expect(stack.views).toEqual([{ object: 'fmv_case', list: { type: 'grid', columns: ['subject'] } }]);
+  });
+
+  describe('left in place, with a TODO, where the move is not lossless', () => {
+    const one = (form: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+      views: [{ object: 'fmv_case', formViews: { web: { type: 'simple', sections: SECTIONS, ...form } }, ...extra }],
+    });
+
+    it.each([
+      ['a `data.object` that disagrees with the container', one({ data: { provider: 'object', object: 'fmv_other' } }), 'ADR-0159 D3'],
+      ['a `data` binding that is not a plain object binding', one({ data: { provider: 'schema', schema: {} } }), 'not a plain object binding'],
+      ['a key a `form` item does not carry (an audience gate)', one({}, { requiredPermissions: ['fmv.read'] }), '`requiredPermissions`'],
+    ])('%s', (_, stack, says) => {
+      const out = move(stack);
+      expect(out.stack).toEqual(stack);
+      expect(out.edits).toEqual([]);
+      expect(out.todos).toHaveLength(1);
+      expect(out.todos[0]!.reason).toContain(says);
+    });
+
+    it('a name `forms[]` already holds', () => {
+      const stack = { ...one({ sharing: { enabled: true, publicLink: '/forms/fmv-web' } }), forms: [{ name: 'fmv_case.web', object: 'fmv_case' }] };
+      const out = move(stack);
+      expect(out.stack).toEqual(stack);
+      expect(out.todos[0]!.reason).toContain('already holds a form named');
+    });
+
+    it('a body the projection cannot read', () => {
+      const stack = { views: [{ object: 'fmv_case', formViews: { web: 'not-a-form' } }] };
+      const out = move(stack);
+      expect(out.stack).toEqual(stack);
+      expect(out.todos[0]!.reason).toContain('cannot be read');
+    });
+
+    it('two forms on one public address are both moved as written, and listed', () => {
+      const { stack, todos } = move({
+        views: [{
+          object: 'fmv_case',
+          formViews: {
+            old: { type: 'simple', sharing: { enabled: false, publicLink: '/forms/fmv-same' }, sections: SECTIONS },
+            web: { type: 'simple', sharing: { enabled: true, publicLink: '/forms/fmv-same' }, sections: SECTIONS },
+          },
+        }],
+      });
+      expect(formsOf(stack).map((f) => f.name)).toEqual(['fmv_case.old', 'fmv_case.web']);
+      expect(todos).toHaveLength(2);
+      expect(todos[0]!.reason).toContain('fmv-same');
+    });
+  });
+
+  it('is idempotent: a second run moves nothing', () => {
+    const first = move(entry().fixture.before);
+    const second = move(first.stack);
+    expect(second.stack).toEqual(first.stack);
+    expect(second.edits).toEqual([]);
+  });
+
+  describe('⛔ the stored seam never moves a form (STORED_ROWS_NOT_REWRITTEN)', () => {
+    const containerRow = () => ({
+      object: 'fmv_case',
+      list: { type: 'grid', columns: ['subject'] },
+      form: { type: 'simple', sections: SECTIONS, modalSize: 'lg' },
+      formViews: {
+        closed: { type: 'simple', sharing: { enabled: false, publicLink: '/forms/fmv-closed' }, sections: SECTIONS },
+      },
+    });
+
+    it('a stored view container keeps every form, the withdrawn one included', () => {
+      const notices: ConversionNotice[] = [];
+      const out = applyConversionsToStoredItem('view', containerRow(), { onNotice: (n) => notices.push(n) }) as Record<string, any>;
+      expect(out.formViews.closed).toEqual(containerRow().formViews.closed);
+      expect(out.form.sections).toEqual(SECTIONS);
+      expect(notices.filter((n) => n.conversionId === ID)).toEqual([]);
+    });
+
+    it('a stored form view item keeps its form, even in a record-form slot', () => {
+      const row = { name: 'fmv_case.create', object: 'fmv_case', viewKind: 'form', config: { type: 'simple', sections: SECTIONS } };
+      expect(applyConversionsToStoredItem('view', structuredClone(row))).toEqual(row);
+    });
+
+    it('a caller cannot opt back in: the refusal is merged into its own exclusions', () => {
+      const out = applyConversionsToStoredItem('view', containerRow(), { excludeConversionIds: [] }) as Record<string, any>;
+      expect(out.formViews).toHaveProperty('closed');
+    });
+
+    it('ablation: the same row through the whole table, move included, loses its forms', () => {
+      const moved = applyConversions({ views: [containerRow()] }, { includeRetired: true });
+      expect((moved.views as any[])[0]).not.toHaveProperty('formViews');
+    });
+
+    it('modal-size keeps its reach over a stored view form: the key still goes where the row holds it', () => {
+      const notices: ConversionNotice[] = [];
+      const out = applyConversionsToStoredItem('view', containerRow(), { onNotice: (n) => notices.push(n) }) as Record<string, any>;
+      expect(out.form).not.toHaveProperty('modalSize');
+      expect(notices.filter((n) => n.conversionId === MODAL_ID).map((n) => n.path)).toEqual(['views[0].form.modalSize']);
+    });
+  });
+
+  describe('modal-size behaves as before over sources: same result, notice at the address the form moved to', () => {
+    it('a view form with `modalSize` ends in `forms[]` without it', () => {
+      const result = applyMetaMigrations(
+        {
+          actions: [{ name: 'fmv_quick', type: 'form', target: 'fmv_case.quick' }],
+          views: [{ object: 'fmv_case', formViews: { quick: { type: 'simple', title: 'Quick', modalSize: 'lg', sections: SECTIONS } } }],
+        },
+        18,
+        19,
+      );
+      expect(result.stack.forms).toEqual([{ name: 'fmv_case.quick', object: 'fmv_case', type: 'simple', title: 'Quick', sections: SECTIONS }]);
+      expect(result.applied.filter((a) => a.conversionId === MODAL_ID).map((a) => a.path)).toEqual(['forms[0].modalSize']);
+    });
+  });
+
+  describe('the chain replay from the support floor', () => {
+    const v18 = {
+      actions: [{ name: 'fmv_intake', label: 'Intake', type: 'form', target: 'fmv_case.intake' }],
+      views: [
+        {
+          object: 'fmv_case',
+          list: { type: 'grid', columns: ['subject'] },
+          form: { type: 'simple', sections: SECTIONS },
+          formViews: {
+            intake: { type: 'simple', title: 'Intake', sections: SECTIONS },
+            web: { type: 'simple', sharing: { enabled: false, allowAnonymous: true, publicLink: '/forms/fmv-web' }, sections: SECTIONS },
+          },
+        },
+      ],
+      translations: [
+        { 'zh-CN': { objects: { fmv_case: { _views: { intake: { label: '受理', title: '受理单' } } } } } },
+      ],
+    };
+
+    it.each([MIGRATION_SUPPORT_FLOOR, 17, 18])('from %i to 19: forms moved, tails moved, both semantic entries listed', (from) => {
+      const result = applyMetaMigrations(structuredClone(v18), from, 19);
+      expect(formsOf(result.stack).map((f) => f.name)).toEqual(['fmv_case.intake', 'fmv_case.web']);
+      expect(viewsOf(result.stack)).toEqual([{ object: 'fmv_case', list: { type: 'grid', columns: ['subject'] } }]);
+      const bundle = (result.stack.translations as any[])[0]['zh-CN'];
+      expect(bundle.forms).toEqual({ 'fmv_case.intake': { title: '受理单' } });
+      expect(bundle.objects.fmv_case._views).toEqual({ intake: { label: '受理' } });
+      const hop19 = result.hops.find((h) => h.toMajor === 19)!;
+      expect(new Set(hop19.applied.map((a) => a.conversionId))).toEqual(new Set([ID, 'translation-view-form-tails-to-forms']));
+      expect(hop19.todos.map((t) => t.id)).toEqual(expect.arrayContaining(['view-forms-move-to-form-type', 'translation-form-tails-move-to-forms']));
+    });
+
+    it('the migrated stack is accepted at the protocol-19 door', () => {
+      const result = applyMetaMigrations(structuredClone(v18), 18, 19);
+      expect(() => normalizeStackInput(result.stack)).not.toThrow();
+    });
+  });
+});

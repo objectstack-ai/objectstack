@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import chalk from 'chalk';
-import { ObjectStackDefinitionSchema, formatZodIssue, normalizeStackInput } from '@objectstack/spec';
+import { ALL_CONVERSIONS, ObjectStackDefinitionSchema, formatZodIssue, normalizeStackInput } from '@objectstack/spec';
 import {
   applyMetaMigrations,
   composeSpecChanges,
@@ -722,6 +722,131 @@ function printWriteGroup(report: MigrationReport, appliedCount: number): void {
   else if (report.range?.kind === 'rewrite') printRangeDryRun(report.range.rewrite);
 }
 
+/**
+ * One site the protocol-19 form move left for the author (ADR-0159 D7 / D8,
+ * #37112): a form left in place, a moved form the author still owes an edit,
+ * or a translation key the move does not carry.
+ */
+export interface FormMoveSite {
+  /** The conversion whose site this is. */
+  readonly conversionId: string;
+  /** Where the site is, in the shape the author wrote it (`views[0].formViews.web`). */
+  readonly path: string;
+  /** What stands there (a form's name, a serialized value). */
+  readonly from: string;
+  /** What the author decides, and how. */
+  readonly reason: string;
+}
+
+const FORM_MOVE_ID = 'view-forms-to-form-items';
+const FORM_TAILS_ID = 'translation-view-form-tails-to-forms';
+const FORM_MOVE_MAJOR = 19;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Every `objects.OBJECT._views.KEY.label` / `.description` of a translation
+ * bundle whose `OBJECT.KEY` names a form the move carried (D8: the two keys
+ * stay, because a list carries them too; the author re-authors them under
+ * `forms`).
+ */
+function viewCopyOfMovedForms(stack: Record<string, unknown>, moved: ReadonlySet<string>, prefix: string): FormMoveSite[] {
+  const out: FormMoveSite[] = [];
+  const translations = stack.translations;
+  if (!Array.isArray(translations) || moved.size === 0) return out;
+  const readData = (data: Record<string, unknown>, path: string) => {
+    if (!isPlainRecord(data.objects)) return;
+    for (const [object, objectData] of Object.entries(data.objects)) {
+      if (!isPlainRecord(objectData) || !isPlainRecord(objectData._views)) continue;
+      for (const [key, entry] of Object.entries(objectData._views)) {
+        if (!isPlainRecord(entry)) continue;
+        const name = key.startsWith(`${object}.`) ? key : `${object}.${key}`;
+        if (!moved.has(name)) continue;
+        for (const copy of ['label', 'description'] as const) {
+          if (entry[copy] === undefined) continue;
+          out.push({
+            conversionId: FORM_TAILS_ID,
+            path: `${path}.objects.${object}._views.${key}.${copy}`,
+            from: JSON.stringify(entry[copy]),
+            reason:
+              `'${name}' is a \`form\` item now, and \`_views.${key}.${copy}\` is a view's key, which no form reads `
+              + `(ADR-0159 D8). Re-author it as \`forms['${name}'].${copy}\`, then delete it here.`,
+          });
+        }
+      }
+    }
+  };
+  translations.forEach((entry, i) => {
+    if (!isPlainRecord(entry)) return;
+    const path = `${prefix}translations[${i}]`;
+    readData(entry, path);
+    for (const [locale, data] of Object.entries(entry)) {
+      if (isPlainRecord(data) && isPlainRecord(data.objects)) readData(data, `${path}.${locale}`);
+    }
+  });
+  return out;
+}
+
+/**
+ * The per-site edits the protocol-19 form move leaves for the author (ADR-0159
+ * D7 / D8, #37112) — the lines the semantic entries
+ * `view-forms-move-to-form-type` and `translation-form-tails-move-to-forms`
+ * promise.
+ *
+ * The chain carries a conversion's applied edits, never its TODO channel, so
+ * this asks the two conversions directly, over the stack as it enters the
+ * major-19 hop (the chain replayed up to 18 first, where `--from` is below
+ * it), and over each `packages[].manifest` body of an assembled stack the same
+ * way: a form left in place (an unreadable body, a disagreeing binding, a
+ * non-object binding, a key a `form` item does not carry, a name `forms[]`
+ * holds), a moved pair on one public address, a moved `overrides` holder for
+ * `os validate`, a translation tail left in place, and a `_views` label or
+ * description of a moved form. Empty when the run does not cross into 19.
+ */
+export function formMoveSites(stack: Record<string, unknown>, fromMajor: number, toMajor: number): FormMoveSite[] {
+  if (!(fromMajor < FORM_MOVE_MAJOR && toMajor >= FORM_MOVE_MAJOR)) return [];
+  const move = ALL_CONVERSIONS.find((c) => c.id === FORM_MOVE_ID);
+  const tails = ALL_CONVERSIONS.find((c) => c.id === FORM_TAILS_ID);
+  if (!move || !tails) return [];
+
+  const bodies: Array<{ prefix: string; body: Record<string, unknown> }> = [{ prefix: '', body: stack }];
+  if (Array.isArray(stack.packages)) {
+    stack.packages.forEach((entry, i) => {
+      if (isPlainRecord(entry) && isPlainRecord(entry.manifest)) bodies.push({ prefix: `packages[${i}].manifest.`, body: entry.manifest });
+    });
+  }
+
+  const sites: FormMoveSite[] = [];
+  for (const { prefix, body } of bodies) {
+    const entering = fromMajor < FORM_MOVE_MAJOR - 1
+      ? applyMetaMigrations(body, fromMajor, FORM_MOVE_MAJOR - 1).stack
+      : body;
+    const moved = new Set<string>();
+    const sink = (conversionId: string) => (t: { path: string; from: string; reason: string }) =>
+      sites.push({ conversionId, path: `${prefix}${t.path}`, from: t.from, reason: t.reason });
+    const afterMove = move.apply(entering, (d) => {
+      const m = /^forms\[name=(.+)\]$/.exec(d.to);
+      if (m) moved.add(m[1]!);
+    }, { reportTodo: sink(FORM_MOVE_ID) });
+    tails.apply(afterMove, () => {}, { reportTodo: sink(FORM_TAILS_ID) });
+    sites.push(...viewCopyOfMovedForms(afterMove, moved, prefix));
+  }
+  return sites;
+}
+
+/** Group ②b — the per-site edits the form move left (ADR-0159, #37112). */
+function printFormMoveSites(sites: readonly FormMoveSite[]): void {
+  if (sites.length === 0) return;
+  console.log(chalk.bold(chalk.yellow(`  ${sites.length} site(s) the protocol-19 form move left for you:`)));
+  for (const site of sites) {
+    console.log(`    ${chalk.yellow('⚠')} ${site.path}  ${chalk.dim(`(${site.conversionId})`)}`);
+    console.log(chalk.dim(`        ${site.reason}`));
+  }
+  console.log('');
+}
+
 /** Everything the human report prints after the `Config:` / `Chain:` preamble. */
 export interface MigrationReport {
   /** The chain's result. Every group prints in chain order — never re-sorted, filtered or merged. */
@@ -748,6 +873,8 @@ export interface MigrationReport {
   range?: ProtocolRangePlan;
   /** Printed beside a schema-valid verdict. */
   elapsed: string;
+  /** The per-site edits the protocol-19 form move left ({@link formMoveSites}); absent or empty when none. */
+  formMoveSites?: readonly FormMoveSite[];
 }
 
 /**
@@ -979,6 +1106,8 @@ export function printMigrationReport(report: MigrationReport): void {
 
   // ② The mechanical rewrites (auto-applied), a judged edit's judge beside it.
   if (result.applied.length > 0) printAppliedEdits(result);
+  // ②b The sites the protocol-19 form move left in place or owes an edit.
+  printFormMoveSites(report.formMoveSites ?? []);
 
   // Per-hop checkpoints.
   if (report.step) {
@@ -1228,6 +1357,8 @@ export default class MigrateMeta extends Command {
 
       if (!flags.json) printStep(`Replaying chain: protocol ${fromMajor} → ${toMajor}…`);
       const result = applyMetaMigrationsToPackages(normalized, fromMajor, toMajor);
+      // [ADR-0159, #37112] The per-site edits the protocol-19 form move leaves.
+      const formSites = formMoveSites(normalized, fromMajor, toMajor);
 
       // Prove the migrated stack is schema-valid — the "generated, provably valid
       // diff" the consumer agent reviews (ADR-0087 D3/D5).
@@ -1282,6 +1413,9 @@ export default class MigrateMeta extends Command {
               // subset the chain proved irrelevant to this stack (ADR-0087 D3),
               // so a machine consumer reads the default list as the difference.
               absentTodos: result.absentTodos,
+              // Only when the run crosses into protocol 19 and the form move
+              // left a site: without one the payload is what it always was.
+              ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),
               hops: flags.step
                 ? result.hops.map((h) => ({
                     toMajor: h.toMajor,
@@ -1336,6 +1470,7 @@ export default class MigrateMeta extends Command {
         ...(write ? { write } : {}),
         ...(range ? { range } : {}),
         elapsed: timer.display(),
+        formMoveSites: formSites,
       });
       // A write refused or undone is a failed run, reported above.
       if (write && write.status !== 'written') this.exit(1);

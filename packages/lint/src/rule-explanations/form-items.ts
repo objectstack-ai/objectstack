@@ -62,3 +62,25 @@ export const FORM_OBJECT_UNKNOWN_EXPLANATION: RuleExplanation = {
     'To clear it, bind the form to an object that exists, or save the object before you publish the form.',
   ],
 };
+
+// ── Form overrides (`validate-form-override-base.ts`, ADR-0159 D7-b) ─────────
+
+export const FORM_OVERRIDE_BASE_SHIPS_NO_FORM_EXPLANATION: RuleExplanation = {
+  rule: 'form-override-base-ships-no-form',
+  covers: 'why a form override must name a form its base ships',
+  paragraphs: [
+    'An item that declares `overrides: { package, basedOn }` replaces the base package\'s form of the same ' +
+      'name (ADR-0146 D2). The protocol-19 upgrade moves every such item from `views:` to `forms:` whatever ' +
+      'its body, because it cannot read the base, and a link-less override over a linked base form is what ' +
+      'keeps that form\'s public address closed (ADR-0159 D7-b).',
+    'Where the artifact carries the base, `os validate` reads whether the base ships a form of the name in ' +
+      'either type: a `forms:` item, or a form one of its `views:` bodies carries (a container\'s `form`, a ' +
+      '`formViews` entry, a `viewKind: \'form\'` item). An override of a form the base ships in neither is an ' +
+      'error, the grade the override write gate gives a declaration of an item its base does not ship ' +
+      '(`declared_package_ships_no_such_item`). A base the artifact does not carry is judged by the publish ' +
+      'door against the installed base.',
+    'To clear it, remove the item: no address depends on an override of a form the base does not ship, and ' +
+      'a record form\'s layout belongs to the object\'s `fieldGroups`. Or correct the name to a form the base ' +
+      'ships.',
+  ],
+};
