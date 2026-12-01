@@ -153,7 +153,7 @@ function boot(opts: BootOpts = {}) {
         await route.handler({ method: 'POST', params, query, headers: {}, body } as any, res);
         return { status: res.statusCode, body: res.json.mock.calls.at(-1)?.[0] };
     };
-    return { getData, findData, call, apiGate };
+    return { getData, findData, call, apiGate, rest };
 }
 
 const recordNotFound = () => Object.assign(new Error('Record a1 not found in account'), {
@@ -828,5 +828,49 @@ describe('[#30343] one action is one entry in the timeline count, as the 动态 
         const { call } = rowsBoot({ ...createThenEdit, sys_comment: [{ thread_id: 'account:a1' }] });
         const data = RecordPageResponseSchema.parse((await call(BOTH)).body.data);
         expect(data.timeline).toEqual({ total: 3 });
+    });
+});
+
+describe('the approval part\'s lock answers `lockSource` exactly as the single lock door does', () => {
+    // What `IApprovalService.getRecordLock` answers in each case the contract
+    // names; the extra `requestId` is a field neither door may serve.
+    const CASES: Array<[string, unknown]> = [
+        ['a record held by its own approval', { locked: true, lockSource: 'record', requestId: 'ar1' }],
+        ['a line of a held master', { locked: true, lockSource: 'master', requestId: 'ar9' }],
+        ['a self-held line under a held master (the master wins)', { locked: true, lockSource: 'master', requestId: 'ar9' }],
+        ['an unheld record', { locked: false }],
+        ['a locked answer that names no kind', { locked: true }],
+    ];
+
+    for (const [name, served] of CASES) {
+        it(name, async () => {
+            const approvals = {
+                listRequests: vi.fn().mockResolvedValue([]),
+                getRecordLock: vi.fn().mockResolvedValue(served),
+            };
+            const { call, rest } = boot({ approvals });
+            const page = await call({ approvals: true });
+            expect(page.status).toBe(200);
+            const composite = RecordPageResponseSchema.parse(page.body.data).approvals;
+
+            const door = (rest as any).getRoutes().find(
+                (r: any) => r.method === 'GET' && r.path === '/api/v1/approvals/records/:object/:recordId/lock',
+            );
+            const res = mockRes();
+            await door.handler({ method: 'GET', params: { object: 'account', recordId: 'a1' }, query: {}, headers: {}, body: {} } as any, res);
+            expect(res.statusCode).toBe(200);
+            const single = res.json.mock.calls.at(-1)?.[0]?.data;
+
+            expect(composite).toEqual({ requests: [], lock: single });
+            expect(single).not.toHaveProperty('requestId');
+            expect(approvals.getRecordLock.mock.calls).toEqual([['account', 'a1', CTX], ['account', 'a1', CTX]]);
+        });
+    }
+
+    it('an unreadable or missing record is still a null lock, where the door answers 404', async () => {
+        const approvals = { listRequests: vi.fn().mockResolvedValue([]), getRecordLock: vi.fn().mockResolvedValue(null) };
+        const { call } = boot({ approvals });
+        const page = await call({ approvals: true });
+        expect(RecordPageResponseSchema.parse(page.body.data).approvals).toEqual({ requests: [], lock: null });
     });
 });

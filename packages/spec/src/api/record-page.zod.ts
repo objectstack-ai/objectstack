@@ -318,8 +318,15 @@ export const RecordPageApprovalsSchema = lazySchema(() => z.object({
     'The record\'s approval requests the caller may see, as `GET /approvals/requests` lists them for the record; '
     + 'empty when the deployment runs no approval service.',
   ),
-  lock: z.object({ locked: z.boolean() }).nullable().describe(
-    'Whether a locking approval holds the record; null when the deployment answers no lock.',
+  lock: z.object({
+    locked: z.boolean().describe('Whether a locking approval holds the record.'),
+    lockSource: z.enum(['record', 'master']).optional().describe(
+      'On a locked record only, which approval holds it, as `GET /approvals/records/{object}/{id}/lock` '
+      + 'answers it: `record` (its own approval) or `master` (the master of a master-detail line; it wins '
+      + 'when both hold). Absent on an unlocked record, and on a locked one whose service names no kind.',
+    ),
+  }).nullable().describe(
+    'Whether a locking approval holds the record, and which one; null when the deployment answers no lock.',
   ),
 }));
 export type RecordPageApprovals = z.input<typeof RecordPageApprovalsSchema>;

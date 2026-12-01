@@ -54,7 +54,7 @@ import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { PermissionProvider, MePermissionsProvider, type MePermissionsResponse, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
-import { MetadataCtx } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx } from '@object-ui/react';
 import { PageSchema as SpecPageSchema } from '@objectstack/spec/ui';
 import { appSegmentOf } from '../console/home/appLastOpened';
 import { recentItemObject } from '../console/home/recentItemTypeLabel';
@@ -62,6 +62,8 @@ import { NavigationProvider, useNavigationContext } from '../context/NavigationC
 import { RecentItemsProvider, useRecentItems, type RecentItem } from '../context/RecentItemsProvider';
 import { RecordDetailView } from './RecordDetailView';
 import { usePageCommands, type PublishedPageCommand } from '../chrome/paletteCommands';
+import { __resetRecordApprovalsStore } from '../hooks/useRecordApprovals';
+import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
 
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -3854,5 +3856,122 @@ describe('RecordDetailView.approvalActivityLine-35723', () => {
     await waitFor(() => expect(container.querySelector('[data-stream-approval-row]')).not.toBeNull(), { timeout: 5000 });
     await act(async () => {});
     expect(container.querySelector('[data-stream-view-approval]')).toBeNull();
+  });
+});
+
+// ── RecordDetailView.deleteFollowsLockSource-37195 ──────────────────────────
+
+/**
+ * objectstack#37195 — the record page's Delete follows the lock's
+ * `lockSource`, as the grid's row menu does (objectstack#37151): a
+ * master-detail line held by its MASTER's approval (`'master'`) offers no
+ * Delete, because the detail-row lock hook refuses that delete with
+ * `RECORD_LOCKED`; a record held by its own approval (`'record'`) keeps it, as
+ * the server deletes it and cancels the request; an unheld record keeps it,
+ * and so does a locked answer that names no kind (only an answer says so).
+ *
+ * The page reads the lock through `GET /approvals/records/:object/:id/lock`
+ * (no `getRecordPage` on this adapter); the composite payload's half is pinned
+ * in `useRecordApprovals.lockSource-37195.test.tsx`.
+ */
+describe('RecordDetailView.deleteFollowsLockSource-37195', () => {
+  restoreAfterBlock();
+
+  const OBJECT_NAME = 'os_37195_line';
+  const RECORD_ID = 'LINE-1';
+  const OBJECTS = [{
+    name: OBJECT_NAME,
+    label: 'Order Line',
+    managedBy: 'platform',
+    fields: { id: { type: 'text', label: 'Id' }, name: { type: 'text', label: 'Name' } },
+  }];
+  const LOCK_PATH = `/approvals/records/${OBJECT_NAME}/${RECORD_ID}/lock`;
+  let lockGets: string[] = [];
+
+  function respond(body: unknown): Response {
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+  }
+
+  function stubWire(lock: Record<string, unknown>) {
+    lockGets = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (url.endsWith(LOCK_PATH)) {
+        lockGets.push(url);
+        return respond({ success: true, data: lock });
+      }
+      if (url.endsWith('/security/explain')) {
+        return respond({ allowed: true, record: { recordId: RECORD_ID, visible: true } });
+      }
+      return respond({ data: [] });
+    }));
+  }
+
+  async function overflowAfterLockRead(lock: Record<string, unknown>): Promise<string[]> {
+    stubWire(lock);
+    const dataSource = {
+      find: vi.fn(async () => ({ data: [] })),
+      findOne: vi.fn(async () => ({ id: RECORD_ID, name: 'Line one' })),
+      create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+    } as any;
+    const metadata = {
+      objects: OBJECTS, pages: [], loading: false, error: null,
+      refresh: async () => {}, invalidate: () => {}, ensureType: async () => [],
+      getItem: async () => null, getItemsByType: () => [],
+    } as any;
+    const adapter = { getClient: () => ({ approvals: { getRecordLock: vi.fn() } }) } as any;
+    render(
+      <MemoryRouter initialEntries={[`/apps/crm/${OBJECT_NAME}/${RECORD_ID}`]}>
+        <AdapterCtx.Provider value={adapter}>
+          <MetadataCtx.Provider value={metadata}>
+            <RecordDetailView
+              dataSource={dataSource}
+              objects={OBJECTS}
+              onEdit={() => {}}
+              objectNameOverride={OBJECT_NAME}
+              recordIdOverride={RECORD_ID}
+            />
+          </MetadataCtx.Provider>
+        </AdapterCtx.Provider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(lockGets.length).toBeGreaterThan(0));
+    await waitFor(() => expect(document.querySelector('[role="toolbar"]')).toBeTruthy());
+    await act(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0));
+    });
+    const trigger = screen.getByRole('button', { name: /more actions/i });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(screen.getByRole('menu')).toBeTruthy());
+    return screen.getAllByRole('menuitem').map((el) => (el.textContent ?? '').trim());
+  }
+
+  beforeEach(() => {
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    __resetRecordApprovalsStore();
+  });
+
+  it('a line held by its master (`lockSource: master`) offers no Delete', async () => {
+    expect(await overflowAfterLockRead({ locked: true, lockSource: 'master' })).not.toContain('Delete');
+  });
+
+  it('CONTROL: a record held by its own approval (`lockSource: record`) keeps Delete', async () => {
+    expect(await overflowAfterLockRead({ locked: true, lockSource: 'record' })).toContain('Delete');
+  });
+
+  it('CONTROL: an unheld record keeps Delete, and so does a locked answer that names no kind', async () => {
+    expect(await overflowAfterLockRead({ locked: false })).toContain('Delete');
+    cleanup();
+    __resetRecordApprovalsStore();
+    __clearRecordEditableCache();
+    expect(await overflowAfterLockRead({ locked: true })).toContain('Delete');
   });
 });

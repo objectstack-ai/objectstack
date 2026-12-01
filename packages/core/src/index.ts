@@ -63,6 +63,9 @@ export * from './organization-locale.js';
 // the dataset tools (`@objectstack/service-analytics`) and the MCP record
 // tools (`@objectstack/mcp`), which cannot import each other.
 export * from './sentence-locale.js';
+// The keyword leg's sliding-window terms: one copy for the two knowledge
+// adapters and `@objectstack/service-segmenter`, which cannot import each other.
+export * from './keyword-terms.js';
 export * from './caller-identity.js';
 // [ADR-0160 D3] The one envelope a record-material tool answer is built in
 // (`get_record_context`, `@objectstack/service-record-context`).
