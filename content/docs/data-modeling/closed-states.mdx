@@ -308,9 +308,10 @@ app that reassigns closed documents ships an action for it.
 Once the write that closes a document has landed, a later write in the same unit
 of work meets a closed record. So when line edits and the closing write travel in
 one save, the lines are written first and the header that closes the document
-last. The console's master-detail form saves the header before its lines, in one
-transaction, so a save there that both closes the document and changes a line is
-refused whole: change the lines, then close the document in a save of its own.
+last. The console's master-detail form follows this order: when a save sets a
+value the header object lists in `closedStates`, it writes every line first and
+the header last, in one transaction, so a save that changes lines and closes the
+document lands whole.
 
 A create has no such order. A caller cannot create a document that is already
 closed together with its lines, because each line would be added under a closed

@@ -600,6 +600,7 @@ const zh = {
       viewOff: '此视图已关闭列表内编辑。',
       objectReadOnly: '这些记录不能在这里编辑。',
       noPermission: '您没有编辑这些记录的权限。',
+      closedLocked: '此记录已关闭，无法更改。',
       approvalLocked: '此记录正在审批中，已锁定。',
       checking: '正在确认这条记录能否编辑…',
       noRecordPermission: '您没有编辑此记录的权限。',

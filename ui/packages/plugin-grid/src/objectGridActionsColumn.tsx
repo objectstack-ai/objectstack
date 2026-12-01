@@ -47,14 +47,17 @@ export function resolveObjectGridActionsColumn({
   canDelete: RowCrudAffordances['canDelete'];
   recordVerdict: ReturnType<typeof useRecordCrudVerdicts>;
   /**
-   * objectstack#36911 — the approval locks of the rows on screen, the read the
-   * select-first cells ask (`useRowApprovalLocks`). A row a read ANSWERED as
-   * locked offers no Edit. objectstack#37231 — the read says which approval
-   * holds it (`lockSource`): a record held by ITS OWN approval keeps Delete,
+   * objectstack#36911 — the locks of the rows on screen, the data layer's one
+   * lock read the select-first cells ask (`useRowApprovalLocks`, ADR-0162 D9).
+   * A row a read ANSWERED as locked, by either lock, offers no Edit. Delete
+   * reads the reason first: a CLOSED row (`lockReason: 'closed_state'`, its
+   * own state or its master's) offers no Delete, because the server refuses a
+   * caller's delete of it (ADR-0162 D6). Under `approval` the published rule
+   * stays (objectstack#37231): a record held by ITS OWN approval keeps Delete,
    * because the server deletes such a record and cancels its request; a
    * master-detail line held because its MASTER is held (`lockSource:
-   * 'master'`) offers no Delete either, because the detail-row lock hook
-   * refuses that delete with `RECORD_LOCKED`.
+   * 'master'`) offers no Delete, because the detail-row lock hook refuses that
+   * delete with `RECORD_LOCKED`.
    */
   approvalLocks: RowApprovalLocks;
   /**
@@ -104,33 +107,33 @@ export function resolveObjectGridActionsColumn({
   // NON-AUTHOR SURFACE — see the `maxInlineActions` prop below.
   const maxInlineRowActions: number = foldInlineRowActions ? 0 : ((schema as any).maxInlineRowActions ?? 1);
   /**
-   * objectstack#36911 — is this row held by a locking approval (its own, or,
-   * for a master-detail line, its master's), by a lock read that ANSWERED? The
-   * row is handed to the hook as no row at all, so its
+   * objectstack#36911 — is this row locked (closed, or held by a locking
+   * approval: its own, or, for a master-detail line, its master's), by a lock
+   * read that ANSWERED? The row is handed to the hook as no row at all, so its
    * `approval_status` column does not stand in: a read refused (501), failed,
    * answering `null` (a row the reader cannot read) or not yet asked leaves
    * Edit where the menu had it. An answer arriving re-renders the grid. The
-   * select-first cells read the same hook with the column fallback; the menu
-   * offers what the server is known to refuse, never less on a guess.
+   * select-first cells read the same hook with the column fallback, and say
+   * which lock holds the row; the menu offers what the server is known to
+   * refuse, never less on a guess.
    */
-  const approvalLockAnswered = (row: any): boolean => approvalLocks.isLocked(rowRecordId(row), null);
+  const lockAnswered = (row: any): boolean => approvalLocks.isLocked(rowRecordId(row), null);
   /**
-   * objectstack#37231 — and is the lock its MASTER's (`lockSource: 'master'`)?
-   * Then Delete goes too: the server refuses a line's delete while its master
-   * is held. A row held by its own approval keeps Delete; only an answer takes
-   * it away, as above.
+   * And does the server refuse its delete? A closed row (either source,
+   * ADR-0162 D6), or a line held by its MASTER's approval (objectstack#37231).
+   * A row held by its own approval keeps Delete; only an answer takes it away.
    */
-  const heldByMasterAnswered = (row: any): boolean => approvalLocks.heldByMaster(rowRecordId(row));
+  const deleteRefusedAnswered = (row: any): boolean => approvalLocks.deleteRefused(rowRecordId(row));
   const rowCrudVerdicts = (row: any) => {
     // [objectui#8674] The CALLER's answer for this one row, ANDed in below.
     const rowOps = rowOperations?.(row);
     return {
       canEdit: resolveRowRecordCrudAffordance(
-        canEdit && rowOps?.update !== false && !approvalLockAnswered(row),
+        canEdit && rowOps?.update !== false && !lockAnswered(row),
         recordVerdict(rowRecordId(row), 'update'),
       ),
       canDelete: resolveRowRecordCrudAffordance(
-        canDelete && rowOps?.delete !== false && !heldByMasterAnswered(row),
+        canDelete && rowOps?.delete !== false && !deleteRefusedAnswered(row),
         recordVerdict(rowRecordId(row), 'delete'),
       ),
     };
@@ -202,7 +205,7 @@ export function resolveObjectGridActionsColumn({
       // once a row's actions are reached for — this is the one channel both
       // menus and the cell signal it through — and an item whose answer is
       // still on the wire shows inert rather than clickable.
-      // objectstack#36911 — the same demand also asks the page's approval locks.
+      // objectstack#36911 — the same demand also asks the page's locks.
       onActionsDemand: demandRowActions,
       crudVerdictPending: recordVerdict.pending
         ? {

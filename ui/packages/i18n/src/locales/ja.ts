@@ -587,6 +587,7 @@ const ja = {
       viewOff: "このビューでは一覧での編集がオフになっています。",
       objectReadOnly: "これらのレコードはここでは編集できません。",
       noPermission: "これらのレコードを編集する権限がありません。",
+      closedLocked: "このレコードはクローズ済みのため変更できません。",
       approvalLocked: "このレコードは承認中のためロックされています。",
       checking: "このレコードを編集できるか確認しています…",
       noRecordPermission: "このレコードを編集する権限がありません。",
