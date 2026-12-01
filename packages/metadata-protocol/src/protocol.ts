@@ -626,6 +626,8 @@ import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
+import { readRecordLock, readRecordLocks } from './protocol-record-lock.js';
+import type { RecordLock } from '@objectstack/spec/api';
 
 /**
  * [#4435/#5138] The 404 a single-record operation answers when the id names no
@@ -5214,6 +5216,23 @@ export class ObjectStackProtocolImplementation implements
     }> {
         // [#29985 codemod] The body moved to `protocol-data-crud.ts`; it reaches this class through `protocol-host.ts`.
         return ProtocolDataCrudFacet.getData(protocolHost(this), request);
+    }
+
+    /**
+     * [ADR-0162 D9] One record's lock, as the caller: the data layer's one lock
+     * read (`protocol-record-lock.ts`). `null` when the caller cannot read the
+     * record or it does not exist; `undefined` when the engine has no read.
+     */
+    async getRecordLock(request: { object: string, id: string, context?: any }): Promise<RecordLock | null | undefined> {
+        return readRecordLock(protocolHost(this), request);
+    }
+
+    /**
+     * [ADR-0162 D9] A page of records' locks, as the caller: entry `i` answers
+     * `recordIds[i]` (`protocol-record-lock.ts`).
+     */
+    async getRecordLocks(request: { object: string, recordIds: readonly string[], context?: any }): Promise<Array<RecordLock | null> | undefined> {
+        return readRecordLocks(protocolHost(this), request);
     }
 
     /**

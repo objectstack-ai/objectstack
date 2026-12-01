@@ -1489,12 +1489,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // does there and what pasted text stands for. `null` without the host's
   // ask, so every other grid keeps the table it had.
   //
-  // objectstack#36911 — the row menu reads the same locks: a row an approval
-  // locks offers no Edit, as the record page offers none (objectstack#35593).
-  // Delete stays for a record held by its own approval: the server deletes it
-  // and cancels its request. objectstack#37231 — a master-detail line held
-  // because its MASTER is held (the read's `lockSource: 'master'`) offers no
-  // Delete either: the detail-row lock hook refuses it with `RECORD_LOCKED`.
+  // objectstack#36911 — the row menu reads the same locks (the data layer's one
+  // lock read, ADR-0162 D9): a locked row offers no Edit. A closed row offers
+  // no Delete either, whichever record's state closed it (ADR-0162 D6).
+  // Under an approval, Delete stays for a record held by its own approval: the
+  // server deletes it and cancels its request. objectstack#37231 — a
+  // master-detail line held because its MASTER is held (the read's
+  // `lockSource: 'master'`) offers no Delete: the detail-row lock hook refuses
+  // it with `RECORD_LOCKED`.
   // So the hook also runs on a grid whose rows offer Edit or Delete. It still
   // reads nothing until it is asked: by a cell being selected, or by a row's
   // actions being reached for (`demandRowActions` below).
@@ -1585,6 +1587,8 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
               objectName,
               perms,
             }),
+            // ADR-0162 — which lock holds the row: closed is said first.
+            closedLocked: approvalLocks.closed(recordId),
             approvalLocked: approvalLocks.isLocked(recordId, row),
             recordUpdate,
           });

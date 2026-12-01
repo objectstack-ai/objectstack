@@ -8,9 +8,10 @@ One request that answers everything a record page asks of the server when it
 opens: the record (with the lookups it names resolved), the count and first
 rows of every related list the page draws (with the lookups of those rows it
 names resolved), the caller's field projection of the record, the approval
-state that locks it, the record-grained access verdicts its header actions
-are gated on, and the record's own streams the page draws — its discussion,
-its activity feed and its attachments.
+state that locks it, the data layer's lock on it (closed state or approval),
+the record-grained access verdicts its header actions are gated on, and the
+record's own streams the page draws — its discussion, its activity feed and
+its attachments.
 
 The request NAMES the parts. Which related lists a page draws (their order,
 their declared scope, which of them the reader may see) is the page's own
@@ -26,7 +27,8 @@ the record is `GET /data/{object}/{id}`, a related list is
 `fieldAccess` is `GET /data/{object}/{id}/field-access`, `explain` is
 `POST /security/explain` with the record id, `approvals` is
 `GET /approvals/requests` for the record plus
-`GET /approvals/records/{object}/{id}/lock`, `discussion` is
+`GET /approvals/records/{object}/{id}/lock`, `dataLock` is
+`GET /data/{object}/{id}/lock` (ADR-0162 D9, `RecordLockSchema`), `discussion` is
 `GET /data/sys_comment` for the record's thread plus
 `GET /data/sys_comment_reaction` for those comments, `activity` is
 `GET /data/sys_activity` for the record with its actor expanded, and
@@ -410,6 +412,7 @@ This schema accepts one of the following structures:
 | **explain** | `Enum<'update' \| 'delete' \| 'transfer'>[]` | optional | The operations to answer a record-grained access verdict for, as `POST /security/explain` answers them with this record id. |
 | **fieldAccess** | `boolean` | optional | Return the caller's field projection of the record, as `GET /data/{object}/{id}/field-access` does. |
 | **approvals** | `boolean` | optional | Return the record's approval requests and its approval lock. |
+| **dataLock** | `boolean` | optional | Return the record's data lock, as `GET /data/{object}/{id}/lock` answers it (`RecordLockSchema`): whether a closed state or an approval locks the record for this caller, and which. |
 | **discussion** | `boolean` | optional | Return the record's discussion: its comment thread and those comments' reactions (`RecordPageDiscussionSchema`). |
 | **activity** | `{ top: integer }` | optional | Return the record's newest activity rows and their count (`RecordPageStreamRowsSchema`). |
 | **attachments** | `{ top: integer }` | optional | Return the record's newest attachments and their count (`RecordPageStreamRowsSchema`). |
@@ -462,6 +465,7 @@ This schema accepts one of the following structures:
 | **fieldAccess** | `{ object: string; recordId: string; readable: string[]; editable: string[]; … } \| { error: object }` | optional | The field projection, when the request asked for it. |
 | **explain** | `{ update?: object \| object; delete?: object \| object; transfer?: object \| object }` | optional | One access decision per requested operation, keyed by operation, when the request asked for any. |
 | **approvals** | `{ requests: Record<string, any>[]; lock: object \| null } \| { error: object }` | optional | The approval part, when the request asked for it. |
+| **dataLock** | `{ locked: true; lockSource: Enum<'record' \| 'master'>; lockReason: Enum<'closed_state' \| 'approval'> } \| { locked: false } \| { error: object }` | optional | The data lock part, when the request asked for it: the record's lock exactly as `GET /data/{object}/{id}/lock` answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. The approval part's own `lock` is a different read and is unchanged. |
 | **discussion** | `{ comments: Record<string, any>[]; reactions: object \| object } \| { error: object }` | optional | The discussion part, when the request asked for it: the thread and its reactions, or the refusal of the comment read. |
 | **activity** | `{ total: integer; records: Record<string, any>[] } \| { error: object }` | optional | The activity part, when the request asked for it: the newest rows and their count, or the refusal of their read. |
 | **attachments** | `{ total: integer; records: Record<string, any>[] } \| { error: object }` | optional | The attachments part, when the request asked for it: the newest rows and their count, or the refusal of their read. |
@@ -508,6 +512,26 @@ This schema accepts one of the following structures:
 | **lock** | `{ locked: boolean; lockSource?: Enum<'record' \| 'master'> } \| null` | ✅ | Whether a locking approval holds the record, and which one; null when the deployment answers no lock. |
 
 ### Nested Shape: `RecordPageResponse.approvals[option 2]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **error** | `{ code: string; status: integer; message: string }` | ✅ | The refusal the replaced read answers, in place of this part's answer. |
+
+### Nested Shape: `RecordPageResponse.dataLock[option 1][locked=true]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **locked** | `true` | ✅ | A caller's write of the record is refused by a lock. |
+| **lockSource** | `Enum<'record' \| 'master'>` | ✅ | Whose lock holds the record: `record` (its own state or its own approval) or `master` (the master of a master_detail line). Under `approval`, a record held on its own may still be deleted (the delete cancels the request) and a line of a held master may not. Under `closed_state`, a caller's delete is refused for either source. |
+| **lockReason** | `Enum<'closed_state' \| 'approval'>` | ✅ | Which lock holds the record: `closed_state` (a declared closed state, ADR-0162) or `approval` (a pending request under a node that locks, or a passage of an approval on an object that declares closedStates). When both hold, `closed_state` is answered. |
+
+### Nested Shape: `RecordPageResponse.dataLock[option 1][locked=false]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **locked** | `false` | ✅ | No lock refuses a caller's write of the record. |
+
+### Nested Shape: `RecordPageResponse.dataLock[option 2]`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |

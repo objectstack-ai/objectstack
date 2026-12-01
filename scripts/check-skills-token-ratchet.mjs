@@ -620,7 +620,31 @@ export const CEILINGS = new Map([
   // 30020 bytes, so the LANDED priced text is 29993 -> ceil(29993 / 4) = 7499;
   // the row moves +10, the measured remainder only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29993 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7499],
+  // 7499 -> 2242 (#34770): the entry becomes a router. It keeps four first checks, one
+  // type-checked skill and one type-checked knowledge source, the traps that parse and then do
+  // nothing or the wrong thing (a tool record that runs nothing, an opted-in action that is no
+  // tool, `confirmText` taken for a gate, `confirm` sent to `run_action`, a pending answer retried, a script deciding a pending
+  // item, a `file` field indexed for its text, a gate on the action with no lock on the state)
+  // and a routing list. The headings three other bundle files point at by name stay: Actions as
+  // AI Tools, MCP (the elicitation outcomes), Common Pitfalls. Nothing MOVED:
+  // `references/context-packs.md` takes context-pack text only and already held all of it (row
+  // below, untouched), so the rest is CUT behind what already says it: the contract
+  // (`ai/skill.zod.ts`, `ai/tool.zod.ts`, `ai/knowledge-source.zod.ts`, `ai/agent.zod.ts`, whose
+  // strict shapes refuse a wrong or retired key with the key to write, and the confirmation
+  // contract in `contracts/ai-service.ts`), `os validate` (`ai-skill-tool-unresolved`,
+  // `agent-authoring-withdrawn`, the `knowledge-source-*` rules), the MCP door's own tool
+  // descriptions, or the published AI pages. The two additions of 2026-12-01 above stay as one
+  // clause each: mounted is not enabled (held sources, `os knowledge status`), and an app that
+  // cuts its own passages indexes the child records with `documentBy`; the `documentBy` row and
+  // the rest of the held paragraph are the contract's docblock and the published knowledge
+  // page's. No row rises and no row is added. The file is 30020 bytes (29993 priced) -> 8995
+  // (8968 priced) -> 2242 tokens, pinned AT the measurement; the sum of all ceilings falls by
+  // the same 5257. (The review round put back that `confirmText` gates no AI call and that the
+  // pending answer is every AI door's, paid by wording cuts: 8997 -> 8995.)
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8968 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2242],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -2907,7 +2931,29 @@ export const CEILINGS = new Map([
   // measurement, shrink-only, no ruling needed. 7516 bytes less the 27-byte
   // stamp line:
   //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(7489 / 4)
-  ['skills/objectstack-ask/SKILL.md', 1873], // -2 to the measurement (was 1875)
+  // = 1873 (-2, was 1875).
+  // 1873 -> 2040, the card that brings steps 1 and 2 to the ADR-0149 D3
+  // amendment note of 2026-12-01 (ruling record 7301332152), in the words
+  // `list_datasets`' description and the `initialize` selection rule carry: a
+  // measure that carries a filter and aggregates a field the word names is not
+  // offered for that word, the field answers it (step 4) and the measure is
+  // mentioned as a narrower declared metric; and, once each, what is offered
+  // as before (no filter, a relationship path, a word naming different fields
+  // through different candidates), that another measure candidate left is
+  // asked about first, and that a host reading no field labels tests the name
+  // only. One step 1 bullet (+385 bytes) and one step 2 row (+337). Raise path
+  // the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B). PAID DOWN FIRST — the listing instruction was said twice, in the
+  // several-measures row ("List each candidate's label, its dataset's label
+  // and its description.") and in the paragraph under the table (": name each
+  // option by its label in a bullet, and quote its description as written").
+  // It keeps one home, the row, which gains " as written, one bullet each"
+  // (+28); the paragraph's half is cut (-81). Net +669: 7516 -> 8185 bytes,
+  // less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(8158 / 4)
+  // = 2040 (+167), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-ask/SKILL.md', 2040],
 
   // ── the objectstack-mcp-build skill joins the catalog — ruling #34691 S3 = A ──
   // (decision record: comment 6943107981 on #34691, "one copy of the shape

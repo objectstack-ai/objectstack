@@ -22,8 +22,12 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *    go through `(type, name, version)` exclusively.
  *
  *  • `event_seq` is the environment's monotonic event-log cursor.
- *    Producers compute `MAX(event_seq) + 1` inside the same transaction as
- *    the parent `sys_metadata` write.
+ *    Producers compute `MAX(event_seq) + 1` in the same unit of work as the
+ *    parent `sys_metadata` write, which is a transaction only where the
+ *    connection gives one: remote Turso gives none (ADR-0119 D1), so two
+ *    concurrent producers can derive the same number. The unique
+ *    `(event_seq)` index below refuses the second; `SysMetadataRepository`
+ *    then derives the number again, or undoes its parent write and says so.
  *
  *  • `version` is the per-(type,name) lineage counter. Producers compute
  *    `MAX(version) + 1 WHERE type = T AND name = N` so delete + recreate

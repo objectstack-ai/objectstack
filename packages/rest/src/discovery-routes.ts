@@ -326,6 +326,25 @@ export function registerDiscoveryEndpoints(this: DiscoveryRouteHost, basePath: s
                     if (emailBase) discovery.routes.email = emailBase;
                     else delete discovery.routes.email;
 
+                    // [#38849, ADR-0076 D12] Approvals — served ⇒ advertised,
+                    // and only then. This server mounts the
+                    // `{base}/approvals/*` doors on every base it registers,
+                    // and each one answers `501 NOT_IMPLEMENTED` when the
+                    // request's kernel has no `approvals` occupant. The
+                    // producer above read that slot on the kernel this
+                    // request resolved to (`resolveProtocol`, the same
+                    // environment chain the doors' service lookup runs), and
+                    // emits `routes.approvals` only when it is occupied — so
+                    // its presence is the doors' own predicate. What this
+                    // pass adds is WHERE: the base this server mounted the
+                    // doors on (it follows `apiPath` and the environment
+                    // scope), never the producer's `/api/v1` convention.
+                    // Absent stays absent: the Console's list lock read keys
+                    // on the absence to send nothing, instead of collecting a
+                    // 501 the browser logs as an error.
+                    if (discovery.routes.approvals) discovery.routes.approvals = `${realBase}/approvals`;
+                    else delete discovery.routes.approvals;
+
                     // [#16674] Bring the OTHER half of the document in line
                     // with the same mounted paths. Everything above rewrites
                     // `discovery.routes.*`; `discovery.services.*.route` is

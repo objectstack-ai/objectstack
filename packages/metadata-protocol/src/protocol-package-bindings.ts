@@ -17,6 +17,7 @@ import {
     itemDiscriminator,
     type InstalledManifestLookup,
 } from '@objectstack/metadata-core';
+import { storedItemPackageId } from '@objectstack/metadata/stored-item-package';
 import { isServedOverrideRowOf } from './served-override.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 
@@ -236,6 +237,37 @@ function bundleMemberOf(type: string, body: unknown): string | undefined {
  */
 function envelopePackageId(requestedPackageId: string | undefined, served: unknown): string | undefined {
     return requestedPackageId ?? (served as { _packageId?: string } | null | undefined)?._packageId;
+}
+
+/**
+ * [#38659, ruling 6942962369] Does a read that names no package serve the
+ * environment's own item where packages hold the same name? Then the answer
+ * wears NO artifact envelope: it keeps the item's own `_packageId` (none) and
+ * `_provenance`. Its lock is not chosen here and does not move: it is the
+ * write doors' answer at the read's address (the one item-lock resolution,
+ * {@link resolveItemLock}, and the sealed-base refusal, through the read's
+ * `servedLockState`), which refuse a save and a delete there while a holder
+ * ships the name, so the envelope still reports both refused.
+ *
+ * `environmentEntry` is the read's own verdict that the environment's entry
+ * answers first beside one or more enabled holders (the bare doc read's
+ * `refuseAmbiguousBareDocRead`), and `served` is the item the read's layers
+ * reached. Both must hold: the verdict, and a served item bound to no package
+ * ({@link storedItemPackageId}, the store's own reading, sentinel included).
+ *
+ * {@link envelopePackageId} names no package for such an item, so the
+ * package-less artifact lookup fell back to the first registered holder's
+ * artifact, and the environment's entry was served under that holder's
+ * `_packageId`, `_packageVersion` and `_provenance: 'package'`: a client
+ * trusting the envelope read the environment's item as that package's, and
+ * which package it named followed registration order. A package-less item
+ * the read did NOT judge to be the environment's own entry (a package-less
+ * row standing in for a base) keeps the base's envelope, as before.
+ */
+function servesEnvironmentOwnItem(environmentEntry: unknown, served: unknown): boolean {
+    return environmentEntry !== undefined && environmentEntry !== null
+        && served !== undefined && served !== null
+        && storedItemPackageId(served) === undefined;
 }
 
 /**
@@ -544,6 +576,7 @@ export {
     isShippedViewItem,
     mergeArtifactProtection,
     perPackageLayerEnvelope,
+    servesEnvironmentOwnItem,
     servesSealedOverrideRow,
     stateTenantAuthorship,
     stripDerivedProvenance,

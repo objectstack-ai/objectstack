@@ -334,6 +334,10 @@ export class ProtocolDiscoveryAndBasesFacet {
             // NON_SLOT_SERVICE_ROUTES loop below instead: same gate
             // (registered service), same mapping table, one hop over.
             package: 'packages',
+            // [#38849] The approvals surface. `approvals` is not a
+            // CoreServiceName slot either, so it flows through the same
+            // non-slot table below.
+            approvals: 'approvals',
         };
 
         // [#6633] Routes advertised for registered services that are not
@@ -352,8 +356,24 @@ export class ProtocolDiscoveryAndBasesFacet {
         // `/datasources` domain at all — advertising it from here would be the
         // advertise-the-unmounted half of ADR-0076 D12. The REST discovery
         // endpoint advertises it from its recorded direct mounts.
+        //
+        // [#38849, ADR-0076 D12] `approvals` IS here, because its predicate is
+        // the service and nothing else: `@objectstack/rest` mounts the
+        // `{base}/approvals/*` doors on every boot, and every one of them
+        // answers `501 NOT_IMPLEMENTED` exactly when the request's kernel has
+        // no `approvals` occupant (`approvals-routes.ts`, `respond501`). This
+        // builder reads that same slot on that same kernel (the REST host
+        // resolves this protocol through the request's environment, as the
+        // approvals doors resolve their service), so "registered" here and
+        // "served" there are one fact. Absent means not served: a client (the
+        // Console's list lock read) skips the doors instead of collecting the
+        // 501. The REST discovery endpoint moves the value onto its mounted
+        // base. The runtime dispatcher serves only `/approvals/act` (the
+        // session-less action page), and its own `getDiscoveryInfo()` never
+        // advertises the key.
         const NON_SLOT_SERVICE_ROUTES: Record<string, string> = {
             package: '/api/v1/packages',
+            approvals: '/api/v1/approvals',
         };
 
         const optionalRoutes: Partial<ApiRoutes> = {};

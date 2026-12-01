@@ -5,6 +5,8 @@ import {
   BatchUpdateRequest,
   BatchUpdateResponse,
   GetRecordFieldAccessResponse,
+  RecordLock,
+  GetRecordLocksResponse,
   RecordPageRequest,
   RecordPageResponse,
   // [#32200] The batch dataset-query answer `analytics.queryDatasetBatch`
@@ -8663,12 +8665,47 @@ export class ObjectStackClient {
     },
 
     /**
+     * [ADR-0162 D9] One record's lock — `GET /data/:object/:id/lock`, declared
+     * by `RecordLockSchema` (`@objectstack/spec/api`): `{ locked, lockSource?,
+     * lockReason? }`, the data layer's one lock read. `lockReason` is
+     * `closed_state` (a declared closed state) or `approval` (an approval holds
+     * it); `lockSource` is `record` or `master` (the master of a
+     * `master_detail` line). Both are present exactly when `locked` is true.
+     * Answered to every caller who can read the record; a record that is absent
+     * or that the caller cannot read rejects with the record read's 404.
+     */
+    getRecordLock: async (object: string, id: string): Promise<RecordLock> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/${encodeURIComponent(id)}/lock`,
+        );
+        return this.unwrapResponse<RecordLock>(res);
+    },
+
+    /**
+     * [ADR-0162 D9] A page of records' locks — `POST /data/:object/locks`,
+     * declared by `GetRecordLocksRequestSchema` / `GetRecordLocksResponseSchema`:
+     * entry `i` answers `recordIds[i]`, `locked: null` for a record the caller
+     * cannot read or that does not exist. At most `RECORD_LOCKS_MAX_RECORD_IDS`
+     * (200) ids per call; a longer list is refused whole with a 400.
+     */
+    getRecordLocks: async (object: string, recordIds: string[]): Promise<GetRecordLocksResponse> => {
+        const route = this.getRoute('data');
+        const res = await this.fetch(
+            `${this.baseUrl}${route}/${encodeURIComponent(object)}/locks`,
+            { method: 'POST', body: JSON.stringify({ recordIds }) },
+        );
+        return this.unwrapResponse<GetRecordLocksResponse>(res);
+    },
+
+    /**
      * [#27627] The record page payload — `POST /data/:object/:id/page`,
      * declared by `RecordPageRequestSchema` / `RecordPageResponseSchema`
      * (`@objectstack/spec/api`): the record, the count and first rows of each
      * related list `request.related` names, and — when asked — the record's
-     * field projection, its record-grained access decisions and its approval
-     * state, in one round trip. Each part is the answer of the read it replaces
+     * field projection, its record-grained access decisions, its approval
+     * state and its data lock (`request.dataLock`, the answer of
+     * `data.getRecordLock`, #38995), in one round trip. Each part is the answer of the read it replaces
      * for the same caller; a part whose read refused carries `error` instead.
      * A record that is absent or that the caller cannot read rejects with the
      * record read's 404.
@@ -9651,6 +9688,10 @@ export type {
   GetObjectPermissionsResponse,
   GetEffectivePermissionsResponse,
   GetRecordFieldAccessResponse,
+  RecordLock,
+  GetRecordLocksRequest,
+  GetRecordLocksResponse,
+  RecordLockEntry,
   RecordPageRequest,
   RecordPageResponse,
   RealtimeConnectRequest,

@@ -594,6 +594,7 @@ const pt = {
       viewOff: "A edição na lista está desativada para esta visualização.",
       objectReadOnly: "Estes registros não podem ser editados aqui.",
       noPermission: "Você não tem permissão para editar estes registros.",
+      closedLocked: "Este registro está fechado e não pode mais ser alterado.",
       approvalLocked: "Este registro está bloqueado enquanto está em aprovação.",
       checking: "Verificando se este registro pode ser editado…",
       noRecordPermission: "Você não tem permissão para editar este registro.",

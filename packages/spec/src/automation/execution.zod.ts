@@ -217,9 +217,12 @@ export const ExecutionStepLogSchema = lazySchema(() => z.object({
   droppedFields: z.array(DroppedFieldsEventSchema).optional()
     .describe('The data engine\'s own drop events behind those warnings: which caller-supplied fields of which object the write did not store, and why. Absent when the step dropped nothing'),
   // [ADR-0162 Execution item 8] The child runs a delegating step started, so a
-  // reader of one run can reach every run of its tree from the step log alone:
-  // a child's own log is a row of its own, and nothing else on the parent's
-  // log names it once the parent has moved past the step.
+  // reader of one run can follow its log to the runs of its tree: a child's
+  // own log is a row of its own, and nothing else on the parent's log names it
+  // once the parent has moved past the step. Not to every run of it: the list
+  // is bounded and can be shed (`childRunIdsTruncated` below, seat ruling
+  // 7258590209 and ruling 7268216330), so a reader takes a marked step for
+  // one that named only some of its runs, or none.
   childRunIds: z.array(z.string()).optional()
     .describe('Run ids of the child runs this step started: the one run of a `subflow`, and for a `map` the item runs this execution of the step started, at most 200, the first ones started. Absent for a step that started none, and where `childRunIdsTruncated` says the links were shed'),
   // [ADR-0162 Execution item 8] Seat ruling 7258590209 on #37767: the list is
