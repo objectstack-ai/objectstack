@@ -570,7 +570,23 @@ export const CEILINGS = new Map([
   // (the registry's 409 names both doors), and "Rerank and hybrid weighting"
   // became one clause. Banked at the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28987 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7247],
+  // 7247 -> 7401 (2026-12-01, the document unit): the Knowledge Sources section
+  // did not name `source.documentBy`. It gains the key's row (the single-valued
+  // `lookup` / `master_detail` parent link, listed in `metadataFields`; any
+  // other field is refused; setting it rebuilds nothing) and one rule beside
+  // the corpus rules: an app that cuts its own passages writes each as a child
+  // record indexed with `split: { strategy: 'whole' }`, the index stays one
+  // record = one document, and `documentBy` is the unit `granularity: 'record'`
+  // counts in `topK` and groups by. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the `maxChars` sentence's "the longest passage" (the setting it
+  // overrides is named **Longest passage** in the same sentence). Arithmetic in
+  // priced bytes (stamp line excluded), against `main`'s 28987 (the row's 7247,
+  // headroom 0): the file is 29014 -> 29629 bytes, so the LANDED priced text is
+  // 29602 -> ceil(29602 / 4) = 7401; the row moves +154, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29602 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7401],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
