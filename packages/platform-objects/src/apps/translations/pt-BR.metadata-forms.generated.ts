@@ -445,6 +445,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Registro inteiro somente leitura na interface quando",
         helpText: "Predicado CEL sobre o registro (por exemplo, record.status in ['confirmed', 'done']) — enquanto for TRUE, ninguém pode editar nenhum campo de um registro existente no console (o diálogo de edição, a página do registro, grades, kanban, arrastar no calendário e no Gantt, a planilha de horas); o diálogo de criação de um novo registro não é avaliado. Um campo que declara seu próprio bloqueio manual (uiReadonly ativado, ou uiReadonlyWhen) é julgado por ele, então uiReadonlyWhen: false em um campo o mantém editável; uiReadonly desativado não conta, e o campo segue este bloqueio. Ações, importações, a API e fluxos continuam gravando todos os campos, julgados pelas validações do objeto. Lê as colunas do próprio registro. O assistente no aplicativo que age por uma pessoa ainda não respeita isso."
       },
+      closedStates: {
+        label: "Estados fechados",
+        helpText: "Estados em que um registro está fechado, como um mapa de um campo de seleção de valor único deste objeto para a lista dos seus valores de opção que fecham o registro, por exemplo { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }. Enquanto um registro está fechado, ninguém além do sistema pode editá-lo ou excluí-lo, nem adicionar, editar, mover ou remover suas linhas. Cada campo precisa declarar as próprias opções; cada valor deve ser uma delas, listado uma única vez. Um campo ou opção citado aqui não pode ser removido nem ter o tipo alterado até ser retirado deste mapa."
+      },
       activityMilestones: {
         label: "Marcos de atividade",
         helpText: "Entradas da linha do tempo disparadas quando um campo atinge um valor (ADR-0052 §5b.2): quando uma atualização leva o campo observado para o valor, o plugin de auditoria grava o resumo do marco na linha do tempo de atividades do registro em vez da entrada de alteração de campo. O primeiro marco correspondente vence."

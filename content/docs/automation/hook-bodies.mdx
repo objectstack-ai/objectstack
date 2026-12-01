@@ -117,6 +117,7 @@ A hook body sees the same server-stamped write provenance an in-process handler 
 | Member | Present when |
 |---|---|
 | `ctx.provenance.flowRunId` | The write comes from an automation flow's data node; the value is that flow run's id. |
+| `ctx.provenance.flowRootRunId` | Set beside `flowRunId`: the id of the root run of that run's tree, the run itself for a run no other run started. Absent on a run the engine could not place in a tree. |
 | `ctx.provenance.attributedUserId` | The write is authorized as the system and credited to a real person (for example, the admin behind an identity-adapter call). |
 | `ctx.provenance.performedByClientId` | An AI client acting through the MCP OAuth door performed the write on behalf of the user in `ctx.session.userId`. |
 | `ctx.provenance.performedByAgentId` | The in-product AI agent performed the write for the signed-in person in `ctx.session.userId`, whose write it runs as; the value is the agent's name. |

@@ -1250,15 +1250,40 @@ function readConsumedSuspensionDropNotice(row: any): ConsumedSuspensionDropNotic
  * BYTES — a few huge step errors can still blow up a row. When over, the step
  * tail is halved until it fits (the newest steps carry the failure); an empty
  * result stores `null`.
+ *
+ * [ADR-0162 Execution item 8; seat ruling 7258590209 on #37767] Before any
+ * step goes, the links to child runs do ({@link shedChildRunIds}): a log
+ * over the cap is stored without every step's `childRunIds`, each step that
+ * named child runs marked `childRunIdsTruncated: true`, and only a log still
+ * over the cap without them is halved. The links are what the log gained
+ * when steps began to name their child runs, so shedding them first keeps
+ * the steps a log without them kept; the mark is what keeps a reader from
+ * taking a step that names no run for one that started none. A mark costs
+ * 28 bytes on each step it lands on, so a log that fits the cap without its
+ * links by less than its marks' bytes is halved, where a log that never
+ * named a child run was not.
  */
 function serializeStepsBounded(steps: RunRecord['steps']): string | null {
   let tail = steps ?? [];
+  if (tail.length > 0 && JSON.stringify(tail).length > MAX_STEPS_JSON_BYTES) tail = tail.map(shedChildRunIds);
   while (tail.length > 0) {
     const json = JSON.stringify(tail);
     if (json.length <= MAX_STEPS_JSON_BYTES) return json;
     tail = tail.slice(Math.ceil(tail.length / 2));
   }
   return null;
+}
+
+/**
+ * [ADR-0162 Execution item 8] One step without its links to child runs, for
+ * {@link serializeStepsBounded}: a step that named any carries
+ * `childRunIdsTruncated: true` in their place; any other step is returned as
+ * it was.
+ */
+function shedChildRunIds(step: NonNullable<RunRecord['steps']>[number]): NonNullable<RunRecord['steps']>[number] {
+  if (!Array.isArray(step?.childRunIds) && step?.childRunIdsTruncated !== true) return step;
+  const { childRunIds: _shed, ...rest } = step;
+  return { ...rest, childRunIdsTruncated: true };
 }
 
 /**

@@ -91,7 +91,7 @@ import type { ResolvedAuthzContext } from './resolve-authz-context.js';
  *   hook layer (ADR-0014 D2, #4586), never by identity resolution.
  * - `rlsMembership` — engine-side RLS scoping cache.
  * - `transaction` / `traceId` — per-operation handles.
- * - `flowRunId`, `skipTriggers`, `skipAutomations`, `seedReplay`,
+ * - `flowRunId`, `flowRootRunId`, `skipTriggers`, `skipAutomations`, `seedReplay`,
  *   `skipStateMachine`, `preserveAudit`, `keptOptionValues` — per-write
  *   behaviour flags, server-constructed at the call site (`keptOptionValues`
  *   by the import runner, from the cells one import kept).
@@ -106,6 +106,7 @@ type NonEntryExecutionContextField =
   | 'transaction'
   | 'traceId'
   | 'flowRunId'
+  | 'flowRootRunId'
   | 'skipTriggers'
   | 'skipAutomations'
   | 'seedReplay'

@@ -216,6 +216,17 @@ export const ExecutionStepLogSchema = lazySchema(() => z.object({
     .describe('Advisory warnings from the node executor. A `success` step may carry them — e.g. a write whose requested fields the data engine legally stripped — so a step that partially did not land never reads as a clean success. Absent when the executor raised none'),
   droppedFields: z.array(DroppedFieldsEventSchema).optional()
     .describe('The data engine\'s own drop events behind those warnings: which caller-supplied fields of which object the write did not store, and why. Absent when the step dropped nothing'),
+  // [ADR-0162 Execution item 8] The child runs a delegating step started, so a
+  // reader of one run can reach every run of its tree from the step log alone:
+  // a child's own log is a row of its own, and nothing else on the parent's
+  // log names it once the parent has moved past the step.
+  childRunIds: z.array(z.string()).optional()
+    .describe('Run ids of the child runs this step started: the one run of a `subflow`, and for a `map` the item runs this execution of the step started, at most 200, the first ones started. Absent for a step that started none, and where `childRunIdsTruncated` says the links were shed'),
+  // [ADR-0162 Execution item 8] Seat ruling 7258590209 on #37767: the list is
+  // bounded, and a step whose list is not whole says so, so a reader never
+  // takes a cut list, or a missing one, for every child run the step started.
+  childRunIdsTruncated: z.literal(true).optional()
+    .describe('Set when this step started more child runs than `childRunIds` names: its execution started more than 200, or the run\'s history row shed the step\'s links to fit its size limit, leaving `childRunIds` absent. Absent when `childRunIds` names every child run the step started'),
 }));
 export type ExecutionStepLog = z.input<typeof ExecutionStepLogSchema>;
 

@@ -31,6 +31,7 @@ import { RECORD_PAGE_BUILTIN_TABS, relatedListEntryHidden, relatedListEntryName,
 // [#23809] The stage-field option-kind rule, in its own module so the AI
 // blueprint object (`ai/solution-blueprint.zod.ts`) runs this same refinement.
 import { refuseStageFieldWithoutKinds } from './stage-field-kinds';
+import { refuseDishonestClosedStates } from './closed-states';
 // [#32763] The `icon` leaf, shared with the AI blueprint object.
 import { OBJECT_COLOR_SCHEMA, OBJECT_ICON_SCHEMA } from './object-icon';
 // [#36366] The action arrangement per scope (pinned, more), shared with the object extension.
@@ -4932,6 +4933,45 @@ const ObjectSchemaBase = strictObject(
   uiReadonlyWhen: EvaluatedExpressionInputSchema.optional().describe("Predicate (CEL) — every field of an existing record is read-only BY HAND while TRUE: the console surfaces a field's own `uiReadonlyWhen` locks (the edit dialog, record-page inline edit and the stage path, the highlight-strip chip, grid inline edit and multi-row save, kanban column drag, calendar drag, the Gantt, the timesheet cell, the line-item grid) do not let a person edit the record, while REST, import, action and flow writes keep every field, judged by the object's validations. e.g. P`record.status in ['confirmed', 'done']` on an order moved by Confirm / Cancel actions. A default for every field: a field that declares `uiReadonly: true` or its own `uiReadonlyWhen` is judged by that instead, so a field whose own `uiReadonlyWhen` is P`false` stays editable inside a locked record; `uiReadonly: false` is not such a declaration and the field follows the object lock. A create is not judged. A predicate the console cannot evaluate locks every field that inherits it. Same scope as a field's `readonlyWhen`: the record's OWN columns. The engine never reads this key."),
 
   /**
+   * [ADR-0162 D1] The states in which a record of this object is CLOSED: a map
+   * from a field of this object to the list of that field's values that close
+   * the record. A record is closed when ANY listed field holds one of its
+   * listed values, read off the stored row (D2): nothing is stored for it.
+   * Two fields are the ordinary case — an approval mirrors its outcome into
+   * one field, the business status lives in another:
+   * `{ status: ['paid', 'void'], approval_status: ['approved'] }`.
+   *
+   * In a closed state the record and its direct `master_detail` lines are
+   * closed to change for every caller that is not a system context (D3–D5):
+   * no update or delete of the record, no line created, updated, deleted or
+   * moved. The line object declares nothing to be closed with its master, and
+   * may declare its own `closedStates` for a line that closes on its own.
+   *
+   * Each key names a stored, single-value `select` field of this object with
+   * inline `options`; each listed value is one of them; a list is not empty
+   * and repeats nothing. A declaration that breaks one of those rules is
+   * refused at parse and publish, and so is removing or retyping a field, or
+   * removing an option, that a declaration still names
+   * (`refuseDishonestClosedStates`, `./closed-states.ts`). Optional: an object
+   * without the key behaves exactly as before. No tie to a `state_machine`
+   * rule in either direction.
+   */
+  closedStates: refuseRecordProtoKey(
+    z.record(FieldNameKeySchema, z.array(z.string())),
+    'closedStates',
+  ).optional().describe(
+    'States in which a record is CLOSED: a map from a stored, single-value `select` field of this object to '
+    + 'the list of that field\'s option values that close the record, e.g. { status: [\'paid\', \'void\'], '
+    + 'approval_status: [\'approved\'] }. A record is closed when ANY listed field holds one of its listed '
+    + 'values, read off the stored row. While closed, the record and its direct master_detail lines are '
+    + 'closed to change for every caller that is not a system context: the record is not updated or '
+    + 'deleted, and no line is created, updated, deleted or moved. The field must declare inline options; '
+    + 'each listed value is one of them; a list is not empty and repeats nothing. A field or option a '
+    + 'declaration names cannot be removed or retyped while it names it. A line object declares nothing to '
+    + 'be closed with its master, and may declare its own. Independent of any state_machine rule on the field.',
+  ),
+
+  /**
    * Display & UI Hints (Data-Layer)
    */
   /**
@@ -5588,6 +5628,10 @@ const ObjectSchemaBase = strictObject(
   // lifecycle `kind` — the same door: only the object knows which field is
   // its stage.
   refuseStageFieldWithoutKinds(object.name, object.stageField, object.fields, ctx);
+  // [ADR-0162 D1] Each `closedStates` key names a single-value `select` of
+  // THIS object with inline options, and each listed value one of them — the
+  // same door: only the object holds the field map. See the helper's docblock.
+  refuseDishonestClosedStates(object.name, object.closedStates, object.fields, ctx);
   // [cloud#3652 ruling D3] Each `renamedFrom` entry names one earlier key of
   // its field — not its own, not a live sibling's, not one another field
   // claims, once — the same door: only the object holds the field map.

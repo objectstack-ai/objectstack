@@ -117,6 +117,14 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "レコード実行",
         help: "この申請の対象レコードを担う自動化実行。"
       },
+      between_steps_json: {
+        label: "ステップ間",
+        help: "この申請が属する承認で、二つのステップの間にあるフローノード。"
+      },
+      unjudged_since: {
+        label: "未判定の開始日時",
+        help: "この申請が決定された日時。その決定に続く処理がまだ判定されていない間だけ記録されます。"
+      },
       node_config_json: {
         label: "Node Config",
         help: "Snapshot of the Approval node config (approvers/behavior) for node-driven requests."

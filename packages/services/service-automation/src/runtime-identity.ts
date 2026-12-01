@@ -5,6 +5,7 @@ import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/securit
 import type { PermissionSetAddressParsed } from '@objectstack/spec/kernel';
 import { markFlowWriteReferenceCheck, markRunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
+import { readRootRun } from './root-run.js';
 
 /**
  * The IDENTITY envelope a flow's data nodes pass to ObjectQL as
@@ -143,6 +144,16 @@ export interface RunIdentityContext {
    * state that run itself opened (the approvals record lock).
    */
   flowRunId?: string;
+  /**
+   * The root run of the tree {@link flowRunId} belongs to (ADR-0162 Execution
+   * item 7, "The root run"), carried as the kernel
+   * `ExecutionContext.flowRootRunId`. Provenance only, like
+   * {@link flowRunId}: the approvals plugin's hold between two steps lets
+   * through the writes of any run of the approval, which it knows by this id
+   * (ADR-0162 D5). Carried only beside {@link flowRunId}, and absent on a run
+   * the engine could not place in a tree.
+   */
+  flowRootRunId?: string;
   /**
    * The administrator who made the write that started this run from an
    * impersonation session ({@link AutomationContext.impersonatedBy}), carried
@@ -476,6 +487,9 @@ export function runPrincipalKind(context: AutomationContext | undefined): 'agent
  */
 export function resolveRunDataContext(context: AutomationContext | undefined): RunDataContext | undefined {
   const flowRunId = context?.flowRunId;
+  // [ADR-0162 D5, "the hold"] The root run the engine stamps on every run of a
+  // tree (`root-run.ts`), beside the run id and only beside it.
+  const flowRootRunId = flowRunId ? readRootRun(context)?.runId : undefined;
   // The starter's language rides into every write, on both arms — see
   // RunDataContext.locale.
   const locale = typeof context?.locale === 'string' && context.locale.length > 0 ? context.locale : undefined;
@@ -568,6 +582,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
         : {}),
       ...(context.userId && caller === undefined && runPosture(context) ? { posture: runPosture(context) } : {}),
       ...(flowRunId ? { flowRunId } : {}),
+      ...(flowRootRunId ? { flowRootRunId } : {}),
       ...(locale ? { locale } : {}),
       ...(impersonatedBy ? { impersonatedBy } : {}),
     });
@@ -619,6 +634,7 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   if (runPrincipalKind(context)) out.principalKind = 'agent';
   if (context.tenantId) out.tenantId = context.tenantId;
   if (flowRunId) out.flowRunId = flowRunId;
+  if (flowRootRunId) out.flowRootRunId = flowRootRunId;
   if (locale) out.locale = locale;
   if (impersonatedBy) out.impersonatedBy = impersonatedBy;
   return out;

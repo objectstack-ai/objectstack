@@ -536,6 +536,10 @@ export class ApprovalsServicePlugin implements Plugin {
             // that really happened), so it rides the same clock purely to make
             // the finding surface without an operator knowing to go looking.
             svc.inspectStrandedRequests(),
+            // [ADR-0162 Execution item 8] The reconciler: judges every approval
+            // whose mark no door cleared, and ends its hold. It takes the
+            // place of the report above for the requests the check stamped.
+            svc.reconcileMarkedApprovals(),
           ]);
           for (const r of results) {
             if (r.status === 'rejected') {
@@ -548,6 +552,9 @@ export class ApprovalsServicePlugin implements Plugin {
         await jobs.schedule(ESCALATION_JOB_NAME, { type: 'interval', intervalMs }, sweep);
         this.jobService = jobs;
         this.escalationJobScheduled = true;
+        // [ADR-0162 Execution item 7] The sweeps run here, so an approval on an
+        // object that declares `closedStates` may open on this host.
+        svc.noteSweepClockScheduled();
         void sweep().catch((err: any) => {
           ctx.logger.warn?.('[approvals] boot sweep failed', { error: err?.message });
         });
