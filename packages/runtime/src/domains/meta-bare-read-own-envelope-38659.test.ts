@@ -23,8 +23,9 @@
 // registered holder's envelope (`item._packageId` and `packageId` that
 // holder, `_provenance` and `provenance` `package`), so with two holders the
 // package it named followed registration order. `/layers` and `/published`
-// carried no package envelope; the save and the delete naming no package
-// answered `403 NOT_OVERRIDABLE`, and the envelope said `lock: full`.
+// carried no package envelope; the save naming no package answered `403
+// NOT_OVERRIDABLE` (and the delete, where a stored row exists), and the
+// envelope said `lock: full`, `editable` and `deletable` false.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -159,6 +160,7 @@ const ENTRY_FORMS = [
         form: 'a stamp-less registration in the bare slot',
         label: 'bare entry',
         provenance: undefined,
+        storedRow: false,
         lay: async (booted: Booted) => {
             booted.engine.registry.registerItem('doc', { name: NAME, label: 'bare entry', content: '# bare' } as never, 'name' as never);
         },
@@ -167,6 +169,7 @@ const ENTRY_FORMS = [
         form: 'a package-less stored row, hydrated before the artifacts',
         label: 'environment doc',
         provenance: 'org',
+        storedRow: true,
         lay: async (booted: Booted) => {
             await booted.engine.insert('sys_metadata', {
                 type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
@@ -221,20 +224,23 @@ describe.each([
         }
     });
 
-    it.each(ENTRY_FORMS)('$form: the envelope\'s lock is the write doors\' answer at the same address', async ({ lay }) => {
+    // The lock is not this card's change: the envelope keeps reporting the
+    // write doors' verdict. The save naming no package is refused in both
+    // forms; the delete is asked only where a stored row exists, since with
+    // none this host-config rig's delete door has no row to remove.
+    it.each(ENTRY_FORMS)('$form: the envelope\'s lock is the write doors\' answer at the same address', async ({ storedRow, lay }) => {
         await lay(booted!);
         try {
             const protocol = booted!.kernel.getService<any>('protocol');
             const save = await settle(protocol.saveMetaItem({ type: 'doc', name: NAME, item: { name: NAME, label: 'saved', content: '# saved' } }));
-            const remove = await settle(protocol.deleteMetaItem({ type: 'doc', name: NAME }));
-            // Both refused while a holder ships the name (the sealed base).
-            expect([save, remove]).toEqual([
-                { ok: false, code: 'NOT_OVERRIDABLE', status: 403 },
-                { ok: false, code: 'NOT_OVERRIDABLE', status: 403 },
-            ]);
+            expect(save).toEqual({ ok: false, code: 'NOT_OVERRIDABLE', status: 403 });
+            if (storedRow) {
+                const remove = await settle(protocol.deleteMetaItem({ type: 'doc', name: NAME }));
+                expect(remove).toEqual({ ok: false, code: 'NOT_OVERRIDABLE', status: 403 });
+            }
             for (const answer of await plainReads(booted!)) {
                 expect([answer.door, answer.status, answer.body?.lock, answer.body?.editable, answer.body?.deletable], JSON.stringify(answer.body))
-                    .toEqual([answer.door, 200, 'full', save.ok, remove.ok]);
+                    .toEqual([answer.door, 200, 'full', false, false]);
             }
         } finally {
             await clearEntry(booted!);
