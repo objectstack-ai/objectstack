@@ -1,0 +1,32 @@
+{
+  "number": 38966,
+  "kind": "issue",
+  "title": "搭建入口列软件包时每行的名字、标题、包 id 都是空",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p2",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T15:19:35Z",
+  "updated_at": "2026-12-01T16:53:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38966",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud epic objectstack-ai/cloud#5304 phase 1, task 1.4 (cloud#5308), 2026-12-01 local run. Phase 2 not started: `pm:on-hold`.\n\n## 维护者速读\n\n- **问题**：助手列出环境里的软件包时，每一行的名字、标题、包 id 都是空的，只能看出有 35 个包，分不清是哪个。\n- **本卡做**：列软件包时带上包的标识和名称。\n- **不做会怎样**：助手选不准往哪个包里存草稿，要多绕几轮。\n\n## Evidence\n\nMCP `tools/call list_metadata_items {type:\"package\"}` → count 35, every item `{name:null,label:null,packageId:null,draft:false}`; `get_metadata_item {type:\"package\",name:\"com.local.crm\"}` reads the package (identity in `manifest.id`). In build case 4 the model listed packages and got 33 null rows. Cloud `d986d47`, pin `8a7e65b`. Suspected: `packages/runtime/src/domains/mcp-authoring.ts` row projection for type `package`.\n\n## Acceptance\n\n`list_metadata_items {type:\"package\"}` rows carry the package id and label; a test pins it."
+}

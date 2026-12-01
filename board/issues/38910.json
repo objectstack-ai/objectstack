@@ -2,8 +2,8 @@
   "number": 38910,
   "kind": "issue",
   "title": "pm skills: a large-file split card targets the state-owning form, and an acceptance's \"surface unchanged\" line names its measured consumers",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T12:01:22Z",
-  "updated_at": "2026-12-01T13:44:32Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T16:49:15Z",
+  "closed_at": "2026-12-01T16:47:46Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38910",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ③ (a task the maintainer directed; a pm-rule change, named by the maintainer) · Source: maintainer — in seat repo:objectstack@os-justin's session, verbatim: 「是否应该修改 skills，确保以后不犯类似的错误」, after the rulings 7309703845 (#38667) and 7310432861 (#38665). ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：两张大文件拆分卡（#38667 automation engine、#38665 approval service）都按技能里的「纯移动拆分 + facade 登记」写成，验收里「声明不变」和「降到 2,000 行以下」互相矛盾，开工后才发现；落地的形态把状态留在原类上，靠 host 脚手架回读，净增 +1,785 ~ +2,642 行。\n- 根因有三处：① 技能规定拆分卡就是「纯移动」+ facade；② 验收里的「公开面不变」没有实测谁在用，被当成了 d.ts 字节相同；③ 派发前没人核验验收各条能否同时成立。\n- 本卡改三段技能文字，堵住这三处。\n- 要你做什么：合并这张卡的 PR（技能文本属受管面）。\n\n## Measured\n\n- `.claude/skills/pm-dispatch/references/area-lease.md:57` (origin/main ac97540f75): 「两卡排同一超 2,000 行源文件 ⇒ 席立其纯移动拆分卡 …;拆分 PR 连上限登记 `facade-delegation-registry.json`」 — the only skill text that prescribes the split form; it prescribes move-only + facade.\n- The landed move-only facades keep their state on the class: `protocol.ts` 11,543 lines / 261 private, `objectql/engine.ts` 6,857 / 249, `sql-driver.ts` 10,071 / 311, `registry.ts` 6,426 / 150 (re-check: `wc -l` and `grep -cE '^\\s+(private|protected) '` on each). Automation's facets read 105 state fields and call back 138 methods through hosts (#38905 has the numbers).\n- `.claude/skills/pm-dispatch/references/decision-analysis.md` already asks the 实际业务需求 axis to be measured (who writes, who reads); no text applies that to an acceptance line like \"the public declaration is unchanged\", and on #38667 the seat put it to the maintainer as a fixed requirement without measuring consumers (the seat's own error, recorded in 7309703845).\n- Neither card's acceptance was checked for internal consistency before dispatch; the #38667 dev found the contradiction mid-build (os-dev-report 7303542784).\n\n## Ask (three edits; no new gate, no new script)\n\n1. **`references/area-lease.md`, the split line.** A split card targets the state-owning form: each module owns its state and takes narrow dependencies in its constructor; the original file becomes the composition root with one-line delegations for its public methods; no host blocks, no signature or docblock written twice; one PR per state cluster with behaviour tests, after a state-ownership map the seat reviews. The move-only facade form only on the maintainer's explicit order. The `facade-delegation-registry.json` rows stay for files already in facade form.\n2. **`references/decision-analysis.md` (or `filing-gate.md`, wherever acceptance lines are specified).** A \"surface unchanged\" acceptance line names its consumers, measured: the in-repo import sites, the shipped docs and skills (`content/docs/**`, `skills/**`), and the spec interface the class is reached through. The bar is the public surface those consumers use; private members and docblock placement are never part of it, and byte-identity of a `.d.ts` is a move verifier, not a contract.\n3. **`references/dispatch-runbook.md` (pre-dispatch premise check).** Before a dispatch, the seat checks that the card's acceptance lines can all hold together, measured where one bounds a size and another keeps a surface; a contradiction goes to the maintainer before the dev starts, not mid-build.\n\nRule text carries no card numbers, comment ids or dated quotes (the skill's id lint); the sources live in the PR body.\n\nBusiness reason: every hot-file split costs one or more maintainer approvals and blocks the cards queued behind it; a split that lands as scaffolding is paid again by the follow-up that removes it (#38905). The three edits make the next split land in its final form once.\n\nReader: the fleet / skills lane seat, or seat repo:objectstack@os-justin on the maintainer's word; the PR is governed text, landed by the maintainer.\n\nDedupe: `split card facade skill` open (7 hits: #38665, the rest unrelated); the related norm #38664 (closed, PR #38683: new code in a large file goes in a new module) covers growth of an unsplit file, not the split form. No open card covers it.\n\nGrading: area:fleet · Task · severity n/a · reach n/a — not a defect card · evidence: read and measured as above · Suggested-grade: p2."

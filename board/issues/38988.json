@@ -1,0 +1,34 @@
+{
+  "number": 38988,
+  "kind": "issue",
+  "title": "Approvals fan-out stop reading: cells the time-based fix of #38691 does not reach (held suspension, refused run, routedFailure)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T17:12:14Z",
+  "updated_at": "2026-12-01T19:17:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38988",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed from the escalation of the contract-tier L2 on PR #38978 (card #38691), record 7318891630. Grading: area:data · Bug · p2 (same family and grade as #38691) · domain:server · reach: approval flows whose run fans out and then ends while a branch is still logging. No outcome regresses against the base; these are the cells the fix does not reach. Not claimed.\n\n## What\n\nPR #38978 reads a terminal fan-out run's log by time: a step logged after the run's `completedAt` does not count (`loggedAfterEnd`). Three cells stay outside it:\n\n1. **A suspension held in memory.** With `suspendedRunStore: 'memory'`, no data engine, or a pause whose durable save failed, `loadSuspendedRunStrict` hands out `heldSuspensionCopy`, which shares the live `steps` array (`run-resume.ts` ~843, ~866, ~876). A run cancelled or failed where it waited then carries the other branch's steps logged during the pause, completed before its `completedAt`, so `stopOf` and `passed` read them as before. The control test pins the store-backed shape only.\n2. **A `refused` fan-out run.** `FlowRefusalSignal` unwinds the `Promise.all` as a failure does, and the `reachedAnEnd` arm passes every successful step, a late one included.\n3. **`routedFailure` still reads late steps.** A second branch failing after the run ended is reported as the node \"the flow went on\" from (outcome abandoned either way). Same family as #38985.\n\nL2 nits that ride here: N2 (`loggedAfterEnd` assumes one non-regressing clock; say so), N3 (the `stopOf` sentence on cancelled/failed/unresumable runs is true only of a store-loaded snapshot), N4 (`stopOf` and `childRunsOf` differ on a non-time-ordered log; document the fallback), N5 (`routedFailure` and `reachedAnEnd` do not apply `loggedAfterEnd`).\n\n## Done when\n\n- A held suspension is cloned at the pause (as `InMemorySuspendedRunStore` and `ObjectStoreSuspendedRunStore.save` already do), or the readers judge it the same way; pinned on the memory store.\n- A refused fan-out run and `routedFailure` ignore late steps as the stop reading does; pinned red-first.\n- The docblocks state the clock and snapshot premises (N2, N3, N4).\n\n## Dedupe\n\n#38691 (the measured cell, fixed by PR #38978), #38985 (an approval opened on a failed run: the engine side), #38976 (test timeout, unrelated)."
+}

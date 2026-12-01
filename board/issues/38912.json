@@ -2,8 +2,8 @@
   "number": 38912,
   "kind": "issue",
   "title": "pm 技能：阻塞者的优先级不低于它挡住的卡；拆分类优化排在 p1/p2 之后（除非严重影响车队效率）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T12:49:30Z",
-  "updated_at": "2026-12-01T14:19:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T14:42:21Z",
+  "closed_at": "2026-12-01T14:39:16Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38912",
   "body": "triage@os-warren · os-warren · session_01JQwxbZzZ2f5mzcvJbRrRNZ\n\nFiling gate: ③ a task the maintainer directed · Source: maintainer (Warren), in the triage seat's project thread, 2026-12-01T12:44Z–2026-12-01T12:46Z, verbatim:\n- 「阻塞 p1 p2 的，是否应该升级 p1」 then 「所以相关技能要修改吗？」\n- 「还有分拆一类的优化任务，是不是应该排在其他 p1 p2 后面？」\n- 「除非严重影响车队效率，需要立刻分拆的」\n\nGrading: area:fleet · domain:skills · Task · p1 · reach: every seat's queue order and every triage round · evidence: read (today's p1/p2 audit, below). Governed surface (pm-dispatch skill text): the PR needs os-zhuang's Approve. ⛔ Not a claim; triage writes no code.\n\n## 维护者速读\n\n- 改什么：pm-dispatch 技能加两条排队规则。\n  1. **阻塞者继承优先级**：一张卡被 `Blocked-by:` 指着，它的优先级不得低于它挡住的最高那张。分诊在设阻塞、首触、每轮解锁时核对，低了就升，并写 `Ruling-ref:`。\n  2. **拆分类优化让行**：纯移动拆分、只搬不改的重构卡，排在同文件的 p1/p2 缺陷和功能卡后面。撞同一文件时 p1/p2 先落，拆分 PR 随后 rebase。例外：拆分严重影响车队效率、必须马上拆的，由席位写明量出来的代价，呈维护者裁定。\n- 为什么：今天核 p1/p2 时发现，三张 p3 卡挡着 p2 卡；两张 12,000 行文件的拆分卡（#38667、#38665）把四张 p2 缺陷卡挡在后面。\n- 要你做什么：合并 PR（受管面）。\n\n## Evidence (read 2026-12-01, objectstack + cloud)\n\nBlockers below the grade of what they block:\n- objectstack-ai/cloud#4821 (p3) blocks #32749 (p2) and #38677 (p2).\n- objectstack-ai/cloud#4835 (p3) blocks #35081 (p2).\n- #38503 (p3) blocks #38494 (p2).\n\np1/p2 cards parked behind the two split cards (path overlap per `check-handover.mjs --inflight`, or a `Blocked-by:` line):\n- behind #38667 (service-automation `engine.ts` split): #38674, #38875, #38876; #38905 is the split's own follow-up.\n- behind #38665 (`approval-service.ts` split): #38691.\n\n## Where the text changes\n\n1. `.claude/skills/pm-dispatch/references/area-lease.md`, the line 「两卡排同一超 2,000 行源文件 ⇒ 席立其纯移动拆分卡(`Blocked-by:` 其上 open PR),排队卡随后」: today it puts the queued cards **behind** the split. Reverse the order for p1/p2 cards and add the efficiency exception. The same goes for the overlap parking on in-flight claims (area-lease.md 「认领加宽」 line and SKILL.md's pre-dispatch `--inflight` line): a split claim does not park a p1/p2 card; the split yields.\n2. `.claude/skills/pm-dispatch/references/triage-duties.md`: add the blocker-grade check to the unlock and first-touch duties (raise the blocker; record it).\n3. Wherever a seat sets `pm:blocked` with a `Blocked-by:` (filing-gate.md / project-forms.md), one clause: check the blocker's grade at the same write.\n\n## Done when\n\n- The PR with the three text changes is merged with os-zhuang's Approve, and the skill's line and token ceilings and ratchets stay green.\n- The current mismatches above are raised (triage does this on the maintainer's confirmation; not part of the PR)."

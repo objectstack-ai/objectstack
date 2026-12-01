@@ -1,0 +1,34 @@
+{
+  "number": 38985,
+  "kind": "issue",
+  "title": "approvals: after one branch of a top-level fan-out fails, the other branch still opens an approval step, leaving a pending request and a pending record on a failed run that nothing reconciles",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T16:45:36Z",
+  "updated_at": "2026-12-01T19:46:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38985",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② a card thread's out-of-scope finding, measured while reproducing #38691 item 1 (branch `claude/issue-38691-approval-fanout-stop`), drafted by that card thread and filed by the seat on the maintainer's approval 「可以立这张孤儿审批 p2 卡」 (2026-12-01T16:44Z) · Source: probe 4 of that thread, the real kernel harness of `approval-reconciler-37767.integration.test.ts`, origin/main `d38006b9`.\nGrading: area:data · domain:server · Bug · p2 (same family and grade as #38691) · reach: an approval flow whose top-level node fans out to one pausing branch beside a synchronous branch, when the synchronous branch fails; still a legal flow after #38838, which refuses two pausing branches only · evidence: measured (both decision paths, with and without the door).\nDedupe: `fan-out failed branch approval pending`, `Promise.all branch after failure` → #38838 (refuses two pausing branches at publish; one pausing branch beside synchronous ones is \"Correct, not refused\" in `flow-concurrent-pause.ts`), #38691 (the reading side: a terminal run's log carries the other branch's late steps; its PR fixes how the approvals plugin READS that log, not that the branch runs on), #38976 (a test-timeout flake in the #38838 flow-route suite; unrelated beyond the file).\n\n## What happens\n\n- Flow `fork_fail_side`: `first` (approval) → on approve `fork`; `fork` fans out unconditionally to `mid` (a subflow, ~120 ms) and `note` (fails after ~30 ms, then → end); `mid` → `second` (approval) → end.\n- Approve `first` (through the decision door, and again through the service with no door):\n  - The decision answers `RESUME_FAILED: the approve decision was recorded on request …`.\n  - The run is `failed` (`error: 'note failed'`), and its stored log is `start, first, fork, note(failure), mid(success), second(success)`: the dag traversal runs the out-edges under `Promise.all`, so `mid` and then `second` go on after `note` ended the run.\n  - The approval's steps read `first: approved`, `second: pending`; the record's status field stays `pending`.\n  - The record carries no reconciliation mark (`[false, false]`), so `reconcileMarkedApprovals()` answers `scanned: 0` and the pending request on a failed run is never judged. The timeline shows only `submit` and `approve`.\n- Net: an approver is asked to decide `second` for a run that has already failed and cannot resume, and the record is held `pending` with nothing to release it.\n\n## Done when\n\n- Once a run has failed, no branch of it opens a new approval request (either the engine stops sibling branches from starting new visits after the run's terminal write, or the approval step refuses to open on a run that is no longer running), and the record is left in the state the failed run implies (the same state as without the fan-out).\n- Or, if siblings are meant to finish: a request opened on a run that failed is marked so the reconciler judges it, and the decision door answers it with a clear refusal instead of `RESUME_FAILED` after recording the decision.\n- Pinned red-first on the real engine with the flow above, through the door and without it; the #38691 pins (the stop reading of a failed fan-out run) stay green.\n\n## Open question\n\nWhich side owns it: the engine (stop sibling visits after a terminal write; this also removes the late steps #38691 has to read around) or the approvals plugin (refuse to open on a non-running run). The first is wider and touches every flow with a top-level fan-out; the seat or the maintainer picks."
+}

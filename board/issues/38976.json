@@ -1,0 +1,34 @@
+{
+  "number": 38976,
+  "kind": "issue",
+  "title": "plugin-approvals flow-route test: the first #38838 case times out at 5 s on loaded CI shards (cold kernel boot)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T16:16:08Z",
+  "updated_at": "2026-12-01T20:04:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38976",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed from three red runs on unrelated PRs. Grading: area:workflow · Bug · p2 · domain:server · reach: every PR whose Test Core shard 11/12 runs plugin-approvals; it dequeues merge-queue groups and holds PRs that do not touch the file. Not claimed.\n\n## What\n\n`packages/plugins/plugin-approvals/src/flow-route.integration.test.ts` › \"[#38838] a fan-out to two approval steps is refused at publish\" › its first case (\"an active save is refused with 422 INVALID_METADATA…\") fails with `Test timed out in 5000ms`. The first case pays a cold kernel boot (ObjectQL, automation, approvals, sqlite) inside the default 5 s test timeout. The suite came with #38838 (PR #38871).\n\nSeen on 2026-12-01, always this one case, no assertion failure:\n- merge-queue group for PR #38913, run 46677410580, job 142751016827 (5235 ms); the PR merged on the next queue run.\n- PR #38947 head `11bc3690`, run 46674630465, job 142763569116, red on both attempts; also red on that PR's earlier head `a2de8f41`.\n\nLocally the case takes 1.2–1.3 s on `main`; on green CI runs elsewhere 2.1–3.9 s, so a loaded shard crosses 5 s.\n\n## Ask\n\nMove the kernel boot out of the first case (a `beforeAll` with its own timeout, as sibling suites in the package do) or give the describe an explicit timeout, so the first case measures the refusal and not the boot. Behaviour asserted stays the same.\n\n## Re-check\n\nShard 11/12 of `Test Core` green on three consecutive runs that include this file; no case in the file carries the default 5 s budget for a kernel boot."
+}

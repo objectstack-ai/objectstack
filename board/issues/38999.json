@@ -1,0 +1,33 @@
+{
+  "number": 38999,
+  "kind": "pull_request",
+  "title": "feat(spec,rest): the record page payload answers the data lock read, so a record page learns a closed record in its one request",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T19:27:07Z",
+  "updated_at": "2026-12-01T20:23:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38999",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB12LHqjnJsWFhAJNYDzW4BQ)_\nFixes #38995\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: follow-up #38961 (its scope now includes this part, per the seat's comment on #38961)\n\n## 维护者速读\n\n- 做什么：记录页打开时那一次请求（`POST /data/:object/:id/page`）可以多要一份 `dataLock`，内容和 `GET /data/:object/:id/lock` 对同一个人的回答完全一样（锁没锁、锁来自本记录还是主记录、是已关闭还是审批中）。\n- 为什么：控制台要在记录页上看出单据已关闭，又不能多发一次请求（「打开只发一次请求」是已发布的约定，席位裁决 7322183009）。\n- 不改什么：审批部分自己的 `lock` 不变；不问就不给、也不去读。\n- 后续：#37773 的记录页那一半由 osa-data 从备份分支重新接上。\n- 要你做什么：无。\n\n## What changes\n\n- **`@objectstack/spec`, `record-page.zod.ts`.** `RecordPageRequestSchema` gains `dataLock?: boolean`; `RecordPageResponseSchema` gains `dataLock?: RecordLockSchema | RecordPagePartErrorSchema`. The header's part-to-read table names `dataLock` as `GET /data/{object}/{id}/lock` (ADR-0162 D9). Regenerated: `authorable-surface/api.json`, `declaration-map/api.json`, `docs/references/api/record-page.md`.\n- **`@objectstack/rest`, `record-page-routes.ts`.** A new `answerDataLock`, run beside the other parts: the data protocol's `getRecordLock({ object, id, environmentId?, context })` as the caller, served through the lock door's own projection (`recordLockAnswer`, `record-lock-routes.ts`), so only `locked`, `lockSource` and `lockReason` are served. No read on the protocol, or a read that answers `undefined`: the door's `501 NOT_IMPLEMENTED` as the part's refusal, never \"unlocked\". A throw: that read's refusal (`refusalOf`), the other parts still answer. `null` (unreadable): the by-id read's `404 RECORD_NOT_FOUND` as a part refusal; it cannot normally happen, since the record read refuses the whole request first.\n- **`@objectstack/client`.** `data.recordPage`'s docblock names the part; the types come from the spec.\n- **Docs.** `content/docs/api/data-api.mdx`, \"Record locks\": one paragraph on the part.\n\n## Tests\n\n- New `packages/rest/src/record-page-data-lock-38995.test.ts` (13 cases):\n  - Parity: for each D9 combination (closed own, closed master, approval own, approval master, unlocked), the part equals what `GET /data/:object/:id/lock` answers over the same protocol, and both doors ask `getRecordLock` with the same caller. The protocol's answer carries extra keys (`field`, `value`, `requestId`); neither door serves them.\n  - A reader whose field projection hides the state field is told `closed_state`, and the part names neither field nor value.\n  - No read / `undefined` → `501` part refusal (the door answers `501` too); a throw → its own refusal with other parts answered; `null` → `404` part refusal.\n  - The approval part's `lock` stays its own read (a closed record the approvals read calls unlocked stays unlocked there).\n  - Not asked → no part and no read; a non-boolean flag → `400 VALIDATION_FAILED` before anything is read.\n- Red first: with this PR's spec and test on the base's `record-page-routes.ts`, 11 failed and 2 passed (the two that pass are \"not asked\" and the strict-body refusal). On this head: 13 of 13. Existing `record-page-routes.test.ts` and `record-lock-routes.test.ts` still pass (66 of 66 across the three files).\n- `packages/spec/src/api/record-page.test.ts`: the flag takes a boolean only; the part takes each lock arm and a refusal, and refuses a locked answer without its source or reason, an unlocked one carrying them, unknown kinds, extra keys and `locked: null`. 16 of 16.\n- The engine's half (combinations, hidden state field, master lines) is already pinned in `plugin-approvals/src/record-lock-one-read-37770.integration.test.ts`.\n\n## Acceptance notes\n\n- Done-when 3: #37773's record-page half (backup branch `claude/issue-37773-record-page-half-wip`) calls the hook result `dataLock`; it can now seed it from `payload.dataLock` with no second request, so the five one-request pins stay as they are. The re-application is osa-data's, outside this PR.\n- `Metadata-protocol: added`: the authorable-surface baseline gains `RecordPageRequest:dataLock` and `RecordPageResponse:dataLock`, as for #37767's step-log keys. Semver `minor` on spec, rest and client.\n- File surface: claim 7322363888 plus amendment 7322798819 (the docs paragraph). `ui/**` is untouched.\n- Owed: L2 at the contract-review tier (the diff edits non-test `packages/spec/src/**`), by hand-off to os-justin, then L1.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhiGvpFMQX4XptMEtQ\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhiGvpFMQX4XptMEtQ -->\n\n\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 38996,
+  "kind": "issue",
+  "title": "Console grid: grey the row menu's Edit on a locked row with the reason, instead of hiding it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-01T19:04:41Z",
+  "updated_at": "2026-12-01T20:05:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38996",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ\n\nFiling gate: ② seat-routed (seat ruling on #37773 open question 2, 2026-12-01T19:02Z) · Source: PR #38994 (#37773)\n\n## What happens\n\n#37773 (ADR-0162 item 4) says \"On a locked record Edit is greyed\". In the grid, the row action menu (`RowActionMenu`, `ui/packages/components/src/renderers/complex/data-table.tsx` and its callers) has no slot for a host-given disabled reason, so PR #38994 HIDES Edit on a closed row instead of greying it; the cells carry the closed wording.\n\n## Expected\n\n- `RowActionMenu` takes a per-item disabled reason from its host; the grid passes the lock's wording (\"closed\" / \"in approval\") and Edit is drawn greyed with that sentence as its tooltip, on a closed row and on an approval-held row.\n- Delete stays as #37773 decides (hidden on `closed_state`).\n\n## Done when\n\n- [ ] Edit on a closed row is greyed with the closed sentence; on an approval-held row, as today's published rule says.\n- [ ] A test pins the greyed item and its reason; no other menu item changes.\n\nClause-②: no · Metadata-protocol: none · Size: S\nGrade: area:data · domain:ui · reach: grid users of an app declaring closedStates · Suggested-grade: p3\nBlocked-by: PR #38994 merging (it adds the lock wording the grid passes).\nRelated: #37773, PR #38994."
+}

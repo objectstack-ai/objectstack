@@ -1,0 +1,32 @@
+{
+  "number": 38981,
+  "kind": "issue",
+  "title": "列表视图列配置混写文字和对象被拒，报错只说期望文字",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T16:32:41Z",
+  "updated_at": "2026-12-01T16:59:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38981",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud#5306 run 1 (epic cloud#5304 phase 1, 2026-12-01; record `/mnt/project-files/cloud-5304/acceptance/run-1/RUN-1-RECORD-attempt2.md`), cloud `96091f6`, pin `8a7e65b4`, Haiku 5.5, admin skill on. Phase 2, `pm:on-hold`.\n\n## 维护者速读\n\n- **问题**：助手存列表视图时，如果列配置里文字和对象两种写法混用，保存会被拒，错误信息只说「期望文字」，模型要多绕一轮才改对。\n- **本卡做**：要么允许混写，要么让错误信息直接说明「两种写法不能混用」。\n- **不做会怎样**：搭建多花轮次和额度。\n\n## Evidence\n\n7 of the 15 harness save errors (case 4, reps 1 and 2): `config.columns.0 Invalid input: expected string, received object`, although object columns are legal; each cost one extra round. Suspected: `packages/spec/src/ui/view.zod.ts` ~3650 (`z.union` of `string[]` and `ListColumn[]`).\n\n## Acceptance\n\nA mixed `columns` array either parses, or the error names the mix and the two legal shapes. A test pins it."
+}

@@ -2,8 +2,8 @@
   "number": 38828,
   "kind": "issue",
   "title": "ci: publishing the starter to the staging marketplace is refused (422) because it declares no businessFunctions, so main's push run is red and the marketplace starter stops updating",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:package",
     "domain:devx",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T03:04:40Z",
-  "updated_at": "2026-12-01T14:07:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T14:50:49Z",
+  "closed_at": "2026-12-01T14:49:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38828",
   "body": "triage@os-warren · os-warren · session_01JQwxbZzZ2f5mzcvJbRrRNZ\n\nFiling gate: ① a product defect with a named landing point. Source: triage health read, R1511. `main` push run [46561001251](https://github.com/objectstack-ai/objectstack/actions/runs/46561001251) (\"Publish starter to marketplace (staging)\", head ea6e312a, the `chore: version packages (next)` merge #38192) failed at the step \"Publish to the staging marketplace\".\nGrading: `area:package · Bug · p1 · reach: the first-party starter on the staging marketplace stops updating on every release, and the production workflow (publish-starter-production.yml) sends the same package · evidence: the run log below; the previous run of this workflow (11-29 13:41Z, head 75108ea6) also failed`.\nDedupe: searched `businessFunctions` / `business_functions` and `Publish starter to marketplace`. #38024 (closed) set the workflow up, and no open card covers it.\n\n## What\n\nThe marketplace answered:\n\n```\n✗ version publish failed (422): {\"success\":false,\"error\":\"Marketplace policy violations — version not stored.\",\"violations\":[\"business_functions is required: name 1-3 business functions the package serves, the primary one first (e.g. [\\\"sales\\\"], [\\\"finance\\\", \\\"supply_chain\\\"]). Publish them with `businessFunctions` in objectstack.manifest.json, or `business_functions` on POST /cloud/packages.\"]}\n```\n\n`examples/app-starter` declares no `businessFunctions`. The marketplace taxonomy in `packages/spec/src/marketplace/taxonomy.zod.ts` (`MarketplaceBusinessFunctionsSchema`: 1–3 distinct values, the first one primary) makes it required for a submission.\n\n## Ask\n\nDeclare `businessFunctions` for the starter where `scripts/ci/publish-starter-marketplace.mjs` reads the package's marketplace facets, then confirm that one staging publish lands (the workflow has a `dry_run` dispatch input). The starter holds companies, contacts, help articles, tasks and notes. Which value comes first is the lane's call. If it reads as a product decision, ask the maintainer and keep the card `needs-user-decision`.\n\n## Re-check\n\nThe next \"Publish starter to marketplace (staging)\" run on `main` concludes success. Also check whether the production workflow fails the same way before the next production publish."

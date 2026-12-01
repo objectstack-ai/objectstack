@@ -1,0 +1,31 @@
+{
+  "number": 38992,
+  "kind": "issue",
+  "title": "flows: the automation skill and the flow-decision-unconditional-branch lint message say an unconditional out-edge runs \"in parallel\" with a guarded branch; it runs after the guarded ones, and never once a guarded branch parks",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T18:14:53Z",
+  "updated_at": "2026-12-01T19:04:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38992",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (shipped text that states wrong engine behaviour, with named landing points; reach: the published skill and a lint message authors read) · Source: fleet — measured by the #38875 dev (shape k, report 7316215626) and confirmed by the contract-tier delta review of PR #38970 (7320538666). ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：给 AI 和作者看的自动化技能文档、以及一条 lint 提示，都说「没有条件的出边会和带条件的分支并行执行」。实际上引擎先按顺序跑带条件的分支，再跑无条件的；只要前面的分支挂起（如审批），无条件的那条永远不会执行。\n- 影响：照着文档写流程的作者（尤其是 AI）会以为两条都会跑。PR #38970 落地后这类写法在发布时会被拒，但文档仍在教错误的心智模型。\n- 要你做什么：无（分诊定级与路由）。\n\n## Where (origin/main, still true at PR #38970's head)\n\n- `skills/objectstack-automation/references/state-machines-and-approvals.md` ~79–81: \"an out-edge with NO condition ALWAYS runs (all such edges execute in PARALLEL)\" — beside guarded edges it runs AFTER the conditioned bucket (`dag-traversal.ts` traverseNext: conditioned edges awaited in declaration order, then `isDefault` when none held, then unconditional edges under `Promise.all`), and not at all once a guarded branch parks (the suspend unwinds the traversal; the resume never returns to the node).\n- `packages/lint/src/lint-flow-patterns.ts` ~1515–1516 (`flow-decision-unconditional-branch` message: \"traversed on EVERY pass, in parallel with whichever guarded branch matched\"), its docblock ~1216, and the test comment ~1059.\n\n## Expected\n\nBoth texts describe the traversal as the engine runs it: unconditional siblings run after the guarded ones (concurrently with each other only), and a guarded branch that parks means they never run — which PR #38970 now refuses at publish. The lint rule's verdict is unchanged; only its words.\n\nDedupe: `flow-decision-unconditional-branch` (6 hits: #38985 and #38875, related but not this text; the rest unrelated); `unconditional out-edge in parallel skill` — none. No open card covers it.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 (a shipped skill teaches the wrong execution model; north-star Priority rule 4) · reach: shipped `skills/**` text and a lint message · evidence: measured (shape k) and read.\n\nBlocked-by: #38970"
+}

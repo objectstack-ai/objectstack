@@ -1,0 +1,31 @@
+{
+  "number": 38961,
+  "kind": "issue",
+  "title": "objectstack-automation skill: § Reading the lock should point a page at the data-layer lock read",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T15:11:46Z",
+  "updated_at": "2026-12-01T20:04:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38961",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed, the `Skills-docs: follow-up owed` line of PR #38913 (card #37770, ADR-0162 D9). Grading: area:data · Task · p3 · domain:skills · reach: agents that build a page over a record that can be locked. Not claimed.\n\n## What\n\n`skills/objectstack-automation/references/state-machines-and-approvals.md` § Reading the lock (lines ~200-212 on `main`) teaches only the approvals lock read, `GET /api/v1/approvals/records/:object/:recordId/lock` / `client.approvals.getRecordLock`. That read knows nothing of closed states, so a page built from this text still offers an edit on a closed record that the server refuses with `409 RECORD_LOCKED`.\n\nPR #38913 adds the data-layer read that answers both locks: `client.data.getRecordLock(object, id)` and `client.data.getRecordLocks(object, recordIds)` (at most 200 ids), answering `locked` with `lockReason` `closed_state` or `approval` (docs: `content/docs/api/data-api.mdx` § Record locks).\n\n## Ask\n\nOnce #38913 is on `main`: rewrite § Reading the lock to point a page at the data read first, keep the approvals read as the approvals-family answer (it still calls a closed record unlocked), and say which to use when. Bump `@objectstack/skills` with a changeset.\n\n## Re-check\n\n`git grep -n \"data.getRecordLock\" skills/objectstack-automation/` on `main` has a hit in § Reading the lock."
+}

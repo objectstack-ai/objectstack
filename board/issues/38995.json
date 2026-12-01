@@ -1,0 +1,34 @@
+{
+  "number": 38995,
+  "kind": "issue",
+  "title": "Record page payload: answer the data layer's record lock in the same request (ADR-0162 D9, for the console's closed-record affordances)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-01T19:04:07Z",
+  "updated_at": "2026-12-01T20:04:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38995",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ\n\nFiling gate: ② seat-routed (seat ruling on #37773 open question 1, relayed 2026-12-01T19:02Z) · Source: PR #38994 (#37773, ADR-0162 Execution item 4)\n\n## 维护者速读\n\n- 做什么：记录页的一次性数据请求（POST /data/:object/:id/page）里，多带一份数据层的锁查询结果（已关闭 / 审批中），和现在带审批锁一样。\n- 用户会看到什么：打开一张已关闭的单据，编辑变灰、删除隐藏、提示写「已关闭」，而打开记录页仍然只发一次请求。\n- 不做会怎样：控制台要么多发一次请求（违背已发布的「打开只发一次请求」约定），要么记录页看不出单据已关闭。\n- 顺序：#37773 的记录页那一半等这张卡。\n\n## What happens\n\n#37773 moves the console's Edit and Delete affordances onto the data layer's one lock read (`GET /data/:object/:id/lock`, `client.data.getRecordLock`, answering `lockReason` `closed_state` | `approval`, PR #38913). The grid and line grid ask it per page of rows. The record page opens with ONE request, `POST /data/:object/:id/page` (`packages/spec/src/api/record-page.zod.ts` `RecordPageRequestSchema` / `RecordPageResponseSchema`, served by `packages/rest/src/record-page-routes.ts`), and that payload answers only the approvals-family lock (`RecordPageApprovalsSchema.lock`, `record-page.zod.ts:316-330`). So the record page cannot learn that a record is closed without a second request, and a second request breaks the published one-request-per-open contract (pins in `ui/packages/app-shell`: RecordDetailView.recordPagePayload-27627, recordOpenOneRequest-28470, recordOpenRequests-12701, recordOpenWaves-13010, timelineCount-28737). The seat ruled the contract stays.\n\n## Expected\n\n- The record page request can name a data-lock part, and the response answers it with exactly what `getRecordLock(object, id)` answers that caller (`locked`, and when locked `lockSource` and `lockReason`), or a part error, like the other parts.\n- The approvals part keeps its own `lock` unchanged (the approvals panel reads it).\n- The client and the console's record-page hook seed the record page's lock from this part, so #37773's record-page half needs no second request; the five pins above stay green unedited.\n\n## Done when\n\n- [ ] Schema part, route answer and client type land with tests, including a reader who may not see the state field (one bit, as the lock read answers).\n- [ ] The answer equals `getRecordLock` for the same caller (a parity test).\n- [ ] #37773's record-page half (on PR #38994's branch, removed from it before landing) can be re-applied on top with one request per open.\n\nClause-②: yes (widens a published response schema)\nMetadata-protocol: added\nSize: M (spec part + route + client + baselines, ~150-300 lines)\nReader: a card thread (non-test `packages/spec/src/**`), not a zone; default tier.\nGrade: area:data · Feature · reach: every console user of an app declaring closedStates, on every record page open\nSuggested-grade: p2 (the record-page half of #37773 waits on it)\nDedupe: searched `RecordPageSchema lock`, `record page data lock` (open issues): none.\nRelated: #37773, PR #38994, PR #38913 (#37770), #27627, #28470, ADR-0162 D9."
+}

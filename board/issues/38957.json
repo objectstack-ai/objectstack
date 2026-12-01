@@ -1,0 +1,35 @@
+{
+  "number": 38957,
+  "kind": "pull_request",
+  "title": "feat(spec)!: a view holds lists only; view-held forms are tombstoned",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "protocol:ui",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T15:02:09Z",
+  "updated_at": "2026-12-01T20:19:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38957",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBDjzWFC3d7kCBaYY5Z9GpAL)_\n\nFixes #37112\n\nSupersedes #38908, which superseded #38888. The maintainer handed this card to seat `repo:objectstack@os-support-ai` (claim 7315188352 on #37112). This branch starts at #38908's head `573b29bb88` (every commit of #38908 and #38888 kept) and merges `main` `645e6b15`; work continues here in pushed commits. #38908 and #38888 close when this PR lands.\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: pending (filled in when the skills and docs commits land)\n\n## 维护者速读\n\n- 用户能看到什么变化：升级到 19 版后，视图只放列表，表单只认独立的表单类型；旧写法会被拒绝并给出改法；没跑升级命令的项目会拒绝启动并提示该跑哪条命令。\n- 为什么做：表单拆成独立类型这个专题的收尾一步，19 大版本按裁定一次切换。\n- 出错会怎样：碰到的是升级到 19 版的部署和作者；已下线的表单保持下线，合并前可撤回，发版后撤回要再出一个版本。\n- 要你做什么：暂无，等席位契约复审后再请你批。\n\n## What changes\n\nPR 2 of 2 for #37112 (PR 1, #38844, shipped the conversions, `os migrate protocol --to 19` and the switch marker).\n\n- [x] Tombstones in `@objectstack/spec`: `view.form`, `view.formViews`, the `form` view kind, the flattened form overlay, and the `_views.KEY.title` / `.submitBehavior` translation tails (ADR-0159 D7, D8). The served container expansion drops form members; the raw expansion stays for the projection and the conversions.\n- [x] Tombstone tail: liveness ledgers, form inputs, variant docs, the tree-scoped absence pin.\n- [x] Boot guard (ruling 7303149461): a 19 runtime without the switch marker refuses to start with `FORM_TYPE_SWITCH_REQUIRED` and names the command; no skip switch. Birth marker (ruling 7308112533): a store created from empty records the marker itself.\n- [ ] View reads serve lists only (metadata-protocol, intake, rest, loaders); the save door refuses the old shapes with the prescription. Partly done: the served by-name `view` read, the list rung of `anonymousFormObjectName`, the save door.\n- [ ] Lint stops reading the old shapes; `form-view-internal-not-loaded` is retired (its successor on `form` items stays).\n- [ ] Kept-reader pins on a 19 build, with ablations; the tests that asserted a projected form is served are rewritten to the major's answer (none deleted).\n- [ ] Console (`ui/`).\n- [ ] Docs, skills, BREAKING changeset.\n\n## Why\n\nADR-0159 card ⑤b: forms are their own metadata type, and major 19 stops reading the three view-held form shapes (ruling record 7142585849 on #36868: convert first, then switch, in the next major).\n\n## Verification\n\nTo be filled in: the before-tombstoning readings, the pins and their ablations, `dispatch-gates --commands` reconciliation, and the dogfood battery on the final head.\n\nKnown red while this draft is in progress:\n- **PR-body guards** (duplicate check): two earlier drafts, #38908 and #38888, still carry `Fixes #37112`. Every commit of both is in this PR (this branch starts at #38908's head `573b29bb88`). They belong to the earlier holders, so they are closed as superseded when this PR lands; until then this guard stays red by design.\n- **Check Changeset**: the BREAKING changeset lands with the docs commit.\n\n## Human Minimum\n\n- [ ] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [ ] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes.\n- [ ] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [ ] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [ ] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [ ] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzj7Sj3euvc1cYXrhNA\n\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzj7Sj3euvc1cYXrhNA -->\n"
+}

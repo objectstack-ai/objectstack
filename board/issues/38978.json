@@ -1,0 +1,37 @@
+{
+  "number": 38978,
+  "kind": "pull_request",
+  "title": "fix(plugin-approvals): a terminal run is read by the steps it logged by its end, not a fan-out branch's late steps",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T16:24:00Z",
+  "updated_at": "2026-12-01T17:51:38Z",
+  "closed_at": "2026-12-01T17:51:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T17:51:36Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38978",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB12LHqjnJsWFhAJNYDzW4BQ)_\nFixes #38691\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 问题：流程在顶层同时分出两条分支时，一条分支失败后另一条还会继续跑，并在运行已经结束后往日志里追加步骤。审批插件把\"日志最后一步\"当成运行停下的位置，于是对账时把失败位置认错，还会把一个没有历史行的子运行当成\"已通过\"。\n- 已复现（真实引擎）：修复前新测试 2 个失败、2 个通过；修复后 4 个全部通过。\n- 做法：审批插件只按运行 `completedAt` 之前完成的步骤来判断停在哪里、哪些步骤已过。没有 `completedAt` 的运行、同一毫秒完成的步骤，读法不变。\n- 顺手修正：卡片第 2 到 5 项（一处注释、一次重复序列化、两个缺失的测试、spec 文件里一段注释，没有改 schema）。\n- 另外发现一个越界问题（失败的运行上仍会打开新的审批请求），已立为 #38985，不在本 PR 里修。\n- 审查指出的三种未覆盖情况（挂起状态只在内存里、被拒绝的运行、`routedFailure` 仍读晚到的步骤）已立为后续卡 #38988。\n- 要你做什么：无。\n\n## What changes\n\n**Item 1 (N23 + `stopOf`), `@objectstack/plugin-approvals`, `approval-service.ts`.**\n\n- New helper `loggedAfterEnd(step, ended)`: a step whose `completedAt` is strictly later than the run's `completedAt`.\n- `stopOf(log, status, endedAt?)` skips those steps when it picks the last top-level step of a terminal run.\n- `childRunsOf(…, endedAt?)` computes the last in-run step without them, so `passed` (a step before the last one) no longer counts a step another branch completed after the run ended.\n- The three call sites pass `run.completedAt`; the run read type gains `completedAt?`. The docblocks now say log order is a convention, and why.\n- Unchanged: a run with no `completedAt`, a step completed in the same millisecond as the run, a paused run (the parked-visit guard still applies), and a run cancelled from its pause (pinned as a control).\n\n**Item 2 (N14), `@objectstack/service-automation`, `engine-run-log.ts`.** The `MAX_STEP_CHILD_RUN_IDS` docblock (the constant moved here from `engine.ts`) names `MAX_RUNS_READ_PER_APPROVAL` in `@objectstack/plugin-approvals`. Both are 200 on the base. The real-engine reconciler suite already ties them (`approval-reconciler-37767.integration.test.ts`, the case near line 1533), so no new tie is added.\n\n**Item 3 (N15), `suspended-run-store.ts`.** `serializeStepsBounded` stringifies the log once. Under the cap it returns that string; over it, it sheds and halves as before. An empty log still returns `null`.\n\n**Item 4 (N16), `step-child-runs.test.ts`.** Two cases: a log still over the cap after the shed is halved, with the newest steps kept and marked; and the 28-byte band, where a log that fits only without its marks is halved while the same log with no links is kept whole.\n\n**Item 5 (N17), `@objectstack/spec`, `execution.zod.ts`.** Comment only, over `childRunIds`: the list is bounded and can be shed (seat ruling 7258590209, ruling 7268216330), so a reader cannot count on reaching every run of its tree from the log alone. No schema byte and no `.describe()` text changes.\n\n## Reproduction (item 1, real kernel)\n\nNew test `packages/plugins/plugin-approvals/src/approval-fanout-stop-38691.test.ts`, on the real-kernel harness of `approval-reconciler-37767.integration.test.ts`. Flow `fork_fail`: an approval, then a top-level fork to a slow subflow branch (`mid`) and a branch (`note`) that fails first.\n\n- The stored log of the failed run reads `… note(failure), mid(success)`, and `mid.completedAt` is later than the run's `completedAt`. This is the card's premise, measured.\n- The reconciler and the decision door give the same sentence: \"ended failed at node 'note', between two steps\".\n- A child run with no history row under a step completed after the run's end is not taken as passed: the result is undetermined and the record stays pending.\n- Control: a parked run that is cancelled is still read as abandoned at `mid`.\n\nRed first on the base (origin/main `d38006b9`, test only): 2 failed, 2 passed. The two failures: the door said \"its node 'note' failed between two steps, and the flow went on…\", and the reconciler counted `finished: 1` for the child with no row. On this head: 4 of 4 pass. `step-child-runs.test.ts`: 12 of 12 pass.\n\n## Out of scope, measured: #38985\n\nAfter `note` fails, the other branch keeps running and can reach a later approval step. In a probe (`mid` → `second`, an approval), approving `first` answers `RESUME_FAILED`, the run is `failed`, `second` is opened and stays `pending` on the failed run, the record stays `pending`, and the record carries no reconciliation mark, so the reconciler never judges it. That is a different defect: which branch runs, not how the log is read. This PR does not change it. It is in the #38838 family and is filed as #38985.\n\n## Acceptance notes\n\n- File surface is the claim's: `approval-service.ts` (`stopOf`, `childRunsOf`, the new helper, three call sites and their run type), `engine-run-log.ts` (docblock), `suspended-run-store.ts` (`serializeStepsBounded`), `step-child-runs.test.ts`, `execution.zod.ts` (comment), the new test, the changeset. `run-history.ts` (#38674, PR #38969) is not touched; #38969 carries the `engine.ts` `getRun` docblock line, as agreed with the seat.\n- Semver: `patch` on the three packages. `Clause-②: no`: no accept set, export or schema moves; one read (where a terminal fan-out run stopped, and whether a step passed) changes in the cell above.\n- L2 at the contract-review tier: PASS, comment 7318891630 (no must-fix, no should-fix). Its escalation (a suspension held in memory, a refused fan-out run, `routedFailure` reading late steps, with nits N2 to N5) is the follow-up #38988; this PR keeps `Fixes #38691` on the seat's ruling. L1 owed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhiGvpFMQX4XptMEtQ\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhiGvpFMQX4XptMEtQ -->\n\n\n"
+}

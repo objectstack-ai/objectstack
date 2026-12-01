@@ -2,8 +2,8 @@
   "number": 38870,
   "kind": "issue",
   "title": "skills: objectstack-ask step 2 still says a word with a measure among its candidates is asked about; after #38869 a filtered measure over a field the word names is not offered and the field answers",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T07:50:21Z",
-  "updated_at": "2026-12-01T14:19:10Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T19:53:13Z",
+  "closed_at": "2026-12-01T19:49:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38870",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ\n\n## What becomes stale\n\nPR #38869 (card #38551, the executor of the ADR-0149 D3 note of 2026-12-01 in PR #38848) changes what `list_datasets` answers: a measure candidate that carries a `filter` and aggregates a base field the term names (the term equals, or is inside, that field's label or name) is not offered as a candidate; the field answers under rule 4's labelled fallback and the measure is mentioned as a narrower declared metric. `LIST_DATASETS_DESCRIPTION` and `DATASET_SELECTION_RULE` say so in that PR. The published skill does not, and the fence of #38551 kept `skills/**` out:\n\n- `skills/objectstack-ask/SKILL.md` :47-48 (step 1, the candidates bullet), :54-67 (the step 2 table; rows :58, :59, :61 say a word with a measure among its candidates is asked about), :106-109 — line numbers at `main` 13a0d3fedf.\n- `skills/objectstack-ask/evals/metric-selection-fallback.json`.\n- `packages/mcp/src/ask-skill.generated.ts`, regenerated from the skill.\n\n## Expected\n\nThe skill states the same rule the two tool texts state, in their words, including what stays as today: an unfiltered measure over the named field, a term naming different fields through different candidates, a relationship-path field (all keep today's question), and a host with no field-label read (the field name alone is tested). Regenerate `ask-skill.generated.ts`. The token ratchet row moves by the measured remainder under ruling 6513306068.\n\n## Order\n\nLands after PR #38869 merges (which itself lands after PR #38848). If the maintainer picks a non-default answer to any of the three questions in PR #38848's 维护者速读, write the skill to that answer.\n\nAlso noted by the #38551 PR 2 dev, for the seat: `packages/qa/scenarios/src/score/scenario-dataset-grade.ts` reads candidates off a `list_datasets` answer; a scenario whose term names a filtered measure's field will see no candidate for it after #38869.\n\nDedupe words: objectstack-ask field term, names the field, filtered measure candidate, 非指标口径 field fallback.\n\nBlocked-by: #38869\n"

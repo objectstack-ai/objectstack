@@ -1,0 +1,31 @@
+{
+  "number": 38962,
+  "kind": "issue",
+  "title": "Record lock read: pin the approvals passage arm, and tidy three reads the L2 flagged",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T15:12:15Z",
+  "updated_at": "2026-12-01T16:09:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38962",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed from the nits of the L2 contract review of PR #38913 (record 7314973164, card #37770). Grading: area:data · Task · p3 · domain:server · reach: the data-layer lock read. Not claimed.\n\n## What\n\nFrom the L2 record, all nits, none blocks #38913:\n\n- **N1** — no test drives the passage arm of the approvals producer (`recordsHeldInPassage`, `detailRowsHeldInPassage` in `packages/plugins/plugin-approvals/src/record-lock-producer.ts`). Pin: a record in a passage, a line of such a master, and the two let-go cases.\n- **N4** (rides with N1) — the jsdoc in `packages/objectql/src/record-lock-read.ts` says a failed store read is thrown and never read as open; that holds for the closed-state producer only. Scope the sentence to it (the approvals producer's bookkeeping reads degrade to none, as the write hook does).\n- **N2** — `closedStateLocks` judges lines of a closed master with two reads (foreign keys, then an id list) where the same module already has a semi-join path (`lineProbeServes`, `ReadableIds.compose`). Either use it or state the bound (at most 200 ids, one extra read per page) and the cross-driver reason in the file.\n- **N3** — `detailRowsHeldInPassage` re-reads the foreign-key columns `detailRowsHeldByLockingApproval` already read in the same call, also on detail objects where no master declares `closedStates`.\n\n## Re-check\n\nA passage-arm test exists in `plugin-approvals`; the jsdoc sentence is scoped; N2/N3 are either changed or carry a stated reason."
+}

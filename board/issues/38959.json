@@ -1,0 +1,31 @@
+{
+  "number": 38959,
+  "kind": "issue",
+  "title": "flow condition type verdicts: a type-mismatch warning hides a date-text refusal, `.exists` over date fields is refused while it runs, and a nullable-ternary minus date text passes and faults",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T15:05:02Z",
+  "updated_at": "2026-12-01T16:07:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38959",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (product defects with a named landing point, measured at the formula package's publish check) · Source: fleet — found by the contract-tier L2 of PR #38949 (record 7315274427) and by the #35295 dev (report 7314634407), all standing on `main`, outside that PR's diff. ⛔ Not a claim. First step for the builder: measure reachability through a public door (`os validate` or a flow save) before fixing; the readings below are through `validateExpression`, the function those doors call.\n\n## 维护者速读\n\n- 出了什么事：流程条件的发布检查有几处判断不准：一处把「必然运行失败」降成了警告（发布照过、运行出错）；一处把能正常运行的 `.exists` 写法拒掉；一处可空三元表达式减日期文本发布能过、运行出错。\n- 用户看到的：前两种是「该拦的没拦」或「不该拦的拦了」，第三种是上线后流程运行报错。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured (formula package, `validateExpression` + `celEngine.evaluate` over the engine's scope; L2 record 7315274427 has the commands)\n\n1. **A text type-mismatch warning hides a date-family error (precedence).** `typeSoundnessIssue` asks the date-text family only when `firstTypeMismatch` answers null. At a flow condition with no declared outcome, `due_date - borrow_date > duration('1h') && record.title > 5` validates `ok: true` with only a `type-mismatch-run-may-fail` warning, and the run faults on the date subtraction; without the `record.title > 5` conjunct the same source is refused (`date-text-arithmetic-run-may-fail`). Same for the bare spelling. Expected: the more severe verdict wins (an error is never downgraded by an unrelated warning in the same source).\n2. **`.exists` over date fields refused while it evaluates.** `[due_date, record.borrow_date].exists(d, d > '2026-01-01')` is `type-mismatch-run-fails` and evaluates `true` (macro variable compared with a date-text literal). Expected: no refusal of a source that evaluates (ADR-0032 1c).\n3. **Nullable ternary minus date text passes and faults.** `(status == 'open' ? now() : null) - record.picked_up_at > duration('1h')` passes the flow-condition check and faults at run (dyn Timestamp minus date text after the nullable-ternary rewrite). The operand is genuinely `dyn`, so the fail-open law passes it by design; the builder judges whether the rewrite (`rewriteNullableTernary`) can carry the branch type so it is no longer unproven, or records it as accepted fail-open.\n4. **Wording of the date-against-text ordering verdict (#32595, `comparesDateTextAgainstUndeclared`).** `record.due_date > record.title` is refused deliberately, but its sentence says \"against a number … the expression faults\" of a comparison the runtime answers (a string comparison). Expected: the sentence describes what actually happens; whether the verdict itself should stand is #32595's ruling, not reopened here.\n\nLanding point: `packages/formula/src/validate.ts` (`typeSoundnessIssue`, `firstTypeMismatch`, the date-text family) and `packages/formula/src/cel-engine.ts`.\n\nDedupe: `warning hides date-text refusal type-mismatch` (5 hits: #33025, #20749, #33861 closed, unrelated; seat posts), `nullable ternary date text subtraction` (2: #35295 — whose PR noted it, carrier none — and a seat post), `exists macro date text refused` (50, top 8 read: none), `type-mismatch date against text ordering` (17: #35295, #32595 closed — the ruling item 4 respects, #34946, #34662 closed, unrelated). No open card covers these.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 for item 1 (a run-failing condition publishes with only a warning), p3 for items 2–4 · reach: formula-level measured, public door not yet measured.\n\nRelated: #35295 / PR #38949 (does not change these; its patch round keeps the index spelling out of the type-mismatch pass)."
+}

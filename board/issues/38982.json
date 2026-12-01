@@ -1,0 +1,32 @@
+{
+  "number": 38982,
+  "kind": "issue",
+  "title": "读配置不带状态时不返回版本号，助手保存时只好猜版本号",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p2",
+    "repo:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T16:33:46Z",
+  "updated_at": "2026-12-01T17:00:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38982",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud#5306 run 1 (epic cloud#5304 phase 1, 2026-12-01; record `/mnt/project-files/cloud-5304/acceptance/run-1/RUN-1-RECORD-attempt2.md`), cloud `96091f6`, pin `8a7e65b4`, Haiku 5.5, admin skill on. Phase 2, `pm:on-hold`.\n\n## 维护者速读\n\n- **问题**：助手读一个已有的配置时如果没说读哪个状态，返回里没有版本号；之后保存修改时，助手只好猜版本号，猜错就被拒，要重来。\n- **本卡做**：读的时候总是返回版本号，或者技能里写明「改之前按当前状态读」。\n- **不做会怎样**：改现有对象、视图时常多一轮失败。\n\n## Evidence\n\nHarness rep2 case 1: `VALIDATION_ERROR` on `ifMatch`. Rep3 case 3: 409 `METADATA_CONFLICT` with `ifMatch {\"draft\":false}`. The retry after a `state: active` read succeeded. Suspected: `packages/runtime/src/domains/mcp-authoring.ts` (`get_metadata_item` answer), or the read-before-save step in `skills/objectstack-mcp-build`.\n\n## Acceptance\n\nA `get_metadata_item` read without `state` answers the version a following save needs, or the skill states the read that does. A test or eval pins it."
+}

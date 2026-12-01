@@ -2,8 +2,8 @@
   "number": 38674,
   "kind": "issue",
   "title": "审批运行读取先查内存记录：过期的暂停记录可能让已完成的审批被判为放弃",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T02:30:37Z",
-  "updated_at": "2026-12-01T12:54:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T19:09:56Z",
+  "closed_at": "2026-12-01T19:09:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38674",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbXyLoBzNYY1U8SNPFu\n\nFiling gate: ② found in review. Source: seat L1 7267033432 on PR #38634 (card #37767), premise read by the #37767 card thread on the approvals trunk 37e97a8366 and PR #38618 head ee8203b011 (byte-identical lines).\nGrading: area:data · Bug · Suggested-grade: p2 · reach: approvals on a multi-process deployment (or a ring that kept a superseded paused entry) · evidence: code read, not reproduced.\n\n## 维护者速读\n\n- 问题：读取一次自动化运行时，系统先看进程内存里的最近记录，再看数据库里的最终记录。如果另一台进程已经把审批完成写进数据库，本进程内存里还留着\"暂停中\"的旧记录，就可能把已完成的审批当成没完成，进而判为放弃。\n- 影响：多进程部署下的一个窄时间窗口；单进程基本碰不到。\n- 做什么：读取时优先采用数据库里的终态记录。\n- 要你做什么：无。\n\n## What (trunk `claude/o5-data-approvals-trunk` at 37e97a8366)\n\n`packages/services/service-automation/src/run-history.ts` `getRun`, lines 327–331: the in-process ring (`executionLogs`, newest entry for the id) is scanned first and `if (inMem) return inMem;` answers before `loadTerminal` is called. A strict read (`options.strict`, added by #38618) never reaches the ring branch's decision either: strict only rethrows store failures.\n\nSo a paused entry left in this process's ring answers even when another process has written the run's terminal row; a consumer that treats a paused run past its deadline as abandoned can abandon an approval that already finished.\n\n## Ask\n\n1. When the store holds a terminal row for the id, it wins over a non-terminal ring entry (at least on a strict read; the dev states whether the default read changes too and why).\n2. Pin it red first: a ring holding a paused entry, the store holding a terminal row written by \"another process\" (a second engine or a direct store write), `getRun` answers the terminal row.\n3. Name the consumers that act on a non-terminal answer (the approvals plugin's abandonment path) and confirm none reads the ring directly.\n\n## Not here\n\n- #38618's strict contract stays as landed; this card amends it in its own PR and changeset.\n\nRelated: #37767, #38618, #38634."

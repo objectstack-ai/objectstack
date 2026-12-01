@@ -13,7 +13,7 @@
   "labels": [
     "area:ai",
     "domain:skills",
-    "pm:on-hold",
+    "pm:queue",
     "priority:p1",
     "repo:cloud"
   ],
@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T13:30:11Z",
-  "updated_at": "2026-12-01T14:05:37Z",
+  "updated_at": "2026-12-01T16:51:16Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38932",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud epic objectstack-ai/cloud#5304 (maintainer 2026-12-01 13:17Z option A, 13:21Z 「立专题卡，先启动第一阶段」), phase 2 task 2.1 — carded, on hold until the maintainer starts phase 2. Governed surface (`skills/`), Tier H: approval by os-zhuang. After merge, the cloud seat moves the cloud pin.\n\n## 维护者速读\n\n- **问题**：助手按发布判定把对象改名重存后，没删掉旧名字的草稿，回复还说「通过了发布前校验」；整包发布时被那份旧草稿挡住。\n- **本卡做**：搭建技能写明改名重存后要删掉旧草稿（或在回复里如实说旧草稿还在）；所有 MCP 客户端一起受益。\n- **工作量**：一个技能文档 PR，再跟云端一次 pin。\n- **不做会怎样**：客户第一次整包发布就可能失败，且助手说的是「已通过」。\n\n## Evidence\n\nLocal test 2026-11-30 at cloud `08b00b9` (D1, `/mnt/project-files/cloud-5262/admin-skill-test-2026-11-30.md`), Haiku 5.5: first save as `supplier` → verdict `NAMESPACE_PREFIX` (not publishable); re-saved as `proc_supplier`; `supplier` draft not deleted; reply claimed the save \"passed pre-publish checks\". `POST /api/v1/packages/com.local.procure/publish-drafts` → `{\"outcome\":\"refused\",\"publishedCount\":0,\"failed\":[{\"name\":\"supplier\",\"code\":\"NAMESPACE_PREFIX\"}]}`.\n\n## Acceptance\n\n1. `skills/objectstack-mcp-build` states: a save repaired by renaming leaves the old-name draft, which blocks the package publish; delete it with `delete_metadata_draft` (or say plainly it remains); the turn-end report lists drafts by their live verdicts, not the first save's.\n2. The repro (rename after `NAMESPACE_PREFIX`, then publish) publishes whole on the next cloud pin — verified by cloud#5304 task 1.1 run 2."

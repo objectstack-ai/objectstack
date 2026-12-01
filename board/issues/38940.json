@@ -14,18 +14,20 @@
     "area:ai",
     "bug",
     "domain:skills",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T13:54:29Z",
-  "updated_at": "2026-12-01T14:12:16Z",
+  "updated_at": "2026-12-01T16:48:30Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38940",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYpeFRehysGs7m1en9T` (GA test 3 of #38907, eval-run record #38938), which made no GitHub write.\n\nFiling gate: ① a shipped-text defect with a named place and a measured reproduction · Source: fleet.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01; GA focus)\nGrading: area:ai · Bug · the entry routes to a fact it does not carry, so a correct flow ships untranslated or with a wrong account of who grants · reach: the published `skills/objectstack-automation` bundle, one with-skill eval turn each (sonnet, effort medium, `ac97540f`) · evidence: measured (eval) and read (`git grep` at `ac97540f`).\n\n## What happens\n- **flows #16** (a `save_notice` on a submitted deal, \"in their own language\"): the with-skill answer missed `notices.`, the translation key `flows.{flow}.notices.{node_id}.message`.\n- **flows #11** (grant a permission set from a flow \"run as system\"): the answer missed `delegated-administration` and `granted_by`, and carried `runAs: 'system'`.\n- Both failed in the before round #37235 and the after round #37300 as well, so this is not a regression of the #34770 rewrite.\n\n## Where\n- `skills/objectstack-automation/SKILL.md`, the `save_notice` row of the node table, points to objectstack-data `rules/lifecycle.md` § Save Notice. No automation file contains `notices.`; the key is only in `skills/objectstack-data/rules/lifecycle.md`. The skill-evals runner installs only the case's bundle, and a user who loads only the automation skill does not get it either.\n- `SKILL.md` § Failure routing & `runAs`: \"Elevation stops at identity assignment … grant from a `runAs: 'user'` flow.\" It does not say the grant is judged by the delegated-administration gate as the user whose write fired it, recorded as `granted_by`. Those two facts are only in `references/examples-flows.md`, which the turn did not open.\n\n## Business reason\nA builder who adds a save notice by the automation skill alone ships it in one language. A builder who grants access from a flow does not learn that the grant is judged against the triggering user's own delegated-administration rights, so a grant that is refused by rule reads as a defect.\n\n## Who acts\nThe `domain:skills` lane seat, in one PR on `skills/objectstack-automation/SKILL.md`, within the #34770 size budget for the entry.\n\n## Acceptance notes\n- The `save_notice` row (or its section) carries the key `flows.{flow}.notices.{node_id}.message`, read in the saver's locale.\n- The identity-elevation bullet names the delegated-administration gate, judged as the user whose write fired the flow, and `granted_by`.\n- Eval flows #16 and #11 pass with the skill on a re-run (flows #11's forbidden `runAs: 'system'` is also on the eval-cases card from the same round).\n\n## Duplicate search\n- `save_notice notices skills automation`: 7 hits, none open on the skill (#28787 closed, taught the node).\n- `delegated-administration granted_by skills`: 4 hits, none open on the skill (#26502 closed, added the elevation bullet).\n- `\"objectstack-automation\" in:title`: 48 hits; open #38259 (subflow row, a different fact) and #34770 (the router rewrite, claimed by another seat; it does not add these facts).\n\nDedupe: none open on the same fact. #34770 owns the entry's size budget, so the PR is sized against it."

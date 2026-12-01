@@ -1,0 +1,32 @@
+{
+  "number": 38987,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38917",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "documentation",
+    "domain:docs",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T17:08:18Z",
+  "updated_at": "2026-12-01T18:04:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38987",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ\n\nFiling gate: ① (review follow-ups, one card per PR) · Source: L1 S1 on PR #38917 (comment 7318788194), Fixes #37771, ADR-0162 Execution item 3\n\n## What happens\n\nPR #38917 makes a paid showcase invoice a declared closed state (`closedStates: { status: ['paid'] }` on `examples/app-showcase/src/data/objects/invoice.object.ts`). A write to a paid invoice or its lines is now refused whole with `409 RECORD_LOCKED`, `lockReason: closed_state`, where before the hand-written guards and `readonlyWhen` stripped fields and answered 200. Two platform checklist clauses still score the old answer, and the PR re-points the dogfood pins one of them cites:\n\n- [ ] **`records-forms.conditional-rules-header` (rev 9) acceptance[2]** in `docs/qa/platform-checklist/areas/records-forms.json`: it says a direct `tax_rate` PATCH on the stored-paid INV-1003 \"is silently DISCARDED … (keep, not reject)\", with \"a 200 on the PATCH is expected\". It now answers `409 RECORD_LOCKED`.\n- [ ] **`access-security.write-path-guards` (rev 9) acceptance[5] and its `automated.ref`** in `docs/qa/platform-checklist/areas/access-security.json`: both say the paid invoice's `tax_rate` and line fields \"survive a PATCH\" and that a mixed `updateMany` reports the locked row's `droppedFields` with reason `readonly_when`. PR #38917 re-points exactly those pins in `packages/qa/dogfood/test/showcase-readonly-when-parent.dogfood.test.ts` to `RECORD_LOCKED` and a failed row, so the per-row `readonlyWhen` strip (#3042) is no longer shown on the showcase at all, and the item cites evidence that now pins something else.\n\n## Who meets it, and what it costs if not fixed\n\nA checklist runner (`checklist-test`) driving either item against the showcase: it scores a correct 409 as a failure, or reads the cited pin as evidence for a strip it no longer tests. The `readonlyWhen` per-row strip keeps no showcase demonstration.\n\n## Done when\n\nEach box is fixed: re-fixture the clause to a `readonlyWhen` lock that no closed state overrides (so the strip is shown again), or re-word it to the closed-state answer, with a revision bump and a history entry per item (`checklist-author` rework). Wait until PR #38917 has merged.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue \"PR #38917\"` → 4 hits (#37771 source card, #37773, #38919, seat post #38765); no follow-ups card yet.\nReader: zone osa-data of seat repo:objectstack@os-support-ai, or the checklist-author lane. Paths: `docs/qa/platform-checklist/areas/*.json`, maybe one dogfood pin under `packages/qa/dogfood/test/`.\nGrade: area:data · documentation · reach: checklist runs over records-forms and access-security · evidence: L1 review 7318788194\nSuggested-grade: p3\nSize: S\nClause-②: no\nMetadata-protocol: none\nRelated: PR #38917, #37771, #3042, ADR-0162."
+}

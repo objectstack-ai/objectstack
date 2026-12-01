@@ -2,7 +2,7 @@
   "number": 38918,
   "kind": "pull_request",
   "title": "fix(plugin-grid): a related tab's phone card follows the relationship's columns and drops the reference back to the page record",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-01T13:13:12Z",
-  "updated_at": "2026-12-01T14:11:54Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-01T14:34:50Z",
+  "closed_at": "2026-12-01T14:34:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T14:34:48Z",
   "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/38918",

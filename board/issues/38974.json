@@ -1,0 +1,32 @@
+{
+  "number": 38974,
+  "kind": "issue",
+  "title": "review follow-ups of PR #38967",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "documentation",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-01T16:04:39Z",
+  "updated_at": "2026-12-01T17:04:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38974",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfWWgrLkABDvbRjhAk\n\nFiling gate: ① (review follow-ups, one card per PR) · Source: fleet (contract-tier L2 PASS 7316828680 and L1 ACCEPT 7316864246 on PR #38967, Fixes #38910; seat check 7316961777 assigns this card to zone osa-fleet)\n\n## What happens\n\nPR #38967 (Tier H, waiting for the maintainer at the time of filing) changes the rule for large-file split cards. A split card now takes the state-owning form: modules own their state, and the original file becomes the composition root with one-line delegations. The pure-move facade form is used only on the maintainer's explicit order. The PR also adds a filing-gate line: an acceptance's \"surface unchanged\" line must name its measured consumers. Its reviews left these items open:\n\n- [ ] **N3 (L1 follow-up owed):** `.claude/skills/pm-dispatch/references/l1-review-checklist.md:34`, 「移动/拆分重构净增远超纯移动:逐文件点清多出各块用途…」, still measures a split PR against a pure move. A state-owning split PR is not a pure move. Its constructors, narrowed dependencies and delegation lines are growth the rule now orders. L1 is therefore asked to account block by block for growth the form requires. That is extra work, not a contradiction. Reword the line so the baseline matches the form the card took: a pure move for a facade split, the reviewed state-ownership map for a state-owning split.\n- [ ] **N1 (accepted deviation):** the two ratchet rows in `scripts/pm/check-skill-line-ratchet.mjs` (area-lease.md, filing-gate.md) say that rulings 7309703845 and 7310432861 and #38910's direction 「order」 the text. Those rulings order the form for two named cards, and the direction is a question. 「sourced from」 is the exact word. Fix this the next time those rows move. It is comment text only.\n- [ ] **N2 (accepted deviation):** the filing-gate line's reason, 「私有成员与文档注释位置无从绑定」, overstates the fact. A TypeScript `private` member is private at compile time only, and its name still appears in the `.d.ts`, where a third-party subclass can collide with it. The rule stands, because both rulings let private members change. Only the stated reason is loose. Tighten the wording, or close this box with a reason.\n- [ ] **N4 (accepted deviation):** the old split line's 「连上限登记」 is gone, and the PR does not carry the clause of ruling 7310432861 item 1: \"the file's line ceiling, if one is owed, is the measured end size\". Decide whether the split line should carry it, or close this box with a reason.\n\n## Who meets it, and what it costs if not fixed\n\n- N3: every L1 reviewer of a state-owning split PR, once #38967 lands. They do needless block-by-block accounting, and a careful reviewer might wrongly call REWORK on growth the rule orders.\n- N1, N2, N4: rule readers, through slightly inexact wording. None of these three changes behaviour.\n\n## Done when\n\nEach box above is fixed, or closed with a reason. Wait until #38967 has merged, because N1, N2 and N4 are about its text.\n\nDedupe: `repo:objectstack-ai/objectstack is:issue \"PR #38967\"` → 1 hit (#38910, the source card); there is no follow-ups card yet.\nReader: zone osa-fleet of seat repo:objectstack@os-support-ai. Every box edits `.claude/**` rule text, so a fix PR declares `Rule-change` and takes a contract-tier L2.\nGrade: area:fleet · domain:skills · reach: L1 review of split PRs and pm-dispatch rule wording · evidence: the review records above\nSuggested-grade: p3\nSize: S\nRelated: PR #38967, #38910, PR #38931."
+}

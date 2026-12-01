@@ -1,0 +1,32 @@
+{
+  "number": 38989,
+  "kind": "issue",
+  "title": "Reserve the knowledge store's table names where an object name is minted in the kernel (online create, namespace rename)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-01T17:20:19Z",
+  "updated_at": "2026-12-01T18:04:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38989",
+  "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ③: a follow-up from objectstack-ai/cloud PR #5294's contract review (comment 7304933803, §③), read on code. For triage's first touch.\n\n## 维护者速读\n\n- **问题**：知识库存储在环境数据库里用自己的表（`knowledge_generation`、`knowledge_<源>_g<N>`）。cloud 已在两个发布入口拒收这类对象名（cloud#4993，PR #5294），但还有两条路不经过 cloud：在 Studio 或 MCP 里在线新建对象，以及非托管安装时用 `target_namespace` 把对象改名进 `knowledge_` 前缀。\n- **改法**：在框架里铸造对象名的地方保留这几个表名；或在命名空间改名的冲突检查里加上 `knowledge`。\n- **兜底**：存储从不删除自己没建的表（objectstack#38014），撞上时只会停用检索，不丢数据。\n- **要你做什么**：无，交分诊。\n\n## Where\n\n- objectstack `packages/metadata-protocol/src/package-namespace-rename.ts`: `PLATFORM_RESERVED_NAMESPACES` holds only `base`, `system` and `sys`.\n- The online object create/publish path inside the kernel (Studio / MCP draft door).\n- The names: `packages/plugins/knowledge-turso/src/sql.ts`, `GENERATION_TABLE` and `generationTable()`.\n\n## Acceptance\n\n- An object named `knowledge_generation` or matching `^knowledge_.+_g\\d+$` cannot be minted online or by a namespace rename.\n- A pin per door.\n- Ordinary `knowledge_*` names (e.g. `knowledge_base`) still pass.\n\nDedupe: objectstack `knowledge_generation reserved` 0."
+}
