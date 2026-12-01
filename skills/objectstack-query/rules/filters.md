@@ -26,7 +26,7 @@ An example of each operator:
 - `{ metadata: { $exists: true } }`
 - `{ notes: { $empty: true } }`
 
-Purpose, SQL equivalent, case sensitivity: SKILL.md, **Filter Operators**. `$like`/`$ilike` match the
+What each does: the contract, `data/filter.zod.ts`; case sensitivity: SKILL.md, trap 2. `$like`/`$ilike` match the
 WHOLE value, so a pattern with no wildcard is an exact comparison, not
 a substring search. Their reach is narrower than the other operators': the SQL
 family, `driver-memory` and `@objectstack/formula` answer them, while
@@ -121,7 +121,7 @@ fields is the same two steps reversed: query the child with the condition and
 ### ❌ Wrong: expecting sibling keys to be an OR
 
 `where: { role: 'admin', status: 'active' }` is an AND — sibling keys always
-are. For OR, wrap them in a `$or` array (SKILL.md, **Logical Operators**).
+are. For OR, wrap them in a `$or` array.
 
 ### ❌ Wrong: Using string operators on non-string fields
 
