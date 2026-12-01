@@ -843,7 +843,7 @@ export function createOpenAuthoringRegistry(opts: {
                             Array.isArray(listed?.items) ? listed.items : [],
                         );
                         const items = kept
-                            .map(summaryOf)
+                            .map((item) => summaryOf(item, type))
                             .filter((item) => state !== 'draft' || item.draft);
                         return answer({ type: listed?.type ?? type, count: items.length, items, ...(contract ? { contract } : {}) });
                     }
@@ -1499,9 +1499,29 @@ function requiredString(value: unknown): string | undefined {
     return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
 }
 
-/** One listed item as a summary: what a client needs to pick the item to read. */
-function summaryOf(raw: unknown): { name: string | null; label: unknown; packageId: string | null; draft: boolean } {
+/**
+ * One listed item as a summary: what a client needs to pick the item to read.
+ *
+ * A `package` item is an installed-package record (`InstalledPackageSchema`,
+ * `@objectstack/spec/kernel`): its identity and display name live on its
+ * `manifest` (`manifest.id`, `manifest.name`), not at the top level, so its
+ * row reads them there. `name` is the id `get_metadata_item` reads the
+ * package by, and `packageId` is that same id: a package holds itself, and it
+ * is the value `save_metadata_draft`'s `package` names. Every other type's row
+ * reads the item's own `name`, `label` and owning package.
+ */
+function summaryOf(raw: unknown, type: string): { name: string | null; label: unknown; packageId: string | null; draft: boolean } {
     const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    if (type === 'package') {
+        const manifest = (item.manifest && typeof item.manifest === 'object' ? item.manifest : {}) as Record<string, unknown>;
+        const id = typeof manifest.id === 'string' ? manifest.id : null;
+        return {
+            name: id,
+            label: typeof manifest.name === 'string' ? manifest.name : null,
+            packageId: id,
+            draft: item._draft === true,
+        };
+    }
     const pkg = item._packageId ?? item.packageId;
     return {
         name: typeof item.name === 'string' ? item.name : null,
