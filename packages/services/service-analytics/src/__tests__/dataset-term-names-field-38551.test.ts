@@ -200,6 +200,27 @@ describe('[#38551] a term that names the field a filtered measure candidate aggr
     expect(both.nextStep!.note).toContain(ASK);
   });
 
+  it('per candidate: "Billable hours" (filtered) is taken out and "Total hours" (unfiltered) over the same field stays and is asked about', async () => {
+    const billable = { ...BILLABLE, label: 'Billable hours' };
+    const total = { name: 'total_hours', label: 'Total hours', aggregate: 'sum', field: 'hours' };
+    const out = await ask([TIMESHEETS([billable, total])], ['hours'], { ctx: ADMIN });
+    expect(out.nextStep!.decision).toBe('candidates_only');
+    expect(out.nextStep!.terms).toEqual(['hours']);
+    expect(termCandidates(out, 'hours')).toEqual(['timesheets.measures.total_hours']);
+    const note = out.nextStep!.note;
+    expect(note).toContain('Total hours（数据集：工时分析）');
+    expect(note).toContain(ASK);
+    // The field answers only if the question about "Total hours" settles nothing.
+    expect(note).toContain('如果用户的回答没能确定「hours」，就用对象查询工具按字段 工时（对象 "timesheet"、字段 "hours"）回答');
+    expect(note).toContain('Billable hours（数据集：工时分析） 是基于该字段、口径更窄的已声明指标');
+    // The control: alone, "Total hours" is today's single-candidate question, nothing about a field.
+    const alone = await ask([TIMESHEETS([total])], ['hours'], { ctx: ADMIN });
+    expect(alone.nextStep!.decision).toBe('candidates_only');
+    expect(termCandidates(alone, 'hours')).toEqual(['timesheets.measures.total_hours']);
+    expect(alone.nextStep!.note).toContain(ASK);
+    expect(alone.nextStep!.note).not.toContain('按字段');
+  });
+
   it('dimension-only candidates are unchanged: a possible grouping, never asked, the which-number question owed', async () => {
     const dims = [{ name: 'work_type', label: '工时类型', field: 'work_type', type: 'string' }];
     const withRead = await ask([TIMESHEETS([], dims)], ['工时']);
@@ -291,6 +312,6 @@ describe('[#38551] a term that names the field a filtered measure candidate aggr
   it('the list_datasets description states the rule and the host-omission reading', () => {
     const [list] = getDatasetToolDefinitions();
     expect(list.description).toContain('A word that names the field a filtered candidate measure aggregates');
-    expect(list.description).toContain('only its name where it does not');
+    expect(list.description).toContain('A host that reads no field labels tests the field name only.');
   });
 });
