@@ -417,8 +417,9 @@ function judgeDriverTenantKeys(
   admitted: () => ReadonlySet<string> | undefined,
   refuse: () => Error,
 ): { tenantId?: unknown; tenantIds?: unknown } {
-  // Judged, and handed on, as one plain copy: the keys passed on are the keys judged.
-  const asked = Array.isArray(handed.tenantIds) ? { ...handed, tenantIds: plainTenantIds(handed.tenantIds) } : handed;
+  // Judged, and handed on, as one plain copy, each key read once: the keys
+  // passed on are the keys judged.
+  const asked: { tenantId?: unknown; tenantIds?: unknown } = { tenantId: handed.tenantId, tenantIds: plainTenantIds(handed.tenantIds) };
   const ask = bagTenantAsk(asked);
   if (!ask) return asked;
   const wall = admitted();

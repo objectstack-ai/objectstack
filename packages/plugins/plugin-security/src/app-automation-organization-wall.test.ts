@@ -509,6 +509,16 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       }
     });
 
+    it('a tenantId is read once: what passes on is what was judged, whatever it answers later', async () => {
+      const read: any = { object: 'task', operation: 'find', context: member(), options: {}, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(read, depsFor(ORG_A));
+      let reads = 0;
+      const asked = {};
+      Object.defineProperty(asked, 'tenantId', { enumerable: true, get: () => (reads++ === 0 ? 'org_a' : 'org_b') });
+      const judged = read.driverTenantScopeCheck.judge(asked);
+      expect([judged.tenantId, judged.tenantId]).toEqual(['org_a', 'org_a']);
+    });
+
     it('control: a platform writer’s own system bag is untouched', async () => {
       const options: Record<string, unknown> = { tenantId: 'org_b' };
       const opCtx: any = { object: 'task', operation: 'update', context: { isSystem: true }, options, ast: { object: 'task' } };

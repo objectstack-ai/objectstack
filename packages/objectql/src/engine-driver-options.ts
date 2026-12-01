@@ -32,6 +32,19 @@
  * hands a driver that object; the merged view goes to hooks, never to a
  * driver.
  *
+ * ## A read's executor boundary holds the recorded wall (ADR-0095 D1)
+ *
+ * The module also owns what `find` and `findOne` hold after their
+ * before-hooks, in five helpers: `recordedVerdictOf` (the one reader of the
+ * verdict recorded on an operation), `recordedWallDeniesRead` (a read the wall
+ * denied answers nothing), `withRecordedWallOnUnscopedRead` (the verdict's
+ * filter on the final AST of a read whose driver is handed no tenant scope),
+ * `recordedVerdictTenantScopeCheck` (the recorded verdict bounding a read's
+ * explicit tenant keys where no enforcement layer installed a check) and
+ * `readScopeContextOf` (the context the read's later steps run on, out of the
+ * hooks' reach). The private `hookViewOf` gives the hooks' view of the driver
+ * options its own arrays.
+ *
  * ## The transaction seam's same-origin half (ADR-0119, ADR-0067)
  *
  * `buildDriverOptions` threads the open transaction handle only to the driver
@@ -290,8 +303,9 @@ export function recordedVerdictTenantScopeCheck(recordedVerdict: unknown): Drive
   const inWall = (id: unknown): id is string => typeof id === 'string' && id !== '' && admitted.has(id);
   return {
     judge(asked) {
+      const askedTenantId = asked.tenantId;
       const tenantId =
-        typeof asked.tenantId === 'string' && asked.tenantId !== '' ? (inWall(asked.tenantId) ? asked.tenantId : RLS_DENY_FILTER.id) : undefined;
+        typeof askedTenantId === 'string' && askedTenantId !== '' ? (inWall(askedTenantId) ? askedTenantId : RLS_DENY_FILTER.id) : undefined;
       const ids = copyTenantIds(asked.tenantIds);
       const inside = Array.isArray(ids) ? ids.filter(inWall) : undefined;
       const tenantIds = inside === undefined ? undefined : inside.length > 0 ? inside : [RLS_DENY_FILTER.id];
@@ -647,8 +661,18 @@ export function driverReadScope(
       return undefined;
     case 'organization':
       return { tenantId: verdict.organizationId };
-    case 'organizations':
-      return { tenantId: activeOrganization ?? verdict.organizationIds[0], tenantIds: [...verdict.organizationIds] };
+    case 'organizations': {
+      // The union is the scope; `tenantId` rides beside it only because a
+      // driver keys its scope on `tenantId` being present, and it is a member
+      // of the union: the active organization where the union holds it, else
+      // the union's first. An active organization outside the union (a
+      // delegated read's intersection, a decided segment judged by its run's
+      // caller) is never projected, so a key naming it is judged as beyond
+      // the scope, and a driver that falls back to `tenantId` stays inside.
+      const ids = verdict.organizationIds;
+      const tenantId = activeOrganization !== undefined && ids.includes(activeOrganization) ? activeOrganization : ids[0];
+      return { tenantId, tenantIds: [...ids] };
+    }
     case 'deny':
       return activeOrganization !== undefined ? { tenantId: activeOrganization } : undefined;
   }

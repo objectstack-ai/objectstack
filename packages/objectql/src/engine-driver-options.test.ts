@@ -607,3 +607,47 @@ describe('where a wall is recorded and no check is installed, a read’s explici
     expect(last(open.received, 'find').tenantId).toBe('org_b');
   });
 });
+
+describe('under a recorded union that does not hold the active organization, a read stays inside the union', () => {
+  /** Active organization ORG; the recorded union is `org_b` alone. */
+  const CONTEXT = (): ExecutionContext => ({ userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] }) as unknown as ExecutionContext;
+  const UNION = { kind: 'organizations', organizationIds: ['org_b'] };
+
+  async function engineRecordingUnion(keys: Record<string, unknown> | undefined) {
+    const { engine, received } = await makeEngine();
+    engine.setTenancyPostureProvider(() => 'group');
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.operation === 'find' || opCtx.operation === 'findOne') opCtx.tenantLayer0Verdict = UNION;
+      await next();
+    });
+    if (keys) {
+      engine.registerHook('beforeFind', async (ctx: any) => {
+        ctx.input.options = { ...(ctx.input.options ?? {}), ...keys };
+      }, { object: 'dopt_task' });
+    }
+    return { engine, received };
+  }
+  const last = (received: ReceivedCall[], method: string) => received.filter((c) => c.method === method).at(-1)!.options!;
+
+  it('the driver is scoped to the union, its tenantId a member of it', async () => {
+    const { engine, received } = await engineRecordingUnion(undefined);
+    await engine.find('dopt_task', { where: {}, context: CONTEXT() });
+    expect(last(received, 'find')).toMatchObject({ tenantId: 'org_b', tenantIds: ['org_b'] });
+  });
+
+  it('tenant keys a before-hook leaves naming the active organization are judged, and the driver stays inside the union', async () => {
+    for (const [keys, tenantId, tenantIds] of [
+      [{ tenantIds: [ORG] }, 'org_b', [RLS_DENY_FILTER.id]],
+      [{ tenantIds: [] }, 'org_b', []],
+      [{ tenantId: ORG }, RLS_DENY_FILTER.id, ['org_b']],
+    ] as const) {
+      const { engine, received } = await engineRecordingUnion(keys);
+      await engine.find('dopt_task', { where: {}, context: CONTEXT() });
+      await engine.findOne('dopt_task', { where: { title: 'x' }, context: CONTEXT() });
+      for (const method of ['find', 'findOne']) {
+        expect(last(received, method).tenantId, `${method} ${JSON.stringify(keys)}`).toBe(tenantId);
+        expect(last(received, method).tenantIds, `${method} ${JSON.stringify(keys)}`).toEqual(tenantIds);
+      }
+    }
+  });
+});
