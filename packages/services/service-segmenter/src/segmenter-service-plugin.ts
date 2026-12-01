@@ -40,6 +40,12 @@ export class SegmenterServicePlugin implements Plugin {
   name = 'com.objectstack.service.segmenter';
   /** Services init() registers on every path (ADR-0116). */
   providesServices = [SEGMENTER_SERVICE];
+  /**
+   * init() asks the manifest service (ObjectQL's) to register
+   * `sys_search_term`. Declared tolerance (ADR-0116): without the engine the
+   * service still registers and the object is not registered, said at info.
+   */
+  optionalDependencies = ['com.objectstack.engine.objectql'];
   version = '1.0.0';
   type = 'standard' as const;
 
