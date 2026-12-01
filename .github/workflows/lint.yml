@@ -5691,6 +5691,18 @@ jobs:
       # 2.11.5). ⛔ An empty selection exits here: `turbo run typecheck` with no
       # `--filter` runs the whole workspace. Selection decides which packages
       # run; the package-local turbo cache still decides which execute.
+      #
+      # ── CONCURRENCY (#38990) ──
+      # Both typecheck runs take `--concurrency=4`, ci.yml's setting for the
+      # same 4-vCPU / 16 GB hosted runner. Turbo's default is 10: queue runs
+      # 46694562151 and 46697850508 (a `packages/mcp` diff selecting mcp's
+      # dependents) lost the runner ("received a shutdown signal") about 3
+      # minutes in, turbo force-killing 10 and 9 tasks in flight: tsc on spec,
+      # cli, organizations, runtime, rest, objectql, client, verify, plus
+      # `@object-ui/data-objectstack:build` at its tsup DTS step. No `error
+      # TS` line, so memory is inferred, not proven. A per-process
+      # `--max-old-space-size` would not bound that: it caps each heap, not
+      # how many run at once. The job is CPU-bound, so 4 costs little wall.
       - name: Type check workspace packages
         id: type-check-workspace-packages
         continue-on-error: true
@@ -5727,7 +5739,7 @@ jobs:
           fi
           if [ -n "$WHOLE" ]; then
             echo "Type-checking the whole workspace -- $WHOLE."
-            pnpm exec turbo run typecheck "${UNIVERSE[@]}" --summarize
+            pnpm exec turbo run typecheck "${UNIVERSE[@]}" --concurrency=4 --summarize
             exit 0
           fi
           pnpm exec turbo ls "${UNIVERSE[@]}" --output=json > "$RUNNER_TEMP/typecheck-universe.json"
@@ -5743,7 +5755,7 @@ jobs:
           printf '  %s\n' "${SELECTED[@]}"
           FILTERS=()
           for P in "${SELECTED[@]}"; do FILTERS+=("--filter=$P"); done
-          pnpm exec turbo run typecheck "${FILTERS[@]}" --summarize
+          pnpm exec turbo run typecheck "${FILTERS[@]}" --concurrency=4 --summarize
 
       # Seed the shared Turbo cache from main only (see the restore step above).
       #
