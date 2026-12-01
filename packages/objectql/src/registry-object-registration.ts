@@ -1558,12 +1558,17 @@ export class ObjectRegistrationFacet {
    * its consequence and its fix. Reported, never refused, here: a stored copy
    * also differs after a package upgrade changes the rule, and refusing it
    * would drop the tenant's whole layer at boot.
+   *
+   * [ruling 7302979086] Judged against the rules the served fold enforces, as
+   * the save door judges ({@link tenantRuleCopyRefusal}): a fold that also
+   * takes a disabled package's extensions in (the storage layer's) does not
+   * report a copy of the served rule against the disabled package's rule.
    */
-  static reportChangedRuleCopies(this: Pick<ObjectRegistrationHost, 'packagedRules' | 'reportedRuleCopyChanges'>, contributors: ObjectContributor[], baseDefinition: ServiceObject): void {
+  static reportChangedRuleCopies(this: Pick<ObjectRegistrationHost, 'packagedRules' | 'reportedRuleCopyChanges' | 'withholdDisabledExtensions'>, contributors: ObjectContributor[], baseDefinition: ServiceObject): void {
     const rules = baseDefinition.validations;
     if (!Array.isArray(rules) || rules.length === 0) return;
     const packaged = new Map<string, unknown>();
-    for (const rule of this.packagedRules(contributors) ?? []) {
+    for (const rule of this.packagedRules(this.withholdDisabledExtensions(contributors)?.kept ?? contributors) ?? []) {
       const ruleName = validationRuleName(rule);
       if (ruleName !== undefined) packaged.set(ruleName, rule);
     }

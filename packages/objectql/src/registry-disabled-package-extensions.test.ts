@@ -406,6 +406,9 @@ describe('a tenant rule copy while an extender is disabled (ruling 7302979086, o
     registry.registerObject({ ...body, _provenance: 'org' } as any, APP_PKG, 'qr', 'overlay');
     expect(servedRule('qr_amount_limit')).toMatchObject({ condition: SERVED_CONDITION, message: 'Reworded.' });
     expect(copyReports(), 'the served fold agrees with the save door').toEqual([]);
+    expect((registry.getStorageObject(OBJECT) as any).validations.find((r: any) => r.name === 'qr_amount_limit'))
+      .toMatchObject({ condition: DISABLED_CONDITION, message: 'Reworded.' });
+    expect(copyReports(), 'the storage fold, which takes the disabled extension in, agrees too').toEqual([]);
     registry.enablePackage(DISABLED_PKG);
     expect(servedRule('qr_amount_limit')).toMatchObject({ condition: DISABLED_CONDITION, message: 'Reworded.' });
     expect(copyReports()).toHaveLength(1);
