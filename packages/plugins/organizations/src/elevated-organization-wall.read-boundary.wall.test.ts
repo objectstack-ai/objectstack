@@ -89,7 +89,9 @@ const remoteDriver = {
   async disconnect() {},
   async checkHealth() { return true; },
   async find(_object: string, query: any = {}) {
-    return ordered().filter((r) => matches(r, query.where)).map((r) => project(r, query.fields));
+    const rows = ordered().filter((r) => matches(r, query.where));
+    const page = typeof query?.limit === 'number' ? rows.slice(0, query.limit) : rows;
+    return page.map((r) => project(r, query.fields));
   },
   async findOne(_object: string, query: any = {}) {
     const hit = ordered().find((r) => matches(r, query.where));
