@@ -1776,3 +1776,37 @@ describe('ObjectStoreSuspendedRunStore — the terminal write runs outside the o
         expect(engine.rows.has('run_r1')).toBe(true);
     });
 });
+
+describe('ObjectStoreSuspendedRunStore — a terminal row carries the body the run ran', () => {
+    const snapshot = (flowChecksum?: string): SuspendedRun => ({
+        runId: 'r1', flowName: 'busy_flow', nodeId: 'hold', variables: {}, steps: [], context: {},
+        startedAt: '2026-01-01T00:00:01.000Z', startTime: 0, ...(flowChecksum ? { flowChecksum } : {}),
+    });
+
+    it('writes `flow_checksum` on a completed run\'s row and reads it back', async () => {
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        await store.recordTerminal(terminalRecord(1, { flowChecksum: 'sha256:ran' }));
+        expect(engine.rows.get('run_r1').flow_checksum).toBe('sha256:ran');
+        expect((await store.loadTerminal('r1'))!.flowChecksum).toBe('sha256:ran');
+    });
+
+    it('a record that carries none writes NULL, so an upsert clears an identity the run no longer has', async () => {
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        await store.recordTerminal(terminalRecord(1, { flowChecksum: 'sha256:ran' }));
+        await store.recordTerminal(terminalRecord(1));
+        expect(engine.rows.get('run_r1').flow_checksum).toBeNull();
+        expect((await store.loadTerminal('r1'))!.flowChecksum).toBeUndefined();
+    });
+
+    it('a strand\'s row keeps its snapshot\'s pin, the body a restore re-arms the pause on', async () => {
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        await store.recordTerminal(terminalRecord(1, {
+            status: 'failed', consumedSuspension: snapshot('sha256:pinned'), flowChecksum: 'sha256:other',
+        }));
+        expect(engine.rows.get('run_r1').flow_checksum).toBe('sha256:pinned');
+        expect((await store.loadTerminal('r1'))!.consumedSuspension!.flowChecksum).toBe('sha256:pinned');
+    });
+});

@@ -45,10 +45,10 @@
  * both sides on purpose: the trunk is served unchanged.
  */
 
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
-import { AutomationEngine, installBuiltinNodes } from '@objectstack/service-automation';
+import { AutomationEngine, InMemorySuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
@@ -527,5 +527,182 @@ describe('[#26668] the approvals get serves the route a request takes, not the f
     const manager = await submit(CONTRACT.name, { amount: 250000, route_finance: true });
     const rows = await svc.listRequests({ object: 'crm_contract', recordId: manager.record_id }, asUser(SUBMITTER));
     expect(rows.map((r: any) => [r.id, 'flow_route' in r, 'flow_steps' in r])).toEqual([[manager.id, false, false]]);
+  });
+});
+
+/**
+ * "Ended" is judged against the content of the body the run ran, as its
+ * durable run row records it, not against this process's registrations.
+ *
+ * The rig is the one above, plus a durable suspended-run store shared by
+ * every engine here: a second engine on the same store is a restart, or a
+ * second replica. Every pin reads a request whose root run has ended.
+ *
+ * ⚠️ Direction, measured on the registration-time witness this replaces: the
+ * restart and same-content re-registration pins were RED there (`outcome`
+ * absent: the body armed now was registered after the run started), and the
+ * two pins for a body the run did not run were RED the other way (`ended:
+ * true` served for the edited body). The controls are green on both.
+ */
+describe('the approval-ended witness is the content of the body the run ran, durable across restarts', () => {
+  let engine: ObjectQL;
+  let store: InMemorySuspendedRunStore;
+  let now = Date.parse('2026-11-30T09:00:00.000Z');
+  let seq = 0;
+
+  /** An engine over the shared store, with the built-ins, the approval node and `flows` registered. */
+  const bootEngine = (svc: ApprovalService, ...flows: any[]): AutomationEngine => {
+    const automation = new AutomationEngine(silent);
+    installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
+    automation.setSuspendedRunStore(store);
+    svc.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, svc, silent);
+    for (const flow of flows) automation.registerFlow(flow.name, flow);
+    return automation;
+  };
+  const newService = (): ApprovalService => new ApprovalService({
+    engine: engine as any,
+    clock: { now: () => new Date(now += 1000) },
+    logger: silent,
+  });
+  const pendingOn = async (recordId: string): Promise<any> => {
+    const rows: any[] = await engine.find('sys_approval_request', {
+      where: { record_id: recordId, status: 'pending' }, context: SYSTEM,
+    } satisfies EngineQueryOptions);
+    return rows[0];
+  };
+  const submit = async (automation: AutomationEngine, flow: string): Promise<any> => {
+    const record = { id: `D_${++seq}`, title: `Contract D${seq}`, amount: 100, route_legal: false, route_finance: false };
+    await engine.insert('crm_contract', record, { context: SYSTEM } as any);
+    const run = await automation.execute(flow, { object: 'crm_contract', record, userId: SUBMITTER } as any);
+    expect(run.status, `${flow} paused on its first step`).toBe('paused');
+    return pendingOn(record.id);
+  };
+  const decide = async (svc: ApprovalService, req: any, decider: string, decision: 'approve' | 'reject'): Promise<any> => {
+    const out = await svc.decide(req.id, { decision, actorId: decider }, asUser(decider));
+    expect([out.finalized, out.resumed], `${decider} ${decision}d ${req.flow_node_id}`).toEqual([true, true]);
+    return pendingOn(req.record_id);
+  };
+  /** LINEAR under its own name: no child run anywhere, so "ended" turns on the witness alone. */
+  const linear = (name: string) => ({ ...LINEAR, name });
+  /** The manager, then legal in a child run: the body a run must not be judged by once edited away. */
+  const hosting = (name: string, version: number) => ({ ...REVIEWED_THEN_LEGAL, name, version });
+  /** The same flow edited to drop its child run. */
+  const dropped = (name: string, version: number) => {
+    const { nodes, edges } = REVIEWED_THEN_LEGAL;
+    return {
+      ...REVIEWED_THEN_LEGAL, name, version,
+      nodes: nodes.filter((n) => n.id !== 'legal'),
+      edges: [...edges.filter((e) => e.source !== 'legal' && e.target !== 'legal'), { id: 'r5', source: 'manager_review', target: 'done', label: 'approve' }],
+    };
+  };
+  /** A three-step linear run walked to its end on `automation`: its last request, decided. */
+  const runLinearToEnd = async (svc: ApprovalService, automation: AutomationEngine, name: string): Promise<any> => {
+    const manager = await submit(automation, name);
+    const director = await decide(svc, manager, 'u_mgr', 'approve');
+    const gm = await decide(svc, director, 'u_dir', 'approve');
+    expect(await decide(svc, gm, 'u_gm', 'approve'), 'nothing pending at the end').toBeUndefined();
+    expect((await automation.getRun(gm.flow_run_id))?.status, 'the run has ended').toBe('completed');
+    return gm;
+  };
+
+  beforeAll(async () => {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    for (const def of [sysUser, contract, ...(await packageObjects())]) {
+      engine.registry.registerObject(def as any, 'approvals-witness-test', 'approvals-witness-test');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
+  });
+
+  beforeEach(() => {
+    store = new InMemorySuspendedRunStore();
+  });
+
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  it('a run, then a restart that registers the same body again: the read still serves "ended"', async () => {
+    const svc = newService();
+    const name = 'witness_restart';
+    const first = bootEngine(svc, linear(name));
+    const gm = await runLinearToEnd(svc, first, name);
+    expect((await svc.getRequest(gm.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+
+    // The restart: a new engine over the same store, nothing of the run in memory, the body registered after the run.
+    const second = bootEngine(svc, linear(name));
+    expect(await second.getRunFlowChecksum(gm.flow_run_id), 'the run\'s identity is read off its durable row').toMatch(/^sha256:/);
+    expect((await svc.getRequest(gm.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+  });
+
+  it('a run, then the same content registered again in the same process: the read still serves "ended"', async () => {
+    const svc = newService();
+    const name = 'witness_reregistered';
+    const automation = bootEngine(svc, linear(name));
+    const gm = await runLinearToEnd(svc, automation, name);
+    automation.registerFlow(name, linear(name) as any);
+    expect((await svc.getRequest(gm.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
+  });
+
+  it('a rollback made before the run started and undone after it: the body armed again is not the one the run ran', async () => {
+    const svc = newService();
+    const name = 'witness_rollback_undone';
+    // Version 1 hosts the legal child run; version 2, the newest registration, drops it.
+    const automation = bootEngine(svc, CHILD, hosting(name, 1), dropped(name, 2));
+    automation.rollbackFlow(name, 1);
+    const manager = await submit(automation, name);
+    const legal = await decide(svc, manager, 'u_mgr', 'approve');
+    expect(legal.flow_run_id, 'the run ran version 1: legal is a child run').not.toBe(manager.flow_run_id);
+    await decide(svc, legal, 'u_legal', 'reject');
+    expect((await automation.getRun(manager.flow_run_id))?.status, 'the root run has ended').toBe('completed');
+
+    // Version 2 armed again, by the rollback undone: no new registration, registered before the run started.
+    automation.rollbackFlow(name, 2);
+    expect(automation.getFlowVersionHistory(name).at(-1)?.definition, 'the armed body is the newest registration').toBe(await automation.getFlow(name));
+    // Not "the approval ended here, approved": it went on to legal, whose rejection was the last decision.
+    expect((await svc.getRequest(manager.id, asUser(SUBMITTER))).flow_route).toEqual({
+      steps: [{ id: 'manager_review', label: 'Manager', state: 'done' }],
+      ahead: 'decided',
+    });
+  });
+
+  it('two replicas: the reading one registered an edit before the run started on the other, which ran the older body', async () => {
+    const runner = newService();
+    const reader = newService();
+    const name = 'witness_replicas';
+    // The reader holds the edit (no child run) before the run starts; the runner still holds the older body.
+    const readerEngine = bootEngine(reader, dropped(name, 2));
+    const runnerEngine = bootEngine(runner, CHILD, hosting(name, 1));
+    const manager = await submit(runnerEngine, name);
+    const legal = await decide(runner, manager, 'u_mgr', 'approve');
+    await decide(runner, legal, 'u_legal', 'reject');
+    expect((await runnerEngine.getRun(manager.flow_run_id))?.status, 'the root run has ended').toBe('completed');
+
+    expect(Date.parse(readerEngine.getFlowVersionHistory(name).at(-1)!.createdAt), 'the reader registered its body before the run started')
+      .toBeLessThan(Date.parse((await readerEngine.getRun(manager.flow_run_id))!.startedAt));
+    expect((await reader.getRequest(manager.id, asUser(SUBMITTER))).flow_route).toEqual({
+      steps: [{ id: 'manager_review', label: 'Manager', state: 'done' }],
+      ahead: 'decided',
+    });
+    // CONTROL: the runner, which holds the body the run ran, serves the same: the run hosts a child run.
+    expect('outcome' in (await runner.getRequest(manager.id, asUser(SUBMITTER))).flow_route).toBe(false);
+  });
+
+  it('CONTROL: a run of the edited body itself, read on a replica that holds that body, serves "ended"', async () => {
+    const runner = newService();
+    const reader = newService();
+    const name = 'witness_replicas_same';
+    const readerEngine = bootEngine(reader, dropped(name, 2));
+    const runnerEngine = bootEngine(runner, dropped(name, 2));
+    const manager = await submit(runnerEngine, name);
+    expect(await decide(runner, manager, 'u_mgr', 'approve'), 'nothing pending at the end').toBeUndefined();
+    expect(await readerEngine.getRunFlowChecksum(manager.flow_run_id)).toBe(readerEngine.getFlowBodyChecksum(await readerEngine.getFlow(name)));
+    expect((await reader.getRequest(manager.id, asUser(SUBMITTER))).flow_route.outcome).toEqual({ status: 'approved', ended: true });
   });
 });

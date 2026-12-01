@@ -13,6 +13,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { flowHostsChildRuns, flowRoute, passedSteps, routeOutcome, stepsAhead, type RouteFlowGraph } from './approval-route.js';
+import { FlowSchema } from '@objectstack/spec/automation';
 
 const label = (id: string) => id.toUpperCase();
 const row = (flow_node_id: string, status: string, created_at: string, id = `${flow_node_id}@${created_at}`) =>
@@ -245,5 +246,61 @@ describe('[#35863] flowHostsChildRuns — a flow whose run may file requests und
     expect(flowHostsChildRuns({ nodes: [node('s', 'start'), node('a', 'approval'), node('d', 'decision'), node('e', 'end')] })).toBe(false);
     expect(flowHostsChildRuns({ nodes: [node('l', 'loop', { body: region(node('a', 'approval')) })] } as RouteFlowGraph)).toBe(false);
     expect(flowHostsChildRuns({})).toBe(false);
+  });
+});
+
+/**
+ * `routeOutcome` reads "later" as a later `created_at` in the same run, not a
+ * later decision. The two differ only for a request of the same run opened
+ * while this one was still pending: a sibling. No flow reaches one. A run is
+ * parked at a request until it is decided, so the run opens its next request
+ * only after that decision; the one structure that could open two side by
+ * side, an approval inside a `parallel` branch (or a `loop` / `try_catch`
+ * body, whose regions run inside the same run), is refused when the flow is
+ * parsed. A `subflow` body or a `map` item does run beside its parent, but
+ * opens its requests under its own run id, which `routeOutcome` never reads
+ * (`flow-route.integration.test.ts`, "the legal step runs in a child run").
+ */
+describe('a run never holds a sibling request: the structures that could open one are refused at parse', () => {
+  const approval = (id: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: 'u1' }] } });
+  const flowOf = (region: Record<string, unknown>) => ({
+    name: 'sibling_probe', label: 'Sibling probe', type: 'autolaunched',
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, region],
+    edges: [{ id: 'e1', source: 'start', target: region.id }],
+  });
+  const regionTypeIssues = (flow: unknown) => {
+    const parsed = FlowSchema.safeParse(flow);
+    return parsed.success ? [] : parsed.error.issues.map((i) => i.path.join('.')).filter((p) => p.endsWith('.type'));
+  };
+
+  it('two approvals in two `parallel` branches: both refused by type', () => {
+    const fan = { id: 'fan', type: 'parallel', label: 'Fan', config: { branches: [
+      { nodes: [approval('a')], edges: [] }, { nodes: [approval('b')], edges: [] },
+    ] } };
+    expect(regionTypeIssues(flowOf(fan))).toEqual(['nodes.1.config.branches.0.nodes.0.type', 'nodes.1.config.branches.1.nodes.0.type']);
+  });
+
+  it('an approval in a `loop` body or a `try_catch` body: refused by type', () => {
+    const loop = { id: 'sweep', type: 'loop', label: 'Sweep', config: {
+      collection: { dialect: 'cel', source: 'items' }, body: { nodes: [approval('a')], edges: [] },
+    } };
+    expect(regionTypeIssues(flowOf(loop))).toEqual(['nodes.1.config.body.nodes.0.type']);
+    const guard = { id: 'guard', type: 'try_catch', label: 'Guard', config: {
+      try: { nodes: [approval('a')], edges: [] }, catch: { nodes: [approval('b')], edges: [] },
+    } };
+    expect(regionTypeIssues(flowOf(guard))).toEqual(['nodes.1.config.try.nodes.0.type', 'nodes.1.config.catch.nodes.0.type']);
+  });
+
+  it('CONTROL: the same approvals one after another parse green', () => {
+    const flow = {
+      name: 'sibling_probe', label: 'Sibling probe', type: 'autolaunched',
+      nodes: [{ id: 'start', type: 'start', label: 'Start' }, approval('a'), approval('b'), { id: 'ok', type: 'end', label: 'Ok' }],
+      edges: [
+        { id: 'e1', source: 'start', target: 'a' },
+        { id: 'e2', source: 'a', target: 'b', label: 'approve' },
+        { id: 'e3', source: 'b', target: 'ok', label: 'approve' },
+      ],
+    };
+    expect(FlowSchema.safeParse(flow).success).toBe(true);
   });
 });
