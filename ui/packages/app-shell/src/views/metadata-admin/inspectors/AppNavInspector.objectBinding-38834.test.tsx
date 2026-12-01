@@ -21,6 +21,9 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { MetadataCtx } from '@object-ui/react';
 import { validateMetadataDraft } from '../clientValidation';
+// clientValidation reaches `@objectstack/lint` through a dynamic import; load it
+// here so the first load is paid during collection, never inside a case's timeout.
+import '@objectstack/lint';
 
 // ONE client for the whole file (see AppNavInspector.labelInherits-11196).
 const client = vi.hoisted(() => ({
