@@ -15,7 +15,7 @@
     "errorMessage": {
       "status": "live",
       "verifiedAt": "2026-08-28",
-      "evidence": "packages/services/service-automation/src/engine.ts#retryExecution (carries the authored text onto the last attempt's failure); packages/services/service-automation/src/run-resume.ts#resumeInternal (`errorMessage: flow.errorMessage` on the resumed run's failure envelope)",
+      "evidence": "packages/services/service-automation/src/engine-run-facet.ts#retryExecution (carries the authored text onto the last attempt's failure); packages/services/service-automation/src/run-resume.ts#resumeInternal (`errorMessage: flow.errorMessage` on the resumed run's failure envelope)",
       "note": "2026-08-28: RE-ANCHORED (commit 8f10a79f7) and REPOINTED — `:1348` had rotted onto a docblock heading (\"⛔ This is NOT the retired `flowEnabled` map under a new name\"), ~2,480 lines above the readers. As with `successMessage`, the top-level `execute` path reads the same field and is left as prose for the same reason. Re-closed by hand against 8cb96ec41."
     },
     "label": {
@@ -172,16 +172,16 @@
         "backoffMs": {
           "status": "live",
           "verifiedAt": "2026-08-04",
-          "evidence": "packages/services/service-automation/src/engine.ts",
+          "evidence": "packages/services/service-automation/src/engine-run-facet.ts",
           "note": "Was `retryDelayMs` until 17.0.0 (#4964). This block was a THIRD encoding of the retry policy #4661 converged, invisible to that pass because it is an anonymous inline block with no exported name — the dual-source instrument judges duplicated export NAMES. It now builds from `retryPolicyShape()`, so the base delay is spelled `backoffMs` here exactly as on `job.retryPolicy` and a `try_catch` node's `retry`; `retryDelayMs` is tombstoned and rewritten by `retry-policy-converged`. `retryExecution` destructures the parsed key."
         },
         "backoffMultiplier": {
           "status": "live",
-          "evidence": "packages/services/service-automation/src/engine.ts"
+          "evidence": "packages/services/service-automation/src/engine-run-facet.ts"
         },
         "maxRetryDelayMs": {
           "status": "live",
-          "evidence": "packages/services/service-automation/src/engine.ts"
+          "evidence": "packages/services/service-automation/src/engine-run-facet.ts"
         },
         "jitter": {
           "status": "live",
