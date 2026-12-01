@@ -32,7 +32,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 
-import { defineStack, defineView } from '@objectstack/spec';
+import { defineForm, defineStack, defineView } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import type { Flow } from '@objectstack/spec/automation';
 import { PermissionSetSchema } from '@objectstack/spec/security';
@@ -126,24 +126,25 @@ const Ledger = ObjectSchema.create({
 const data = { provider: 'object' as const, object: REQUEST };
 const RequestViews = defineView({
   list: { label: 'Requests', type: 'grid', data, columns: [{ field: 'subject' }] },
-  formViews: {
-    // Open to anonymous intake: enabled, anonymous, a public link.
-    intake: {
-      type: 'simple',
-      data,
-      sections: [
-        { name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'subject', required: true }, { field: 'email' }] },
-      ],
-      sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${PUBLIC_SLUG}` },
-    },
-    // Shared, with a link, but NOT anonymous: not a public form.
-    staff: {
-      type: 'simple',
-      data,
-      sections: [{ name: 'staff', label: 'Staff', columns: 1, fields: [{ field: 'subject', required: true }] }],
-      sharing: { enabled: true, allowAnonymous: false, publicLink: `/forms/${STAFF_SLUG}` },
-    },
-  },
+});
+// Each form is a `form` item (ADR-0159): named `OBJECT.KEY`, bound by `object`.
+/** Open to anonymous intake: enabled, anonymous, a public link. */
+const IntakeForm = defineForm({
+  name: `${REQUEST}.intake`,
+  object: REQUEST,
+  type: 'simple',
+  sections: [
+    { name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'subject', required: true }, { field: 'email' }] },
+  ],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${PUBLIC_SLUG}` },
+});
+/** Shared, with a link, but NOT anonymous: not a public form. */
+const StaffForm = defineForm({
+  name: `${REQUEST}.staff`,
+  object: REQUEST,
+  type: 'simple',
+  sections: [{ name: 'staff', label: 'Staff', columns: 1, fields: [{ field: 'subject', required: true }] }],
+  sharing: { enabled: true, allowAnonymous: false, publicLink: `/forms/${STAFF_SLUG}` },
 });
 
 /** start (record-after-create) → create_record(pfd_ledger) → end. */
@@ -190,6 +191,7 @@ const fixtureStack = defineStack({
   requires: ['automation', 'triggers'],
   objects: [Request, Ledger],
   views: [RequestViews],
+  forms: [IntakeForm, StaffForm],
   hooks: [{ name: 'pfd_guest_branch', object: REQUEST, events: ['beforeInsert', 'afterInsert'], handler: guestBranch }],
   flows: [onCreate],
   permissions: [memberSet],
