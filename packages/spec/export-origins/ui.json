@@ -460,6 +460,7 @@
     "SelectionConfig": "src/ui/view.zod.ts#SelectionConfig (type)",
     "SelectionConfigParsed": "src/ui/view.zod.ts#SelectionConfigParsed (type)",
     "SelectionConfigSchema": "src/ui/view.zod.ts#SelectionConfigSchema (const)",
+    "ServedViewItem": "src/ui/view.zod.ts#ServedViewItem (type)",
     "SharingConfig": "src/ui/sharing.zod.ts#SharingConfig (type)",
     "SharingConfigParsed": "src/ui/sharing.zod.ts#SharingConfigParsed (type)",
     "SharingConfigSchema": "src/ui/sharing.zod.ts#SharingConfigSchema (const)",

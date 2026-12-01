@@ -477,6 +477,7 @@
     "SelectionConfig (type)",
     "SelectionConfigParsed (type)",
     "SelectionConfigSchema (const)",
+    "ServedViewItem (type)",
     "SharingConfig (type)",
     "SharingConfigParsed (type)",
     "SharingConfigSchema (const)",

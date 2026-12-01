@@ -6088,6 +6088,18 @@ const VIEW_KIND_FORM_RETIRED =
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
+ * The error a view item's discriminated union answers when no arm matches its
+ * `viewKind`: the retired `form` value gets its prescription
+ * ({@link VIEW_KIND_FORM_RETIRED}); any other value keeps zod's own message.
+ */
+function retiredFormViewKindError(issue: { input?: unknown }): string | undefined {
+  const input = issue.input;
+  return input !== null && typeof input === 'object' && (input as { viewKind?: unknown }).viewKind === 'form'
+    ? VIEW_KIND_FORM_RETIRED
+    : undefined;
+}
+
+/**
  * Master View Schema
  * Can define multiple named views.
  */
@@ -6588,11 +6600,19 @@ const VIEW_ITEM_SURFACE = {
  * at all**, parsed clean. That is #1535's `workflows: [...]` replayed on the
  * surface with the highest author density in the file.
  */
-export const ViewItemSchema: z.ZodObject<ViewItemArmShape<'list', typeof ListViewSchema>, z.core.$strict> = lazySchema(() =>
+export const ViewItemSchema: z.ZodDiscriminatedUnion<[
+  z.ZodObject<ViewItemArmShape<'list', typeof ListViewSchema>, z.core.$strict>,
+], 'viewKind'> = lazySchema(() =>
   // [ADR-0159 D7] One arm: a view item is a list. The `form` arm was retired in
   // protocol 19 (a form is a `form` item), and `viewKind: 'form'` answers with
-  // its prescription ({@link VIEW_KIND_FORM_RETIRED}).
-  strictObject(VIEW_ITEM_SURFACE, viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.'))),
+  // its prescription ({@link VIEW_KIND_FORM_RETIRED}). The arm stays inside the
+  // discriminated union a view item always was, so every walker that reads it
+  // as a union of arms, and the published JSON Schema, keep their shape.
+  z.discriminatedUnion(
+    'viewKind',
+    [strictObject(VIEW_ITEM_SURFACE, viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.')))],
+    { error: retiredFormViewKindError },
+  ),
 );
 
 /**
@@ -6779,12 +6799,20 @@ function closeWireMember<Shape extends z.core.$ZodShape, Config extends z.core.$
  * `config.sort[].id`) are still removed before the parse by
  * {@link stripViewConsoleDecorations} on the wire door.
  */
-export const ViewItemWireSchema: z.ZodObject<ViewItemWireArmShape<'list', typeof ListViewSchema>, z.core.$strict> = lazySchema(() =>
+export const ViewItemWireSchema: z.ZodDiscriminatedUnion<[
+  z.ZodObject<ViewItemWireArmShape<'list', typeof ListViewSchema>, z.core.$strict>,
+], 'viewKind'> = lazySchema(() =>
   // [ADR-0159 D7] One arm, as {@link ViewItemSchema}: the `form` arm was retired.
-  strictObject(VIEW_ITEM_WIRE_SURFACE, {
-    ...viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.')),
-    ...viewItemWireFields(),
-  }),
+  z.discriminatedUnion(
+    'viewKind',
+    [
+      strictObject(VIEW_ITEM_WIRE_SURFACE, {
+        ...viewItemArmShape('list', ListViewSchema.describe('List-family view configuration.')),
+        ...viewItemWireFields(),
+      }),
+    ],
+    { error: retiredFormViewKindError },
+  ),
 );
 
 /**
