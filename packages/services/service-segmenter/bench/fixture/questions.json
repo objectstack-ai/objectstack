@@ -1,0 +1,14 @@
+[
+  { "id": "q01", "text": "我在集团干了12年了，一年有几天年假？", "gold": ["hq-leave"], "scope": ["hq"] },
+  { "id": "q02", "text": "一分厂旺季能休年假吗", "gold": ["plant-leave"], "scope": ["plant", "hq"] },
+  { "id": "q03", "text": "生病了请假要什么材料，病假有没有工资", "gold": ["hq-sick"], "scope": ["hq"] },
+  { "id": "q04", "text": "去上海出差住宿一晚最多能报多少钱", "gold": ["hq-lodging"], "scope": ["hq"] },
+  { "id": "q05", "text": "这次出差的费用超预算了怎么办", "gold": ["hq-over-budget"], "scope": ["sales", "hq"] },
+  { "id": "q06", "text": "请客户吃饭的招待费要先审批吗", "gold": ["sales-entertainment"], "scope": ["sales", "hq"] },
+  { "id": "q07", "text": "设备突然坏了，应急采购怎么弄", "gold": ["plant-emergency"], "scope": ["plant", "hq"] },
+  { "id": "q08", "text": "涉密岗位的同事辞职了，脱密期是多久", "gold": ["hq-declassification"], "scope": ["hq"] },
+  { "id": "q09", "text": "车间周末加班了可以换成调休吗", "gold": ["plant-overtime"], "scope": ["plant", "hq"] },
+  { "id": "q10", "text": "跟供应商签合同之前要找法务看吗", "gold": ["hq-contract"] },
+  { "id": "q11", "text": "销售旺季没休的年假能换钱吗", "gold": ["sales-leave"], "scope": ["sales", "hq"] },
+  { "id": "q12", "text": "公司食堂几点开饭", "gold": [], "scope": ["hq"] }
+]
