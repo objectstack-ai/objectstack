@@ -205,7 +205,7 @@ describe('#38437 the form layered and per-package reads serve an old-shape base'
   // Ablation: the `form` arm of `getMetaItemLayered` removed → `code` and
   // `effective` read `null`; the `form` arm of `getMetaItemsPerPackage`
   // removed → the per-package layer reads `[]`.
-  it('pin 1: an old-shape base, no pair, reads as its projected form', async () => {
+  it('pin 1: an old-shape base, no pair, reads as its projected form; on 19 its doors serve no form (ADR-0159 D7)', async () => {
     const b = await boot({ views: [container('open')] });
     for (const at of [BASE, undefined]) {
       const L = await b.layered(at);
@@ -214,7 +214,9 @@ describe('#38437 the form layered and per-package reads serve an old-shape base'
       expect(L.overlay).toBeNull();
     }
     expect((await b.perPackage(BASE)).map(form)).toEqual([projected('open')]);
-    await openOnBothDoors(b);
+    // [ADR-0159 D7] The projection serves no content on 19: no door serves an
+    // old-shape base's form.
+    await closedOnBothDoors(b);
   });
 
   // Ablation: the arm removed → `code` reads `null` at both addresses.
