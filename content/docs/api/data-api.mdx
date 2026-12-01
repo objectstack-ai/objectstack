@@ -673,6 +673,13 @@ parameter.
 A deployment whose data engine has no lock read answers both doors
 `501 NOT_IMPLEMENTED`, never "unlocked".
 
+The record page payload (`POST /data/:object/:id/page`) answers the same read
+when its body asks `"dataLock": true`: its `dataLock` part is exactly what
+`GET /data/:object/:id/lock` answers the caller, or that read's refusal as a
+part error (`501 NOT_IMPLEMENTED` included), so a record page learns that a
+record is closed without a second request. The payload's `approvals.lock` is
+the approvals-family read and is unchanged.
+
 ---
 
 ## Analytics
