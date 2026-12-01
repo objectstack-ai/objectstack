@@ -241,7 +241,12 @@
  *             rule: a changeset the head does not hold, deleted or renamed away, answers 404 and declares nothing),
  *             Tier S included. On Tier H the paths decide and ⛔ no changeset is read. Tier S (「Tier S 不交人」)
  *             and an ungoverned pull that declare no narrowing, and a fork (a proposal, adopted by the owning
- *             seat), are refused. A reading that did not answer is exit 3.
+ *             seat), are refused. A reading that did not answer is exit 3. The size limb is counted per card
+ *             (ruling 7303003476): the tool folds the card total in, so a pull under the line whose card totals
+ *             more proceeds on the size route and its `why` names the card. A sibling that merged before its card
+ *             crossed (`landedBeforeCrossing`, row 7239077861) is listed in this hand-off for the maintainer's
+ *             after-the-fact look, no revert and no block: step ② prints the line, and a request comment that
+ *             leaves one of those pulls out (`#N`) is refused with the line to add.
  *   records   the ACCEPT on the pull's own thread, by check-half-states' H43 hand-off reading
  *             (`h43HandoffReading`): the NEWEST `## 席位核对` must read ACCEPT and be newer than the head's committer
  *             date (H69's comparison). The PASS the queue guard's way, with its own readers, ⛔ never re-spelled:
@@ -464,6 +469,7 @@ import { GOVERNED_TIER_H, GOVERNED_TIER_S, LOW_RISK_CHANGESET_PATH, sizeLimbFire
 // The `--land` dogfood gate's readers (header: `--land` on a breaking or narrowing pull), each CALLED from its owner:
 // the one `Clause-②:` reader, and the lane's conclusion on the head (`land-dogfood-lane.mjs`).
 import { quoteLine, readClause2Line } from './clause2-line.mjs';
+import { CARD_SIZE_RULING } from './card-size.mjs';
 import { DOGFOOD_LANE_APP, DOGFOOD_LANE_CHECK, DOGFOOD_LANE_CHECK_PAGE_CAP, DOGFOOD_LANE_LABEL, DOGFOOD_LANE_WORKFLOW, dogfoodLaneCheckVerdict, dogfoodLaneFilesVerdict, readDogfoodLane } from './land-dogfood-lane.mjs';
 import { RELAY_COMMENT_AUTHOR } from './fleet-write/ops.mjs';
 import { GOVERNED_APPROVERS, NARROWED_RULING, RECOGNISER_SOURCES, loadRecordRecognisers, narrowedReading, readRecordThreads, recordAuthorTrusted, recordPassVerdict, recordVerdict } from './check-governed-queue-guard.mjs';
@@ -1858,6 +1864,47 @@ export function handoffOwesDeclarations(reading) {
  * a PREREQUISITE, never a verdict.
  */
 export function handoffTierVerdict(reading, declarations = null) {
+  const verdict = handoffTierRoute(reading, declarations);
+  return verdict.ok ? { ...verdict, landedBefore: handoffLandedBefore(verdict.json?.size) } : verdict;
+}
+
+/**
+ * The siblings row 7239077861 has the hand-off list (ruling 7303003476): every merged pull that landed before its
+ * card crossed the line, off the tier tool's `size.card` reading, one entry per card and pull. Pure; a size with no
+ * measured card reading lists nothing (the tool either read no card or refused before this point).
+ */
+export function handoffLandedBefore(size) {
+  const card = size?.card;
+  if (card?.measured !== true || !Array.isArray(card.cards)) return [];
+  return card.cards.flatMap((c) => (Array.isArray(c.landedBeforeCrossing) ? c.landedBeforeCrossing : []).map((p) => ({ card: c.card, crossedAt: c.crossedAt, number: p.number, mergedAt: p.mergedAt, changedLines: p.changedLines })));
+}
+
+/** The size limb's words for `why`: the pull's own count, or the card total that put it over (ruling 7303003476). Pure. */
+export function handoffSizeWords(size) {
+  if (size?.exceedsBy !== 'card') return `${size?.changedLines} changed lines over ${size?.threshold}`;
+  const over = (size.card?.cards ?? []).filter((c) => c.exceeds);
+  const cards = over.map((c) => `card #${c.card} totals ${c.total} across ${c.counted?.length ?? '?'} pull(s)`).join('; ');
+  return `${cards || 'its card total'} over ${size.threshold} — BY THE CARD (${CARD_SIZE_RULING}); this pull alone is ${size.changedLines}`;
+}
+
+/**
+ * The hand-off line naming the landed-before siblings, ready to paste into the request comment, or null when there
+ * are none. Pure. It carries no timestamp, so it pastes into a `{{NOW}}`-stamped request as it stands.
+ */
+export function handoffLandedBeforeLine(landedBefore) {
+  if (!Array.isArray(landedBefore) || landedBefore.length === 0) return null;
+  // No bare timestamp: a request comment stamped `{{NOW}}` refuses an untyped clock beside it (post-stamped's rule).
+  const each = landedBefore.map((p) => `#${p.number} (card #${p.card}, ${p.changedLines} lines, merged)`).join(', ');
+  return `Landed before the card crossed the line, for an after-the-fact look (no revert, no block): ${each}.`;
+}
+
+/** The landed-before pulls a request comment does not name by `#N` (row 7239077861). Pure. */
+export function handoffLandedBeforeUnnamed(body, landedBefore) {
+  const text = String(body ?? '');
+  return (Array.isArray(landedBefore) ? landedBefore : []).filter((p) => !new RegExp(`(?<![\\w#])#${p.number}(?!\\d)`).test(text));
+}
+
+function handoffTierRoute(reading, declarations) {
   const v = reading?.json;
   const tool = `\`${HANDOFF_TIER_TOOL} --pr\``;
   if (!v || typeof v !== 'object') return { ok: false, unread: true, why: `${tool} gave no reading (${reading?.detail || 'no answer'}) — NOT MEASURED, so nothing is handed to anyone` };
@@ -1867,7 +1914,7 @@ export function handoffTierVerdict(reading, declarations = null) {
   if (!Array.isArray(declarations)) return { ok: false, unread: true, why: 'the narrowing declarations of the body and the committed changesets were not read, so whether the narrowed leg hands this pull to the maintainer is unknown — NOT MEASURED' };
   const narrowing = declarations.length > 0;
   const declared = narrowing ? `\`${declarations[0].key}:\` narrowing on ${declarations.map((d) => d.where).join(', ')}` : '';
-  if (sizeLimbFires(v.size)) return { ok: true, unread: false, route: 'size', json: v, matched, narrowing, why: `${tool} reads the SIZE limb: ${v.size.changedLines} changed lines over ${v.size.threshold}, which lands the way Tier H does${narrowing ? `; it also declares a narrowing (${declared})` : ''}` };
+  if (sizeLimbFires(v.size)) return { ok: true, unread: false, route: 'size', json: v, matched, narrowing, why: `${tool} reads the SIZE limb: ${handoffSizeWords(v.size)}, which lands the way Tier H does${narrowing ? `; it also declares a narrowing (${declared})` : ''}` };
   if (narrowing) return { ok: true, unread: false, route: 'narrowed', json: v, matched, narrowing, why: `the pull declares a narrowing (${declared}): the queue guard's narrowed leg lands it by the maintainer (${NARROWED_RULING}), whatever ${tool} reads (tier ${v.tier ?? 'none'})` };
   if (v.governed === true && v.tier === GOVERNED_TIER_S) return { ok: false, unread: false, why: `${tool} reads Tier S and no narrowing is declared: it lands on the owning seat's review of record and no human is handed it (「Tier S 不交人」, ${HANDOFF_RULE_PATH})` };
   return { ok: false, unread: false, why: `${tool} reads this pull as NOT governed (tier ${v.tier ?? 'none'}, size limb clear) and no narrowing is declared on the body or a committed changeset: nobody is owed a hand-off` };
@@ -1933,7 +1980,8 @@ export function handoffSlice(tier, paths = []) {
   if (tier?.route === 'narrowed') return [...matched, { id: 'narrowed', glob: 'declared narrowing (the narrowed leg)', tier: GOVERNED_TIER_H, files: [...paths], what: 'a declared narrowing: lands by the maintainer' }];
   if (tier?.route !== 'size') return matched;
   const size = tier.json?.size ?? {};
-  return [...matched, { id: 'size-limb', glob: `size limb (${size.changedLines ?? '?'} > ${size.threshold ?? '?'} changed lines)`, tier: GOVERNED_TIER_H, files: [...paths], what: 'the SIZE limb: lands the way Tier H does' }];
+  const byCard = size.exceedsBy === 'card' ? (size.card?.cards ?? []).filter((c) => c.exceeds).map((c) => `card #${c.card} total ${c.total}`).join(', ') : '';
+  return [...matched, { id: 'size-limb', glob: `size limb (${byCard || size.changedLines || '?'} > ${size.threshold ?? '?'} changed lines)`, tier: GOVERNED_TIER_H, files: [...paths], what: 'the SIZE limb: lands the way Tier H does' }];
 }
 
 /** The pull as the two patrol rows read it: the pull answer, with the labels and assignees of the card read beside it. */
@@ -2010,6 +2058,8 @@ async function handoffGate(c) {
     if (!tier.ok) return tier.unread ? unread(tier.why) : refuse(tier.why);
   }
   record(`[${stamp()}] ② hand-off tier ✓ — ${tier.why}`);
+  const landedLine = handoffLandedBeforeLine(tier.landedBefore);
+  if (landedLine) record(`[${stamp()}] ② landed before the card crossed (row 7239077861) — the request comment names each of these: ${landedLine}`);
   const reviews = await doCall('reviews-list', `/repos/${repo}/pulls/${issue}/reviews?per_page=100`, {});
   if (reviews.verdict !== 'ok' || !Array.isArray(reviews.json)) return unread(`${reviews.call} -> HTTP ${reviews.status}: who has already reviewed is unknown`);
   const reviewed = reviews.json.filter((r) => r?.state !== 'PENDING').map((r) => r?.user?.login).filter(Boolean);
@@ -2152,6 +2202,14 @@ async function foldStroke(c) {
     rendered = judged.rendered;
     body = rendered.body;
     record(`[${stamp()}] ② comment — ${Buffer.byteLength(body, 'utf8')} byte(s) for ${repo}#${issue}, stamped \`${rendered.stamp}\` · ${substitutionSummary(rendered)}`);
+  }
+  // Row 7239077861 (ruling 7303003476): a sibling that merged before the card crossed is listed in THIS hand-off, for
+  // the maintainer's after-the-fact look. The request comment carries the list; one that leaves a pull out is refused.
+  if (gate && body !== null) {
+    const unnamed = handoffLandedBeforeUnnamed(body, gate.tier.landedBefore);
+    if (unnamed.length > 0) {
+      return refuse(`the request comment does not name ${unnamed.map((p) => `#${p.number}`).join(', ')}, which merged before the card crossed the line: row 7239077861 lists each in the later pull's hand-off for the maintainer's after-the-fact look (no revert, no block). Add this line: ${handoffLandedBeforeLine(gate.tier.landedBefore)}`);
+    }
   }
   // H48's brief half (header): a `## 维护者速读` comment on the thread, or the request itself.
   if (gate && !gate.hasBrief && !(body !== null && markerMatches(MAINTAINER_BRIEF_MARKER, body))) {
@@ -3037,7 +3095,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   [LAND_DOGFOOD_BATTERY]: 64,
   [HAND_SET_BATTERY]: 42,
   // Raised 59 → 68 with the carried PASS: the git reader and base ref handed to the guard's `regenCarry`, both directions.
-  [HANDOFF_BATTERY]: 68,
+  // Raised 68 → 74 with the per-card count (ruling 7303003476): the card limb's words and the landed-before list.
+  [HANDOFF_BATTERY]: 74,
 });
 const SELF_TEST_BATTERY_FLOOR = 19;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -4093,6 +4152,27 @@ export async function selfTest() {
     t('…the hand-off slice carries the size limb, so the same pull BEFORE the hand-off fires both rows, and the board AFTER reads null on both', [Object.values(rowsOn(fakeBoard(codeBoard()).board, SIZE_SLICE, sizedDue)).map((v) => v !== null), rowsOn(sized.fake.board, SIZE_SLICE, sizedDue)], [[true, true], { h43: null, h48: null }]);
     const sizedDry = await hand(codeBoard(), { tier: SIZE(), argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: neverSend });
     t('…and the per-round dry run on that pull reads `now H43 ✗ · now H48 ✗` (exit 7), never a stand-down ✓', [sizedDry.exit, sizedDry.text.includes('② now H43 ✗ · now H48 ✗'), sized.text.includes('④ H43 ✓'), sized.text.includes('④ H48 ✓')], [EXIT_HANDOFF_OWED, true, true, true]);
+
+    // ⭐ Per card (ruling 7303003476, row 7239077861): a 2,000-line pull whose card already landed a 2,000-line sibling.
+    const CARD_SIZE_JSON = {
+      exceeds: true, lifted: null, changedLines: 2000, threshold: 3000, exceedsBy: 'card',
+      card: { measured: true, exceeds: true, over: [35], apiCalls: 2, cards: [{
+        card: 35, measured: true, total: 4000, threshold: 3000, exceeds: true, exempt: false, crossedAt: '2026-11-05T00:00:00Z', excluded: [],
+        counted: [{ number: 6, state: 'merged', mergedAt: '2026-11-03T00:00:00Z', createdAt: '2026-11-01T00:00:00Z', changedLines: 2000, self: false }, { number: 7, state: 'open', mergedAt: null, createdAt: '2026-11-05T00:00:00Z', changedLines: 2000, self: true }],
+        landedBeforeCrossing: [{ number: 6, mergedAt: '2026-11-03T00:00:00Z', changedLines: 2000 }],
+      }] },
+    };
+    const CARD_SIZE = reading({ repo: 'objectstack', governed: false, tier: null, matched: [], hitPaths: [], clearPaths: CODE_PATHS, size: CARD_SIZE_JSON, fork: { isFork: false } });
+    const cardTier = verdictOf({ governed: false, tier: null, size: CARD_SIZE_JSON });
+    t('⭐ the split case, pure: a 2,000-line pull whose card totals 4,000 takes the SIZE route, and `why` names the CARD total and the pull alone', [cardTier.ok, cardTier.route, cardTier.why.includes('card #35 totals 4000 across 2 pull(s) over 3000 — BY THE CARD'), cardTier.why.includes('this pull alone is 2000'), handoffSlice(cardTier, CODE_PATHS).at(-1).glob], [true, 'size', true, true, 'size limb (card #35 total 4000 > 3000 changed lines)'], cardTier.why);
+    t('…it carries the sibling that merged before the card crossed; the pull limb keeps its own words and lists nothing', [cardTier.landedBefore, verdictOf({ governed: false, tier: null, size: { exceeds: true, lifted: null, changedLines: 3400, threshold: 3000, exceedsBy: 'pull' } }).why.includes('3400 changed lines over 3000'), verdictOf({ governed: true, tier: 'H', matched: H_SLICE, size: { exceeds: false } }).landedBefore], [[{ card: 35, crossedAt: '2026-11-05T00:00:00Z', number: 6, mergedAt: '2026-11-03T00:00:00Z', changedLines: 2000 }], true, []]);
+    t('…an unmeasured or absent card reading lists nothing (the tool refused before here), and `#60` / `x#6` do not name #6', [handoffLandedBefore({ card: { measured: false, reason: 'x' } }), handoffLandedBefore(null), handoffLandedBeforeUnnamed('see #60 and x#6', cardTier.landedBefore).length, handoffLandedBeforeUnnamed('see #6.', cardTier.landedBefore).length], [[], [], 1, 0]);
+    const cardUnlisted = await hand(codeBoard(), { tier: CARD_SIZE });
+    t('⭐ --handoff on that pull REFUSES a request comment that leaves the landed-before sibling out, writes nothing, and prints the line to add', [...zero(cardUnlisted), cardUnlisted.text.includes('does not name #6'), cardUnlisted.text.includes('Add this line: Landed before the card crossed the line')], [EXIT_USAGE, 0, 0, true, true], cardUnlisted.text.slice(-700));
+    const cardListed = await hand(codeBoard(), { tier: CARD_SIZE, request: `${REQUEST}\n${handoffLandedBeforeLine(cardTier.landedBefore)}\n` });
+    t('⭐ …and with the sibling named it hands off in ONE stroke, the comment carrying the list (no revert, no block)', [cardListed.exit, cardListed.sent[0]?.actions.map((a) => a.op), String(cardListed.sent[0]?.actions[0]?.body ?? '').includes('#6 (card #35, 2000 lines, merged)')], [EXIT_OK, ['comment', 'labels_add', 'assign', 'pr_request_reviewers'], true], cardListed.text.slice(-700));
+    const cardDry = await hand(codeBoard(), { tier: CARD_SIZE, argv: ['--repo', 'objectstack-ai/objectstack', '--issue', '7', '--handoff', '--dry-run'], send: neverSend });
+    t('…the dry run (no comment) prints the landed-before line, so the seat sees what its request must carry', [cardDry.text.includes('② landed before the card crossed (row 7239077861)'), cardDry.text.includes('#6 (card #35')], [true, true], cardDry.text.slice(-700));
 
     // M1 — the NARROWED leg: a declared narrowing, no governed path, under the size threshold, lands by the maintainer.
     const UNGOVERNED = (paths = CODE_PATHS, over = {}) => reading({ repo: 'objectstack', governed: false, tier: null, matched: [], hitPaths: [], clearPaths: paths, size: { exceeds: false, lifted: null, changedLines: 40, threshold: 3000 }, fork: { isFork: false }, ...over });
