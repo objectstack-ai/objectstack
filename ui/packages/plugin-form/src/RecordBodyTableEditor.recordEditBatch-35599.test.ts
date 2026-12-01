@@ -14,6 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { UNTOUCHED_NEW_ROW } from '@object-ui/fields';
+import type { BatchTransactionOperation } from '@object-ui/types';
 import { attributeRecordEditRefusal, buildRecordEditBatch } from './RecordBodyTableEditor';
 
 const childSchema = {
@@ -175,7 +176,7 @@ describe('attributeRecordEditRefusal — a refused batch is placed where it belo
 describe('buildRecordEditBatch — a save that closes the record writes its lines first (ADR-0162 D4, objectstack#38997)', () => {
   // The object's declaration as its served definition carries it.
   const CLOSED_STATES = { status: ['paid', 'void'] };
-  const order = (ops: ReadonlyArray<{ object: string; action: string; id?: unknown }>) =>
+  const order = (ops: ReadonlyArray<BatchTransactionOperation>) =>
     ops.map((o) => [o.object, o.action, o.id ?? null]);
 
   it('a draft that sets a closing state puts the record update after every line write, owned as the record', () => {
