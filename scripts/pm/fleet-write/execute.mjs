@@ -643,6 +643,7 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../../invoked-as.mjs';
+import { cardPullView, readCardSize } from '../card-size.mjs';
 // The register and the approver list, READ — never restated here (the ops.mjs header, "The governed-review follow-up").
 import {
   applyLowRiskArm,
@@ -1501,6 +1502,50 @@ async function readMergeQueue(repo, branch, api, t, query = MERGE_QUEUE_READ_QUE
   return { queue };
 }
 
+/** How many 100-event pages of a card's timeline the size fence's card reading walks; a card still full on the last refuses. */
+export const ENQUEUE_FRONT_CARD_TIMELINE_PAGES = 10;
+
+/**
+ * The size fence's per-card reading (ruling 7303003476, `card-size.mjs`): the cards the pull NAMES through the queue
+ * guard's record recognisers (`namedCards`, the one naming relation), each card's whole timeline and each
+ * cross-referenced pull's own GET, all unpaced reads. Recognisers that did not load, a timeline still full on its last
+ * page, or a read that did not answer 200 are an unread total (`measured: false`). Never throws.
+ */
+async function readEnqueueCard(payload, pull, api, t, loadRecognisers = loadRecordRecognisers) {
+  let recognisers;
+  try {
+    recognisers = await loadRecognisers();
+  } catch (error) {
+    recognisers = { available: false, reason: String(error?.message ?? error).split('\n')[0] };
+  }
+  if (recognisers?.available !== true || typeof recognisers.namedCards !== 'function') {
+    return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no namedCards'})`, apiCalls: 0 };
+  }
+  const self = cardPullView(pull);
+  return readCardSize({
+    self,
+    named: recognisers.namedCards(self),
+    slug: payload.repo,
+    threshold: HUMAN_MERGE_LINE_THRESHOLD,
+    namesCard: (view, card) => recognisers.namedCards(view).includes(card),
+    fetchTimeline: async (card) => {
+      const events = [];
+      for (let page = 1; page <= ENQUEUE_FRONT_CARD_TIMELINE_PAGES; page++) {
+        const r = await rest(api, `/repos/${payload.repo}/issues/${card}/timeline?per_page=100&page=${page}`, {}, t);
+        if (r.status !== 200 || !Array.isArray(r.json)) throw new Error(`${r.call} -> HTTP ${r.status}`);
+        events.push(...r.json);
+        if (r.json.length < 100) return events;
+      }
+      throw new Error(`card #${card} has more than ${ENQUEUE_FRONT_CARD_TIMELINE_PAGES * 100} timeline events`);
+    },
+    fetchPullView: async (n) => {
+      const r = await rest(api, `/repos/${payload.repo}/pulls/${n}`, {}, t);
+      if (r.status !== 200 || !r.json || typeof r.json !== 'object') throw new Error(`${r.call} -> HTTP ${r.status}`);
+      return cardPullView(r.json);
+    },
+  });
+}
+
 /**
  * The fences, AUTHORITATIVE (header: "The front-of-queue enqueue"): the pull's own GET, its whole file list (the
  * governed slice through the register) and its base's queue — the last three reads before the mutation — judged
@@ -1519,10 +1564,15 @@ export async function enqueueFrontPreflight(req, payload, api, t) {
   if (base === null) return { fail: `pull #${number}'s base ref could not be read, so its queue was not judged — nothing sent` };
   const q = await readMergeQueue(payload.repo, base, api, t);
   if (q.fail) return { fail: `${q.fail}, so its fences were not judged — nothing sent` };
-  // The SIZE lift (header): read only for a pull over the line — its reviews, and the carrying comment when named.
+  // ⭐ The CARD total (ruling 7303003476): every open or merged pull naming this pull's card(s), read whole — an
+  // unread total fails the size fence, never reads as under the line.
+  const card = await readEnqueueCard(payload, p.json, api, t);
+  // The SIZE lift (header): read only for a pull over the line — by its own number or its card's — its reviews, and
+  // the carrying comment when named.
   const lines = (p.json.additions ?? 0) + (p.json.deletions ?? 0);
-  const approval = Number.isInteger(p.json.additions) && Number.isInteger(p.json.deletions) && lines > HUMAN_MERGE_LINE_THRESHOLD ? await readSizeLift(req, payload, p.json, api, t) : null;
-  const failures = enqueueFrontFenceFailures({ pull: p.json, expectedHeadSha, governed, queue: q.queue, approval });
+  const over = (Number.isInteger(p.json.additions) && Number.isInteger(p.json.deletions) && lines > HUMAN_MERGE_LINE_THRESHOLD) || card.exceeds === true;
+  const approval = over ? await readSizeLift(req, payload, p.json, api, t) : null;
+  const failures = enqueueFrontFenceFailures({ pull: p.json, expectedHeadSha, governed, queue: q.queue, approval, card });
   if (failures.length) return { fail: `REFUSED at the relay's fence on pull #${number}, nothing sent — ${enqueueFrontFenceText(failures)}` };
   return { pull: p.json, base, queue: q.queue };
 }
@@ -2926,7 +2976,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   "the governed-review follow-up: after pr_ready alone — a pr_create summons NOBODY and never reads the pull's files, because a human is asked only at the seat's hand-off (pr_request_reviewers after ACCEPT + a same-head PASS); after pr_ready the pull's file list is read in full, a Tier H hit requests review from every GOVERNED_APPROVERS account not already requested, assigned or reviewed — the pull's own author assigned instead, never requested; a Tier S or ungoverned diff sends nothing and says so; a workflow-only pull in split.repos is judged by the queue guard's reading, merge base → head, and requests only when it says H or cannot be read; a skills-only pull in lowRisk.repos is judged by the low-risk arm's own reading — pull, file statuses, timeline, changesets and catalog modes, then the review record's `Security-touching:` line and the card's labels — and requests only when it says H or cannot be read; an unreadable or truncated list, an unreadable pull or review list, or a refused write is a FAILED action": 62,
   // 17 → 21 with the head fence: a stale head, the embedded copy never trusted, a run naming no pull, a pull unread.
   "the run_rerun_failed: the five fences judged HERE on the run and its pull, read immediately before ONE bodiless POST — the pull's current head by its own GET, never the run's embedded copy, and a run naming no pull refused by name; each refused with the POST not sent and accepted on the measured run; a run, pull, baseline or fence that fails is zero writes; the 201 confirmed only by reading attempt 2 back with its failed jobs queued or in progress, naming their job ids; attempt 2 never seen, a failed job completed, or a job list unread is FAILED; no annotation": 21,
-  "the pr_enqueue_front: the pull's own GET, its whole file list and its base's queue read immediately before ONE enqueuePullRequest mutation with jump true and the expected head — open, ready, its head, not Version Packages, no governed path, at most the human-merge line count, a queue read whole with no jumped entry; each fence refused with the mutation not sent; GraphQL errors FAILED naming the missing grant; the 200 confirmed only by reading the queue back with the pull jumped and nothing ahead; queued without the jump or behind another is FAILED, never re-sent; the queue read unpaced; no annotation": 20,
+  "the pr_enqueue_front: the pull's own GET, its whole file list and its base's queue read immediately before ONE enqueuePullRequest mutation with jump true and the expected head — open, ready, its head, not Version Packages, no governed path, at most the human-merge line count, a queue read whole with no jumped entry; each fence refused with the mutation not sent; GraphQL errors FAILED naming the missing grant; the 200 confirmed only by reading the queue back with the pull jumped and nothing ahead; queued without the jump or behind another is FAILED, never re-sent; the queue read unpaced; no annotation": 23,
   // 9 → 12 with a carrying comment that opens with a seat signature refused, its other way, and no reader carrying nothing;
   // the other way flipped (still 12) when a signature on ANY line refused the carry, not only the first.
   "the pr_enqueue_front SIZE lift: a pull over the human-merge line is jumped only on an authorised APPROVED review on its current head, or an earlier one carried to the head by an authorised comment on the pull naming it — the reviews read only over the line, a full page or an unread list lifting nothing, a non-approver, an approval elsewhere, a comment naming another head or pull or holding a seat signature on any line refused with the mutation not sent": 14,
@@ -3856,13 +3906,15 @@ export async function selfTest() {
       const after = queueOf([entry(PULL, 1, true), entry(3730, 2), entry(3732, 3)]);
       const enqueued = { status: 200, json: { data: { enqueuePullRequest: { mergeQueueEntry: entry(PULL, 1, true) } } } };
       const stroke = base([{ op: 'pr_enqueue_front', pull: PULL, expected_head_sha: HEAD }]);
-      const happy = { ...allowed, [PULL_GET]: pullAt(), [FILES]: filesOf('apps/objectos/test/mcp-build-sample-cleanup.e2e.test.ts'), [GQL]: [before, enqueued, after] };
+      // The card the pull names by its dev branch (ruling 7303003476): its timeline read whole, no sibling here.
+      const CARD_TL = `GET /repos/${REPO}/issues/3656/timeline`;
+      const happy = { ...allowed, [PULL_GET]: pullAt(), [FILES]: filesOf('apps/objectos/test/mcp-build-sample-cleanup.e2e.test.ts'), [GQL]: [before, enqueued, after], [CARD_TL]: { status: 200, json: [] } };
       let clock = 0;
       const timing = { sleep: async (ms) => { clock += ms; }, now: () => clock };
       const mutations = (seen) => seen.filter((s) => s.call === GQL && s.body?.query?.startsWith('mutation'));
 
       const ok = await run(stroke, happy, timing);
-      t('⭐ every fence holds: the sender gate, the pull, its files and its base queue — then the node id, ONE mutation, the queue read back; exit 0', [ok.exit, ok.seen.map((s) => s.call)], [EXIT_OK, [PERM, PULL_GET, FILES, GQL, PULL_GET, GQL, GQL]], ok.logs.join(' | '));
+      t('⭐ every fence holds: the sender gate, the pull, its files and its base queue — then the node id, ONE mutation, the queue read back; exit 0', [ok.exit, ok.seen.map((s) => s.call)], [EXIT_OK, [PERM, PULL_GET, FILES, GQL, CARD_TL, PULL_GET, GQL, GQL]], ok.logs.join(' | '));
       t('…the queue read names the pull\'s base, and the mutation sends jump true, the node id and the expected head', [ok.seen[3].body.variables, mutations(ok.seen).map((m) => [m.body.query.includes('jump: true'), m.body.query.includes('expectedHeadOid: $head'), m.body.variables])], [{ owner: REPO.split('/')[0], name: REPO.split('/')[1], branch: 'main' }, [[true, true, { id: 'PR_kwDOjump', head: HEAD }]]]);
       t('…the row lands on the read-back: the pull at the front, jumped, with the queue it read', [ok.rows[0]?.call, ok.rows[0]?.result], [`${GQL} enqueuePullRequest`, `#${PULL} at the front of the merge queue · position 1 · jump true · AWAITING_CHECKS · 3 entr(ies) queued`]);
       t('…no annotation, and only the mutation was paced as a write: the two queue reads are unpaced', [ok.annotations, ok.pace ? readFileSync(ok.pace.file, 'utf8').trim().split('\n').filter(Boolean).length : null], [[], 1]);
@@ -3877,6 +3929,13 @@ export async function selfTest() {
       t('⛔ fence release, refused HERE: the Version Packages pull, by its changeset-release head and by its title', [await fenced({ [PULL_GET]: pullAt({ head: { sha: HEAD, ref: 'changeset-release/main' } }) }), await fenced({ [PULL_GET]: pullAt({ title: 'chore: version packages' }) })], [refused, refused]);
       t('⛔ fence governed, refused HERE: a workflow file and AGENTS.md (Tier H), a .claude/** file (Tier S) — the path named', [await fenced({ [FILES]: filesOf('src/a.ts', '.github/workflows/ci.yml') }), await fenced({ [FILES]: filesOf('AGENTS.md') }), await fenced({ [FILES]: filesOf('.claude/agents/os-dev.md') }), await named({ [FILES]: filesOf('.github/workflows/ci.yml') }, '1 governed path(s): .github/workflows/ci.yml')], [refused, refused, refused, true]);
       t('⛔ fence size, refused HERE: one line over the human-merge threshold; exactly at it passes', [await fenced({ [PULL_GET]: pullAt({ additions: 2990, deletions: 11 }) }), (await run(stroke, { ...happy, [PULL_GET]: pullAt({ additions: 2990, deletions: 10 }) }, timing)).exit], [refused, EXIT_OK]);
+      // ⭐ Per card (ruling 7303003476): a 46-line pull whose card already carries a merged 2,990-line sibling is over the line.
+      const SIB = 3601;
+      const sibling = { status: 200, json: { number: SIB, state: 'closed', merged_at: '2026-11-02T00:00:00Z', created_at: '2026-11-01T00:00:00Z', additions: 2990, deletions: 0, body: 'Part of #3656', head: { ref: 'claude/issue-3656-a' } } };
+      const crossRef = { status: 200, json: [{ event: 'cross-referenced', source: { issue: { number: SIB, pull_request: {}, repository: { full_name: REPO } } } }] };
+      t('⭐ fence size, refused HERE BY THE CARD: a 46-line pull whose card carries a merged 2,990-line sibling — the card total named', [await fenced({ [CARD_TL]: crossRef, [`GET /repos/${REPO}/pulls/${SIB}`]: sibling }), await named({ [CARD_TL]: crossRef, [`GET /repos/${REPO}/pulls/${SIB}`]: sibling }, '#3656 totals 3036 across 2 pull(s)')], [refused, true]);
+      t('control: the same sibling closed WITHOUT merging adds nothing — the jump goes through', (await run(stroke, { ...happy, [CARD_TL]: crossRef, [`GET /repos/${REPO}/pulls/${SIB}`]: { status: 200, json: { ...sibling.json, merged_at: null } } }, timing)).exit, EXIT_OK);
+      t('⛔ an UNREAD card total refuses the size fence, never reads as under the line', [await fenced({ [CARD_TL]: { status: 502, json: { message: 'Bad Gateway' } } }), await named({ [CARD_TL]: { status: 502, json: { message: 'Bad Gateway' } } }, 'the card total UNREAD')], [refused, true]);
       t('⛔ fence queue, refused HERE: a base with no merge queue, and an entry list read truncated', [await fenced({ [GQL]: { status: 200, json: { data: { repository: { mergeQueue: null } } } } }), await fenced({ [GQL]: queueOf([entry(3730, 1)], true) })], [refused, refused]);
       t('⛔ fence one-jump, refused HERE: another pull already jumped and still queued, and this pull already jumped — one per repository', [await fenced({ [GQL]: queueOf([entry(3730, 1, true), entry(PULL, 2)]) }), await fenced({ [GQL]: queueOf([entry(PULL, 1, true)]) }), await named({ [GQL]: queueOf([entry(3730, 1, true)]) }, 'jumped: #3730')], [refused, refused, true]);
       t('…a pull not yet queued may be jumped: an empty queue passes the fences', (await run(stroke, { ...happy, [GQL]: [queueOf([]), enqueued, queueOf([entry(PULL, 1, true)])] }, timing)).exit, EXIT_OK);
@@ -3918,13 +3977,14 @@ export async function selfTest() {
       const COMMENT = `GET /repos/${REPO}/issues/comments/71`;
       const GQL = 'POST /graphql';
       const big = { status: 200, json: { number: PULL, node_id: 'PR_kwDObig', state: 'open', draft: false, title: 'feat(ui): large', additions: 3300, deletions: 93, head: { sha: HEAD, ref: 'claude/issue-33181-x' }, base: { ref: 'main' } } };
+      const BIG_CARD_TL = `GET /repos/${REPO}/issues/33181/timeline`;
       const entry = (number, position, jump = false) => ({ position, jump, state: 'AWAITING_CHECKS', pullRequest: { number } });
       const queueOf = (nodes) => ({ status: 200, json: { data: { repository: { mergeQueue: { entries: { totalCount: nodes.length, pageInfo: { hasNextPage: false }, nodes } } } } } });
       const enqueued = { status: 200, json: { data: { enqueuePullRequest: { mergeQueueEntry: entry(PULL, 1, true) } } } };
       const review = (login, commit, state = 'APPROVED') => ({ id: 1, state, commit_id: commit, user: { login } });
       const reviewsOf = (...list) => ({ status: 200, json: list });
       const commentOf = (patch = {}) => ({ status: 200, json: { id: 71, user: { login: APPROVER }, issue_url: `https://api.github.com/repos/${REPO}/issues/${PULL}`, body: `The approval carries to ${HEAD.slice(0, 9)}.`, ...patch } });
-      const happy = { ...allowed, [PULL_GET]: big, [FILES]: { status: 200, json: [{ filename: 'ui/src/a.ts' }] }, [REVIEWS]: reviewsOf(review(APPROVER, HEAD)), [GQL]: [queueOf([entry(3730, 1)]), enqueued, queueOf([entry(PULL, 1, true), entry(3730, 2)])] };
+      const happy = { ...allowed, [PULL_GET]: big, [FILES]: { status: 200, json: [{ filename: 'ui/src/a.ts' }] }, [REVIEWS]: reviewsOf(review(APPROVER, HEAD)), [GQL]: [queueOf([entry(3730, 1)]), enqueued, queueOf([entry(PULL, 1, true), entry(3730, 2)])], [BIG_CARD_TL]: { status: 200, json: [] } };
       const stroke = (extra = {}) => base([{ op: 'pr_enqueue_front', pull: PULL, expected_head_sha: HEAD, ...extra }]);
       let clock = 0;
       const timing = { sleep: async (ms) => { clock += ms; }, now: () => clock };
@@ -3936,7 +3996,7 @@ export async function selfTest() {
       const landed = [EXIT_OK, 1, 200];
       const refused = [EXIT_ACTION_FAILED, 0, 'not sent'];
       const ok = await run(stroke(), happy, timing);
-      t('⭐ ON THE HEAD: an authorised APPROVED review whose commit is the current head lifts the line — the reviews read after the queue, the jump sent and read back', [ok.exit, ok.seen.map((x) => x.call)], [EXIT_OK, [PERM, PULL_GET, FILES, GQL, REVIEWS, PULL_GET, GQL, GQL]], ok.logs.join(' | '));
+      t('⭐ ON THE HEAD: an authorised APPROVED review whose commit is the current head lifts the line — the reviews read after the queue, the jump sent and read back', [ok.exit, ok.seen.map((x) => x.call)], [EXIT_OK, [PERM, PULL_GET, FILES, GQL, BIG_CARD_TL, REVIEWS, PULL_GET, GQL, GQL]], ok.logs.join(' | '));
       t('⛔ an authorised approval on an EARLIER commit with no approval_comment lifts nothing — refused naming the missing carry', [await verdict({ [REVIEWS]: reviewsOf(review(APPROVER, EARLIER)) }), (await run(stroke(), { ...happy, [REVIEWS]: reviewsOf(review(APPROVER, EARLIER)) })).rows[0]?.result.includes('no `approval_comment` carries it')], [refused, true]);
       t('⭐ CARRIED: an earlier authorised approval plus the approver\'s comment on this pull naming the head\'s prefix lifts it; the comment read by its own GET', [await verdict({ [REVIEWS]: reviewsOf(review(APPROVER, EARLIER)), [COMMENT]: commentOf() }, { approval_comment: 71 }), (await run(stroke({ approval_comment: 71 }), { ...happy, [REVIEWS]: reviewsOf(review(APPROVER, EARLIER)), [COMMENT]: commentOf() }, timing)).seen.some((x) => x.call === COMMENT)], [landed, true]);
       t('⛔ CARRIED, refused: a comment by a non-approver, on another pull, naming another head or too short a prefix, or unreadable', [
