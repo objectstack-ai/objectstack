@@ -594,6 +594,7 @@ const fr = {
       viewOff: "La modification dans la liste est désactivée pour cette vue.",
       objectReadOnly: "Ces enregistrements ne peuvent pas être modifiés ici.",
       noPermission: "Vous n'avez pas l'autorisation de modifier ces enregistrements.",
+      closedLocked: "Cet enregistrement est clôturé et ne peut plus être modifié.",
       approvalLocked: "Cet enregistrement est verrouillé pendant son approbation.",
       checking: "Vérification de la possibilité de modifier cet enregistrement…",
       noRecordPermission: "Vous n'avez pas l'autorisation de modifier cet enregistrement.",

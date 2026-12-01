@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { ExplainDecisionSchema } from '../security/explain.zod';
 import { GetRecordFieldAccessResponseSchema } from './protocol.zod';
+import { RecordLockSchema } from './record-lock.zod';
 import type { SysActivityBuiltinType } from '../data/feed.zod';
 
 /**
@@ -13,9 +14,10 @@ import type { SysActivityBuiltinType } from '../data/feed.zod';
  * opens: the record (with the lookups it names resolved), the count and first
  * rows of every related list the page draws (with the lookups of those rows it
  * names resolved), the caller's field projection of the record, the approval
- * state that locks it, the record-grained access verdicts its header actions
- * are gated on, and the record's own streams the page draws — its discussion,
- * its activity feed and its attachments.
+ * state that locks it, the data layer's lock on it (closed state or approval),
+ * the record-grained access verdicts its header actions are gated on, and the
+ * record's own streams the page draws — its discussion, its activity feed and
+ * its attachments.
  *
  * The request NAMES the parts. Which related lists a page draws (their order,
  * their declared scope, which of them the reader may see) is the page's own
@@ -31,7 +33,8 @@ import type { SysActivityBuiltinType } from '../data/feed.zod';
  * `fieldAccess` is `GET /data/{object}/{id}/field-access`, `explain` is
  * `POST /security/explain` with the record id, `approvals` is
  * `GET /approvals/requests` for the record plus
- * `GET /approvals/records/{object}/{id}/lock`, `discussion` is
+ * `GET /approvals/records/{object}/{id}/lock`, `dataLock` is
+ * `GET /data/{object}/{id}/lock` (ADR-0162 D9, `RecordLockSchema`), `discussion` is
  * `GET /data/sys_comment` for the record's thread plus
  * `GET /data/sys_comment_reaction` for those comments, `activity` is
  * `GET /data/sys_activity` for the record with its actor expanded, and
@@ -252,6 +255,10 @@ export const RecordPageRequestSchema = lazySchema(() => z.object({
   approvals: z.boolean().optional().describe(
     'Return the record\'s approval requests and its approval lock.',
   ),
+  dataLock: z.boolean().optional().describe(
+    'Return the record\'s data lock, as `GET /data/{object}/{id}/lock` answers it (`RecordLockSchema`): whether a '
+    + 'closed state or an approval locks the record for this caller, and which.',
+  ),
   discussion: z.boolean().optional().describe(
     'Return the record\'s discussion: its comment thread and those comments\' reactions (`RecordPageDiscussionSchema`).',
   ),
@@ -418,6 +425,11 @@ export const RecordPageResponseSchema = lazySchema(() => z.object({
   explain: z.object(explainAnswerShape()).optional().describe('One access decision per requested operation, keyed by operation, when the request asked for any.'),
   approvals: z.union([RecordPageApprovalsSchema, RecordPagePartErrorSchema]).optional().describe(
     'The approval part, when the request asked for it.',
+  ),
+  dataLock: z.union([RecordLockSchema, RecordPageStreamRefusalSchema]).optional().describe(
+    'The data lock part, when the request asked for it: the record\'s lock exactly as `GET /data/{object}/{id}/lock` '
+    + 'answers this caller (`locked`, and on a locked record `lockSource` and `lockReason`), or the refusal of that read. '
+    + 'The approval part\'s own `lock` is a different read and is unchanged.',
   ),
   discussion: z.union([RecordPageDiscussionSchema, RecordPageStreamRefusalSchema]).optional().describe(
     'The discussion part, when the request asked for it: the thread and its reactions, or the refusal of the comment read.',

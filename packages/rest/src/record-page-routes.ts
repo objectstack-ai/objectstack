@@ -13,7 +13,10 @@
  * `findData` with `count` after the child's own exposure gate, filtered by the
  * parent condition this route composes AND the list's declared scope; then
  * `getRecordFieldAccess`, the security service's `explain` and the approval
- * service's `listRequests` / `getRequest` / `getRecordLock`. [#28470] A
+ * service's `listRequests` / `getRequest` / `getRecordLock`. [#38995] The
+ * `dataLock` part is the data protocol's own `getRecordLock`, served through
+ * the `GET /data/:object/:id/lock` door's projection (`recordLockAnswer`), so
+ * the page learns a closed record without a second request. [#28470] A
  * related list's `expand` is that list read's own `$expand`; the record's
  * streams — `discussion`, `activity`, `attachments` — are `findData` over
  * `sys_comment` (then `sys_comment_reaction`), `sys_activity` and
@@ -41,6 +44,7 @@ import {
     zodIssuesToFields,
     type GetDataRequest,
     type FindDataRequest,
+    type RecordLock,
     type RecordPageRequest,
 } from '@objectstack/spec/api';
 import { isMultiValueField, parseFilterAST, referenceTargetOf } from '@objectstack/spec/data';
@@ -49,12 +53,20 @@ import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError, sendOk } from
 import { recordNotFoundError } from '@objectstack/core';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { recordLockPayload } from './approvals-routes.js';
+import { recordLockAnswer } from './record-lock-routes.js';
 import { logUnexpectedRouteError, mapDataError, nestedRefusalEnvelope } from './error-response.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { apiAccessDenialFromEnable, type RestServer } from './rest-server.js';
 
 /** The closed query-parameter set of `POST {basePath}/data/:object/:id/page`: EMPTY. */
 export const RECORD_PAGE_PARAMS: readonly string[] = [];
+
+/** [#38995] The `dataLock` part's refusal on a protocol without the lock read: the lock door's own `501`. */
+const DATA_LOCK_NOT_IMPLEMENTED = {
+    code: 'NOT_IMPLEMENTED',
+    status: 501,
+    message: 'The record lock read is not available on this deployment (its data engine has no getRecordLock / getRecordLocks).',
+} as const;
 
 /** [#28470] The objects the record's stream parts read. */
 const COMMENT_OBJECT = 'sys_comment';
@@ -498,11 +510,30 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                     }
                 };
 
-                const [relatedAnswers, fieldAccess, explain, approvals, discussion, activity, attachments, timeline] = await Promise.all([
+                // [#38995] The data layer's lock, as `GET /data/:object/:id/lock`
+                // reads it: the protocol's `getRecordLock` as the caller, served
+                // through that door's projection, field by field. A protocol
+                // without the read is that door's `501`, carried as the part's
+                // refusal and never "unlocked"; an unreadable record (the door's
+                // 404) cannot reach here, as the record read above refused first.
+                const answerDataLock = async () => {
+                    try {
+                        const read = (p as { getRecordLock?: (request: Record<string, unknown>) => Promise<RecordLock | null | undefined> }).getRecordLock;
+                        const lock = typeof read === 'function' ? await read.call(p, { object, id, ...scope }) : undefined;
+                        if (lock === undefined) return { error: { ...DATA_LOCK_NOT_IMPLEMENTED } };
+                        if (lock === null) throw recordNotFoundError(object, id, context);
+                        return recordLockAnswer(lock);
+                    } catch (error) {
+                        return { error: refusalOf(error, object) };
+                    }
+                };
+
+                const [relatedAnswers, fieldAccess, explain, approvals, dataLock, discussion, activity, attachments, timeline] = await Promise.all([
                     Promise.all(related.map(answerRelated)),
                     body.fieldAccess ? answerFieldAccess() : Promise.resolve(undefined),
                     body.explain && body.explain.length > 0 ? answerExplain() : Promise.resolve(undefined),
                     body.approvals ? answerApprovals() : Promise.resolve(undefined),
+                    body.dataLock ? answerDataLock() : Promise.resolve(undefined),
                     body.discussion ? answerDiscussion() : Promise.resolve(undefined),
                     body.activity ? answerActivity(body.activity.top) : Promise.resolve(undefined),
                     body.attachments ? answerAttachments(body.attachments.top) : Promise.resolve(undefined),
@@ -517,6 +548,7 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                     ...(fieldAccess !== undefined ? { fieldAccess } : {}),
                     ...(explain !== undefined ? { explain } : {}),
                     ...(approvals !== undefined ? { approvals } : {}),
+                    ...(dataLock !== undefined ? { dataLock } : {}),
                     ...(discussion !== undefined ? { discussion } : {}),
                     ...(activity !== undefined ? { activity } : {}),
                     ...(attachments !== undefined ? { attachments } : {}),
@@ -534,7 +566,7 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
             }
         },
         metadata: {
-            summary: 'Record page payload: the record, its related lists\' counts and first rows, its field projection, access verdicts, approval state, discussion, activity, attachments and timeline count in one request',
+            summary: 'Record page payload: the record, its related lists\' counts and first rows, its field projection, access verdicts, approval state, data lock, discussion, activity, attachments and timeline count in one request',
             tags: ['data'],
         },
     });

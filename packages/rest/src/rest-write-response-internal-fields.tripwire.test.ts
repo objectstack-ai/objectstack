@@ -361,6 +361,12 @@ const DISPOSITIONS: Record<string, Disposition> = {
   // Metadata plane: bodies carry metadata ITEMS. `internal: true` is a field
   // flag on a data object's field, and a metadata item is not a data record.
   'POST /api/v1/meta/_migrate-stored': { kind: 'no-record-echo', why: 'Metadata plane: migration receipt.' },
+  // [#37770] A READ over POST: each entry is the asked id plus the lock's two
+  // closed enums (`lockSource`, `lockReason`) or `locked: false | null`.
+  [`POST ${D}/:object/locks`]: {
+    kind: 'no-record-echo',
+    why: 'Record lock page read: the asked ids and closed lock enums, never a stored field value.',
+  },
   // [#30675] Writes a data object's rows, but answers only the run's report:
   // counts, a few record ids, and per-row failure sentences — no stored value.
   'POST /api/v1/meta/_migrate-record-currency-codes': {

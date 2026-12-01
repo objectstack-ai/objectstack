@@ -600,6 +600,7 @@ const zhHant = {
       viewOff: '此檢視已關閉列表內編輯。',
       objectReadOnly: '這些記錄不能在這裡編輯。',
       noPermission: '您沒有編輯這些記錄的權限。',
+      closedLocked: '此記錄已關閉，無法更改。',
       approvalLocked: '此記錄正在審批中，已鎖定。',
       checking: '正在確認這條記錄能否編輯…',
       noRecordPermission: '您沒有編輯此記錄的權限。',

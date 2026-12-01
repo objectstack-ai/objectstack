@@ -616,6 +616,70 @@ refused `403 CHANGE_OWNER_DISABLED`.
 ] } }
 ```
 
+## Record locks
+
+Whether a record is locked, and by which lock (ADR-0162 D9). Two locks can hold
+a record: a **closed state** (its object declares `closedStates` and the record
+is in one of them, or it is a `master_detail` line of such a record) and an
+**approval** (a pending request under a node that locks, or, on an object that
+declares `closedStates`, an approval in passage). This is the one read for
+both, owned by the data layer: it is there whether or not the approvals plugin
+is installed, and without it only closed states lock.
+
+Every caller who can read the record is told, whether or not it may write the
+record and whether or not field permissions let it read the state field. The
+answer never carries which field or value closed the record, a request id, or
+the approval's participants.
+
+| Field | Present | Meaning |
+| :--- | :--- | :--- |
+| `locked` | always | `true` when a caller's write of the record is refused by a lock. |
+| `lockReason` | exactly when `locked` is `true` | `closed_state` or `approval`. When both hold, `closed_state`. |
+| `lockSource` | exactly when `locked` is `true` | `record` (its own state or approval) or `master` (the master of a `master_detail` line). Within a reason, `master` wins. |
+
+`locked` describes a caller's write. A system context is bound by neither lock,
+and the read does not describe it. The approvals-family read
+(`GET /approvals/records/:object/:id/lock`) is a different read: it answers for
+a pending request only, and stays as published.
+
+### `GET /data/:object/:id/lock`
+
+One record's lock (`RecordLockSchema`). A record the caller cannot read, or
+that does not exist, answers the by-id read's `404 RECORD_NOT_FOUND`, told
+apart by nothing. Takes no query parameter.
+
+```json
+{ "success": true, "data": { "locked": true, "lockSource": "master", "lockReason": "closed_state" } }
+```
+
+### `POST /data/:object/locks`
+
+A page of records' locks. The body is `{ "recordIds": [...] }`, at least one
+and at most 200 ids (`GetRecordLocksRequestSchema`); a longer list, an empty
+one, or any other body key is refused whole with `400 VALIDATION_ERROR`, never
+trimmed. Entry `i` answers `recordIds[i]`; a record the caller cannot read, or
+that does not exist, answers `locked: null`. A row counts as readable only when
+the caller's read hands back the row whose id is the asked id. Takes no query
+parameter.
+
+```json
+{ "success": true, "data": { "records": [
+  { "recordId": "inv_1", "locked": true, "lockSource": "record", "lockReason": "approval" },
+  { "recordId": "inv_2", "locked": false },
+  { "recordId": "inv_9", "locked": null }
+] } }
+```
+
+A deployment whose data engine has no lock read answers both doors
+`501 NOT_IMPLEMENTED`, never "unlocked".
+
+The record page payload (`POST /data/:object/:id/page`) answers the same read
+when its body asks `"dataLock": true`: its `dataLock` part is exactly what
+`GET /data/:object/:id/lock` answers the caller, or that read's refusal as a
+part error (`501 NOT_IMPLEMENTED` included), so a record page learns that a
+record is closed without a second request. The payload's `approvals.lock` is
+the approvals-family read and is unchanged.
+
 ---
 
 ## Analytics

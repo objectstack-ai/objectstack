@@ -520,6 +520,12 @@ member `IApprovalService.getRecordLocks`, and an approvals service without it
 answers `501`. A list that edits in place reads it when a cell is first
 selected, and holds an edit asked before the answer arrives until it does.
 
+These two reads answer for approvals alone. Whether a record is locked by
+either lock, its closed state (`closedStates`) or an approval, is the data
+layer's read, `GET /api/v1/data/:object/:id/lock` and
+`POST /api/v1/data/:object/locks` ([Record locks](/docs/api/data-api#record-locks)),
+which also says which lock holds it.
+
 Only `approvers` is required on the node; everything else has a default
 (`behavior: 'first_response'`, `lockRecord: true`, `maxRevisions: 3`).
 
@@ -932,6 +938,12 @@ On finalization the request row gets `status: 'approved'` (or `'rejected'`),
 mirrored to the same value, and the record unlocks. The parked run resumes down
 the `approve` or `reject` branch.
 
+On an object that declares [`closedStates`](/docs/data-modeling/closed-states),
+the record does not unlock there: it is held until the approval is over, and
+where the outcome is one of the object's closed values it is then closed to every
+caller's change instead of unlocked
+([Approvals on an object that declares `closedStates`](#closed-states)).
+
 Statuses in full: `pending`, `approved`, `rejected`, `recalled`, `returned`,
 `cancelled` (the platform voided the request, for example because its record was
 deleted; `cancel_reason` on the row says why) — the `APPROVAL_STATUSES` constant in `@objectstack/spec/contracts`, which is also
@@ -991,7 +1003,10 @@ flow's `revise` edge. The submitter reworks the record and `resubmit`s (a fresh
 round opens for all approvers) or `recall`s (abandons it). Past the node's
 `maxRevisions` budget (default 3) a send-back **auto-rejects** instead. The
 flow's approval node must declare a `revise` edge, and that edge must target an
-`approval_revise` node, for send-back to be available. A recall from the revise
+`approval_revise` node, for send-back to be available. A record that is in one
+of its object's [closed states](/docs/data-modeling/closed-states) through
+another field stays closed in the revise window, and the submitter cannot rework
+it ([An approval that does not mirror onto the closing field](#an-approval-that-does-not-mirror-onto-the-closing-field)). A recall from the revise
 window cancels the run; when that run is an item of a batch sign-off (a `map`
 over approval items), the recall also wakes the batch, which records the item's
 slot as the cancelled marker `{ $status: 'cancelled', $itemRunId }` and moves on
@@ -1836,8 +1851,10 @@ left no marks, and is not held between its steps.
 
 The approvals-family lock read (`getRecordLock`, above) answers for a pending
 request only: in a passage it answers `{ "locked": false }` while an edit is
-refused `409 RECORD_LOCKED`. A page that offers an edit in a passage learns of
-the hold from the refusal.
+refused `409 RECORD_LOCKED`. The data layer's lock read
+(`GET /api/v1/data/:object/:id/lock`, [Record locks](/docs/api/data-api#record-locks))
+answers the hold in a passage too, as `lockReason: "approval"`, beside the
+closed-state lock, so a page that offers an edit can learn of the hold before the save.
 
 ## Why
 

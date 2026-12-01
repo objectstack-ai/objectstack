@@ -852,9 +852,12 @@ function flowsOfWrittenPackage(flows: readonly unknown[], packageId: string | nu
  * [#28448 · ADR-0029 D9.2a, 2026-10-30 note; rulings of record 6524229156
  * (letter C′) and 6545641964 (letter B)] Ask the live registry whether a tenant
  * `object` body carries a copy of a packaged validation rule that changes what
- * the package owns — `SchemaRegistry.tenantRuleCopyRefusal`, the one predicate
- * the registry's load report reads too, so the save door and the load judge
- * one way. Its refusal is reduced to the fields the gate locates it with.
+ * the package owns — `SchemaRegistry.tenantRuleCopyRefusal`. It judges against
+ * the rules the served object enforces, as the registry's load report does, so
+ * the save door and the load judge one way; a rule name only a switched-off
+ * package ships stays reserved for it and is judged against that package's
+ * rule (ruling of record 7302979086, letter B). Its refusal is reduced to the
+ * fields the gate locates it with.
  *
  * `undefined` when the engine's registry carries no such predicate (a
  * metadata-only host, a test double): nothing is judged, as on the CLI.
