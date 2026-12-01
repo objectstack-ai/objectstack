@@ -44,9 +44,11 @@
  *     their workflows, never through here;
  *   - a body that is a DECISION ANALYSIS declaring `Served-tier:
  *     CONTRACT_REVIEW_TIER` with no `--tier-evidence=PATH`, or with one
- *     `verify-review-tier.mjs` refuses — `recordTierEvidenceRefusal`
- *     (`post-stamped.mjs`), the judge a comment meets, imported and ⛔ never
- *     restated. The transcript stays local; neither it nor a model identifier
+ *     `verify-review-tier.mjs` refuses — `analysisTierEvidenceRefusal`
+ *     (`post-stamped.mjs`), the analysis half of the judge a comment meets,
+ *     imported and ⛔ never restated. Only that half: a `## Contract review`
+ *     record is a comment, never a card body, so a body QUOTING one is not
+ *     judged as a record. The transcript stays local; neither it nor a model identifier
  *     enters the card. A body that is not an analysis, or names another tier,
  *     is untouched.
  *
@@ -116,7 +118,7 @@ import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 import { DECISION_FACET_MARKER, EXIT_PREREQUISITE_NOT_MET, PROXY_FLAG, SEAT_SIGNATURE_SHAPE, proxyRearmPlan, resolveSweepRepo, signatureRefusal } from './check-half-states.mjs';
-import { recordTierEvidenceRefusal, recordTierEvidenceRefusalText } from './post-stamped.mjs';
+import { analysisTierEvidenceRefusal, recordTierEvidenceRefusalText } from './post-stamped.mjs';
 // The self-test's transcript fixtures name the tier by the constants' own values, ⛔ never a spelled model id.
 import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME } from './dispatch-gates.mjs';
 import { EXIT_UNCONFIRMED, exitForResult, matchRunAnnotations, packRequest, parseRelayAnnotation, relayAnnotationMessage, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
@@ -240,7 +242,8 @@ export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = pr
       // A decision analysis at the contract-review tier carries local evidence that passes — post-stamped's own judge (header).
       if (opts.tierEvidence === '') errors.push('--tier-evidence= names no file. Pass the analysing run\'s transcript (a sub-agent\'s output file, or this session\'s own): --tier-evidence=PATH');
       else {
-        const tier = recordTierEvidenceRefusal(body, opts.tierEvidence ?? null);
+        // The ANALYSIS half only: a record is a comment, never a card body, so a body quoting one is not judged as one.
+        const tier = analysisTierEvidenceRefusal(body, opts.tierEvidence ?? null);
         if (tier !== null) errors.push(recordTierEvidenceRefusalText(tier, { tool: 'issue-create' }));
       }
     }
@@ -478,7 +481,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay transport: ONE dispatch carrying the create, the card found by title since the dispatch, and an accepted dispatch with no run UNCONFIRMED under auto too — never the direct POST': 9,
   'the retired lane aliases: a domain:engine / services / cli / rest --label is sent as domain:server on either transport, the dry run and the read-back say so, a live domain:* label passes untouched, and nothing is refused': 8,
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
-  'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier and a body that is no analysis are untouched': 8,
+  'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched': 10,
 });
 const SELF_TEST_BATTERY_FLOOR = 9;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -554,7 +557,7 @@ export async function selfTest() {
   }
 
   // ── the analysis tier ─────────────────────────────────────────────────────
-  battery('the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier and a body that is no analysis are untouched');
+  battery('the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched');
   {
     const tierDir = mkdtempSync(join(tmpdir(), 'issue-create-tier-'));
     try {
@@ -564,7 +567,10 @@ export async function selfTest() {
       writeFileSync(atTier, [JSON.stringify({ type: 'user', message: { role: 'user', content: 'analyse' } }), turn(CONTRACT_REVIEW_TIER), turn(CONTRACT_REVIEW_TIER)].join('\n'));
       writeFileSync(offTier, [turn(CONTRACT_REVIEW_TIER), turn('other-model-for-the-self-test')].join('\n'));
       const analysis = (tier) => `${SIG}\n## 维护者速读\n- 问题:一句话。\n\nServed-tier: \`${tier}\`\nAnalysed-by: \`session_01AnalysisFixture9Qx\`\n\n${DECISION_FACET_MARKER}\n- ① 项目长远合理性:不扩大特例。\n`;
-      const tierFiles = { 't.txt': 'A decision card', 'at.md': analysis(CONTRACT_REVIEW_TIER_NAME), 'default.md': analysis('TIER_DEFAULT'), 'plain.md': `${SIG}\nA note: Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` is what analyses carry.\n` };
+      const tierFiles = { 't.txt': 'A decision card', 'at.md': analysis(CONTRACT_REVIEW_TIER_NAME), 'default.md': analysis('TIER_DEFAULT'), 'plain.md': `${SIG}\nA note: Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` is what analyses carry.\n`,
+        'quoted-record.md': `${SIG}\nThe record below was refused by the guard:\n\n## Contract review\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\nLocal-runs: none\n\n**VERDICT: PASS**\n`,
+        'fenced-record.md': `${SIG}\nThe record:\n\n\`\`\`\n## Contract review\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\n\`\`\`\n`,
+        'analysis-quoting.md': `${analysis(CONTRACT_REVIEW_TIER_NAME)}\n\`\`\`\n## Contract review\nServed-tier: \`TIER_DEFAULT\`\n\`\`\`\n` };
       const tierRead = (p) => {
         if (!(p in tierFiles)) throw new Error('ENOENT');
         return tierFiles[p];
@@ -579,7 +585,9 @@ export async function selfTest() {
       t('⭐ a body that is no analysis is untouched, with no evidence', plan('plain.md').ok);
       t('⛔ --tier-evidence= with no path is refused, never read as absent', plan('default.md', '--tier-evidence=').errors.some((e) => e.includes('names no file')));
       const own = readReal(SELF_PATH, 'utf8');
-      t('structural: the judge is post-stamped.mjs\'s, imported — ⛔ never restated here', /import \{[^}]*\brecordTierEvidenceRefusal\b[^}]*\} from '\.\/post-stamped\.mjs';/u.test(own) && !/function\s+(recordTierEvidenceRefusal|readDecisionAnalysisTier)\b/u.test(own));
+      t('structural: the judge is post-stamped.mjs\'s analysis half, imported — ⛔ never restated here, and ⛔ never the record half', /import \{[^}]*\banalysisTierEvidenceRefusal\b[^}]*\} from '\.\/post-stamped\.mjs';/u.test(own) && !/function\s+(analysisTierEvidenceRefusal|recordTierEvidenceRefusal|readDecisionAnalysisTier)\b/u.test(own) && !/\brecordTierEvidenceRefusal\(/u.test(own));
+      t('⭐ a card body QUOTING a `## Contract review` record with an at-tier line is planned with no evidence — bare or fenced', plan('quoted-record.md').ok && plan('fenced-record.md').ok, true, [...plan('quoted-record.md').errors, ...plan('fenced-record.md').errors].join(' | '));
+      t('⛔ …while an analysis body that quotes a fenced record is still judged on its own at-tier line', plan('analysis-quoting.md').ok === false && plan('analysis-quoting.md', `--tier-evidence=${atTier}`).ok === true);
     } finally {
       rmSync(tierDir, { recursive: true, force: true });
     }
