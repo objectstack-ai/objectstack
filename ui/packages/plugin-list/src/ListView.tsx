@@ -2968,11 +2968,24 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#35554 — the infinite list's windows (see `infiniteScroll`).
   // The key the list's scroll position is kept under: this list as the
   // address bar names it, read once.
-  const [scrollRestoreKey] = React.useState(() =>
-    typeof window === 'undefined'
-      ? undefined
-      : `${schema.objectName ?? ''}|${window.location.pathname}${window.location.search}`,
-  );
+  //
+  // objectstack#37029 — without the record drawer's own parameters
+  // (`recordId`, `recordObject`: app-shell's `RECORD_DRAWER_PARAM` and
+  // `RECORD_DRAWER_OBJECT_PARAM`). The drawer opens and closes over the list
+  // without remounting it, so they are not the list's address: the record
+  // page's ✕ returns to the list without them (app-shell `listOriginOf`),
+  // while browser Back returns to the entry the record was opened from,
+  // drawer and all. Keyed with them, the two exits read two keys, and Back —
+  // or any return after the list mounted under an open drawer — missed the
+  // kept position. Every other parameter stays: it can change the rows.
+  const [scrollRestoreKey] = React.useState(() => {
+    if (typeof window === 'undefined') return undefined;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('recordId');
+    params.delete('recordObject');
+    const search = params.toString();
+    return `${schema.objectName ?? ''}|${window.location.pathname}${search ? `?${search}` : ''}`;
+  });
   const [restoreRows] = React.useState(() => readListScrollState(scrollRestoreKey)?.rows ?? null);
   const [loadedWindows, setLoadedWindows] = React.useState<number | null>(null);
   const infiniteAppendSkipRef = React.useRef<number | null>(null);
