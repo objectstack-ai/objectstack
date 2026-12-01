@@ -8703,8 +8703,9 @@ export class ObjectStackClient {
      * declared by `RecordPageRequestSchema` / `RecordPageResponseSchema`
      * (`@objectstack/spec/api`): the record, the count and first rows of each
      * related list `request.related` names, and — when asked — the record's
-     * field projection, its record-grained access decisions and its approval
-     * state, in one round trip. Each part is the answer of the read it replaces
+     * field projection, its record-grained access decisions, its approval
+     * state and its data lock (`request.dataLock`, the answer of
+     * `data.getRecordLock`, #38995), in one round trip. Each part is the answer of the read it replaces
      * for the same caller; a part whose read refused carries `error` instead.
      * A record that is absent or that the caller cannot read rejects with the
      * record read's 404.
