@@ -110,7 +110,9 @@ describe('view-config-adapter', () => {
       expect(back.kanban).toEqual({ groupByField: 'stage' });
     });
 
-    it('preserves a form view through draft and back', () => {
+    // ADR-0159 D7: the body still round-trips whole, but the draft is a list
+    // draft (no form view kind is produced); the view door judges the body.
+    it('preserves a form-typed view body through draft and back, as a list draft', () => {
       const view = {
         id: 'lead_form',
         label: 'Lead Form',
@@ -118,7 +120,7 @@ describe('view-config-adapter', () => {
         sections: [{ label: 'Basics', fields: ['name'] }],
       };
       const draft = runtimeViewToInspectorDraft(view, 'crm_lead');
-      expect(draft.viewKind).toBe('form');
+      expect(draft.viewKind).toBe('list');
       const back = inspectorDraftToRuntimeView(draft);
       expect(back.id).toBe('lead_form');
       expect(back.label).toBe('Lead Form');
