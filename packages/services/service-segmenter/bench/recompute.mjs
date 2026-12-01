@@ -11,8 +11,12 @@
  * `fuse()`), with the knowledge service's first-round ask
  * (`SEARCH_FIRST_ROUND_FACTOR` in `@objectstack/service-knowledge`):
  *
- * - Each leg ranks at most `topK × firstRoundFactor` passages (8 × 5 = 40, the
- *   ask of a scoped or filtered search's first round).
+ * - Each leg ranks at most `topK × firstRoundFactor` passages (8 × 5 = 40).
+ *   The knowledge service asks that many in a search's first round when the
+ *   search is grouped or permission-filtered (`widened = byRecord ||
+ *   filtered` in `knowledge-service-search.ts`), whatever its scope; an
+ *   ungrouped search by the system asks `topK` (8). The run models the grouped
+ *   search the first measurement ran (`groupBy: "clause_hash"`).
  * - The vector leg is the holder's ranked ids as the store answered them.
  * - The keyword leg: a passage holding a term is a candidate; its score sums,
  *   over the terms it holds, `ln(1 + (n − d + 0.5) / (d + 0.5))`, where `n`

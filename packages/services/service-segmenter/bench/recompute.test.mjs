@@ -117,7 +117,7 @@ describe('E0 recompute — the arithmetic under the rows', () => {
     const base = { inScope: null, inScopeCount: 4, limit: 40 };
     expect(ids(keywordLeg(corpus, ['年假', '病假'], { ...base, vectorRank: null }))).toEqual(['c', 'a', 'b']);
     expect(ids(keywordLeg(corpus, ['年假', '病假'], { ...base, vectorRank: new Map([[0, 1]]) }))).toEqual(['c', 'b', 'a']);
-    // In scope: the IDF counts only the passages in scope, and a passage out of scope is never ranked.
+    // In scope: a passage out of scope is never ranked (the IDF's own scoping is pinned in the next case).
     const inScope = [true, false, true, true];
     expect(ids(keywordLeg(corpus, ['年假'], { inScope, inScopeCount: 3, vectorRank: null, limit: 40 }))).toEqual(['b', 'c']);
     expect(ids(keywordLeg(corpus, ['年假', '病假'], { ...base, vectorRank: null, limit: 1 }))).toEqual(['c']);
@@ -127,8 +127,32 @@ describe('E0 recompute — the arithmetic under the rows', () => {
     expect(rareIds.map((i) => rare.passages[i].id)).toEqual(['r3', 'r0', 'r1', 'r2']);
   });
 
+  it('counts the IDF over the passages in the question’s scope: scoping it flips which passage leads', () => {
+    // In scope: x holds the rare term 病假, y and z both hold 员工 and 年假. Out of scope: 97 passages holding neither.
+    // Scoped, n = 3: x = ln(1 + 2.5/1.5) = 0.981 beats y = 2 × ln(1 + 1.5/2.5) = 0.940.
+    // Over all 100 passages: x = ln(1 + 99.5/1.5) = 4.210 loses to y = 2 × ln(1 + 98.5/2.5) = 7.398.
+    const passages = [
+      { id: 'x', unit: 'in', clause: 'X', text: '病假工资' },
+      { id: 'y', unit: 'in', clause: 'Y', text: '员工年假' },
+      { id: 'z', unit: 'in', clause: 'Z', text: '员工年假天数' },
+      ...Array.from({ length: 97 }, (_, i) => ({ id: `o${String(i).padStart(2, '0')}`, unit: 'out', text: '无关条款' })),
+    ];
+    const data = checkExport({
+      passages,
+      questions: [{ id: 'q', text: 'q', gold: ['X'], scope: ['in'] }],
+      vectors: [{ question: 'q', unscoped: passages.map((p) => p.id), scoped: ['z', 'y', 'x'] }],
+    });
+    const result = recompute(data, [{ name: 'stub', terms: () => ['员工', '年假', '病假'] }]);
+    const top = (scope) => result.rows.find((r) => r.run === 'keyword only · stub' && r.scope === scope).hits[1];
+    expect([top('scoped'), top('unscoped')]).toEqual([1, 0]);
+    expect(result.warnings).toEqual([]);
+  });
+
   it('orders exactly as today’s fuse() at equal weight', () => {
-    // Today's fuse(), as both stores write it: (1/(k+v) + 1/(k+k')) / (2/(k+1)), ties to the better vector rank, then the id.
+    // A HAND COPY of today's fuse(), transcribed from both stores on main (the libSQL and
+    // PostgreSQL adapters' `fuse`), not an import of it: this package may not import either
+    // adapter. (1/(k+v) + 1/(k+k')) / (2/(k+1)), ties to the better vector rank, then the id.
+    // A change to the stores' fuse() does not red this test; re-read them when one lands.
     const today = (vector, keyword, ids) => {
       const ranks = new Map();
       vector.forEach((i, at) => ranks.set(i, { v: at + 1, k: null }));

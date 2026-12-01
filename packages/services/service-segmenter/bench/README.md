@@ -103,9 +103,14 @@ and `packages/plugins/knowledge-turso/src/turso-adapter.ts`, `keywordTerms()` in
 `packages/core/src/keyword-terms.ts` (the body both stores' `sql.ts` copy), and
 `SEARCH_FIRST_ROUND_FACTOR` in `packages/services/service-knowledge`.
 
-- **Candidates.** Each leg ranks at most `topK × 5` = 40 passages, the knowledge service's
-  first-round ask for a scoped or filtered search; the fused answer is cut to 40 too, and
-  hit@k reads its first `k` clauses.
+- **Candidates.** Each leg ranks at most `topK × 5` = 40 passages; the fused answer is cut
+  to 40 too, and hit@k reads its first `k` clauses. The knowledge service asks 40 in a
+  search's first round when the search is grouped (`granularity: "record"` or a `groupBy`)
+  or permission-filtered (a caller who is not the system): `widened = byRecord || filtered`
+  in `packages/services/service-knowledge/src/knowledge-service-search.ts`. The unit scope
+  plays no part in it, and an ungrouped search by the system asks for 8. The run models
+  the grouped search the first measurement ran (`groupBy: "clause_hash"`), which the fold
+  to clauses matches; `--first-round-factor 1` models the ask of 8.
 - **Keyword leg.** A passage holding a term is a candidate. Its score sums, over the terms it
   holds, `ln(1 + (n − d + 0.5) / (d + 0.5))`: `n` is the number of passages in scope, `d`
   the number of those holding the term — both stores' BM25 IDF, counted per scope. Best
@@ -139,8 +144,10 @@ and `packages/plugins/knowledge-turso/src/turso-adapter.ts`, `keywordTerms()` in
   this script in double precision; ids compare by code unit, as a binary collation does (a
   PostgreSQL database with a linguistic collation can order ties by id differently).
 - **The rest of a search.** No organization filter or metadata `filter`, no permission
-  re-check and no refill round (`SEARCH_REFILL_FACTOR`); the approximate vector index is
-  whatever produced the exported ranking.
+  re-check, no refill round (`SEARCH_REFILL_FACTOR`) and no affinity re-ordering (ADR-0161,
+  the dated note under K1: a source that declares `affinity` re-orders its own hits for the
+  caller, by position, before the cut to `topK`); the approximate vector index is whatever
+  produced the exported ranking.
 
 ## The self-test
 
@@ -160,6 +167,19 @@ platform words move — the pins say so on purpose.
 
 - The holder's run reports the full question set: nothing is held out (holding out is the
   formal evaluation's rule, not this one's).
+- **This hit@1 is not the first measurement's hit@1.** The first measurement (132 questions
+  on a 59,621-clause libSQL source) counted its first column, 「第一条属于正确制度」, at the
+  **policy** level over the 118 questions with a gold policy, and its hit@3 and hit@8 at
+  the **clause** level over the 70 questions with a gold clause. Exported with clause ids,
+  this script counts all three at the clause level over the questions with a gold clause,
+  so its hit@1 and that 79.7% are two different numbers and are not compared.
+- **The second run, at the policy level.** To reproduce that first column, run once more on
+  a second export directory: the same `vectors.json`; `passages.json` with each passage's
+  **policy** id as `clause`; `questions.json` with each question's gold **policies** as
+  `gold` (an empty array for a question without one, so 118 are scored). Read hit@1 of
+  `vector only`, scoped: the first measurement's 79.7% is that cell (94/118). Read only the
+  hit@1 column of that run: folded to policies, its hit@3 and hit@8 count distinct
+  policies, which the first measurement never measured.
 - The platform words were not chosen on this question set as a whole, but two of them, 年假
   and 脱密, are the words the first measurement's two quoted questions lacked; a report on
   the full set says so beside the segmenter rows.
