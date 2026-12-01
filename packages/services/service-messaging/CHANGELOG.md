@@ -1,5 +1,144 @@
 # @objectstack/service-messaging
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
+  
+  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37895
+  
+  <!-- adr-0087: registered action-locations-acted-on -->
+  
+  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  
+  FROM → TO (each action is drawn in exactly the places it was drawn before):
+  
+  - `locations: ['list_toolbar']` → `locations: ['list']`.
+  - `locations: ['list_item']` → `locations: ['record_row']`.
+  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
+  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
+  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
+  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
+  
+  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
+  
+  Also in this change:
+  
+  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
+  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
+  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
+  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
+  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
+  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
+  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
+  
+  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [74a15cb]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fce6f78]
+- Updated dependencies [fe0473d]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [191235b]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [94b3463]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [fd06b7a]
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/platform-objects@19.0.0-next.3
+  - @objectstack/core@19.0.0-next.3
+  - @objectstack/types@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Patch Changes

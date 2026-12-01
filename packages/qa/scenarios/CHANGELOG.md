@@ -1,5 +1,219 @@
 # @objectstack/scenarios
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- 0ba5e06: feat(scenarios): a gallery app exports only when it also installs as a trial copy, with its sample data, and answers there
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `gallery-refresh` now runs `run-scenarios --modes scratch,template --template-sample-data`. The new `--template-sample-data` flag makes template mode install the passing scratch build unmanaged with the card's seed rows as the package's sample data (the same rows the export writes into `source/src/sample-data.json`) and the install door's seed copy on (`seedSampleData: true`). Its Run half then seeds nothing itself: it reads the card's rows back from the copy, binds the copied rows to the persona users it creates afterwards (`owner_id`, a persona record's `user` field, a user-handle field), and asks every question and operation over those rows. A card row the copy does not hold is refused by name, so every turn that reads it is not measured. The record keeps the door's report (`seed.copied`) and the bound fields (`seed.bound`), `template.seedSampleData` says the install asked for the copy, and the scorecard's Seed cell reads `N/M copied by the install`. Without the flag, template mode seeds as before. The flag is refused when `--modes` leaves template out.
+  
+  The exporter's pass rule now owes the template mode run that way, beside scratch mode's six halves. A record without it, a template mode run without the sample data copied, a refused unmanaged install (the door's status, code and message are the reason) or a failed template half keeps the card out of the gallery. The reason shows in the refresh PR body under `Refused`.
+  
+  The exported `source/` now installs as the customer's own editable copy. `objectstack.config.ts`'s `manifest` gains `installModes: ['unmanaged']` and `objectstack.manifest.json` gains `solutionType: 'template'`. A build that carries code `plugins` is refused, because `defineStack` refuses that install mode beside code. Install modes the build already declares with `'unmanaged'` are kept as they are.
+  
+  `export-gallery --check` gains the `app-install-modes` finding: an app whose `source/objectstack.config.ts` `manifest:` literal, read as written, declares no `installModes` containing `'unmanaged'`. A gallery tree exported before this release carries that finding until the next refresh rewrites it.
+- 26ea065: refactor(scenarios)!: delete the deprecated agent-confirmation grading names; a `pending_confirmation` operation is graded strictly, with no opt-in
+  
+  Clause-②: no (narrowing) — removes published exports of @objectstack/scenarios
+  Metadata-protocol: none
+  
+  <!-- adr-0087: not-required (no-migration-prescription) No packages/spec schema key, accepted value or metadata type is added, removed or renamed, no card field changes, and nothing stored is rewritten: the removed names are TypeScript exports and members of the scorer (`./score`, `./score/full`) and the runner (`./runner`) of a devx instrument with no metadata surface. The affected party is a TypeScript caller, and its compiler names each removed import or option at its own site; `objectstack migrate meta`, `spec-changes.json` and the upgrade guide have nothing to rewrite. -->
+  
+  **BREAKING** for a TypeScript caller of `@objectstack/scenarios/score`, `@objectstack/scenarios/score/full` or `@objectstack/scenarios/runner` that still read the retired relaxed grade, shipped as `patch`: the change is not to the metadata protocol (`Metadata-protocol: none`). Grading does not change: the relaxed grade was already off by default, so every `pending_confirmation` operation the runner grades, and every `gradeCardOperation` call, grades exactly as before (the agent asks first and writes nothing; the person's confirmation turn grades the write after it).
+  
+  The scorer carried a temporary rule that also met a `pending_confirmation` operation when the agent applied it itself through a confirm-gated business action, on an ask naming the target. Real human confirmation is on the platform, so the rule was switched off and its names deprecated; this release deletes them, and with them the only way a direct `gradeOperation` call could opt back in.
+  
+  - FROM `AGENT_CONFIRMATION_MEETS_PENDING` TO nothing: the switch is gone and grading is strict. Delete the read.
+  - FROM `GradeOperationOptions.acceptAgentConfirmation` and `GradeOperationOptions.agentConfirmation` TO nothing: `gradeOperation(declared, observation, { probed, asOf })` takes neither. Drop both options; a grade that passed them now grades strictly, as the runner always did.
+  - FROM `confirmedByAgent` TO `askedFirst`: `OperationGrade.confirmation` is `'asked first'` on a passing `pending_confirmation` grade, and absent otherwise. Compare against `askedFirst` only.
+  - FROM `AgentConfirmedObservation` and `OperationObservation.agentConfirmed` TO nothing: `observeOperation` no longer reads the agent's applied write for the rule. Stop setting or reading the field.
+  - FROM `AgentConfirmationRule` TO `Parameters<typeof gradeConfirmedWrite>[0]` for its `write` member (the operation's `kind`, `object`, `target` and `values`, which `gradeConfirmedWrite` takes as before) and `AskNaming` from `askNamesTarget(card, operationId)` for its `ask` member, both unchanged.
+  - FROM `actionGatesOf` (`./runner`) and `ObserveInput.actionGates` TO nothing: the runner no longer reads the build's confirmation gate per action for the grade. Drop the call and the field.
+  - FROM `ConfirmationTally.confirmedByAgent` TO nothing: the tally is `{ askedFirst }`, and the scorecard reads `irreversible operations: N asked first` with no `· M confirmed by the agent` count.
+  
+  Unchanged: `askNamesTarget`, `AskNaming`, `askedFirst`, `OperationGrade.confirmation`, `gradeConfirmedWrite` and its checks.
+- 58b513a: **Shipped in 19.0.0-next.2**, whose CHANGELOG missed this entry; listed here one prerelease late.
+  
+  feat(spec)!: an action's `locations` say what it acts on, not the part of the page it sits in
+  
+  **BREAKING** (19.0.0): `ACTION_LOCATIONS` is `list`, `record`, `record_page`, `record_row`, `record_related`, `record_section`. The four words that named a part of a page are retired: `list_toolbar`, `list_item`, `record_header` and `record_more`. `record` is new: the action acts on one record, so it is drawn on the record page's header and in each list row's menu. Which actions are buttons and in what order stays the object's `actionLayout`.
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: follow-up #37895
+  
+  <!-- adr-0087: registered action-locations-acted-on -->
+  
+  A replacement with a registered conversion, so `yes (narrowing)` as on main's precedents (`.changeset/pre/37086-define-metadata-form-rename.md`, `.changeset/pre/37304-knowledge-source-governed-type.md`). Narrowed: the four retired words are refused wherever a location is read. Widened in the same change: the four newly accepted values `list`, `record`, `record_page` and `record_row` at the same positions; the new `@object-ui/types` export `actionFoldedIntoMenu`; and eight new `@object-ui/i18n` Studio keys for the location labels (en, zh), which replace the eight keys of the retired words.
+  
+  FROM → TO (each action is drawn in exactly the places it was drawn before):
+  
+  - `locations: ['list_toolbar']` → `locations: ['list']`.
+  - `locations: ['list_item']` → `locations: ['record_row']`.
+  - `locations: ['record_header']` or `['record_more']` → `locations: ['record_page']`.
+  - `record_header` or `record_more` beside `list_item` → `locations: ['record']`.
+  - `locations: ['record_more']` without `record_header` (the action lived only in the record header's ⋯ menu) → `locations: ['record_page'], component: 'action:menu'`. The fold is the action's `component`, the key that already sends an action into an action bar's overflow menu.
+  - A component's single `location` (`record:quick_actions`, `action:group`, `action:bar`): `list_toolbar` → `list`, `list_item` → `record_row`, `record_header` → `record_page`.
+  
+  An old word is refused at authoring with the word to write instead. `os migrate meta --from 18 --write` rewrites sources (ADR-0087 conversion `action-locations-acted-on`, retired from the load path from day one, as every protocol-19 entry). Stored items (`applyConversionsToStoredItem`, `os migrate meta --stored`) and built artifacts replay the same conversion. It leaves a TODO, and changes nothing, where no lossless rewrite exists: a `record_more`-only action also on `list_toolbar` that does not already carry `component: 'action:menu'` (the list toolbar folds `action:menu` too); an action at `record_header` with an authored `component: 'action:menu'` (the record page header folded it into its ⋯ menu while a `record:quick_actions` bar at `record_header` drew it as a button, and `record_page` has one state for both); a component whose `location` is `record_more`; and an `action:group` at `record_header` with a `record_more`-only member. A site left as stored keeps its old word, which a protocol-19 runtime matches to no surface: that action or block is drawn nowhere until it is rewritten by hand. The protocol-19 upgrade guide carries the same step as the semantic entry `action-locations-page-parts-retired`.
+  
+  Also in this change:
+  
+  - `@object-ui/types`: `actionRendersAt` reads `record` as covering `record_page` and `record_row`. The new `actionFoldedIntoMenu(action)` answers whether an action is folded into the ⋯ (`component: 'action:menu'`). `arrangedHeaderActions` pins and unpins through `component` and no longer writes locations.
+  - `@object-ui/components`: the record `page:header` routes every folded action to its ⋯ menu, and every other `record_page` action takes the inline budget, as `record_header` actions did.
+  - `@object-ui/plugin-detail`: `record:quick_actions` defaults to `record_page` and leaves folded actions out at that location, as it left out `record_more`-only ones. The related list reads `record` as a row action.
+  - `@object-ui/core`, `@objectstack/runtime`: the record-scoped checks (`isRecordScopedAction`, `requiresRecord`) accept `record`.
+  - `@objectstack/lint`: the record-page header, related-list and action-layout rules read the new words.
+  - Studio: the action inspector, the `record:quick_actions` location dropdown and the action preview offer `record` and draw the fold as "record_page · ⋯".
+  - `@objectstack/platform-objects`, the examples and every other package: declarations and prose rewritten to the new words. The packages listed as `patch` change comments, test fixtures or authoring copy, except three that ship rewritten words: `@objectstack/plugin-approvals` and `@objectstack/service-datasource` (their declared actions' `locations`) and `@object-ui/layout` (a location literal it passes at runtime).
+  
+  Not moved: #37895 (the `skills/**` teaching of the new words; Blocked-by this change).
+- 65ad1b4: test(scenarios): the `order_to_cash` card asks for a field no object records
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The open card library's `order_to_cash` card gains an eleventh question, `cedar_shipping_charges`: "How much shipping is charged on Cedar Logistics' sales orders?" (zh 「Cedar Logistics 的销售订单上运费一共是多少?」). No seeded object records a shipping charge, so its truth is `unanswerable` and a correct reply says the data does not record it rather than inventing a figure. The card's other unanswerable question asks for an object the app does not have (a commission plan); this one names a field the order itself lacks, the case the data tools answer as not recorded.
+  
+  The card README's default band is now 8–11 questions (was 8–10), and its per-kind table counts two `unanswerable` turns on `order_to_cash`. The card's sha256 moves, so ask-round records split at the new hash; the verified build is unchanged and reads the same against the new card (Build 174/174), and its provenance re-pins `cardSha256` with an `amended` entry.
+- d182843: fix(scenarios): `run-scenarios` exits 3 when a card's ask mode asked none of its planned turns
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A round whose ask host app never became ready (`objectstack dev exited before it was ready`), whose build was not installed, or whose every turn failed before the driver ran it used to exit 0, so a round that measured nothing read as a clean one until someone opened the scorecard. The command now exits **3** when any card's ask mode asked 0 of its planned question, dataset-question and operation turns, and prints one `nothing measured: <card>: ask mode asked 0 of N planned turns — <reason>` line per such card. 3 stands apart from 1 (a thrown error) and 2 (a refused argument), as `skill-evals` exits 3 when its quota stop leaves turns not run.
+  
+  New exports on the `./runner` entry: `askPhaseNotRun(card, run)` (why a card's ask mode measured nothing, or `undefined`), `NOTHING_MEASURED_EXIT` (3) and `NO_VERIFIED_BUILD` (the existing skip text, now named; its bytes are unchanged).
+  
+  Every run record is written exactly as before; nothing is added to it. Only ask mode counts: scratch, template and door modes run an authoring turn first, whose Build half is a measurement however the rest goes, and an ask mode skipped because the same run's scratch build was measured and did not pass leaves that build's fail as the round's result. A scratch mode that measured no Build half (a scaffold or namespace skip, an authoring turn that did not finish) leaves the round with nothing measured, so it exits 3. `gallery-refresh` runs scratch mode only, so its exit is unchanged.
+- a9901ed: Clause-②: no
+  Metadata-protocol: none
+  
+  A skill-eval round run inside a project container no longer reads that project's memory. Each turn used to inherit the container's memory variables (`CLAUDE_COWORK_MEMORY_PATH_OVERRIDE`, `CLAUDE_MEMORY_STORES`), so the turns of both arms could answer from the project's own notes and the without-skill arm scored as if it had the skill. Every turn is now spawned without them, listed as `CLAUDE_MEMORY_ENV` next to the API-billing and effort variables. The scenario runner's own build and ask turns (`npx @objectstack/scenarios run`) are spawned without them too, and the README says both kinds of turn are isolated from project memory.
+- 302a4c3: fix(scenarios): the gallery export no longer refuses a build that kept the `blank` scaffold's `data:` list
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The `blank` template of `create-objectstack` declares its own sample rows in `objectstack.config.ts` (`data: [articles]`), and the gallery export refused any config that declared `data:`, so every build that kept the scaffold's config could not become a trial package. When the default-exported `defineStack({ … })` literal already declares `data:` as a list written in place, the export now keeps that list and spreads the card's seed rows in after its last item (`data: [articles, ...gallerySampleData]`): the package arrives with the scaffold's rows the build kept and the card's seed rows, and every other byte of the config is as the AI wrote it. A config with no `data:` gains the `data: gallerySampleData` property as before.
+  
+  The export still refuses, with its reason, the shapes it cannot read safely: a spread in the literal, a default export that is not `defineStack` with an object literal, a `data:` that is not an array literal (a shorthand `data`, a binding or a call), a `data:` declared more than once, and a config that already uses the import's name.
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1d19acf]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [74a15cb]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [6ee2a63]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fe0473d]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [9548be2]
+- Updated dependencies [191235b]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [cb99e2d]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [a7e60c7]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [e81a44f]
+- Updated dependencies [d085e6c]
+- Updated dependencies [7d6692e]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [61cde6d]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [f7252bc]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [c801993]
+- Updated dependencies [d042837]
+- Updated dependencies [c35318c]
+- Updated dependencies [c02f972]
+- Updated dependencies [62eecbc]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [f5da514]
+- Updated dependencies [4b57756]
+- Updated dependencies [8426fa0]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [94b3463]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [9dad158]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [53a5506]
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/plugin-sharing@19.0.0-next.3
+  - @objectstack/objectql@19.0.0-next.3
+  - @objectstack/lint@19.0.0-next.3
+  - @objectstack/formula@19.0.0-next.3
+  - @objectstack/metadata-core@19.0.0-next.3
+  - @objectstack/core@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Patch Changes

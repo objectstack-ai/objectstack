@@ -1,5 +1,163 @@
 # @objectstack/dogfood
 
+## 0.0.55-next.3
+
+### Patch Changes
+
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1d19acf]
+- Updated dependencies [f3028c5]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [74a15cb]
+- Updated dependencies [73ec085]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [6ee2a63]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [ac0f928]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fce6f78]
+- Updated dependencies [fe0473d]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [5797c2a]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [93fa911]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [e81a44f]
+- Updated dependencies [887f4de]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [7d6692e]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [61cde6d]
+- Updated dependencies [ba2d960]
+- Updated dependencies [923c406]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [0771cdd]
+- Updated dependencies [f7252bc]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [d89d3e2]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [94b3463]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [f28091a]
+- Updated dependencies [5ca4e9e]
+- Updated dependencies [2d8b7fa]
+- Updated dependencies [f8dcd3e]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [f72f335]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [d08d2ae]
+- Updated dependencies [560b558]
+- Updated dependencies [53a5506]
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/plugin-sharing@19.0.0-next.3
+  - @objectstack/objectql@19.0.0-next.3
+  - @objectstack/runtime@19.0.0-next.3
+  - @objectstack/service-automation@19.0.0-next.3
+  - @objectstack/service-analytics@19.0.0-next.3
+  - @objectstack/mcp@19.0.0-next.3
+  - @objectstack/service-storage@19.0.0-next.3
+  - @objectstack/formula@19.0.0-next.3
+  - @objectstack/plugin-security@19.0.0-next.3
+  - @objectstack/verify@19.0.0-next.3
+  - @objectstack/platform-objects@19.0.0-next.3
+  - @objectstack/plugin-approvals@19.0.0-next.3
+  - @objectstack/service-datasource@19.0.0-next.3
+  - @objectstack/service-messaging@19.0.0-next.3
+  - @objectstack/metadata-core@19.0.0-next.3
+  - @objectstack/plugin-audit@19.0.0-next.3
+  - @objectstack/types@19.0.0-next.3
+  - @objectstack/metadata@19.0.0-next.3
+  - @objectstack/plugin-auth@19.0.0-next.3
+  - @objectstack/example-crm@4.0.107-next.3
+  - @objectstack/example-multi-package@0.0.14-next.3
+  - @objectstack/example-showcase@0.3.29-next.3
+  - @objectstack/connector-mcp@19.0.0-next.3
+  - @objectstack/connector-openapi@19.0.0-next.3
+  - @objectstack/connector-rest@19.0.0-next.3
+  - @objectstack/plugin-email@19.0.0-next.3
+  - @objectstack/plugin-pinyin-search@19.0.0-next.3
+  - @objectstack/plugin-webhooks@19.0.0-next.3
+  - @objectstack/trigger-record-change@19.0.0-next.3
+  - @objectstack/trigger-schedule@19.0.0-next.3
+
 ## 0.0.55-next.2
 
 ### Patch Changes

@@ -35,6 +35,7 @@
  * this module.
  */
 
+import { judgeClosedStateByIdWrite, judgeClosedStatePredicateWrite } from './closed-state-lock.js';
 import { normalizeFilterComparandTypes } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineDeleteOptions, FilterCondition, HookContext, QueryAST } from '@objectstack/spec/data';
 import type { InternalFieldEvaluationOptions, InternalFieldEvaluationQuery } from '@objectstack/spec/contracts';
@@ -130,12 +131,18 @@ export interface DeleteAndAggregateHost {
   expandSearchOnOptions: ObjectQLClass['expandSearchOnOptions'];
   /** The engine itself: a moved body reads `this.facade` where the method read a bare `this` (#30020). */
   readonly facade: ObjectQLClass;
+  /** [ADR-0162 D8] The caller's locale and translator, which the closed-state refusal's sentence is worded in. */
+  validationMessageContext: ObjectQLClass['validationMessageContext'];
   getDriver: ObjectQLClass['getDriver'];
   getSummaryDescriptors: ObjectQLClass['getSummaryDescriptors'];
   hasHooksFor: ObjectQLClass['hasHooksFor'];
   inAfterAbortUnit: ObjectQLClass['inAfterAbortUnit'];
   invalidateOrganizationProbe: ObjectQLClass['invalidateOrganizationProbe'];
   readonly logger: ObjectQLClass['logger'];
+  /** [ADR-0162 D10] The caller's read door on a named master (the closed-state lock). */
+  masterDetailHeadersCallerReads: ObjectQLClass['masterDetailHeadersCallerReads'];
+  /** [ADR-0162 D4] The tenancy posture, read by the closed-state lock's line probe. */
+  resolveEnginePosture: ObjectQLClass['resolveEnginePosture'];
   openRecycleBinCapture: ObjectQLClass['openRecycleBinCapture'];
   opensAfterAbortUnit: ObjectQLClass['opensAfterAbortUnit'];
   planCascadeAtomicity: ObjectQLClass['planCascadeAtomicity'];
@@ -159,7 +166,7 @@ export interface DeleteAndAggregateHost {
 /** The bodies of the "Delete, count, aggregate and execute" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class DeleteAndAggregateFacet {
   /** The body of `ObjectQL#delete`; the method's docblock there is its contract. */
-  static async delete(this: Pick<DeleteAndAggregateHost, '_registry' | 'assertBulkPerRowHookBudget' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'cascadeDeleteRelations' | 'cascadeIssuedDeletes' | 'claimReferentialCascadeDelete' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'getDriver' | 'getSummaryDescriptors' | 'hasHooksFor' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'openRecycleBinCapture' | 'opensAfterAbortUnit' | 'planCascadeAtomicity' | 'publishBulkDataEvent' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveObjectName' | 'summaryForeignKeyColumns' | 'transaction' | 'triggerHooks' | 'warnCascadeNotAtomic' | 'withResolvedWhere'>, object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability): Promise<boolean | number> {
+  static async delete(this: Pick<DeleteAndAggregateHost, '_registry' | 'assertBulkPerRowHookBudget' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildSession' | 'buildUser' | 'cascadeDeleteRelations' | 'cascadeIssuedDeletes' | 'claimReferentialCascadeDelete' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'getDriver' | 'getSummaryDescriptors' | 'hasHooksFor' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'openRecycleBinCapture' | 'opensAfterAbortUnit' | 'planCascadeAtomicity' | 'publishBulkDataEvent' | 'publishDataEvent' | 'realtimeService' | 'recomputeSummaries' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveEnginePosture' | 'resolveObjectName' | 'summaryForeignKeyColumns' | 'transaction' | 'triggerHooks' | 'validationMessageContext' | 'warnCascadeNotAtomic' | 'withResolvedWhere'>, object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability): Promise<boolean | number> {
     object = this.resolveObjectName(object);
     // [#22782, #34412] An aborting `afterDelete`, or a refusal after a `beforeDelete` hook's
     // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -503,6 +510,13 @@ export class DeleteAndAggregateFacet {
         // `bindPreImage`'s never-fabricate rule (#4649/#4775) is unchanged and
         // still the reason the binding goes through it rather than around it.
         bindPreImage(priorRecord);
+        // [ADR-0162 D4, D6, D10] The closed-state lock, on the row as stored,
+        // after the gates and before the before-phase hooks. A cascade leg
+        // (`referentialCascadeDelete`) is not judged again: its root judged
+        // the whole set the cascade removes, where the set was planned.
+        if (referentialCascadeDelete !== true) {
+          await judgeClosedStateByIdWrite.call(this, { object, verb: 'delete', prior: priorRecord, context: opCtx.context });
+        }
         await this.triggerHooks('beforeDelete', hookContext);
         // [#6752] The retired lever, refused — the `update()` twin's check,
         // verbatim, because the rule is now ONE rule: a by-id target is
@@ -565,6 +579,26 @@ export class DeleteAndAggregateFacet {
         // `where: {}` is a REAL (match-all) query and stays on the per-row
         // authorize path; only an absent or `null` predicate is unscoped.
         // `update()`'s predicate branch carries the identical check (#9974).
+        // [ADR-0162 D4, D10] The closed-state lock over every row the composed
+        // predicate reaches, whole, before any hook runs (the unscoped-multi
+        // dispatch below included) and before any row is removed. Where the
+        // store cannot run the line probe it is answered from the one read of
+        // the doomed rows the hooks below are served from (`readDoomed`).
+        const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
+        let doomedRead: Record<string, unknown>[] | undefined;
+        const readDoomed = async (): Promise<Record<string, unknown>[]> => {
+          // [#21613] Each doomed row is its per-row `previous`: declared set.
+          doomedRead ??= rowsWithDeclaredColumnsOnly(
+            (await driver.find(object, ast, preOpts) as Record<string, unknown>[]) ?? [],
+            declaredDeleteColumns,
+          );
+          return doomedRead;
+        };
+        if (referentialCascadeDelete !== true) {
+          await judgeClosedStatePredicateWrite.call(this, {
+            object, verb: 'delete', ast, driverOptions: preOpts, context: opCtx.context, readMatchedRows: readDoomed,
+          });
+        }
         const rawWhere = (hookContext.input.options as { where?: unknown } | undefined)?.where;
         if (rawWhere === undefined || rawWhere === null) {
           await this.dispatchUnscopedMultiWriteHooks('beforeDelete', object, hookContext);
@@ -580,12 +614,7 @@ export class DeleteAndAggregateFacet {
         // rows: they are its scope check and its per-row realtime events.
         const cascadeBatch = referentialCascadeDelete === true;
         if (perRowBeforeHooks || perRowAfterHooks || cascadeBatch) {
-          const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
-          // [#21613] Each doomed row is its per-row `previous`: declared set.
-          const doomed = rowsWithDeclaredColumnsOnly(
-            (await driver.find(object, ast, preOpts) as Record<string, unknown>[]) ?? [],
-            declaredDeleteColumns,
-          );
+          const doomed = await readDoomed();
           predicateMatchedRows = doomed;
           // [ruling 6893104201 point (2)] The read ran through the AST the
           // middleware chain composed for this delete, so it is the caller's
@@ -686,7 +715,7 @@ export class DeleteAndAggregateFacet {
               let cascadeChildVanished = false;
               const runByIdDelete = async (writeContext?: ExecutionContext) => {
                 const bin = this.openRecycleBinCapture(object, hookContext.input.id as string | number, writeContext, options?.multi === true || permanent);
-                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected)
+                await this.cascadeDeleteRelations(object, [hookContext.input.id as string | number], writeContext, 0, bin?.onCollected, [hookContext.input.id as string | number])
                   .catch((e: unknown) => { throw cascadeStoppedRefusal(e, object); });
                 // [ADR-0131 D9] The entry's organization, when neither the record
                 // nor the context names one, is the engine's own system-insert

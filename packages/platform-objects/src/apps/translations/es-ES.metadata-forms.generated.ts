@@ -445,6 +445,10 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Condición de solo lectura en la interfaz para todo el registro",
         helpText: "Predicado CEL sobre el registro (p. ej. record.status in ['confirmed', 'done']): mientras sea TRUE, nadie puede editar ningún campo de un registro existente en la consola (el diálogo de edición, la página del registro, las cuadrículas, el kanban, el arrastre del calendario y del Gantt, la hoja de horas); el diálogo de creación de un registro nuevo no se evalúa. Un campo que declara su propio bloqueo manual (uiReadonly activado, o uiReadonlyWhen) se juzga por él, así que uiReadonlyWhen: false en un campo lo mantiene editable; uiReadonly desactivado no cuenta y el campo sigue este bloqueo. Las acciones, las importaciones, la API y los flujos siguen escribiendo todos los campos, juzgados por las validaciones del objeto. Lee las columnas propias del registro. El asistente integrado que actúa por una persona aún no lo respeta."
       },
+      closedStates: {
+        label: "Estados cerrados",
+        helpText: "Estados en los que un registro está cerrado, como un mapa de un campo de selección de valor único de este objeto a la lista de sus valores de opción que cierran el registro, p. ej. { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }. Mientras un registro está cerrado, nadie salvo el sistema puede editarlo ni eliminarlo, ni añadir, editar, mover o quitar sus líneas. Cada campo debe declarar sus propias opciones; cada valor debe ser una de ellas y figurar una sola vez. Un campo u opción indicado aquí no se puede eliminar ni cambiar de tipo hasta que se quite de este mapa."
+      },
       activityMilestones: {
         label: "Hitos de actividad",
         helpText: "Entradas de la cronología que se disparan cuando un campo alcanza un valor (ADR-0052 §5b.2): cuando una actualización cambia el campo vigilado a ese valor, el plugin de auditoría escribe el resumen del hito en la cronología de actividad del registro en lugar de la entrada de cambio de campo. Gana el primer hito que coincide."

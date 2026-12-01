@@ -1,5 +1,134 @@
 # @objectstack/driver-sql
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- 88ae2f9: fix(driver-sql): a plain index MySQL refuses to key is logged and the sync goes on, so the object's remaining boot steps run
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  MySQL refuses a TEXT column in a key without a key length (`ER_BLOB_KEY_WITHOUT_LENGTH`) and a key part wider than 3072 bytes (`ER_TOO_LONG_KEY`). A UNIQUE index past that refusal is carried on a hash shadow; a plain (non-unique) index has no such route. Schema sync logged the refusal and then threw it, and no caller between it and the per-object boot loop caught the throw. So on every boot, for that object, every index declared after the refused one was never attempted, and the old-key index retirement, the drift reconcile and report, the canonical datetime/time/json/boolean backfills and the MySQL `TIMESTAMP`/`TIME` widenings were all skipped, while the boot counted a schema-sync failure.
+  
+  The shape that reaches it is an upgrade: a column created as TEXT before its field declared a `maxLength` stays TEXT, so a release that adds the bound and a plain index over that column hits the refusal.
+  
+  FROM: the refusal is logged at `error` and thrown, and the object's remaining steps are skipped. TO: the refusal is logged at `error` once, on the durability channel, with the same field-level remedy, and the sync goes on. The index is still not created and still not substituted (no prefix index, no shadow column); the drift report still lists it as missing. A UNIQUE index that the hash-shadow route could not carry still throws, as before. PostgreSQL and SQLite never refuse these keys and are unchanged.
+  
+  To build the refused index, convert the column to `varchar(n)` by hand (the remedy the log line names) and let the next boot create it.
+- 4ebe9a1: fix(driver-sql): a boolean field declaring the string `'false'` / `'true'` as its default no longer reads as schema drift on SQLite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The schema sync stores a boolean column's literal DEFAULT in the boolean's own spelling: on SQLite, `'0'` for `defaultValue: 'false'` and `'1'` for `defaultValue: 'true'`, on both Turso faces. The drift differ compared a string declaration as text, so such a column was reported as `default_mismatch` / `set_column_default` on every drift read (the boot drift warning and `os migrate plan`), and `os migrate apply` wrote the same DEFAULT again without clearing the entry. On a `boolean` or `toggle` column the differ now reads the exact strings `'true'` and `'false'` as the booleans they spell. A column whose DEFAULT really differs from the declaration is still reported, and one apply clears it.
+- e78d743: fix(driver-sql): an array insert of more than 500 rows no longer throws on SQLite
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `engine.insert(object, rows)` hands an array to the driver's `bulkCreate`, which sent the whole batch as one INSERT. SQLite refuses one INSERT past either of two bounds: 500 rows (`too many terms in compound SELECT`) or 32766 bound values, rows times columns (`too many SQL variables`, reached first on an object of more than 65 columns). So a batch past them threw on SQLite and on no other dialect. A REST `createMany` reaches it when `batch.maxBatchSize` is raised above 500 (it allows up to 1000), and so does any in-process `insert` of a larger array.
+  
+  On SQLite, a batch past either bound now goes as several INSERTs, in row order, inside one transaction (a savepoint of the caller's transaction when one is passed). The batch keeps every guarantee it had: all rows land or none do, the auto-number values are reserved once for the whole batch before the transaction opens and are dealt in row order, and a failed batch burns its reserved numbers exactly as a failed single INSERT does. A batch within both bounds is still sent as one INSERT with no transaction, and other dialects are unchanged.
+  
+  What to do: nothing. Callers that split their own arrays to stay under 500 rows on SQLite may stop.
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [74a15cb]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fe0473d]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [191235b]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [94b3463]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [fd06b7a]
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/core@19.0.0-next.3
+  - @objectstack/types@19.0.0-next.3
+  - @objectstack/observability@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Patch Changes

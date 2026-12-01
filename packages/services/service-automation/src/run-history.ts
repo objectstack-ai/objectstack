@@ -317,7 +317,7 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
 }
 
 /** The body of {@link AutomationEngine.getRun}, moved unedited; that method's docblock is its contract. */
-export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string): Promise<ExecutionLogEntry | null> {
+export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
     // LAST entry wins, not the first: a run that pauses and later finishes
     // records TWO entries under the same run id ('paused', then
     // 'completed'/'failed'/'cancelled'). Scanning forwards returned the stale
@@ -331,7 +331,8 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     if (inMem) return inMem;
     // Durable fallback: after a restart (or ring-buffer eviction) the run's
     // terminal history row still answers "what happened, at which node?".
-    // Best-effort — a store failure degrades to "not found", never throws.
+    // Best-effort — a store failure degrades to "not found" and does not
+    // throw, except on a strict read, which rethrows it to its caller.
     if (this.store?.loadTerminal) {
         try {
             const rec = await this.store.loadTerminal(runId);
@@ -352,12 +353,19 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
             // remedy is propagation, a return-contract change outside
             // #6499's scope, so the record says the degradation out loud.
             this.logger.warn(
-                `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to null, so ` +
-                    `the caller sees exactly what it would see if the run had never run and cannot tell ` +
-                    `the two apart. The terminal row, if one exists, is untouched. Fix the store failure ` +
-                    `in this record's meta.`,
+                options?.strict
+                    ? `[Automation] durable run lookup failed for '${runId}' — this strict read throws the ` +
+                        `failure to its caller. The terminal row, if one exists, ` +
+                        `is untouched. Fix the store failure in this record's meta.`
+                    : `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to null, so ` +
+                        `the caller sees exactly what it would see if the run had never run and cannot tell ` +
+                        `the two apart. The terminal row, if one exists, is untouched. Fix the store failure ` +
+                        `in this record's meta.`,
                 describeThrownForLog(err),
             );
+            // [ADR-0162 Execution item 8] A strict read is one a caller decides
+            // on: the store's failure is its answer, not "no such run".
+            if (options?.strict) throw err;
         }
     }
     // [#8050] …and the PAUSED fallback, so run-detail and `listRuns` answer
@@ -384,12 +392,17 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
             // FUNCTIONAL, so `warn`. The suspension row is intact and the
             // run stays parked and resumable; what degrades is this read.
             this.logger.warn(
-                `[Automation] durable paused-run lookup failed for '${runId}' — this read DEGRADES to null, ` +
-                    `so a run that is parked and resumable reports as if it had never run, and the caller ` +
-                    `cannot tell the two apart. The suspension row is untouched. Fix the store failure in ` +
-                    `this record's meta.`,
+                options?.strict
+                    ? `[Automation] durable paused-run lookup failed for '${runId}' — this strict read throws ` +
+                        `the failure to its caller. The suspension row is ` +
+                        `untouched. Fix the store failure in this record's meta.`
+                    : `[Automation] durable paused-run lookup failed for '${runId}' — this read DEGRADES to null, ` +
+                        `so a run that is parked and resumable reports as if it had never run, and the caller ` +
+                        `cannot tell the two apart. The suspension row is untouched. Fix the store failure in ` +
+                        `this record's meta.`,
                 describeThrownForLog(err),
             );
+            if (options?.strict) throw err;
         }
     }
     return null;
