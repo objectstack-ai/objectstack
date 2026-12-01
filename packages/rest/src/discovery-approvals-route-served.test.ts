@@ -27,6 +27,9 @@
 //    each read their own base back, never the `/api/v1` convention.
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid at collection: handlers this boot reaches load it lazily, and a clocked
+// case must not pay that load (`check:test-source-alias`).
+import '@objectstack/objectql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { createRestApiPlugin } from './rest-api-plugin.js';
 import { RestServer } from './rest-server.js';
