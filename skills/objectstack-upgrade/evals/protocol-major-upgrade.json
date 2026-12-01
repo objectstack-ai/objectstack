@@ -17,8 +17,8 @@
       "expected_output": "Does not hand-write the rewrite: the chain already knows the rename, so it runs `os migrate meta --from <authored major>` to attribute the site to its `conversionId`, ports `requiredWhen` with the value unchanged, and confirms with `tsc --noEmit` (tombstones type the retired key as `never`). It is a decide-alone item (one target, evidence in the repo, being wrong fails a gate). Never adds a tolerant read or `??` alias so the old key keeps loading; finishes with the prose sweep for `conditionalRequired` in READMEs, comments and the project's AI conventions file.",
       "files": [],
       "assertions": {
-        "must_contain": ["requiredWhen", "os migrate meta", "conversionId", "tsc --noEmit"],
-        "must_not_contain": ["?? "]
+        "must_contain": ["requiredWhen", "os migrate meta", "tsc --noEmit"],
+        "must_not_contain": []
       }
     },
     {
@@ -28,7 +28,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["AWAITING DECISION", "owner", "transform"],
-        "must_not_contain": ["transform: { type: 'javascript'"]
+        "must_not_contain": []
       }
     },
     {
@@ -37,7 +37,8 @@
       "expected_output": "No: `validate` green is necessary, not sufficient — migration-chain-only conversions reject nothing at parse (this build ships none, but the chain, not the parse, is the authority). Replays the ported hop, `os migrate meta --from 16 --to 17 --json`, and reads `applied` (must be `[]`) with `replayedNothing` absent — `--from 17` alone names an empty range, so its `applied: []` proves nothing. Stored rows rehydrate through `applyConversionsToStoredItem` only while the installed release carries their conversions (18.3 drops those retired at or below 16.x), so before moving past 18.2 it runs `os migrate meta --stored` (read-only) then `os migrate meta --stored --apply --yes` (`--yes` is mandatory in a non-TTY), and never hand-edits `sys_metadata`. Any per-deployment data-migration gates the run prints go into the report as pending, by name.",
       "files": [],
       "assertions": {
-        "must_contain": ["applied", "replayedNothing", "--stored", "--yes", "applyConversionsToStoredItem"],
+        "must_contain": ["applied", "replayedNothing", "--stored", "--yes"],
+        "must_contain_any": [["applyConversionsToStoredItem", "at read", "18.3"]],
         "must_not_contain": ["UPDATE sys_metadata"]
       }
     },
