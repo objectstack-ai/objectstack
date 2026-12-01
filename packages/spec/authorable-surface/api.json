@@ -972,6 +972,8 @@
     "api/GetRecordFieldAccessResponse:readable",
     "api/GetRecordFieldAccessResponse:recordId",
     "api/GetRecordFieldAccessResponse:writable",
+    "api/GetRecordLocksRequest:recordIds",
+    "api/GetRecordLocksResponse:records",
     "api/GetRunRequest:name",
     "api/GetRunRequest:runId",
     "api/GetRunResponse:data",

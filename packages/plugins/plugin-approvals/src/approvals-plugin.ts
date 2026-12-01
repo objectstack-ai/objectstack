@@ -35,6 +35,7 @@ import {
   bindRecordDeleteCancelHook,
   unbindAllHooks,
 } from './lifecycle-hooks.js';
+import { bindRecordLockProducer, unbindRecordLockProducer } from './record-lock-producer.js';
 import { bindSnapshotRedactionMiddleware } from './payload-redaction-middleware.js';
 import { bindSnapshotPredicateGuard } from './payload-predicate-guard.js';
 import { bindRequestChildReadGates, bindRequestReadGate } from './request-read-gate.js';
@@ -415,6 +416,7 @@ export class ApprovalsServicePlugin implements Plugin {
     if (!this.options.disableAutoHooks) {
       try {
         unbindAllHooks(engine);
+        unbindRecordLockProducer(engine);
         // [#23618] The refusal's title is narrowed by the writer's served fields,
         // through the same lazily-resolved authority the snapshot redaction reads.
         // …and it is worded in the writer's locale, with the object's label in
@@ -423,6 +425,10 @@ export class ApprovalsServicePlugin implements Plugin {
         // Ruling A on the record-page edit card: a locked master's detail rows
         // refuse insert / update / delete as well.
         bindDetailRowLockHook(engine, ctx.logger, i18nService);
+        // [ADR-0162 D9] The data layer's one lock read asks this plugin which
+        // records an approval holds, through the engine's internal producer
+        // slot: bound beside the two locks it describes, cleared with them.
+        bindRecordLockProducer(engine);
         bindRecordDeleteCancelHook(engine, this.service, ctx.logger);
         bindDelegationWriteGuard(engine, ctx.logger);
         // [#10749] Generic-door snapshot redaction. Registered here so the
@@ -786,6 +792,7 @@ export class ApprovalsServicePlugin implements Plugin {
     }
     if (this.engine) {
       try { unbindAllHooks(this.engine); } catch { /* ignore */ }
+      try { unbindRecordLockProducer(this.engine); } catch { /* ignore */ }
     }
   }
 

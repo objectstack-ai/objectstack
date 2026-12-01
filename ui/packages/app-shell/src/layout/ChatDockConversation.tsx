@@ -117,6 +117,13 @@ export interface ChatDockConversationProps {
    * (`useChatConversation`'s `activeRecord`). Absent → the thread reads it.
    */
   activeRecord?: ServerConversation;
+  /**
+   * objectstack#38463 — the answer's in-app links open in a new tab, so the
+   * conversation stays where it is (the page passes it; ChatPane's
+   * `openLinksInNewTab`). Absent → same-tab navigation, the drawer's ui
+   * ADR-0057 A3 behaviour.
+   */
+  openLinksInNewTab?: boolean;
 }
 
 const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
@@ -164,6 +171,7 @@ export function ChatDockConversation({
   historyRowFilter,
   renderEmptyState,
   activeRecord,
+  openLinksInNewTab,
 }: ChatDockConversationProps) {
   const { agents, isLoading, error } = useAgents({ apiBase });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
@@ -475,6 +483,7 @@ export function ChatDockConversation({
             // a recent conversation opens here, as a history row does. A host
             // with its own start keeps the chat's built-in empty state.
             emptyConversation={renderEmptyState ? undefined : emptyConversation}
+            openLinksInNewTab={openLinksInNewTab}
           />
           )}
         </div>

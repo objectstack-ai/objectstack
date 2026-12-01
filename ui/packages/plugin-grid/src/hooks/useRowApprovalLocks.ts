@@ -30,6 +30,16 @@
  * this says). A 501 (no approvals service in this deployment) is latched and
  * the read is not sent again, like the record page's.
  *
+ * No read is sent at all once discovery has answered without
+ * `routes.approvals` (objectstack#38849): the server advertises that key
+ * exactly when it serves the approvals doors (ADR-0076 D12), so a deployment
+ * with no approvals service never sees the request, and the browser never
+ * logs the 501 as a failed resource (no script can silence that line once the
+ * request is sent). Until discovery answers, the read goes out as before: the
+ * adapter's reads wait on the same discovery round trip, so by the time rows
+ * are on screen to select, the answer is in. The latched 501 stays as the
+ * fallback for a document that says more than the server serves.
+ *
  * A read that answers re-renders the host (objectstack#35689), so what the
  * grid already says of the selected cell (its `aria-readonly`) follows the
  * lock without waiting for the reader to move: `isLocked`, and the value this
@@ -44,7 +54,13 @@
  */
 import * as React from 'react';
 import { APPROVAL_RECORD_LOCKS_MAX_RECORD_IDS } from '@objectstack/spec/contracts';
-import { SchemaRendererContext, resolveApprovalLock, useDataInvalidation } from '@object-ui/react';
+import {
+  SchemaRendererContext,
+  isRouteWithheld,
+  resolveApprovalLock,
+  useDataInvalidation,
+  useDiscovery,
+} from '@object-ui/react';
 
 /** Set once a lock read answered 501: the deployment runs no approvals service. */
 let approvalsServiceAbsent = false;
@@ -91,6 +107,11 @@ function payloadOf(body: any): any {
 
 export function useRowApprovalLocks(objectName: string | undefined): RowApprovalLocks {
   const apiFetch = React.useContext(SchemaRendererContext)?.apiFetch;
+  // Read at probe time through a ref, so `probe` keeps its identity when the
+  // discovery document lands.
+  const { discovery } = useDiscovery();
+  const approvalsWithheldRef = React.useRef(false);
+  approvalsWithheldRef.current = isRouteWithheld(discovery, 'approvals');
   // A change to the object (a submit, a recall, a decision) drops every answer,
   // and an answer still on the wire lands in the map it was asked for.
   const invalidation = useDataInvalidation(objectName);
@@ -107,7 +128,7 @@ export function useRowApprovalLocks(objectName: string | undefined): RowApproval
   }, [objectName, invalidation]);
 
   const probe = React.useCallback((recordIds: readonly unknown[]) => {
-    if (!objectName || approvalsServiceAbsent) return;
+    if (!objectName || approvalsServiceAbsent || approvalsWithheldRef.current) return;
     const answers = answersRef.current;
     const wires = wiresRef.current;
     const toAsk = Array.from(new Set(

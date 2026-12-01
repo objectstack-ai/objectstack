@@ -74,9 +74,33 @@ export interface DiscoveryInfo {
   
   /** API capabilities */
   capabilities?: string[];
-  
+
+  /** Where each served HTTP surface is mounted (`ApiRoutes` in `@objectstack/spec`) */
+  routes?: Record<string, string | undefined>;
+
   /** Additional discovery metadata */
   [key: string]: any;
+}
+
+/**
+ * Has discovery ANSWERED that the server does not serve the `key` surface?
+ * (ADR-0076 D12: an optional `routes` key is present exactly when the
+ * surface is served, so a client may skip a request discovery says would
+ * fail.)
+ *
+ * - no document yet (`null`/`undefined`: discovery has not answered, or the
+ *   data source has none) → `false`: nothing is known, keep sending;
+ * - a document with no `routes` map → `false`: it says nothing about routes;
+ * - a `routes` map without a non-empty `key` → `true`.
+ *
+ * Only `true` licenses skipping a request; keep whatever fallback the caller
+ * has for the server's own refusal, since a document can be stale.
+ */
+export function isRouteWithheld(discovery: DiscoveryInfo | null | undefined, key: string): boolean {
+  const routes = discovery?.routes;
+  if (!routes || typeof routes !== 'object') return false;
+  const route = routes[key];
+  return !(typeof route === 'string' && route.length > 0);
 }
 
 /**

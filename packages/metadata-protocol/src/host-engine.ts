@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { IDataEngine, IObjectQLEngine } from '@objectstack/core';
+import type { RecordLock } from '@objectstack/spec/api';
 import type { StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
 import type { PublishedColumnChanges } from './protocol-registry-hydration.js';
 
@@ -75,5 +76,15 @@ export interface MetadataHostEngine extends IDataEngine {
   deferSummaryRecompute?: IObjectQLEngine['deferSummaryRecompute'];
   // Protocol accesses additional engine members structurally; keep it permissive
   // for this relocation (behavior unchanged — the concrete engine is injected).
+  /**
+   * [ADR-0162 D9] The one lock read the data layer owns (`@objectstack/objectql`
+   * `ObjectQL#getRecordLock`), as the caller in `options.context`. Declared
+   * explicitly for the reason `transaction` is; optional because a host may be a
+   * test double or a metadata-only store, and degrading means the data door
+   * answers `501`, never "unlocked".
+   */
+  getRecordLock?(object: string, recordId: string, options?: { context?: any }): Promise<RecordLock | null>;
+  /** [ADR-0162 D9] The page form of {@link getRecordLock}: entry `i` answers `recordIds[i]`. */
+  getRecordLocks?(object: string, recordIds: readonly string[], options?: { context?: any }): Promise<Array<RecordLock | null>>;
   [key: string]: any;
 }

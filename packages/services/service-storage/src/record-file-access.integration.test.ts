@@ -214,6 +214,15 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
         return row ? { locked: locked.has(id) } : null;
       },
     });
+    // [ADR-0162 D9] …and the same judgement where the data layer's one lock
+    // read asks it: the engine slot `@objectstack/plugin-approvals` fills
+    // beside its lock hooks (`record-lock-producer.ts`). The upload-link door
+    // asks the engine's read, which composes it with the closed-state lock.
+    Object.defineProperty(engine, Symbol.for('objectstack.objectql.approvalRecordLockProducer'), {
+      configurable: true,
+      value: async (_object: string, recordIds: readonly string[]) =>
+        new Map(recordIds.filter((id) => locked.has(id)).map((id) => [id, 'record' as const])),
+    });
 
     const plugin = new StorageServicePlugin({ adapter: 'local', local: { rootDir }, bindToSettings: false });
     await plugin.init(ctx as any);
@@ -228,6 +237,7 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
         name: 'claim',
         label: 'Claim',
         enable: { files: true },
+        closedStates: { stage: ['closed'] },
         fields: {
           name: { name: 'name', type: 'text' },
           owner: { name: 'owner', type: 'text' },
@@ -239,6 +249,8 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
           status: { name: 'status', type: 'text' },
           invoices: { name: 'invoices', label: 'Invoices', type: 'file', multiple: true, readonlyWhen: "record.status == 'approved'" },
           stamp: { name: 'stamp', label: 'Stamp', type: 'file', readonly: true },
+          // [ADR-0162 D9] A claim's own lifecycle, which closes it for good.
+          stage: { name: 'stage', type: 'text' },
           // [#32747] A multi-file field that takes only PDFs: invoices for one claim.
           scans: { name: 'scans', label: 'Scans', type: 'file', multiple: true, accept: ['application/pdf', '.pdf'] },
         },
@@ -745,12 +757,33 @@ describe('#30892 — a record\'s files for a resolved caller: read one, attach o
         const before = await openLinkRows();
         const r = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'invoices' }, OWNER as never));
         expect(r).toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
+        // [ADR-0162 D9] The approval sentence, chosen by the lock read's reason.
+        expect(r?.message).toContain('locked while an approval is in progress');
         expect(await openLinkRows()).toBe(before);
       } finally {
         locked.delete(id);
       }
       const grant = await files.createUploadLinkAs('claim', id, { field: 'invoices' }, OWNER as never);
       expect(grant.path).toBe(`${BASE}/upload-links/${grant.token}`);
+    });
+
+    it('[ADR-0162 D9] minting refuses a closed record 409 RECORD_LOCKED with the closed-state sentence, and writes no link', async () => {
+      const id = await draftClaim('closed at mint');
+      await engine.update('claim', { stage: 'closed' }, { where: { id }, context: SYS } as never);
+      const before = await openLinkRows();
+      const r = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never));
+      expect(r).toMatchObject({ code: 'RECORD_LOCKED', status: 409 });
+      expect(r?.message).toContain('the record is closed, so no file can be added to it');
+      expect(r?.message).not.toContain('approval');
+      expect(await openLinkRows()).toBe(before);
+      // Closed and held at once: the closed-state sentence, as the read orders the reasons.
+      locked.add(id);
+      try {
+        const both = await refusalOf(files.createUploadLinkAs('claim', id, { field: 'policy' }, OWNER as never));
+        expect(both?.message).toContain('the record is closed');
+      } finally {
+        locked.delete(id);
+      }
     });
 
     it('a draft takes the upload; once its readonlyWhen holds, an upload through a link minted before is refused 403 with the reason, attaching and keeping nothing', async () => {
