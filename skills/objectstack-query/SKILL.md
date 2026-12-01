@@ -19,411 +19,138 @@ metadata:
 
 # Query Design — ObjectStack Query DSL
 
-## Calling Convention — `object` is the FIRST ARGUMENT
+## First checks
 
-| Surface | Shape | Legal option keys |
-|:--|:--|:--|
-| engine `find` / `findOne` | `engine.find('task', {…}, { context })` | `context`, `where`, `fields`, `orderBy`, `limit`, `offset`, `search`, `searchFields`, `expand` — **plus** the driver passthrough keys `transaction`, `tenantId`, `tenantIds`, `timezone`, `bypassTenantAudit`, `preserveAudit` |
-| engine `aggregate` | `engine.aggregate('deal', {…})` | `context`, `where`, `groupBy`, `aggregations`, `having`, `timezone`, `search`, `searchFields` — the two search keys filter the input rows **before** grouping, AND-ed with `where`, exactly as on `find` |
-| engine `count` | `engine.count('task', {…})` | `context`, `where` |
-| protocol / REST | `findData({ object: 'task', query: {…} })` | `object` sits OUTSIDE the query |
-| nested `expand` value | a `QueryAST` — `{ object, fields, where }` | (see **Expand**) |
+1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
+   `compatibility` line, the installed contract is right.
+2. **Read what exists**: the object's declared fields (a query names nothing else), which of
+   them are relation fields, and its `searchableFields`.
+3. **Read the contract; never recall a key or an operator.**
+   [references/_index.md](./references/_index.md) lists the query and filter schemas;
+   `data/data-engine.zod.ts` beside them holds each engine method's option keys.
+4. **Verify**: `os validate` reads no query in code, so run it (`os data query`, or a vitest
+   test); it does judge query *metadata* (a list view's filter, a dashboard dataset).
 
-`ENGINE_FIND_OPTION_KEYS` / `ENGINE_AGGREGATE_OPTION_KEYS` are **closed sets**:
-a key outside the row is refused by name (`find('task') does not recognise option
-'bogus'`), never ignored. A standalone `{ object: 'account', limit: 20 }` literal
-is therefore a **`QueryAST`** — legal as `findData`'s `query` or an `expand`
-value — not an engine option bag. `top` folds to `limit`, `filter` to `where`,
-before that check.
+## Calling convention
 
-The passthrough six ride along on `find`/`findOne` (and on `update`/`delete`)
-because there the option bag IS the base of the driver options, which is how an
-explicit `tenantId` reaches the driver. `count` and `aggregate` never forward the
-bag, so on those two the same keys are deliberately ILLEGAL — accepting them
-would be the silently-ignored option this check exists to close. The one
-exception is `timezone`: `aggregate` reads it itself, for date bucketing, so it
-is legal there and the row above lists it; `count` refuses it with the rest.
-
-### Which filter dialect?
-
-| Writing… | Dialect | Owner |
-|:--|:--|:--|
-| an ObjectQL `where` | the `$` operators below | this skill |
-| a list view / nav-item `filter` | `[{ field, operator, value }]` over the 20-operator `VIEW_FILTER_OPERATORS` enum (`equals`, `icontains`, `is_null`, `before`, `between`, …) — unknown operators are refused at parse | **objectstack-ui** |
-| a dataset measure `filter` | the measure's own filter | **objectstack-ui** |
-
-## Execution Context (`context`)
-
-The RLS / system-read escape hatch. A hook, job or endpoint that reads without
-one runs as whatever identity the caller carried — org-scoping hooks then return
-**fewer rows**, indistinguishable from "there is no data".
+`object` is the FIRST ARGUMENT of an engine call, never a key of the bag:
 
 <!-- os:check -->
 ```typescript
 import type { IDataEngine } from '@objectstack/spec/contracts';
 declare const engine: IDataEngine;
 declare const name: string;
-const SYS = { isSystem: true } as const;
-const [row] = await engine.find('project', { where: { name }, limit: 1, context: SYS });
-```
-
-Pass any SUBSET of the execution envelope (identity, tenant, transaction):
-`{ isSystem: true }` for a system read, otherwise the caller's own context
-(user, position or permission set), or `403 PERMISSION_DENIED` (ADR-0096 D5).
-On the READ methods it may sit in the query bag (above) OR in the trailing
-options argument, `engine.find(obj, query, { context })`; the trailing one wins
-when both are given. Writes take only the trailing argument.
-
-## Removed Keys → Live Replacement
-
-| Removed key | Live replacement |
-|:--|:--|
-| `query.cursor` | keyset paging — `where` on the sort key + `orderBy` + `limit` |
-| `query.joins` | `expand` (display), or `{ relation: { field: value } }` in `where` (filter) |
-| `query.distinct` | `groupBy` the fields — each unique combination is one row |
-| `query.windowFunctions` | report/dashboard metadata (**objectstack-ui**), or rank / accumulate in app code |
-| aggregation `distinct: true` | `count_distinct` |
-| aggregation `array_agg` / `string_agg` | none — read the rows with `fields` and shape them in the caller, or materialise the roll-up as a stored field |
-
-All six are tombstoned in `@objectstack/spec` 17: `tsc` types them `never`, and a
-query carrying one fails to parse with the upgrade prescription. The retirement
-procedure and the full tombstone register are **objectstack-upgrade**.
-
-## Quick Reference — Detailed Rules
-
-- **[Filters](./rules/filters.md)** — all operators, logical combinations, filtering by a related record, now-anchored comparands, date macros and session tokens
-- **[Aggregation](./rules/aggregation.md)** — groupBy, date bucketing, functions, `having`, per-measure `filter`
-- **[Pagination](./rules/pagination.md)** — offset vs keyset, best practices, performance
-
-## Filter Operators
-
-The bare `{ where: … }` blocks here are option fragments, so `check:skill-examples` skips them.
-
-### Implicit Equality (Shorthand)
-
-The simplest filter — field equals value:
-
-```typescript
-{ where: { status: 'active' } }
-// SQL: WHERE status = 'active'
-```
-
-### Comparison Operators
-
-| Operator | Purpose | SQL Equivalent | Types |
-|:-|:-|:-|:-|
-| `$eq` | Equal | `=` | Any |
-| `$ne` | Not equal | `<>` | Any |
-| `$gt` | Greater than | `>` | Number, Date |
-| `$gte` | Greater than or equal | `>=` | Number, Date |
-| `$lt` | Less than | `<` | Number, Date |
-| `$lte` | Less than or equal | `<=` | Number, Date |
-
-```typescript
-{ where: { age: { $gte: 18 } } }
-// SQL: WHERE age >= 18
-```
-
-### Set & Range Operators
-
-| Operator | Purpose | SQL Equivalent |
-|:-|:-|:-|
-| `$in` | In list | `IN (...)` |
-| `$nin` | Not in list | `NOT IN (...)` |
-| `$between` | Inclusive range | `BETWEEN ? AND ?` |
-
-```typescript
-{ where: { status: { $in: ['active', 'pending'] } } }
-{ where: { amount: { $between: [100, 500] } } }
-```
-
-### String Operators
-
-| Operator | Purpose | SQL Equivalent |
-|:-|:-|:-|
-| `$contains` | Contains substring | `LIKE '%?%'` |
-| `$notContains` | Does not contain | `NOT LIKE '%?%'` |
-| `$startsWith` | Starts with prefix | `LIKE '?%'` |
-| `$endsWith` | Ends with suffix | `LIKE '%?'` |
-| `$icontains` | Contains, case-blind | `LIKE '%?%'` folded |
-| `$like` | Whole-value pattern, caller binds `%` / `_` | `LIKE ?` |
-| `$ilike` | `$like`, case-blind | `ILIKE ?` |
-
-`$contains` / `$notContains` / `$startsWith` / `$endsWith` compare
-**CASE-SENSITIVELY**; `$icontains` is the case-INSENSITIVE twin (ASCII folding
-only). So the user-facing cases want `$icontains`:
-
-```typescript
-{ where: { email: { $icontains: '@company.com' } } }
-```
-
-All examples, `$like` portability and the `$ilike` boundary: **[filter rules](./rules/filters.md)**.
-
-### Null & Existence Operators
-
-| Operator | Purpose | SQL / NoSQL |
-|:-|:-|:-|
-| `$null` | Is null check | `IS NULL` / `IS NOT NULL` |
-| `$exists` | Has a value | `IS NOT NULL` / `IS NULL` |
-| `$empty` | Is empty by the field's declared type | `IS NULL`, plus `''` (text types) or `[]` (multi-value) |
-
-```typescript
-{ where: { deleted_at: { $null: true } } }
-{ where: { notes: { $empty: true } } } // false = has content
-```
-
-A view filter's `is_empty` / `is_not_empty` lowers to `$empty`. A face that judges
-by declared type refuses it on a column it holds no declaration for (the built-in
-`id`, for one) — use `$null` there.
-
-### Logical Operators
-
-Combine conditions with `$and`, `$or`, and `$not`:
-
-```typescript
-// OR: active accounts OR accounts with high revenue
-{ where: { $or: [{ status: 'active' }, { revenue: { $gt: 1000000 } }] } }
-
-// AND + OR combined
-{ where: { $and: [{ type: 'enterprise' }, { $or: [{ region: 'us' }, { region: 'eu' }] }] } }
-
-// NOT: exclude closed accounts
-{ where: { $not: { status: 'closed' } } }
-```
-
-### Filtering by a related record
-
-`{ customer: { country: 'US' } }` beneath a lookup is served in `where`, read
-as the caller: on `find` / `findOne` / `count` / `aggregate` a single-valued
-relation is one in-database subquery per relationship — no id list, no cap —
-and a relation key may carry its own condition, up to three relationships.
-The driver it needs (`DriverCapabilities.readableIdsLeaf`; MongoDB and OData
-refuse it), the limits (forward only, `where` only, the 1000-id cap where ids
-are still read, the caller's permissions at every hop) and the two-step route
-past them: **[filter rules → Relation Filters](./rules/filters.md)**.
-
-### Cross-field comparisons
-
-`{ $field: '...' }` compares two columns of the same row, in a **comparison**
-position only; `{ $now: true, addDays: OFFSET }` is the instant the query runs
-at, shifted by whole days a number field of the record holds — see **[filter
-rules → Field References / Now-Anchored Comparands](./rules/filters.md)**.
-
-## Sorting
-
-Sort with `orderBy` — an array of sort nodes:
-
-<!-- os:check -->
-```typescript
-import type { QueryInput } from '@objectstack/spec/data';
-const query: QueryInput = {
-  object: 'account',
-  orderBy: [{ field: 'priority', order: 'desc' }, { field: 'name', order: 'asc' }], // name: secondary sort
-};
-```
-
-**Rules:**
-- Order of array elements defines sort priority
-- Default `order` is `'asc'` — you can omit it for ascending sorts
-- Sort fields should be indexed for performance (see **objectstack-data** indexing rules)
-
-## Pagination
-
-<!-- os:check -->
-```typescript
-import type { QueryInput } from '@objectstack/spec/data';
-// Offset paging — page 3
-const page3: QueryInput = { object: 'account', limit: 20, offset: 40 };
-```
-
-**When to use:** UI pages, small datasets, "jump to page N". It degrades on
-large offsets — the database still scans the skipped rows.
-
-For **keyset** paging (infinite scroll, APIs, large datasets, real-time feeds),
-filter past the last row you saw with a `where` on the sort key, and always
-`orderBy` that same field in that same direction — the pattern, the direction
-rule and the pitfalls are **[pagination rules](./rules/pagination.md)**.
-
-## Aggregation
-
-The functions (`count`, `sum`, `avg`, `min`, `max`, `count_distinct`), date
-bucketing, `having`, and the per-measure `filter` are
-**[aggregation rules](./rules/aggregation.md)**. The call shape:
-
-<!-- os:check -->
-```typescript
-import type { IDataEngine } from '@objectstack/spec/contracts';
-declare const engine: IDataEngine;
-// Total revenue per region
-const rows = await engine.aggregate('deal', {
+const rows = await engine.find('task', {
+  where: { status: { $in: ['open', 'blocked'] }, title: { $icontains: 'launch' } },
+  fields: ['title', 'status', 'owner_id'], // owner_id: the foreign key `expand` reads
+  orderBy: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'desc' }],
+  limit: 20,
+  expand: { owner_id: { object: 'user', fields: ['name', 'email'] } },
+});
+const [dup] = await engine.find('project', { where: { name }, limit: 1, context: { isSystem: true } });
+const perRegion = await engine.aggregate('deal', {
+  where: { stage: 'closed_won' },
   groupBy: ['region'],
   aggregations: [
-    { function: 'sum', field: 'amount', alias: 'total_revenue' },
-    { function: 'count', alias: 'deal_count' },
+    { function: 'sum', field: 'amount', alias: 'total' },
+    { function: 'count_distinct', field: 'owner_id', alias: 'owners' },
+    { function: 'count', alias: 'large', filter: { amount: { $gte: 10000 } } },
   ],
 });
 ```
 
-`fields` and `orderBy` are NOT in `ENGINE_AGGREGATE_OPTION_KEYS` — do not put
-them in an `aggregate` bag. Grouped fields are auto-selected into the result
-rows; read each measure under its `alias`, and reference that same name from
-`having`. `groupBy` entries may be objects for date bucketing —
-`{ field: 'closed_at', dateGranularity: 'quarter' }`.
+Each method's keys are a **closed set** (`EngineQueryOptionsSchema`,
+`EngineAggregateOptionsSchema`, `EngineCountOptionsSchema`): a key outside it is refused by
+name with the legal list, never ignored. An `aggregate` bag takes no `fields`, `orderBy` or
+`limit`: grouped fields are selected for you, and each measure is read, and named in
+`having`, under its `alias`. A literal that carries `object` is a `QueryAST`: an `expand`
+value or the protocol's `findData` `query`, never an engine bag.
 
-## Expand (Related Records)
+Operators, one example each in [filter rules](./rules/filters.md#operator-reference): `$eq`
+`$ne` `$gt` `$gte` `$lt` `$lte` `$in` `$nin` `$between` `$contains` `$notContains`
+`$startsWith` `$endsWith` `$icontains` `$like` `$ilike` `$null` `$exists` `$empty`. A bare
+value is equality, sibling keys AND, `$and` / `$or` take arrays and `$not` one condition. A
+condition under a relation field filters by the related record:
+`{ customer: { country: 'US' } }`.
 
-Load related records through lookup / master_detail fields. **Keep the foreign
-key in `fields`** — the relation is carried by that column:
+## Traps
 
-<!-- os:check -->
-```typescript
-import type { IDataEngine } from '@objectstack/spec/contracts';
-declare const engine: IDataEngine;
-const tasks = await engine.find('task', {
-  fields: ['title', 'status', 'owner_id', 'project'], // the FK columns stay
-  expand: {
-    owner_id: { object: 'user', fields: ['name', 'email'] },
-    // nested expand
-    project: { object: 'project', fields: ['name'], expand: { org: { object: 'org', fields: ['name'] } } },
-  },
-});
-```
+Each is accepted and answers, wrong or slow, with no error.
 
-**Rules:**
-- **The projection must RETAIN the foreign-key column.** `fields: ['title']`
-  with `expand: { project: … }` resolves **nothing**: the engine reads the FK
-  off each record and skips the relation when it is absent, so the call returns
-  rows with no related data and no error.
-- Max expand depth is **3** by default
-- The engine resolves expands via batch `$in` queries (not N+1)
-- Keys in `expand` must be lookup or master_detail field names
-- Each expand value is a nested `QueryAST`, but the engine applies **select
-  (`fields`) and filter (`where`) only** — per-parent `limit` / `offset` /
-  `orderBy` are NOT applied on this path. To paginate or sort related
-  records, query the related object directly.
+1. **A read with no `context` runs as whatever identity the caller carried.** In a hook, job
+   or endpoint the org-scoping hooks then return **fewer rows**, indistinguishable from
+   "there is no data". Pass `{ isSystem: true }` for a system read, otherwise the caller's
+   own context. On a read it sits in the bag or in a trailing `{ context }` argument, which
+   wins.
+2. **`$contains`, `$notContains`, `$startsWith` and `$endsWith` compare CASE-SENSITIVELY.**
+   Text a user typed wants `$icontains` (ASCII folding only).
+3. **A column with no value fails every ordering test**, in `where`, a measure's `filter` and
+   `having` alike: `{ amount: { $lte: 0 } }` skips the rows with no amount. Say
+   `{ $or: [{ amount: { $lte: 0 } }, { amount: { $null: true } }] }`. And `$null` misses a
+   text field saved blank: `{ notes: { $empty: true } }` judges by the declared type (null,
+   plus `''` on text, `[]` on a multi-value field).
+4. **`expand` reads the foreign key off each row.** A projection that drops it
+   (`fields: ['title']` beside `expand: { project: … }`) returns rows with no related data.
+   A key is a relation field (`lookup`, `master_detail`, `user`, `tree`); the engine skips
+   any other. Of a nested value only `fields`, `where` and a further `expand` (three levels)
+   take effect: to page or sort related records, query the related object.
+5. **A page needs `orderBy`, and a keyset must match it.** Unsorted pages are not stable.
+   Deep or infinite scroll is keyset paging, a `where` on the sort key past the last row
+   seen, in the sort's direction (`$lt` under `desc`, `$gt` under `asc`), plus `limit`:
+   `{ where: { created_at: { $lt: lastSeen } }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 20 }`.
+   An `offset` still scans the rows it skips.
+6. **`where` scopes the rows before grouping; `having` filters the groups; a measure's own
+   `filter` scopes that measure.** A total and a conditional count share one call. A date
+   bucket is `groupBy: [{ field: 'closed_at', dateGranularity: 'month' }]`, never bucketed
+   by hand. Under a non-UTC `timezone` it runs in the database only on a driver declaring
+   `supports.zonedDateBucketing` (PostgreSQL) with an area/location zone (`Asia/Taipei`);
+   `+08:00`, or any other driver, keeps the whole call in memory (the same buckets).
+7. **A date computed at module load freezes into the built artifact.** In filter metadata,
+   and in a hand-issued query, write a token: `'{today}'`, `'{30_days_ago}'`,
+   `'{current_user_id}'`. `'{current_iso_week}'` is a week key for a text field; a date
+   field takes `{ $gte: '{current_week_start}', $lte: '{current_week_end}' }` (`*_end`
+   covers the whole day). Now, shifted by days a number field of the record holds, is a
+   comparand, `{ due_at: { $lt: { $now: true, addDays: { $field: 'grace_days_offset' } } } }`,
+   never a stored formula field ([filter rules](./rules/filters.md#now-anchored-comparands)).
 
 ## Full-Text Search
 
-The canonical form is a **bare string** with a sibling `searchFields`:
+`search` is a bare string, with `searchFields` beside it to narrow:
+`engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
+Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
+`select` / `status` field matches by option *label*. Omitted, `searchFields` is the object's
+`searchableFields` or its default set; it only narrows, and over REST a name outside the
+set is `400 INVALID_FIELD`. `count` and `aggregate` take the same pair, applied before
+counting or grouping.
 
-<!-- os:check -->
-```typescript
-import type { IDataEngine } from '@objectstack/spec/contracts';
-declare const engine: IDataEngine;
-const rows = await engine.find('article', {
-  search: 'machine learning',
-  searchFields: ['title', 'content'],
-  limit: 10,
-});
-// Executes as:
-// { $and: [
-//   { $or: [{ title: { $icontains: 'machine' } }, { content: { $icontains: 'machine' } }] },
-//   { $or: [{ title: { $icontains: 'learning' } }, { content: { $icontains: 'learning' } }] },
-// ]}
-```
+- **`search` never traverses.** `searchFields: ['project_id.name']` is refused. Mirror the
+  related title into a **stored** field of the queried object and search that
+  (**objectstack-data → Search Fields**).
+- **Six knobs validate, then do nothing**: `fuzzy`, `boost`, `operator`, `minScore`,
+  `language`, `highlight` of the object form `search: { query, fields }`.
 
-Each term becomes an `$or` of `$icontains` predicates across the resolved
-searchable fields, and whitespace-separated terms are **AND-ed** (every term
-must hit some field). `select`/`status` fields match by option *label*, mapped
-to stored values.
+## Removed keys
 
-**One knob, three spellings:** emit `searchFields` (the engine option). The
-protocol normalizes `$searchFields` onto it, and the object form
-`search: { query, fields }` spells the same narrowing `fields`.
+`tsc` types all six `never`, and a query carrying one is refused with the replacement
+(retirement procedure: **objectstack-upgrade**).
 
-Omit it to search the object's declared `searchableFields` (or, with none
-declared, an auto-default: name/title + short-text fields, plus every field
-marked `searchable: true` of any type except `secret` / `password` / `vector` or a virtual `formula`),
-resolved server-side. It can only **narrow** that set, never widen it: over the
-REST/protocol ingress a name outside it is `400 INVALID_FIELD`, not a silent
-fall-back to a full scan. `searchable: false`, the default, never removes a
-field the type default already scans; declare `searchableFields` to choose the
-set. The object form `search: { query, fields }` stays available for the Tier-2
-knobs below.
+| Removed | Write |
+|:--|:--|
+| `query.cursor` | keyset paging (trap 5) |
+| `query.joins` | `expand` to display, a relation condition in `where` to filter |
+| `query.distinct` | `groupBy` the fields: one row per unique combination |
+| `query.windowFunctions` | report or dashboard metadata, or rank in app code |
+| aggregation `distinct: true` | `count_distinct` |
+| `array_agg` / `string_agg` | read the rows with `fields` and shape them in the caller |
 
-> ⚠️ **Validates, then silently ignored — never emit these.** `fuzzy`, `boost`,
-> `operator`, `minScore`, `language` and `highlight` are the whole set; their
-> `.describe()` markers say so. Terms are always AND-ed; there is no relevance
-> scoring or highlighting.
+## Where to go
 
-**`search` never traverses.** A dotted path is refused —
-`searchFields: ['project_id.name']` names a column `task` does not declare.
-Mirror the related record's title into a **stored** field on the queried object
-and search that; the field, the write hooks and the lint wording are
-**objectstack-data → Search Fields (`searchableFields`)**. To *filter* by a
-related record's column, `where: { relation: { column: value } }`; to *display* it, `expand`.
-
-## Common Patterns
-
-### Cross-Object Queries: Which Tool to Use?
-
-| Scenario | Use |
+| Need | Open |
 |:-|:-|
-| Load lookup fields for display | `expand` |
-| Filter rows by their lookup target's column | `{ lookup: { column: value } }` in `where`; past the 1000-id cap where ids are still read, query the target, then `{ lookup: { $in: ids } }` — `$contains` per id when `multiple` |
-| Filter parent by child conditions | Query the child with `fields: [lookup]`, then `{ id: { $in: those ids } }` on the parent |
-| **Keyword-search by a related record's title** | **Mirror the title into a stored field on this object and search that** — `search` never traverses |
-| Paginate/sort a parent's related records | Query the related object directly |
-| Analytical queries across objects | Report/dashboard metadata, or separate queries combined in app code |
-
-### Pagination Pattern for APIs
-
-<!-- os:check -->
-```typescript
-import type { IDataEngine } from '@objectstack/spec/contracts';
-declare const engine: IDataEngine;
-declare const pageNumber: number;
-const page = await engine.find('account', {
-  where: { status: 'active' },
-  fields: ['id', 'name', 'email'],
-  orderBy: [{ field: 'name', order: 'asc' }],
-  limit: 20,
-  offset: (pageNumber - 1) * 20,
-});
-```
-
-### Dashboard Aggregation Pattern
-
-Every KPI on a dashboard shares **one** aggregate call — unconditional measures
-plain, conditional ones carrying their own `filter`. `where` scopes the whole
-call, so reach for it only when every measure wants the same scope:
-
-<!-- os:check -->
-```typescript
-import type { IDataEngine } from '@objectstack/spec/contracts';
-declare const engine: IDataEngine;
-const [kpis] = await engine.aggregate('deal', {
-  aggregations: [
-    { function: 'count', alias: 'total_deals' },
-    { function: 'sum', field: 'amount', alias: 'pipeline_value' },
-    { function: 'avg', field: 'amount', alias: 'avg_deal_size' },
-    { function: 'count', alias: 'won_deals', filter: { stage: 'closed_won' } },
-  ],
-});
-```
-
-Dashboards and reports themselves — KPI widgets, `compareTo`, `dateGranularity`
-bucketing, matrix rows/columns — are metadata, not hand-written queries: model
-them in **objectstack-ui** and the renderer issues the queries.
-
-## Verify your work
-
-Most queries run at runtime (smoke-test them with `os data query` or a vitest
-test), but query *metadata* — list-view filter specs and report/dashboard
-datasets — is validated statically. After editing those, run:
-
-```bash
-os validate     # schema + CEL predicates + widget/dataset bindings (no artifact)
-# or: os build  # the same gates, plus emits dist/
-```
-
-A dashboard widget whose `dataset` / `dimensions` / `values` don't resolve fails
-here instead of rendering an empty chart (ADR-0021). In a scaffolded project the
-gate is `npm run validate`. See objectstack-platform → **Verify your work**.
-
-## References
-
-See [references/_index.md](./references/_index.md) for the full list of Zod
-schemas (with one-line descriptions) — pointers into
-`node_modules/@objectstack/spec/src/`. Always `Read` the source for exact field
-shapes; do not rely on memory of property names.
+| `$like` reach, two columns compared (`{ $field }`), relation filters and their limits, the token vocabulary | [rules/filters.md](./rules/filters.md) |
+| Functions, date buckets, `having`, per-measure `filter`, ranking, running totals | [rules/aggregation.md](./rules/aggregation.md) |
+| Offset and keyset patterns | [rules/pagination.md](./rules/pagination.md) |
+| The whole language with examples | https://objectstack.ai/docs/protocol/objectql/query-syntax |
+| A list view's or nav item's `filter` (`VIEW_FILTER_OPERATORS`: `equals`, `icontains`, `is_null`, …), a dataset measure's `filter`, dashboards, reports | **objectstack-ui** |
+| Fields, indexes for sort keys, `searchableFields` | **objectstack-data** |
+| A business question answered from the app's records | **objectstack-ask** |
