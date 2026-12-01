@@ -316,8 +316,18 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
             const unreadable: UnreadableFormBody[] = typeof (p as any).getUnreadableFormBodies === 'function'
                 ? await (p as any).getUnreadableFormBodies()
                 : [];
+            // [ADR-0146 D8, ADR-0159 D7] The base's own document of each
+            // candidate name, from the code layer: a declared override is
+            // served in its place, and the `form` per-package layer holds
+            // stored rows only, so without it a base whose own form is
+            // switched off (or not anonymous) would be judged by its
+            // override alone. Added to the layer, never a candidate: it can
+            // only close (a withdrawal layer only narrows).
+            const packagedBases = [...new Set(forms.map((f: any) => f?.name).filter((n: unknown) => typeof n === 'string'))]
+                .map((name) => this.packagedObjectBase(p, 'form', name))
+                .filter((base: unknown) => base !== null && typeof base === 'object');
             const layer = formIntakeLayer({
-                forms: [...forms, ...(await perPackage(formsRequest))],
+                forms: [...forms, ...(await perPackage(formsRequest)), ...packagedBases],
                 views: [...views, ...(await perPackage(viewsRequest))],
                 unreadable,
             });

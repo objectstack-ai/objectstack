@@ -372,6 +372,10 @@ export const BORROWED_ENVELOPE_DECLINED_TYPES: ReadonlySet<string> = new Set([
  * instead, while the lists answered the override, and the layered read's
  * effective layer and the pair's per-package layer never saw it.
  *
+ * [ADR-0159 D7] `form` joined when forms left the `view` type: a pair's
+ * declared override of a packaged `form` item was served by the `form` list
+ * and not by the by-name read, which answered the base's body.
+ *
  * [#30062] `mapping` joined once its reads were measured: before, a pair's
  * mapping override saved and published, and every read (the by-name read the
  * import door resolves a mapping through, `@objectstack/rest`'s
@@ -385,7 +389,7 @@ export const BORROWED_ENVELOPE_DECLINED_TYPES: ReadonlySet<string> = new Set([
  * {@link BORROWED_ENVELOPE_DECLINED_TYPES}: the bare entry served no reader
  * the row does not serve now.
  */
-const SEALED_ROW_SERVED_OVERRIDE_TYPES: ReadonlySet<string> = new Set(['page', 'app', 'dataset', 'doc', 'book', 'mapping']);
+const SEALED_ROW_SERVED_OVERRIDE_TYPES: ReadonlySet<string> = new Set(['page', 'app', 'dataset', 'doc', 'book', 'mapping', 'form']);
 
 /** [#29613] Whether `type` is one of {@link SEALED_ROW_SERVED_OVERRIDE_TYPES}, folded to the canonical singular. */
 function servesSealedOverrideRow(type: string): boolean {
