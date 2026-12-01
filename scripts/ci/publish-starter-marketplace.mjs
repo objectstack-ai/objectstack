@@ -63,14 +63,28 @@
 //
 // The README is the listing text, and the icon is the platform's own logo: the
 // marketplace refuses a listing with no README or no icon
-// (content/docs/deployment/marketplace-handbook.mdx). Nothing else is invented
-// for it: no tags, no taxonomy facets, no translated copy.
+// (content/docs/deployment/marketplace-handbook.mdx).
+//
+// One taxonomy facet is sent, because the marketplace refuses a version whose
+// package names none: `business_functions`, on the package upsert, read from
+// `businessFunctions` in examples/app-starter/objectstack.manifest.json -- the
+// file and key `os package publish` reads it from, sent to the request it sends
+// it on. It is checked with the spec's own `MarketplaceBusinessFunctionsSchema`
+// (1-3 distinct values, the first one primary), loaded from the `@objectstack/
+// spec` the starter depends on, never a copy of the list kept here, and sent in
+// the order the file gives. That file carries nothing else: any other key in it
+// is refused, because this publish would not send it. Nothing else is invented
+// for the listing: no tags, no other facet, no translated copy.
 //
 // ## Refusals, all before the first request (a dry run included)
 //
 //   - the artifact is missing, does not parse, or carries no objects;
 //   - its manifest id is not `com.example.starter`, the one id the cloud counts;
 //   - package.json carries no version;
+//   - objectstack.manifest.json is missing, does not parse, declares no
+//     `businessFunctions`, declares a key this publish does not send, or its
+//     `businessFunctions` fails the spec's schema; or that schema cannot be
+//     loaded (the spec is not built);
 //   - not a dry run, and OS_CLOUD_URL or OS_CLOUD_API_KEY is empty: an unset
 //     secret fails the run and names itself, never a silent green skip.
 //
@@ -84,6 +98,7 @@ import path from 'node:path';
 import process from 'node:process';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
@@ -97,6 +112,11 @@ export const STARTER_MANIFEST_ID = 'com.example.starter';
 export const STARTER_PUBLISHER = 'objectstack';
 /** The platform's own logo; the marketplace refuses a listing with no icon. */
 export const STARTER_ICON_URL = 'https://raw.githubusercontent.com/objectstack-ai/objectstack/main/apps/docs/public/logo.svg';
+/** The file the starter's marketplace facets are read from, as `os package publish` reads them. */
+export const FACETS_FILE = 'objectstack.manifest.json';
+/** The keys that file may carry: `businessFunctions` is sent, `$schema` is the editor's. */
+const FACETS_FILE_KEYS = Object.freeze(['$schema', 'businessFunctions']);
+const BUILD_HINT = 'pnpm turbo run build --filter=@objectstack/example-starter';
 
 const MAX_ATTEMPTS = 4;
 const DEFAULT_TIMEOUT_MS = 240_000;
@@ -109,8 +129,77 @@ export function backoffMs(attempt) {
 }
 
 /**
+ * The spec's `MarketplaceBusinessFunctionsSchema`, from the `@objectstack/spec`
+ * the app at `appDir` resolves -- the schema the marketplace parses the facet
+ * with, never a copy kept here.
+ * @returns {{ schema: { safeParse: (v: unknown) => any }, specVersion: string }}
+ */
+function loadBusinessFunctionsSchema(appDir) {
+  const requireFromApp = createRequire(path.join(appDir, 'package.json'));
+  let marketplace;
+  let specVersion;
+  try {
+    marketplace = requireFromApp('@objectstack/spec/marketplace');
+    specVersion = String(requireFromApp('@objectstack/spec/package.json').version);
+  } catch (err) {
+    throw new RefusalError(
+      `cannot load @objectstack/spec/marketplace from ${appDir}, whose MarketplaceBusinessFunctionsSchema checks \`businessFunctions\` `
+        + `(${String(err?.message ?? err).split('\n')[0]}) -- build the starter first (${BUILD_HINT}), which builds the spec it depends on`,
+    );
+  }
+  const schema = marketplace?.MarketplaceBusinessFunctionsSchema;
+  if (typeof schema?.safeParse !== 'function') {
+    throw new RefusalError(`@objectstack/spec ${specVersion} exports no MarketplaceBusinessFunctionsSchema from its marketplace entry, so \`businessFunctions\` cannot be checked`);
+  }
+  return { schema, specVersion };
+}
+
+/**
+ * `businessFunctions` from the starter's objectstack.manifest.json, checked by
+ * the spec's schema; the order the file gives is kept (the first is primary).
+ * @returns {{ businessFunctions: string[], specVersion: string }}
+ */
+export function loadBusinessFunctions(appDir) {
+  const file = path.join(appDir, FACETS_FILE);
+  if (!fs.existsSync(file)) {
+    throw new RefusalError(
+      `missing ${file} -- the marketplace refuses a version whose package names no business functions; `
+        + 'declare "businessFunctions" there: 1-3 distinct values, the primary one first',
+    );
+  }
+  let facets;
+  try {
+    facets = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new RefusalError(`${file} does not parse as JSON: ${err.message}`);
+  }
+  if (facets === null || typeof facets !== 'object' || Array.isArray(facets)) {
+    throw new RefusalError(`${file} is not a JSON object`);
+  }
+  const unsent = Object.keys(facets).filter((k) => !FACETS_FILE_KEYS.includes(k));
+  if (unsent.length > 0) {
+    throw new RefusalError(
+      `${file} declares ${unsent.map((k) => JSON.stringify(k)).join(', ')}, which this publish does not send -- `
+        + 'only "businessFunctions" is read from it; the rest of the listing comes from package.json, README.md and the built artifact',
+    );
+  }
+  if (facets.businessFunctions === undefined) {
+    throw new RefusalError(
+      `${file} declares no "businessFunctions" -- the marketplace refuses a version whose package names none: 1-3 distinct values, the primary one first`,
+    );
+  }
+  const { schema, specVersion } = loadBusinessFunctionsSchema(appDir);
+  const parsed = schema.safeParse(facets.businessFunctions);
+  if (!parsed.success) {
+    const why = (parsed.error?.issues ?? []).map((issue) => issue.message).join('; ') || 'rejected';
+    throw new RefusalError(`${file} \`businessFunctions\` is not valid (@objectstack/spec ${specVersion}): ${why}`);
+  }
+  return { businessFunctions: parsed.data, specVersion };
+}
+
+/**
  * Read and check everything the publish sends, before any request.
- * @returns {{ artifact: any, version: string, readme: string | undefined, license: string | undefined, stampedFrom: string | undefined }}
+ * @returns {{ artifact: any, version: string, readme: string | undefined, license: string | undefined, stampedFrom: string | undefined, businessFunctions: string[], specVersion: string }}
  */
 export function loadStarter(appDir) {
   const pkgPath = path.join(appDir, 'package.json');
@@ -121,7 +210,7 @@ export function loadStarter(appDir) {
     throw new RefusalError(`${pkgPath} declares no version`);
   }
   if (!fs.existsSync(distPath)) {
-    throw new RefusalError(`missing ${distPath} -- build the starter first (pnpm turbo run build --filter=@objectstack/example-starter)`);
+    throw new RefusalError(`missing ${distPath} -- build the starter first (${BUILD_HINT})`);
   }
   let artifact;
   try {
@@ -143,11 +232,12 @@ export function loadStarter(appDir) {
   artifact.manifest.version = version;
   const readmePath = path.join(appDir, 'README.md');
   const readme = fs.existsSync(readmePath) ? fs.readFileSync(readmePath, 'utf8') : undefined;
-  return { artifact, version, readme, license: typeof pkg.license === 'string' ? pkg.license : undefined, stampedFrom };
+  const { businessFunctions, specVersion } = loadBusinessFunctions(appDir);
+  return { artifact, version, readme, license: typeof pkg.license === 'string' ? pkg.license : undefined, stampedFrom, businessFunctions, specVersion };
 }
 
 /** The body of `POST /api/v1/cloud/packages`. ⛔ Never an `owner_org_id`: its absence is what makes the row first-party. */
-export function packageBody({ artifact, readme, license }) {
+export function packageBody({ artifact, readme, license, businessFunctions }) {
   /** @type {Record<string, any>} */
   const body = {
     manifest_id: STARTER_MANIFEST_ID,
@@ -157,6 +247,7 @@ export function packageBody({ artifact, readme, license }) {
     display_name: artifact.manifest.name,
     description: artifact.manifest.description,
     icon_url: STARTER_ICON_URL,
+    business_functions: [...businessFunctions],
   };
   if (artifact.manifest.namespace) body.namespace = artifact.manifest.namespace;
   if (license) body.license = license;
@@ -273,12 +364,13 @@ export async function publish({
     throw err;
   }
 
-  const { artifact, version, stampedFrom } = starter;
+  const { artifact, version, stampedFrom, businessFunctions, specVersion } = starter;
   const pkgBody = packageBody(starter);
   const verBody = versionBody({ artifact, version });
 
   log(`── ${STARTER_MANIFEST_ID} @ ${version} → ${base || '(no control plane: dry run)'}`);
   if (stampedFrom !== undefined) log(`  artifact manifest.version ${stampedFrom} set to ${version}, the package.json version this publishes`);
+  log(`  business functions: ${businessFunctions.join(', ')} (primary ${businessFunctions[0]}; checked by @objectstack/spec ${specVersion})`);
   log(`  bundle: ${describeBundle(artifact)}`);
   log(`  built from commit ${commit ?? builtFrom(appDir)}`);
   log(`  bundle sha256 ${bundleDigest(artifact)}`);
@@ -376,16 +468,59 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a network error on every attempt gives up after the last retry and fails the run': 1,
   'an upsert answer with no package id fails the run and never posts a version': 1,
   'an empty OS_CLOUD_URL outside a dry run is refused before any request': 1,
+  'the facet goes on the package upsert as business_functions, in the order the file gives': 1,
+  'a missing objectstack.manifest.json is refused before any request, a dry run included': 1,
+  'an objectstack.manifest.json with no businessFunctions is refused before any request': 1,
+  'a key objectstack.manifest.json carries that this publish does not send is refused, naming it': 1,
+  'a businessFunctions the spec schema rejects is refused with the schema\'s own message': 1,
+  'a spec that cannot be loaded from the app is refused before any request and names the build command': 1,
+  'the starter\'s own objectstack.manifest.json carries only the keys this publish sends': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 20;
+const SELF_TEST_BATTERY_FLOOR = 27;
 
 let selfTestReachedVerdict = false;
 
-function fixtureDir({ objects = 1, id = STARTER_MANIFEST_ID, manifestVersion = '0.1.0', version = '0.1.1-next.1', dist = true } = {}) {
+const FIXTURE_FUNCTIONS = ['sales', 'customer_service', 'collaboration'];
+
+/**
+ * A stand-in `@objectstack/spec` under the fixture's node_modules, so the
+ * self-test resolves the schema the way a real run does (from the app dir)
+ * without a built spec. Its schema accepts `FIXTURE_FUNCTIONS` values only and
+ * answers a rejection the way zod does: `{ success: false, error: { issues } }`.
+ */
+const FAKE_SPEC_MARKETPLACE = `'use strict';
+const KNOWN = ${JSON.stringify(FIXTURE_FUNCTIONS)};
+exports.MarketplaceBusinessFunctionsSchema = {
+  safeParse(v) {
+    if (Array.isArray(v) && v.length > 0 && v.every((x) => KNOWN.includes(x))) return { success: true, data: [...v] };
+    return { success: false, error: { issues: [{ message: 'fixture schema: not a known business function list' }] } };
+  },
+};
+`;
+
+function fixtureDir({
+  objects = 1,
+  id = STARTER_MANIFEST_ID,
+  manifestVersion = '0.1.0',
+  version = '0.1.1-next.1',
+  dist = true,
+  facets = { $schema: 'https://schemas.objectstack.dev/template-manifest.json', businessFunctions: FIXTURE_FUNCTIONS },
+  spec = true,
+} = {}) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), 'publish-starter-'));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@objectstack/example-starter', version, license: 'Apache-2.0' }));
   fs.writeFileSync(path.join(dir, 'README.md'), '# Starter\n\nCompanies and contacts.\n');
+  if (facets !== null) fs.writeFileSync(path.join(dir, FACETS_FILE), JSON.stringify(facets));
+  if (spec) {
+    const specDir = path.join(dir, 'node_modules', '@objectstack', 'spec');
+    fs.mkdirSync(specDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(specDir, 'package.json'),
+      JSON.stringify({ name: '@objectstack/spec', version: '0.0.0-fixture', exports: { './marketplace': './marketplace.js', './package.json': './package.json' } }),
+    );
+    fs.writeFileSync(path.join(specDir, 'marketplace.js'), FAKE_SPEC_MARKETPLACE);
+  }
   if (dist) {
     fs.mkdirSync(path.join(dir, 'dist'));
     const artifact = {
@@ -434,6 +569,7 @@ const SELF_TEST_CASES = [
       if (!body.readme?.startsWith('# Starter')) problems.push('no readme');
       if (body.icon_url !== STARTER_ICON_URL) problems.push('no icon');
       if (body.publisher !== STARTER_PUBLISHER) problems.push('no publisher');
+      if (JSON.stringify(body.business_functions) !== JSON.stringify(FIXTURE_FUNCTIONS)) problems.push(`business_functions is ${JSON.stringify(body.business_functions)}`);
       return problems;
     },
   },
@@ -474,7 +610,7 @@ const SELF_TEST_CASES = [
       const problems = [];
       if (r.code !== 0) problems.push(`exit ${r.code}: ${r.err}`);
       if (f.calls.length !== 0) problems.push(`${f.calls.length} request(s) made`);
-      for (const want of ['"is_starter": true', '"visibility": "marketplace"', '"auto_approve": true', '/api/v1/cloud/packages/<id>/versions']) {
+      for (const want of ['"is_starter": true', '"visibility": "marketplace"', '"business_functions": [', '"auto_approve": true', '/api/v1/cloud/packages/<id>/versions']) {
         if (!r.out.includes(want)) problems.push(`dry-run output lacks ${want}`);
       }
       if (r.out.includes('owner_org_id')) problems.push('dry-run output names owner_org_id');
@@ -665,6 +801,104 @@ const SELF_TEST_CASES = [
         ...(f.calls.length === 0 ? [] : ['a request was made']),
         ...(r.err.includes('OS_CLOUD_URL is empty') ? [] : [`no refusal line: ${r.err}`]),
       ];
+    },
+  },
+  {
+    label: 'the facet goes on the package upsert as business_functions, in the order the file gives',
+    fixture: { facets: { businessFunctions: ['customer_service', 'sales', 'collaboration'] } },
+    check: async (dir) => {
+      const f = fakeFetch([PKG_OK, VER_OK]);
+      const r = await run({ appDir: dir, fetchImpl: f.impl });
+      const problems = [];
+      if (r.code !== 0) problems.push(`exit ${r.code}: ${r.err}`);
+      const sent = f.calls[0]?.body?.business_functions;
+      if (JSON.stringify(sent) !== JSON.stringify(['customer_service', 'sales', 'collaboration'])) problems.push(`the upsert sent business_functions ${JSON.stringify(sent)}`);
+      if (f.calls[1] && 'business_functions' in f.calls[1].body) problems.push('the version body carries business_functions too');
+      if (!r.out.includes('business functions: customer_service, sales, collaboration (primary customer_service; checked by @objectstack/spec 0.0.0-fixture)')) {
+        problems.push(`no business-functions line:\n${r.out}`);
+      }
+      return problems;
+    },
+  },
+  {
+    label: 'a missing objectstack.manifest.json is refused before any request, a dry run included',
+    fixture: { facets: null },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const dry = await run({ appDir: dir, dryRun: true, fetchImpl: f.impl });
+      const full = await run({ appDir: dir, fetchImpl: f.impl });
+      return [
+        ...(dry.code === 1 && full.code === 1 ? [] : [`exit ${dry.code} (dry) / ${full.code} (full)`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(dry.err.includes(`missing ${path.join(dir, FACETS_FILE)}`) && dry.err.includes('"businessFunctions"') ? [] : [`no refusal line: ${dry.err}`]),
+      ];
+    },
+  },
+  {
+    label: 'an objectstack.manifest.json with no businessFunctions is refused before any request',
+    fixture: { facets: { $schema: 'https://schemas.objectstack.dev/template-manifest.json' } },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const r = await run({ appDir: dir, fetchImpl: f.impl });
+      return [
+        ...(r.code === 1 ? [] : [`exit ${r.code}`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(r.err.includes('declares no "businessFunctions"') ? [] : [`no refusal line: ${r.err}`]),
+      ];
+    },
+  },
+  {
+    label: 'a key objectstack.manifest.json carries that this publish does not send is refused, naming it',
+    fixture: { facets: { businessFunctions: FIXTURE_FUNCTIONS, industries: ['retail'] } },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const r = await run({ appDir: dir, dryRun: true, fetchImpl: f.impl });
+      return [
+        ...(r.code === 1 ? [] : [`exit ${r.code}`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(r.err.includes('declares "industries", which this publish does not send') ? [] : [`no refusal line: ${r.err}`]),
+      ];
+    },
+  },
+  {
+    label: 'a businessFunctions the spec schema rejects is refused with the schema\'s own message',
+    fixture: { facets: { businessFunctions: ['crm'] } },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const r = await run({ appDir: dir, dryRun: true, fetchImpl: f.impl });
+      return [
+        ...(r.code === 1 ? [] : [`exit ${r.code}`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(r.err.includes('`businessFunctions` is not valid (@objectstack/spec 0.0.0-fixture): fixture schema: not a known business function list')
+          ? [] : [`the schema's message is not relayed: ${r.err}`]),
+      ];
+    },
+  },
+  {
+    label: 'a spec that cannot be loaded from the app is refused before any request and names the build command',
+    fixture: { spec: false },
+    check: async (dir) => {
+      const f = fakeFetch([]);
+      const r = await run({ appDir: dir, dryRun: true, fetchImpl: f.impl });
+      return [
+        ...(r.code === 1 ? [] : [`exit ${r.code}`]),
+        ...(f.calls.length === 0 ? [] : ['a request was made']),
+        ...(r.err.includes('cannot load @objectstack/spec/marketplace') && r.err.includes(BUILD_HINT) ? [] : [`no refusal line: ${r.err}`]),
+      ];
+    },
+  },
+  {
+    // Structure only: the values are the spec schema's to judge, on the real
+    // run and its dry run, where the starter's build has built the spec.
+    label: 'the starter\'s own objectstack.manifest.json carries only the keys this publish sends',
+    check: async () => {
+      const facets = JSON.parse(fs.readFileSync(path.join(DEFAULT_APP_DIR, FACETS_FILE), 'utf8'));
+      const problems = [];
+      const extra = Object.keys(facets).filter((k) => !FACETS_FILE_KEYS.includes(k));
+      if (extra.length > 0) problems.push(`it declares ${extra.join(', ')}`);
+      const fns = facets.businessFunctions;
+      if (!Array.isArray(fns) || fns.length === 0 || !fns.every((x) => typeof x === 'string')) problems.push(`businessFunctions is ${JSON.stringify(fns)}`);
+      return problems;
     },
   },
 ];
