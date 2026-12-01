@@ -111,3 +111,4 @@ export const ASK_SKILL_DATA_LOOP: string = [
   '  the cut. Without it, say a `query_dataset` total is unknown, not `rowCount`.',
   '- State the filter and the time window you used, in words.',
 ].join('\n');
+// #38990 measuring run 1 of 3 (throwaway, reverted before the PR leaves draft).
