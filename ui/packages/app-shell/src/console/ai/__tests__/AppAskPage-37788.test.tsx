@@ -48,6 +48,7 @@ vi.mock('../AiChatPage', () => ({
     activeAppPackageId?: string;
     conversationId?: string;
     hideHeader?: boolean;
+    openLinksInNewTab?: boolean;
     pendingFirstMessageRef: { current: { content: string } | null };
     ensureConversation?: () => unknown;
   }) => {
@@ -63,6 +64,7 @@ vi.mock('../AiChatPage', () => ({
         data-package={props.activeAppPackageId ?? ''}
         data-conversation={props.conversationId ?? ''}
         data-hide-header={String(Boolean(props.hideHeader))}
+        data-new-tab={String(props.openLinksInNewTab)}
         data-held={held.current}
       />
     );
@@ -575,5 +577,21 @@ describe('AppAskPage favourite reopens on the page (objectstack#38454)', () => {
       href: '/apps/brightrule/component/ai/chat?c=p1',
     });
     expect(conversationFavoritePage(favorites[0])).toBe('/apps/brightrule/component/ai/chat?c=p1');
+  });
+});
+
+describe('AppAskPage opens an answer\'s links in a new tab (objectstack#38463)', () => {
+  it('the page mounts the pane with openLinksInNewTab, so the conversation stays on the page', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: [], hasMore: false });
+      if (url.endsWith('/conversations/p1')) {
+        return jsonResponse({ id: 'p1', agentId: 'ask', messages: [{ id: 'm1', role: 'user', content: 'hi' }], metadata: { activePackageId: PKG } });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-new-tab', 'true');
   });
 });
