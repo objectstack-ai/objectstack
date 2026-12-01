@@ -209,6 +209,26 @@ describe('[#27138] the console edit dialog reads the approvals record lock', () 
     expect(lastModal().lockedBy).toBeUndefined();
   });
 
+  // objectstack#37773 — over a list, no record page payload stands behind the
+  // dialog, so its hook reads for itself: the approvals list, the approvals
+  // lock (the panel's, asked when no pending request decides) and ONE data
+  // lock read, which is what the dialog's lock is read from.
+  it('over a list, the dialog sends one data lock read beside its approvals reads', async () => {
+    const fetchSpy = serveApprovals({ requests: [], lock: false });
+    openAt('/apps/crm/crm_contract?form=r1');
+    await waitFor(() => expect(lastModal()?.schema?.mode).toBe('edit'));
+    const lockishReads = () => fetchSpy.mock.calls
+      .map(([u]) => new URL(String(u), 'http://x').pathname)
+      .filter((u) => u.includes('/approvals/') || u.endsWith('/lock'));
+    await waitFor(() => expect(lockishReads().some((u) => u.startsWith('/api/v1/data/'))).toBe(true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(lockishReads().sort()).toEqual([
+      '/api/v1/approvals/records/crm_contract/r1/lock',
+      '/api/v1/approvals/requests',
+      '/api/v1/data/crm_contract/r1/lock',
+    ]);
+  });
+
   it('CONTROL — a create dialog asks nothing and is not locked', async () => {
     const fetchSpy = serveApprovals({ requests: [], lock: true });
     openAt('/apps/crm/crm_contract?form=new');
