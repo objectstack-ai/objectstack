@@ -996,7 +996,7 @@ import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME, TIER_DEFAULT, TIER_FLO
 // The record's `Local-runs:` line is read by the file that owns the record's
 // every other line — judged when present, an absent line not re-judged.
 // The mailbox doorbell is read by the same file: a knock's `To:` seat and its key come from `readMailboxLine`.
-import { localRunsStand, readLocalRuns, readMailboxLine, readServedTier } from './record-recognisers.mjs';
+import { localRunsStand, readDecisionAnalysisTier, readLocalRuns, readMailboxLine, readServedTier } from './record-recognisers.mjs';
 // A record that names `CONTRACT_REVIEW_TIER` is written only on the reviewer's transcript showing every turn served
 // there: the judge lives in the file that owns it, ⛔ never a copy here.
 import { verdictText as tierVerdictText, verifyReviewTranscriptFile } from './verify-review-tier.mjs';
@@ -2335,38 +2335,52 @@ export function recordLineRefusalText(rows) {
 }
 
 // ---------------------------------------------------------------------------
-// The record's tier — a record naming `CONTRACT_REVIEW_TIER` is written only on evidence that the tier served it
+// The record's tier — a record or a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on evidence that the tier served it
 // ---------------------------------------------------------------------------
 
 /**
- * Why a `## Contract review` record that names `CONTRACT_REVIEW_TIER` on its `Served-tier:` line cannot be written,
- * or `null` when it can. The name is the seat's own declaration and AGENTS.md keeps the model identifier out of the
- * comment, so the evidence stays local: `--tier-evidence=PATH` names the reviewing run's transcript (a sub-agent's output file, or a session's own) and
- * `verify-review-tier.mjs` must pass on it (every turn served at the tier, no fallback). ⛔ The path and every model
- * identifier stay out of the comment, and out of this refusal too. A record naming another tier and every comment
- * that is not a record are untouched. Reads the evidence file and nothing else.
+ * Why a `## Contract review` record — or a DECISION ANALYSIS — that names `CONTRACT_REVIEW_TIER` on its `Served-tier:`
+ * line cannot be written, or `null` when it can. The name is the seat's own declaration and AGENTS.md keeps the model
+ * identifier out of the comment, so the evidence stays local: `--tier-evidence=PATH` names the transcript of the run
+ * that reviewed or analysed (a sub-agent's output file, or a session's own) and `verify-review-tier.mjs` must pass on
+ * it (every turn served at the tier, no fallback). ⛔ The path and every model identifier stay out of the comment, and
+ * out of this refusal too. A text naming another tier, and every text that is neither a record nor an analysis, are
+ * untouched. Reads the evidence file and nothing else.
+ *
+ * An analysis is what `readDecisionAnalysisTier` (`record-recognisers.mjs`) calls one — the four-facet marker outside
+ * code, or an `Analysed-by:` line — and its `Served-tier:` line is that reader's, read with fences blanked: the reading
+ * the presenting seat's listing gives the same text later (`check-owed-reviews.mjs --decisions`), ⛔ never a second
+ * parser. `kind` names which of the two the refusal is about.
  */
 export function recordTierEvidenceRefusal(body, tierEvidence) {
   const text = String(body ?? '');
-  if (!CONTRACT_REVIEW_HEADING_MARKER.test(text)) return null;
-  const served = readServedTier(text);
+  const record = CONTRACT_REVIEW_HEADING_MARKER.test(text);
+  const analysis = record ? null : readDecisionAnalysisTier(text);
+  if (!record && !analysis.analysis) return null;
+  const served = record ? readServedTier(text) : analysis.served;
   if (served.state !== 'read' || served.value !== CONTRACT_REVIEW_TIER_NAME) return null;
-  if (tierEvidence === null || tierEvidence === undefined) return { why: `no --tier-evidence was given — nothing shows this review was served at ${CONTRACT_REVIEW_TIER_NAME}` };
+  const kind = record ? 'record' : 'analysis';
+  if (tierEvidence === null || tierEvidence === undefined) return { kind, why: `no --tier-evidence was given — nothing shows this ${record ? 'review' : 'analysis'} was served at ${CONTRACT_REVIEW_TIER_NAME}` };
   const verdict = verifyReviewTranscriptFile(tierEvidence);
-  return verdict.ok ? null : { why: tierVerdictText(verdict) };
+  return verdict.ok ? null : { kind, why: tierVerdictText(verdict) };
 }
 
 /** The refusal a caller reads, from `recordTierEvidenceRefusal`; `tool` names the sender, as the signature refusal does. */
 export function recordTierEvidenceRefusalText(refusal, { tool = 'post-stamped' } = {}) {
+  const analysis = refusal?.kind === 'analysis';
+  const subject = analysis ? 'decision analysis' : '`## Contract review` record';
+  const run = analysis ? 'ANALYSED' : 'REVIEWED';
+  const agent = analysis ? 'an analysis' : 'a review';
+  const own = analysis ? 'an analysis this session wrote itself (a decision thread, or in-seat)' : 'a review this session ran itself (a card\n  thread, or in-seat)';
   return (
-    `${tool}: REFUSED — this \`## Contract review\` record declares \`Served-tier: ${CONTRACT_REVIEW_TIER_NAME}\` without evidence that passes. Nothing was written.\n` +
+    `${tool}: REFUSED — this ${subject} declares \`Served-tier: ${CONTRACT_REVIEW_TIER_NAME}\` without evidence that passes. Nothing was written.\n` +
     `  ${refusal.why}\n\n` +
-    `  Pass the transcript of the run that REVIEWED, as --tier-evidence=PATH on this ${tool} call: a review sub-agent's\n` +
-    '  output file (the Agent tool names it when the agent starts), or, for a review this session ran itself (a card\n' +
-    '  thread, or in-seat), this session\'s own transcript under ~/.claude/projects/ (SESSION.jsonl, every turn of it).\n' +
+    `  Pass the transcript of the run that ${run}, as --tier-evidence=PATH on this ${tool} call: ${agent} sub-agent's\n` +
+    `  output file (the Agent tool names it when the agent starts), or, for ${own},\n` +
+    '  this session\'s own transcript under ~/.claude/projects/ (SESSION.jsonl, every turn of it).\n' +
     '  The file stays local; neither it nor any model identifier enters the comment. `node scripts/pm/verify-review-tier.mjs\n' +
-    '  PATH` reads the same verdict. A transcript that refuses means the review did not run at the tier: rerun it with the\n' +
-    '  tier\'s model passed explicitly, ⛔ never post the record as at-tier and ⛔ never rename its tier to clear this.'
+    `  PATH\` reads the same verdict. A transcript that refuses means the ${analysis ? 'analysis' : 'review'} did not run at the tier: rerun it with the\n` +
+    '  tier\'s model passed explicitly, ⛔ never post it as at-tier and ⛔ never rename its tier to clear this.'
   );
 }
 
@@ -3754,7 +3768,7 @@ export function parseOptions(argv) {
   }
   const tierEvidence = readOption(args, 'tier-evidence');
   if (tierEvidence !== null && comment === null) {
-    return { ok: false, error: '--tier-evidence belongs to a comment (--comment=N): it is the transcript behind a `## Contract review` record, and a record IS a comment.' };
+    return { ok: false, error: '--tier-evidence belongs to a comment (--comment=N): it is the transcript behind a `## Contract review` record or a decision analysis comment. A NEW card whose body is an analysis takes it on issue-create.mjs.' };
   }
   if (tierEvidence === '') {
     return { ok: false, error: '--tier-evidence= names no file. Pass the reviewing run\'s transcript (a sub-agent\'s output file, or this session\'s own): --tier-evidence=PATH.' };
@@ -4109,7 +4123,7 @@ function rearmThroughProxy(args) {
  * `main` does, never a copy. `options.mode` is `comment` or `body`; `nowMs` is the clock the stamp substitutes;
  * `tool` names the sender in the signature refusal. Answers `{ ok: true, rendered }`, or `{ ok: false, rendered,
  * text }` — `text` is what the caller prints before it exits refused with nothing written. Pure but for one read: the
- * `options.tierEvidence` transcript, read only when the body is a record that names `CONTRACT_REVIEW_TIER`.
+ * `options.tierEvidence` transcript, read only when the body is a record or a decision analysis that names `CONTRACT_REVIEW_TIER`.
  */
 export function judgeBody(input, options = {}, nowMs = Date.now(), tool = 'post-stamped') {
   const rendered = renderBody(input, nowMs);
@@ -4125,7 +4139,7 @@ export function judgeBody(input, options = {}, nowMs = Date.now(), tool = 'post-
   // The record's line, on the same act and with the same scope: a record IS a comment.
   const record = options.mode === 'comment' ? recordKeyedLineRefusals(rendered.body) : [];
   if (record.length > 0) return { ok: false, rendered, text: recordLineRefusalText(record) };
-  // The record's tier, on the same act: a record naming `CONTRACT_REVIEW_TIER` carries local evidence that passes.
+  // The record's tier, on the same act: a record or a decision analysis naming `CONTRACT_REVIEW_TIER` carries local evidence that passes.
   const tier = options.mode === 'comment' ? recordTierEvidenceRefusal(rendered.body, options.tierEvidence ?? null) : null;
   if (tier !== null) return { ok: false, rendered, text: recordTierEvidenceRefusalText(tier, { tool }) };
   // ⛔ Comments only: a decision analysis is anchored on its card AS A COMMENT, and the handover check reads comments.
@@ -4174,7 +4188,8 @@ const USAGE = [
   '  A `## Contract review` comment\'s `Local-runs:` line is read the same way when it is present (`none`, or',
   '  `probe — REASON`); a record without the line is not re-judged. A record whose `Served-tier:` names',
   '  `CONTRACT_REVIEW_TIER` is REFUSED unless --tier-evidence=PATH names the reviewing run\'s transcript and',
-  '  `verify-review-tier.mjs` passes on it; the path and the model stay local, out of the comment.',
+  '  `verify-review-tier.mjs` passes on it; the path and the model stay local, out of the comment. A decision',
+  '  analysis (the four-facet marker outside code, or an `Analysed-by:` line) naming it is judged the same way.',
   '  A comment that is a decision analysis — a decision frame, an options table or lettered options, and a',
   `  recommendation naming one — is REFUSED when it carries no \`${DECISION_FACET_MARKER}\` marker outside code; the`,
   '  refusal prints the four-facet block it owes. Card bodies and every other route are untouched.',
@@ -4440,6 +4455,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 14,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
+  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 12,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
 });
 const SELF_TEST_BATTERY_FLOOR = 30;
@@ -6175,6 +6191,43 @@ export function selfTest() {
         childRunDetail({ status: 1, signal: null, error: undefined, stdout: '  ✓ a\n', stderr: '  ✗ case b\n  ✗ case c\n✗ verify-review-tier self-test: 2 failure(s)\n' }).includes('✗ case b | ✗ case c'));
       const own = readFileSync(SELF_PATH, 'utf8');
       t('structural: the transcript judge is imported from verify-review-tier.mjs, ⛔ never restated here', /import \{[^}]*\bverifyReviewTranscriptFile\b[^}]*\} from '\.\/verify-review-tier\.mjs';/u.test(own) && !/function\s+(judgeReviewTranscript|verifyReviewTranscriptFile)\b/u.test(own));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  battery('the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched');
+  {
+    const SIG = 'repo:objectstack@os-example · os-example · session_01AnalysisWriterFixture7Q';
+    const OTHER = 'other-model-for-the-self-test';
+    const ANALYSIS = (served, { by = '`session_01AnalysisWriterFixture7Q`', marker = true, fence = false } = {}) => {
+      const pair = [...(served === null ? [] : [`Served-tier: \`${served}\``]), ...(by === null ? [] : [`Analysed-by: ${by}`])];
+      return [SIG, '## 决策:空闲清理放在哪一层', '', ...(fence ? ['```', ...pair, '```'] : pair), '', 'Background prose.',
+        ...(marker ? ['', DECISION_FACET_MARKER, '- ① 项目长远合理性:不扩大特例。', '- ② 实际业务拉动:今天谁撞上。', '- ③ 防 AI 犯错:响亮拒绝。', '- ④ 创业阶段不扩散:不新增面。', 'Prior rulings read: 清理 → 0 hits; ADR none; thread: none'] : [])].join('\n');
+    };
+    const turn = (model) => JSON.stringify({ type: 'assistant', requestedModel: model, message: { role: 'assistant', model, content: [] } });
+    const dir = mkdtempSync(join(tmpdir(), 'post-stamped-analysis-tier-'));
+    try {
+      const atTier = join(dir, 'at-tier.output');
+      const offTier = join(dir, 'off-tier.output');
+      writeFileSync(atTier, [JSON.stringify({ type: 'user', message: { role: 'user', content: 'analyse' } }), turn(CONTRACT_REVIEW_TIER), turn(CONTRACT_REVIEW_TIER)].join('\n'));
+      writeFileSync(offTier, [turn(CONTRACT_REVIEW_TIER), turn(OTHER)].join('\n'));
+      const judged = (body, tierEvidence) => judgeBody(body, { mode: 'comment', tierEvidence }, NOW_MS);
+      const none = judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null);
+      t('⛔ an analysis declaring CONTRACT_REVIEW_TIER with no --tier-evidence is refused, and the refusal says it is an analysis', !none.ok && none.text.startsWith('post-stamped: REFUSED — this decision analysis') && none.text.includes('--tier-evidence') && none.text.includes('ANALYSED'));
+      t('⭐ …and the same analysis passes on a transcript served at the tier throughout', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), atTier).ok);
+      const off = judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), offTier);
+      t('⛔ a transcript with one turn served off the tier is refused', !off.ok && off.text.includes('REFUSED'));
+      t('⛔ no refusal text carries a model identifier or the evidence path', [none, off].every((r) => !String(r.text).includes(CONTRACT_REVIEW_TIER) && !String(r.text).includes(OTHER) && !String(r.text).includes(dir)));
+      t('⛔ a delta re-analysis carrying the pair and no facet block is an analysis by its `Analysed-by:` line, and judged', !judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { marker: false }), null).ok && judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { marker: false }), atTier).ok);
+      t('⭐ an analysis declaring TIER_DEFAULT is untouched, with no evidence', judged(ANALYSIS('TIER_DEFAULT'), null).ok);
+      t('⭐ an analysis carrying no `Served-tier:` line is untouched here (the listing reads it `missing`)', judged(ANALYSIS(null), null).ok);
+      t('⭐ the pair quoted inside a FENCE is a citation, not a declaration: untouched', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { fence: true }), null).ok);
+      t('⭐ a note carrying the line with neither the facet marker nor an `Analysed-by:` line is no analysis: untouched', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { by: null, marker: false }), null).ok);
+      t('the refusal names the sender it was handed — the label-write fold judges an analysis on this same path', (() => { const lw = judgeBody(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), { mode: 'comment' }, NOW_MS, 'label-write'); return !lw.ok && lw.text.startsWith('label-write: REFUSED — this decision analysis'); })());
+      t('⛔ a card BODY refresh is not judged here — a new card\'s body is, by issue-create.mjs --tier-evidence (the stated bound)', judgeBody(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), { mode: 'body' }, NOW_MS).ok);
+      const own = readFileSync(SELF_PATH, 'utf8');
+      t('structural: the analysis reading is `readDecisionAnalysisTier`, imported from record-recognisers.mjs — ⛔ no second reader of the pair here', /import \{[^}]*\breadDecisionAnalysisTier\b[^}]*\} from '\.\/record-recognisers\.mjs';/u.test(own) && !/function\s+(readDecisionAnalysisTier|readAnalysedBy)\b/u.test(own));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
