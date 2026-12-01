@@ -13,7 +13,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { judgeOverrideWrite } from '@objectstack/metadata-protocol';
-import { findOverrideDeclarationRefusals } from './override-declarations.js';
+import { FORM_OVERRIDE_BASE_SHIPS_NO_FORM, formOverrideBaseRemedy } from '@objectstack/lint';
+import { findOverrideDeclarationRefusals, overrideRefusalLine } from './override-declarations.js';
 import { installedManifestsOf } from '@objectstack/metadata-core';
 
 const BASE = 'com.acme.crm';
@@ -144,6 +145,33 @@ describe('#28410 — findOverrideDeclarationRefusals walks the artifact under th
       [PARTNER, 'declared_outside_pair'],
       [PAIR, 'declared_package_ships_no_such_item'],
     ]);
+  });
+
+  it('[ADR-0159 D7-b] a form override whose base ships no form prints D7-b\'s remedy and its rule; CONTROL: another type keeps the door\'s sentence', () => {
+    const overrides = { package: BASE, basedOn: '1.0.0' };
+    const item = { name: 'crm_account.create', object: 'crm_account', type: 'simple', sections: [], overrides };
+    const rows = findOverrideDeclarationRefusals({
+      manifest: manifest('com.acme.bundle'),
+      packages: [
+        base,
+        pkg(PAIR, [BASE], {
+          forms: [item],
+          dashboards: [{ name: 'no_such_board', overrides }],
+        }),
+      ],
+    });
+    const form = rows.find((r) => r.path.includes('forms'))!;
+    const dashboard = rows.find((r) => r.path.includes('dashboards'))!;
+    expect(form.rule).toBe('declared_package_ships_no_such_item');
+    expect(form.message).toBe(judged('form', 'crm_account.create', PAIR, item, [BASE], []));
+    expect(form.lintRule).toBe(FORM_OVERRIDE_BASE_SHIPS_NO_FORM);
+    expect(form.remedy).toBe(formOverrideBaseRemedy('crm_account.create', BASE));
+    const line = overrideRefusalLine(form);
+    expect(line).toContain(form.remedy!);
+    expect(line).toContain(`rule: ${FORM_OVERRIDE_BASE_SHIPS_NO_FORM} — \`os explain ${FORM_OVERRIDE_BASE_SHIPS_NO_FORM}\``);
+    expect(line).not.toContain('Remove `overrides`');
+    expect(dashboard.lintRule).toBeUndefined();
+    expect(overrideRefusalLine(dashboard)).toBe(`${dashboard.path} [NOT_OVERRIDABLE] ${dashboard.message}`);
   });
 
   it('[#30623] an action override moved to another object is told both objects and to keep the base action\'s objectName; CONTROL: an unshipped name keeps the name sentence', () => {

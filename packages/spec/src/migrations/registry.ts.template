@@ -3728,7 +3728,15 @@ const step19: MigrationStep = {
     + 'nothing a reader sees; the React `ObjectForm` block and the `object-form` page block keep their own. '
     + 'A list view\'s `bulkActions` move onto the actions they name: each gains the `selection` location, '
     + 'drawn on the selection bar of every grid of its object, and the object\'s `actionLayout.selection` '
-    + 'keeps the bar\'s order where the names were not in the default one.',
+    + 'keeps the bar\'s order where the names were not in the default one. '
+    + 'A form leaves `view` and becomes a `form` item (ADR-0159): each form a source authors in `views[]` '
+    + 'moves to `forms[]` under the name it is served as, its `sharing` block, switch and `overrides` '
+    + 'declaration as written, and an internal record form is deleted, because New and Edit lay a record out '
+    + 'by the object\'s field groups; a form that declares a public link, switched on or off, is never '
+    + 'deleted. What the move cannot decide is left in place and listed per site. A translation bundle\'s '
+    + 'form tails follow: `objects.OBJECT._views.KEY.title` and `.submitBehavior` move to '
+    + '`forms[\'OBJECT.KEY\']`. Stored rows move through `os migrate protocol --to 19 --apply`, which '
+    + 'switches only when nothing is left.',
   // Derived, not listed, as step 18's are: every major-19 conversion graduates
   // into this step in the order `CONVERSIONS_BY_MAJOR[19]` applies them. Add a
   // conversion there, never here.

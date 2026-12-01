@@ -83,6 +83,7 @@ import MigrateAuditMetadataBodies from '../commands/migrate/audit-metadata-bodie
 import MigrateBlankMultiValues from '../commands/migrate/blank-multi-values.js';
 import MigrateBlankSingleValues from '../commands/migrate/blank-single-values.js';
 import MigrateOptionCodes from '../commands/migrate/option-codes.js';
+import MigrateProtocol from '../commands/migrate/protocol.js';
 import MigrateTextScalars from '../commands/migrate/text-scalars.js';
 import MigrateCommentReactions from '../commands/migrate/comment-reactions.js';
 import MigrateDuplicates from '../commands/migrate/duplicates.js';
@@ -396,6 +397,11 @@ const CALLERS: Record<string, Caller> = {
     // nothing and `--apply` writes nothing — the boot is what these cases are about.
     noWrite: [{ label: 'migrate stored-expressions', argv: ['--database-url', '@DB@', '--json'] }],
     write: [{ label: 'migrate stored-expressions --apply', argv: ['--apply', '--yes', '--database-url', '@DB@', '--json'] }],
+  },
+  'commands/migrate/protocol.ts': {
+    run: invoke(MigrateProtocol),
+    noWrite: [{ label: 'migrate protocol --to 19', argv: ['--to', '19', '--database-url', '@DB@', '--json'] }],
+    write: [{ label: 'migrate protocol --to 19 --apply --yes', argv: ['--to', '19', '--apply', '--yes', '--database-url', '@DB@', '--json'] }],
   },
   'commands/migrate/stored-forms.ts': {
     run: invoke(MigrateStoredForms),

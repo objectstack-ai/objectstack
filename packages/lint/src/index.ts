@@ -139,6 +139,7 @@ export type {
 } from './lint-startup-registry-verdict.js';
 
 export { validateListViewMode, LIST_VIEW_FILTERS_IN_VIEWS_MODE } from './validate-list-view-mode.js';
+export { FORM_OVERRIDE_BASE_SHIPS_NO_FORM, FORM_OVERRIDE_BASE_RULE_GRADE, shippedFormNames, formOverrideBaseRemedy } from './validate-form-override-base.js';
 
 // [ADR-0078] The functional-completeness gate. All judgement lives in the shared
 // predicate in `@objectstack/spec/kernel` (sibling of `isIncoherentAggregate`),

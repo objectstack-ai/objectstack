@@ -319,7 +319,8 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
         { object: 'crm_lead', form: { type: 'simple', sharing: { enabled: true, publicLink: 'apply' } } },
       ],
     };
-    const { stack, notices } = collectConversionNotices(input, { includeRetired: true });
+    // The protocol-19 form move (#37112) would take the form out of `views`; this case is about the sharing keys.
+    const { stack, notices } = collectConversionNotices(input, { includeRetired: true, excludeConversionIds: ['view-forms-to-form-items'] });
     expect(notices.filter(ours)).toEqual([]);
     expect(stack).toEqual(input);
   });

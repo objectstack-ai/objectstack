@@ -36,18 +36,39 @@ import { CONVERSION_NOTICE_CODE, type ConversionNotice } from './types.js';
  * `spec-changes.json` and upgrade guide) nor given a fixture the later strip
  * leaves alone (it has no other surface). So such a fixture is replayed with
  * the retiring entry excluded — its own contract, byte for byte — AND replayed
- * with it, where the result must be exactly what the retiring entry produces on
- * top. Both legs are asserted; nothing is skipped.
+ * with it, where the result must be exactly what the retiring entry produces
+ * when it is applied alone to the fixture's own `after`, and every extra notice
+ * must be the retiring entry's. Both legs are asserted; nothing is skipped, and
+ * no released fixture is edited.
+ *
+ * The later entry may strip the container (`field-mapping-transform-removed`,
+ * 17, under `connector-sync-keys-removed`, until the 16.x kits aged out,
+ * #25767) or move it to another collection: protocol 19 moves every form a
+ * stack authors in `views[]` to `forms[]` (`view-forms-to-form-items`, ADR-0159
+ * D7, #37112), and the released fixtures below have a form inside a view as
+ * their only surface. The second leg reads the same either way, because it
+ * asks the retiring entry itself what it does on top.
  *
  * ⛔ Not a way out of a same-major collision: an entry here must be from an
  * EARLIER major than the one that retires its surface (asserted below), and a
  * same-major pair is absorbed instead (`spec-property-retirement` §0).
  */
-const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string; stripped: readonly string[] }>> = {
-  // Empty since #25767: the one entry here (`field-mapping-transform-removed`,
-  // 17, whose only surface protocol 18 retired whole with
-  // `connector-sync-keys-removed`) aged out with the 16.x kits. The mechanism
-  // stays for the next such pair.
+const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string }>> = {
+  // [ADR-0159 D7, #37112] Each of these released fixtures authors its form in
+  // `views[]` — a container's `form` / `formViews` entry or a `viewKind:
+  // 'form'` item — which protocol 19 moves to `forms[]`.
+  'view-visibleOn-to-visibleWhen': { by: 'view-forms-to-form-items' },
+  'form-view-option-default-removed': { by: 'view-forms-to-form-items' },
+  'view-item-owner-hidden-removed': { by: 'view-forms-to-form-items' },
+  'view-overlay-owner-hidden-removed': { by: 'view-forms-to-form-items' },
+  'form-layout-inline-grid-to-vertical': { by: 'view-forms-to-form-items' },
+  'view-list-tabs-removed': { by: 'view-forms-to-form-items' },
+  'form-view-subform-columns-canonicalized': { by: 'view-forms-to-form-items' },
+  'form-field-public-picker-removed': { by: 'view-forms-to-form-items' },
+  'view-list-filterable-fields-removed': { by: 'view-forms-to-form-items' },
+  'form-view-presentation-types-removed': { by: 'view-forms-to-form-items' },
+  'form-view-buttons-reset-removed': { by: 'view-forms-to-form-items' },
+  'form-view-drawer-keys-removed': { by: 'view-forms-to-form-items' },
 };
 
 describe('conversion layer (ADR-0087 D2)', () => {
@@ -75,14 +96,15 @@ describe('conversion layer (ADR-0087 D2)', () => {
         }
         if (superseded) {
           // The other leg: the full table, retiring entry included. The result
-          // is this fixture's `after` with the retired container stripped from
-          // every connector, and the extra notices are all the retiring entry's.
+          // is the retiring entry applied alone to this fixture's `after`, and
+          // the extra notices are all the retiring entry's.
           const retiring = ALL_CONVERSIONS.find((c) => c.id === superseded.by);
           expect(retiring, `${superseded.by} must be registered`).toBeDefined();
           expect(retiring!.toMajor, 'a superseding entry must come from a LATER major').toBeGreaterThan(conversion.toMajor);
           const full = collectConversionNotices(structuredClone(conversion.fixture.before), { includeRetired: true });
-          const expected = structuredClone(conversion.fixture.after) as { connectors: Record<string, unknown>[] };
-          for (const c of expected.connectors) for (const key of superseded.stripped) delete c[key];
+          let onTop = 0;
+          const expected = retiring!.apply(structuredClone(conversion.fixture.after), () => { onTop += 1; });
+          expect(onTop, 'the retiring entry must change this fixture\'s `after`').toBeGreaterThan(0);
           expect(full.stack).toEqual(expected);
           const extra = full.notices.filter((n) => n.conversionId !== conversion.id);
           expect(extra.length, 'the retiring entry must actually fire on this fixture').toBeGreaterThan(0);

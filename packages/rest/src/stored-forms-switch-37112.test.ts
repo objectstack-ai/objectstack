@@ -1,0 +1,295 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [ADR-0159 D7, card ⑤b #37112] The protocol-19 switch, `os migrate protocol
+ * --to 19 --apply`, through BOTH public doors: census → ceremony → census
+ * again → the switch only on a re-run census that can switch with nothing left
+ * to move or remove (the sequencing ruling, record 7142585849 item 2: convert
+ * first, then switch, all or nothing).
+ *
+ * The command composes a deployment and calls exactly this sequence
+ * (`listStoredFormsOf`, `applyStoredFormsOf`, `listStoredFormsOf`); these pins
+ * run it over the REAL protocol on a real `ObjectQL` engine and SQL store (the
+ * harness of `public-form-two-type-withdrawal.test.ts`), and read the doors
+ * before and after:
+ *
+ *  - every STOPPING class refuses the switch with every stored row byte-equal,
+ *    no pair ensured, and both doors answering as before;
+ *  - a kind the rulings do not count (an old-shape draft, a row left in place)
+ *    does not stop it;
+ *  - a deployment that can switch is switched, the re-run census verifies it,
+ *    and both doors answer as before — a withdrawn form stays closed.
+ *
+ * Each pin records the doors' "before" reading; the ablation it names is the
+ * change to the sequence that turns it red.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import {
+  ObjectStackProtocolImplementation,
+  applyStoredFormsOf,
+  listStoredFormsOf,
+  resetEnvWritableMetadataTypes,
+} from '@objectstack/metadata-protocol';
+import {
+  SysMetadataAuditObject,
+  SysMetadataCommitObject,
+  SysMetadataHistoryObject,
+  SysMetadataObject,
+  hashSpec,
+} from '@objectstack/metadata-core';
+import { RestServer } from './rest-server';
+
+const BASE = 'com.example.forms37112';
+const PAIR = `${BASE}.custom`;
+const OBJECT = 'fsw_inquiry';
+const NAME = `${OBJECT}.contact`;
+const SLUG = 'contact-37112';
+const ACTOR = 'os migrate protocol';
+
+const sharing = (open: boolean) => ({ enabled: true, allowAnonymous: open, publicLink: `/forms/${SLUG}` });
+const body = (open: boolean | null) => ({
+  type: 'simple',
+  sections: [{ fields: ['name', 'email'] }],
+  ...(open === null ? {} : { sharing: sharing(open) }),
+});
+const formItem = (open: boolean | null, extra: Record<string, unknown> = {}) => ({
+  name: NAME, object: OBJECT, label: 'Contact us', ...body(open), ...extra,
+});
+const viewItem = (open: boolean | null, extra: Record<string, unknown> = {}) => ({
+  name: NAME, object: OBJECT, viewKind: 'form', label: 'Contact us',
+  config: { ...body(open), data: { provider: 'object', object: OBJECT } },
+  ...extra,
+});
+const container = (open: boolean | null) => ({
+  object: OBJECT,
+  formViews: { contact: { ...body(open), data: { provider: 'object', object: OBJECT } } },
+});
+/** The record-form slot: a container's default `form`, served as `OBJECT.form`. */
+const DFORM = `${OBJECT}.form`;
+
+const INQUIRY = {
+  name: OBJECT,
+  label: 'Inquiry',
+  fields: {
+    name: { name: 'name', type: 'text' as const, label: 'Name' },
+    email: { name: 'email', type: 'text' as const, label: 'Email' },
+  },
+};
+
+function mockServer() {
+  const noop = () => {};
+  return { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
+}
+
+function makeRes() {
+  const res: any = {
+    header: () => res,
+    setHeader: () => res,
+    send: (b: unknown) => { res._json = b; return res; },
+    write: () => true,
+    end: () => res,
+    status: (code: number) => { res._status = code; return res; },
+    json: (b: unknown) => { res._json = b; return res; },
+  };
+  return res;
+}
+
+interface Answer { status: number; body: any }
+
+const engines: ObjectQL[] = [];
+
+async function boot(ships: { forms?: unknown[]; views?: unknown[] }) {
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as any);
+  const engine = new ObjectQL();
+  engines.push(engine);
+  engine.registerDriver(driver, true);
+  await engine.init();
+  for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
+    engine.registry.registerObject(o as any, 'test-package');
+  }
+  engine.registerApp({
+    id: BASE, name: 'forms37112', version: '1.0.0', namespace: 'fsw', objects: [INQUIRY],
+    ...(ships.forms ? { forms: ships.forms } : {}),
+    ...(ships.views ? { views: ships.views } : {}),
+  } as any);
+  await engine.syncSchemas();
+  const protocol: any = new ObjectStackProtocolImplementation(engine as any, () => new Map());
+  const rest = new RestServer(mockServer() as any, protocol, { api: { requireAuth: false } } as any);
+  rest.registerRoutes();
+  const route = (method: string, path: string) => rest.getRoutes().find((r: any) => r.method === method && r.path === path)!;
+  const resolve = route('GET', '/api/v1/forms/:slug');
+  const submit = route('POST', '/api/v1/forms/:slug/submit');
+  const get = async (): Promise<Answer> => {
+    const res = makeRes();
+    await resolve.handler({ params: { slug: SLUG }, query: {}, headers: {} } as any, res);
+    return { status: res._status ?? 200, body: res._json };
+  };
+  const post = async (): Promise<Answer> => {
+    const res = makeRes();
+    await submit.handler({ params: { slug: SLUG }, body: { name: 'Ada', email: 'ada@example.test' }, headers: {} } as any, res);
+    return { status: res._status ?? 200, body: res._json };
+  };
+  const records = async () => ((await engine.find(OBJECT, {}, { context: { isSystem: true } })) as unknown[]).length;
+  const install = async (id: string) => protocol.installPackage({
+    manifest: { id, name: id.split('.').join('-'), version: '0.1.0', type: 'app', namespace: 'fsw_custom', dependencies: { [BASE]: '^1' } },
+  });
+  /** A stored row as it exists at rest, written past every door. */
+  const seedRow = async (type: string, name: string, packageId: string | null, item: Record<string, unknown>, state = 'active') => {
+    const now = new Date().toISOString();
+    await engine.insert('sys_metadata', {
+      id: `seed_${type}_${name}_${packageId ?? 'unbound'}_${state}`, type, name,
+      package_id: packageId, state, metadata: JSON.stringify(item), checksum: hashSpec(item, type),
+      version: 1, created_at: now, updated_at: now,
+    }, { context: { isSystem: true } });
+  };
+  return { engine, protocol, get, post, records, install, seedRow };
+}
+
+type Booted = Awaited<ReturnType<typeof boot>>;
+
+/** Both doors' answers — status and `code` — and the record count either left behind. */
+async function doors(b: Booted) {
+  const before = await b.records();
+  const get = await b.get();
+  const post = await b.post();
+  const wrote = (await b.records()) - before;
+  return { get: [get.status, get.body?.code ?? null], post: [post.status, post.body?.code ?? null], wrote };
+}
+
+/** Every stored row, as the store holds it: the bytes a refused switch must leave. */
+async function allRows(b: Booted) {
+  return JSON.stringify(((await b.engine.find('sys_metadata', {}, { context: { isSystem: true } })) as any[])
+    .map((r) => [r.type, r.name, r.package_id ?? null, r.state, typeof r.metadata === 'string' ? r.metadata : JSON.stringify(r.metadata), r.checksum])
+    .sort((a, c) => JSON.stringify(a).localeCompare(JSON.stringify(c))));
+}
+
+/**
+ * The switch as `os migrate protocol --to 19 --apply` runs it: the census, the
+ * ceremony only where it can switch, the census again, and the verdict.
+ */
+async function runSwitch(b: Booted) {
+  const before = await listStoredFormsOf(b.protocol);
+  if (!before.precheck.canSwitch) return { switched: false as const, before, ceremony: undefined, after: undefined };
+  const ceremony = await applyStoredFormsOf(b.protocol, { actor: ACTOR });
+  if (!ceremony.applied) return { switched: false as const, before, ceremony, after: undefined };
+  const after = await listStoredFormsOf(b.protocol);
+  const { canSwitch, counts } = after.precheck;
+  return { switched: canSwitch && counts.move === 0 && counts.remove === 0 && counts.hold === 0, before, ceremony, after };
+}
+
+const CLOSED = { get: [404, 'FORM_NOT_FOUND'], post: [404, 'FORM_NOT_FOUND'], wrote: 0 };
+
+describe('#37112 the protocol-19 switch through both doors', () => {
+  const savedWritable = process.env.OS_METADATA_WRITABLE;
+  beforeAll(() => { delete process.env.OS_METADATA_WRITABLE; });
+  beforeEach(() => {
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+  });
+  afterAll(async () => {
+    if (savedWritable === undefined) delete process.env.OS_METADATA_WRITABLE;
+    else process.env.OS_METADATA_WRITABLE = savedWritable;
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+    for (const engine of engines) await engine.destroy().catch(() => {});
+  });
+
+  describe('⛔ a stopping class refuses the switch: no row, no pair, no door changes', () => {
+    // Ablation: run the ceremony whatever the precheck answers → the
+    // contested slot is written over and the rows differ.
+    it('a slot two plans claim (app_author): the pair\'s own `form` row beside a row planned into the pair', async () => {
+      const b = await boot({});
+      await (b.protocol as any).ensureOverlayIndex();
+      await b.install(PAIR);
+      await b.seedRow('form', NAME, PAIR, formItem(true));
+      await b.seedRow('view', NAME, BASE, viewItem(false));
+      const rows = await allRows(b);
+      const before = await doors(b);
+      // The "before" reading: both doors answer 404.
+      expect(before).toEqual(CLOSED);
+      const run = await runSwitch(b);
+      expect(run.switched).toBe(false);
+      expect(run.before.precheck.canSwitch).toBe(false);
+      expect(run.before.precheck.holds.map((h) => h.cause)).toEqual(expect.arrayContaining(['app_author']));
+      expect(run.ceremony).toBeUndefined();
+      expect(await allRows(b)).toBe(rows);
+      const after = await doors(b);
+      expect({ get: after.get, post: after.post }).toEqual({ get: before.get, post: before.post });
+    });
+
+    // Ablation: count an unreadable body as nothing to move → the switch is
+    // recorded over a row whose links are closed only by its unreadability.
+    it('a stored body the projection cannot read', async () => {
+      const b = await boot({ views: [container(true)] });
+      await b.seedRow('view', NAME, BASE, { name: NAME, object: OBJECT, viewKind: 'form', config: 'not-a-form', sharing: sharing(false) });
+      const rows = await allRows(b);
+      const before = await doors(b);
+      // The "before" reading (D6 rule 7): an unreadable body closes its links.
+      expect(before).toEqual(CLOSED);
+      const run = await runSwitch(b);
+      expect(run.switched).toBe(false);
+      expect(run.before.unreadable.length).toBeGreaterThan(0);
+      expect(run.before.precheck.canSwitch).toBe(false);
+      expect(await allRows(b)).toBe(rows);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+  });
+
+  describe('a kind the rulings do not count does not stop the switch', () => {
+    // Ablation: count a draft as a hold → the switch is refused.
+    it('an old-shape draft row: neither moved nor deleted, and the switch is recorded', async () => {
+      const b = await boot({ views: [container(true)] });
+      await b.seedRow('view', NAME, BASE, viewItem(false), 'draft');
+      const before = await doors(b);
+      expect(before.get[0]).toBe(200);
+      const run = await runSwitch(b);
+      expect(run.before.drafts.length).toBe(1);
+      expect(run.switched).toBe(true);
+      const after = await doors(b);
+      expect({ get: after.get, post: after.post }).toEqual({ get: before.get, post: before.post });
+    });
+  });
+
+  describe('a deployment that can switch is switched, and both doors answer as before', () => {
+    // Ablation: skip the ceremony and record the switch → the re-run census
+    // still plans the move, and the verdict is false.
+    it('⛔ a stored withdrawal over a base\'s open old-shape form moves, and the form stays closed', async () => {
+      const b = await boot({ views: [container(true)] });
+      await b.seedRow('view', NAME, BASE, viewItem(false));
+      const before = await doors(b);
+      // The "before" reading: the stored switch-off closes the base's form.
+      expect(before).toEqual(CLOSED);
+      const run = await runSwitch(b);
+      expect(run.before.forms.filter((f) => f.form === NAME).map((f) => f.outcome)).toEqual(['move']);
+      expect(run.ceremony?.applied).toBe(true);
+      expect(run.switched).toBe(true);
+      expect(run.after?.forms.filter((f) => f.form === NAME).map((f) => f.outcome)).toEqual(['keep']);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+
+    it('an internal record form is removed, and nothing a door answers changes', async () => {
+      const b = await boot({ views: [container(true)] });
+      await b.seedRow('view', DFORM, BASE, { name: DFORM, object: OBJECT, viewKind: 'form', isDefault: true, config: { ...body(null), data: { provider: 'object', object: OBJECT } } });
+      const before = await doors(b);
+      expect(before.get[0]).toBe(200);
+      const run = await runSwitch(b);
+      expect(run.before.forms.filter((f) => f.form === DFORM).map((f) => f.outcome)).toEqual(['remove']);
+      expect(run.switched).toBe(true);
+      const after = await doors(b);
+      expect({ get: after.get, post: after.post }).toEqual({ get: before.get, post: before.post });
+    });
+
+    it('a second run finds nothing to move: the switch is idempotent', async () => {
+      const b = await boot({ views: [container(true)] });
+      await b.seedRow('view', NAME, BASE, viewItem(false));
+      expect((await runSwitch(b)).switched).toBe(true);
+      const rows = await allRows(b);
+      const again = await runSwitch(b);
+      expect(again.switched).toBe(true);
+      expect(again.ceremony?.written).toEqual([]);
+      expect(await allRows(b)).toBe(rows);
+    });
+  });
+});
