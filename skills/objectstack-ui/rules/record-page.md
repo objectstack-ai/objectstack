@@ -13,9 +13,9 @@ width: a full page fitting 320 px of details beside 400 px of tabs
 pins the details left of the tabs, unless they hold a child table or no other
 tab exists; else one column, Details first.
 
-Two object keys re-arrange the standard page; write one only when asked, never
-a page file. Print and `kind: 'full' | 'html' | 'react'` pages read neither; an
-object extension is refused both (the defining package declares them).
+Two object keys re-arrange the standard page; write one only when asked. Print
+and `kind: 'full' | 'html' | 'react'` pages read neither; an object extension is
+refused both (the defining package declares them).
 - `pinOverview: false`: the desktop full page never pins: Details is its first
   tab, open by default, fields in up to three columns by width, child table or
   not (`true` forces nothing). The side preview, a phone and a narrow page never
