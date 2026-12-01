@@ -1829,12 +1829,12 @@ const appTranslationDataShape = () => ({
        * in different words, and a key under `objects.<object>` (the
        * `_sections` precedent) would make them share one translation. The
        * component's own `id` already addresses its `title` / `description`
-       * here, so its panel sits beside them; a form view's panel keeps its
-       * own address under `_views`, because there the copy is the view's.
+       * here, so its panel sits beside them; a `form` item's panel keeps its
+       * own address under `forms.NAME`, because there the copy is the form's.
        *
        * Nested the way the authored copy is nested, so the panel's heading
        * never shares the component's own `title` key. The same rules as the
-       * form view's panel apply, through the one function both share: only a
+       * `form` item's panel apply, through the one function both share: only a
        * `kind: 'thank-you'` panel is touched, only authored copy is
        * translated, and a missing key keeps the authored string. An
        * `object-form` without an `id` has no key; give it one.
@@ -1859,12 +1859,13 @@ const appTranslationDataShape = () => ({
    *   forms.<form_name>.sections.<section_name>.fields.<field>.placeholder
    *   forms.<form_name>.sections.<section_name>.fields.<field>.helpText
    *
-   * The translator reads `forms.NAME` first; the form tails a form defined in
-   * a view had under `objects.OBJECT._views.KEY` (`title`, `submitBehavior`)
-   * are the declared fallback, so a bundle written for the old shape keeps
-   * translating the same form. `label` and `description` under `_views.KEY`
-   * are a view's, not form tails: they are neither moved nor read as a
-   * fallback. A section with no key under `forms.NAME.sections` reads
+   * The translator reads a form's copy from `forms.NAME` alone. The form
+   * tails a form defined in a view had under `objects.OBJECT._views.KEY`
+   * (`title`, `submitBehavior`) are retired in protocol 19 and are not read as
+   * a fallback: `os migrate meta --from 18` moves them here (the conversion
+   * `translation-view-form-tails-to-forms`). `label` and `description` under
+   * `_views.KEY` are a view's, not form tails: they are neither moved nor read
+   * as a fallback. A section with no key under `forms.NAME.sections` reads
    * `objects.OBJECT._sections.SECTION`, its object-level default: field
    * groups and forms of one object share section names on purpose, so that
    * is not a legacy fallback, and an entry key the form's section lacks falls

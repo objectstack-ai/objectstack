@@ -6059,8 +6059,15 @@ const VIEW_WRAP_REMEDY =
  * deployment's switch (`os migrate protocol --to 19 --apply`). A stored row the
  * switch did not move is still read, never refused at the read: the kept
  * withdrawal reader and rule 11's replacement check read its raw body
- * (`projectViewForms`, ADR-0159 D6 rules 10 and 11), and no `view` or `form`
- * read serves its form content.
+ * (`projectViewForms`, ADR-0159 D6 rules 10 and 11). No `form` read serves its
+ * form content, and no `view` read serves a form item: a stored `viewKind:
+ * 'form'` row answers no item. A stored old-shape container is served by name
+ * as stored, its retired members included, and saving that body back through
+ * the `view` door is refused (`422 INVALID_METADATA`, located at the retired
+ * member): nothing stored changes, so the read-modify-write of a console that
+ * fetched it loses no stored state. Pinned in `@objectstack/rest`'s
+ * `stored-forms-major19-kept-reader.test.ts` ("a save-back of an old-shape
+ * container is refused, so no stored state is lost").
  *
  * Declared ABOVE {@link ViewSchema} on purpose: under `OS_EAGER_SCHEMAS=1`
  * every `lazySchema` factory runs at module init in file order, and a `const`
