@@ -1438,6 +1438,8 @@ const zh = {
     lockedByApproval: '审批中已锁定',
     lockedTooltip: '该记录有待审批的请求，编辑已被锁定',
     lockedByState: '当前状态下不可编辑',
+    lockedClosed: '已关闭',
+    lockedClosedTooltip: '此记录已关闭，无法更改。',
     bodyTableRow: '第 {{row}} 行',
     bodyTablesReadOnlyBulk: '编辑时这些明细表保持只读：要和主记录一起保存，需要在它们的对象上开启批量写入。主记录本身的字段仍可编辑和保存。',
     discardInlineEditsMessage: '此记录的字段有未保存的更改。放弃这些更改以编辑整条记录，或继续编辑并先保存。',
