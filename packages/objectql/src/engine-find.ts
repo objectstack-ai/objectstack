@@ -32,7 +32,7 @@
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
 import { RLS_DENY_FILTER, SortNodeSchema, lowerFilterCondition, resolveSearchFieldResolution } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineCountOptions, EngineQueryOptions, FilterCondition, FilterLoweringOptions, HookContext, QueryAST, QueryInput, ServiceObject } from '@objectstack/spec/data';
-import { mergeDriverOptionsIntoHookView, readScopeContextOf, recordedWallDeniesRead } from './engine-driver-options.js';
+import { mergeDriverOptionsIntoHookView, readScopeContextOf, recordedVerdictTenantScopeCheck, recordedWallDeniesRead, withRecordedWallOnUnscopedRead } from './engine-driver-options.js';
 import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-join.js';
 import {
   assertLatestPerShape, latestPerFieldRefusal, latestPerJudgedSortKeys, latestPerRegistryRefusal, latestPerRequestOf,
@@ -608,27 +608,41 @@ export class FindFacet {
           transaction: opCtx.context?.transaction,
           ql: this.facade
       };
-      // [ADR-0095 D1] The driver scope is projected from the context as the
-      // wall judged it, before any hook can reach it (`readScopeContextOf`).
-      const scopeContext = readScopeContextOf(opCtx.context);
+      // [ADR-0095 D1] Everything after the hooks runs on the context as the
+      // wall judged it, out of the hooks' reach (`readScopeContextOf`).
+      const preHookContext = readScopeContextOf(opCtx.context);
+      const readContext = () => readScopeContextOf(preHookContext);
       await this.triggerHooks('beforeFind', hookContext);
-      // The driver is handed `driverOptions` — the declared driver options and
-      // nothing else; `input.options` stays the hooks' additive view of the bag.
-      const driverOptions = this.buildDriverOptions(object, scopeContext, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
       // [ADR-0123 D2] A read the organization wall denied answers nothing,
-      // whatever AST `beforeFind` hands back (`recordedWallDeniesRead`).
+      // whatever `beforeFind` hands back, and nothing below it is built
+      // (`recordedWallDeniesRead`).
       const deniedByWall = recordedWallDeniesRead(opCtx.tenantLayer0Verdict);
-      hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
-      // [ADR-0139 D2] The executor boundary: the AST is final here — after the
-      // doors, the middleware chain and `beforeFind` — so every `ReadableIds`
-      // leaf is composed (or refused) on it, immediately before the driver.
-      const composedAst = await this.composeReadableIdsAtBoundary(object, 'find', hookContext.input.ast as QueryAST, opCtx.context, driverOptions);
-      // [latest per group] The window directive goes on HERE, on the final
-      // AST whose `where` carries every composed scope, and the judged sort
-      // keys come back off it — so the window runs over the caller's own rows.
-      const driverAst = latestPer !== undefined
-          ? withLatestPerDirective(composedAst, _latestPerJudged, _latestPerOwnOrderBy, latestPer)
-          : composedAst;
+      let driverOptions: any;
+      let driverAst: QueryAST | undefined;
+      if (!deniedByWall) {
+          // The driver is handed `driverOptions` — the declared driver options and
+          // nothing else; `input.options` stays the hooks' additive view of the bag.
+          // Its explicit tenant keys are bounded by the recorded wall where no
+          // enforcement layer installed a check (`recordedVerdictTenantScopeCheck`).
+          driverOptions = this.buildDriverOptions(object, preHookContext, hookContext.input.options as any, {
+              recordedVerdict: opCtx.tenantLayer0Verdict,
+              tenantScopeCheck: opCtx.driverTenantScopeCheck ?? recordedVerdictTenantScopeCheck(opCtx.tenantLayer0Verdict),
+          });
+          hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
+          // [ADR-0139 D2] The executor boundary: the AST is final here — after the
+          // doors, the middleware chain and `beforeFind` — so every `ReadableIds`
+          // leaf is composed (or refused) on it, immediately before the driver,
+          // with the recorded wall's filter on it where the driver is handed no
+          // tenant scope (`withRecordedWallOnUnscopedRead`).
+          const walledAst = withRecordedWallOnUnscopedRead(_findSchema, hookContext.input.ast as QueryAST, opCtx.tenantLayer0Verdict);
+          const composedAst = await this.composeReadableIdsAtBoundary(object, 'find', walledAst, readContext(), driverOptions);
+          // [latest per group] The window directive goes on HERE, on the final
+          // AST whose `where` carries every composed scope, and the judged sort
+          // keys come back off it — so the window runs over the caller's own rows.
+          driverAst = latestPer !== undefined
+              ? withLatestPerDirective(composedAst, _latestPerJudged, _latestPerOwnOrderBy, latestPer)
+              : composedAst;
+      }
       // [relation semi-join] A PLANNED read (`relation-semi-join.ts`): the
       // final `where` and the driver options are handed to the planner in
       // place of the driver call, and the read answers the plan's own empty
@@ -638,13 +652,13 @@ export class FindFacet {
       if (plan !== undefined) {
           // A planned read is never a latest-per read: the planner reads ids.
           if (latestPer !== undefined) throw new Error(`find('${object}'): a planned read cannot carry a latest-per request.`);
-          plan.capture(deniedByWall ? RLS_DENY_FILTER : (driverAst.where as FilterCondition | undefined), driverOptions);
+          plan.capture(deniedByWall ? RLS_DENY_FILTER : (driverAst!.where as FilterCondition | undefined), driverOptions);
           opCtx.result = plan.rows;
           return opCtx.result;
       }
 
       try {
-          let result = deniedByWall ? [] : await driver.find(object, driverAst, driverOptions);
+          let result = deniedByWall ? [] : await driver.find(object, driverAst!, driverOptions);
           // [latest per group] The driver answered the window: the request's
           // carriers read this back, and a read that comes back without it
           // was not served as one row per group.
@@ -674,19 +688,19 @@ export class FindFacet {
           // [#20082] With the caller's permission map when a formula calls
           // `can` — one resolution for the whole result set, never per row.
           if (Array.isArray(result)) {
-            applyFormulaPlan(_findFormula.plan, result, opCtx.context, await this.resolveFormulaPermissions(
-              object, _findFormula.plan, result, opCtx.context, this.permissionResolution(opCtx.context),
+            applyFormulaPlan(_findFormula.plan, result, readContext(), await this.resolveFormulaPermissions(
+              object, _findFormula.plan, result, readContext(), this.permissionResolution(readContext()),
             ), this.formulaFaultSink(object), await this.resolveFormulaRelated(
               // [#24197] One batched read per reference field for this PAGE —
               // the rows the driver returned, after limit/offset.
-              _findSchema, _findFormula.plan, result, opCtx.context, query,
-            ), this.formulaOptionLabels(_findSchema, _findFormula.plan, opCtx.context),
-            await formulaWorkCalendarsFor(this.facade, _findFormula.plan, result, opCtx.context));
+              _findSchema, _findFormula.plan, result, readContext(), query,
+            ), this.formulaOptionLabels(_findSchema, _findFormula.plan, readContext()),
+            await formulaWorkCalendarsFor(this.facade, _findFormula.plan, result, readContext()));
           }
 
           // Post-process: expand related records if expand is requested
           if (ast.expand && Object.keys(ast.expand).length > 0 && Array.isArray(result)) {
-            result = await this.expandRelatedRecords(object, result, ast.expand, 0, opCtx.context);
+            result = await this.expandRelatedRecords(object, result, ast.expand, 0, readContext());
           }
 
           // Post-process: resolve file-field id references to their expanded
@@ -696,7 +710,7 @@ export class FindFacet {
           // caller is refused the `sys_file` read. Always-on but free unless a
           // file field holds an id string; dual-mode-safe (blobs pass through).
           if (Array.isArray(result)) {
-            result = await this.resolveFileReferences(object, result, opCtx.context);
+            result = await this.resolveFileReferences(object, result, readContext());
           }
 
           hookContext.event = 'afterFind';
@@ -732,7 +746,7 @@ export class FindFacet {
           // through the default projection either. After the hooks, for the
           // same reason the mask is: a server-side `afterFind` handler is not
           // the client this column is hidden from.
-          this.stripSearchCompanionFromRead(hookContext.result, _findRequestedFields, opCtx.context);
+          this.stripSearchCompanionFromRead(hookContext.result, _findRequestedFields, readContext());
 
           return hookContext.result;
       } catch (e) {
@@ -933,17 +947,26 @@ export class FindFacet {
           transaction: opCtx.context?.transaction,
           ql: this.facade
       };
-      // The driver scope's context, taken before the hooks run, as in `find`.
-      const scopeContext = readScopeContextOf(opCtx.context);
+      // The read's later steps run on the pre-hook context, as in `find`.
+      const preHookContext = readScopeContextOf(opCtx.context);
+      const readContext = () => readScopeContextOf(preHookContext);
       await this.triggerHooks('beforeFind', hookContext);
-      // The driver is handed `driverOptions` alone, as in `find`.
-      const driverOptions = this.buildDriverOptions(objectName, scopeContext, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
-      hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
-      // [ADR-0139 D2] The executor boundary, as in `find`.
-      const driverAst = await this.composeReadableIdsAtBoundary(objectName, 'findOne', hookContext.input.ast as QueryAST, opCtx.context, driverOptions);
-
       // A read the organization wall denied answers nothing, as in `find`.
-      let result = recordedWallDeniesRead(opCtx.tenantLayer0Verdict) ? null : await driver.findOne(objectName, driverAst, driverOptions);
+      const deniedByWall = recordedWallDeniesRead(opCtx.tenantLayer0Verdict);
+      let result: Record<string, any> | null = null;
+      let driverAst: QueryAST | undefined;
+      if (!deniedByWall) {
+          // The driver is handed `driverOptions` alone, its tenant keys bounded as in `find`.
+          const driverOptions = this.buildDriverOptions(objectName, preHookContext, hookContext.input.options as any, {
+              recordedVerdict: opCtx.tenantLayer0Verdict,
+              tenantScopeCheck: opCtx.driverTenantScopeCheck ?? recordedVerdictTenantScopeCheck(opCtx.tenantLayer0Verdict),
+          });
+          hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
+          // [ADR-0139 D2] The executor boundary, as in `find`, with the recorded wall's filter where the driver has no tenant scope.
+          const walledAst = withRecordedWallOnUnscopedRead(_findOneSchema, hookContext.input.ast as QueryAST, opCtx.tenantLayer0Verdict);
+          driverAst = await this.composeReadableIdsAtBoundary(objectName, 'findOne', walledAst, readContext(), driverOptions);
+          result = await driver.findOne(objectName, driverAst, driverOptions);
+      }
 
       // [#21571] Same default projection as `find`, same position: the
       // declared field set, applied to the row as the driver returned it.
@@ -954,23 +977,23 @@ export class FindFacet {
       // Post-process: evaluate formula virtual fields against the raw row
       // ([#20082] with the caller's permission map when a formula calls `can`).
       if (result != null) {
-        applyFormulaPlan(_findOneFormula.plan, [result], opCtx.context, await this.resolveFormulaPermissions(
-          objectName, _findOneFormula.plan, [result], opCtx.context, this.permissionResolution(opCtx.context),
+        applyFormulaPlan(_findOneFormula.plan, [result], readContext(), await this.resolveFormulaPermissions(
+          objectName, _findOneFormula.plan, [result], readContext(), this.permissionResolution(readContext()),
         ), this.formulaFaultSink(objectName), await this.resolveFormulaRelated(
-          _findOneSchema, _findOneFormula.plan, [result], opCtx.context, query,
-        ), this.formulaOptionLabels(_findOneSchema, _findOneFormula.plan, opCtx.context),
-            await formulaWorkCalendarsFor(this.facade, _findOneFormula.plan, [result], opCtx.context));
+          _findOneSchema, _findOneFormula.plan, [result], readContext(), query,
+        ), this.formulaOptionLabels(_findOneSchema, _findOneFormula.plan, readContext()),
+            await formulaWorkCalendarsFor(this.facade, _findOneFormula.plan, [result], readContext()));
       }
 
       // Post-process: expand related records if expand is requested
       if (ast.expand && Object.keys(ast.expand).length > 0 && result != null) {
-        const expanded = await this.expandRelatedRecords(objectName, [result], ast.expand, 0, opCtx.context);
+        const expanded = await this.expandRelatedRecords(objectName, [result], ast.expand, 0, readContext());
         result = expanded[0];
       }
 
       // Post-process: resolve file-field id references (ADR-0104 D3).
       if (result != null) {
-        const resolved = await this.resolveFileReferences(objectName, [result], opCtx.context);
+        const resolved = await this.resolveFileReferences(objectName, [result], readContext());
         result = resolved[0];
       }
 
@@ -1004,7 +1027,7 @@ export class FindFacet {
       // [#7642] Hidden `__search` companion — same door, same rule as `find`.
       // This is the `GET /data/:object/:id` surface (`getData` reads through
       // findOne), one of the four the issue measured.
-      this.stripSearchCompanionFromRead(hookContext.result, _findOneRequestedFields, opCtx.context);
+      this.stripSearchCompanionFromRead(hookContext.result, _findOneRequestedFields, readContext());
 
       return hookContext.result;
     });

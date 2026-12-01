@@ -495,6 +495,20 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       expect(judged.tenantIds).toEqual(['org_a']);
     });
 
+    it('a tenantIds element that is not an organization id reaches past the wall: a read’s is dropped, a write’s is refused', async () => {
+      const read: any = { object: 'task', operation: 'find', context: member(), options: {}, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(read, depsFor(ORG_A));
+      expect(read.driverTenantScopeCheck.judge({ tenantIds: ['org_a', 7] })).toEqual({ tenantId: undefined, tenantIds: ['org_a'] });
+      expect(read.driverTenantScopeCheck.judge({ tenantIds: [7] })).toEqual({ tenantId: undefined, tenantIds: [RLS_DENY_FILTER.id] });
+      expect(read.driverTenantScopeCheck.judge({ tenantIds: 'org_b' })).toEqual({ tenantId: undefined, tenantIds: undefined });
+      const write: any = { object: 'task', operation: 'update', context: member(), options: {}, data: { name: 'x' }, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(write, depsFor(ORG_A));
+      for (const tenantIds of [['org_a', 7], ['org_a', ''], 'org_a']) {
+        const e = await refusalOf(async () => write.driverTenantScopeCheck.judge({ tenantIds }));
+        expect([e.code, e.status], JSON.stringify(tenantIds)).toEqual(['PERMISSION_DENIED', 403]);
+      }
+    });
+
     it('control: a platform writer’s own system bag is untouched', async () => {
       const options: Record<string, unknown> = { tenantId: 'org_b' };
       const opCtx: any = { object: 'task', operation: 'update', context: { isSystem: true }, options, ast: { object: 'task' } };

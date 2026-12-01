@@ -540,3 +540,70 @@ describe('where the engine projects no tenant scope, any explicit tenant key is 
     expect(received.filter((c) => c.method === 'find').map((c) => c.options!.tenantId)).toEqual(['org_judged']);
   });
 });
+
+describe('a read’s later steps run on the context as the wall judged it', () => {
+  it('the boundary composition and the file-reference step see the active organization the context carried before the hooks', async () => {
+    const { engine } = await makeEngine();
+    await engine.insert('dopt_task', [{ title: 'a' }], { context: CALLER } as any);
+    const seen: unknown[] = [];
+    const host = engine as any;
+    const compose = host.composeReadableIdsAtBoundary.bind(engine);
+    host.composeReadableIdsAtBoundary = async (o: string, verb: string, ast: unknown, ctx: any, opts: unknown) => {
+      seen.push(['compose', verb, ctx?.tenantId]);
+      return compose(o, verb, ast, ctx, opts);
+    };
+    const files = host.resolveFileReferences.bind(engine);
+    host.resolveFileReferences = async (o: string, rows: unknown, ctx: any) => {
+      seen.push(['files', ctx?.tenantId]);
+      return files(o, rows, ctx);
+    };
+    engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.options.context.tenantId = 'org_other'; }, { object: 'dopt_task' });
+    await engine.find('dopt_task', { where: {}, context: { userId: 'usr_1', tenantId: ORG } as ExecutionContext });
+    await engine.findOne('dopt_task', { where: { title: 'a' }, context: { userId: 'usr_1', tenantId: ORG } as ExecutionContext });
+    expect(seen).toEqual([['compose', 'find', ORG], ['files', ORG], ['compose', 'findOne', ORG], ['files', ORG]]);
+  });
+});
+
+describe('where a wall is recorded and no check is installed, a read’s explicit tenant keys are bounded by it', () => {
+  /** An engine whose wall records `verdict` and installs no check; `beforeFind` leaves `keys` on the bag. */
+  async function engineRecording(verdict: Record<string, unknown>, keys: Record<string, unknown>) {
+    const { engine, received } = await makeEngine();
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.operation === 'find' || opCtx.operation === 'findOne') opCtx.tenantLayer0Verdict = verdict;
+      await next();
+    });
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      ctx.input.options = { ...(ctx.input.options ?? {}), ...keys };
+    }, { object: 'dopt_task' });
+    return { engine, received };
+  }
+  const last = (received: ReceivedCall[], method: string) => received.filter((c) => c.method === method).at(-1)!.options!;
+  const OWN: ExecutionContext = { userId: 'usr_1', tenantId: ORG } as ExecutionContext;
+
+  it('an organization outside the wall scopes the read to none; a cleared key is left to the read’s own scope', async () => {
+    for (const [keys, tenantId, tenantIds] of [
+      [{ tenantId: 'org_b' }, RLS_DENY_FILTER.id, undefined],
+      [{ tenantIds: [ORG, 'org_b'] }, ORG, [ORG]],
+      [{ tenantIds: ['org_b'] }, ORG, [RLS_DENY_FILTER.id]],
+      [{ tenantId: '' }, ORG, undefined],
+      [{ tenantId: null }, ORG, undefined],
+    ] as const) {
+      const { engine, received } = await engineRecording({ kind: 'organization', organizationId: ORG }, keys);
+      await engine.find('dopt_task', { where: {}, context: OWN });
+      await engine.findOne('dopt_task', { where: { title: 'x' }, context: OWN });
+      for (const method of ['find', 'findOne']) {
+        expect(last(received, method).tenantId, `${method} ${JSON.stringify(keys)}`).toBe(tenantId);
+        expect(last(received, method).tenantIds, `${method} ${JSON.stringify(keys)}`).toEqual(tenantIds);
+      }
+    }
+  });
+
+  it('control: a key the wall admits passes, and a verdict that walls nothing bounds nothing', async () => {
+    const own = await engineRecording({ kind: 'organization', organizationId: ORG }, { tenantId: ORG });
+    await own.engine.find('dopt_task', { where: {}, context: OWN });
+    expect(last(own.received, 'find').tenantId).toBe(ORG);
+    const open = await engineRecording({ kind: 'none' }, { tenantId: 'org_b' });
+    await open.engine.find('dopt_task', { where: {}, context: OWN });
+    expect(last(open.received, 'find').tenantId).toBe('org_b');
+  });
+});

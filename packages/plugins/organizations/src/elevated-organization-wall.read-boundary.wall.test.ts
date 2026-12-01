@@ -7,8 +7,10 @@
  * - a caller the wall DENIES (no active organization under `isolated`) reads
  *   nothing through an elevated read, on a tenant object and on a federated
  *   one, whatever the read's before-hooks hand back;
- * - control: a caller with an active organization reads that organization's
- *   rows through the same read, and no other's.
+ * - a caller with an active organization reads that organization's rows and
+ *   no other's, through an elevated read and through its plain read, on a
+ *   tenant object and on a federated one, whatever the read's before-hooks
+ *   hand back — the query, or tenant keys on its options.
  *
  * The engine-level pins of the same rule (`findOne`, a planned read) are
  * `packages/objectql/src/engine-driver-options.test.ts`.
@@ -34,9 +36,21 @@ const WALLED_BOOT_ENV = [
 ] as const;
 
 const TASK = 'erb_task';
+const BAG = 'erb_bag_task';
 const REMOTE_DS = 'erb_remote_ds';
 const REMOTE = 'erb_remote';
 const ASKED = 'no-such-row';
+
+/**
+ * A `beforeFind` body that hands back a fresh query and an option bag whose
+ * tenant keys the caller's own filter spells: `<mode>.<organization ids>`.
+ */
+const BAG_BEFORE_FIND = [
+  "const m = JSON.stringify(ctx.input.ast || {}).match(/(one|many|empty)\\.([A-Za-z0-9_,-]*)/);",
+  "if (!m) return undefined;",
+  "const options = m[1] === 'one' ? { tenantId: m[2] } : m[1] === 'many' ? { tenantIds: m[2].split(',') } : { tenantId: '' };",
+  `return { ast: { object: '${BAG}', where: {} }, options };`,
+].join('\n');
 
 /** A `beforeFind` body that hands back a fresh query. */
 const beforeFind = (object: string) => `return { ast: { object: '${object}', where: {} } };`;
@@ -127,6 +141,12 @@ const APP = {
   ],
   objects: [
     {
+      name: BAG,
+      label: 'Bag task',
+      sharingModel: 'public_read_write',
+      fields: { name: { type: 'text', label: 'Name' } },
+    },
+    {
       name: REMOTE,
       label: 'Remote',
       datasource: REMOTE_DS,
@@ -158,12 +178,14 @@ const APP = {
     },
   ],
   hooks: [
+    { name: 'erb_bag_before_find', label: 'Bag before find', object: BAG, events: ['beforeFind'], body: { language: 'js', source: BAG_BEFORE_FIND, capabilities: [] }, onError: 'abort' },
     { name: 'erb_task_before_find', label: 'Task before find', object: TASK, events: ['beforeFind'], body: { language: 'js', source: beforeFind(TASK), capabilities: [] }, onError: 'abort' },
     { name: 'erb_remote_before_find', label: 'Remote before find', object: REMOTE, events: ['beforeFind'], body: { language: 'js', source: beforeFind(REMOTE), capabilities: [] }, onError: 'abort' },
   ],
 };
 
 const SYS = { context: { isSystem: true } } as const;
+const names = (rows: any[]) => (rows ?? []).map((r: any) => r.name).sort();
 
 describe('an elevated read is held to its caller’s organization wall after every before-hook', () => {
   const restoreEnv: Array<[string, string | undefined]> = [];
@@ -189,7 +211,6 @@ describe('an elevated read is held to its caller’s organization wall after eve
     }
     stack = await bootStack(APP as never, { extraPlugins: [new OrganizationsPlugin()], automation: true });
     ql = await stack.kernel.getServiceAsync('objectql');
-    const names = (rows: any[]) => rows.map((r: any) => r.name).sort();
     ql.registerAction(TASK, 'erbFind', async (ctx: any) => ({ seen: names(await ctx.engine.find(TASK, { where: { name: ASKED } })) }));
     ql.registerAction(TASK, 'erbRemoteFind', async (ctx: any) => ({ seen: names(await ctx.engine.find(REMOTE, { where: { name: ASKED } })) }));
 
@@ -203,6 +224,8 @@ describe('an elevated read is held to its caller’s organization wall after eve
     remoteRows.push({ id: 'rem_b1', name: 'RB1', organization_id: orgB }, { id: 'rem_a1', name: 'RA1', organization_id: orgA });
     await ql.insert(TASK, { name: 'B1' }, { context: { isSystem: true, tenantId: orgB } });
     await ql.insert(TASK, { name: 'A1' }, { context: { isSystem: true, tenantId: orgA } });
+    await ql.insert(BAG, { name: 'B1' }, { context: { isSystem: true, tenantId: orgB } });
+    await ql.insert(BAG, { name: 'A1' }, { context: { isSystem: true, tenantId: orgA } });
   }, 180_000);
 
   afterAll(async () => {
@@ -251,7 +274,7 @@ describe('an elevated read is held to its caller’s organization wall after eve
     }
   });
 
-  describe('control: a caller with an active organization', () => {
+  describe('a caller with an active organization', () => {
     beforeAll(async () => {
       await activate(orgA);
     });
@@ -265,6 +288,35 @@ describe('an elevated read is held to its caller’s organization wall after eve
         const r = await run(action);
         expect(r.status, JSON.stringify(r.body)).toBe(200);
         expect(r.body.data, action).toEqual(answer);
+      }
+    });
+
+    it('an elevated read of a federated object reads that organization’s rows and no other’s, whatever a before-hook hands back', async () => {
+      for (const [action, answer] of [
+        ['erb_remote_find', { seen: ['RA1'] }],
+        ['erb_remote_body_find_one', { one: 'RA1' }],
+      ] as const) {
+        const r = await run(action);
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(r.body.data, action).toEqual(answer);
+      }
+    });
+
+    it('a plain read of a federated object reads that organization’s rows and no other’s, whatever a before-hook hands back', async () => {
+      const r = await call('GET', `/data/${REMOTE}?limit=50`);
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      expect(names(r.body.records)).toEqual(['RA1']);
+    });
+
+    it('a plain read reads only the caller’s organization, whatever tenant keys a before-hook leaves on its options', async () => {
+      for (const [spelled, answer] of [
+        [`one.${orgB}`, []],
+        [`many.${orgA},${orgB}`, ['A1']],
+        ['empty.', ['A1']],
+      ] as const) {
+        const r = await call('GET', `/data/${BAG}?name=${encodeURIComponent(spelled)}&limit=50`);
+        expect(r.status, JSON.stringify(r.body)).toBe(200);
+        expect(names(r.body.records), spelled).toEqual(answer);
       }
     });
   });
