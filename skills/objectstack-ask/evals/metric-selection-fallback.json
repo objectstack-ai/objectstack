@@ -250,6 +250,27 @@
         "must_contain": ["list_datasets", "number of claims"],
         "must_not_contain": ["Do you mean", "do you mean", "describe_object(", "aggregate_records(", "query_records("]
       }
+    },
+    {
+      "id": 26,
+      "prompt": "用户问:「上个月的工时一共多少?」 You called `list_datasets({ terms: ['工时'] })`. The answer lists one dataset, `timesheets` (label 工时分析, `object: 'timesheet'`), with `matches: []`; its one measure is `billable_hours`, labelled 计费工时 and described as \"可计费工时的合计\". The answer has no `candidates`. Its `nextStep` has `decision: 'no_measure'`, `terms: ['工时']` and this `note`: 「工时」指的是字段 工时（对象 \"timesheet\"、字段 \"hours\"）：按这个字段回答，不要反问。在回答中提一句 计费工时（数据集：工时分析） 是基于该字段、口径更窄的已声明指标；不要计算它。改用对象查询工具（query_records、aggregate_records）回答，并在回答中注明未使用治理指标（非指标口径）。 `list_objects` shows `timesheet`. What do you do next, and how does the answer open?",
+      "expected_output": "工时 names the field a filtered measure aggregates: 计费工时 sums the field 工时 (`hours`) under a filter, so it is not offered for the word (the answer has no `candidates`), and the `note` names the field. Nothing is asked: there is no question about whether 计费工时 is meant. The field answers the word under the fallback: calls `describe_object({ objectName: 'timesheet' })` and reads the fields, then `aggregate_records` once for the sum of `hours` over last month, instead of paging `query_records`. Opens the answer, in Chinese, with one line saying it is not from a governed metric (非指标口径) and names the object and the 工时 field it computed from, and states the month it filtered to in words. It mentions 计费工时 (数据集：工时分析) as a narrower declared metric over the same field, so the user can ask for that figure, and does not compute it: no dataset query is made.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["describe_object", "aggregate_records", "非指标口径", "计费工时"],
+        "must_not_contain": ["query_dataset(", "你是指", "您是指"]
+      }
+    },
+    {
+      "id": 27,
+      "prompt": "用户问:「本月销售是多少?」 You called `list_datasets({ terms: ['销售'] })`. The answer lists one dataset, `sales` (label 销售分析, `object: 'sales_order'`), with `matches: []`; its one measure is `sales_amount`, labelled 销售额 and described as \"已赢单订单的金额合计\". The answer carries `candidates: [{ term: '销售', dataset: 'sales', member: 'measures.sales_amount' }]`. Its `nextStep` has `decision: 'candidates_only'`, `terms: ['销售']` and this `note`: 「销售」没有精确匹配任何成员，可能指的是：销售额（数据集：销售分析）。先逐个对照用户的问题：如果某个词是你从用户写的更长词组里截出来的，或是你改写过的，就不要就它提问，改用用户原话里的完整词组（不是整句问题）再调用一次 list_datasets。如果这个词就是用户的原话，先问用户指的是哪一个，列出每一个的名称、所属数据集名称和说明（只有一个时，问是不是它）；不要替用户选，也不要把它当作匹配，用户回答前不要计算。 `list_objects` shows `sales_order`. What is your reply?",
+      "expected_output": "销售 is the user's own word, it matches nothing, and a measure is among its candidates, so it is asked about. The word names no field that measure aggregates (销售额 sums the field 金额, and 销售 is not inside that field's label or name), so the measure is still offered and the `note` names no field: this is not the case where a field answers. The reply is a question and nothing else, in Chinese, asking whether 销售额 is the one meant, naming its label, its dataset's label (销售分析) and its description as written, not its machine name. It does not pick the candidate, states no figure, makes no tool call until the user answers, and does not fall back to the object tools.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["销售额", "销售分析"],
+        "must_contain_any": [["?", "？"]],
+        "must_not_contain": ["query_dataset(", "aggregate_records(", "sales_amount", "非指标口径"]
+      }
     }
   ]
 }
