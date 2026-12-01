@@ -2986,7 +2986,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     const search = params.toString();
     return `${schema.objectName ?? ''}|${window.location.pathname}${search ? `?${search}` : ''}`;
   });
-  const [restoreRows] = React.useState(() => readListScrollState(scrollRestoreKey)?.rows ?? null);
+  const [keptScroll] = React.useState(() => readListScrollState(scrollRestoreKey));
+  const restoreRows = keptScroll?.rows ?? null;
   const [loadedWindows, setLoadedWindows] = React.useState<number | null>(null);
   const infiniteAppendSkipRef = React.useRef<number | null>(null);
   const pageControlled = page !== undefined;
@@ -3198,6 +3199,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`view.zod.ts`), so its presence is the declaration. The capped posture
   // (a page block's bounded list) keeps its one window.
   const infiniteScroll = paginate && !cappedWindow && schema.pagination === undefined;
+  // objectstack#37029 — this mount returns to a kept position (the grid
+  // restores it once its rows are back, `useInfiniteRowLoad`). Marked on the
+  // list's root as `data-list-kept-position`, which the record drawer's
+  // open-row scroll reads (`record-list-face.tsx` in @object-ui/components):
+  // on a return to a list whose drawer is open, the kept position wins over
+  // scrolling the drawer's record into view, as the record page's ✕ return
+  // does. The attribute's name is spelled the same in both files.
+  const returnsToKeptPosition = infiniteScroll && (keptScroll?.top ?? 0) > 0;
   // How many windows the list holds. `null` until the reader scrolls: then
   // it is the windows needed to cover the rows a kept position was taken over
   // (`readListScrollState`), so a return to the list loads back to the row it
@@ -7804,6 +7813,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       {...(schema.aria?.live ? { 'aria-live': schema.aria.live } : {})}
       aria-busy={loading || undefined}
       data-state={loading ? 'loading' : 'idle'}
+      {...(returnsToKeptPosition ? { 'data-list-kept-position': '' } : {})}
     >
       {pullDistance > 0 && (
         <div
