@@ -26,8 +26,17 @@
 // version of this test that can fail when the producer drifts.
 
 import { describe, it, expect } from 'vitest';
-import { GetUiViewResponseSchema } from '@objectstack/spec/api';
+import { z } from 'zod';
+import { GetUiViewResponseSchema, type GetUiViewFormScaffold } from '@objectstack/spec/api';
+import { FormViewSchema } from '@objectstack/spec/ui';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+
+/**
+ * [ADR-0159 D7] The `type: 'form'` answer, `GetUiViewFormScaffold`: a view
+ * holds lists only since @objectstack/spec 19, so the form scaffold is not a
+ * `ViewSchema` and is parsed here against the form body schema it carries.
+ */
+const FormScaffoldSchema = z.strictObject({ object: z.string(), form: FormViewSchema });
 
 const SCHEMA = {
   name: 'account',
@@ -65,13 +74,41 @@ describe('[#5948] getUiView emits a body that satisfies its own declared schema'
     expect(parsed.success).toBe(true);
   });
 
-  it('form branch parses GREEN against GetUiViewResponseSchema', async () => {
+  it('form branch parses GREEN as the form scaffold: `{ object, form }`, its `form` a form body', async () => {
     const p = protocolFor();
     const body = await p.getUiView({ object: 'account', type: 'form' });
 
-    const parsed = GetUiViewResponseSchema.safeParse(body);
+    const parsed = FormScaffoldSchema.safeParse(body);
     expect(explain(parsed)).toBe('GREEN');
     expect(parsed.success).toBe(true);
+    // …and it is not a view: `ViewSchema.form` is retired in protocol 19.
+    expect(GetUiViewResponseSchema.safeParse(body).success).toBe(false);
+  });
+
+  it('the form answer is byte-equal to the protocol-18 answer', async () => {
+    const p = protocolFor();
+    const body = await p.getUiView({ object: 'account', type: 'form' });
+    const field = (name: string, label: unknown, type: string, required?: boolean, colSpan = 1) => ({
+      field: name, label, required, readonly: undefined, type, colSpan, span: 'auto',
+    });
+    const expected: GetUiViewFormScaffold = {
+      object: 'account',
+      form: {
+        type: 'simple',
+        sections: [{
+          label: 'General Information',
+          columns: 2,
+          collapsible: false,
+          collapsed: false,
+          fields: [
+            field('name', 'Name', 'text', true),
+            field('status', 'Status', 'text'),
+            field('notes', 'Notes', 'textarea', undefined, 2),
+          ] as any,
+        }],
+      },
+    };
+    expect(JSON.stringify(body)).toBe(JSON.stringify(expected));
   });
 
   // The three keys this issue removed, pinned by name. The GREEN assertions

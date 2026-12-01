@@ -571,6 +571,7 @@
     "GetTranslationsRequestSchema": "src/api/protocol.zod.ts#GetTranslationsRequestSchema (const)",
     "GetTranslationsResponse": "src/api/protocol.zod.ts#GetTranslationsResponse (type)",
     "GetTranslationsResponseSchema": "src/api/protocol.zod.ts#GetTranslationsResponseSchema (const)",
+    "GetUiViewFormScaffold": "src/api/protocol.zod.ts#GetUiViewFormScaffold (type)",
     "GetUiViewRequest": "src/api/protocol.zod.ts#GetUiViewRequest (type)",
     "GetUiViewRequestSchema": "src/api/protocol.zod.ts#GetUiViewRequestSchema (const)",
     "GetUiViewResponse": "src/api/protocol.zod.ts#GetUiViewResponse (type)",
