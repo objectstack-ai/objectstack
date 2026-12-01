@@ -1592,13 +1592,13 @@ export const ENQUEUE_FRONT_FENCES = Object.freeze([
   }),
   Object.freeze({
     fence: 'size',
-    wants: `at most ${HUMAN_MERGE_LINE_THRESHOLD} changed lines (additions + deletions) on the pull AND on its card — the open and merged pulls naming the card, epic/tracker cards exempt (ruling 7303003476), the card total read whole — or a larger pull or card whose pull's authorised approval stands on its current head or is carried to it by an authorised comment (\`approval_comment\`) — a larger one lands the way a Tier H one does`,
+    wants: `at most ${HUMAN_MERGE_LINE_THRESHOLD} changed lines (additions + deletions) on the pull AND on its card — the open and merged pulls naming the card, epic/tracker cards exempt (ruling 7303003476), the card total read whole — or a larger pull, a larger card or an UNREAD card total whose pull's authorised approval stands on its current head or is carried to it by an authorised comment (\`approval_comment\`) — a larger one lands the way a Tier H one does`,
     reads: (c) => `${(c.pull?.additions ?? 0) + (c.pull?.deletions ?? 0)} changed line(s)${enqueueFrontCardWords(c.card)}${c.approval ? `, ${c.approval.reading}` : ''}`,
     holds: (c) =>
       Number.isInteger(c.pull?.additions) &&
       Number.isInteger(c.pull?.deletions) &&
-      c.card?.measured === true &&
-      ((c.pull.additions + c.pull.deletions <= HUMAN_MERGE_LINE_THRESHOLD && c.card.exceeds !== true) || c.approval?.lifts === true),
+      // An unread card total is read as OVER the line (never under it): it holds on the authorised approval alone.
+      ((c.pull.additions + c.pull.deletions <= HUMAN_MERGE_LINE_THRESHOLD && c.card?.measured === true && c.card.exceeds !== true) || c.approval?.lifts === true),
   }),
   Object.freeze({
     fence: 'queue',
@@ -1618,12 +1618,13 @@ export const ENQUEUE_FRONT_FENCES = Object.freeze([
 ]);
 
 /**
- * The size fence's words for the CARD reading (`card-size.mjs`'s `readCardSize`, ruling 7303003476): unread (⛔ the
- * fence refuses — an unread total is never under the line), the cards over the line, or under. Pure.
+ * The size fence's words for the CARD reading (`readCardSize` in `check-governed-merges.mjs`, ruling 7303003476):
+ * unread (read as over the line — ⛔ never under it — so only an authorised approval holds the fence), the cards
+ * over the line, or under. Pure.
  */
 export function enqueueFrontCardWords(card) {
-  if (!card || card.measured !== true) return `, the card total UNREAD (${card?.reason ?? 'no card reading'})`;
-  if (!Array.isArray(card.cards) || card.cards.length === 0) return ', naming no card';
+  if (!card || card.measured !== true) return `, the card total UNREAD (${card?.reason ?? 'no card reading'}) and so read as over the line`;
+  if (!Array.isArray(card.cards) || card.cards.length === 0) return ', counting toward no card';
   const over = card.cards.filter((c) => c.exceeds);
   if (over.length > 0) return `, its card${over.length > 1 ? 's' : ''} over the line: ${over.map((c) => `#${c.card} totals ${c.total} across ${c.counted.length} pull(s)`).join('; ')}`;
   return `, its card total under the line (${card.cards.map((c) => `#${c.card} ${c.exempt ? 'exempt' : c.total}`).join(', ')})`;

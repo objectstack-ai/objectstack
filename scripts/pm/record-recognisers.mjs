@@ -2380,6 +2380,26 @@ export function namedCardNumbers(pr) {
 }
 
 /**
+ * The cards whose total a pull request COUNTS toward (ruling 7303003476 on #38296, the human-merge line per card):
+ * each closing keyword's target, each `Part of` target, and the card a protocol dev branch is named for — the
+ * card's option A pair plus the branch, which is how a dev's pull is made for its card. ⛔ NOT `Refs`: a pull that
+ * cites a card neither adds its size to that card's total nor inherits it, so a commonly cited card does not
+ * accumulate every pull that mentions it. Ascending numbers, each once.
+ *
+ * @param {object} pr — a REST pull row (or the guard's per-card view of one): `body`, and `head.ref`
+ * @returns {number[]}
+ */
+export function countedCardNumbers(pr) {
+  const body = String(pr?.body ?? '');
+  const named = new Set([
+    ...closingKeywordTargets(body).keys(),
+    ...partOfTargets(body),
+    ...[branchNameTarget(pr?.head?.ref)].filter((n) => n !== null && n !== undefined),
+  ]);
+  return [...named].map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+}
+
+/**
  * ③'s SQL push-down check, the one wording both printed shapes carry (the brief's ③ line and the
  * `--template` legend's ③ entry), read from `references/contract-review.md`'s ③ line and AGENTS.md
  * Prime Directive 5 (SQL first, ruling record 6888468549). It is face-neutral: an engine or driver PR
@@ -2899,7 +2919,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // posted by an untrusted author not read — two pins, two cases.
   // Raised 19 → 22 with `namedCardNumbers`, every card a pull names: the low-risk arm reads the label on each.
   // Raised 22 → 23 with the unedited-paste pin: the shipped `Rule-change-verified: yes` lands nothing.
-  '#18701: ONE thread set -- what the template STATES is what the queue guard READS': 23,
+  // Raised 23 → 25 with `countedCardNumbers`, the per-card line's relation (ruling 7303003476): two pins.
+  '#18701: ONE thread set -- what the template STATES is what the queue guard READS': 25,
   'the `Local-runs:` reading — `none` or ONE named probe, judged when present; an absent line is not re-judged': 12,
   // Raised 23 → 24 with ③'s SQL push-down check on every face's brief: one pin.
   'the reviewer BRIEF template — the read-only shape a hand-written brief dropped, built in and printed': 24,
@@ -4119,6 +4140,9 @@ export async function selfTest() {
     return deliveredCardNumber(partOf).card === 4444 && namedCardNumbers(partOf).join() === '4444,5555' && deliveredCardNumber(branch).card === 4444 && deliveryEvidence(branch, 5555) === null && namedCardNumbers(branch).join() === '4444,5555';
   })());
   t('namedCardNumbers names nothing a relation spelling does not: a bare mention, a spelling in a code span or a fence, and a branch outside the protocol shape name no card', namedCardNumbers(PIN_PULL('see #4444 and `Fixes #5555`\n```\nPart of #6666\n```\nRefs: #7777', 'feat/8888-x')).join() === '7777' && namedCardNumbers(PIN_PULL('nothing here')).length === 0 && namedCardNumbers(null).length === 0);
+  // `countedCardNumbers` -- the cards a pull's size counts toward (ruling 7303003476): the option A pair and the branch.
+  t('⭐ countedCardNumbers counts a closing keyword, a `Part of` and the dev branch -- and ⛔ NOT a `Refs`: a citation neither adds to a card nor inherits its total', countedCardNumbers(PIN_PULL('Fixes #4444\n\nPart of #5555\nRefs #3333 (item 2)', 'claude/issue-6666-x')).join() === '4444,5555,6666' && namedCardNumbers(PIN_PULL('Refs #3333')).join() === '3333' && countedCardNumbers(PIN_PULL('Refs #3333')).length === 0);
+  t('countedCardNumbers names nothing in a code span or fence, and reads the guard\'s per-card view (body + head.ref) as it reads a REST row', countedCardNumbers(PIN_PULL('`Fixes #5555`\n```\nPart of #6666\n```')).length === 0 && countedCardNumbers({ body: 'Part of #7', head: { ref: 'claude/issue-8-y' } }).join() === '7,8' && countedCardNumbers(null).length === 0);
   t('⛔ CONTROL: the ranking belongs to `deliveryEvidence` -- every grade it answers is ranked here, none invented', DELIVERY_EVIDENCE_PRECEDENCE.every((kind) => deliveryEvidenceNote(kind) !== 'evidence unread') && new Set(DELIVERY_EVIDENCE_PRECEDENCE).size === DELIVERY_EVIDENCE_PRECEDENCE.length);
   t('…and it is ranked in the order that function applies, measured pair by pair', DELIVERY_EVIDENCE_PRECEDENCE.indexOf(deliveryEvidence(PIN_PULL(`Fixes #1\nPart of #2`), '1')) < DELIVERY_EVIDENCE_PRECEDENCE.indexOf(deliveryEvidence(PIN_PULL(`Fixes #1\nPart of #2`), '2')) && DELIVERY_EVIDENCE_PRECEDENCE.indexOf('part-of') < DELIVERY_EVIDENCE_PRECEDENCE.indexOf('branch-name'));
 
