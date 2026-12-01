@@ -633,7 +633,8 @@ describe('a 401 on an API call re-checks the session (objectstack#32138)', () =>
  * double below answers exactly what the server answers.
  */
 describe('updateUser keeps the signed-in identity (objectstack#36972)', () => {
-  let mounts = 0;
+  /** One entry per mount, naming the identity that mount was keyed on. */
+  let mounted: string[] = [];
 
   /** Keyed on the user id, the way the console keys its permissions answer. */
   function IdentityKeyed() {
@@ -644,7 +645,7 @@ describe('updateUser keeps the signed-in identity (objectstack#36972)', () => {
   function MountCounter() {
     const { user, updateUser } = useAuth();
     React.useEffect(() => {
-      mounts += 1;
+      mounted.push(String(user?.id));
     }, []);
     return (
       <div>
@@ -659,7 +660,7 @@ describe('updateUser keeps the signed-in identity (objectstack#36972)', () => {
   }
 
   beforeEach(() => {
-    mounts = 0;
+    mounted = [];
   });
 
   it('a name save keeps the id and the email, takes the new name, and remounts nothing', async () => {
@@ -677,7 +678,12 @@ describe('updateUser keeps the signed-in identity (objectstack#36972)', () => {
       </AuthProvider>,
     );
     await waitFor(() => expect(screen.getByTestId('u-name').textContent).toBe('Ada'));
-    const mountsBefore = mounts;
+    // The session read lands outside act(), so the signed-in mount's effect is
+    // a separate scheduler task that can still be pending when the text above
+    // is already on screen; it then runs inside the save's act() and reads as
+    // a remount. Take the baseline only once the signed-in mount is recorded.
+    await waitFor(() => expect(mounted.at(-1)).toBe('usr_1'));
+    const mountedBefore = [...mounted];
     const button = screen.getByRole('button', { name: 'save' });
 
     await act(async () => {
@@ -690,6 +696,6 @@ describe('updateUser keeps the signed-in identity (objectstack#36972)', () => {
     expect(screen.getByTestId('u-email').textContent).toBe('ada@example.com');
     // The same node, not a rebuilt one: nothing keyed on the identity remounted.
     expect(document.contains(button)).toBe(true);
-    expect(mounts).toBe(mountsBefore);
+    expect(mounted).toEqual(mountedBefore);
   });
 });
