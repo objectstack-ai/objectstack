@@ -36,11 +36,26 @@ const formView = (object: string) => ({
   data: { provider: 'object', object },
   sections: [],
 });
+/** [ADR-0159] A `forms[]` item: served under its exact name `OBJECT.KEY`, bound by `object`. */
+const formOf = (object: string, key: string) => ({
+  name: `${object}.${key}`,
+  object,
+  type: 'simple',
+  sections: [],
+});
+/** A second list config, distinct from `listView` so the expander does not dedupe it into the default. */
+const otherListView = (object: string) => ({
+  type: 'grid',
+  label: 'Other',
+  columns: ['status'],
+  data: { provider: 'object', object },
+});
 
 describe('lintViewRefs — clean paths', () => {
-  it('passes a container whose form key does not collide, with a correct form target', () => {
+  it('passes a list container beside a form of its object, with a correct form target', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'edit')],
       actions: [{ name: 'log_time', type: 'form', target: 'task.edit' }],
     };
     expect(lintViewRefs(stack)).toEqual([]);
@@ -59,7 +74,8 @@ describe('lintViewRefs — clean paths', () => {
 
   it('skips dynamic (interpolated) and non-qualified targets', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'edit')],
       actions: [
         { name: 'a', type: 'form', target: 'task.${param.view}' },
         { name: 'b', type: 'form', target: 'bare_key_no_dot' },
@@ -77,15 +93,25 @@ describe('lintViewRefs — object name derivation (real defineView shape)', () =
   // app-showcase).
   it('indexes a name-less container via list.data.object and accepts a good target', () => {
     const stack = {
-      views: [{ list: listView('showcase_task'), formViews: { edit: formView('showcase_task') } }],
+      views: [{ list: listView('showcase_task') }],
+      forms: [formOf('showcase_task', 'edit')],
       actions: [{ name: 'log_time', type: 'form', target: 'showcase_task.edit' }],
     };
     expect(lintViewRefs(stack)).toEqual([]);
+    // What proves the container WAS indexed under the derived object: a form
+    // target naming its default list is told the name is a list's, which a
+    // container that dropped out of the index could only answer as a miss.
+    const atList = lintViewRefs({
+      ...stack,
+      actions: [{ name: 'log_time', type: 'form', target: 'showcase_task.default' }],
+    });
+    expect(atList.map((f) => f.rule)).toEqual([VIEW_REF_FORM_TARGET_KIND]);
   });
 
   it('still flags a genuinely missing target on a name-less container', () => {
     const stack = {
-      views: [{ list: listView('showcase_task'), formViews: { edit: formView('showcase_task') } }],
+      views: [{ list: listView('showcase_task') }],
+      forms: [formOf('showcase_task', 'edit')],
       actions: [{ name: 'x', type: 'form', target: 'showcase_task.nope' }],
     };
     expect(lintViewRefs(stack).some((f) => f.rule === VIEW_REF_FORM_TARGET_MISSING)).toBe(true);
@@ -93,9 +119,9 @@ describe('lintViewRefs — object name derivation (real defineView shape)', () =
 });
 
 describe('lintViewRefs — view-key collisions (#2554)', () => {
-  it('warns (does NOT fail the build) when formViews.default collides with the implicit default list', () => {
+  it('warns (does NOT fail the build) when listViews.default collides with the implicit default list', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { default: formView('task') } }],
+      views: [{ name: 'task', list: listView('task'), listViews: { default: otherListView('task') } }],
     };
     const out = lintViewRefs(stack);
     const collision = out.find((f) => f.rule === VIEW_KEY_COLLISION);
@@ -106,23 +132,40 @@ describe('lintViewRefs — view-key collisions (#2554)', () => {
     expect(collision!.message).toContain("'task.default_2'");
   });
 
-  it('detects the collision in object-nested listViews/formViews too', () => {
+  it('detects the collision in an object-nested list / listViews container too', () => {
     const stack = {
       objects: [
         {
           name: 'task',
-          listViews: { mine: listView('task') },
-          formViews: { mine: formView('task') },
+          list: listView('task'),
+          listViews: { default: otherListView('task') },
         },
       ],
     };
     const out = lintViewRefs(stack);
-    expect(out.some((f) => f.rule === VIEW_KEY_COLLISION && f.message.includes("'task.mine'"))).toBe(true);
+    expect(out.some((f) => f.rule === VIEW_KEY_COLLISION && f.message.includes("'task.default'"))).toBe(true);
+  });
+
+  it('a retired `formViews` slot is no collision: a form is its own item and takes no view key (ADR-0159 D7)', () => {
+    // Under protocol 18 `formViews.default` beside a nameless default list was
+    // the commonest collision. The parse refuses the slot now, and the form it
+    // held is served as no form, so its key renames nothing a reference reads.
+    const retired = lintViewRefs({
+      views: [{ name: 'task', list: listView('task'), formViews: { default: formView('task') } }],
+      objects: [{ name: 'job', listViews: { mine: listView('job') }, formViews: { mine: formView('job') } }],
+    });
+    expect(retired.filter((f) => f.rule === VIEW_KEY_COLLISION)).toEqual([]);
+    // A form item named like the default list is no collision either.
+    const item = lintViewRefs({
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'default')],
+    });
+    expect(item.filter((f) => f.rule === VIEW_KEY_COLLISION)).toEqual([]);
   });
 
   it('a collision-only stack yields NO error-severity finding — build is not blocked', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { default: formView('task') } }],
+      views: [{ name: 'task', list: listView('task'), listViews: { default: otherListView('task') } }],
     };
     const out = lintViewRefs(stack);
     expect(out.some((f) => f.rule === VIEW_KEY_COLLISION)).toBe(true); // collision surfaced…
@@ -132,22 +175,25 @@ describe('lintViewRefs — view-key collisions (#2554)', () => {
 
 describe('lintViewRefs — form action target resolution', () => {
   it('errors when a form target names a LIST view (the #2554 runtime symptom)', () => {
-    // `default` is the list; the form collides to `default_2`, so `task.default`
-    // resolves to the list — exactly what opened a blank form at runtime.
+    // `task.default` is the default list and no form item carries that name,
+    // so the target resolves to the list — exactly what opened a blank form at
+    // runtime.
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { default: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'edit')],
       actions: [{ name: 'log_time', type: 'form', target: 'task.default' }],
     };
     const out = lintViewRefs(stack);
     const kindErr = out.find((f) => f.rule === VIEW_REF_FORM_TARGET_KIND);
     expect(kindErr).toBeDefined();
     expect(kindErr!.severity).toBe('error');
-    expect(kindErr!.message).toContain('list view, not a form view');
+    expect(kindErr!.message).toContain('list view, not a form');
   });
 
-  it('warns (possible false positive, does NOT fail) when a form target resolves to no view at all', () => {
+  it('warns (possible false positive, does NOT fail) when a form target resolves to no form at all', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'edit')],
       actions: [{ name: 'log_time', type: 'form', target: 'task.nope' }],
     };
     const out = lintViewRefs(stack);
@@ -157,32 +203,45 @@ describe('lintViewRefs — form action target resolution', () => {
     expect(missWarn!.severity).toBe('warning');
   });
 
-  it('accepts a form target that resolves to an actual form view', () => {
+  it('accepts a form target that resolves to an actual form', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'edit')],
       actions: [{ name: 'log_time', type: 'form', target: 'task.edit' }],
     };
     expect(lintViewRefs(stack).filter((f) => f.rule.startsWith('view-ref'))).toEqual([]);
   });
 
-  it('validates object-nested actions against object-nested form views', () => {
+  it('a form held in a retired container slot answers no target (ADR-0159 D7)', () => {
+    // The same target, with the form where protocol 18 held it: the parse
+    // refuses the slot, and nothing serves a form out of it.
     const stack = {
+      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      actions: [{ name: 'log_time', type: 'form', target: 'task.edit' }],
+    };
+    expect(lintViewRefs(stack).map((f) => [f.rule, f.severity])).toEqual([[VIEW_REF_FORM_TARGET_MISSING, 'warning']]);
+  });
+
+  it('validates object-nested actions against the stack\'s forms', () => {
+    const stack = (target: string) => ({
+      forms: [formOf('task', 'edit')],
       objects: [
         {
           name: 'task',
-          formViews: { edit: formView('task') },
-          actions: [{ name: 'nested_form', type: 'form', target: 'task.missing' }],
+          actions: [{ name: 'nested_form', type: 'form', target }],
         },
       ],
-    };
-    const out = lintViewRefs(stack);
+    });
+    const out = lintViewRefs(stack('task.missing'));
     expect(out.some((f) => f.rule === VIEW_REF_FORM_TARGET_MISSING && f.where.includes("object 'task'"))).toBe(true);
+    expect(lintViewRefs(stack('task.edit'))).toEqual([]);
   });
 
   it('reports a shared (top-level + object-nested) action only once', () => {
     const shared = { name: 'log_time', type: 'form', target: 'task.missing' };
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formOf('task', 'edit')],
       actions: [shared],
       objects: [{ name: 'task', actions: [shared] }],
     };
@@ -229,9 +288,9 @@ describe('[ADR-0159] lintViewRefs — a form action targeting an authored `forms
     expect(targetFindings(stack)).toEqual([]);
   });
 
-  it('CONTROL: a target that is neither a form view nor a form item still warns', () => {
+  it('CONTROL: a target that is neither a view nor a form item still warns', () => {
     const stack = {
-      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      views: [{ name: 'task', list: listView('task') }],
       forms: [formItem('task.quick')],
       actions: [{ name: 'quick_edit', type: 'form', target: 'task.quik' }],
     };
@@ -262,11 +321,12 @@ const NAV_OBJECT = {
     schedule: navListView('duly_task', 'Schedule', 'due_at'),
     board: navListView('duly_task', 'Board', 'status'),
   },
-  formViews: { edit: formView('duly_task') },
 };
 
 const navStack = (nav: Record<string, unknown>, appExtra: Record<string, unknown> = {}) => ({
   objects: [NAV_OBJECT],
+  // [ADR-0159] The object's one form, as the item it is from protocol 19.
+  forms: [formOf('duly_task', 'edit')],
   apps: [{ name: 'duly', label: 'Duly', navigation: [nav], ...appExtra }],
 });
 
@@ -336,10 +396,10 @@ describe('lintViewRefs — navigation viewName resolution (#14108)', () => {
     expect(navFindings(stack)).toEqual([]);
   });
 
-  it('names the form-view case explicitly rather than reporting a bare miss', () => {
+  it('names the form case explicitly rather than reporting a bare miss', () => {
     const out = navFindings(navStack({ id: 'n', type: 'object', objectName: 'duly_task', viewName: 'edit', label: 'E' }));
     expect(out).toHaveLength(1);
-    expect(out[0].message).toContain('resolves to a FORM view');
+    expect(out[0].message).toContain('resolves to a FORM)');
     expect(out[0].hint).toContain("type:'form' action target");
   });
 
@@ -478,8 +538,8 @@ describe('[#22161] one-line verdicts — view-ref-nav-view-missing, view-key-col
     // The coverage control first: both ids fired, and the nav id on both arms.
     expect([...new Set(converted.map((f) => f.rule))].sort()).toEqual([...CONVERTED].sort());
     const nav = converted.filter((f) => f.rule === VIEW_REF_NAV_VIEW_MISSING);
-    expect(nav.some((f) => f.message.includes('resolves to a FORM view'))).toBe(true);
-    expect(nav.some((f) => !f.message.includes('resolves to a FORM view'))).toBe(true);
+    expect(nav.some((f) => f.message.includes('resolves to a FORM)'))).toBe(true);
+    expect(nav.some((f) => !f.message.includes('resolves to a FORM)'))).toBe(true);
     for (const f of converted) {
       expect(f.message, f.rule).not.toContain('\n');
       expect(f.message.length, `${f.rule}: ${f.message}`).toBeLessThanOrEqual(200);
@@ -497,14 +557,14 @@ describe('[#22161] one-line verdicts — view-ref-nav-view-missing, view-key-col
     const [form] = navFindings(navStack({ id: 'n', type: 'object', objectName: 'duly_task', viewName: 'edit', label: 'E' }));
     expect(form!.message).toBe(
       "Navigation entry opens view 'edit' on object 'duly_task', which has no such list view (the name " +
-        'resolves to a FORM view), so it silently opens the default view. List views: board, default, ' +
+        'resolves to a FORM), so it silently opens the default view. List views: board, default, ' +
         'schedule',
     );
     const [collision] = lintViewRefs({
-      views: [{ name: 'task', list: listView('task'), formViews: { default: formView('task') } }],
+      views: [{ name: 'task', list: listView('task'), listViews: { default: otherListView('task') } }],
     }).filter((f) => f.rule === VIEW_KEY_COLLISION);
     expect(collision!.message).toBe(
-      "View key collision: the form view 'task.default' was renamed to 'task.default_2', so every " +
+      "View key collision: the list view 'task.default' was renamed to 'task.default_2', so every " +
         "reference to 'task.default' resolves to the OTHER view",
     );
   });

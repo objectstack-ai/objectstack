@@ -63,13 +63,14 @@ const EXTERNAL = {
   fields: { name: { type: 'text' }, email: { type: 'text' } },
 };
 
-const formStack = (view: AnyRec): AnyRec => ({ objects: [CONTRACT], views: [view] });
+// [ADR-0159 D9] A form is a `forms[]` item from protocol 19, bound by `object`.
+const formStack = (form: AnyRec): AnyRec => ({ objects: [CONTRACT], forms: [form] });
 const simpleForm = (form: AnyRec): AnyRec =>
-  ({ name: 'contract_form', type: 'simple', data: { provider: 'object', object: 'contract' }, ...form });
+  ({ name: 'contract.intake', object: 'contract', type: 'simple', ...form });
 
 const RUNTIME_RULE = "data.status == 'open'";
 const visibilityStack = (extra: AnyRec): AnyRec => ({ objects: [CONTRACT], ...extra });
-const runtimeView = (section: AnyRec): AnyRec => ({ name: 'contract_view', object: 'contract', form: { sections: [section] } });
+const runtimeForm = (section: AnyRec): AnyRec => ({ name: 'contract.review', object: 'contract', sections: [section] });
 
 const sortPage = (page: AnyRec): AnyRec => ({ objects: [EXTERNAL], pages: [{ name: 'customer_page', ...page }] });
 const UNSTORED_SORT = [{ field: 'created_at' }];
@@ -83,8 +84,8 @@ type Case = {
   run: (stack: AnyRec) => readonly Finding[];
 };
 
-const formCase = (label: string, rule: string, view: AnyRec, params: Record<string, string>): Case =>
-  ({ label, rule, stack: formStack(view), params, run: (s) => validateFormLayout(s as never) });
+const formCase = (label: string, rule: string, form: AnyRec, params: Record<string, string>): Case =>
+  ({ label, rule, stack: formStack(form), params, run: (s) => validateFormLayout(s as never) });
 const visibilityCase = (label: string, stack: AnyRec, params: Record<string, string>): Case =>
   ({ label, rule: VISIBILITY_ROOT_MISLAYERED, stack, params, run: (s) => validateVisibilityPredicates(s as never) });
 const sortCase = (label: string, page: AnyRec): Case =>
@@ -92,40 +93,48 @@ const sortCase = (label: string, page: AnyRec): Case =>
 
 /**
  * One stack per advisory push site the publish door reaches, and per way into
- * it: both of the form rule's sites (and both section buckets, and the Studio
- * form item's `config` rung), the visibility site from a view section, a view
- * field, a page component and a metadata-editing form, and the page-sort site
- * from each of its five callers.
+ * it: both of the form rule's sites (and both section buckets, and the bare
+ * form view entry a raw source carries), the visibility site from a form
+ * section, a form field, a page component and a metadata-editing form, and the
+ * page-sort site from each of its five callers.
  */
 const CASES: readonly Case[] = [
   formCase('section field the object does not have', FORM_FIELD_UNKNOWN,
     simpleForm({ sections: [{ label: 'Main', fields: ['name', 'ghost_field'] }] }),
-    { view: 'contract_form', object: 'contract', field: 'ghost_field' }),
-  formCase('field in a Studio form item\'s config', FORM_FIELD_UNKNOWN,
-    { name: 'contract_entry', object: 'contract', viewKind: 'form', config: { sections: [{ label: 'Main', fields: ['ghost_field'] }] } },
-    { view: 'contract_entry', object: 'contract', field: 'ghost_field' }),
+    { form: 'contract.intake', object: 'contract', field: 'ghost_field' }),
+  {
+    // The second way into the same push site: a `views[]` entry that is a bare
+    // form view. Under protocol 18 this case stood on the Studio form item's
+    // `config` rung, which is retired with the form-kind view item.
+    label: 'field in a bare form view entry',
+    rule: FORM_FIELD_UNKNOWN,
+    stack: { objects: [CONTRACT], views: [{ name: 'contract_entry', object: 'contract', sections: [{ label: 'Main', fields: ['ghost_field'] }] }] },
+    params: { form: 'contract_entry', object: 'contract', field: 'ghost_field' },
+    run: (s) => validateFormLayout(s as never),
+  },
   formCase('section group the object does not declare', FORM_SECTION_GROUP_UNKNOWN,
     simpleForm({ sections: [{ label: 'Money', group: 'money' }] }),
-    { view: 'contract_form', object: 'contract', group: 'money' }),
+    { form: 'contract.intake', object: 'contract', group: 'money' }),
   formCase('legacy groups bucket naming an undeclared group', FORM_SECTION_GROUP_UNKNOWN,
     simpleForm({ groups: [{ label: 'Money', group: 'money' }] }),
-    { view: 'contract_form', object: 'contract', group: 'money' }),
-  visibilityCase('data-rooted rule on a view section',
-    visibilityStack({ views: [runtimeView({ label: 'Main', visibleWhen: RUNTIME_RULE, fields: [] })] }),
-    { surface: 'view', name: 'contract_view', root: 'data' }),
-  visibilityCase('data-rooted rule on a view field',
-    visibilityStack({ views: [runtimeView({ label: 'Main', fields: [{ field: 'name', visibleWhen: RUNTIME_RULE }] })] }),
-    { surface: 'view', name: 'contract_view', root: 'data' }),
+    { form: 'contract.intake', object: 'contract', group: 'money' }),
+  visibilityCase('data-rooted rule on a form section',
+    visibilityStack({ forms: [runtimeForm({ label: 'Main', visibleWhen: RUNTIME_RULE, fields: [] })] }),
+    { surface: 'form', name: 'contract.review', root: 'data' }),
+  visibilityCase('data-rooted rule on a form field',
+    visibilityStack({ forms: [runtimeForm({ label: 'Main', fields: [{ field: 'name', visibleWhen: RUNTIME_RULE }] })] }),
+    { surface: 'form', name: 'contract.review', root: 'data' }),
   visibilityCase('data-rooted rule on a page component',
     visibilityStack({ pages: [{ name: 'contract_page', type: 'record', object: 'contract', regions: [{ name: 'main', components: [
       { type: 'record:details', visibleWhen: RUNTIME_RULE, properties: {} },
     ] }] }] }),
     { surface: 'page', name: 'contract_page', root: 'data' }),
   visibilityCase('record-rooted rule on a metadata-editing form',
-    visibilityStack({ views: [{ name: 'field_editor', form: {
+    visibilityStack({ views: [{
+      name: 'field_editor',
       data: { provider: 'schema', schemaId: 'field' },
       sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen: "record.type == 'grid'" }] }],
-    } }] }),
+    }] }),
     { surface: 'view', name: 'field_editor', root: 'record' }),
   sortCase('list page sort', { type: 'list', object: 'showcase_ext_customer', interfaceConfig: { sort: UNSTORED_SORT } }),
   sortCase('app page record sort', { type: 'app', record: { object: 'showcase_ext_customer', sort: UNSTORED_SORT } }),
@@ -220,32 +229,38 @@ describe('form, visibility and page-sort advisories user text · rendered from t
   });
 
   it('tells a runtime surface to use record. and a metadata-editing form to use data., in every locale', () => {
-    const [runtime, metadata] = ['data-rooted rule on a view section', 'record-rooted rule on a metadata-editing form']
+    const [runtime, metadata] = ['data-rooted rule on a form section', 'record-rooted rule on a metadata-editing form']
       .map((label) => findingOf(CASES.find((c) => c.label === label)!));
     expect(findingUserMessage(runtime!, ['en'])).toContain('Start the rule with "record."');
     expect(findingUserMessage(metadata!, ['en'])).toContain('Start the rule with "data."');
     for (const tag of PLATFORM_LOCALE_TAGS) {
-      // Same name, so only `root` tells the two apart.
+      // Same name and surface, so only `root` tells the two apart.
       const texts = [runtime!, metadata!].map((f) =>
-        findingUserMessage({ ...f, userTextParams: { ...f.userTextParams!, name: 'n' } }, [tag]));
+        findingUserMessage({ ...f, userTextParams: { ...f.userTextParams!, name: 'n', surface: 'form' } }, [tag]));
       expect(new Set(texts).size, tag).toBe(2);
     }
   });
 
-  it('names a view as a view and a page as a page, in every locale', () => {
-    const [view, page] = ['data-rooted rule on a view section', 'data-rooted rule on a page component']
+  it('names a form as a form, a view as a view and a page as a page, in every locale', () => {
+    const [form, page] = ['data-rooted rule on a form section', 'data-rooted rule on a page component']
       .map((label) => findingOf(CASES.find((c) => c.label === label)!));
+    expect(form!.userTextParams!.surface).toBe('form');
+    expect(page!.userTextParams!.surface).toBe('page');
     for (const tag of PLATFORM_LOCALE_TAGS) {
-      const texts = [view!, page!].map((f) =>
+      const texts = [form!, page!].map((f) =>
         findingUserMessage({ ...f, userTextParams: { ...f.userTextParams!, name: 'n' } }, [tag]));
       expect(new Set(texts).size, tag).toBe(2);
+      // The same finding under each of the three nouns, so only the noun differs.
+      const nouns = ['form', 'view', 'page'].map((surface) =>
+        findingUserMessage({ ...form!, userTextParams: { ...form!.userTextParams!, name: 'n', surface } }, [tag]));
+      expect(new Set(nouns).size, tag).toBe(3);
     }
   });
 
-  it('renders the form sentence in zh-Hans and en with the view, object and field names', () => {
+  it('renders the form sentence in zh-Hans and en with the form, object and field names', () => {
     const finding = findingOf(CASES[0]!);
-    expect(findingUserMessage(finding, ['zh-CN'])).toContain('视图“contract_form”的表单列出了字段“ghost_field”');
-    expect(findingUserMessage(finding, ['en-US'])).toContain('The form in view "contract_form" lists the field "ghost_field"');
+    expect(findingUserMessage(finding, ['zh-CN'])).toContain('表单“contract.intake”列出了字段“ghost_field”');
+    expect(findingUserMessage(finding, ['en-US'])).toContain('The form "contract.intake" lists the field "ghost_field"');
   });
 
   it('gives no sentence where the id is not advice the door returns', () => {
@@ -269,7 +284,7 @@ describe('form, visibility and page-sort advisories user text · rendered from t
     for (const f of nav) expect((f as Finding).userTextParams, f.rule).toBeUndefined();
     // A gating visibility verdict is an error with its own English message.
     const syntax = validateVisibilityPredicates(
-      visibilityStack({ views: [runtimeView({ label: 'Main', visibleWhen: "record.status === 'open'", fields: [] })] }) as never);
+      visibilityStack({ forms: [runtimeForm({ label: 'Main', visibleWhen: "record.status === 'open'", fields: [] })] }) as never);
     expect(syntax.map((f) => f.severity)).toEqual(['error']);
     expect(syntax[0]!.userTextParams).toBeUndefined();
   });
@@ -288,12 +303,12 @@ describe('form, visibility and page-sort advisories user text · from the runtim
       userMessage: findingUserMessage(advisory, locales),
     });
 
-  it('a view write\'s section-group advisory carries the call-site params out of the gate', () => {
-    const view = simpleForm({ sections: [{ label: 'Money', group: 'money' }] });
-    const result = runRuntimeAuthoringRules({ type: 'view', item: view, context: { objects: [CONTRACT] } });
+  it('a form write\'s section-group advisory carries the call-site params out of the gate', () => {
+    const form = simpleForm({ sections: [{ label: 'Money', group: 'money' }] });
+    const result = runRuntimeAuthoringRules({ type: 'form', item: form, context: { objects: [CONTRACT] } });
     const advisory = result.advisories.find((f) => f.rule === FORM_SECTION_GROUP_UNKNOWN);
     expect(advisory, 'the gate returns the section-group advisory for this write').toBeDefined();
-    expect(advisory!.userTextParams).toEqual({ view: 'contract_form', object: 'contract', group: 'money' });
+    expect(advisory!.userTextParams).toEqual({ form: 'contract.intake', object: 'contract', group: 'money' });
 
     const issue = issueOf(advisory!, ['de-DE', 'en']);
     expect(issue.rule).toBe('form-section-group-unknown');
@@ -301,12 +316,12 @@ describe('form, visibility and page-sort advisories user text · from the runtim
     expect(issue.message).toBe(advisory!.message);
   });
 
-  it('a view write\'s unknown-field advisory renders a valid userMessage', () => {
-    const view = simpleForm({ sections: [{ label: 'Main', fields: ['ghost_field'] }] });
-    const result = runRuntimeAuthoringRules({ type: 'view', item: view, context: { objects: [CONTRACT] } });
+  it('a form write\'s unknown-field advisory renders a valid userMessage', () => {
+    const form = simpleForm({ sections: [{ label: 'Main', fields: ['ghost_field'] }] });
+    const result = runRuntimeAuthoringRules({ type: 'form', item: form, context: { objects: [CONTRACT] } });
     const advisory = result.advisories.find((f) => f.rule === FORM_FIELD_UNKNOWN);
-    expect(advisory!.userTextParams).toEqual({ view: 'contract_form', object: 'contract', field: 'ghost_field' });
-    expect(issueOf(advisory!, ['ja-JP']).userMessage).toContain('ビュー「contract_form」のフォーム');
+    expect(advisory!.userTextParams).toEqual({ form: 'contract.intake', object: 'contract', field: 'ghost_field' });
+    expect(issueOf(advisory!, ['ja-JP']).userMessage).toContain('フォーム「contract.intake」');
   });
 
   it('a page write\'s mislayered root and unstored sort carry their params out of the gate', () => {
