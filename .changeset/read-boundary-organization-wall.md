@@ -3,9 +3,15 @@
 '@objectstack/plugin-security': patch
 ---
 
-fix(objectql): a read the organization wall denies answers nothing, whatever a before-hook hands back
+fix(objectql): a read keeps its organization wall, whatever a before-hook hands back
 
 Clause-②: no
 Metadata-protocol: none
 
-The read's executor boundary holds the organization wall recorded on the read after every `beforeFind` hook: a read the wall denies answers no rows (`find`) or `null` (`findOne`), on a tenant object and on a federated one. The driver's tenant scope is the one the wall judged, whatever a hook does afterwards, and an elevation's tenant keys are judged by the values they hold. Nothing changes for a read the wall admits.
+`find` and `findOne` hold the organization wall recorded on the read after every `beforeFind` hook, on a tenant object and on a federated one:
+
+- a read the wall denies answers no rows (`find`) or `null` (`findOne`);
+- a read the wall admits answers only the organizations the wall admits, whatever query or tenant options the hooks leave;
+- the read's driver options and every later step of the read run on the context as it stood before the hooks.
+
+An elevation's tenant options are judged by the values they hold: an element that names no organization is outside the wall. Nothing changes for a read whose hooks leave its query and options alone.
