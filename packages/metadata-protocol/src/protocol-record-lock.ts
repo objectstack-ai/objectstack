@@ -21,7 +21,7 @@ import type { RecordLock } from '@objectstack/spec/api';
 import type { ProtocolHost } from './protocol-host.js';
 
 /** One record's lock, as the caller; `null` unreadable or missing; `undefined` when the engine has no read. */
-export async function getRecordLock(
+export async function readRecordLock(
     host: Pick<ProtocolHost, 'engine' | 'assertObjectRegistered'>,
     request: { object: string; id: string; context?: any },
 ): Promise<RecordLock | null | undefined> {
@@ -35,7 +35,7 @@ export async function getRecordLock(
  * A page of records' locks, as the caller: entry `i` answers `recordIds[i]`.
  * `undefined` when the engine has no read. The bound is the engine's.
  */
-export async function getRecordLocks(
+export async function readRecordLocks(
     host: Pick<ProtocolHost, 'engine' | 'assertObjectRegistered'>,
     request: { object: string; recordIds: readonly string[]; context?: any },
 ): Promise<Array<RecordLock | null> | undefined> {

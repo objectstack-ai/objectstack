@@ -129,15 +129,15 @@ export async function approvalRecordLocks(
   const out = new Map<string, 'record' | 'master'>();
   const ids = [...new Set(recordIds.map(String).filter((id) => id !== ''))];
   if (ids.length === 0) return out;
-  const [ownPending, ownPassage, linePending, linePassage] = await Promise.all([
+  const [ownLockingNode, ownPassage, lineLockingNode, linePassage] = await Promise.all([
     recordsHeldByLockingApproval(engine, objectName, ids),
     recordsHeldInPassage(engine, objectName, ids),
     detailRowsHeldByLockingApproval(engine, objectName, ids),
     detailRowsHeldInPassage(engine, objectName, ids),
   ]);
   for (const id of ids) {
-    if (linePending.has(id) || linePassage.has(id)) out.set(id, 'master');
-    else if (ownPending.has(id) || ownPassage.has(id)) out.set(id, 'record');
+    if (lineLockingNode.has(id) || linePassage.has(id)) out.set(id, 'master');
+    else if (ownLockingNode.has(id) || ownPassage.has(id)) out.set(id, 'record');
   }
   return out;
 }

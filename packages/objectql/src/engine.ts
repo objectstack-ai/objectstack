@@ -4722,7 +4722,6 @@ export class ObjectQL implements IObjectQLEngine {
 
   getRecordLock(object: string, recordId: string, options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLock(updateHost.of(this), this, object, recordId, options); }
   getRecordLocks(object: string, recordIds: readonly string[], options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLocks(updateHost.of(this), this, object, recordIds, options); }
-
   private updateByIdExpecting(
     driver: IDataDriver,
     object: string,

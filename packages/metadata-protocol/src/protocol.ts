@@ -624,7 +624,7 @@ import { ProtocolPackageCommitsFacet } from './protocol-package-commits.js';
 import { ProtocolPackageMoveInFacet, type MoveIntoPackageRequest } from './protocol-package-move-in.js';
 // [#29985 codemod] Diff, deleteMetaItem, loadMetaFromDb, load reports, findReferencesToMeta: the members below delegate to its facet, `ProtocolDiffDeleteLoadFacet`.
 import { ProtocolDiffDeleteLoadFacet } from './protocol-diff-delete-load.js';
-import { getRecordLock as getRecordLockFacet, getRecordLocks as getRecordLocksFacet } from './protocol-record-lock.js';
+import { readRecordLock, readRecordLocks } from './protocol-record-lock.js';
 import type { RecordLock } from '@objectstack/spec/api';
 
 /**
@@ -5204,7 +5204,7 @@ export class ObjectStackProtocolImplementation implements
      * record or it does not exist; `undefined` when the engine has no read.
      */
     async getRecordLock(request: { object: string, id: string, context?: any }): Promise<RecordLock | null | undefined> {
-        return getRecordLockFacet(protocolHost(this), request);
+        return readRecordLock(protocolHost(this), request);
     }
 
     /**
@@ -5212,7 +5212,7 @@ export class ObjectStackProtocolImplementation implements
      * `recordIds[i]` (`protocol-record-lock.ts`).
      */
     async getRecordLocks(request: { object: string, recordIds: readonly string[], context?: any }): Promise<Array<RecordLock | null> | undefined> {
-        return getRecordLocksFacet(protocolHost(this), request);
+        return readRecordLocks(protocolHost(this), request);
     }
 
     /**
