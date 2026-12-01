@@ -37,18 +37,18 @@ const WALLED_BOOT_ENV = [
 
 const TASK = 'erb_task';
 const BAG = 'erb_bag_task';
+const BAG_CFG = 'erb_bag_cfg';
 const REMOTE_DS = 'erb_remote_ds';
 const REMOTE = 'erb_remote';
 const ASKED = 'no-such-row';
 
 /**
- * A `beforeFind` body that hands back a fresh query and an option bag whose
- * tenant keys the caller's own filter spells: `<mode>.<organization ids>`.
+ * A `beforeFind` body that hands back a fresh query and the option bag stored
+ * on the one `BAG_CFG` row.
  */
 const BAG_BEFORE_FIND = [
-  "const m = JSON.stringify(ctx.input.ast || {}).match(/(one|many|empty)\\.([A-Za-z0-9_,-]*)/);",
-  "if (!m) return undefined;",
-  "const options = m[1] === 'one' ? { tenantId: m[2] } : m[1] === 'many' ? { tenantIds: m[2].split(',') } : { tenantId: '' };",
+  `const rows = await ctx.api.object('${BAG_CFG}').find({ where: {} });`,
+  "const options = rows.length > 0 ? JSON.parse(rows[0].options) : {};",
   `return { ast: { object: '${BAG}', where: {} }, options };`,
 ].join('\n');
 
@@ -141,6 +141,13 @@ const APP = {
   ],
   objects: [
     {
+      name: BAG_CFG,
+      label: 'Bag options',
+      tenancy: { enabled: false },
+      sharingModel: 'public_read_write',
+      fields: { options: { type: 'text', label: 'Options' } },
+    },
+    {
       name: BAG,
       label: 'Bag task',
       sharingModel: 'public_read_write',
@@ -178,7 +185,7 @@ const APP = {
     },
   ],
   hooks: [
-    { name: 'erb_bag_before_find', label: 'Bag before find', object: BAG, events: ['beforeFind'], body: { language: 'js', source: BAG_BEFORE_FIND, capabilities: [] }, onError: 'abort' },
+    { name: 'erb_bag_before_find', label: 'Bag before find', object: BAG, events: ['beforeFind'], body: { language: 'js', source: BAG_BEFORE_FIND, capabilities: ['api.read'] }, onError: 'abort' },
     { name: 'erb_task_before_find', label: 'Task before find', object: TASK, events: ['beforeFind'], body: { language: 'js', source: beforeFind(TASK), capabilities: [] }, onError: 'abort' },
     { name: 'erb_remote_before_find', label: 'Remote before find', object: REMOTE, events: ['beforeFind'], body: { language: 'js', source: beforeFind(REMOTE), capabilities: [] }, onError: 'abort' },
   ],
@@ -309,14 +316,16 @@ describe('an elevated read is held to its caller’s organization wall after eve
     });
 
     it('a plain read reads only the caller’s organization, whatever tenant keys a before-hook leaves on its options', async () => {
-      for (const [spelled, answer] of [
-        [`one.${orgB}`, []],
-        [`many.${orgA},${orgB}`, ['A1']],
-        ['empty.', ['A1']],
+      const cfg = (await ql.insert(BAG_CFG, { options: '{}' }, SYS)) as { id: string };
+      for (const [options, answer] of [
+        [{ tenantId: orgB }, []],
+        [{ tenantIds: [orgA, orgB] }, ['A1']],
+        [{ tenantId: '' }, ['A1']],
       ] as const) {
-        const r = await call('GET', `/data/${BAG}?name=${encodeURIComponent(spelled)}&limit=50`);
+        await ql.update(BAG_CFG, { id: cfg.id, options: JSON.stringify(options) }, SYS);
+        const r = await call('GET', `/data/${BAG}?limit=50`);
         expect(r.status, JSON.stringify(r.body)).toBe(200);
-        expect(names(r.body.records), spelled).toEqual(answer);
+        expect(names(r.body.records), JSON.stringify(options)).toEqual(answer);
       }
     });
   });
