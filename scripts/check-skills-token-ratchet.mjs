@@ -1012,7 +1012,18 @@ export const CEILINGS = new Map([
   // `readonly: true` binds, which that section now carries. 8983 -> 8923 bytes (8956 ->
   // 8896 priced), -60, -> 2224 tokens, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8896 / 4)
-  ['skills/objectstack-data/SKILL.md', 2224],
+  // 2224 -> 2233 (#38939): the routing table's Field Types row names what the platform ships
+  // for money and units, exchange rates (`sys_exchange_rate`) and units of measure
+  // (`unitConfig`), so a request to build a rate object or a free-text unit field is sent to
+  // `rules/field-types.md`, where both are taught (+71 bytes). PAID DOWN FIRST, in the same
+  // section: the table's lead sentence ("Open the file for your task first."), which the
+  // table's own `Open first` column header restates (-36 bytes). 8923 -> 8958 bytes (8896 ->
+  // 8931 priced), +35, -> 2233 tokens, zero headroom, the row moves +9, the measured
+  // remainder, pinned AT the measurement; the entry stays inside the 9 KB budget its row above
+  // pinned. Raise path: ruling record 6513306068, letter B; the standing ruling (2026-10-27,
+  // verbatim and untranslated): 「A:先削重复,余额按实测提高」.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8931 / 4)
+  ['skills/objectstack-data/SKILL.md', 2233],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1613,7 +1624,23 @@ export const CEILINGS = new Map([
   // while the change was open (its row 3541 -> 3540); the same two sections arrive on top of it,
   // 2639 bytes as before. 14160 -> 16799 bytes -> 4200 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(16799 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4200],
+  // 4200 -> 4566 (#38939): § Currency names the platform's rate table (`sys_exchange_rate`,
+  // kept in Setup; never an app rate object or a conversion hook) and the refusal of a foreign
+  // amount with no rate (`ERR_EXCHANGE_RATE_MISSING`); a new § Unit of measure teaches
+  // `unitConfig` in its three shapes (`'code'` on a `text` field; `'fixed'` with `unit` and
+  // `'record'` with `unitField` on a `number` field) in one checked example, the stored code
+  // (exact uppercase; standard UN/ECE Rec 20 codes, `H87` and `KGM` named; an organization's
+  // own in `sys_unit`), the two write refusals, `unitDimension` and the free-text conversion
+  // run; the `text` and `number` rows point at it. +1560 bytes. PAID DOWN FIRST by two
+  // same-file restatement cuts, 97 bytes (45 + 52): the `secret` parenthetical under `##
+  // Choosing a type` (home: the `secret` row, which says encrypted at rest and names ADR-0100)
+  // and the parenthetical under `## Changing a field that has data` that repeated the entry's
+  // trap 1, which the same line already points at. `wc -c` = 18262 bytes (+1463) ->
+  // ceil(18262 / 4) = 4566 tokens, zero headroom, ceiling +366, the measured remainder, pinned
+  // AT the measurement. Raise path: ruling record 6513306068, letter B; the standing ruling
+  // (2026-10-27, verbatim and untranslated): 「A:先削重复,余额按实测提高」.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18262 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4566],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
