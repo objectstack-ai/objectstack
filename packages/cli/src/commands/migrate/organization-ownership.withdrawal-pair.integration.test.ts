@@ -56,6 +56,14 @@ import MigrateOrganizationOwnership from './organization-ownership.js';
 import '@objectstack/runtime';
 import '@objectstack/objectql';
 import '@objectstack/metadata-protocol';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/system';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/spec/automation';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
 import { PackageServicePlugin } from '@objectstack/service-package';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
