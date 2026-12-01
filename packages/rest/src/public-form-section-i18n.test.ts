@@ -126,13 +126,13 @@ function routeOver(protocol: unknown) {
     (rest as any).resolveExecCtx = async () => ({ userId: 'test-user' });
     rest.registerRoutes();
     const resolve = rest.getRoutes().find((r) => r.method === 'GET' && r.path.endsWith('/forms/:slug'))!;
-    return async (locale: string, slug = 'test') => {
+    return async (locale: string, slug = 'test', status = 200) => {
         const res: any = { statusCode: 200, body: undefined, headers: {} as Record<string, string> };
         res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
         res.json = vi.fn((b: any) => { res.body = b; return res; });
         res.header = vi.fn((k: string, v: string) => { res.headers[k] = v; return res; });
         await resolve.handler({ params: { slug }, query: {}, headers: { 'accept-language': locale } } as any, res);
-        expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+        expect(res.statusCode, JSON.stringify(res.body)).toBe(status);
         return res;
     };
 }
@@ -325,7 +325,7 @@ describe('[#23497] a container-authored form reaches the route as the item the p
         });
     }
 
-    it('zh-CN: a heading an environment overlay edited keeps the edit against the packaged view the real protocol answers', async () => {
+    it('a stored old-shape environment overlay of the form\'s name closes its address: the edited heading is not served (ADR-0159 D7)', async () => {
         const { rows, get, protocol } = realProtocolSession();
         // The overlay row as an 18 environment edit stored it: the old-shape item.
         const shipped: any = expandViewContainer('ticket', ticketContainer()).find((v) => v.name === 'ticket.contact');
@@ -343,27 +343,25 @@ describe('[#23497] a container-authored form reaches the route as the item the p
         });
         // The packaged base is the item the package shipped, under the served item's own name.
         expect((protocol.getPackagedFormBase('ticket.contact') as any)?.sections?.[0]?.label).toBe(ABOUT_EN);
-        const res = await get('zh-CN', 'ticket-contact');
-        expect(section(res, 0)).toMatchObject({ name: 'about', label: edited, description: ABOUT_DESC_ZH });
+        // [ADR-0159 D6 rules 10 and 11] On 19 the stored old-shape row is the
+        // served row of the name and serves no content: the address answers
+        // 404, the edit is not served.
+        const res = await get('zh-CN', 'ticket-contact', 404);
+        expect(res.body?.code).toBe('FORM_NOT_FOUND');
+        expect(JSON.stringify(res.body)).not.toContain(edited);
     });
 });
 
 describe('[#23497] a form matched outside `config` is served as matched', () => {
-    // No body the route reads carries a container slot (the pin above), but
-    // the route still answers one it is handed, from a protocol double or a
-    // row stored before the write door stored parsed bodies: its own sections,
-    // never the item's `config`, and as authored, because the spec's view
-    // translator localizes sections at `config` only.
+    // No body the route reads carries a container slot (the pin above). A
+    // container body the route is handed anyway, from a protocol double or a
+    // row stored before the write door stored parsed bodies, serves no form on
+    // 19: the door matches a `form` item's own body, never a container slot.
     for (const [where, slug] of [['form', 'ticket-default'], ['formViews.contact', 'ticket-contact']] as const) {
-        it(`a container's \`${where}\` is answered with its own sections, as authored`, async () => {
-            const res = await buildServer({ name: 'ticket', ...ticketContainer() }).get('zh-CN', slug);
-            expect(res.body.form.sharing.publicLink).toBe(`/forms/${slug}`);
-            expect(res.body.form.sections.map((s: any) => [s.name, s.label])).toEqual([
-                ['about', ABOUT_EN],
-                ['details', 'Details'],
-            ]);
-            // The strip still ran over it.
-            expect(renderedFields(res)).toEqual([['subject'], ['email']]);
+        it(`a container body handed to the route serves no form at its \`${where}\`'s link: 404 (ADR-0159 D7)`, async () => {
+            const res = await buildServer({ name: 'ticket', ...ticketContainer() }).get('zh-CN', slug, 404);
+            expect(res.body?.code).toBe('FORM_NOT_FOUND');
+            expect(JSON.stringify(res.body)).not.toContain(ABOUT_EN);
         });
     }
 });
