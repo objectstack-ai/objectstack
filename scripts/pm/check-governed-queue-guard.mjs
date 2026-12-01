@@ -745,11 +745,14 @@ import {
   ruleChangeRecordReasons,
   repoIdForSlug,
   testVerdict,
+  CARD_TIMELINE_PAGES,
+  cardPullView,
+  readCardSize,
+  renderCardLines,
 } from './check-governed-merges.mjs';
 import { CLAUSE2_ARMS, CLAUSE2_VALUES, METADATA_PROTOCOL_KINDS, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { gitFreeEnv } from '../git-env.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cardPullView, readCardSize, renderCardLines } from './card-size.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -792,8 +795,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ #18701: the record lives on the PR or its card, and BOTH are read': 14,
   '⛔ #19036: the SIZE line at the queue — imported, per queued PR, fail-closed': 54,
   // The per-card count at the queue (ruling 7303003476): the split case and its words, its control, closed vs merged
-  // siblings, three fail-closed readings, the lift, and the reader's view.
-  '⭐ the per-card count at the queue (ruling 7303003476): a pull under the line refuses when its card totals more': 9,
+  // siblings, three fail-closed readings, the lift (on a card over the line and on an unread one), and the reader's view.
+  '⭐ the per-card count at the queue (ruling 7303003476): a pull under the line refuses when its card totals more': 10,
   '⭐ #19344: the remedy names a path the ruleset actually offers': 5,
   '⛔ the queued pull-back: the landing seat sends the relay dequeue, never a DRAFT conversion': 4,
   '⭐ the 2026-09-20 ruling: a certified PURE REGENERATION carries the record to the queued head': 13,
@@ -1165,6 +1168,9 @@ export async function loadRecordRecognisers(load = (specifier) => import(specifi
       deliveredCard: tier?.deliveredCardNumber,
       // Every card the pull names (the arm's card conjunct reads the `security` label on each, not on the one above).
       namedCards: tier?.namedCardNumbers,
+      // The cards a pull's size COUNTS toward (ruling 7303003476): the option A pair and the dev branch, never `Refs`.
+      // Not in the required list below: its readers (the per-card size leg) fail closed on a missing one themselves.
+      countedCards: tier?.countedCardNumbers,
       servedTierStands: tier?.servedTierStands,
       isModelIdentifierToken: tier?.isModelIdentifierToken,
       reviewFace: tier?.reviewFace,
@@ -2960,19 +2966,10 @@ export const SIZE_LEG_NAME = 'Human-Merge Size Line (2026-09-18 ruling)';
  * that is precisely the fail-open reading this leg exists to refuse.
  */
 export function sizeReading(pr, size, repo, approval = null) {
+  // ⭐ The per-card total (ruling 7303003476) rides in `size.card`: `sizeVerdict` reads a card over the line, AND a
+  // card reading that did not read, as over — so either is `oversized` here and the approval lift is consulted, the
+  // human path, ⛔ never `within`. A size handed with no `card` key is judged on its own number.
   const verdict = testVerdict([], { repo, size, approval });
-  // ⭐ The per-card total (ruling 7303003476): a size handed WITH a card reading that did not read is `unreadable`
-  // — the card could put this pull over the line, so an unread total is never a pass. `runSizeGuard` always hands
-  // one; a size handed with no `card` key is judged on its own number (the pure readings below pin both).
-  if (verdict.size?.measured === true && size && typeof size === 'object' && 'card' in size && size.card?.measured !== true) {
-    return {
-      pr,
-      state: 'unreadable',
-      verdict,
-      approval,
-      reason: `the per-card total could not be read (${size.card?.reason ?? 'no card reading'}) — an unread card total is never a total under the line`,
-    };
-  }
   if (verdict.size?.measured !== true) {
     return {
       pr,
@@ -3053,7 +3050,8 @@ export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchP
       apiCalls += 1;
       const pull = await fetchPull(pr);
       // ⭐ The card total (ruling 7303003476), read for EVERY queued pull — one under the line is over it when its
-      // card's open and merged pulls total more. No reader supplied is an unread total: fail closed.
+      // card's open and merged pulls total more. No reader supplied is an unread total, read as over: fail closed to
+      // the human path (liftable by that pull's authorised approval).
       let card = { measured: false, reason: 'no card reader was supplied to the size leg', apiCalls: 0 };
       if (pull?.size && typeof readCard === 'function') {
         try {
@@ -3119,26 +3117,28 @@ export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchP
 }
 
 /**
- * The size leg's card reader (ruling 7303003476, `card-size.mjs`): for one pull the `fetchPull` above answered, every
- * card it NAMES (the record recognisers' `namedCards`, loaded once, lazily), each card's whole timeline and its
- * cross-referenced pulls — read through the SAME `fetchPull` (so a sibling queued beside it is read once) and
- * `fetchTimeline`. Answers `readCardSize`'s reading; recognisers that did not load are an unread total. Never throws.
+ * The size leg's card reader (ruling 7303003476, `readCardSize` in `check-governed-merges.mjs`): for one pull the
+ * `fetchPull` above answered, every card it COUNTS toward (the record recognisers' `countedCards`, loaded once,
+ * lazily), each card's whole timeline and its cross-referenced pulls — siblings read through the SAME `fetchPull`
+ * (so a sibling queued beside it costs no second pull GET where that reader caches) and the timeline through
+ * `fetchTimeline`, once per queued pull that counts toward the card. Answers `readCardSize`'s reading; recognisers
+ * that did not load are an unread total. Never throws.
  */
 export function makeCardReader({ slug, fetchPull, fetchTimeline, loadRecognisers = loadRecordRecognisers }) {
   let loading = null;
   return async function readCard(pull) {
     loading ??= Promise.resolve().then(() => loadRecognisers()).catch((error) => ({ available: false, reason: String(error?.message ?? error).split('\n')[0] }));
     const recognisers = await loading;
-    if (recognisers?.available !== true || typeof recognisers.namedCards !== 'function') {
-      return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no namedCards'})`, apiCalls: 0 };
+    if (recognisers?.available !== true || typeof recognisers.countedCards !== 'function') {
+      return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no countedCards'})`, apiCalls: 0 };
     }
     const self = pull?.view ?? null;
     return readCardSize({
       self,
-      named: self ? recognisers.namedCards(self) : null,
+      named: self ? recognisers.countedCards(self) : null,
       slug,
       threshold: HUMAN_MERGE_LINE_THRESHOLD,
-      namesCard: (view, card) => recognisers.namedCards(view).includes(card),
+      namesCard: (view, card) => recognisers.countedCards(view).includes(card),
       fetchTimeline,
       fetchPullView: async (n) => (await fetchPull(n))?.view ?? null,
     });
@@ -3193,7 +3193,7 @@ export function renderSizeVerdict(verdict) {
   );
   const numbers = (e) =>
     `${e.verdict.size.changedLines} changed line(s) (+${e.verdict.size.additions} / -${e.verdict.size.deletions})` +
-    (e.verdict.size.exceedsBy === 'card' ? ' on this pull, its CARD\'s pulls totalling more (below),' : '');
+    (e.verdict.size.exceedsBy !== 'card' ? '' : e.verdict.size.card?.measured === true ? ' on this pull, its CARD\'s pulls totalling more (below),' : ' on this pull, its CARD\'s total UNREAD (below) and so read as over,');
   // Why an oversized entry was NOT lifted, off the approval verdict this leg
   // read (or reused): the four non-lift cases of the 2026-09-27 ruling, named.
   // ...and the enqueue reading beside it (2026-10-26), named the same way.
@@ -3995,7 +3995,7 @@ export function makePullReader({ apiUrl, slug, token, fetchImpl = fetch }) {
       fork: forkVerdict(row),
       headRef: String(row?.head?.ref ?? ''),
       size: pair === null ? null : { ...pair, source: `GET /repos/${slug}/pulls/${pull}` },
-      // The per-card reading's view of the same object (`card-size.mjs`): state, merge and open times, the pair,
+      // The per-card reading's view of the same object (`cardPullView`): state, merge and open times, the pair,
       // the body and the head branch — what a card total reads of this pull, and of each sibling.
       view: cardPullView(row),
     };
@@ -4249,8 +4249,9 @@ async function main() {
     fetchPull,
     fetchReviews,
     fetchTimeline,
-    // The per-card total (ruling 7303003476): the same pull and timeline readers, the recognisers' naming relation.
-    readCard: makeCardReader({ slug: reader.slug, fetchPull, fetchTimeline }),
+    // The per-card total (ruling 7303003476): the same pull reader, a card timeline read to `CARD_TIMELINE_PAGES`, the
+    // recognisers' `countedCards` relation.
+    readCard: makeCardReader({ slug: reader.slug, fetchPull, fetchTimeline: makeTimelineReader({ ...reader, maxPages: CARD_TIMELINE_PAGES }) }),
     // The enqueue reading rides WITH the approval verdict it was read beside,
     // so the size lift reads both off one object and never re-reads either.
     approvals: new Map(verdict.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
@@ -5860,7 +5861,7 @@ export async function selfTest() {
   battery('⭐ the per-card count at the queue (ruling 7303003476): a pull under the line refuses when its card totals more');
   const CARD = 77;
   const cardRow = (number, body, add, extra = {}) => ({ number, state: 'open', merged_at: null, created_at: `2026-11-0${number % 9 + 1}T00:00:00Z`, additions: add, deletions: 0, body, head: { sha: 'c'.repeat(40), ref: 'x' }, ...extra });
-  const cardRecognisers = async () => ({ available: true, namedCards: (p) => [...String(p?.body ?? '').matchAll(/(?:Fixes|Part of)\s+#(\d+)/g)].map((m) => Number(m[1])) });
+  const cardRecognisers = async () => ({ available: true, countedCards: (p) => [...String(p?.body ?? '').matchAll(/(?:Fixes|Part of)\s+#(\d+)/g)].map((m) => Number(m[1])) });
   const cardFixture = (rows) => {
     const reads = [];
     const fetchCardPull = async (n) => {
@@ -5887,9 +5888,14 @@ export async function selfTest() {
       (await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [queuedRow(401)], fetchReviews: async () => [], fetchTimeline: async () => [], ...(() => { const f = cardFixture([cardRow(401, `Part of #${CARD}`, 2000), cardRow(403, `Fixes #${CARD}`, 2000, { state: 'closed', merged_at: '2026-11-02T00:00:00Z' })]); return { fetchPull: f.fetchPull, readCard: f.readCard }; })() })).exitCode === EXIT_REFUSED_OVERSIZED);
   const brokenFx = cardFixture([cardRow(401, `Part of #${CARD}`, 2000)]);
   const brokenRun = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [queuedRow(401)], fetchPull: brokenFx.fetchPull, readCard: makeCardReader({ slug: 'o/r', fetchPull: brokenFx.fetchPull, fetchTimeline: async () => { throw new Error('more than 1000 timeline events'); }, loadRecognisers: cardRecognisers }) });
-  assert('⛔ an-UNREAD-card-total-is-UNREADABLE-exit-9-never-within', brokenRun.exitCode === EXIT_REFUSED_SIZE_UNREADABLE && /per-card total could not be read/.test(brokenRun.entries[0].reason), JSON.stringify(brokenRun.entries));
+  assert('⛔ an-UNREAD-card-total-is-read-as-OVER-the-line-oversized-exit-8-never-within-and-the-log-says-UNREAD',
+    brokenRun.exitCode === EXIT_REFUSED_OVERSIZED && brokenRun.entries[0].state === 'oversized' && brokenRun.entries[0].verdict.size.exceedsBy === 'card' && brokenRun.entries[0].verdict.size.card.measured === false &&
+      renderSizeVerdict(brokenRun).includes("its CARD's total UNREAD") && renderSizeVerdict(brokenRun).includes('card total: UNREAD'), JSON.stringify(brokenRun.entries.map((e) => [e.state, e.reason])));
   const noReaderRun = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [queuedRow(401)], fetchPull: brokenFx.fetchPull });
-  assert('⛔ a-size-leg-run-with-NO-card-reader-is-UNREADABLE-too-fail-closed', noReaderRun.exitCode === EXIT_REFUSED_SIZE_UNREADABLE && /no card reader/.test(noReaderRun.entries[0].reason), JSON.stringify(noReaderRun.entries));
+  assert('⛔ a-size-leg-run-with-NO-card-reader-is-an-unread-total-too-oversized-fail-closed', noReaderRun.exitCode === EXIT_REFUSED_OVERSIZED && /no card reader/.test(noReaderRun.entries[0].verdict.size.card.reason), JSON.stringify(noReaderRun.entries.map((e) => [e.state, e.reason])));
+  const brokenApproved = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [queuedRow(401)], fetchPull: brokenFx.fetchPull, readCard: makeCardReader({ slug: 'o/r', fetchPull: brokenFx.fetchPull, fetchTimeline: async () => { throw new Error('HTTP 502'); }, loadRecognisers: cardRecognisers }), fetchReviews: async () => [{ user: { login: GOVERNED_APPROVERS[0] }, state: 'APPROVED', commit_id: 'c'.repeat(40), submitted_at: '2026-11-03T00:00:00Z' }] });
+  assert('⭐ an-unread-card-total-on-a-pull-with-an-AUTHORISED-approval-is-LIFTED-the-human-path-holds-and-the-group-clears',
+    brokenApproved.exitCode === EXIT_CLEAR && brokenApproved.entries[0].state === 'lifted', JSON.stringify(brokenApproved.entries.map((e) => [e.state, e.reason])));
   const noRelation = await makeCardReader({ slug: 'o/r', fetchPull: brokenFx.fetchPull, fetchTimeline: async () => [], loadRecognisers: async () => ({ available: false, reason: 'fixture' }) })(await brokenFx.fetchPull(401));
   assert('⛔ recognisers-that-did-not-load-are-an-unread-total-never-a-pull-naming-no-card', noRelation.measured === false && /naming relation did not load/.test(noRelation.reason), JSON.stringify(noRelation));
   assert('⭐ the-lift-still-lifts-a-card-limb-entry-an-authorized-approval-on-THAT-pull-clears-it',

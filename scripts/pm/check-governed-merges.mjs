@@ -1207,7 +1207,6 @@ import { gitFreeEnv, withoutGitEnv } from '../git-env.mjs';
 import { quoteLine, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { EXIT_PREREQUISITE_NOT_MET, INSTALL_FIX, reportPrerequisiteNotMet } from '../import-prerequisite.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
-import { cardPullView, readCardSize, renderCardLines } from './card-size.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -1259,7 +1258,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '⭐ #19036: the sweep lists an OVERSIZED landing beside the governed ones': 20,
   // The per-card count (ruling 7303003476): the split case both ways, its control, the card-limb words, the lift,
   // the unread reading, the modes that read no card, `pullCardReading`'s refusals and counting, and the sweep's words.
-  '⭐ the per-card count (ruling 7303003476): a pull under the line is over it when its card totals more': 10,
+  '⭐ the per-card count (ruling 7303003476): a pull under the line is over it when its card totals more': 11,
+  '⭐ the per-card module (ruling 7303003476): what counts, the exemption read first, the landed list, every unread input': 20,
   '⭐ the FORK predicate: head repo ≠ base repo is a proposal, never a delivery': 6,
   '⭐ the argv is CLOSED: a flag the mode does not read, or a second repository beside a bare --pr, is refused': 22,
   'the per-row repository scope (ruled B2, 2026-10-13)': 20,
@@ -1295,8 +1295,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // 38 → 39 with the weekly audit card's battery (#33814), 39 → 40 with the arm's ADR leg (#33539),
 // 40 → 41 with the guard-instrument rows and the `.claude/**` declaration split (#35321), 41 → 42 with the
 // stdin-carrying git reader, 42 → 43 with the sweep's `.claude/**` split leg (#35612), 43 → 44 with the per-card count
-// (ruling 7303003476).
-const SELF_TEST_BATTERY_FLOOR = 44;
+// (ruling 7303003476), 44 → 45 with the per-card module battery (the predicate moved onto the register).
+const SELF_TEST_BATTERY_FLOOR = 45;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3594,6 +3594,262 @@ export function sizeLiftFrom(approval = null) {
   return null;
 }
 
+// ── The per-card count (ruling 7303003476, #38296) ──────────────────────────
+//
+// The 3,000-line human-review line (`HUMAN_MERGE_LINE_THRESHOLD`) is counted per card, across every pull request
+// the card produces: a card whose pull requests total more than the line makes EVERY one of them land the way a
+// Tier H pull does — two 2,000-line pulls on one card are both over the line (`references/landing-operations.md`).
+// The maintainer's ruling 7303003476 on objectstack#38296 settled what "the card's pull requests" means (the card's
+// option B, plus row 7239077861):
+//
+//   - every pull request that NAMES the card counts, open or merged;
+//   - a closed, unmerged pull request does not count;
+//   - an epic or tracker card does not accumulate;
+//   - a sibling that merged before the card crossed the line is LISTED for the maintainer's after-the-fact look in
+//     the later pull request's hand-off — no revert, no block.
+//
+// It lives HERE, in the guard register's own file, so the predicate three Tier H instruments call (this file's
+// `--pr`, the queue guard's size leg, the relay's front-of-queue fence) is itself on the register: an edit to the
+// exempt labels or the counting lands by the maintainer.
+//
+// Readings that are the seat's, not the ruling's, stated in the PR that built them for the maintainer to confirm:
+//
+//   - NAMES is `record-recognisers.mjs`'s `countedCardNumbers` (a closing keyword, `Part of`, the protocol dev
+//     branch — ⛔ not `Refs`), reached as the recognisers' `countedCards` and handed in as `namesCard`: one parser.
+//   - the EXEMPTION reads only a `CARD_EXEMPT_LABELS` label whose latest `labeled` event is at or before the card's
+//     first pull: the earliest of this pull's opening and the card's first same-repository pull cross-reference.
+//     It is read off the timeline alone, BEFORE any sibling is read, so an epic or tracker with more siblings than
+//     `CARD_SIBLING_CAP` is exempt, never unread. Relabelling a card as a tracker once its pulls exist exempts nothing.
+//
+// Where the siblings come from, and what that cannot see: the same-repository pull requests the card's timeline
+// lists as `cross-referenced` (GitHub writes that event when a pull request's body mentions the card), each read by
+// its own GET and kept only when it names the card. The pull request under test is always counted. ⛔ Not seen: a
+// sibling whose body never mentions the card (named by its branch alone), one in another repository, and one whose
+// naming was edited out before it merged (its cross-reference stays; it is read and excluded as not naming).
+//
+// Fail closed, and to the human path: a read that throws, a truncated timeline, or a sibling whose GET does not
+// answer makes the reading `measured: false` with the reason — ⛔ never a smaller total. `sizeVerdict` reads an
+// unread card as OVER the line, so it lands the way an over-line card does: by the maintainer, or on this pull's
+// own authorised approval (the 2026-09-27 lift), never on the seat alone.
+
+/** The labels that make a card a parent of work (an epic or tracker), exempt from accumulating. ⛔ A mirror of `card-pick.mjs`'s `PARENT_LABELS`, pinned equal by the self-test (that file's import graph reaches back here, so it is read as text). */
+export const CARD_EXEMPT_LABELS = Object.freeze(['pm:epic', 'tracking']);
+
+/** The citation every card reading carries. */
+export const CARD_SIZE_RULING = 'ruling 7303003476: per card, the open and merged pulls naming it; epic/tracker cards exempt';
+
+/** How many cross-referenced pulls one non-exempt card reading reads before it refuses rather than answer on a subset. */
+export const CARD_SIBLING_CAP = 60;
+
+/** The pages of 100 a card timeline is read to (3,000 events) before the reading is unread — wider than the low-risk arm's 10, since an epic's timeline is long. */
+export const CARD_TIMELINE_PAGES = 30;
+
+/**
+ * The fields of a REST pull row the card reading reads, as one plain object — `body` and `head.ref` kept in the REST
+ * shape so `namesCard` (the recognisers' `countedCards`) reads it as it reads a pull row. Pure; never throws.
+ */
+export function cardPullView(row) {
+  const r = row && typeof row === 'object' ? row : {};
+  const int = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
+  return {
+    number: Number.isInteger(r.number) ? r.number : null,
+    state: typeof r.state === 'string' ? r.state : null,
+    mergedAt: typeof r.merged_at === 'string' && r.merged_at !== '' ? r.merged_at : null,
+    createdAt: typeof r.created_at === 'string' && r.created_at !== '' ? r.created_at : null,
+    additions: int(r.additions),
+    deletions: int(r.deletions),
+    body: typeof r.body === 'string' ? r.body : '',
+    head: { ref: typeof r.head?.ref === 'string' ? r.head.ref : null },
+  };
+}
+
+/** The same-repository pull cross-reference events on a card's timeline, in timeline order. Pure. */
+function crossReferenceEvents(timeline, slug) {
+  const want = String(slug ?? '').toLowerCase();
+  return (Array.isArray(timeline) ? timeline : []).filter((ev) => {
+    const issue = ev?.event === 'cross-referenced' ? ev?.source?.issue : null;
+    return Boolean(issue && issue.pull_request && Number.isInteger(issue.number) && String(issue.repository?.full_name ?? '').toLowerCase() === want);
+  });
+}
+
+/** The same-repository pull numbers a card's timeline lists as `cross-referenced`, ascending, deduplicated. Pure. */
+export function crossReferencedPulls(timeline, slug) {
+  return [...new Set(crossReferenceEvents(timeline, slug).map((ev) => ev.source.issue.number))].sort((a, b) => a - b);
+}
+
+/**
+ * When the card's first pull appeared, off what is read before any sibling: the earliest of `selfCreatedAt` and
+ * the `created_at` of the card's first same-repository pull cross-reference. Null when neither is dated. Pure.
+ */
+export function cardFirstPullAt(timeline, slug, selfCreatedAt = null) {
+  const times = [selfCreatedAt, ...crossReferenceEvents(timeline, slug).map((ev) => ev?.created_at)]
+    .filter((t) => typeof t === 'string' && Number.isFinite(Date.parse(t)));
+  if (times.length === 0) return null;
+  return times.reduce((a, b) => (Date.parse(b) < Date.parse(a) ? b : a));
+}
+
+/**
+ * The exemption, off the card's timeline. Pure. A `CARD_EXEMPT_LABELS` label the card carries NOW (the
+ * labeled/unlabeled events replayed in order) exempts it only when the `labeled` event that put it there is at or
+ * before `firstPullAt` (`cardFirstPullAt`). No pull dated (`firstPullAt` null) ⇒ a carried label exempts.
+ * `{ exempt, label, labelledAt, reason }`.
+ */
+export function cardExemption(timeline, firstPullAt) {
+  const current = new Map(); // label → the created_at of the labeled event that put it there
+  for (const ev of Array.isArray(timeline) ? timeline : []) {
+    const name = ev?.label?.name;
+    if (typeof name !== 'string' || !CARD_EXEMPT_LABELS.includes(name)) continue;
+    if (ev.event === 'labeled') current.set(name, typeof ev.created_at === 'string' ? ev.created_at : null);
+    else if (ev.event === 'unlabeled') current.delete(name);
+  }
+  if (current.size === 0) return { exempt: false, label: null, labelledAt: null, reason: `carries no ${CARD_EXEMPT_LABELS.map((l) => `\`${l}\``).join(' or ')} label` };
+  const first = firstPullAt ? Date.parse(firstPullAt) : null;
+  for (const [label, at] of current) {
+    const t = at ? Date.parse(at) : NaN;
+    if (Number.isFinite(t) && (first === null || t <= first)) {
+      return { exempt: true, label, labelledAt: at, reason: `\`${label}\` since ${at}${firstPullAt ? `, before its first pull (${firstPullAt})` : ', and no pull is dated yet'}` };
+    }
+  }
+  const [label, at] = [...current][0];
+  return {
+    exempt: false,
+    label,
+    labelledAt: at,
+    reason: `\`${label}\` was put on at ${at ?? 'an unreadable time'}, after its first pull (${firstPullAt}) — a label added once the pulls exist exempts nothing`,
+  };
+}
+
+/**
+ * ONE card's total, judged. Pure. `views` are `cardPullView`s of every pull read for the card (the pull under test
+ * included, by `self`); `namesCard(view, card)` is the naming relation; `exemption` is `cardExemption`'s answer (not
+ * exempt when omitted). A pull counts when it names the card and is open or merged; each other read pull is listed
+ * in `excluded` with its reason.
+ *
+ * `landedBeforeCrossing` (row 7239077861): on a card read over the line, EVERY merged sibling (never `self`). Each
+ * merged before this reading put the card over — the moment the fleet first sees the crossing — so each is listed
+ * for the maintainer's after-the-fact look; a sibling the maintainer already merged is listed too, at the cost of a
+ * line. ⛔ Never a subset by opening order: a pull counts at its size NOW, so an order-based crossing time misplaces a
+ * pull that grew. `crossedAt` stays as information only: the opening of the pull, in opening order, that took the
+ * running total past `threshold`.
+ */
+export function cardTotalVerdict({ card, views, self = null, namesCard, threshold, exemption = null }) {
+  if (!Number.isInteger(threshold) || threshold < 0) throw new TypeError('cardTotalVerdict: a numeric threshold is required');
+  if (typeof namesCard !== 'function') throw new TypeError('cardTotalVerdict: a namesCard relation is required');
+  const exempted = exemption && typeof exemption === 'object' ? exemption : { exempt: false, label: null, labelledAt: null, reason: 'no exemption was read' };
+  const counted = [];
+  const excluded = [];
+  for (const v of views) {
+    const isSelf = self !== null && v.number === self;
+    if (!isSelf && !namesCard(v, card)) { excluded.push({ number: v.number, why: 'mentions the card without naming it' }); continue; }
+    if (v.state !== 'open' && v.mergedAt === null) { excluded.push({ number: v.number, why: 'closed without merging' }); continue; }
+    if (v.additions === null || v.deletions === null) return { card, measured: false, reason: `pull #${v.number} carries no additions/deletions pair, so the card total cannot be read` };
+    counted.push({ number: v.number, state: v.mergedAt ? 'merged' : 'open', mergedAt: v.mergedAt, createdAt: v.createdAt, changedLines: v.additions + v.deletions, self: isSelf });
+  }
+  counted.sort((a, b) => (Date.parse(a.createdAt ?? '') || 0) - (Date.parse(b.createdAt ?? '') || 0) || a.number - b.number);
+  const total = counted.reduce((s, p) => s + p.changedLines, 0);
+  let running = 0;
+  let crossedAt = null;
+  for (const p of counted) {
+    running += p.changedLines;
+    if (running > threshold) { crossedAt = p.createdAt; break; }
+  }
+  const exceeds = !exempted.exempt && total > threshold;
+  return {
+    card,
+    measured: true,
+    total,
+    threshold,
+    exceeds,
+    exempt: exempted.exempt === true,
+    exemption: exempted,
+    counted,
+    excluded,
+    crossedAt: exceeds ? crossedAt : null,
+    landedBeforeCrossing: exceeds ? counted.filter((p) => !p.self && p.mergedAt !== null).map((p) => ({ number: p.number, mergedAt: p.mergedAt, changedLines: p.changedLines })) : [],
+  };
+}
+
+/**
+ * The per-card reading for one pull request: every card it counts toward, each read and judged. Async; never throws.
+ * `self` is the pull's own `cardPullView` (its number set); `named` the cards it counts toward (the recognisers'
+ * `countedCards`); `fetchTimeline(card)` the card's whole timeline (throws when it cannot read all of it);
+ * `fetchPullView(n)` a sibling's `cardPullView`. The exemption is read off the timeline FIRST: an exempt card reads
+ * no sibling, so no cap can make it unread. Answers `{ measured: true, cards, exceeds, over, apiCalls }` — `over`
+ * the cards over the line — or `{ measured: false, reason, apiCalls }`.
+ */
+export async function readCardSize({ self, named, slug, threshold, namesCard, fetchTimeline, fetchPullView, siblingCap = CARD_SIBLING_CAP }) {
+  let apiCalls = 0;
+  const unread = (reason) => ({ measured: false, reason, apiCalls });
+  if (!self || !Number.isInteger(self.number)) return unread('the pull request itself could not be read, so the cards it names are unknown');
+  if (!Array.isArray(named)) return unread('the cards this pull names could not be read (the naming relation did not load)');
+  if (typeof fetchTimeline !== 'function' || typeof fetchPullView !== 'function') return unread('no card timeline or pull reader was supplied, so no card total was read');
+  const cards = [];
+  for (const card of named) {
+    let timeline;
+    try {
+      apiCalls += 1;
+      timeline = await fetchTimeline(card);
+    } catch (error) {
+      return unread(`card #${card}'s timeline could not be read whole (${String(error?.message ?? error).split('\n')[0]})`);
+    }
+    if (!Array.isArray(timeline)) return unread(`card #${card}'s timeline answered no list`);
+    const exemption = cardExemption(timeline, cardFirstPullAt(timeline, slug, self.createdAt));
+    if (exemption.exempt) {
+      cards.push(cardTotalVerdict({ card, views: [self], self: self.number, namesCard, threshold, exemption }));
+      continue;
+    }
+    const siblings = crossReferencedPulls(timeline, slug).filter((n) => n !== self.number);
+    if (siblings.length > siblingCap) return unread(`card #${card} is cross-referenced by ${siblings.length} pulls, over the ${siblingCap} this reading reads — it refuses rather than total a subset`);
+    const views = [self];
+    for (const n of siblings) {
+      try {
+        apiCalls += 1;
+        const v = await fetchPullView(n);
+        if (!v || !Number.isInteger(v.number)) return unread(`pull #${n}, cross-referenced by card #${card}, answered no readable pull`);
+        views.push(v);
+      } catch (error) {
+        return unread(`pull #${n}, cross-referenced by card #${card}, could not be read (${String(error?.message ?? error).split('\n')[0]})`);
+      }
+    }
+    const verdict = cardTotalVerdict({ card, views, self: self.number, namesCard, threshold, exemption });
+    if (!verdict.measured) return unread(verdict.reason);
+    cards.push(verdict);
+  }
+  const over = cards.filter((c) => c.exceeds);
+  return { measured: true, cards, exceeds: over.length > 0, over: over.map((c) => c.card), apiCalls };
+}
+
+/**
+ * The words for a card reading, one line per fact, each indented for a size block. Pure. `null` (no reading handed
+ * in) says NOT MEASURED and where it is read; an unread reading says why and that it lands as over the line.
+ */
+export function renderCardLines(reading, { notMeasuredWhy = null } = {}) {
+  if (reading === null || reading === undefined) {
+    return [
+      `  ⚠️  card total: NOT MEASURED${notMeasuredWhy ? ` — ${notMeasuredWhy}` : ''}. The line is counted per card (${CARD_SIZE_RULING}):`,
+      '      a pull under the line is still over it when the open and merged pulls naming its card total more;',
+      '      `check-governed-merges.mjs --pr <n>` reads that total.',
+    ];
+  }
+  if (reading.measured !== true) return [`  ⛔  card total: UNREAD — ${reading.reason}. An unread total is never a total under the line: this pull lands as an over-line card does (by the maintainer, or on its own authorised approval).`];
+  if (reading.cards.length === 0) return ['  card total: this pull counts toward no card (no closing keyword, `Part of` or dev branch), so the per-card count adds nothing to its own size.'];
+  const lines = [];
+  for (const c of reading.cards) {
+    const list = c.counted.map((p) => `#${p.number} ${p.self ? 'this pull' : p.state} ${p.changedLines}`).join(', ');
+    const head = `card #${c.card}: ${c.total} changed line(s) across ${c.counted.length} pull(s) (${list})`;
+    if (c.exempt) lines.push(`  card total: card #${c.card} — EXEMPT, an epic/tracker card does not accumulate (no sibling read): ${c.exemption.reason}.`);
+    else if (c.exceeds) lines.push(`  ⛔  card total: ${head} > ${c.threshold} — OVER the line BY THE CARD (${CARD_SIZE_RULING}).`);
+    else lines.push(`  card total: ${head} ≤ ${c.threshold} — under the line.`);
+    if (c.landedBeforeCrossing.length > 0) {
+      lines.push(
+        `      merged before this reading found the card over the line: ${c.landedBeforeCrossing.map((p) => `#${p.number} (merged ${p.mergedAt}, ${p.changedLines} lines)`).join(', ')}`,
+        "      — listed for the maintainer's after-the-fact look in this pull's hand-off (row 7239077861); no revert, no block.",
+      );
+    }
+  }
+  return lines;
+}
+
 /**
  * The SIZE limb (maintainer ruling 2026-09-18, header section "The SIZE
  * predicate"), as data. Pure. `size` is `{ additions, deletions, source? }` or
@@ -3611,19 +3867,21 @@ export function sizeVerdict(size = null, approval = null) {
   const approvalState = typeof approval?.state === 'string' ? approval.state : null;
   const measured =
     Number.isInteger(additions) && additions >= 0 && Number.isInteger(deletions) && deletions >= 0;
-  // The CARD reading (ruling 7303003476, `card-size.mjs`): the total of every open or merged pull naming this
+  // The CARD reading (ruling 7303003476, `readCardSize` above): the total of every open or merged pull naming this
   // pull's card(s), handed in by a mode that read it (`--pr`, the queue guard, the relay's fence). `null` is NOT
-  // MEASURED — every caller that reads no card — and an unread reading never raises or lowers `exceeds` here:
-  // each caller refuses on it in its own words.
+  // MEASURED — `--test` and `--branch`, which read no card and say so. An UNREAD reading is read as over the line:
+  // the card could put this pull over, so it lands as an over-line card does — on its own authorised approval (the
+  // lift below) or by the maintainer — and ⛔ never on the seat alone.
   const card = size && typeof size === 'object' && size.card && typeof size.card === 'object' ? size.card : null;
   if (!measured) {
     return { measured: false, additions: null, deletions: null, changedLines: null, threshold: HUMAN_MERGE_LINE_THRESHOLD, exceeds: false, lifted: null, approvalState, source: null, card, exceedsBy: null };
   }
   const changedLines = additions + deletions;
   // ⭐ Per card: over the line when this pull is, OR when a non-exempt card it names totals more (two 2,000-line
-  // pulls on one card are both over). The lift below is this pull's own, whichever limb fired.
+  // pulls on one card are both over), OR when the card reading did not read. The lift below is this pull's own,
+  // whichever limb fired.
   const pullExceeds = changedLines > HUMAN_MERGE_LINE_THRESHOLD;
-  const cardExceeds = card?.measured === true && card.exceeds === true;
+  const cardExceeds = card !== null && (card.measured !== true || card.exceeds === true);
   const exceeds = pullExceeds || cardExceeds;
   return {
     measured: true,
@@ -5172,7 +5430,7 @@ export async function fetchPullFiles({ apiUrl, slug, pull, channels, fetchImpl =
     lowRisk: pullLowRiskReading(head, paths, {
       timeline: lowRiskRowHit(paths) ? await fetchTimelineOver({ fetchImpl, url: `${apiUrl}/repos/${slug}/issues/${pull}/timeline`, channel: chosen, pageCap }) : null,
     }),
-    // The per-card reading's view of this pull (`card-size.mjs`): the same GET, nothing re-read.
+    // The per-card reading's view of this pull (`cardPullView`): the same GET, nothing re-read.
     view: cardPullView(head),
     // What the arm's record stage derives the card from (`pullRecordStage`): the body and the head branch.
     pullHead: { number: pull, body: typeof head?.body === 'string' ? head.body : '', head: { ref: typeof head?.head?.ref === 'string' ? head.head.ref : null } },
@@ -7081,20 +7339,17 @@ async function runPullMode(args) {
     runGit: sameCheckout ? checkoutGitReader(root) : null,
   });
   // ⭐ The line is counted PER CARD (ruling 7303003476): every open or merged pull naming this pull's card(s) is
-  // read and summed. An unread total is a REFUSAL of the derivation (exit 1), ⛔ never this pull's size alone.
+  // read and summed. An unread total rides on the verdict as `measured: false`, which `sizeVerdict` reads as OVER
+  // the line — the human path, liftable by this pull's authorised approval — ⛔ never this pull's size alone.
   const token = derived.derivation.channel === 'env-token' ? process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null : null;
   const card = await pullCardReading({ view: derived.view, slug: target.slug, readers: () => loadArmReaders(), api: { ...apiContext(process.env), slug: target.slug, token } });
-  if (card.measured !== true) {
-    console.error(renderDerivationRefusal({ mode: `--pr ${target.slug}#${target.pull}`, reason: `the per-card total could not be read: ${card.reason}`, remedy: 'Re-run once the card timeline and its pulls can be read; an unread card total is never a total under the line.' }));
-    return EXIT_CANNOT_SWEEP;
-  }
   return await emitVerdict(derived.paths, args, derived.derivation, derived.size ? { ...derived.size, card } : derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged);
 }
 
 /**
- * `--pr`'s per-card reading (ruling 7303003476, `card-size.mjs`): the cards the pull NAMES through the record
- * recognisers' `namedCards` (the one naming relation), each card's timeline and its cross-referenced pulls read with
- * the guard's own readers over `api`. `readers` is `loadArmReaders` (lazy: the guard imports this file). Answers
+ * `--pr`'s per-card reading (ruling 7303003476, `readCardSize`): the cards the pull COUNTS toward through the record
+ * recognisers' `countedCards` (the one naming relation), each card's timeline (to `CARD_TIMELINE_PAGES`) and its
+ * cross-referenced pulls read with the guard's own readers over `api`. `readers` is `loadArmReaders` (lazy: the guard imports this file). Answers
  * `readCardSize`'s reading; a reader that did not load is `measured: false`, never "names no card". Never throws.
  */
 export async function pullCardReading({ view, slug, readers, api }) {
@@ -7106,17 +7361,17 @@ export async function pullCardReading({ view, slug, readers, api }) {
   }
   if (loaded?.available !== true) return { measured: false, reason: `the guard's readers did not load (${loaded?.reason ?? 'no reason given'})`, apiCalls: 0 };
   const { guard, recognisers } = loaded;
-  if (recognisers?.available !== true || typeof recognisers.namedCards !== 'function') {
-    return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no namedCards'})`, apiCalls: 0 };
+  if (recognisers?.available !== true || typeof recognisers.countedCards !== 'function') {
+    return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no countedCards'})`, apiCalls: 0 };
   }
   const fetchPull = guard.makePullReader(api);
   return readCardSize({
     self: view,
-    named: recognisers.namedCards(view ?? {}),
+    named: recognisers.countedCards(view ?? {}),
     slug,
     threshold: HUMAN_MERGE_LINE_THRESHOLD,
-    namesCard: (pull, card) => recognisers.namedCards(pull).includes(card),
-    fetchTimeline: guard.makeTimelineReader(api),
+    namesCard: (pull, card) => recognisers.countedCards(pull).includes(card),
+    fetchTimeline: guard.makeTimelineReader({ ...api, maxPages: CARD_TIMELINE_PAGES }),
     fetchPullView: async (n) => (await fetchPull(n))?.view ?? null,
   });
 }
@@ -9947,7 +10202,6 @@ async function selfTest() {
       'scripts/pm/check-governed-merges.mjs',
       'scripts/pm/git-history.mjs',
       'scripts/pm/clause2-line.mjs',
-      'scripts/pm/card-size.mjs',
       'scripts/import-prerequisite.mjs',
       'scripts/cli-build-prerequisite.mjs',
       'scripts/git-env.mjs',
@@ -10739,7 +10993,7 @@ async function selfTest() {
   //
   // A pull under the line is over it when the open and merged pulls naming its
   // card total more — the split case, two 2,000-line pulls on one card, is over
-  // in BOTH. `--pr` reads the total (`pullCardReading`, `card-size.mjs`) and
+  // in BOTH. `--pr` reads the total (`pullCardReading`, `readCardSize`) and
   // hands it to `sizeVerdict` as `size.card`; `--test` and `--branch` read none
   // and say so; the sweep says why it does not.
   battery('⭐ the per-card count (ruling 7303003476): a pull under the line is over it when its card totals more');
@@ -10748,7 +11002,7 @@ async function selfTest() {
   const cardRow = (number, body, add, extra = {}) => ({ number, state: 'open', merged_at: null, created_at: `2026-11-0${number % 9 + 1}T00:00:00Z`, additions: add, deletions: 0, body, head: { ref: 'x' }, ...extra });
   const cardReaders = (rows, { loaded = true, named = true } = {}) => async () => (!loaded ? { available: false, reason: 'fixture: the guard did not load' } : {
     available: true,
-    recognisers: named ? { available: true, namedCards: cardNames } : { available: true },
+    recognisers: named ? { available: true, countedCards: cardNames } : { available: true },
     guard: {
       makePullReader: () => async (n) => ({ view: cardPullView(rows.find((r) => r.number === n)) }),
       makeTimelineReader: () => async () => rows.map((r) => ({ event: 'cross-referenced', source: { issue: { number: r.number, pull_request: {}, repository: { full_name: 'o/r' } } } })),
@@ -10767,8 +11021,10 @@ async function selfTest() {
     (() => { const alone = testVerdict(['src/a.ts'], { repo: REPO, size: { additions: 2000, deletions: 0, card: { measured: true, cards: [], exceeds: false, over: [] } } }); return alone.size.exceeds === false && alone.size.exceedsBy === null && alone.size.card?.measured === true && !landsByHumanMerge(alone); })());
   assert('a-pull-over-the-line-on-its-own-number-says-exceedsBy-pull-whatever-its-card-reads',
     sizeVerdict({ additions: CARD_LINE + 1, deletions: 0, card: { measured: true, cards: [], exceeds: false } }).exceedsBy === 'pull');
-  assert('⛔ an-UNREAD-card-reading-never-raises-or-lowers-exceeds-here-each-caller-refuses-on-it',
-    (() => { const v = sizeVerdict({ additions: 10, deletions: 0, card: { measured: false, reason: 'r' } }); return v.exceeds === false && v.card.measured === false; })());
+  assert('⛔ an-UNREAD-card-reading-is-read-as-OVER-the-line-the-human-path-and-this-pulls-own-approval-lifts-it',
+    (() => { const v = sizeVerdict({ additions: 10, deletions: 0, card: { measured: false, reason: 'r' } }); const l = sizeVerdict({ additions: 10, deletions: 0, card: { measured: false, reason: 'r' } }, authorizedVerdict([{ login: 'os-zhuang', commitId: LIFT_SHA }])); return v.exceeds === true && v.exceedsBy === 'card' && sizeLimbFires(v) && l.lifted !== null && !sizeLimbFires(l) && renderSizeLines(v).includes("card total: UNREAD"); })());
+  assert('control: NO-card-reading-(null)-is-NOT-MEASURED-and-judged-on-the-pulls-own-number-as---test-and---branch-hand-it',
+    sizeVerdict({ additions: 10, deletions: 0 }).exceeds === false && sizeVerdict({ additions: 10, deletions: 0, card: null }).exceeds === false);
   assert('⭐ the-LIFT-lifts-a-card-limb-exceed-too-an-authorized-approval-on-this-pull-lands-it-through-the-seat',
     (() => { const v = sizeVerdict({ additions: 10, deletions: 0, card: readA }, authorizedVerdict([{ login: 'os-zhuang', commitId: LIFT_SHA }])); return v.exceeds === true && v.lifted !== null && sizeLimbFires(v) === false; })());
   const cardWords = renderSizeLines(verdictA.size);
@@ -10786,6 +11042,89 @@ async function selfTest() {
   const sweepWords = renderReport({ window: { since: '2026-11-30T00:00:00Z' }, repos: [], scanned: 0, entries: [], lookups: 0 });
   assert('the-sweep-says-it-reads-no-card-totals-and-names-where-the-per-card-line-is-held',
     sweepWords.includes('does NOT read card totals') && sweepWords.includes('--handoff'), sweepWords.slice(0, 400));
+
+  // ── ⭐ the per-card module (ruling 7303003476): the total, the exemption, the landed list ─
+  //
+  // The predicate the three per-card readers call, judged on its own: what counts,
+  // when an epic or tracker is exempt (read off the timeline BEFORE any sibling,
+  // so no cap can make it unread), which merged siblings the hand-off lists, and
+  // that every unread input is `measured: false`, never a smaller total.
+  battery('⭐ the per-card module (ruling 7303003476): what counts, the exemption read first, the landed list, every unread input');
+  {
+    const SLUG = 'objectstack-ai/objectstack';
+    const LINE = HUMAN_MERGE_LINE_THRESHOLD;
+    const names = (v, card) => new RegExp(`(?:Fixes|Part of)\\s+#${card}\\b`).test(v.body) || v.head?.ref?.startsWith(`claude/issue-${card}-`);
+    const pull = (number, { state = 'open', merged = null, created = '2026-11-01T00:00:00Z', add = 0, del = 0, body = '' } = {}) =>
+      cardPullView({ number, state, merged_at: merged, created_at: created, additions: add, deletions: del, body, head: { ref: 'x' } });
+    const xref = (n, at = '2026-11-01T00:00:00Z', repo = SLUG, pr = true) => ({ event: 'cross-referenced', created_at: at, source: { issue: { number: n, pull_request: pr ? {} : undefined, repository: { full_name: repo } } } });
+    const lab = (name, at, event = 'labeled') => ({ event, label: { name }, created_at: at });
+    try {
+      const text = readFileSync(new URL('./card-pick.mjs', import.meta.url), 'utf8');
+      const m = text.match(/export const PARENT_LABELS = Object\.freeze\((\[[^\]]*\])\);/);
+      const theirs = m ? JSON.parse(m[1].replace(/'/g, '"')) : null;
+      assert('the-mirror-CARD_EXEMPT_LABELS-equals-card-pick-PARENT_LABELS-in-order-read-as-text-never-imported-a-cycle', JSON.stringify(theirs) === JSON.stringify(CARD_EXEMPT_LABELS), JSON.stringify(theirs));
+    } catch (error) {
+      assert('the-mirror-CARD_EXEMPT_LABELS-equals-card-pick-PARENT_LABELS-in-order-read-as-text-never-imported-a-cycle', false, String(error?.message ?? error));
+    }
+    const v = cardPullView({ number: 7, state: 'closed', merged_at: '2026-11-02T00:00:00Z', created_at: '2026-11-01T00:00:00Z', additions: 10, deletions: 2, body: 'Fixes #5', head: { ref: 'claude/issue-5-x' } });
+    assert('cardPullView-reads-the-REST-row-and-nothing-else', v.number === 7 && v.mergedAt === '2026-11-02T00:00:00Z' && v.additions === 10 && v.head.ref === 'claude/issue-5-x', JSON.stringify(v));
+    assert('⛔ cardPullView-a-missing-pair-is-null-never-zero-and-a-non-object-row-reads-as-empty', cardPullView({ number: 1 }).additions === null && cardPullView({ number: 1, additions: -1 }).additions === null && cardPullView(null).number === null && cardPullView(null).body === '');
+    assert('crossReferencedPulls-same-repository-pulls-only-deduplicated-ascending-case-insensitive',
+      JSON.stringify(crossReferencedPulls([xref(9), xref(3), xref(9)], SLUG)) === '[3,9]' && crossReferencedPulls([xref(4, undefined, SLUG, false)], SLUG).length === 0 &&
+        crossReferencedPulls([xref(4, undefined, 'objectstack-ai/hotcrm')], SLUG).length === 0 && JSON.stringify(crossReferencedPulls([xref(4, undefined, 'ObjectStack-AI/ObjectStack'), lab('x', 'y')], SLUG)) === '[4]');
+    assert('cardFirstPullAt-is-the-earliest-of-this-pulls-opening-and-the-first-pull-cross-reference',
+      cardFirstPullAt([xref(9, '2026-11-03T00:00:00Z'), xref(8, '2026-11-02T00:00:00Z')], SLUG, '2026-11-05T00:00:00Z') === '2026-11-02T00:00:00Z' &&
+        cardFirstPullAt([xref(9, '2026-11-03T00:00:00Z')], SLUG, '2026-11-01T00:00:00Z') === '2026-11-01T00:00:00Z' && cardFirstPullAt([xref(4, '2026-10-01T00:00:00Z', 'o/other')], SLUG, null) === null);
+    const FIRST = '2026-11-10T00:00:00Z';
+    assert('cardExemption-a-label-at-or-before-the-first-pull-exempts', cardExemption([lab('tracking', '2026-11-01T00:00:00Z')], FIRST).exempt === true && cardExemption([lab('pm:epic', FIRST)], FIRST).exempt === true);
+    assert('⛔ cardExemption-a-label-added-after-the-first-pull-is-NOT-exempt-and-says-so', (() => { const e = cardExemption([lab('tracking', '2026-11-11T00:00:00Z')], FIRST); return e.exempt === false && /after its first pull/.test(e.reason); })());
+    assert('⛔ cardExemption-a-removed-label-exempts-nothing-and-a-re-added-one-is-dated-by-its-LATEST-labeled-event',
+      cardExemption([lab('tracking', '2026-11-01T00:00:00Z'), lab('tracking', '2026-11-02T00:00:00Z', 'unlabeled')], FIRST).exempt === false &&
+        cardExemption([lab('tracking', '2026-11-01T00:00:00Z'), lab('tracking', '2026-11-05T00:00:00Z', 'unlabeled'), lab('tracking', '2026-11-12T00:00:00Z')], FIRST).exempt === false &&
+        cardExemption([lab('priority:p1', '2026-11-01T00:00:00Z')], FIRST).exempt === false);
+    const A = pull(101, { add: 2000, body: 'Part of #50', created: '2026-11-01T00:00:00Z' });
+    const Bp = pull(102, { add: 2000, body: 'Fixes #50', created: '2026-11-02T00:00:00Z' });
+    assert('⭐ the-split-case-two-2000-line-pulls-on-one-card-are-over-read-from-EITHER-and-one-alone-is-under',
+      cardTotalVerdict({ card: 50, views: [A, Bp], self: 101, namesCard: names, threshold: LINE }).exceeds === true && cardTotalVerdict({ card: 50, views: [Bp, A], self: 102, namesCard: names, threshold: LINE }).total === 4000 &&
+        cardTotalVerdict({ card: 50, views: [A], self: 101, namesCard: names, threshold: LINE }).exceeds === false);
+    const mixed = cardTotalVerdict({ card: 50, views: [A, pull(103, { state: 'closed', merged: '2026-11-03T00:00:00Z', add: 1500, body: 'Part of #50' }), pull(104, { state: 'closed', add: 5000, body: 'Fixes #50' }), pull(105, { add: 5000, body: 'Refs #50 for context' })], self: 101, namesCard: names, threshold: LINE });
+    assert('counting-a-merged-sibling-counts-a-closed-unmerged-one-and-a-mere-mention-do-not', mixed.total === 3500 && mixed.exceeds && mixed.excluded.some((e) => e.number === 104 && /closed without merging/.test(e.why)) && mixed.excluded.some((e) => e.number === 105 && /without naming/.test(e.why)), JSON.stringify(mixed));
+    assert('⛔ a-counted-pull-with-no-size-pair-is-UNREADABLE-never-zero', cardTotalVerdict({ card: 50, views: [cardPullView({ number: 9, state: 'open', body: 'Fixes #50' })], self: 9, namesCard: names, threshold: LINE }).measured === false);
+    // Row 7239077861: every merged sibling of a card read over the line is listed — including the S3 shape, where a
+    // pull that opened EARLY and grew later would have placed a by-opening-order crossing before the sibling's merge.
+    const grewLater = pull(111, { add: 2500, body: 'Fixes #50', created: '2026-11-01T00:00:00Z' });
+    const mergedSmall = pull(110, { state: 'closed', merged: '2026-11-03T00:00:00Z', add: 900, body: 'Part of #50', created: '2026-11-02T00:00:00Z' });
+    const grew = cardTotalVerdict({ card: 50, views: [grewLater, mergedSmall], self: 111, namesCard: names, threshold: LINE });
+    assert('⭐ the-landed-list-names-EVERY-merged-sibling-of-an-over-card-even-one-merged-after-a-by-opening-order-crossing-a-pull-that-grew-would-place',
+      grew.exceeds && grew.landedBeforeCrossing.length === 1 && grew.landedBeforeCrossing[0].number === 110 && grew.crossedAt === '2026-11-02T00:00:00Z', JSON.stringify(grew));
+    assert('control: an-under-card-lists-nothing-and-never-lists-this-pull-itself',
+      cardTotalVerdict({ card: 50, views: [A, pull(112, { state: 'closed', merged: '2026-11-02T00:00:00Z', add: 10, body: 'Part of #50' })], self: 101, namesCard: names, threshold: LINE }).landedBeforeCrossing.length === 0 &&
+        cardTotalVerdict({ card: 50, views: [pull(113, { state: 'closed', merged: '2026-11-02T00:00:00Z', add: 4000, body: 'Fixes #50' })], self: 113, namesCard: names, threshold: LINE }).landedBeforeCrossing.length === 0);
+    const self = pull(201, { add: 2000, body: 'Fixes #60', created: '2026-11-05T00:00:00Z' });
+    const sib = pull(202, { add: 2000, body: 'Part of #60' });
+    const tl = async () => [xref(202), xref(201, '2026-11-05T00:00:00Z')];
+    const pv = async (n) => (n === 202 ? sib : null);
+    const ok = await readCardSize({ self, named: [60], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: tl, fetchPullView: pv });
+    assert('readCardSize-a-readable-card-is-read-and-judged-over', ok.measured === true && ok.exceeds === true && JSON.stringify(ok.over) === '[60]' && ok.apiCalls === 2, JSON.stringify(ok));
+    // ⭐ M1: an epic past the sibling cap is EXEMPT, read off the timeline alone — no sibling read, never unread.
+    const many = Array.from({ length: 80 }, (_, i) => xref(1000 + i, '2026-11-02T00:00:00Z'));
+    let siblingReads = 0;
+    const epic = await readCardSize({ self, named: [60], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: async () => [lab('pm:epic', '2026-10-01T00:00:00Z'), ...many], fetchPullView: async () => { siblingReads += 1; return sib; } });
+    assert('⭐ an-epic-or-tracker-PAST-the-sibling-cap-is-EXEMPT-read-off-the-timeline-before-any-sibling-never-unread',
+      epic.measured === true && epic.exceeds === false && epic.cards[0].exempt === true && siblingReads === 0 && epic.apiCalls === 1, JSON.stringify({ epic, siblingReads }));
+    const late = await readCardSize({ self, named: [60], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: async () => [xref(202, '2026-11-01T00:00:00Z'), lab('tracking', '2026-11-04T00:00:00Z'), xref(201, '2026-11-05T00:00:00Z')], fetchPullView: pv });
+    assert('⛔ a-tracker-label-put-on-after-the-cards-first-cross-referenced-pull-exempts-nothing-the-siblings-are-read-and-summed', late.measured === true && late.exceeds === true && late.cards[0].exempt === false, JSON.stringify(late));
+    assert('⛔ a-NON-exempt-card-over-the-sibling-cap-refuses-rather-than-total-a-subset', (await readCardSize({ self, named: [60], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: tl, fetchPullView: pv, siblingCap: 0 })).measured === false);
+    assert('⛔ readCardSize-a-timeline-or-sibling-that-throws-or-no-naming-relation-is-UNREADABLE-never-a-smaller-total',
+      (await readCardSize({ self, named: [60], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: async () => { throw new Error('more than 3000 events'); }, fetchPullView: pv })).measured === false &&
+        (await readCardSize({ self, named: [60], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: tl, fetchPullView: async () => { throw new Error('HTTP 502'); } })).measured === false &&
+        (await readCardSize({ self, named: null, slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: tl, fetchPullView: pv })).measured === false);
+    assert('a-pull-counting-toward-no-card-is-measured-with-nothing-to-add', (await readCardSize({ self, named: [], slug: SLUG, threshold: LINE, namesCard: names, fetchTimeline: tl, fetchPullView: pv })).exceeds === false);
+    const words = (r) => renderCardLines(r).join('\n');
+    assert('renderCardLines-every-reading-says-what-it-read',
+      words(null).includes('NOT MEASURED') && words(null).includes('--pr') && words({ measured: false, reason: 'r' }).includes('UNREAD') && words({ measured: false, reason: 'r' }).includes('authorised approval') &&
+        words(ok).includes('OVER the line BY THE CARD') && words({ measured: true, cards: [grew] }).includes('#110') && words({ measured: true, cards: [] }).includes('counts toward no card') && words(epic).includes('EXEMPT'));
+  }
 
   // ── ⭐ #19036: the sweep lists an OVERSIZED landing beside the governed ones ─
   //
