@@ -515,6 +515,20 @@ describe('AppAskPage full window (objectstack#38454)', () => {
     expect(screen.queryByTestId('chat-dock-favorite')).not.toBeInTheDocument();
   });
 
+  it('a first question creates on the page\'s own key, never the drawer\'s', async () => {
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).includes('/conversations?limit=')
+        ? jsonResponse({ conversations: [], hasMore: false })
+        : jsonResponse({ id: 'conv-1', messages: [], metadata: { activePackageId: PKG } }),
+    );
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'How do I apply?' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=conv-1'));
+    const keys = Object.keys(localStorage).filter((k) => localStorage.getItem(k) === 'conv-1');
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(new RegExp(`:u1:app:${PKG.replace(/\./g, '\\.')}:ask$`));
+  });
+
   it('a check that fails draws no title bar, only the retry notice', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ error: 'unavailable' }, 503));
     mount('/apps/brightrule/component/ai/chat?c=conv-9');
