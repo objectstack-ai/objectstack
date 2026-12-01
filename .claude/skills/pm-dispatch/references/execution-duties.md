@@ -66,26 +66,27 @@
 ## 认领(先认领后动工)
 
 - 归属 = session ID,⛔ 不认作者字段;`Account:` 派生自 assignee,不等即半态、持卡席下笔补正。
+- 占卡只认 assignee 与未释放的 `Claim:`;交接评论、点名接手席位都不占卡。开发开工时才认领,此前任何席位可领。
 - 部分落地(PR 带 `Refs #N (item k)`,⛔ 不 `Fixes`)即一笔释放:`Release:`+回 `pm:queue`+清 assignee。
 - `Release:` 行点名已落与余项;余项整落 `ui/**` 外他席树 ⇒ 点名其改标,拆分加 `pm:retriage`。
 - 派发原子对一笔 `label-write`:① `--assign` @me 加 `pm:dispatched` 摘 `pm:queue`,`--comment-file` 带②。
 - step ① 之后获得 assignee 的直接弃出本批。
 - ② 认领评论照抄 SKILL.md 模板:`Branch:`、`Clause-②:`、`Metadata-protocol:` 各占一行且行首。
-- 条款②入队闸门只读认领评论且只读行首键:句中提及与另发评论皆读不到,卡即不可读。
-- 谓词保持严格、⛔ 不放宽;session ID 不可省,`mode:subagent` 下 dev 与 PM 同 ID,身份看分支。
+- 条款②入队闸门只读认领评论的行首键:句中提及与另发评论皆读不到。
+- 谓词严格、⛔ 不放宽;session ID 不可省,`mode:subagent` 下 dev 与 PM 同 ID,身份看分支。
 - `Clause-②: yes | no` 恰这两种拼写,恒英文机器判据;判据:本卡放宽接受集或扩大公开面吗。
-- 公开面 = 包构建后的入口声明所达,⛔ 不只数入口的再导出清单。
+- 公开面 = 包构建后的入口声明所达。
 - 所达 = 再导出名,加经其 props、参数与返回类型可达的每个类型。
 - 语言包键已发布:包导出语言包及其派生类型(`TranslationKeys = typeof en`)即发布每个键。
 - 席位读不定(席位不做构建)⇒ 认领写明,dev 在报告里于构建声明闭包上实测,实测定案。
-- 末行 Serial constraints cleared 是落在评论里的读数,同包在飞单不点名等于没查。
+- 末行 Serial constraints cleared 是读数,同包在飞单不点名即没查。
 - 本卡 pin 断言兄弟卡在改的行为 ⇒ 派发令注明,并在用例内预登记翻转触发词,⛔ 不修绿。
 - 家族派发的折叠认领:共享分支按链首卡命名;每张成员卡各留认领评论并点名该分支。
 - 折叠的一 PR 正文多行 `Fixes #<n>` 每成员一行、逐卡 commit;完整串行约束检查落链首认领。
-- 限流不拆原子对:发不出评论就撤 assign 或不开始;配额尽则整对排队,永不留半个。
+- 限流不拆原子对:发不出评论就撤 assign 或不开始;配额尽则整对排队。
 - ③ 竞态复读:认领评论上墙后重读全线程;认领评论时间戳是唯一仲裁。
-- 更早的评论带不同 session ID/分支 ⇒ 你输了,回 `already claimed — yielding` 另选。
-- 让行是交接不是退场:连同让行评论交出已诊断的一切与已取的板面读数,赢家不必重扫。
+- 更早的评论带不同 session ID/分支 ⇒ 回 `already claimed — yielding` 另选。
+- 让行评论交出已诊断的一切与板面读数,赢家不必重扫。
 - 认领人不可达(token 耗尽/会话结束/身份退役)⇒ 接管:一条评论四件齐,⛔ 不判死活。
 - ① 跨账号 `Release:` 点名被撤认领的 id 与 session ID,带出处三件(谁的指令/原话/在哪说)。
 - ② assignee 同笔换人(`--unassign`+`--assign`);③ 新 `Claim:`:新 session 与 `Account:`,续用分支与 sha。
