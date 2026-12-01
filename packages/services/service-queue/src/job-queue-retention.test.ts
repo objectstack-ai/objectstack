@@ -26,7 +26,7 @@
 // the engine.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { assertEngineDeleteDispatch, LifecycleService } from '@objectstack/objectql';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, LifecycleService } from '@objectstack/objectql';
 import { SysJobQueue } from '@objectstack/platform-objects/audit';
 import { DbQueueAdapter, completedRetentionWindowMs } from './db-queue-adapter.js';
 import { QueueServicePlugin } from './queue-service-plugin.js';
@@ -109,7 +109,17 @@ function makeFakeEngine() {
       tables.set(table, t);
       return { id: data.id };
     },
-    async update(table: string, patch: Row) {
+    async update(table: string, patch: Row, options?: any) {
+      // [#38578] Opened with ObjectQL.update's OWN dispatch predicate: the
+      // queue's claim, settle and lease writes are predicate writes
+      // (`multi: true`) that rewrite the rows their `where` matches and report
+      // how many — a by-id-only double turns them unconditional or refuses them.
+      const dispatch = assertEngineUpdateDispatch(patch, options);
+      if (dispatch.kind === 'multi') {
+        const hit = (tables.get(table) ?? []).filter((x) => matches(x, options?.where ?? {}));
+        for (const x of hit) Object.assign(x, patch);
+        return hit.length;
+      }
       const r = (tables.get(table) ?? []).find((x) => x.id === patch.id);
       if (!r) throw new Error(`row ${patch.id} not found in ${table}`);
       Object.assign(r, patch);
