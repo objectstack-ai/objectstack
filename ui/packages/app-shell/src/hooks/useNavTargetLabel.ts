@@ -221,10 +221,7 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   const { language, t } = useObjectTranslation();
   const drafts = useContext(DraftTargetLabels);
 
-  return useMemo<NavTargetLabelResolver>(() => {
-    // objectstack#38835 — this resolver's answers, by target: see the module comment.
-    const answered = new Map<string, string | undefined>();
-    const answer = (target: NavLabelTarget): string | undefined => {
+  return useMemo<NavTargetLabelResolver>(() => answeringOnce((target: NavLabelTarget): string | undefined => {
       switch (target.kind) {
         case 'object': {
           const objects = byName ? readObjectsByName(metadata, [target.objectName]) : metadata.objects;
@@ -269,15 +266,22 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         default:
           return undefined;
       }
-    };
-    return (target: NavLabelTarget) => {
-      const key = targetKey(target);
-      if (answered.has(key)) return answered.get(key);
-      const text = answer(target);
-      answered.set(key, text);
-      return text;
-    };
-  }, [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, language, t, drafts]);
+    }), [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, language, t, drafts]);
+}
+
+/**
+ * `answer`, keeping the first answer it gives for each target and giving it
+ * again (objectstack#38835): see the module comment.
+ */
+function answeringOnce(answer: NavTargetLabelResolver): NavTargetLabelResolver {
+  const answered = new Map<string, string | undefined>();
+  return (target) => {
+    const key = targetKey(target);
+    if (answered.has(key)) return answered.get(key);
+    const text = answer(target);
+    answered.set(key, text);
+    return text;
+  };
 }
 
 /** One key per target a resolver is asked about. */
