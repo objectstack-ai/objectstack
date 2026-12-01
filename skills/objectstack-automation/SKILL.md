@@ -45,7 +45,6 @@ Open the file for what you are writing before you write it.
 |:--|:--|
 | Each flow type's use, control-flow nodes, an installed package's flow, and the rest of each section below | [examples-flows.md](./references/examples-flows.md) |
 | Triggers (record change, schedule, date sweep, inbound webhook), `requires` capabilities | [Triggers](./references/examples-flows.md#triggers--event-driven-automation) |
-| Routing a new record to a queue or a person | [Assignment rules](./references/examples-flows.md#assignment-rules) |
 | An approval, a send-back, an escalation, a state machine | [state-machines-and-approvals.md](./references/state-machines-and-approvals.md) — its state-introspection route is `GET /api/v1/meta/object/:name/state/:field?from=:state` |
 | A vendor integration or callback | [integration-recipes.md](./references/integration-recipes.md) |
 
@@ -69,9 +68,7 @@ lists `automation` and `triggers`.
 
 ### Flow Node Types
 
-Control flow and every node's `config`:
-[Flow Node Types](./references/examples-flows.md#flow-node-types). A human
-sign-off is an `approval` node (`type: 'approval'`).
+A human sign-off is an `approval` node (`type: 'approval'`).
 
 #### Data Operations
 
@@ -82,7 +79,7 @@ sign-off is an `approval` node (`type: 'approval'`).
 | `update_record` | Modify records |
 | `delete_record` | Remove records |
 | `get_record` | Fetch records by filter (**no `query_record`**) |
-| `save_notice` | Tell the saver what this create/update started — record create/update trigger only, not after a pause: **objectstack-data** `rules/lifecycle.md` § Save Notice |
+| `save_notice` | Tell the saver what this save started — record create/update trigger only, not after a pause; translated under `flows.{flow}.notices.{node_id}.message` in the saver's locale: **objectstack-data** `rules/lifecycle.md` § Save Notice |
 
 #### External Integration
 
@@ -96,7 +93,7 @@ sign-off is an `approval` node (`type: 'approval'`).
 
 ### `notify`
 
-As JSON (TypeScript: the same literal, a `FlowNode`):
+As JSON:
 
 ```json
 { "id": "tell_owner", "type": "notify", "label": "Notify Owner", "config": {
@@ -133,8 +130,10 @@ fan-out.
   node.
 - **Elevation stops at identity assignment**: a `runAs: 'system'` write of
   `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or
-  `sys_member` is refused `PERMISSION_DENIED`: grant from a `runAs: 'user'`
-  flow.
+  `sys_member` is refused `PERMISSION_DENIED`. Grant a position or permission
+  set from a `runAs: 'user'` flow: the delegated-administration gate judges it
+  as the user whose write fired the flow (past an approval, the decider) and
+  records them as `granted_by`, or refuses it.
 - **A `runAs: 'system'` sweep must pin its organization**, or it reads and
   writes across every tenant.
 - **Who may START a flow: `requiredPermissions: ['…']` on the flow.** Gate an
