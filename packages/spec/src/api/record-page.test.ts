@@ -8,6 +8,7 @@ import {
   RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES,
   RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE,
   RECORD_PAGE_MAX_ATTACHMENT_ROWS,
+  RecordPageApprovalsSchema,
   RecordPageDiscussionSchema,
   RecordPageExplainOperationSchema,
   RecordPageRelatedAnswerSchema,
@@ -154,5 +155,25 @@ describe('[#28737] the timeline part names its sources strictly and answers the 
       expect(SYS_ACTIVITY_BUILTIN_TYPES as readonly string[], type).toContain(type);
       expect(RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES as readonly string[], type).not.toContain(type);
     }
+  });
+});
+
+describe('the approval part\'s lock carries which approval holds the record, as the lock door answers it', () => {
+  it('keeps `lockSource` beside `locked`, and still takes an answer without it and a null lock', () => {
+    for (const lock of [
+      { locked: true, lockSource: 'record' },
+      { locked: true, lockSource: 'master' },
+      { locked: true },
+      { locked: false },
+      null,
+    ]) {
+      expect(RecordPageApprovalsSchema.parse({ requests: [], lock }).lock, JSON.stringify(lock)).toEqual(lock);
+    }
+  });
+
+  it('refuses a kind the lock door never answers', () => {
+    const answer = RecordPageApprovalsSchema.safeParse({ requests: [], lock: { locked: true, lockSource: 'package' } });
+    expect(answer.success).toBe(false);
+    expect(answer.error?.issues[0]?.path).toEqual(['lock', 'lockSource']);
   });
 });
