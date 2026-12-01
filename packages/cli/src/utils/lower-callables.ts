@@ -213,7 +213,8 @@ export function lowerCallables(input: Record<string, unknown>): LoweringResult {
   // body source contains a forbidden token — the caller still bundles the fn.
   // Called only for a slot with no `body` of its own; `ref` is the callable's.
   // `face` is the wrapper the body will run in (#22837): a hook handler's one
-  // parameter is rebound to the sandbox's `ctx`; an action target's is not.
+  // parameter is rebound to the sandbox's `ctx`; an action target's renamed
+  // parameters onto its `(input, ctx)` by position (#38800).
   function tryExtractBody(fn: AnyFn, originLabel: string, ref: string, face: LoweringFace): {
     language: 'js';
     source: string;
