@@ -28,7 +28,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SchemaRegistry } from '@objectstack/objectql';
-import { expandViewContainer, projectedFormsOf } from '@objectstack/spec/ui';
+import { expandViewContainer } from '@objectstack/spec/ui';
 import { RestServer } from './rest-server';
 
 // [#10126] Pay the first transform of the dist-resolved workspace dep the
@@ -42,8 +42,8 @@ const ABOUT_ZH = '介绍一下你自己';
 const ABOUT_DESC_ZH = '我们会在一天内回复你。';
 
 /**
- * The served form view, in the flattened registered shape the protocol
- * enumerates (`viewKind: 'form'`, the form under `config`). Three sections:
+ * The served form: from protocol 19 a `form` item (ADR-0159 D7), its body at
+ * the top level. Three sections:
  *
  *  - `about` — its label and description are in the zh-CN bundle; it also
  *    declares a lookup field, which the anonymous route strips;
@@ -56,17 +56,13 @@ function formView(aboutLabel = ABOUT_EN) {
     return {
         name: 'ticket_form',
         object: 'ticket',
-        viewKind: 'form',
         label: 'Contact us',
-        config: {
-            data: { object: 'ticket' },
-            sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/test' },
-            sections: [
-                { name: 'about', label: aboutLabel, description: ABOUT_DESC_EN, fields: ['subject', 'contact_id'] },
-                { name: 'details', label: 'Details', description: 'Anything else we should know.', fields: ['email'] },
-                { label: 'More', fields: ['status'] },
-            ],
-        },
+        sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/test' },
+        sections: [
+            { name: 'about', label: aboutLabel, description: ABOUT_DESC_EN, fields: ['subject', 'contact_id'] },
+            { name: 'details', label: 'Details', description: 'Anything else we should know.', fields: ['email'] },
+            { label: 'More', fields: ['status'] },
+        ],
     };
 }
 
@@ -142,25 +138,25 @@ function routeOver(protocol: unknown) {
 }
 
 /**
- * The route over a protocol double that serves `view` as the one view body.
- * `packagedView`, when given, is what the protocol's `getPackagedViewBase`
- * answers — the packaged view before any overlay, which the override rule
- * compares the served strings against.
+ * The route over a protocol double that serves `view` as the one `form` item
+ * (the `view` list holds none). `packagedView`, when given, is what the
+ * protocol's `getPackagedFormBase` answers — the packaged form before any
+ * override, which the override rule compares the served strings against.
  */
 function buildServer(view: Record<string, any>, packagedView?: Record<string, any>) {
-    const getPackagedViewBase = vi.fn((name: string) => (name === view.name ? packagedView : undefined));
+    const getPackagedFormBase = vi.fn((name: string) => (name === view.name ? packagedView : undefined));
     const protocol: any = {
         getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
         getMetaTypes: vi.fn().mockResolvedValue([]),
         getMetaItems: vi.fn(async ({ type }: { type: string }) => {
-            if (type === 'form') return projectedFormsOf([view]);
-            if (type === 'view') return [view];
+            if (type === 'form') return [view];
+            if (type === 'view') return [];
             if (type === 'object') return [ticketObject];
             return [];
         }),
-        ...(packagedView ? { getPackagedViewBase } : {}),
+        ...(packagedView ? { getPackagedFormBase } : {}),
     };
-    return { get: routeOver(protocol), getPackagedViewBase };
+    return { get: routeOver(protocol), getPackagedFormBase };
 }
 
 const section = (res: any, index: number) => res.body.form.sections[index];
@@ -194,11 +190,11 @@ describe('[#23497] GET /forms/:slug — section headings are localized under Acc
         // the original. The catalog is the translation of the ORIGINAL, so it
         // must not overwrite the edit.
         const edited = 'Tell us about yourself (edited)';
-        const { get, getPackagedViewBase } = buildServer(formView(edited), formView());
+        const { get, getPackagedFormBase } = buildServer(formView(edited), formView());
         const res = await get('zh-CN');
         expect(section(res, 0)).toMatchObject({ name: 'about', label: edited, description: ABOUT_DESC_ZH });
-        // Looked up by the served item's registry name, as the `/meta/view` reads do.
-        expect(getPackagedViewBase).toHaveBeenCalledWith('ticket_form');
+        // Looked up by the served item's registry name, as the `/meta/form` reads do.
+        expect(getPackagedFormBase).toHaveBeenCalledWith('ticket_form');
     });
 
     it('CONTROL — en: every section is served its authored text', async () => {
@@ -230,8 +226,8 @@ describe('[#23497] GET /forms/:slug — section headings are localized under Acc
         expect(Object.keys(res.body).sort()).toEqual(['form', 'label', 'object', 'objectSchema', 'slug']);
         expect(res.body).toMatchObject({ slug: 'test', object: 'ticket', label: 'Contact us' });
         expect(res.headers.Vary).toBe('Accept-Language');
-        expect(view.config.sections[0]).toMatchObject({ label: ABOUT_EN, description: ABOUT_DESC_EN });
-        expect(view.config.sections[0].fields).toEqual(['subject', 'contact_id']);
+        expect(view.sections[0]).toMatchObject({ label: ABOUT_EN, description: ABOUT_DESC_EN });
+        expect(view.sections[0].fields).toEqual(['subject', 'contact_id']);
     });
 });
 
@@ -255,6 +251,14 @@ const containerForm = (slug: string) => ({
     ],
 });
 const ticketContainer = () => ({ object: 'ticket', form: containerForm('ticket-default'), formViews: { contact: containerForm('ticket-contact') } });
+/** [ADR-0159 D7] The same two forms as protocol 19 ships them: `form` items named `OBJECT.KEY`, no `data`. */
+const ticketForms = () => [
+    ['ticket.contact', 'ticket-contact'],
+    ['ticket.form', 'ticket-default'],
+].map(([name, slug]) => {
+    const { data: _data, ...body } = containerForm(slug);
+    return { name, object: 'ticket', ...body };
+});
 
 const PKG = 'com.example.helpdesk';
 
@@ -288,28 +292,26 @@ function realProtocolSession() {
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, undefined, 'env_test');
     registry.registerObject(ticketObject as any, PKG);
-    const container = ticketContainer();
-    registry.registerItem('view', { name: 'ticket', ...container }, 'name', PKG);
-    for (const item of expandViewContainer('ticket', container)) registry.registerItem('view', item, 'name', PKG);
+    for (const form of ticketForms()) registry.registerItem('form', form, 'name', PKG);
     return { protocol, rows, get: routeOver(protocol) };
 }
 
 describe('[#23497] a container-authored form reaches the route as the item the protocol expands it to', () => {
-    it('the view list the route reads serves each container form only as a `viewKind: \'form\'` item, its form under `config`', async () => {
+    it('the `form` list the route reads serves each form as a `form` item, its body at the top level; the `view` list serves none', async () => {
         const { protocol } = realProtocolSession();
         const views: any[] = (await protocol.getMetaItems({ type: 'view' })).items;
-        // No served body carries a container slot, so no candidate the route
-        // matches can come from `form` or `formViews`.
-        expect(views.filter((v) => v && ('form' in v || 'formViews' in v))).toEqual([]);
-        const forms = views.filter((v) => v?.viewKind === 'form');
-        expect(forms.map((v) => [v.name, v.config?.sharing?.publicLink]).sort()).toEqual([
+        // No served `view` carries a form, so no candidate the route matches
+        // can come from `form`, `formViews` or a `viewKind: 'form'` item.
+        expect(views.filter((v) => v && ('form' in v || 'formViews' in v || v.viewKind === 'form'))).toEqual([]);
+        const forms: any[] = (await protocol.getMetaItems({ type: 'form' })).items;
+        expect(forms.map((v) => [v.name, v.sharing?.publicLink]).sort()).toEqual([
             ['ticket.contact', '/forms/ticket-contact'],
             ['ticket.form', '/forms/ticket-default'],
         ]);
     });
 
     for (const slug of ['ticket-contact', 'ticket-default']) {
-        it(`zh-CN: the form authored at ${slug === 'ticket-contact' ? '`formViews.contact`' : 'the default `form`'} is served its translated headings`, async () => {
+        it(`zh-CN: the form ${slug === 'ticket-contact' ? '`ticket.contact`' : '`ticket.form`'} is served its translated headings`, async () => {
             const { get } = realProtocolSession();
             const res = await get('zh-CN', slug);
             expect(res.body.form.sections.map((s: any) => [s.name, s.label, s.description])).toEqual([
@@ -325,6 +327,7 @@ describe('[#23497] a container-authored form reaches the route as the item the p
 
     it('zh-CN: a heading an environment overlay edited keeps the edit against the packaged view the real protocol answers', async () => {
         const { rows, get, protocol } = realProtocolSession();
+        // The overlay row as an 18 environment edit stored it: the old-shape item.
         const shipped: any = expandViewContainer('ticket', ticketContainer()).find((v) => v.name === 'ticket.contact');
         const edited = 'Tell us about yourself (edited)';
         const overlay = {
@@ -339,7 +342,7 @@ describe('[#23497] a container-authored form reaches the route as the item the p
             state: 'active', metadata: JSON.stringify(overlay),
         });
         // The packaged base is the item the package shipped, under the served item's own name.
-        expect((protocol.getPackagedViewBase('ticket.contact') as any)?.config?.sections?.[0]?.label).toBe(ABOUT_EN);
+        expect((protocol.getPackagedFormBase('ticket.contact') as any)?.sections?.[0]?.label).toBe(ABOUT_EN);
         const res = await get('zh-CN', 'ticket-contact');
         expect(section(res, 0)).toMatchObject({ name: 'about', label: edited, description: ABOUT_DESC_ZH });
     });
@@ -369,11 +372,11 @@ describe('GET /forms/:slug — a section entry\'s label, placeholder and helpTex
     /** The form view with an entry object overriding the `subject` field's copy in `about`, and one in `details` the bundle has no key for. */
     const entryFormView = () => {
         const view = formView();
-        view.config.sections[0].fields = [
+        view.sections[0].fields = [
             { field: 'subject', label: 'Your question', placeholder: 'One line, please', helpText: 'We route the ticket by it' },
             'contact_id',
         ] as any;
-        view.config.sections[1].fields = [{ field: 'email', label: 'Your email', placeholder: 'you@example.com' }] as any;
+        view.sections[1].fields = [{ field: 'email', label: 'Your email', placeholder: 'you@example.com' }] as any;
         return view;
     };
     const entry = (res: any, index: number) => res.body.form.sections[index].fields[0];
@@ -413,8 +416,8 @@ describe('[#33952] GET /forms/:slug — a field label a code package\'s fieldPat
             getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
             getMetaTypes: vi.fn().mockResolvedValue([]),
             getMetaItems: vi.fn(async ({ type }: { type: string }) => {
-                if (type === 'form') return projectedFormsOf([formView()]);
-                if (type === 'view') return [formView()];
+                if (type === 'form') return [formView()];
+                if (type === 'view') return [];
                 if (type === 'object') return [patchedTicket];
                 return [];
             }),
