@@ -91,6 +91,10 @@ async function boot(legacyRows: Array<{ id: string; type: string; name: string; 
   engine.registerDriver(driver as any, true);
   await engine.init();
   for (const o of objects) engine.registry.registerObject(o, '@objectstack/platform-objects');
+  // The pair: a writable package the deployment holds (authored, no manifest
+  // booted it), beside the read-only base it customizes.
+  engine.registry.installPackage({ id: BASE, name: 'lgtx', version: '1.0.0', type: 'app' } as any, 'code');
+  engine.registry.installPackage({ id: PAIR, name: 'lgtx-custom', version: '0.1.0', type: 'app', dependencies: { [BASE]: '1.0.0' } } as any, 'authored');
   cleanup.push(() => engine.destroy());
   const protocol = new ObjectStackProtocolImplementation(engine as any, undefined, undefined, 'package-author');
   const rows = async (type: string) =>
