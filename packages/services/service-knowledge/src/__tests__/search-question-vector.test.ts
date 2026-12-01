@@ -139,7 +139,7 @@ describe('knowledge search: the question is embedded at most once for each adapt
     const { svc } = setup([store.adapter], [source('s1', 'vec')]);
     await svc.searchWithRefusals('what is due', { executionContext: SYSTEM });
     await svc.searchWithRefusals('what is late', { executionContext: SYSTEM });
-    expect(store.embedQuery.mock.calls).toEqual([['what is due'], ['what is late']]);
+    expect(store.embedQuery?.mock.calls).toEqual([['what is due'], ['what is late']]);
     expect(store.seen[1]!.queryVector).not.toBe(store.seen[0]!.queryVector);
   });
 
