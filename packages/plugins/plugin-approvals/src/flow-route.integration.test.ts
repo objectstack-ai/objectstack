@@ -656,6 +656,7 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     // Version 1 hosts the legal child run; version 2, the newest registration, drops it.
     const automation = bootEngine(svc, CHILD, hosting(name, 1), dropped(name, 2));
     automation.rollbackFlow(name, 1);
+    await new Promise((r) => setTimeout(r, 5)); // every registration strictly before the run starts
     const manager = await submit(automation, name);
     const legal = await decide(svc, manager, 'u_mgr', 'approve');
     expect(legal.flow_run_id, 'the run ran version 1: legal is a child run').not.toBe(manager.flow_run_id);
@@ -679,6 +680,7 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     // The reader holds the edit (no child run) before the run starts; the runner still holds the older body.
     const readerEngine = bootEngine(reader, dropped(name, 2));
     const runnerEngine = bootEngine(runner, CHILD, hosting(name, 1));
+    await new Promise((r) => setTimeout(r, 5)); // the reader's registration strictly before the run starts
     const manager = await submit(runnerEngine, name);
     const legal = await decide(runner, manager, 'u_mgr', 'approve');
     await decide(runner, legal, 'u_legal', 'reject');
