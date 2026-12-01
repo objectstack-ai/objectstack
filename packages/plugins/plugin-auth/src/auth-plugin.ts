@@ -698,8 +698,18 @@ export class AuthPlugin implements Plugin {
    * Organization, and on a kernel that composes the guard (`os serve`) a
    * database the guard refuses must be left as the guard found it, so the
    * organization is created only once the guard has judged.
+   *
+   * `com.objectstack.form-type-switch-boot-guard` — the protocol-19 boot guard
+   * (`@objectstack/runtime`'s `FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME`, spelled
+   * here for the same reason; ADR-0159 D7), order-if-present and for the same
+   * property: a database that guard refuses is left as it found it, so nothing
+   * `start()` writes is written before its verdict.
    */
-  optionalDependencies = ['com.objectstack.service.settings', 'com.objectstack.organization-ownership-boot-guard'];
+  optionalDependencies = [
+    'com.objectstack.service.settings',
+    'com.objectstack.organization-ownership-boot-guard',
+    'com.objectstack.form-type-switch-boot-guard',
+  ];
 
 
   private options: AuthPluginOptions;

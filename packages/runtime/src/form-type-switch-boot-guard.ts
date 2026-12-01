@@ -60,9 +60,10 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * schema sync the "created from empty" observation is read off), the platform
  * objects (`sys_migration`) and the organization-ownership guard, so a
  * database that owes both acts is told the older one first. `AppPlugin`,
- * whose `start()` loads the inline seed, names this guard in its
- * `optionalDependencies` ({@link FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME}),
- * and `os serve` composes the guard ahead of the auth family. A `start()`
+ * whose `start()` loads the inline seed, and `@objectstack/plugin-auth`'s
+ * `AuthPlugin` and `IdentityObjectsPlugin`, whose `start()` writes identity
+ * rows, name this guard in their `optionalDependencies`
+ * ({@link FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME}). A `start()`
  * that throws stops the kernel before the next plugin starts; the kernel
  * hands the refusal on as the `cause` of its own start-failure error, so a
  * host that inspects the boot error asks {@link isFormTypeSwitchBootRefusal}
@@ -85,10 +86,14 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  */
 
 /**
- * The `name` every refusal carries, and what a host discriminates it by across
- * module instances. The refusal is thrown at boot, before any socket opens, so
- * it answers no request and carries no `error.code` of the request vocabulary.
+ * The machine code a host discriminates this refusal by, across module
+ * instances. Registered in `@objectstack/spec`'s error-code ledger under this
+ * package; the refusal is thrown at boot, before any socket opens, so no
+ * request ever carries it.
  */
+export const FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE = 'FORM_TYPE_SWITCH_REQUIRED' as const;
+
+/** The `name` every refusal carries: what a log line and a stack trace show. */
 export const FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME = 'FormTypeSwitchBootRefusal' as const;
 
 /**
@@ -172,6 +177,7 @@ export type FormTypeSwitchMarkerState = 'absent' | 'unverified' | 'unreadable' |
 export type FormTypeSwitchRefusalReason = FormTypeSwitchMarkerState | 'birth-unwritten' | 'guard-replaced';
 
 export class FormTypeSwitchBootRefusal extends Error {
+  readonly code = FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE;
   override readonly name = FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME;
   constructor(
     message: string,
@@ -184,7 +190,7 @@ export class FormTypeSwitchBootRefusal extends Error {
 
 /** Structural, not `instanceof`: a host may hold two module instances. */
 export function isFormTypeSwitchBootRefusal(error: unknown): error is FormTypeSwitchBootRefusal {
-  return !!error && typeof error === 'object' && (error as { name?: unknown }).name === FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME;
+  return !!error && typeof error === 'object' && (error as { code?: unknown }).code === FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE;
 }
 
 /**

@@ -50,6 +50,7 @@ import { DriverPlugin } from './driver-plugin.js';
 import {
   assertFormTypeSwitchGuardNotReplaced,
   FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME,
+  FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE,
   FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME,
   FORM_TYPE_SWITCH_PROTOCOL_MAJOR,
   FormTypeSwitchBirthMarkerPlugin,
@@ -190,6 +191,9 @@ describe('the protocol-19 boot refusal on a real kernel (ADR-0159 D7)', () => {
     const { kernel, error } = await boot(file);
     const refusal = refusalIn(error);
     expect(refusal?.name, String(error)).toBe(FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME);
+    // The registered machine code, by value: what a host discriminates the refusal by.
+    expect(refusal?.code).toBe('FORM_TYPE_SWITCH_REQUIRED');
+    expect(FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE).toBe('FORM_TYPE_SWITCH_REQUIRED');
     expect(refusal?.reason).toBe('absent');
     expect(refusal?.message).toContain(`'${COMMAND}'`);
     expect(refusal?.message).toContain(`'${COMMAND} --apply --yes'`);
