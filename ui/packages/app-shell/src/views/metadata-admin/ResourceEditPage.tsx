@@ -131,7 +131,7 @@ import { usePackageCreateAsk } from './PackageCreateAsk.js';
 import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
-import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
+import { emitMetadataRefresh, subscribeMetadataRefresh } from '../../assistant/assistantBus.js';
 // objectstack#29148 — the one strip a Studio editor draws for a refused draft read.
 import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 import {
@@ -1026,6 +1026,10 @@ function MetadataResourceEditPageImpl({
   // When non-null, the editor is "viewing the draft" and we surface
   // Publish / Discard-draft actions.
   const [hasDraft, setHasDraft] = React.useState(false);
+  // objectstack#38833 — a draft change made outside this tab was seen while the
+  // page held unsaved edits: the load re-runs once it holds none (see the
+  // outside-change check below `isDirty`).
+  const [outsideDraftBehind, setOutsideDraftBehind] = React.useState(false);
   // objectstack#26707 — the pending draft's own `_diagnostics`, kept from each
   // draft read (load, save, publish) before its decorations are stripped.
   const [draftDiagnostics, setDraftDiagnostics] = React.useState<ServerDiagnostics | undefined>(undefined);
@@ -1620,6 +1624,8 @@ function MetadataResourceEditPageImpl({
         recordPublishedVersion(type, name, draftPackage, publishedPinOf(lay));
         setHasDraft(!!draftReal);
         setDraftChanges(draftReal ? readDraftChanges(draftResp) : null);
+        // objectstack#38833 — the buffer is the server's again.
+        setOutsideDraftBehind(false);
         setLoading(false);
       } catch (err: any) {
         if (!cancelled) {
@@ -2773,6 +2779,68 @@ function MetadataResourceEditPageImpl({
       return false;
     }
   }, [draft, createMode]);
+
+  // objectstack#38833 — the item's draft state follows a change made outside
+  // this tab. `hasDraft` (the header's "Unpublished draft" chip, the
+  // unpublished-changes strip and the AI draft's notice) was set only by this
+  // page's own load, save, publish and discard, so a publish of the item from
+  // MCP, REST or another tab left the page offering Discard and Publish on a
+  // draft that no longer existed until a browser reload. The metadata-refresh
+  // pulse is the signal: `usePendingDrafts` sends it when its focus refetch or
+  // `PENDING_DRAFTS_POLL_MS` poll finds the ledger moved (objectstack#32592
+  // phase 1), and every publish path in this tab sends it too. On a pulse the
+  // page reads the item's own draft once, at the address its saves write, and
+  // acts only when the draft's presence differs from what the page shows:
+  //  - no unsaved edit: the page's own load re-runs, so the buffer, the layers,
+  //    both pins and the marks are the server's again;
+  //  - unsaved edits: ⛔ the buffer is never replaced. A draft that went away
+  //    takes its marks with it (the edits stay on screen, unsaved; their Save
+  //    meets the conflict dialog, since the draft its pin names is gone), and
+  //    a draft that appeared shows nothing yet. Either way the load re-runs
+  //    once the page holds no unsaved edit (`outsideDraftBehind`, declared beside
+  //    `hasDraft`: the load clears it).
+  // A pulse that arrives while the page loads, saves, publishes or discards is
+  // checked after that settles; an unchanged answer changes nothing.
+  const [outsidePulse, setOutsidePulse] = React.useState(0);
+  const [outsidePulseChecked, setOutsidePulseChecked] = React.useState(0);
+  React.useEffect(() => subscribeMetadataRefresh(() => setOutsidePulse((n) => n + 1)), []);
+  const outsideCheckHeld = createMode || loading || saving || publishing || discardingAiDraft;
+  // A change seen under unsaved edits, and the page now holds none.
+  const outsideRelease = outsideDraftBehind && !isDirty;
+  React.useEffect(() => {
+    if ((outsidePulse === outsidePulseChecked && !outsideRelease) || outsideCheckHeld || !name) return;
+    let cancelled = false;
+    const pulse = outsidePulse;
+    void (async () => {
+      const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
+      if (cancelled) return;
+      setOutsidePulseChecked(pulse);
+      // The load reads the item as it is now, and clears `outsideDraftBehind`.
+      if (outsideRelease) {
+        setReloadKey((k) => k + 1);
+        return;
+      }
+      // A refused read (403) and a failed one (no answer, no pin) say nothing
+      // about the draft: the page keeps what it shows. "No draft" is a `null`
+      // answer pinned `If-None-Match: *` (`draftPinOf`).
+      if ('refused' in read || (read.answer === null && read.pin === null)) return;
+      const pending = !!extractDraftBody(read.answer);
+      if (pending === hasDraft) return;
+      if (!isDirty) {
+        setReloadKey((k) => k + 1);
+        return;
+      }
+      if (!pending) {
+        setHasDraft(false);
+        setDraftChanges(null);
+        setDraftDiagnostics(undefined);
+      }
+      setOutsideDraftBehind(true);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [outsidePulse, outsidePulseChecked, outsideRelease, outsideCheckHeld, client, type, name, bundleMember, hasDraft, isDirty]);
 
   // The write gates — hoisted above the early `loading` return so the
   // keyboard / blocker effects below can read them. The item
