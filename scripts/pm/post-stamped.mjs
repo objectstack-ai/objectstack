@@ -2350,11 +2350,14 @@ export function recordLineRefusalText(rows) {
  * An analysis is what `readDecisionAnalysisTier` (`record-recognisers.mjs`) calls one — the four-facet marker outside
  * code, or an `Analysed-by:` line — and its `Served-tier:` line is that reader's, read with fences blanked: the reading
  * the presenting seat's listing gives the same text later (`check-owed-reviews.mjs --decisions`), ⛔ never a second
- * parser. `kind` names which of the two the refusal is about.
+ * parser. `kind` names which of the two the refusal is about. The analysis is judged FIRST: a comment that quotes a
+ * record in a fence ahead of its own at-tier pair is an analysis to that reader, so it is judged, and refused, as one. A
+ * true record (heading outside fences) is never an analysis there, so the record branch below keeps reading it raw.
  */
 export function recordTierEvidenceRefusal(body, tierEvidence) {
   const text = String(body ?? '');
-  if (!CONTRACT_REVIEW_HEADING_MARKER.test(text)) return analysisTierEvidenceRefusal(text, tierEvidence);
+  if (declaresAtTierAnalysis(text)) return tierEvidenceVerdict('analysis', tierEvidence);
+  if (!CONTRACT_REVIEW_HEADING_MARKER.test(text)) return null;
   const served = readServedTier(text);
   if (served.state !== 'read' || served.value !== CONTRACT_REVIEW_TIER_NAME) return null;
   return tierEvidenceVerdict('record', tierEvidence);
@@ -4486,7 +4489,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 14,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
-  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 17,
+  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 19,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
 });
 const SELF_TEST_BATTERY_FLOOR = 30;
@@ -6263,6 +6266,11 @@ export function selfTest() {
       t('⛔ …and so is one replacing a TIER_DEFAULT line with the contract tier, while at-tier evidence passes it and off-tier evidence does not', bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS('TIER_DEFAULT'), null) !== null && bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS(null), atTier) === null && bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS(null), offTier) !== null);
       t('⭐ a refresh KEEPING an at-tier line already on the stored body is untouched — it has no transcript to show', bodyTierEvidenceRefusal(`${ANALYSIS(CONTRACT_REVIEW_TIER_NAME)}\n\nRuled: 7302999 · letter A · 2026-11-30T10:05Z`, ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null) === null);
       t('⭐ a refresh that is no analysis, or names another tier, is untouched; a card body quoting a record is no record', bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { by: null, marker: false }), '', null) === null && bodyTierEvidenceRefusal(ANALYSIS('TIER_DEFAULT'), '', null) === null && analysisTierEvidenceRefusal(`${SIG}\nA tooling card quoting a record:\n\n## Contract review\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\n\n**VERDICT: PASS**`, null) === null);
+      const QUOTED = (served) => [SIG, '## 决策:空闲清理放在哪一层', '', 'The record this answers:', '', '```', '## Contract review', `Served-tier: \`${served}\``, '', '**VERDICT: PASS**', '```', '', `Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``, 'Analysed-by: `session_01AnalysisWriterFixture7Q`', '', 'Background prose.'].join('\n');
+      const quotedOff = judged(QUOTED('TIER_DEFAULT'), null);
+      t('⛔ a comment quoting a record in a FENCE ahead of its own at-tier pair is an analysis, refused without evidence as one — the listing reads it at-tier', !quotedOff.ok && quotedOff.text.startsWith('post-stamped: REFUSED — this decision analysis') && readDecisionAnalysisTier(QUOTED('TIER_DEFAULT')).state === 'at-tier' && judged(QUOTED('TIER_DEFAULT'), atTier).ok);
+      const quotedAt = judged(QUOTED(CONTRACT_REVIEW_TIER_NAME), null);
+      t('⛔ …and when the quoted record names the contract tier too, the refusal still speaks of an analysis, not a record', !quotedAt.ok && quotedAt.text.startsWith('post-stamped: REFUSED — this decision analysis'));
       t('structural: main judges a --body refresh with bodyTierEvidenceRefusal on the stored body it read, right after the unread check', /unreadComments\(\{ storedBody: tail\.card\?\.body[^]*?const introduced = bodyTierEvidenceRefusal\(rendered\.body, tail\.card\?\.body, options\.tierEvidence \?\? null\);/u.test(own));
       t('structural: the analysis reading is `readDecisionAnalysisTier`, imported from record-recognisers.mjs — ⛔ no second reader of the pair here', /import \{[^}]*\breadDecisionAnalysisTier\b[^}]*\} from '\.\/record-recognisers\.mjs';/u.test(own) && !/function\s+(readDecisionAnalysisTier|readAnalysedBy)\b/u.test(own));
     } finally {
