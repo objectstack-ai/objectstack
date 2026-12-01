@@ -8,12 +8,15 @@
  *
  *  - `legacyOrganizationRowsOf` — those rows of one table, read off the
  *    physical column through the table's driver (a read inside a transaction
- *    joins it).
+ *    joins it: the one its context threads, else the engine's ambient one,
+ *    {@link legacyOrganizationRowsRead}).
  *  - `withoutLegacyOrganizationRows` — a row list with those rows left out.
  *
  * A MOVE, not a redesign. Each function below is the body of the
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
- * re-indented one level and otherwise unedited.
+ * re-indented one level and otherwise unedited; since then
+ * `legacyOrganizationRowsOf` resolves its transaction through
+ * {@link legacyOrganizationRowsRead}, which the repository reads too.
  *
  * ## How the moved bodies reach the class
  *
@@ -65,10 +68,49 @@ export function legacyOrganizationRowsOf(
     table: string,
     context?: unknown,
 ): Promise<ReadonlyMap<string, string>> {
-    const transaction = (context as { transaction?: unknown } | undefined)?.transaction;
-    return readLegacyOrganizationRows(
-        (this.engine as { getDriverForObject?: (objectName: string) => unknown }).getDriverForObject?.(table),
-        table,
-        transaction !== undefined ? { transaction } : {},
-    );
+    const { driver, options } = legacyOrganizationRowsRead(this.engine, table, context);
+    return readLegacyOrganizationRows(driver, table, options);
+}
+
+/** The slice of the engine's ambient transaction store (ADR-0034) {@link legacyOrganizationRowsRead} reads. */
+interface AmbientTransactionEngine {
+    getDriverForObject?: (objectName: string) => unknown;
+    txStore?: { getStore(): { transaction?: unknown; scope?: { driver?: unknown } } | undefined };
+    isClosedUnitHandle?: (handle: unknown) => boolean;
+}
+
+/**
+ * Where the legacy organization-row read of `table` runs: the table's driver,
+ * and the transaction its statements join. The read goes to the driver
+ * directly, past the engine's own reads, so it resolves the transaction the
+ * way the engine resolves one for those reads (`buildDriverOptions`): the
+ * handle `context.transaction` threads wins, and with none (or one whose unit
+ * has closed) the engine's ambient transaction is joined. A write the engine
+ * runs in `transaction()` holds the one connection a single-connection pool
+ * (SQLite) has, and reads made inside it without a handle of their own wait
+ * for a second one that never comes.
+ *
+ * The ambient handle is joined only by the driver that owns it (the
+ * same-origin rule of `transactionCoversDriverFor`): a handle handed to
+ * another driver runs the statement on the wrong connection. An engine with
+ * no ambient store (a double) is read from `context` alone. Also read by the
+ * repository's own legacy-row read (`SysMetadataRepository`).
+ */
+export function legacyOrganizationRowsRead(
+    engine: unknown,
+    table: string,
+    context?: unknown,
+): { driver: unknown; options: { transaction?: unknown } } {
+    const e = engine as AmbientTransactionEngine | null | undefined;
+    const driver = e?.getDriverForObject?.(table);
+    const closed = (handle: unknown): boolean =>
+        typeof e?.isClosedUnitHandle === 'function' && e.isClosedUnitHandle(handle) === true;
+    const explicit = (context as { transaction?: unknown } | undefined)?.transaction;
+    if (explicit !== undefined && !closed(explicit)) return { driver, options: { transaction: explicit } };
+    const store = typeof e?.txStore?.getStore === 'function' ? e.txStore.getStore() : undefined;
+    const ambient = store?.transaction;
+    if (ambient == null || closed(ambient)) return { driver, options: {} };
+    const owner = store?.scope?.driver;
+    if (owner !== undefined && owner !== driver) return { driver, options: {} };
+    return { driver, options: { transaction: ambient } };
 }
