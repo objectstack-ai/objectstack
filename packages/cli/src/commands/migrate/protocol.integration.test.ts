@@ -54,6 +54,7 @@ const PAIR = `${PKG}.custom`;
 const OBJECT = 'm37111_inquiry';
 const FORM = `${OBJECT}.contact`;
 const BROKEN = `${OBJECT}.broken`;
+const CREATE = `${OBJECT}.create`;
 const SLUG = 'contact-m37111';
 const formBody = (enabled: boolean) => ({
   type: 'simple',
@@ -75,6 +76,8 @@ const ARTIFACT = {
 interface SeedRow { type: string; name: string; state: string; body: Record<string, unknown>; packageId?: string }
 const SEED: SeedRow[] = [
   { type: 'view', name: FORM, state: 'active', body: { name: FORM, object: OBJECT, viewKind: 'form', label: 'Switched off', config: formBody(false) } },
+  // An internal record form (a record-form slot, no public link, nothing opens it): the switch removes it.
+  { type: 'view', name: CREATE, state: 'active', body: { name: CREATE, object: OBJECT, viewKind: 'form', label: 'New inquiry', config: { type: 'simple', sections: [{ fields: ['name'] }] } } },
 ];
 const BROKEN_SEED: SeedRow = {
   type: 'view', name: BROKEN, state: 'active',
@@ -256,14 +259,23 @@ describe('os migrate protocol --to 19', () => {
     expect(exitCode).toBe(0);
     expect(payload).toMatchObject({ switched: true, canSwitch: true });
     expect(payload.counts).toMatchObject({ move: 0, remove: 0, hold: 0 });
-    expect(payload.ceremony.written).toBeGreaterThan(0);
+    expect(payload.ceremony.written.map((w: { form: string }) => w.form)).toContain(FORM);
+    // The run that removes a form is the only place its body can be read again: it reports it whole.
+    expect(payload.ceremony.removed).toEqual([expect.objectContaining({
+      form: CREATE,
+      object: OBJECT,
+      objectHasFieldGroups: false,
+      body: expect.objectContaining({ sections: [{ fields: ['name'] }] }),
+    })]);
     const marker = await switchMarker(db);
     expect(marker?.verified_at).toBeTruthy();
     expect(marker?.blocking).toBe(0);
+    expect(JSON.parse(marker.details).ceremony.removed[0].form).toBe(CREATE);
     // A second run finds nothing to move, and re-verifies.
     const again = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(again.exitCode).toBe(0);
-    expect(again.payload.ceremony.written).toBe(0);
+    expect(again.payload.ceremony.written).toEqual([]);
+    expect(again.payload.ceremony.removed).toEqual([]);
   }, CASE_TIMEOUT_MS);
 
   it('refuses a major it does not switch to', async () => {

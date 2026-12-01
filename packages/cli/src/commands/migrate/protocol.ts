@@ -340,14 +340,18 @@ export default class MigrateProtocol extends Command {
     const verified = censusVerifiesSwitch(after);
     if (!verified) {
       // The ceremony committed but the re-run still finds work: no marker.
+      // The commit cannot be undone here, so the message says what it left.
       const holds = protocolHolds(after);
-      const message = `The stored forms were moved, but the census run again still finds ${after.precheck.counts.move} to move, `
-        + `${after.precheck.counts.remove} to remove and ${holds.length} holding the switch, so the switch was not recorded. `
-        + `Run \`os migrate protocol --to ${to} --apply\` again; a row that still holds it is listed with its action.`;
+      const message = `The stored forms have already moved: the transaction committed, and the rows listed above are form rows now. `
+        + `The census run again still finds ${after.precheck.counts.move} to move, ${after.precheck.counts.remove} to remove `
+        + `and ${holds.length} holding the switch, so the switch was not recorded. Do not start this deployment on the release `
+        + 'it was running: that release reads a form only from a view row, so it cannot read a moved form or the switch-off it '
+        + `carries. Take each action listed, then run \`os migrate protocol --to ${to} --apply --yes\` again until it records the switch.`;
       if (json) {
-        await emitJson({ ...header, switched: false, canSwitch: after.precheck.canSwitch, refusal: message, counts: after.precheck.counts, holds, ceremony: ceremonyJson(result), duration: timer.elapsed() });
+        await emitJson({ ...header, switched: false, moved: true, canSwitch: after.precheck.canSwitch, refusal: message, counts: after.precheck.counts, holds, ceremony: ceremonyJson(result), duration: timer.elapsed() });
         return 1;
       }
+      this.printCeremony(result);
       this.printHolds(holds);
       printError(message);
       return 1;
@@ -376,8 +380,10 @@ export default class MigrateProtocol extends Command {
       return 0;
     }
     this.printPreamble(stack, reads);
-    const c = ceremonyJson(result);
-    printInfo(`${c.written} form row(s) written, ${c.removed} internal record form(s) removed, ${c.rowsChanged} old-shape row(s) taken away, ${c.pairsEnsured} customization package(s) ensured.`);
+    // The run that switches is the only place a removed form's body can be
+    // read once the commit took its row (ruling record 7142585849, item 3).
+    this.printCensus(before);
+    this.printCeremony(result);
     printSuccess(`Switched to protocol ${to}: the census run again finds nothing to move, and the switch is recorded ${chalk.dim(`(${timer.display()})`)}`);
     return 0;
   }
@@ -411,6 +417,22 @@ export default class MigrateProtocol extends Command {
     printInfo(`${c.keep} kept, ${c.move} to move, ${c.remove} to remove, ${c.left_in_place} left in place, ${census.precheck.holds.length} holding the switch.`);
   }
 
+  /** What the ceremony wrote and removed: each moved row, and each removed form with its body. */
+  private printCeremony(result: StoredFormApplyResult | undefined): void {
+    const c = ceremonyJson(result);
+    for (const w of c.written) {
+      console.log(`  • wrote form '${w.form}' as ${w.row.type} "${w.row.name}", ${w.row.packageId !== undefined ? `package '${w.row.packageId}'` : 'no package'}, from ${storedFormRowText(w.from)}${w.switchedOff !== undefined ? `, switched off at /forms/${w.switchedOff}` : ''}`);
+    }
+    for (const r of c.removed) {
+      const layout = r.object !== undefined
+        ? `New and Edit of '${r.object}' now follow its field groups, ${r.objectHasFieldGroups ? 'which it declares' : 'and it declares none'}`
+        : 'it named no object';
+      console.log(`  • removed internal record form '${r.form}' from ${storedFormRowText(r.row)}: ${layout}. Its body was:`);
+      console.log(`    ${JSON.stringify(r.body)}`);
+    }
+    printInfo(`${c.written.length} form row(s) written, ${c.removed.length} internal record form(s) removed, ${c.rowsChanged.length} old-shape row(s) taken away, ${c.pairsEnsured.length} customization package(s) ensured.`);
+  }
+
   private printHolds(holds: readonly StoredFormHold[]): void {
     if (holds.length === 0) return;
     console.log(chalk.bold(`${holds.length} stored row(s) hold the switch:`));
@@ -419,12 +441,18 @@ export default class MigrateProtocol extends Command {
   }
 }
 
-/** The counts of what one ceremony run wrote; zeros when no metadata table existed. */
+/**
+ * What one ceremony run did, row by row: each `form` row written and the row
+ * it came from, each internal record form removed with its body and whether
+ * its object declares field groups, each old-shape row taken away, and each
+ * customization package ensured. Empty when no metadata table existed. The
+ * `--json` output and the switch marker's `details` carry it whole.
+ */
 function ceremonyJson(result: StoredFormApplyResult | undefined) {
   return {
-    written: result?.written.length ?? 0,
-    removed: result?.removed.length ?? 0,
-    rowsChanged: result?.rowsChanged.length ?? 0,
-    pairsEnsured: result?.pairsEnsured.length ?? 0,
+    written: (result?.written ?? []).map((w) => ({ form: w.form, row: w.row, destination: w.destination, from: w.from, ...(w.switchedOff !== undefined ? { switchedOff: w.switchedOff } : {}) })),
+    removed: (result?.removed ?? []).map((r) => ({ form: r.form, row: r.row, ...(r.object !== undefined ? { object: r.object } : {}), objectHasFieldGroups: r.objectHasFieldGroups, body: r.body })),
+    rowsChanged: [...(result?.rowsChanged ?? [])],
+    pairsEnsured: [...(result?.pairsEnsured ?? [])],
   };
 }
