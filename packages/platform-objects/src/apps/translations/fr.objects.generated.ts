@@ -4773,6 +4773,57 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "Terme de recherche",
+    pluralLabel: "Termes de recherche",
+    description: "Mots qu’un administrateur ajoute à la recherche : des mots personnalisés conservés entiers lors du découpage d’une question, et des mots vides qui en sont retirés. Un seul ensemble pour tout le déploiement, superposé aux mots de la plateforme.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "Terme",
+        help: "Le mot, comparé sans distinguer les formes pleine chasse ou demi-chasse ni la casse, comme 明规条款 ou OA审批. Un terme contenant une ponctuation autre qu’une espace simple, comme R&D ou 《员工手册》, n’est jamais trouvé dans une question."
+      },
+      kind: {
+        label: "Type",
+        help: "Mot personnalisé : conservé entier partout où la question l’écrit. Mot vide : retiré des termes en lesquels la question est découpée, comparé en entier.",
+        options: {
+          word: "Mot personnalisé",
+          stop_word: "Mot vide"
+        }
+      },
+      purpose: {
+        label: "Usage",
+        help: "Les recherches auxquelles le terme s’applique. Aujourd’hui, seule la recherche de connaissances découpe les questions en mots ; la recherche d’enregistrements est réservée.",
+        options: {
+          knowledge: "Recherche de connaissances",
+          record_search: "Recherche d’enregistrements",
+          both: "Les deux"
+        }
+      },
+      knowledge_source: {
+        label: "Source de connaissances",
+        help: "L’unique source de connaissances à laquelle le terme s’applique, telle que ses appelants la nomment : NAMESPACE-NAME pour la source d’un paquet, le nom seul sinon. Vide : toutes les sources de connaissances du déploiement."
+      },
+      enabled: {
+        label: "Activé",
+        help: "Désactivé : l’enregistrement n’a aucun effet, et un mot vide désactivé portant le même terme qu’un mot vide de la plateforme retire ce mot vide. Un mot de la plateforme ne peut pas être désactivé ; faites-en plutôt un mot vide."
+      },
+      note: {
+        label: "Note",
+        help: "Pourquoi le terme a été ajouté, pour le prochain administrateur."
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "Un terme ne peut pas commencer ni se terminer par une espace."
+      },
+      search_term_platform_word_not_disabled: {
+        message: "Ce terme est un mot de la plateforme et ne peut pas être désactivé. Pour qu’il ne soit plus recherché, faites-en un mot vide."
+      }
+    }
+  },
   sys_task: {
     label: "Tâche",
     pluralLabel: "Tâches",
