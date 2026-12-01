@@ -442,9 +442,11 @@ describe('#17501 — /meta/types serves a real schema for `action`, and moves no
         },
     );
 
-    it('control: `view` still answers a four-arm union', async () => {
+    // [ADR-0159 D7] Three arms since @objectstack/spec 19: the form arm left
+    // the union with the `form` metadata type.
+    it('control: `view` still answers a three-arm union', async () => {
         const served = (await servedSchemas()).get('view');
         expect(Array.isArray(served!.anyOf)).toBe(true);
-        expect((served!.anyOf as unknown[]).length).toBe(4);
+        expect((served!.anyOf as unknown[]).length).toBe(3);
     });
 });

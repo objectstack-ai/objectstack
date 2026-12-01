@@ -34,7 +34,8 @@ import {
 } from './protocol-authoring-refusals.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { formRequestScope, inFormRequestScope, readEffectiveFormList, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
+import { formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
+import { getMetaItem } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
 import {
@@ -113,6 +114,22 @@ export async function getMetaItems(host: FormReadHost, request: { type: string; 
 function servedViewList<T extends { items: unknown[] }>(answer: T): T {
     const items = answer.items.filter(isServedViewItem);
     return items.length === answer.items.length ? answer : { ...answer, items };
+}
+
+/**
+ * [ADR-0159 D7] The body of `ObjectStackProtocolImplementation#getMetaItem`:
+ * the by-name read of any type (`getMetaItem`, `protocol-meta-item-reads.ts`),
+ * and at a `view` name the lists-only answer (`servedViewItemAnswer`), in
+ * every state the read serves. The filter sits here, at the one door every
+ * transport reads through; the read under it stays raw for the readers of
+ * stored forms.
+ */
+export async function getServedMetaItem(host: Parameters<typeof getMetaItem>[0], request: Parameters<typeof getMetaItem>[1]) {
+    // #4432 — CANONICAL TYPE KEY, folded HERE as {@link getMetaItems} folds: the
+    // filter below asks the canonical type, never a spelling of it.
+    const canonical = canonicalizeMetaRequestType(request);
+    const answer = await getMetaItem(host, canonical);
+    return canonical.type === 'view' ? servedViewItemAnswer(answer) : answer;
 }
 
 /**

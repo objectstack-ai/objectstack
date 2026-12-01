@@ -28,7 +28,8 @@
  *  - describe 2: `readEffectiveFormList` serves the package's source item
  *    under a stored `view` row that holds a form;
  *  - describe 3: the same read serves it under a stored `view` row that holds
- *    no form.
+ *    no form;
+ *  - describe 4: the address clash judges the served `form` list alone.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
@@ -298,6 +299,37 @@ describe('#37112 a stored old-shape row on a major-19 build, at a package\'s ope
       await b.seedRow('view', LIST_CONTAINER.name, null, LIST_CONTAINER);
       expect(await b.servedForms()).toEqual([]);
       expect(await doors(b)).toEqual(CLOSED);
+    });
+  });
+
+  describe('a stored old-shape form still holds the public address its link names (ruled question 3 = A)', () => {
+    const OTHER = `${OBJECT}.other`;
+    /** A `form` of another name, saved open on {@link SLUG}: the refusal, or `undefined` once saved. */
+    const saveOther = (b: Booted) => b.protocol
+      .saveMetaItem({ type: 'form', name: OTHER, packageId: DEPENDENT, mode: 'draft', item: { ...formItem(true), name: OTHER } })
+      .then(() => undefined, (e: any) => e);
+
+    it.each([
+      { row: 'an item row in no package that switches the form off', name: NAME, packageId: null, item: oldShapeItem(false) },
+      { row: 'a container row bound to the package whose `formViews` entry is switched off', name: OBJECT, packageId: BASE, item: oldShapeContainer(false) },
+    ])('$row: a `form` of another name left open on that address is refused 409 FORM_ADDRESS_TAKEN, and nothing is written', async ({ name, packageId, item }) => {
+      const b = await boot({});
+      await b.install(DEPENDENT);
+      await b.seedRow('view', name, packageId, item);
+      const stored = await b.rows();
+      // No read serves the stored form, and it still holds its address.
+      expect(await b.servedForms()).toEqual([]);
+      const err = await saveOther(b);
+      expect([err?.code, err?.status]).toEqual(['FORM_ADDRESS_TAKEN', 409]);
+      expect(err?.holder).toEqual({ name: NAME, packageId });
+      expect(await b.rows()).toBe(stored);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+
+    it('CONTROL: with no stored row on the address, the same save is admitted', async () => {
+      const b = await boot({});
+      await b.install(DEPENDENT);
+      expect(await saveOther(b)).toBeUndefined();
     });
   });
 

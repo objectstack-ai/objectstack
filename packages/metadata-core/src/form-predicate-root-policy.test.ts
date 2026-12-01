@@ -447,6 +447,48 @@ describe('detectUnboundFormViewPredicateRoots — traversal', () => {
     expect(detectUnboundFormViewPredicateRoots(listItem)).toEqual([]);
   });
 
+  // [ADR-0159 D7] Since @objectstack/spec 19 a form is a `forms[]` item, its
+  // body at the item's top level.
+  it('reads a `forms[]` item: field and section predicates, named by the form', () => {
+    const findings = detectUnboundFormViewPredicateRoots({
+      forms: [
+        {
+          name: 'crm_lead.edit',
+          object: 'crm_lead',
+          sections: [
+            {
+              visibleWhen: CEL('stage == "closed"'),
+              fields: ['title', { field: 'a', visibleWhen: CEL('status == "x"') }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(findings).toEqual([
+      { path: 'forms[0].sections[0].visibleWhen', view: 'crm_lead.edit', root: 'stage', source: 'stage == "closed"', surface: 'section' },
+      { path: 'forms[0].sections[0].fields[1].visibleWhen', view: 'crm_lead.edit', root: 'status', source: 'status == "x"', surface: 'field' },
+    ]);
+  });
+
+  it('a `forms[]` item whose predicates carry a bound root says nothing; a nameless one is named by its object', () => {
+    const item = (source: string) => ({
+      forms: [{ object: 'crm_lead', sections: [{ fields: [{ field: 'a', visibleWhen: CEL(source) }] }] }],
+    });
+    expect(detectUnboundFormViewPredicateRoots(item('record.status == "x"'))).toEqual([]);
+    expect(detectUnboundFormViewPredicateRoots(item('current_user.role == "admin"'))).toEqual([]);
+    expect(detectUnboundFormViewPredicateRoots(item('status == "x"')).map((f) => f.view)).toEqual(['crm_lead']);
+  });
+
+  it('reads `forms[]` beside `views[]`, the form items first, and is silent on a `forms` it cannot read', () => {
+    const findings = detectUnboundFormViewPredicateRoots({
+      forms: [{ name: 'crm_lead.edit', object: 'crm_lead', sections: [{ fields: [{ field: 'a', visibleWhen: CEL('status == "x"') }] }] }],
+      views: [{ name: 'crm_lead.all', object: 'crm_lead', viewKind: 'list', config: { columns: ['a'] } }],
+    });
+    expect(findings.map((f) => f.path)).toEqual(['forms[0].sections[0].fields[0].visibleWhen']);
+    expect(detectUnboundFormViewPredicateRoots({ forms: 'nope' })).toEqual([]);
+    expect(detectUnboundFormViewPredicateRoots({ forms: [null, 7, 'x', { name: 'f' }] })).toEqual([]);
+  });
+
   it('is silent — never throwing — on shapes it cannot read', () => {
     expect(detectUnboundFormViewPredicateRoots(undefined)).toEqual([]);
     expect(detectUnboundFormViewPredicateRoots(null)).toEqual([]);

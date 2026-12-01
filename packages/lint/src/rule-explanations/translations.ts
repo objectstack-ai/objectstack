@@ -122,8 +122,8 @@ export const TRANSLATION_SECTION_NAME_MISSING_EXPLANATION: RuleExplanation = {
       'Judged only on an object that some `stack.translations` bundle carries a node for (a ' +
       'monolingual stack owes nobody a section name), and only on the array form of `sections`: a ' +
       'name-keyed map supplies the name from its key, and a `fieldGroups` section is keyed by ' +
-      '`fieldGroups[].key`. Surfaces: a view container\'s `sections`, its default `form` and every ' +
-      '`listViews.*` / `formViews.*` sub-container, on stack views and on views embedded in an ' +
+      '`fieldGroups[].key`. Surfaces: a `forms:` item\'s `sections`, a view container\'s own ' +
+      '`sections` and every `listViews.*` sub-container, on stack views and on views embedded in an ' +
       'object, and `record:details` sections anywhere in a page\'s component tree.',
   ],
 };

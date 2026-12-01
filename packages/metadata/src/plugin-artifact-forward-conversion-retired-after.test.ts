@@ -154,6 +154,40 @@ describe('[#20390] artifact door — a 17.4.0-built artifact boots on unreleased
      * the notice must not wait for the package label to move.
      */
     it('announces a bare-root form predicate once — the #12915 notice follows the per-entry window', async () => {
+        // [ADR-0159 D7] The form sits where @objectstack/spec 19 holds it, a
+        // `forms[]` item: the window is read off the artifact's floor, never
+        // off the shape, so the notice follows it for a form item too.
+        const forms = [{
+            name: 'fwd_deal.form',
+            object: 'fwd_deal',
+            type: 'simple',
+            sections: [{
+                name: 'deal',
+                fields: [
+                    { field: 'stage' },
+                    // Bare root: `stage`, not `record.stage` — unbound where it evaluates.
+                    { field: 'amount', required: true, visibleWhen: { dialect: 'cel', source: 'stage == "won"' } },
+                ],
+            }],
+        }];
+        const artifact = () => ({ ...loadFixture(), forms: JSON.parse(JSON.stringify(forms)) });
+        expect(artifact().manifest.engines.protocol).toBe('^17.4.0');
+
+        const plugin = newPlugin();
+        const ctx = fakeCtx();
+        await plugin._parseAndRegisterArtifact(ctx, artifact(), 'forward-probe-17.4-bare-root');
+        // The HMR watcher replays the same artifact: still once.
+        await plugin._parseAndRegisterArtifact(ctx, artifact(), 'forward-probe-17.4-bare-root');
+
+        const unbound = (ctx.logger.warn.mock.calls as [string][])
+            .map(([line]) => String(line))
+            .filter((line) => line.includes('root identifier is NOT bound'));
+        expect(unbound).toHaveLength(1);
+        expect(unbound[0]).toContain("'stage'");
+        expect(unbound[0]).toContain('1 view(s): fwd_deal.form');
+    });
+
+    it('[ADR-0159 D7] the same predicate in a form the artifact still holds in `views[]`: announced once, and the artifact is refused at the form', async () => {
         const views = [{
             form: {
                 type: 'simple',
@@ -162,25 +196,23 @@ describe('[#20390] artifact door — a 17.4.0-built artifact boots on unreleased
                     name: 'deal',
                     fields: [
                         { field: 'stage' },
-                        // Bare root: `stage`, not `record.stage` — unbound where it evaluates.
                         { field: 'amount', required: true, visibleWhen: { dialect: 'cel', source: 'stage == "won"' } },
                     ],
                 }],
             },
         }];
-        expect(loadFixtureWith(views).manifest.engines.protocol).toBe('^17.4.0');
-
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await plugin._parseAndRegisterArtifact(ctx, loadFixtureWith(views), 'forward-probe-17.4-bare-root');
-        // The HMR watcher replays the same artifact: still once.
-        await plugin._parseAndRegisterArtifact(ctx, loadFixtureWith(views), 'forward-probe-17.4-bare-root');
-
+        for (let replay = 0; replay < 2; replay++) {
+            const err: any = await plugin._parseAndRegisterArtifact(ctx, loadFixtureWith(views), 'forward-probe-17.4-view-form')
+                .then(() => undefined, (e: unknown) => e);
+            expect(err?.name).toBe('ZodError');
+            expect((err.issues as any[]).map((issue) => issue.path.join('.'))).toEqual(['views.0.form']);
+        }
         const unbound = (ctx.logger.warn.mock.calls as [string][])
             .map(([line]) => String(line))
             .filter((line) => line.includes('root identifier is NOT bound'));
         expect(unbound).toHaveLength(1);
-        expect(unbound[0]).toContain("'stage'");
         expect(unbound[0]).toContain('1 view(s): fwd_deal');
     });
 });

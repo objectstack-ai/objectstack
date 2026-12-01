@@ -906,10 +906,13 @@ export function detectCircularDependencies(objects: any[]): string[] {
 }
 
 // ── Object-reference walking ────────────────────────────────────────
-// A `config.views` entry is a ViewSchema CONTAINER (`{ list, form, listViews,
-// formViews }` — the defineView() shape): the object binding lives on each
-// sub-view at `data.object` (provider 'object'), never on a top-level
-// `view.object`. Legacy flat ViewItems (top-level `object`) are still read.
+// A `config.views` entry is a ViewSchema CONTAINER (`{ list, listViews }` —
+// the defineView() shape): the object binding lives on each sub-view at
+// `data.object` (provider 'object'), never on a top-level `view.object`.
+// Legacy flat ViewItems (top-level `object`) are still read. A config a
+// protocol-18 author wrote may still hold a form in the container (`form`,
+// `formViews`): the walk below keeps reading those slots, so the doctor
+// reports on the file as it is written.
 
 function* subViewsOf(view: any): Generator<[slot: string, subView: any]> {
   if (!view || typeof view !== 'object') return;
