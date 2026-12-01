@@ -319,7 +319,7 @@ const contactQuickForm = row('form', 'crm_contact.quick_edit', {
     type: 'simple',
     sections: [{ label: 'Main', fields: [{ field: 'status' }] }],
 });
-/** An old-shape form item, which the served `form` listing also serves, projected and marked. */
+/** A stored old-shape form item: a `view` row holding a form, which protocol 19 serves under neither type. */
 const leadEntryItem = row('view', 'crm_lead.entry', {
     name: 'crm_lead.entry',
     object: 'crm_lead',
@@ -346,16 +346,19 @@ describe('a refused field removal names the authored forms that still edit the f
         expect(removed.stillShownBy).toEqual([]);
     });
 
-    it('CONTROL: a form the `form` listing projects from an old-shape view is named once, as the view', async () => {
+    it('CONTROL: a form a stored old-shape view row still holds is served under neither type, so it is named nowhere', async () => {
         const { protocol } = makeKernel([leadObject, leadEntryItem]);
-        // The premise: the served `form` listing does serve the projection.
+        // The premise (protocol 19): the served `form` listing serves no
+        // projection of the row, and the served `view` listing holds lists only.
         const forms = await protocol.getMetaItems({ type: 'form' });
-        expect(forms.items.map((i: any) => i.name)).toContain('crm_lead.entry');
+        expect(forms.items.map((i: any) => i.name)).not.toContain('crm_lead.entry');
+        const views = await protocol.getMetaItems({ type: 'view' });
+        expect(views.items.map((i: any) => i.name)).not.toContain('crm_lead.entry');
         const err = await refusalOf(protocol, withoutStatus);
+        // The removal is still refused; the list is computed, and empty.
+        expect([err.code, err.status]).toEqual(['DESTRUCTIVE_CHANGE', 409]);
         const removed = err.issues.find((i: any) => i.code === 'field_removed' && i.field === 'status');
-        expect(removed.stillShownBy).toEqual([
-            { type: 'view', name: 'crm_lead.entry', where: ['config.sections[0].fields[1]'] },
-        ]);
+        expect(removed.stillShownBy).toEqual([]);
     });
 
     it('produces a `form` entry the declared wire shape parses (DestructiveChangeIssueSchema)', async () => {
