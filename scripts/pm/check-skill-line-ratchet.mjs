@@ -85,7 +85,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/dispatch-runbook.md', 20483], // raised 20070 → 20354 (+284) by ruling record 7075909669 (#36203 items 1-5: 「同意五条都改」): a card thread confirms Actions started after each push; the seat reads pr-state of every in-flight card PR; lowered 20354 → 20344 by the PR that moved the tier and effort values to the one home; raised 20344 → 20483 (+139) by ruling record 7076315104 (Q13, the decision card 「定一下：五条新增规则要不要写进技能」: 「五条都写」): the thread's first report carries the served tier and the seat writes it into the claim
   ['.claude/skills/pm-dispatch/references/state-machine.md', 4243], // raised 4189 → 4243 (+54, the landed bytes) by the maintainer's ruling quoted in the body of the rule card and recorded by triage record 7254553088 (「立卡改技能，现在就派发」): lane seats unlock their own blocked cards every round and first-touch the cards they file
   ['.claude/skills/pm-dispatch/references/contract-review.md', 6420], // raised 6419 → 6420 (+1) by ruling record 7249169754 (Q1 A: 「同意，立卡派发」): the hand-off line names its target seat `LANE@ACCOUNT`, the template `record-recognisers.mjs` holds verbatim
-  ['.claude/skills/pm-dispatch/references/decision-analysis.md', 5580], // lowered 5589 → 5580 by the decision-analysis tier-line PR (its worked 速读 example deleted to pay for the `Served-tier:` / `Analysed-by:` lines); before that: raised 5023 → 5589 (+566) by the declared cross-file move from SKILL.md (CROSS_FILE_MOVES below); before that: raised 4892 → 5023 (+131) by ruling record 7076338827, the addendum to 7076315104 (a simple question goes to the maintainer in chat after the at-tier analysis: 「不一定要写成文件吧？简单的问题是不是直接和我沟通就可以」)
+  ['.claude/skills/pm-dispatch/references/decision-analysis.md', 5803], // raised 5580 → 5803 (+223, the landed bytes) by ruling record 7303021478 (「升 p2，交 fleet 区现在做」, with the maintainer's 「之前已经用 fable 分析过的不用重复分析吧？」): an analysis at tier and still current is presented as it stands with a premise re-check, the per-card reading that says so is named, and the `--tier-evidence=` parenthetical now says the writer judges an analysis — recorded under `ruledRaises` on this file's move declaration below; before that: lowered 5589 → 5580 by the decision-analysis tier-line PR (its worked 速读 example deleted to pay for the `Served-tier:` / `Analysed-by:` lines); before that: raised 5023 → 5589 (+566) by the declared cross-file move from SKILL.md (CROSS_FILE_MOVES below); before that: raised 4892 → 5023 (+131) by ruling record 7076338827, the addendum to 7076315104 (a simple question goes to the maintainer in chat after the at-tier analysis: 「不一定要写成文件吧？简单的问题是不是直接和我沟通就可以」)
   ['.claude/skills/pm-dispatch/references/platform-readings.md', 1082],
   ['.claude/skills/pm-dispatch/references/readings-queue.md', 9074],
   ['.claude/skills/pm-dispatch/references/readings-channels.md', 7138],
@@ -197,6 +197,9 @@ export const CROSS_FILE_MOVES = new Map([
     ruling: `five recommendation-order lines of SKILL.md 〈升级与决策〉 moved here verbatim — ${RULING_CITATION}`,
     was: 5023,
     sources: [['.claude/skills/pm-dispatch/SKILL.md', 33919]],
+    ruledRaises: [
+      { ruling: 'ruling record 7303021478 — 「升 p2，交 fleet 区现在做」: an at-tier, still-current analysis is presented as it stands, with a premise re-check', date: '2026-12-01', delta: 223 },
+    ],
   }],
 ]);
 
