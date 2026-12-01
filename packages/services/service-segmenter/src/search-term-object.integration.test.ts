@@ -172,11 +172,11 @@ describe('sys_search_term, registered by SegmenterServicePlugin, on a real stack
     expect(created.organization_id).toBeUndefined();
 
     await engine.update(OBJECT, { id: created.id, kind: 'stop_word' }, { context: admin('org_a') } as never);
-    // Another organization reads the same row. The administrator alone would
-    // not show it: the capability exempts its holder from the organization
-    // wall. The system context under organization org_b is scoped by the
-    // wall like any caller, so it reads the row only because the object has
-    // no organization column (with one, it reads none).
+    // Another organization reads the same row. Under the isolated wall a
+    // read is scoped to the caller's organization, the capability holder's
+    // and the system context's alike (measured: with an organization column,
+    // each caller below reads none). So each reads the row only because the
+    // object has no organization column.
     for (const [who, caller] of [['org_b administrator', admin('org_b')], ['org_b system', { ...SYS_CTX, tenantId: 'org_b' }]] as const) {
       const seen = (await engine.find(OBJECT, { where: { id: created.id }, context: caller } as never)) as Array<Record<string, any>>;
       expect(seen, who).toHaveLength(1);
