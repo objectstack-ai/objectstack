@@ -2968,12 +2968,26 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // objectstack#35554 — the infinite list's windows (see `infiniteScroll`).
   // The key the list's scroll position is kept under: this list as the
   // address bar names it, read once.
-  const [scrollRestoreKey] = React.useState(() =>
-    typeof window === 'undefined'
-      ? undefined
-      : `${schema.objectName ?? ''}|${window.location.pathname}${window.location.search}`,
-  );
-  const [restoreRows] = React.useState(() => readListScrollState(scrollRestoreKey)?.rows ?? null);
+  //
+  // objectstack#37029 — without the record drawer's own parameters
+  // (`recordId`, `recordObject`: app-shell's `RECORD_DRAWER_PARAM` and
+  // `RECORD_DRAWER_OBJECT_PARAM`). The drawer opens and closes over the list
+  // without remounting it, so they are not the list's address: the record
+  // page's ✕ returns to the list without them (app-shell `listOriginOf`),
+  // while browser Back returns to the entry the record was opened from,
+  // drawer and all. Keyed with them, the two exits read two keys, and Back —
+  // or any return after the list mounted under an open drawer — missed the
+  // kept position. Every other parameter stays: it can change the rows.
+  const [scrollRestoreKey] = React.useState(() => {
+    if (typeof window === 'undefined') return undefined;
+    const params = new URLSearchParams(window.location.search);
+    params.delete('recordId');
+    params.delete('recordObject');
+    const search = params.toString();
+    return `${schema.objectName ?? ''}|${window.location.pathname}${search ? `?${search}` : ''}`;
+  });
+  const [keptScroll] = React.useState(() => readListScrollState(scrollRestoreKey));
+  const restoreRows = keptScroll?.rows ?? null;
   const [loadedWindows, setLoadedWindows] = React.useState<number | null>(null);
   const infiniteAppendSkipRef = React.useRef<number | null>(null);
   const pageControlled = page !== undefined;
@@ -3185,6 +3199,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`view.zod.ts`), so its presence is the declaration. The capped posture
   // (a page block's bounded list) keeps its one window.
   const infiniteScroll = paginate && !cappedWindow && schema.pagination === undefined;
+  // objectstack#37029 — this mount returns to a kept position (the grid
+  // restores it once its rows are back, `useInfiniteRowLoad`). Marked on the
+  // list's root as `data-list-kept-position`, which the record drawer's
+  // open-row scroll reads (`record-list-face.tsx` in @object-ui/components):
+  // on a return to a list whose drawer is open, the kept position wins over
+  // scrolling the drawer's record into view, as the record page's ✕ return
+  // does. The attribute's name is spelled the same in both files.
+  const returnsToKeptPosition = infiniteScroll && (keptScroll?.top ?? 0) > 0;
   // How many windows the list holds. `null` until the reader scrolls: then
   // it is the windows needed to cover the rows a kept position was taken over
   // (`readListScrollState`), so a return to the list loads back to the row it
@@ -7791,6 +7813,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       {...(schema.aria?.live ? { 'aria-live': schema.aria.live } : {})}
       aria-busy={loading || undefined}
       data-state={loading ? 'loading' : 'idle'}
+      {...(returnsToKeptPosition ? { 'data-list-kept-position': '' } : {})}
     >
       {pullDistance > 0 && (
         <div
