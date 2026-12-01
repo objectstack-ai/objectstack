@@ -10,6 +10,7 @@ import {
 } from './lint-view-refs.js';
 import { runAuthoringRules, splitBySeverity } from './authoring-rules.js';
 import { explainRule } from './rule-explanations.js';
+import { FormSchema } from '@objectstack/spec/ui';
 
 // [#22161] Each finding of the two converted ids is one verdict sentence; the
 // reasoning it used to carry is the id's `os explain` entry. Every direct call
@@ -188,6 +189,54 @@ describe('lintViewRefs — form action target resolution', () => {
     const out = lintViewRefs(stack).filter((f) => f.rule === VIEW_REF_FORM_TARGET_MISSING);
     expect(out).toHaveLength(1);
     expect(out[0].where).toContain("object 'task'"); // object-nested context retained
+  });
+});
+
+describe('[ADR-0159] lintViewRefs — a form action targeting an authored `forms:` item', () => {
+  /** A `form` item (ADR-0159): served under its exact `name`, bound by `object`. */
+  const formItem = (name: string) => ({ name, object: 'task', type: 'simple', sections: [{ fields: ['title'] }] });
+  const targetFindings = (stack: Record<string, unknown>) =>
+    lintViewRefs(stack).filter((f) => f.rule === VIEW_REF_FORM_TARGET_MISSING || f.rule === VIEW_REF_FORM_TARGET_KIND);
+
+  it('the fixture is a `form` item the spec accepts', () => {
+    expect(FormSchema.safeParse(formItem('task.quick')).success).toBe(true);
+  });
+
+  it('a target equal to a form item\'s name resolves: the console reads `/meta/form/<target>` by that name', () => {
+    const stack = {
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formItem('task.quick')],
+      objects: [{ name: 'task', actions: [{ name: 'quick_edit', type: 'form', target: 'task.quick' }] }],
+    };
+    expect(targetFindings(stack)).toEqual([]);
+  });
+
+  it('the `forms:` map shape resolves the same way, top-level action included', () => {
+    const stack = {
+      forms: { quick: formItem('task.quick') },
+      actions: [{ name: 'quick_edit', type: 'form', target: 'task.quick' }],
+    };
+    expect(targetFindings(stack)).toEqual([]);
+  });
+
+  it('a form item sharing a list view\'s name is no list-kind error: the by-name form read answers it', () => {
+    // `task.default` is the list's expanded name; the form item is served under it too.
+    const stack = {
+      views: [{ name: 'task', list: listView('task') }],
+      forms: [formItem('task.default')],
+      actions: [{ name: 'open_default', type: 'form', target: 'task.default' }],
+    };
+    expect(targetFindings(stack)).toEqual([]);
+  });
+
+  it('CONTROL: a target that is neither a form view nor a form item still warns', () => {
+    const stack = {
+      views: [{ name: 'task', list: listView('task'), formViews: { edit: formView('task') } }],
+      forms: [formItem('task.quick')],
+      actions: [{ name: 'quick_edit', type: 'form', target: 'task.quik' }],
+    };
+    const out = targetFindings(stack);
+    expect(out.map((f) => [f.rule, f.severity])).toEqual([[VIEW_REF_FORM_TARGET_MISSING, 'warning']]);
   });
 });
 

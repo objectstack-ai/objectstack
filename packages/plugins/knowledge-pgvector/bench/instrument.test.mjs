@@ -135,7 +135,7 @@ function setup({ failEmbed = false } = {}) {
 }
 
 describe('bench instrument — segment seams over the real adapter and service', () => {
-  it('a caller the re-check narrows: two rounds, each one embed, one ranking statement and one re-check', async () => {
+  it('a caller the re-check narrows: two rounds, one embed serving both, one ranking statement and one re-check', async () => {
     const { search } = setup();
     const outcome = await search({ query: 'leave policy', topK: TOP_K }, CALLER);
     expect(outcome.error).toBeUndefined();
@@ -145,7 +145,8 @@ describe('bench instrument — segment seams over the real adapter and service',
     expect(outcome.record.adapterCalls.map((c) => c.asked)).toEqual([TOP_K * 5, TOP_K * 20]);
     expect(s.rounds).toBe(2);
     expect(s.refilled).toBe(true);
-    expect(s.calls.embed).toBe(2);
+    // The question is embedded once for the search; the refill reuses its vector.
+    expect(s.calls.embed).toBe(1);
     expect(s.calls.ranking).toBe(2);
     expect(s.calls.permission_recheck).toBe(2);
     // The caller's readable ids, read once before ranking (unscoped search).

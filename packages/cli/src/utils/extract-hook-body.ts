@@ -106,9 +106,13 @@
  * member. A handler whose parameter already IS `ctx` (or that takes none)
  * lowers byte-identically to before: nothing is emitted for it.
  *
- * The action face is untouched by this: an action body runs as
- * `(async (input, ctx) => { SOURCE })`, a different binding list, and its
- * lowering is exactly what it was ({@link LoweringFace}).
+ * The action face (#38800): an action body runs as
+ * `(async (input, ctx) => { SOURCE })`, a different binding list, so a target
+ * that names its parameters anything else had the same defect — `async (input,
+ * c) => { c.log.info('x') }` lowered with `c` unbound and threw at its call.
+ * Each renamed parameter is re-emitted onto the binding at its position
+ * (`var c = ctx;`, {@link planActionParameterRebind}), and a target already
+ * spelled `(input, ctx)` lowers byte-identically to before ({@link LoweringFace}).
  *
  * The body span (#22860). The statements are read off the same TypeScript
  * parse of the handler as the parameter list — the block's own braces, or the
@@ -130,10 +134,11 @@ import { detectFreeIdentifiers, parseFunction } from './detect-free-identifiers.
  *             objectql's `hook-wrappers.ts`), so the handler's one parameter
  *             IS the context and can be rebound to `ctx` faithfully.
  *   `action`  `(async (input, ctx) => { SOURCE })` — two bindings, documented as
- *             the authoring signature `(input, ctx)`. The parameter rebind does
- *             NOT apply here: the action face's lowering is unchanged by it, and
- *             so are the hook-context member refusals, which are measured
- *             against the HOOK context.
+ *             the authoring signature `(input, ctx)`. A renamed parameter is
+ *             rebound onto the binding at its POSITION
+ *             ({@link planActionParameterRebind}), never onto the hook face's
+ *             one `ctx`; the hook-context member refusals do not apply, as they
+ *             are measured against the HOOK context.
  *
  * Internal: `extractHookBody` (the published entry) is the `hook` face.
  */
@@ -775,8 +780,12 @@ export function extractLoweredBody(
   // refused, naming the parameter, when that cannot be done faithfully. Every
   // check below reads the REBOUND source, so a member destructured in the
   // parameter list (`({ input, submitted })`) meets the same refusal as one
-  // destructured in the body.
-  const rebind = face === 'hook' ? planHookParameterRebind(parsed, raw, originLabel) : NO_REBIND;
+  // destructured in the body. [#38800] The action face binds `input` and
+  // `ctx`, and re-emits each renamed parameter onto the binding at its
+  // position the same way.
+  const rebind = face === 'hook'
+    ? planHookParameterRebind(parsed, raw, originLabel)
+    : planActionParameterRebind(parsed, raw, originLabel);
   const source = rebind.prologue === ''
     ? block.source
     : rebind.prologue + (/^\s/.test(block.source) ? '' : ' ') + block.source;
@@ -917,11 +926,15 @@ function freeIdentifierRefusal(
 }
 
 /**
- * What the hook face prepends to a lowered body, and the names the rebound
- * body reaches the context through (#22837).
+ * What a face prepends to a lowered body, and the names the rebound body
+ * reaches the context through (#22837; the action face, #38800).
  */
 interface ParameterRebind {
-  /** `var <param> = ctx;` — or `''` when the parameter already is `ctx`, or there is none. */
+  /**
+   * `var <param> = ctx;` on the hook face, `var <param> = input; var <param> = ctx;`
+   * (each only when renamed) on the action face — or `''` when every parameter
+   * already is its wrapper binding, or there is none.
+   */
   prologue: string;
   /** Names bound to the WHOLE context: an identifier parameter, an object-rest element. */
   contextRoots: readonly string[];
@@ -1048,6 +1061,27 @@ function planHookParameterRebind(
     );
   }
 
+  const { contextRoots, memberLocals } = contextParameterBindings(param, 'hook', (reason) => parameterRefusal(originLabel, raw, reason));
+  return { prologue: `var ${name.getText()} = ctx;`, contextRoots, memberLocals };
+}
+
+/**
+ * The names a parameter rebound to `ctx` reaches the context through, for the
+ * capability inference: an identifier is a context root, and so is an
+ * object-rest element; a plain element destructuring a capability-bearing
+ * member binds that member. A capability-bearing member taken apart further
+ * (a nested pattern) or a computed key could not be followed, so the lowered
+ * body would be under-granted, and is refused through `refuse`. `title` is
+ * collected on the hook face alone: the host builds `ctx.title` only for hook
+ * bodies.
+ */
+function contextParameterBindings(
+  param: ts.ParameterDeclaration,
+  face: LoweringFace,
+  refuse: (reason: string) => HookBodyExtractionError,
+): Pick<ParameterRebind, 'contextRoots' | 'memberLocals'> {
+  const name = param.name;
+  const text = param.getText();
   const contextRoots: string[] = [];
   const memberLocals: Record<'log' | 'crypto' | 'title' | 'email' | 'activity', string[]> = { log: [], crypto: [], title: [], email: [], activity: [] };
   if (ts.isIdentifier(name)) {
@@ -1067,20 +1101,127 @@ function planHookParameterRebind(
           : undefined;
       if (key !== undefined && !CAPABILITY_BEARING_MEMBERS.has(key)) continue;
       if (key === undefined || !ts.isIdentifier(el.name)) {
-        throw parameterRefusal(
-          originLabel,
-          raw,
+        throw refuse(
           `the parameter \`${text}\` reaches ${key === undefined ? 'a context member through a computed key' : `\`ctx.${key}\` through a nested pattern`}, ` +
             `which the build's capability inference cannot follow, so the lowered body would be refused the ` +
             `capability it uses at run time. Destructure ${key === undefined ? 'the member' : `\`${key}\``} to a plain name ` +
             `(\`{ ${key ?? 'log'} }\`), or read it as \`ctx.${key ?? 'log'}\``,
         );
       }
-      if (key !== 'api') memberLocals[key as 'log' | 'crypto' | 'title' | 'email' | 'activity'].push(el.name.text);
+      if (key === 'api' || (key === 'title' && face !== 'hook')) continue;
+      memberLocals[key as 'log' | 'crypto' | 'title' | 'email' | 'activity'].push(el.name.text);
     }
   }
+  return { contextRoots, memberLocals };
+}
 
-  return { prologue: `var ${name.getText()} = ctx;`, contextRoots, memberLocals };
+/** The bindings an action body's wrapper, `(async (input, ctx) => { SOURCE })`, gives it, by parameter position. */
+const ACTION_WRAPPER_BINDINGS = ['input', 'ctx'] as const;
+
+/**
+ * An action-face refusal that names the PARAMETER: what the wrapper cannot
+ * supply and the remedy. Same family and kind as {@link parameterRefusal}.
+ */
+function actionParameterRefusal(originLabel: string, raw: string, reason: string): HookBodyExtractionError {
+  return new HookBodyExtractionError(
+    'forbidden-token',
+    originLabel,
+    `[hook-body-extract] ${originLabel}: ${reason}. Or name the parameters \`(input, ctx)\`, the names the ` +
+      `lowered body is run with\n` +
+      `--- offending handler source ---\n${raw.slice(0, 400)}${raw.length > 400 ? '…' : ''}`,
+  );
+}
+
+/**
+ * Plan the action face's parameter rebind (#38800), or refuse the target.
+ *
+ * The runtime runs an action body as `(async (input, ctx) => { SOURCE })`, so
+ * `input` (the action's params) and `ctx` (the action context) are the only
+ * names it binds, by position. A target that names its parameters otherwise —
+ * `async (input, c) => { c.log.info('x') }`, `async (args, ctx) => …`,
+ * `async ({ amount }, ctx) => …` — lowered at exit 0 with those names unbound,
+ * so the action threw `ReferenceError` at its first call. Each renamed
+ * parameter is now re-emitted ahead of the body as a `var` of the binding at
+ * its position (`var c = ctx;`, `var { amount } = input;`), for the reason the
+ * hook face uses `var` ({@link planHookParameterRebind}), and the author's
+ * code runs as written. The rebound second parameter is a context root for
+ * the capability inference, as the hook face's one parameter is, so
+ * `c.log.info(…)` infers `log` as `ctx.log.info(…)` does.
+ *
+ * Left exactly as before — no prologue, the same bytes — is a target whose
+ * first two parameters are each a plain `input` or `ctx` (a default on one
+ * included, which the wrapper never leaves `undefined` to trigger): every name
+ * it reads is bound by the wrapper already. That covers `(input, ctx)`, a lone
+ * `(ctx)` (it reads the wrapper's `ctx`, the action context, which is what a
+ * one-parameter `(ctx)` handler means) and no parameters at all. A parameter
+ * past the second is never rebound: the wrapper has nothing for it either way.
+ *
+ * Refused, naming the parameter, is what cannot be re-emitted faithfully once
+ * a prologue is needed: a renamed parameter with a default value or a rest
+ * parameter, a parameter that binds `input` or `ctx` other than as the plain
+ * name at its own position (`(c, input)`, `(ctx, c)`, a pattern binding either
+ * name, which the other position's `var` would clobber or read clobbered), a
+ * body that declares a rebound name or a wrapper binding with `let` / `const`
+ * / `class` / `function` where the prologue would meet it, and a destructured
+ * capability-bearing member the inference cannot follow.
+ */
+function planActionParameterRebind(
+  fn: ts.FunctionLikeDeclarationBase,
+  raw: string,
+  originLabel: string,
+): ParameterRebind {
+  const params = fn.parameters;
+  const refuse = (reason: string): HookBodyExtractionError => actionParameterRefusal(originLabel, raw, reason);
+  const wrapperNamed = (param: ts.ParameterDeclaration): boolean =>
+    !param.dotDotDotToken && ts.isIdentifier(param.name) && (ACTION_WRAPPER_BINDINGS as readonly string[]).includes(param.name.text);
+  if (params.slice(0, ACTION_WRAPPER_BINDINGS.length).every(wrapperNamed)) return NO_REBIND;
+
+  const prologue: string[] = [];
+  const rebound: string[] = [];
+  let context: Pick<ParameterRebind, 'contextRoots' | 'memberLocals'> = NO_REBIND;
+  params.slice(0, ACTION_WRAPPER_BINDINGS.length).forEach((param, i) => {
+    const wrapper = ACTION_WRAPPER_BINDINGS[i];
+    const text = param.getText();
+    if (!param.dotDotDotToken && ts.isIdentifier(param.name) && param.name.text === wrapper) return;
+    if (param.dotDotDotToken) {
+      throw refuse(
+        `the rest parameter \`${text}\` cannot be rebound to \`${wrapper}\`, the binding a lowered action body is ` +
+          `run with at that position, so a body naming it throws a ReferenceError at run time. Take the params and ` +
+          `the context as two plain parameters`,
+      );
+    }
+    if (param.initializer) {
+      throw refuse(
+        `the parameter \`${text}\` carries a default value, which a lowered action body cannot reproduce: the ` +
+          `build re-emits the parameter as a plain binding of \`${wrapper}\`, the name the wrapper binds at that ` +
+          `position, and the wrapper always passes it. Drop the default`,
+      );
+    }
+    const clash = bindingNames(param.name).find((n) => (ACTION_WRAPPER_BINDINGS as readonly string[]).includes(n));
+    if (clash !== undefined) {
+      throw refuse(
+        `the parameter \`${text}\` binds the name \`${clash}\`, which a lowered action body receives ` +
+          `${clash === 'input' ? 'the params' : 'the context'} under, so the build cannot re-emit it as a binding of ` +
+          `\`${wrapper}\`. Rename that binding`,
+      );
+    }
+    if (wrapper === 'ctx') context = contextParameterBindings(param, 'action', refuse);
+    prologue.push(`var ${param.name.getText()} = ${wrapper};`);
+    rebound.push(...bindingNames(param.name));
+  });
+  if (prologue.length === 0) return NO_REBIND;
+
+  const shadowed = shadowingDeclarations(fn).find(
+    (n) => (ACTION_WRAPPER_BINDINGS as readonly string[]).includes(n) || rebound.includes(n),
+  );
+  if (shadowed !== undefined) {
+    throw refuse(
+      `the target declares \`${shadowed}\` in its body with \`let\` / \`const\` / \`class\` / \`function\`, and a ` +
+        `lowered action body opens with \`${prologue.join(' ')}\` in that same scope, which that declaration ` +
+        `would shadow or collide with. Rename the declaration`,
+    );
+  }
+  return { contextRoots: context.contextRoots, memberLocals: context.memberLocals, prologue: prologue.join(' ') };
 }
 
 /** Every name a parameter's binding (an identifier or a pattern) introduces. */
@@ -1176,10 +1317,10 @@ const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title'
  * whole context through:
  *
  * - `ctx`, the one name the sandbox binds;
- * - on the hook face, the handler's own parameter names the build rebinds to
- *   `ctx` ({@link ParameterRebind.contextRoots}: `(c) => …`, an object-rest
- *   element), when the body neither re-declares nor assigns them. The action
- *   face rebinds no parameter (its wrapper is `(input, ctx)`), so it has none;
+ * - the handler's own parameter names the build rebinds to `ctx`
+ *   ({@link ParameterRebind.contextRoots}: on the hook face `(c) => …`, on the
+ *   action face [#38800] the second parameter `(input, c) => …`, and an
+ *   object-rest element), when the body neither re-declares nor assigns them;
  * - a local bound once to one of those two: `const c = ctx`, `const c = hookCtx`
  *   (a plain name, not `ctx?.x`, not a chain). One level: a local bound to such
  *   a local is no root.

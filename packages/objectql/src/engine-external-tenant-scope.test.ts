@@ -244,7 +244,9 @@ describe('#7738 non-regression — an ORDINARY object is still org-scoped', () =
       { context: { ...MEMBER, accessible_org_ids: ['org_a', 'org_b'] } },
     );
     const call = observed.find((c) => c.object === 'showcase_account' && c.method === 'find');
-    expect(call!.options?.tenantId).toBe('org_msoroxgurm6423gz');
+    // The union scopes the read; the `tenantId` beside it is a member of the
+    // union (the context's active organization here is not one).
+    expect(call!.options?.tenantId).toBe('org_a');
     expect(call!.options?.tenantIds).toEqual(['org_a', 'org_b']);
   });
 

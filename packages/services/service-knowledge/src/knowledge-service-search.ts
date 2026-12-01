@@ -62,6 +62,7 @@ import {
   SEARCH_FIRST_ROUND_FACTOR,
   SEARCH_FRESHNESS_ROUNDS,
   SEARCH_REFILL_FACTOR,
+  type SearchQuestion,
   type SearchTarget,
   UNMOUNTED_ADAPTER_CODE,
   UNPROVEN_CALLER_TEXT,
@@ -764,6 +765,16 @@ export async function planSearches(
   // The settings page's chunk target, read at most once for the whole search.
   let target: Promise<number | undefined> | undefined;
   const chunkTarget = (): Promise<number | undefined> => (target ??= this.readChunkTarget());
+  // One slot per adapter instance that has `embedQuery`, shared by every
+  // source the search binds to it and by both rounds: it holds the one
+  // function the search hands that instance as `queryVector`
+  // ({@link searchRound}; ADR-0161, the dated note of 2026-12-01 under K8).
+  const questions = new Map<IKnowledgeAdapter, SearchQuestion>();
+  const questionFor = (adapter: IKnowledgeAdapter): SearchQuestion => {
+    let slot = questions.get(adapter);
+    if (slot === undefined) questions.set(adapter, (slot = {}));
+    return slot;
+  };
   for (const { proveIndex, ...entry } of admitted) {
     // The adapter is resolved here, once per search: the proof below is read
     // from this instance and both rounds search this instance, so a source
@@ -829,7 +840,12 @@ export async function planSearches(
     }
     out.push({
       ...entry,
-      binding: { adapterId, adapter },
+      binding: {
+        adapterId,
+        adapter,
+        // Whether a call embeds is the adapter's to decide, never judged here.
+        ...(typeof adapter.embedQuery === 'function' ? { question: questionFor(adapter) } : {}),
+      },
       fingerprint: plan.index.fingerprint,
       ...(proveIndex === true ? { verifyHits: true as const } : {}),
       ...(retrieval.mode === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
@@ -913,6 +929,20 @@ export async function unprovenIndex(plan: IndexPlan): Promise<{ why: string; end
 }
 
 /**
+ * The function one search hands one adapter instance as
+ * `AdapterSearchOptions.queryVector` (ADR-0161, the dated note of 2026-12-01
+ * under K8): its first call runs `embed`, the instance's `embedQuery` for the
+ * search's query; every later call answers the same promise, a rejected one
+ * too. A rejection is `embedQuery`'s own error, never wrapped, and reaches the
+ * adapter that asked; nothing here reads the vector.
+ */
+function memoisedQuestion(embed: () => Promise<readonly number[]>): () => Promise<readonly number[]> {
+  let vector: Promise<readonly number[]> | undefined;
+  // `async` turns a synchronous throw of `embed` into the same rejected promise.
+  return () => (vector ??= (async () => embed())());
+}
+
+/**
  * One round of {@link search}: ask each source's adapter for `ask(source)`
  * hits. Answers, per source that answered, the hits it serves and how many
  * the adapter returned (`answered`, before a hit naming another source or
@@ -952,7 +982,17 @@ export async function searchRound(
       if (binding.refusal !== undefined) refused.push({ sourceId: source.name, ...binding.refusal });
       continue;
     }
-    const { adapterId, adapter } = binding;
+    const { adapterId, adapter, question } = binding;
+    // The one function this search hands this instance, made by its first
+    // call: the adapter calls it where it embeds the query, after its own
+    // refusals, so a failed embed is the adapter's throw and is refused below
+    // as any throw from `search` is (ADR-0161, the dated note of 2026-12-01
+    // under K8).
+    const embedQuery = adapter.embedQuery;
+    const queryVector =
+      question === undefined || embedQuery === undefined
+        ? undefined
+        : (question.queryVector ??= memoisedQuestion(() => embedQuery.call(adapter, query)));
     try {
       const hits = await adapter.search(query, {
         source,
@@ -962,6 +1002,7 @@ export async function searchRound(
         ...(fingerprint === undefined ? {} : { index: { fingerprint } }),
         ...(scope === undefined ? {} : { scope: scope.map((term) => ({ ...term, ids: [...term.ids] })) }),
         ...(retrieval === undefined ? {} : { retrieval: { mode: retrieval.mode } }),
+        ...(queryVector === undefined ? {} : { queryVector }),
       });
       // A hit is served as the source it was searched for. One whose
       // `sourceId` names another source (an adapter answering from a store

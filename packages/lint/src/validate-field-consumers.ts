@@ -295,6 +295,9 @@ function strName(v: unknown): string | undefined {
 export const CONSUMER_ROOTS: readonly string[] = [
   'objects',
   'views',
+  // [ADR-0159] An authored `form` item: its sections draw the fields of the
+  // object it binds (`object`), the way a form view's sections do.
+  'forms',
   'pages',
   'apps',
   'flows',

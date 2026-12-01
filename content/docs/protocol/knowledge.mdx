@@ -209,6 +209,29 @@ The mode is read by search alone: it enters neither the index fingerprint nor
 the recipe hash, so changing it rebuilds nothing, and a refused source still
 builds and syncs its index.
 
+**The document unit: `source.documentBy`.** An app that cuts its own passages
+writes each one as a child record (a clause of a policy, an article of a
+contract) and indexes the child object with `split: { strategy: 'whole' }`
+([§3.5](#35-the-split)), so each record is one passage. `documentBy` names the
+field that links each of those records to its parent record, and that parent
+is the source's document unit: the unit a record-level search counts and, with
+no `groupBy`, groups by ([Records, not passages](#records-not-passages)). The
+index does not change. It stays one record = one document (ADR-0161 K1): a
+hit names the child record, and the permission re-check and the record sync
+read that record. The key enters neither the index fingerprint nor the recipe
+hash, so setting it rebuilds nothing; listing the parent field in
+`metadataFields` for the first time does, as any new metadata field does.
+
+The field must be one of `metadataFields`, since grouping reads the value the
+index stores beside each passage: the parse refuses one that is not listed.
+It must also be a single-valued parent link: a `lookup` or `master_detail`
+field the object declares, with a readable `reference`, not `multiple: true`,
+and neither credential-class nor `internal`. Any other field is refused at a
+save (`VALIDATION_ERROR`, 400, naming the field and the fix), and by
+`os validate` and the publish gate
+(`knowledge-source-document-by-not-parent-link`), which judge a source a
+package ships or code registers.
+
 **What mounts the service.** A stack that ships a `knowledge_source` — any
 item in its `knowledgeSources`, at the top level or in a package — is served
 the knowledge service and the deployment's store, exactly as
@@ -406,6 +429,16 @@ for `topK × 5` passages, for every caller, and refilled once at `topK × 20`
 when fewer than `topK` records survive; that is the cap, and fewer records
 within it means fewer hits, logged at `debug`.
 
+A source that declares a document unit (`source.documentBy`, §3.1) answers
+parents instead. Under `granularity: 'record'` with no `groupBy`, its hits are
+grouped by the parent each one carries in `metadata[documentBy]`: one hit per
+parent, the best-scoring passage among that parent's records, and `topK`
+counts parents. A record with no parent (the value is absent, null or empty)
+is its own hit, never dropped. The group is keyed with the source, so two
+sources never share a parent, however equal their parent ids. A
+`search_knowledge` hit carries the parent as `groupValue` too. A source
+without `documentBy` answers one hit per record, as above.
+
 `groupBy` names a metadata field and groups by its value instead — "which
 policies", not "which clauses" — with the best hit of each group and the
 value in the hit's `metadata`; it implies record granularity, and is refused
@@ -413,7 +446,8 @@ with `granularity: 'chunk'` (`VALIDATION_ERROR`, 400, as are an empty
 `groupBy` and an unknown `granularity`). Hits with the same value are one group whichever
 source they come from. An `object` source that does not list the field in
 its `metadataFields` is not searched, and a record with no value for it is
-not answered: a hit is never answered ungrouped.
+not answered: a hit is never answered ungrouped. An explicit `groupBy` takes
+the place of a source's `documentBy` for that search.
 
 Each record-level hit is checked against its record as it reads now, one
 system-context read per source of only the records about to be answered
@@ -526,6 +560,7 @@ interface IKnowledgeAdapter {
   };
   upsert(docs: KnowledgeDocument[], ctx: AdapterContext): Promise<void>;
   search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]>;
+  embedQuery?(query: string): Promise<number[]>;       // a question, embedded as its search embeds it
   delete(documentIds: string[], ctx: AdapterContext): Promise<void>;
   listDocuments?(
     ctx: AdapterContext,
@@ -564,6 +599,25 @@ search to chosen records the same way — see [Record scope](#record-scope).
 report, not configuration. `AdapterSearchOptions.retrieval` carries the mode
 a search runs, a per-request parameter like `topK`, and only ever a mode the
 adapter lists.
+`embedQuery` embeds a question exactly as the adapter's `search` embeds it,
+through its embedder and with its query prefix; it takes no source, so an
+adapter whose query embedding differs from source to source does not
+implement it. Its presence is the signal (ADR-0161, the dated note of
+2026-12-01 under K8): the service then hands every `search` call it makes to
+that adapter instance in one search the same function,
+`AdapterSearchOptions.queryVector: () => Promise<readonly number[]>`. Its first
+call asks the instance's `embedQuery` for the query; every later call in that
+search (another source of the instance, the refill round, the adapter's own
+retry) answers the same promise, a rejected one too. The adapter calls it
+where its `search` embeds the query, after everything it decides first, so a
+search under `keyword`, a search that ranks nothing and a source it refuses
+(`KNOWLEDGE_REBUILD_REQUIRED` among them) cost no embedding call, and that
+refusal is the one answered. It checks the answer's width as it checks one its
+embedder answered, and never changes the array. The service judges nothing
+about a call and reads no vector: the question is embedded at most once for
+each adapter instance in a search, by the adapter. An adapter without
+`embedQuery` is handed nothing and embeds the question on every call, as
+before.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
@@ -615,7 +669,10 @@ the embedder's budget is removed and reported; and the index fingerprint of
 §3.6 — that every call carries one, that a write or a search under another
 is refused by code, a complete reindex as one build, and, for an adapter that
 keeps generations, the switch at the end of a build; and, for an adapter that declares the optional
-`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words. `implements` declares the optional members, and the suite
+`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words; and,
+for an adapter that declares `embedQuery`, that a search handed a function answering its own
+`embedQuery` answers as without it and makes no embedding call of its own, and that one answering
+a vector of another width is rejected. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.
 `knowledge-memory` runs it as the reference implementation; `knowledge-pgvector`
@@ -669,7 +726,10 @@ one passage per unit that fits, and no passage ever holds two units; it
 needs no `minChars` setting. Text stored in another shape is indexed through a
 derived field on the same record that carries that rewrite, optionally under
 one top heading that names the document; the recipe is in
-[the knowledge guide](/docs/ai/knowledge-rag#one-passage-per-unit).
+[the knowledge guide](/docs/ai/knowledge-rag#one-passage-per-unit). An app
+that keeps each unit as a record of its own indexes those records with
+`whole`, and names their parent as the source's document unit
+(`source.documentBy`, §3.1).
 
 **`whole` over the limit.** A `whole` document whose estimate is over the 80%
 budget is **removed from the index and reported, never truncated**:

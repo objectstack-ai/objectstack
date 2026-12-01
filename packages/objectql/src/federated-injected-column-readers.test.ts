@@ -229,6 +229,16 @@ const READERS: Record<string, Row> = {
     disposition: 'exempt',
     why: 'resolves the wall column only after the federated exemption',
   },
+  'engine-driver-options.ts#withRecordedWallOnUnscopedRead :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: "selects the reads whose driver is handed no tenant scope, so the recorded wall's own filter goes on their final query; it reads no row",
+  },
+  'engine-driver-options.ts#withRecordedWallOnUnscopedRead :: organization_id': {
+    disposition: 'author-declared',
+    why:
+      "re-applies the organization wall's own filter, which names organization_id on a federated object only where the object " +
+      'declares its organization scope (ADR-0015 §10): an undeclared scope is denied, and a denied read is answered before this',
+  },
   'engine-driver-options.ts#isDriverTenantScopedSchema :: isFederatedObject()': {
     disposition: 'exempt',
     why: "the tenancy class a read's driver options follow: a federated object is handed no organization wall; it reads no row",

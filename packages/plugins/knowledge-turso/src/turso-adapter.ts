@@ -693,6 +693,17 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
     return this.searchAttempt(query, opts, 1);
   }
 
+  /**
+   * The question as {@link search} embeds it: the query prefix, then the
+   * query, through the embedder (ADR-0161, the dated note of 2026-12-01 under
+   * K8). Neither changes from source to source, so one vector serves every
+   * source of this instance.
+   */
+  async embedQuery(query: string): Promise<number[]> {
+    const [embedded] = await this.requireEmbedder().embed([`${this.queryPrefix}${query}`]);
+    return embedded;
+  }
+
   /** One attempt of {@link search}; `attempt` counts the generation switches met so far. */
   private async searchAttempt(query: string, opts: AdapterSearchOptions, attempt: number): Promise<KnowledgeHit[]> {
     // An empty organization set ranks nothing (ADR-0161 K8, item 9).
@@ -734,11 +745,14 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
         { code: 'VALIDATION_ERROR', status: 400 },
       );
     }
-    // The query is embedded before the database is read — never under
-    // `keyword`, which makes no query vector.
-    let vector: number[] = [];
+    // The query is embedded before the database is read, after every refusal
+    // above — never under `keyword`, which makes no query vector. A search the
+    // knowledge service hands `queryVector` asks it here instead, so a refusal
+    // above costs no embedding call (ADR-0161, the dated note of 2026-12-01
+    // under K8); its answer serves the search's other calls and is never changed.
+    let vector: readonly number[] = [];
     if (mode !== 'keyword') {
-      const [embedded] = await embedder.embed([`${this.queryPrefix}${query}`]);
+      const embedded = opts.queryVector === undefined ? await this.embedQuery(query) : await opts.queryVector();
       if (!Array.isArray(embedded) || embedded.length !== active.dim) {
         throw new Error(
           `knowledge-turso: the embedder answered a ${Array.isArray(embedded) ? embedded.length : 'missing'}-wide query ` +

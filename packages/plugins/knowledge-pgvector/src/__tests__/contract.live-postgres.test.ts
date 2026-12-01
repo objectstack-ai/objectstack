@@ -31,6 +31,7 @@ describe.skipIf(!PG_URL)('knowledge-pgvector on a LIVE PostgreSQL', () => {
       dropSource: true,
       keywordLeg: true,
       retrieval: true,
+      embedQuery: true,
     },
   });
 });

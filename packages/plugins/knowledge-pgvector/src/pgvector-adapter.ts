@@ -591,6 +591,17 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
     }
   }
 
+  /**
+   * The question as {@link search} embeds it: the query prefix, then the
+   * query, through the embedder (ADR-0161, the dated note of 2026-12-01 under
+   * K8). Neither changes from source to source, so one vector serves every
+   * source of this instance.
+   */
+  async embedQuery(query: string): Promise<number[]> {
+    const [embedded] = await this.requireEmbedder().embed([`${this.queryPrefix}${query}`]);
+    return embedded;
+  }
+
   /** {@link search}'s attempts: again while a completed build switches the source's index under it. */
   private async searchAttempts(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]> {
     for (let attempt = 1; ; attempt++) {
@@ -650,11 +661,14 @@ export class PgvectorKnowledgeAdapter implements IKnowledgeAdapter {
         { code: 'VALIDATION_ERROR', status: 400 },
       );
     }
-    // The query is embedded before a connection is taken — never under
-    // `keyword`, which makes no query vector.
-    let vector: number[] = [];
+    // The query is embedded before a connection is taken, after every refusal
+    // above — never under `keyword`, which makes no query vector. A search the
+    // knowledge service hands `queryVector` asks it here instead, so a refusal
+    // above costs no embedding call (ADR-0161, the dated note of 2026-12-01
+    // under K8); its answer serves the search's other calls and is never changed.
+    let vector: readonly number[] = [];
     if (mode !== 'keyword') {
-      const [embedded] = await embedder.embed([`${this.queryPrefix}${query}`]);
+      const embedded = opts.queryVector === undefined ? await this.embedQuery(query) : await opts.queryVector();
       if (!Array.isArray(embedded) || embedded.length !== generation.dim) {
         throw new Error(
           `knowledge-pgvector: the embedder answered a ${Array.isArray(embedded) ? embedded.length : 'missing'}-wide query ` +

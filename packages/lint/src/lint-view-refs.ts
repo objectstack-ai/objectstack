@@ -28,6 +28,13 @@
  *     may also be a view this lint failed to collect (a non-standard container
  *     shape), so it warns rather than risk a false-positive build failure.
  *
+ *   A target equal to the `name` of an authored `forms:` item (ADR-0159)
+ *   resolves, and neither rule above fires on it: the console's form page
+ *   reads `/meta/form/<target>` by that exact name, and the by-name `form`
+ *   read (ADR-0159 D5) answers it from the item, whatever views share the
+ *   name. The items are read through `stackForms`, the one walk every
+ *   `form` rule shares; a target that is neither still warns.
+ *
  *   view-ref-nav-view-missing — ERROR (fails the build)
  *     An app navigation entry whose `viewName` resolves to no list view on its
  *     own object. See the section below — this is the SECOND door into the same
@@ -81,6 +88,7 @@
 
 import { expandViewContainerWithDiagnostics, isAggregatedViewContainer } from '@objectstack/spec';
 import { recordsOf, suggestName } from './object-graph.js';
+import { stackForms } from './validate-form-items.js';
 
 export interface ViewRefFinding {
   where: string;
@@ -244,12 +252,16 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
   //    An action often appears BOTH top-level and nested under its object, so
   //    dedupe by (name, target): a shared action is reported once, not twice.
   const seenFormTargets = new Set<string>();
+  // [ADR-0159 D1/D5] The names the authored `form` items are served under —
+  // the exact name a form target must equal for the console's form page.
+  const formItemNames = new Set(stackForms(stack).filter((f) => f.definedIn === 'form').map((f) => f.name));
   const checkAction = (action: AnyRec, ownerObject?: string) => {
     if (!action || action.type !== 'form') return;
     const target = action.target;
     if (typeof target !== 'string' || !target) return;
     if (target.includes('${')) return; // dynamic interpolation — not statically resolvable
     if (!target.includes('.')) return; // non-qualified — treated as an opaque ref, not a view
+    if (formItemNames.has(target)) return; // an authored `form` item: the by-name form read answers it
 
     const actionName = typeof action.name === 'string' ? action.name : '(unnamed)';
     const dedupeKey = `${actionName}\u0000${target}`;
@@ -262,9 +274,11 @@ export function lintViewRefs(stack: AnyRec): ViewRefFinding[] {
       findings.push({
         where,
         message:
-          `Form action target '${target}' does not resolve to any view. A type:'form' action must point at ` +
-          `an existing form view; at runtime this opens a blank/broken form.`,
-        hint: `Check for a typo, or a form view renamed by a key collision. Expected a form view named '<object>.<formViewKey>'.`,
+          `Form action target '${target}' does not resolve to any view or form. A type:'form' action must point at ` +
+          `an existing form view or \`forms:\` item; at runtime this opens a blank/broken form.`,
+        hint:
+          `Check for a typo, or a form view renamed by a key collision. Expected a form view named ` +
+          `'<object>.<formViewKey>', or the exact name of a \`forms:\` item.`,
         rule: VIEW_REF_FORM_TARGET_MISSING,
         severity: 'warning',
       });

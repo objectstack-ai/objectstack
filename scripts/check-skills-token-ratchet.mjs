@@ -570,7 +570,57 @@ export const CEILINGS = new Map([
   // (the registry's 409 names both doors), and "Rerank and hybrid weighting"
   // became one clause. Banked at the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28987 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7247],
+  // 7247 -> 7401 (2026-12-01, the document unit): the Knowledge Sources section
+  // did not name `source.documentBy`. It gains the key's row (the single-valued
+  // `lookup` / `master_detail` parent link, listed in `metadataFields`; any
+  // other field is refused; setting it rebuilds nothing) and one rule beside
+  // the corpus rules: an app that cuts its own passages writes each as a child
+  // record indexed with `split: { strategy: 'whole' }`, the index stays one
+  // record = one document, and `documentBy` is the unit `granularity: 'record'`
+  // counts in `topK` and groups by. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the `maxChars` sentence's "the longest passage" (the setting it
+  // overrides is named **Longest passage** in the same sentence). Arithmetic in
+  // priced bytes (stamp line excluded), against `main`'s 28987 (the row's 7247,
+  // headroom 0): the file is 29014 -> 29629 bytes, so the LANDED priced text is
+  // 29602 -> ceil(29602 / 4) = 7401; the row moves +154, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29602 / 4)
+  // 7401 -> 7489 (2026-12-01, mounted is not enabled): the section said a
+  // shipped item mounts the knowledge service and its store, which read as
+  // "shipped, so searchable". ADR-0161 K8's dated note on item 12 holds a
+  // runtime-mounted service until an embedder provider is saved, the
+  // deployment's store is mounted and the server restarts, and the sentence
+  // now says so: held sources are listed and never built or searched,
+  // `search_knowledge` is not offered, a search or a run-time save answers
+  // `503 SERVICE_UNAVAILABLE` naming the missing half, `os knowledge status`
+  // prints the state and why, and `os knowledge rebuild` exits 1 with it; the
+  // remedy where an app ships none gains the embedder save and its restart.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, in the same paragraph: the
+  // "(`KnowledgeSourceSchema` in `@objectstack/spec/ai`)" aside (the section's
+  // example imports that schema from that path), the second
+  // "`SERVICE_UNAVAILABLE`, nothing written" (the held refusal beside it says
+  // both), and "to the stack" / "the server" of the remedy. Arithmetic in
+  // priced bytes (stamp line excluded), against 29602 (the row's 7401,
+  // headroom 0): the file is 29629 -> 29980 bytes, so the LANDED priced text is
+  // 29953 -> ceil(29953 / 4) = 7489; the row moves +88, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29953 / 4)
+  // 7489 -> 7499 (2026-12-01, the same two additions' review round): the
+  // `source.documentBy` row ended "Setting it rebuilds nothing" right after
+  // requiring the field in `metadataFields`. The key is in neither hash, but
+  // `metadataFields` is in the recipe hash, so listing the parent field there
+  // for the first time rebuilds the source in place; the row now says both
+  // halves. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST: the held sentence's "and
+  // its store" (the same sentence names the deployment's store as one of the
+  // halves the service waits for). Arithmetic in priced bytes (stamp line
+  // excluded), against 29953 (the row's 7489, headroom 0): the file is 29980 ->
+  // 30020 bytes, so the LANDED priced text is 29993 -> ceil(29993 / 4) = 7499;
+  // the row moves +10, the measured remainder only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29993 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7499],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
@@ -1232,7 +1282,28 @@ export const CEILINGS = new Map([
   // 「发布版 skills/objectstack-pm-dispatch 删」). A row for a file the walk cannot
   // read is red, not a skip (#4690), so the rows go with the files; the bundle
   // total drops by the two ceilings, which is the ratchet's ordinary direction.
-  ['skills/objectstack-query/SKILL.md', 4607], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547)
+  // 4607 -> 2240 (#34770): the entry becomes a router. It keeps four first checks, the calling
+  // convention as one type-checked block (a find, a system read, an aggregate) with the
+  // closed-set rule and the operator names as one list, seven traps (each is accepted and
+  // answers, wrong or slow, with no error), `## Full-Text Search` (no rules file holds it and
+  // objectstack-ui names the section), the removal table the three rules files point at, and a
+  // routing table. Nothing MOVED: what left is CUT behind what already says it, the three
+  // rules files (rows below), the contract (`data/filter.zod.ts` describes each operator,
+  // `data/data-engine.zod.ts` holds each method's option keys, and the engine's refusal of an
+  // unknown key prints the legal ones) or the published query-syntax page. No row rises and
+  // no row is added; `rules/filters.md` falls 5 with it (row below). The router was first
+  // measured at 8989 bytes; the parity round then put back, paid in the entry, the
+  // `$icontains` example of the case-sensitivity trap and the stored-mirror prescription for a
+  // search by a related record's title. The review round then added, paid in the entry, that
+  // `$like` / `$ilike` match the whole value (8984 -> 8987 bytes, the same 2240 tokens), and
+  // the second review round, also paid in the entry, that the engine silently drops a dotted
+  // search field listed beside real ones (8987 -> 8984). The file is 18455 bytes (18428
+  // priced) -> 8984 (8957 priced) -> 2240 tokens, pinned AT the measurement; with the filters
+  // row the sum of all ceilings falls by 2372.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8957 / 4)
+  ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —
   // priced `src/views/**`, `src/apps/**`, dashboards and reports but never the
@@ -1912,7 +1983,14 @@ export const CEILINGS = new Map([
   // bytes: 9876 landed -> 10382, +506 -> 127 tokens, the row's 4 tokens of
   // headroom absorbed, ceiling +123, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10382 / 4)
-  ['skills/objectstack-query/rules/filters.md', 2596],
+  // 2596 -> 2591 (#34770): LOWERED. Two pointers named SKILL.md sections the router no longer
+  // has. The line under the operator list said "Purpose, SQL equivalent, case sensitivity:
+  // SKILL.md, Filter Operators"; it now names the contract (`data/filter.zod.ts`) for what
+  // each operator does and the entry's trap 2 for case sensitivity. The sibling-keys note
+  // drops its "(SKILL.md, Logical Operators)" parenthesis. No teaching moved in or out:
+  // 10382 -> 10361 bytes (-21); the ceiling follows the file down to the measurement.
+  //   ceil($(wc -c < skills/objectstack-query/rules/filters.md) / 4) == ceil(10361 / 4)
+  ['skills/objectstack-query/rules/filters.md', 2591],
   ['skills/objectstack-query/rules/pagination.md', 1289], // -93 to the measurement (was 1382)
 
   // objectstack-ui `rules/` — the five files the #14296 item 1 split created.
@@ -2888,7 +2966,28 @@ export const CEILINGS = new Map([
   // pinned AT the measurement. Raise path: the standing ruling (2026-10-27,
   // verbatim and untranslated) 「A:先削重复,余额按实测提高」, recognised per
   // ruling record 6513306068.
-  ['skills/objectstack-project/SKILL.md', 2990],
+  // 2990 -> 2244 (#34770): the entry becomes a router. It keeps the three questions asked
+  // before any work (app or platform, own use or product, does the platform ship it), what is
+  // written at each stage, the four checks with what each platform command covers, one
+  // `bootStack` test, the platform-gap rules, the customer changeset and release rules, the
+  // bump steps, the backfill rules and the list of which skill teaches which kind of change.
+  // This skill has no hand-authored reference file (its one reference, the platform catalog,
+  // is generator-owned), so nothing MOVED: the rest is CUT. Behind a pointer: the per-command
+  // check lists (the published CLI page), the rest of the
+  // `bootStack` handle (the README `@objectstack/verify` ships), the schema-change table
+  // (objectstack-data `rules/field-types.md`). Restated inside the entry or by its own
+  // frontmatter: the stage-table rows that only named a later section, the sweep step's
+  // parentheticals, the objectstack-upgrade routing row. With no other home, each a convention,
+  // an example or a rationale and none a trap: the requirement-file template, the stale-bot
+  // note, the changesets set-up command, the `os explain` caveat; and the two routing rows for
+  // work outside the metadata project (objectstack-ask, objectui), which each skill's own
+  // description still routes. No row rises and no row is added. The file is
+  // 11987 bytes (11960 priced) -> 9000 (8973 priced) -> 2244 tokens, pinned AT the
+  // measurement; the sum of all ceilings falls by the same 746.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 27) / 4) == ceil(8973 / 4)
+  ['skills/objectstack-project/SKILL.md', 2244],
 ]);
 
 /**
