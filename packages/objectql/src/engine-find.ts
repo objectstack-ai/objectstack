@@ -617,7 +617,7 @@ export class FindFacet {
       // whatever `beforeFind` hands back, and nothing below it is built
       // (`recordedWallDeniesRead`).
       const deniedByWall = recordedWallDeniesRead(opCtx.tenantLayer0Verdict);
-      let driverOptions: any;
+      let driverOptions: Parameters<typeof driver.find>[2];
       let driverAst: QueryAST | undefined;
       if (!deniedByWall) {
           // The driver is handed `driverOptions` — the declared driver options and
