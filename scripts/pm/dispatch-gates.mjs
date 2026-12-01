@@ -14055,6 +14055,7 @@ export function changedLineLines(size) {
       `Changed lines — NOT MEASURED: a path list carries no diff to count. The human-merge threshold (${t},` +
         ' additions + deletions, generated files INCLUDED) is read off the worktree by this tool run with no paths,' +
         ' and at landing by `node scripts/pm/check-governed-merges.mjs --pr <n>`.',
+      CARD_TOTAL_LINE,
     ];
   }
   const reading = `Changed lines — ${s.changedLines} (+${s.additions} / -${s.deletions}; generated files INCLUDED) vs the human-merge threshold ${t}:`;
@@ -14062,6 +14063,7 @@ export function changedLineLines(size) {
     return [
       `${reading} under. Read off THIS worktree's diff against the merge base, not off the PR; the landing pre-check` +
         ' (`check-governed-merges.mjs --pr <n>`) reads the PR\'s own number.',
+      CARD_TOTAL_LINE,
     ];
   }
   return [
@@ -14071,8 +14073,19 @@ export function changedLineLines(size) {
       ' it, or arms auto-merge before that — ACCEPT on the card, `pm:awaiting-merge` on the PR, the final 维护者速读,' +
       ' review requested from GOVERNED_APPROVERS. The landing pre-check `check-governed-merges.mjs --pr <n>` reads the' +
       ' PR\'s own number.',
+    CARD_TOTAL_LINE,
   ];
 }
+
+/**
+ * Why this reading carries no CARD total (ruling 7303003476: the line is counted per card), printed on every
+ * branch above. This tool reads the worktree and no API, so the open and merged pulls naming the card are not
+ * read here; `check-governed-merges.mjs --pr` reads them at landing, and the queue guard before the merge.
+ */
+export const CARD_TOTAL_LINE =
+  'Card total — NOT MEASURED here: this tool reads the worktree and no API. The line is counted per card (ruling' +
+  ' 7303003476): a diff under it is still over it when the open and merged pulls naming its card total more, and' +
+  ' then this PR too lands as a Tier H one does. `check-governed-merges.mjs --pr <n>` and the queue guard read that total.';
 
 // ---------------------------------------------------------------------------
 // The claim's `Container & model:` line — read against the ladder this file
