@@ -42,7 +42,8 @@ segmenter.status(); // { engine: 'dictionary', segmenter: 'jieba', purposes: ['k
 
 1. NFKC normalisation between separators: fullwidth letters and digits fold to ASCII.
 2. The supplied `word` entries are taken out of the whole question by longest match, in any script
-   (明规条款, `OA审批`, `5G套餐`), and kept whole.
+   (明规条款, `OA审批`, `5G套餐`), and kept whole. A word that holds a separator other than a single
+   space (`R&D`, 《员工手册》) is not found: the question is split at its separators first.
 3. A run of Han characters: cut by one process-wide jieba instance, with the platform words in its
    dictionary. Words equal to a stop word are dropped (compared whole, so 还是 never eats 归还), and
    adjacent single characters are joined into words of two (年|假 → 年假). Without jieba, the stop

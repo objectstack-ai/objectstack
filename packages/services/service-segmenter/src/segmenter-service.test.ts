@@ -148,6 +148,23 @@ describe('SegmenterService — supplied entries over the platform defaults', () 
     expect(jieba.keywordTerms('OAuth登录', { entries: [{ term: 'OA', kind: 'word' }] })).toEqual(['登录', 'OAuth']);
   });
 
+  it('does not find a supplied word that holds a separator other than a single space', () => {
+    // The question is split at the keyword separators before the words are matched, so a word holding
+    // one never matches whole (the contract says so); the pieces around the separator are cut as usual.
+    const entries: SegmenterEntry[] = [
+      { term: 'R&D', kind: 'word' },
+      { term: '《员工手册》', kind: 'word' },
+    ];
+    const rd = jieba.keywordTerms('R&D预算怎么申请', { entries });
+    expect(rd).not.toContain('R&D');
+    expect(rd).toEqual(jieba.keywordTerms('R&D预算怎么申请'));
+    const handbook = jieba.keywordTerms('《员工手册》在哪里看', { entries });
+    expect(handbook).not.toContain('《员工手册》');
+    expect(handbook).toEqual(jieba.keywordTerms('《员工手册》在哪里看'));
+    // Control: the same title without its marks is found whole.
+    expect(jieba.keywordTerms('员工手册在哪里看', { entries: [{ term: '员工手册', kind: 'word' }] })).toContain('员工手册');
+  });
+
   it('reads the entries afresh on every call, an array changed in place included; empty is the same as absent', () => {
     const entries: SegmenterEntry[] = [];
     expect(jieba.keywordTerms('明规条款怎么查', { entries })).toEqual(jieba.keywordTerms('明规条款怎么查'));

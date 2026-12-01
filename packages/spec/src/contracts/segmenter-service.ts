@@ -44,7 +44,9 @@ export type SegmenterEntryPurpose = SegmenterPurpose | 'both';
  *   `5G套餐`, a kana or Hangul word, a phrase with one space. A term that
  *   begins or ends with a letter or digit of a spaced script (Latin, Cyrillic,
  *   digits …) is not found where that edge touches another such character, so
- *   `OA` is not found inside `OAuth`.
+ *   `OA` is not found inside `OAuth`. A term that holds a separator other than
+ *   a single space (`R&D`, 《员工手册》, 办法（试行）) is not found: the question is
+ *   split at its separators before the words are matched.
  * - `stop_word`: a term of the answer equal to it is dropped, compared whole;
  *   a stop word never removes part of a word. (A provider answering by
  *   sliding windows may also take a stop word out of an unspaced run before it
