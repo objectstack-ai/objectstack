@@ -16,6 +16,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ObjectStackDefinitionSchema } from '@objectstack/spec';
 import { applyMetaMigrations } from '@objectstack/spec/migrations';
+// The source reach pays its first loads during collection, never inside a
+// case's clocked window (check-test-source-alias, "The source reach").
+import '@objectstack/metadata-protocol';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/service-automation';
+import '@objectstack/service-storage';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-settings';
+import '@objectstack/cloud-connection';
 
 import { applyMetaMigrationsToPackages, formMoveSites, printMigrationReport } from './meta.js';
 
