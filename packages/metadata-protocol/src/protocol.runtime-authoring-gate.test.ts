@@ -4864,23 +4864,25 @@ describe('runtime authoring gate on PERMISSION writes — membership-key ownersh
 // ⚠️ This package reaches `@objectstack/lint` through its built `dist/`, so a
 // registry edit is invisible here until `pnpm --filter @objectstack/lint build`
 // has run.
-describe('runtime authoring gate on VIEW writes — a public form declaring a file field (#25650)', () => {
+describe('runtime authoring gate on FORM writes — a public form declaring a file field (#25650)', () => {
     const NAME = 'supplier_application';
+    const FORM = `${NAME}.apply`;
     const RULE = 'public-form-file-field';
-    /** A container whose `formViews.apply` is open to anonymous intake. */
+    /** The form's body, open to anonymous intake, wherever it is held. */
+    const body = (fields: unknown[]) => ({
+        type: 'simple',
+        sections: [{ name: 'about', fields }],
+        sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/apply' },
+    });
+    /** [ADR-0159 D7] The form as protocol 19 holds it: a `form` item named `OBJECT.KEY`. */
+    const form = (fields: unknown[]) => ({ name: FORM, object: NAME, ...body(fields) });
+    /** The shape before 19: a `view` container whose `formViews.apply` is the public form. */
     const container = (fields: unknown[]) => ({
         list: { type: 'grid', data: { provider: 'object', object: NAME }, columns: [{ field: 'company' }] },
-        formViews: {
-            apply: {
-                type: 'simple',
-                data: { provider: 'object', object: NAME },
-                sections: [{ name: 'about', fields }],
-                sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/apply' },
-            },
-        },
+        formViews: { apply: { ...body(fields), data: { provider: 'object', object: NAME } } },
     });
-    const withCertificate = () => container([{ field: 'company' }, { field: 'email' }, { field: 'certificate' }]);
-    const withoutCertificate = () => container([{ field: 'company' }, { field: 'email' }]);
+    const withCertificate = () => form([{ field: 'company' }, { field: 'email' }, { field: 'certificate' }]);
+    const withoutCertificate = () => form([{ field: 'company' }, { field: 'email' }]);
     const supplier = {
         name: NAME,
         label: 'Supplier application',
@@ -4899,9 +4901,9 @@ describe('runtime authoring gate on VIEW writes — a public form declaring a fi
         return { protocol, rows };
     }
     const saveView = (protocol: any, item: unknown, extra: Record<string, unknown> = {}) =>
-        protocol.saveMetaItem({ type: 'view', name: NAME, item, ...extra });
+        protocol.saveMetaItem({ type: 'form', name: FORM, item, ...extra });
     const activeViewRows = (rows: Map<string, Row>) =>
-        Array.from(rows.values()).filter((r) => r.type === 'view' && r.state === 'active');
+        Array.from(rows.values()).filter((r) => r.type === 'form' && r.state === 'active');
 
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
@@ -4923,7 +4925,7 @@ describe('runtime authoring gate on VIEW writes — a public form declaring a fi
         const issues = (err.issues ?? []).filter((i: any) => i.rule === RULE);
         expect(issues, `issues: ${JSON.stringify(err.issues)}`).toHaveLength(1);
         expect(issues[0].severity).toBe('error');
-        expect(issues[0].path).toContain('formViews.apply.sections[0].fields[2]');
+        expect(issues[0].path).toContain('forms[0].sections[0].fields[2]');
         expect(issues[0].message).toContain('"certificate"');
         expect(activeViewRows(rows)).toEqual([]);
     });
@@ -4932,7 +4934,7 @@ describe('runtime authoring gate on VIEW writes — a public form declaring a fi
         const { protocol } = viewProtocol();
         await expect(saveView(protocol, withCertificate(), { mode: 'draft' })).resolves.toMatchObject({ success: true });
 
-        const err = await protocol.publishMetaItem({ type: 'view', name: NAME }).catch((e: any) => e);
+        const err = await protocol.publishMetaItem({ type: 'form', name: FORM }).catch((e: any) => e);
 
         expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
         expect(err.issues.map((i: any) => i.rule)).toContain(RULE);
@@ -4943,7 +4945,7 @@ describe('runtime authoring gate on VIEW writes — a public form declaring a fi
         const err = await saveView(protocol, withCertificate()).catch((e: any) => e);
         const atDoor = (err.issues ?? []).filter((i: any) => i.rule === RULE);
 
-        const stack = { objects: [supplier], views: [{ name: NAME, ...withCertificate() }] };
+        const stack = { objects: [supplier], forms: [withCertificate()] };
         const atBuild = runAuthoringRules('build', { normalized: stack, parsed: stack }).filter((f) => f.rule === RULE);
 
         expect(atBuild).toHaveLength(1);
@@ -4956,6 +4958,16 @@ describe('runtime authoring gate on VIEW writes — a public form declaring a fi
         const { protocol, rows } = viewProtocol();
         await expect(saveView(protocol, withoutCertificate())).resolves.toMatchObject({ success: true });
         expect(activeViewRows(rows)).toHaveLength(1);
+    });
+
+    it('[ADR-0159 D7] the same form held by a `view` container is refused at `formViews`, file field or none, and nothing is stored', async () => {
+        for (const fields of [[{ field: 'company' }, { field: 'certificate' }], [{ field: 'company' }]]) {
+            const { protocol, rows } = viewProtocol();
+            const err = await protocol.saveMetaItem({ type: 'view', name: NAME, item: container(fields) }).catch((e: any) => e);
+            expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+            expect(err.issues.map((i: any) => i.path)).toContain('formViews');
+            expect(rows.size).toBe(0);
+        }
     });
 });
 

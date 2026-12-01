@@ -333,9 +333,12 @@ describe('a refused field removal names the authored forms that still edit the f
         expect(err.code).toBe('DESTRUCTIVE_CHANGE');
         expect(err.status).toBe(409);
         const removed = err.issues.find((i: any) => i.code === 'field_removed' && i.field === 'status');
-        expect(removed.stillShownBy).toEqual([
-            { type: 'view', name: 'crm_lead_edit', where: ['sections[0].fields[1]'] },
+        // Each surface once. The order is the judges' arrival order, which is
+        // not part of the answer: the form rules read `forms[]` themselves.
+        const byType = (x: { type: string }, y: { type: string }) => (x.type < y.type ? -1 : x.type > y.type ? 1 : 0);
+        expect([...removed.stillShownBy].sort(byType)).toEqual([
             { type: 'form', name: 'crm_lead.quick_edit', where: ['sections[0].fields[1]'] },
+            { type: 'view', name: 'crm_lead_edit', where: ['sections[0].fields[1]'] },
         ]);
         expect(removed.message).toContain('form "crm_lead.quick_edit"');
     });
