@@ -36,7 +36,7 @@ nothing of this business, have written the change?
   (§3).
 
 **2. Own use or product?** Ask the owner once whether the app is used by its
-own team or installed and upgraded by customers, and record it as one line in
+own team or installed and upgraded by customers, and record it as a line in
 the project's `AGENTS.md`: `Project kind: own use` or `Project kind: product`.
 Steps marked ★ apply only to a product.
 
@@ -74,8 +74,9 @@ Run all four before calling a change done, and in CI:
 pnpm validate && pnpm lint && pnpm typecheck && pnpm test
 ```
 
-Only errors fail `validate` and `lint`: a warning passes. `--strict` on either
-fails warnings too; use it instead of re-checking them in a test.
+Only errors fail `validate` and `lint`: a warning (label case, an unresolved
+navigation target) passes. `--strict` on either fails warnings too; use it
+instead of re-checking them in a test.
 
 What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
 
@@ -83,7 +84,7 @@ What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
   expressions and their `record.<field>` paths, references between metadata,
   widget bindings, view, form and page shape, and flows, sharing rules and
   seed rows that cannot work as declared.
-- `os lint`: the shared rules again, plus naming, label and
+- `os lint`: the shared author-time rules again, plus naming, label and
   translation-coverage style.
 - `os verify` boots the app and writes over REST: every field type
   round-trips, and with `--rls` a user who cannot read a record cannot write
@@ -140,7 +141,7 @@ README.
 - To release: `pnpm changeset version` writes `CHANGELOG.md` and bumps
   `package.json`. Set `manifest.version` in `objectstack.config.ts` to match
   by hand: `os package publish` ships that one. Then `os build` and
-  `os package publish` (objectstack-platform).
+  `os package publish`.
 
 ## 5 · Bumping the platform, and customer data on upgrade
 
@@ -154,8 +155,7 @@ Bump:
 3. Run the four checks. A new rule that reports existing metadata is fixed in
    the metadata, ⛔ never silenced.
 4. Sweep what the bump may have settled: the blocked issues (§3), the
-   `PLATFORM-GAP` tests (§2) and the `PLATFORM-CANDIDATE` markers (replace
-   each the catalog now lists).
+   `PLATFORM-GAP` tests (§2) and the `PLATFORM-CANDIDATE` markers (§0).
 
 Data already installed:
 - Schema changes (`renamedFrom`; `os migrate plan` then `os migrate apply`,
