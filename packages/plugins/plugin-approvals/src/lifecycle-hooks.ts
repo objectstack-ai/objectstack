@@ -668,6 +668,174 @@ export async function recordsHeldByLockingApproval(
   return new Set(held.map((pending) => String(pending?.record_id ?? '')));
 }
 
+// ── The hold through a passage (ADR-0162 D5 "the hold", Execution item 8) ──
+//
+// A passage is the time from a step's decision until the next request of the
+// approval opens on the record, or until the approval is over. No request is
+// pending in it, so the three pending reads above see nothing. On an object
+// that declares `closedStates` the write side also reads the requests that
+// carry the mark (`unjudged_since`): a decision of an approval the check
+// stamped, whose sequel nobody has judged yet. Such a request holds its record
+// and the record's direct `master_detail` lines as a pending request under a
+// locking node does, with the passes D5 gives the hold:
+//
+//  - a system context, and a write that carries only the mirror field (the
+//    record lock's own caller-level passes, unchanged);
+//  - a write that carries a run of the approval: its root run is the one the
+//    request records (`flowRootRunId`, ADR-0162 Execution item 7), or it is
+//    one of the runs the request names;
+//  - the revise window: the hold stands only while the marked request is the
+//    approval's latest on the record, so a later returned request (its revise
+//    window), a later pending one (the pending lock's own rules) or an
+//    approval marked abandoned ends it, also where a mark was left behind;
+//  - the record's own delete, which this `beforeUpdate` guard never sees.
+//
+// A passage does not ask the node's `lockRecord`: the hold is the promise of
+// `closedStates`, not a node's choice. The approvals-family read
+// (`getRecordLock`, {@link recordHeldByLockingApproval} and its siblings) is
+// not touched and answers for a pending request only, as published.
+
+/** The key the approval's judgement leaves on a request's snapshot when it abandons the approval. */
+export const ABANDONED_SNAPSHOT_KEY = '__abandoned';
+
+/** Whether `row` carries the mark: it was decided, and what follows is not judged yet. */
+function carriesMark(row: any): boolean {
+  return row?.unjudged_since != null && row.unjudged_since !== '';
+}
+
+/** Whether `row`'s snapshot says its approval was abandoned. */
+function snapshotAbandoned(row: any): boolean {
+  return parseJson<Record<string, unknown>>(row?.node_config_json, {})[ABANDONED_SNAPSHOT_KEY] !== undefined;
+}
+
+/**
+ * Whether `objectName` declares `closedStates` with at least one closed value,
+ * read from the registry the engine validates writes against. A registry that
+ * cannot answer reads as "declares none", the same degradation the pending
+ * lock makes for bookkeeping it cannot read: this guard is global over every
+ * object.
+ */
+function declaresClosedStates(engine: Pick<MinimalEngine, 'getSchema'>, objectName: string): boolean {
+  let closed: unknown;
+  try {
+    closed = engine.getSchema?.(objectName)?.closedStates;
+  } catch {
+    return false;
+  }
+  if (!closed || typeof closed !== 'object' || Array.isArray(closed)) return false;
+  return Object.values(closed as Record<string, unknown>).some((v) => Array.isArray(v) && v.length > 0);
+}
+
+/**
+ * The marked requests on `recordIds` of `objectName` (or on any record of it,
+ * for `null`), where the object declares `closedStates`. A read that fails
+ * answers none, like {@link pendingRequestsForRecords}.
+ */
+async function passageRequestsFor(
+  engine: Pick<MinimalEngine, 'find' | 'getSchema'>,
+  objectName: string,
+  recordIds: ReadonlyArray<string | number> | null,
+): Promise<any[]> {
+  if (isApprovalBookkeepingObject(objectName) || !declaresClosedStates(engine, objectName)) return [];
+  if (recordIds !== null && recordIds.length === 0) return [];
+  const where: Record<string, unknown> = { object_name: objectName, unjudged_since: { $null: false } };
+  if (recordIds !== null) {
+    where.record_id = recordIds.length === 1 ? String(recordIds[0]) : { $in: recordIds.map(String) };
+  }
+  try {
+    const rows = await engine.find('sys_approval_request', {
+      where, limit: PENDING_LOCK_LIMIT + 1, context: { ...SYSTEM_CTX },
+    });
+    return Array.isArray(rows) ? rows : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The runs a write carries, as the engine stamped them on its provenance. */
+interface WriterRuns {
+  /** The run that makes the write (`flowRunId`). */
+  run?: string;
+  /** The root run of that run's tree (`flowRootRunId`). */
+  root?: string;
+}
+
+function writerRunsOf(ctx: any): WriterRuns {
+  const provenance = ctx?.provenance as { flowRunId?: unknown; flowRootRunId?: unknown } | undefined;
+  const run = typeof provenance?.flowRunId === 'string' && provenance.flowRunId ? provenance.flowRunId : undefined;
+  const root = run && typeof provenance?.flowRootRunId === 'string' && provenance.flowRootRunId
+    ? provenance.flowRootRunId
+    : undefined;
+  return { ...(run ? { run } : {}), ...(root ? { root } : {}) };
+}
+
+/**
+ * Whether the write is made by a run of the approval `marked` belongs to: its
+ * tree's root run is the one the request records, or the run is one the
+ * request names (the run that opened it, the root run, the run that carries
+ * its record).
+ */
+function writesAsApprovalRun(marked: any, writer: WriterRuns): boolean {
+  if (!writer.run) return false;
+  const root = marked?.root_run_id ? String(marked.root_run_id) : '';
+  if (root && writer.root === root) return true;
+  return [marked?.flow_run_id, marked?.root_run_id, marked?.record_run_id]
+    .some((id) => id != null && id !== '' && String(id) === writer.run);
+}
+
+/**
+ * Whether `marked`'s approval is still in the passage its decision began: the
+ * request is the approval's latest on its record, carries the mark, and the
+ * approval was not abandoned. A read that fails holds: a mark is known to
+ * stand.
+ */
+async function approvalInPassage(engine: Pick<MinimalEngine, 'find'>, marked: any): Promise<boolean> {
+  if (!carriesMark(marked) || snapshotAbandoned(marked)) return false;
+  if (!marked?.root_run_id) return true;
+  let rows: any[];
+  try {
+    const found = await engine.find('sys_approval_request', {
+      where: { root_run_id: marked.root_run_id, object_name: marked.object_name, record_id: marked.record_id },
+      fields: ['id', 'status', 'created_at', 'unjudged_since', 'node_config_json'],
+      limit: 500, context: { ...SYSTEM_CTX },
+    });
+    rows = Array.isArray(found) ? found : [];
+  } catch {
+    return true;
+  }
+  if (rows.some(snapshotAbandoned)) return false;
+  const at = (r: any): number => {
+    const t = new Date(r?.created_at ?? '').getTime();
+    return Number.isFinite(t) ? t : Number.NEGATIVE_INFINITY;
+  };
+  const latest = rows.reduce<any>((best, r) => (best === undefined || at(r) > at(best) ? r : best), undefined);
+  if (!latest) return true;
+  // Two requests opened in the same instant: one that is not marked (pending
+  // or returned) is the newer state of the approval.
+  const tied = rows.filter((r) => at(r) === at(latest));
+  return tied.every(carriesMark);
+}
+
+/**
+ * The hold's judgement of one marked request against one write: `true` where
+ * the write is refused. `changedFields` is the update's changed fields for the
+ * record itself, where a write that carries only the mirror field passes; a
+ * line write passes no field.
+ */
+async function passageHoldsAgainst(
+  engine: Pick<MinimalEngine, 'find'>,
+  marked: any,
+  writer: WriterRuns,
+  changedFields?: readonly string[],
+): Promise<boolean> {
+  if (writesAsApprovalRun(marked, writer)) return false;
+  if (changedFields) {
+    const mirror = parseJson<any>(marked?.node_config_json, {})?.approvalStatusField;
+    if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) return false;
+  }
+  return approvalInPassage(engine, marked);
+}
+
 /**
  * Narrow `candidates` (pending requests) to the ones whose record the caller's
  * predicate actually matches — asked of the engine as an intersection, so the
@@ -721,7 +889,10 @@ async function gatingRequests(
   objectName: string,
 ): Promise<any[]> {
   const byId = asIdList(ctx?.input?.id);
-  if (byId) return pendingRequestsForRecords(engine, objectName, byId);
+  if (byId) {
+    const pending = await pendingRequestsForRecords(engine, objectName, byId);
+    return withPassage(pending, await passageRequestsFor(engine, objectName, byId));
+  }
 
   // Predicate write. `where` is canonical here: the engine folds the `filter`
   // alias into it before hooks run (PD #12 — no consumer-side `?? filter`).
@@ -732,10 +903,14 @@ async function gatingRequests(
     : null;
 
   const namedIds = whereObj ? asIdList(whereObj.id) : null;
-  const candidates = namedIds
+  const pending = namedIds
     ? await pendingRequestsForRecords(engine, objectName, namedIds)
     : await pendingRequestsForObject(engine, objectName);
-  if (candidates === null) return [];          // bookkeeping unreadable — see the note above
+  // [ADR-0162 D5, "the hold"] The marked requests of a passage, on an object
+  // that declares `closedStates`, are candidates beside the pending ones.
+  const passage = await passageRequestsFor(engine, objectName, namedIds);
+  if (pending === null && passage.length === 0) return [];   // bookkeeping unreadable — see the note above
+  const candidates = withPassage(pending ?? [], passage);
   if (candidates.length === 0) return [];      // nothing locked in reach
   if (candidates.length > PENDING_LOCK_LIMIT) {
     lockedError(
@@ -748,6 +923,13 @@ async function gatingRequests(
   // The predicate was exactly the id list we already resolved against.
   if (namedIds && whereObj && Object.keys(whereObj).every((k) => k === 'id')) return candidates;
   return narrowToMatchedRecords(engine, objectName, rawWhere, candidates);
+}
+
+/** `pending` and then the marked requests of `passage` that are not among them. */
+function withPassage(pending: any[], passage: any[]): any[] {
+  if (passage.length === 0) return pending;
+  const seen = new Set(pending.map((r) => String(r?.id ?? '')));
+  return [...pending, ...passage.filter((r) => !seen.has(String(r?.id ?? '')))];
 }
 
 /**
@@ -816,19 +998,26 @@ export function bindApprovalLockHook(
     // session, and that shape is the one that used to die on its own lock
     // (#3712).
     const writerRun = (ctx?.provenance as any)?.flowRunId;
+    const writer = writerRunsOf(ctx);
 
     // Per-row verdict: the write is refused as soon as ONE touched record is
     // locked against it. Each request carries its own snapshotted policy, so a
     // multi-row write spanning two approvals is judged by each of them.
     for (const pending of gating) {
-      if (writerRun && pending?.flow_run_id && String(writerRun) === String(pending.flow_run_id)) continue;
+      if (pending?.status !== 'pending') {
+        // [ADR-0162 D5, "the hold"] A marked request of a passage: held
+        // whatever its node's `lockRecord`, with the hold's own passes.
+        if (!(await passageHoldsAgainst(engine, pending, writer, changedFields))) continue;
+      } else {
+        if (writerRun && pending?.flow_run_id && String(writerRun) === String(pending.flow_run_id)) continue;
 
-      const config = parseJson<any>(pending?.node_config_json, {});
-      if (!nodeConfigLocksRecord(config)) continue;
+        const config = parseJson<any>(pending?.node_config_json, {});
+        if (!nodeConfigLocksRecord(config)) continue;
 
-      // Allow when every changed field is the approval status mirror.
-      const mirror = config?.approvalStatusField;
-      if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) continue;
+        // Allow when every changed field is the approval status mirror.
+        const mirror = config?.approvalStatusField;
+        if (typeof mirror === 'string' && mirror && changedFields.every((f) => f === mirror)) continue;
+      }
 
       // ── The one END-USER sentence of the four (#18153) ─────────────
       // See the module docstring. The id and the API name are not deleted —
@@ -872,7 +1061,9 @@ export function bindApprovalLockHook(
 
       logger?.info?.(
         `[approvals] update refused RECORD_LOCKED: record '${recordId}' of '${object}' ` +
-        `is held by pending approval request '${String(pending?.id ?? '')}'`,
+        (pending?.status === 'pending'
+          ? `is held by pending approval request '${String(pending?.id ?? '')}'`
+          : `is held between two steps of its approval, after the decision of request '${String(pending?.id ?? '')}'`),
       );
       const sentence = recordLockRefusal(objectLabel, recordTitleOf(schema, asServed, recordId), locale, translate);
       lockedError(sentence, sentence);
@@ -1134,6 +1325,14 @@ export function bindDetailRowLockHook(
     const writerRun = (ctx?.provenance as any)?.flowRunId;
     const exempt = (pending: any) =>
       !!writerRun && !!pending?.flow_run_id && String(writerRun) === String(pending.flow_run_id);
+    // [ADR-0162 D5, "the hold"] The marked requests of a passage that hold a
+    // master against this write: a line write carries no mirror field.
+    const writer = writerRunsOf(ctx);
+    const holdingInPassage = async (marked: readonly any[]): Promise<any[]> => {
+      const out: any[] = [];
+      for (const m of marked) if (await passageHoldsAgainst(engine, m, writer)) out.push(m);
+      return out;
+    };
 
     // The end-user sentence naming the MASTER object (the record lock's own).
     const sentenceFor = (master: string): string => {
@@ -1152,7 +1351,10 @@ export function bindDetailRowLockHook(
     if (unresolved) {
       for (const e of edges) {
         const held = (await pendingRequestsForObject(engine, e.master)) ?? [];
-        const locking = held.filter((p) => nodeConfigLocksRecord(parseJson<unknown>(p?.node_config_json, {})) && !exempt(p));
+        const locking = [
+          ...held.filter((p) => nodeConfigLocksRecord(parseJson<unknown>(p?.node_config_json, {})) && !exempt(p)),
+          ...await holdingInPassage(await passageRequestsFor(engine, e.master, null)),
+        ];
         if (locking.length > 0) {
           lockedError(
             `cannot determine which '${e.master}' record a ${event} on its detail object '${object}' falls under, ` +
@@ -1164,11 +1366,16 @@ export function bindDetailRowLockHook(
     }
 
     for (const { master, id } of touched) {
-      const locking = (await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p));
+      const locking = [
+        ...(await lockingRequestsForRecords(engine, master, [id])).filter((p) => !exempt(p)),
+        ...await holdingInPassage(await passageRequestsFor(engine, master, [id])),
+      ];
       if (locking.length === 0) continue;
       logger?.info?.(
         `[approvals] ${event} on detail object '${object}' refused RECORD_LOCKED: its master '${master}' ` +
-        `record '${id}' is held by pending approval request '${String(locking[0]?.id ?? '')}'`,
+        (locking[0]?.status === 'pending'
+          ? `record '${id}' is held by pending approval request '${String(locking[0]?.id ?? '')}'`
+          : `record '${id}' is held between two steps of its approval, after the decision of request '${String(locking[0]?.id ?? '')}'`),
       );
       const sentence = sentenceFor(master);
       lockedError(sentence, sentence);

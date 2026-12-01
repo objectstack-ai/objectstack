@@ -615,6 +615,26 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
   flowRunId: z.string().optional(),
 
   /**
+   * Id of the ROOT run of the tree {@link flowRunId} belongs to: the run the
+   * tree was started on, at any depth of `subflow` children and `map` item
+   * runs below it (ADR-0162 Execution item 7, "The root run"). On a run with
+   * no parent it equals {@link flowRunId}. Server-constructed by the automation
+   * engine beside {@link flowRunId}, from the root run it stamps on every run
+   * of the tree, and carried wherever {@link flowRunId} is carried — never
+   * client-supplied. Absent where {@link flowRunId} is, and on a run the
+   * engine could not place in a tree.
+   *
+   * Provenance, NOT authorization, exactly like {@link flowRunId}. It exists so
+   * a hook can tell a write made by ANY run of one tree from an unrelated
+   * caller: the approvals plugin holds a record between two steps of an
+   * approval on an object that declares `closedStates`, and lets through the
+   * writes of that approval's own runs, which it knows by the root run its
+   * requests record (ADR-0162 D5, "the hold"). Surfaced to hooks as
+   * `HookContext.provenance.flowRootRunId`.
+   */
+  flowRootRunId: z.string().optional(),
+
+  /**
    * Suppress record-change AUTOMATION (autolaunched flow triggers:
    * record-after-insert / -update / -delete) for writes made under this
    * context. Lifecycle HOOKS still run (derived/default fields, validation).

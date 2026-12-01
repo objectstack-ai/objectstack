@@ -275,7 +275,7 @@ export interface ScriptContext {
    * (`@objectstack/spec/data`), which objectql's `buildProvenance()` stamps from
    * the server-built execution context on every write assembly site.
    *
-   * Projected to the three declared members, each copied only in its declared
+   * Projected to the declared members, each copied only in its declared
    * shape (a string) and absent otherwise; the whole key is ABSENT when none
    * survives, which is what the engine face carries on a write with no origin
    * (a plain REST write). Read it as `ctx.provenance?.flowRunId`.
@@ -290,6 +290,7 @@ export interface ScriptContext {
    */
   provenance?: {
     flowRunId?: string;
+    flowRootRunId?: string;
     attributedUserId?: string;
     performedByClientId?: string;
     performedByAgentId?: string;

@@ -87,6 +87,7 @@ import {
 } from './engine-top-level.js';
 import type { OperationContext, ReferentialClearOption, StoredExpressionServing } from './engine-top-level.js';
 import { REFERENTIAL_CLEAR_OPTION } from './engine-top-level.js';
+import { judgeClosedStateByIdWrite, judgeClosedStatePredicateWrite } from './closed-state-lock.js';
 import { ObjectQLStatics as ObjectQL } from './engine.js';
 import type { ObjectQL as ObjectQLClass } from './engine.js';
 import { attachRuleMessageRendering } from './engine-rule-message-rendering.js';
@@ -136,6 +137,10 @@ export interface UpdateHost {
   inAfterAbortUnit: ObjectQLClass['inAfterAbortUnit'];
   invalidateOrganizationProbe: ObjectQLClass['invalidateOrganizationProbe'];
   readonly logger: ObjectQLClass['logger'];
+  /** [ADR-0162 D10] The caller's read door on a named master (the closed-state lock). */
+  masterDetailHeadersCallerReads: ObjectQLClass['masterDetailHeadersCallerReads'];
+  /** [ADR-0162 D4] The tenancy posture, read by the closed-state lock's line probe. */
+  resolveEnginePosture: ObjectQLClass['resolveEnginePosture'];
   mediaValueShapeStrictFor: ObjectQLClass['mediaValueShapeStrictFor'];
   opensAfterAbortUnit: ObjectQLClass['opensAfterAbortUnit'];
   permissionResolution: ObjectQLClass['permissionResolution'];
@@ -171,7 +176,7 @@ export interface UpdateHost {
 /** The bodies of the "Update" section of `ObjectQL`: a stateless facet, called by the class's stubs. */
 export class UpdateFacet {
   /** The body of `ObjectQL#update`; the method's docblock there is its contract. */
-  static async update(this: Pick<UpdateHost, '_registry' | 'admittedViolationSink' | 'assertBulkPerRowHookBudget' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildReferentialFieldClear' | 'buildSession' | 'buildUser' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'hasHooksFor' | 'homeAmountServing' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'priorMasterIdsCallerReads' | 'projectHomeAmountsOntoPatch' | 'publishBulkDataEvent' | 'publishDataEvent' | 'readUpdatePriorRow' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParent' | 'resolveMasterDetailParents' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'settleMasterDetailLanding' | 'summaryDescriptorsReadByRules' | 'summaryForeignKeyColumns' | 'triggerHooks' | 'update' | 'updateByIdExpecting' | 'validationMessageContext' | 'valueShapeStrictFor' | 'withResolvedWhere'>, object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions): Promise<Record<string, any> | number | null> {
+  static async update(this: Pick<UpdateHost, '_registry' | 'admittedViolationSink' | 'assertBulkPerRowHookBudget' | 'assertReferencesResolve' | 'assertWriteAllowed' | 'buildDriverOptions' | 'buildEvalUser' | 'buildHookApi' | 'buildPerRowAfterContexts' | 'buildProvenance' | 'buildReferentialFieldClear' | 'buildSession' | 'buildUser' | 'dispatchPerRowBeforeHooks' | 'dispatchUnscopedMultiWriteHooks' | 'encryptSecretFields' | 'enforceTransactionOrigin' | 'executeWithMiddleware' | 'facade' | 'formulaFaultSink' | 'formulaOptionLabels' | 'getDriver' | 'getSchema' | 'hasHooksFor' | 'homeAmountServing' | 'inAfterAbortUnit' | 'invalidateOrganizationProbe' | 'logger' | 'masterDetailHeadersCallerReads' | 'mediaValueShapeStrictFor' | 'opensAfterAbortUnit' | 'permissionResolution' | 'persistSecretRows' | 'priorMasterIdsCallerReads' | 'projectHomeAmountsOntoPatch' | 'publishBulkDataEvent' | 'publishDataEvent' | 'readUpdatePriorRow' | 'realtimeService' | 'recomputeSummaries' | 'refuseEmptyPasswordFields' | 'relatedSchemaOf' | 'releaseSecretHandles' | 'resolveFormulaPermissions' | 'resolveFormulaRelated' | 'resolveMasterDetailParent' | 'resolveMasterDetailParents' | 'resolveEnginePosture' | 'resolveObjectName' | 'resolveOptionPermissions' | 'resolvePredicateRelated' | 'settleMasterDetailLanding' | 'summaryDescriptorsReadByRules' | 'summaryForeignKeyColumns' | 'triggerHooks' | 'update' | 'updateByIdExpecting' | 'validationMessageContext' | 'valueShapeStrictFor' | 'withResolvedWhere'>, object: string, data: any, options?: EngineUpdateOptions & WriteObservabilityOptions): Promise<Record<string, any> | number | null> {
      object = this.resolveObjectName(object);
      // [#22782, #34412] An aborting `afterUpdate`, or a refusal after a `beforeUpdate` hook's
      // `ctx.api` write, rolls this write back with it — see `opensAfterAbortUnit`.
@@ -939,6 +944,16 @@ export class UpdateFacet {
            // permanently true here: it states the invariant, and the invariant
            // outlives this call site.
            if (priorRecord) hookContext.previous = coerceBooleanFields(updateSchema as any, priorRecord as any) as any;
+           // [ADR-0162 D4, D10] The closed-state lock, on the row as stored:
+           // after the permission and row-access gates (the middleware chain
+           // has answered) and before the before-phase hooks, so a write
+           // refused for its own record or its own master runs no app hook.
+           // Judged by the keys the write carries — the payload as the chain
+           // left it, the keys the hide pass withheld from the hooks included.
+           await judgeClosedStateByIdWrite.call(this, {
+             object, verb: 'update', prior: priorRecord, context: opCtx.context, referentialClear,
+             payload: { ...(readonlyHiddenFromHooks ?? {}), ...((opCtx.data as Record<string, unknown> | null | undefined) ?? {}) },
+           });
            // [#24619] The stored computed fields over the stored row merged
            // with the caller's patch, BEFORE the beforeUpdate hooks, so a hook
            // sees the expression's value over the PRE-strip row. That is not
@@ -1009,6 +1024,32 @@ export class UpdateFacet {
                    `write reaches only the rows this caller may edit).`,
                );
            }
+           const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
+           readPriorRows = async () => {
+               if (!priorRowsRead) {
+                   priorRowsRead = true;
+                   // [#21613] The matched rows' pre-images, shaped like the
+                   // by-id prior read: each per-row `afterUpdate` composes its
+                   // `result` from one of them, so both sides stay declared.
+                   priorRows = rowsWithDeclaredColumnsOnly(
+                     (await driver.find(object, ast, preOpts) as Record<string, unknown>[]) ?? [],
+                     declaredColumnSet(updateSchema),
+                   );
+               }
+               return priorRows;
+           };
+
+           // [ADR-0162 D4, D10] The closed-state lock over every row the
+           // composed predicate reaches, whole, before any hook runs (the
+           // unscoped-multi dispatch below included) and any row is written:
+           // one existence probe on the store, or the one read of the matched
+           // rows (`readPriorRows`, the memo) where the store cannot run the
+           // line probe.
+           await judgeClosedStatePredicateWrite.call(this, {
+             object, verb: 'update', ast, driverOptions: preOpts, context: opCtx.context,
+             payload: { ...(readonlyHiddenFromHooks ?? {}), ...((opCtx.data as Record<string, unknown> | null | undefined) ?? {}) },
+             readMatchedRows: readPriorRows,
+           });
            // [#9974] The unscoped-multi shape check, BEFORE the matched-row
            // read — `delete()`'s twin (#9719), verbatim in condition, slot and
            // placement, because the two branches answer the same question about
@@ -1041,20 +1082,6 @@ export class UpdateFacet {
                await dispatchHooksExplainingWithheldReadonly(readonlyHiddenFromHooks, 'beforeUpdate',
                  () => this.dispatchUnscopedMultiWriteHooks('beforeUpdate', object, hookContext));
            }
-           const preOpts = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
-           readPriorRows = async () => {
-               if (!priorRowsRead) {
-                   priorRowsRead = true;
-                   // [#21613] The matched rows' pre-images, shaped like the
-                   // by-id prior read: each per-row `afterUpdate` composes its
-                   // `result` from one of them, so both sides stay declared.
-                   priorRows = rowsWithDeclaredColumnsOnly(
-                     (await driver.find(object, ast, preOpts) as Record<string, unknown>[]) ?? [],
-                     declaredColumnSet(updateSchema),
-                   );
-               }
-               return priorRows;
-           };
 
            // The demand is uniform across hooks and asked PER OBJECT: it is
            // NOT keyed on whether any condition mentions `previous`, which the

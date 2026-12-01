@@ -15,7 +15,8 @@ import { OWNERSHIP_QUEUE_SERVICE } from '@objectstack/spec/contracts';
 import { assembleMetadataProtocol, isServedOverrideRowOf } from '@objectstack/metadata-protocol';
 import { installedManifestsOf, isTenantAuthored, readLegacyOrganizationRows } from '@objectstack/metadata-core';
 import type { MetadataAuthoringChannel } from '@objectstack/metadata-protocol';
-import { Plugin, PluginContext } from '@objectstack/core';
+import { Plugin, PluginContext, isServiceNotRegisteredError } from '@objectstack/core';
+import { SECURITY_SERVICE_REGISTERED_SLOT } from './closed-state-lock.js';
 import { resolveArtifactPackageEntries, artifactPackageId, declaredDependencyIds, readDeploymentOrgScopingEntitlement } from '@objectstack/core';
 // [ADR-0130 D4] The residual rule's decision half — which top-level items of a
 // multi-package stack no body declares, and the id they take. See
@@ -561,6 +562,40 @@ export const OBJECTQL_DRIVERS_READY_HOOK = 'objectql:drivers-ready';
  */
 export const OBJECTQL_SCHEMA_SYNCED_HOOK = 'objectql:schema-synced';
 
+/**
+ * [ADR-0162 D8] Whether a `security` service is registered on the plugin's
+ * kernel, read without building one: `false` only when nothing is registered
+ * under the name, `true` for every other answer (the answer that names no
+ * title in a closed-state refusal).
+ *  - The sync accessor returns it, or the context's service map holds the
+ *    name: registered.
+ *  - The sync accessor refuses a service registered as a factory and not yet
+ *    built with "is async" (the message the kernel keeps verbatim for callers
+ *    that match on it): registered, and the probe does not build it.
+ *  - Otherwise the kernel's async accessor draws the line with the branded
+ *    "never registered" rejection (`isServiceNotRegisteredError`), given
+ *    before anything is built; any other answer is registered.
+ *  - A host with no async accessor (`LiteKernel`) has no factories, so "not
+ *    registered" is the only fault its sync accessor reports.
+ */
+async function securityServiceRegistered(ctx: PluginContext): Promise<boolean> {
+  try {
+    ctx.getService<unknown>('security');
+    return true;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('is async')) return true;
+  }
+  if (ctx.getServices().has('security')) return true;
+  const kernel = ctx.getKernel?.() as { getServiceAsync?: <S>(name: string) => Promise<S> } | undefined;
+  if (typeof kernel?.getServiceAsync !== 'function') return false;
+  try {
+    await kernel.getServiceAsync<unknown>('security');
+    return true;
+  } catch (err) {
+    return !isServiceNotRegisteredError(err);
+  }
+}
+
 export class ObjectQLPlugin implements Plugin {
   name = 'com.objectstack.engine.objectql';
   type = 'objectql' as const;
@@ -923,6 +958,12 @@ export class ObjectQLPlugin implements Plugin {
     // `$in: []` (fail closed); a throw — the in-repo kernels' answer for a
     // name nothing registered — is one of them.
     (this.ql as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_SOURCE_SLOT] = () => ctx.getService('security');
+    // [ADR-0162 D8] Beside the source, a probe that answers whether a
+    // `security` service is registered at all (SECURITY_SERVICE_REGISTERED_SLOT).
+    // Only the closed-state refusal's title rule reads it, and only when the
+    // source above throws; it builds no service, so every other reader of the
+    // source answers as before.
+    (this.ql as unknown as Record<symbol, unknown>)[SECURITY_SERVICE_REGISTERED_SLOT] = () => securityServiceRegistered(ctx);
     // [ADR-0142 D5] The assignment seam reads the ownership-queue service the
     // same way: a source, resolved at use. ⛔ `ownership-queue`, never the job
     // queue's `queue`.

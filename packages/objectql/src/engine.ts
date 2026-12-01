@@ -4928,10 +4928,10 @@ export class ObjectQL implements IObjectQLEngine {
     ids: ReadonlyArray<string | number>,
     context?: ExecutionContext,
     depth = 0,
-    onCollected?: (set: CascadeDeleteSet) => Promise<void>,
+    onCollected?: (set: CascadeDeleteSet) => Promise<void>, named?: ReadonlyArray<string | number>, // [ADR-0162 D8] the ids the delete named
   ): Promise<void> {
     // [#29986 codemod] The body moved to `engine-cascade-planning.ts`, its docblock with it (see `CascadePlanningHost`).
-    return CascadePlanningFacet.cascadeDeleteRelations.call(cascadePlanningHost.of(this), object, ids, context, depth, onCollected);
+    return CascadePlanningFacet.cascadeDeleteRelations.call(cascadePlanningHost.of(this), object, ids, context, depth, onCollected, named);
   }
 
   /**
@@ -5827,7 +5827,7 @@ export class ObjectQL implements IObjectQLEngine {
       refuseRestrictsInsideOwnCascade: (...a) => engine.refuseRestrictsInsideOwnCascade(...a),
       resolveObjectName: (...a) => engine.resolveObjectName(...a),
       update: (...a) => engine.update(...a),
-      walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a),
+      walkReferencingRelations: (...a) => engine.walkReferencingRelations(...a), buildDriverOptions: (...a) => engine.buildDriverOptions(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), facade: engine, validationMessageContext: (...a) => engine.validationMessageContext(...a), // [ADR-0162 D6, D8]
     }));
     compatibilitySectionHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -5900,7 +5900,7 @@ export class ObjectQL implements IObjectQLEngine {
       transaction: (...a) => engine.transaction(...a),
       triggerHooks: (...a) => engine.triggerHooks(...a),
       warnCascadeNotAtomic: (...a) => engine.warnCascadeNotAtomic(...a),
-      withResolvedWhere: (...a) => engine.withResolvedWhere(...a),
+      withResolvedWhere: (...a) => engine.withResolvedWhere(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), validationMessageContext: (...a) => engine.validationMessageContext(...a), // [ADR-0162 D8, D10]
     }));
     findHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -6019,7 +6019,7 @@ export class ObjectQL implements IObjectQLEngine {
       update: (...a) => engine.update(...a),
       validationMessageContext: (...a) => engine.validationMessageContext(...a),
       valueShapeStrictFor: (...a) => engine.valueShapeStrictFor(...a),
-      warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a),
+      warnAutonumberReadersUnserved: (...a) => engine.warnAutonumberReadersUnserved(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
     middlewareAndContextHost.install((engine) => ({
       get _registry() { return engine._registry; },
@@ -6257,7 +6257,7 @@ export class ObjectQL implements IObjectQLEngine {
       updateByIdExpecting: (...a) => engine.updateByIdExpecting(...a),
       validationMessageContext: (...a) => engine.validationMessageContext(...a),
       valueShapeStrictFor: (...a) => engine.valueShapeStrictFor(...a),
-      withResolvedWhere: (...a) => engine.withResolvedWhere(...a),
+      withResolvedWhere: (...a) => engine.withResolvedWhere(...a), masterDetailHeadersCallerReads: (...a) => engine.masterDetailHeadersCallerReads(...a), resolveEnginePosture: () => engine.resolveEnginePosture(), // [ADR-0162 D10]
     }));
   }
 }

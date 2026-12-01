@@ -70,6 +70,7 @@ const result = BaseEngineOptionsSchema.parse(data);
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -128,6 +129,7 @@ Options for DataEngine.aggregate operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -184,6 +186,7 @@ Options for DataEngine.count operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -241,6 +244,7 @@ Options for DataEngine.delete operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -320,6 +324,7 @@ Options for DataEngine.insert operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -382,6 +387,7 @@ Query options for IDataEngine.find() operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -470,6 +476,7 @@ Options for DataEngine.update operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -547,6 +554,7 @@ QueryAST-aligned options for DataEngine.aggregate operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -636,6 +644,7 @@ QueryAST-aligned options for DataEngine.count operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -707,6 +716,7 @@ QueryAST-aligned options for DataEngine.delete operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -773,6 +783,7 @@ QueryAST-aligned query options for IDataEngine.find() operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
@@ -867,6 +878,7 @@ QueryAST-aligned options for DataEngine.update operations
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
+| **flowRootRunId** | `string` | optional |  |
 | **skipTriggers** | `boolean` | optional |  |
 | **skipAutomations** | `boolean` | optional |  |
 | **seedReplay** | `boolean` | optional |  |
