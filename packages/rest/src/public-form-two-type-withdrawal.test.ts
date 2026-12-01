@@ -401,6 +401,18 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     await b.saveInto('form', PAIR, formItem(true, overrides));
     await closedOnBothDoors(b);
   });
+
+  it('narrowing only, the 19 twin: a form the base\'s `form` item withdraws stays closed under an open `form` override (ablate: the `form` half)', async () => {
+    const b = await booted({ forms: [formItem(false)] });
+    await closedOnBothDoors(b);
+    await b.install(PAIR);
+    await b.saveInto('form', PAIR, formItem(true, overrides));
+    // The premise: the effective read serves the pair's open override at the
+    // base's address, so the base's own document alone keeps the form closed.
+    const served = ((await b.protocol.getMetaItems({ type: 'form' })).items as any[]).filter((f) => f?.name === NAME);
+    expect(served.map((f) => [f._packageId, f.sharing?.allowAnonymous])).toEqual([[BASE, true]]);
+    await closedOnBothDoors(b);
+  });
 });
 
 describe('[ADR-0159 ruled question 3 = A] a `form` left open on an address another form holds is refused', () => {
