@@ -4432,13 +4432,28 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-email/src/email-plugin.attachment-storage.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-email/src/email-plugin.outbox-sweep.test.ts",
       "verb": "delete",
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-email/src/email-plugin.outbox-sweep.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-email/src/email-plugin.queue-delivery.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-email/src/email-plugin.queue-delivery.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -6329,6 +6344,11 @@
     {
       "file": "packages/services/service-queue/src/job-queue-retention.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-queue/src/job-queue-retention.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

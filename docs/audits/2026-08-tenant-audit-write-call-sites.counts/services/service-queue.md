@@ -14,24 +14,24 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 13 |
-| Object name statically decidable | 13 |
+| Write call sites | 12 |
+| Object name statically decidable | 12 |
 | Object name chosen at run time | 0 |
 | Object name spelled inline | 0 |
-| Object name spelled through a `const` | 13 |
+| Object name spelled through a `const` | 12 |
 | Object name is an `object: string` parameter | 0 |
 | Object name is some other run-time expression | 0 |
-| Against a tenancy-enabled object | 13 |
+| Against a tenancy-enabled object | 12 |
 | Against an object declaring tenancy off | 0 |
-| Threading a tenant context | 13 |
+| Threading a tenant context | 12 |
 | Provably carrying none (options read, no context key) | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
 | Threading a decidably elevated (`isSystem`) context | 0 |
 | Threading a decidably non-elevated context | 0 |
-| Threading a context of undecidable elevation | 13 |
-| Receiver carried a readable engine type | 13 |
+| Threading a context of undecidable elevation | 12 |
+| Receiver carried a readable engine type | 12 |
 | Receiver erased, placed by the object NAME | 0 |
 | Receiver erased, placed by an `object: string` PARAMETER | 0 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
@@ -49,4 +49,4 @@ a row or a number here — fix the code, or the census, and regenerate.
 |---|---|---|---|---|---:|
 | `packages/services/service-queue/src/db-queue-adapter.ts` | `delete` | `sys_job_queue` | enabled | context, elevation undecidable | 2 |
 | `packages/services/service-queue/src/db-queue-adapter.ts` | `insert` | `sys_job_queue` | enabled | context, elevation undecidable | 1 |
-| `packages/services/service-queue/src/db-queue-adapter.ts` | `update` | `sys_job_queue` | enabled | context, elevation undecidable | 10 |
+| `packages/services/service-queue/src/db-queue-adapter.ts` | `update` | `sys_job_queue` | enabled | context, elevation undecidable | 9 |
