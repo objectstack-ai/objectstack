@@ -426,12 +426,13 @@ describe('the action face rebinds a renamed parameter onto the wrapper binding a
   });
 
   it('rebinds a renamed or destructured first parameter to `input`', async () => {
-    for (const [src, prologue] of [
-      ['async (args, ctx) => { ctx.log.info(args.note) }', 'var args = input;'],
-      ['async ({ note }, ctx) => { ctx.log.info(note) }', 'var { note } = input;'],
+    // Only the first parameter is rebound: the second, already `ctx`, gets no `var ctx = ctx;`.
+    for (const [src, source] of [
+      ['async (args, ctx) => { ctx.log.info(args.note) }', 'var args = input; ctx.log.info(args.note) '],
+      ['async ({ note }, ctx) => { ctx.log.info(note) }', 'var { note } = input; ctx.log.info(note) '],
     ] as const) {
       const ext = lowerAction(target(src));
-      expect(ext.source.startsWith(prologue)).toBe(true);
+      expect(ext.source).toBe(source);
       expect(ext.capabilities).toEqual(['log']);
       const run = actionCtx();
       await runLoweredAction(ext.source, { note: 'n' }, run.ctx);
