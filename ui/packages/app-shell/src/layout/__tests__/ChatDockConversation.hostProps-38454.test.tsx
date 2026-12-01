@@ -42,6 +42,7 @@ vi.mock('../../console/ai/AiChatPage', () => ({
     conversationId?: string;
     hideHeader?: boolean;
     emptyConversation?: unknown;
+    openLinksInNewTab?: boolean;
     pendingFirstMessageRef: { current: { content: string } | null };
     ensureConversation?: () => unknown;
   }) => (
@@ -51,6 +52,7 @@ vi.mock('../../console/ai/AiChatPage', () => ({
       data-conversation={props.conversationId ?? ''}
       data-hide-header={String(Boolean(props.hideHeader))}
       data-empty-conversation={String(props.emptyConversation !== undefined)}
+      data-new-tab={String(props.openLinksInNewTab)}
     >
       <button type="button" data-testid="pane-send" onClick={() => void props.ensureConversation?.()} />
     </div>
@@ -167,5 +169,28 @@ describe('ChatDockConversation pinnedAgent (objectstack#38454)', () => {
     const reads = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
     expect(reads.filter((url) => url.endsWith('/conversations/unserved_agent'))).toEqual([]);
     expect(onTargetChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ChatDockConversation openLinksInNewTab (objectstack#38463)', () => {
+  it('the drawer passes none: the pane keeps same-tab links (ui ADR-0057 A3)', async () => {
+    renderDrawer({ agent: 'ask', fresh: true });
+    expect(await screen.findByTestId('chat-pane')).toHaveAttribute('data-new-tab', 'undefined');
+  });
+
+  it('a host that passes it hands it to the pane', async () => {
+    render(
+      <MemoryRouter initialEntries={['/apps/crm_app']}>
+        <ChatDockConversation
+          userId="u1"
+          apiBase={API}
+          presentation="full"
+          target={{ agent: 'ask', fresh: true }}
+          onTargetChange={vi.fn()}
+          openLinksInNewTab
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByTestId('chat-pane')).toHaveAttribute('data-new-tab', 'true');
   });
 });
