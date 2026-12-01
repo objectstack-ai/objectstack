@@ -5,10 +5,14 @@
  * posture cannot take anonymous intake for.
  *
  * Both anonymous form doors withhold such a form, and the administrator's read
- * of the view states why (`@objectstack/rest`). This is the publish half: the
+ * of the form states why (`@objectstack/rest`). This is the publish half: the
  * author who saves or publishes the form is told on the 2xx, as ONE `warning`
  * advisory located at the form's `sharing` and carrying the admin read's
  * reason — the same `@objectstack/metadata-core` export, so the same bytes.
+ *
+ * [ADR-0159 D7] From protocol 19 a form is a `form` item and a `view` holds
+ * lists only, so the advisory judges `form` writes alone: a `view` body that
+ * holds a form is refused at the spec parse the save door runs first.
  *
  * Harness: none. `evaluateRuntimeAuthoringGate` is pure — the posture in force
  * and the object universe arrive as arguments. The end-to-end rows through
@@ -41,25 +45,23 @@ const inquiry = (extra: Record<string, unknown> = {}) => ({
     ...extra,
 });
 
-/** The showcase's contact form: a container whose public form is `formViews.contact`. */
-const contactContainer = (sharing: Record<string, unknown> = SHARING) => ({
-    list: { type: 'grid', data: { provider: 'object', object: 'showcase_inquiry' }, columns: [{ field: 'name' }] },
-    formViews: {
-        contact: {
-            type: 'simple',
-            data: { provider: 'object', object: 'showcase_inquiry' },
-            sections: [{ name: 'about', fields: [{ field: 'name' }, { field: 'email' }] }],
-            sharing,
-        },
-    },
+const FORM = 'showcase_inquiry.contact';
+
+/** The showcase's contact form, as protocol 19 ships it: a `form` item named `OBJECT.KEY`. */
+const contactForm = (sharing: Record<string, unknown> = SHARING) => ({
+    name: FORM,
+    object: 'showcase_inquiry',
+    type: 'simple',
+    sections: [{ name: 'about', fields: [{ field: 'name' }, { field: 'email' }] }],
+    sharing,
 });
 
 const judge = (over: Partial<Parameters<typeof evaluateRuntimeAuthoringGate>[0]> = {}) =>
     evaluateRuntimeAuthoringGate({
-        type: 'view',
-        name: 'showcase_inquiry',
+        type: 'form',
+        name: FORM,
         state: 'active',
-        body: contactContainer(),
+        body: contactForm(),
         objects: [inquiry()],
         tenancyPostureInForce: 'isolated',
         ...over,
@@ -78,20 +80,25 @@ describe('#21476 — public-form intake advisory (pure gate)', () => {
             expect(verdict.advisories[0]).toEqual({
                 severity: 'warning',
                 rule: PUBLIC_FORM_INTAKE_UNAVAILABLE,
-                where: `view "showcase_inquiry" · public form "/forms/${SLUG}"`,
-                path: 'views[0].formViews.contact.sharing',
+                where: `form "${FORM}" · public form "/forms/${SLUG}"`,
+                path: 'forms[0].sharing',
                 message: anonymousFormIntakeUnavailableMessage(SLUG, facts),
                 hint: anonymousFormIntakeUnavailableRemedy(facts),
             });
         });
     }
 
-    it('locates each form shape at its own sharing: nested form, flattened form item', () => {
-        const nested = { form: { data: { object: 'showcase_inquiry' }, sharing: SHARING } };
-        expect(intakeAdvisories(judge({ body: nested })).map((a) => a.path)).toEqual(['views[0].form.sharing']);
-        const flat = { name: 'showcase_inquiry.contact', viewKind: 'form', object: 'showcase_inquiry', config: { sharing: SHARING } };
-        expect(intakeAdvisories(judge({ name: 'showcase_inquiry.contact', body: flat })).map((a) => a.path))
-            .toEqual(['views[0].config.sharing']);
+    it('[ADR-0159 D7] judges form writes only: the old view shapes of the same open form raise nothing', () => {
+        // The shapes a `view` held a form in before protocol 19: the save door
+        // refuses each at its spec parse, so none reaches this gate on a save.
+        const shapes = [
+            { formViews: { contact: { data: { object: 'showcase_inquiry' }, sharing: SHARING } } },
+            { form: { data: { object: 'showcase_inquiry' }, sharing: SHARING } },
+            { name: FORM, viewKind: 'form', object: 'showcase_inquiry', config: { sharing: SHARING } },
+        ];
+        for (const body of shapes) expect(intakeAdvisories(judge({ type: 'view', body })), JSON.stringify(body)).toEqual([]);
+        // Control: the same form as a `form` item is judged.
+        expect(intakeAdvisories(judge()).map((a) => a.path)).toEqual(['forms[0].sharing']);
     });
 
     it('a pending object in the same batch is judged by its EFFECTIVE schema (no declared organization_id)', () => {
@@ -104,9 +111,9 @@ describe('#21476 — public-form intake advisory (pure gate)', () => {
         ['an object declared tenancy: { enabled: false }', { objects: [inquiry({ tenancy: { enabled: false } })] }],
         ["the 'single' posture (a degraded walled request reads single in force)", { tenancyPostureInForce: 'single' }],
         ['no tenancy service (no posture in force)', { tenancyPostureInForce: undefined }],
-        ['a form withdrawn from anonymous intake', { body: contactContainer({ ...SHARING, allowAnonymous: false }) }],
+        ['a form withdrawn from anonymous intake', { body: contactForm({ ...SHARING, allowAnonymous: false }) }],
         ['a draft save (drafts are never gated, #4463 D1)', { state: 'draft' }],
-        ['a non-view write', { type: 'page', body: { name: 'landing', kind: 'html', source: '<div />' } }],
+        ['a non-form write', { type: 'page', body: { name: 'landing', kind: 'html', source: '<div />' } }],
     ])('CONTROL — %s: no advisory', (_label, over) => {
         const verdict = judge(over);
         expect(verdict.error).toBeNull();
@@ -117,10 +124,11 @@ describe('#21476 — public-form intake advisory (pure gate)', () => {
         expect(intakeAdvisories(judge({ orgWallEnforced: true, tenancyPostureInForce: 'single' }))).toEqual([]);
     });
 
-    it('a refused view write discloses the rule among the rules that ran', () => {
+    it('[ADR-0159 D7] a refused view write does not list the rule among the rules that ran: it judges form writes only', () => {
         // A flattened list overlay sorting by a field the object does not have:
         // refused by the shared sort rule, so the verdict carries `rulesRun`.
         const verdict = judge({
+            type: 'view',
             name: 'showcase_inquiry.custom',
             body: {
                 name: 'showcase_inquiry.custom', object: 'showcase_inquiry', viewKind: 'list', type: 'grid',
@@ -129,6 +137,7 @@ describe('#21476 — public-form intake advisory (pure gate)', () => {
         });
         const err = verdict.error as { code?: string; status?: number; rulesRun?: string[] } | null;
         expect([err?.code, err?.status]).toEqual(['INVALID_METADATA', 422]);
-        expect(err?.rulesRun).toContain(PUBLIC_FORM_INTAKE_UNAVAILABLE);
+        expect(err?.rulesRun?.length).toBeGreaterThan(0);
+        expect(err?.rulesRun).not.toContain(PUBLIC_FORM_INTAKE_UNAVAILABLE);
     });
 });

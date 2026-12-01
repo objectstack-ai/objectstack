@@ -64,7 +64,6 @@ import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protoco
 // it reports TS7006 — one broken extension reading as two type errors in this
 // package's TEST_DEBT re-measure.
 import { RestServer } from './rest-server.js';
-import { projectedFormsOf } from '@objectstack/spec/ui';
 
 // Pay the first transform of `@objectstack/objectql`, which the route source
 // reaches through a dynamic `import()`, at MODULE LOAD rather than inside a
@@ -103,23 +102,24 @@ function stubEngine() {
 }
 
 /**
- * Save a view through the real `saveMetaItem` and return the body the
- * `sys_metadata` row holds — what a consumer of that row will read.
+ * Save a form through the real `saveMetaItem` and return the body the
+ * `sys_metadata` row holds — what a consumer of that row will read. From
+ * protocol 19 a form is its own type (ADR-0159 D7), so the save is a `form`
+ * save and the row is a `form` row.
  */
 async function persistedBody(name: string, item: unknown): Promise<any> {
     const { engine, rows } = stubEngine();
     const protocol = new ObjectStackProtocolImplementation(engine, () => new Map()) as any;
-    const result = await protocol.saveMetaItem({ type: 'view', name, item });
+    const result = await protocol.saveMetaItem({ type: 'form', name, item });
     expect(result.success, JSON.stringify(result)).toBe(true);
-    const row = rows.find((r) => r.type === 'view');
-    expect(row, 'the save persisted no view row').toBeDefined();
+    const row = rows.find((r) => r.type === 'form');
+    expect(row, 'the save persisted no form row').toBeDefined();
     return JSON.parse(row!.metadata);
 }
 
 // ─── the fixtures an author writes in Studio ────────────────────────────────
 
 const SHARING = { enabled: true, allowAnonymous: true, publicLink: '/forms/contact' };
-const DATA = { provider: 'object', object: 'lead' };
 
 /** The section every case declares. */
 const SECTION = {
@@ -128,17 +128,18 @@ const SECTION = {
 };
 
 /**
- * A public form saved from Studio as a `ViewItem` — `viewKind: 'form'` with the
- * form config under `config`. This is the shape `findPublicFormView` resolves
- * a stored public form through (its third branch), which is why the acceptance
- * surface is spelled here rather than on the flattened overlay.
+ * A public form saved from Studio. From protocol 19 that is a `form` item
+ * (ADR-0159 D7): the form body at the top level, bound by `object`, named
+ * `OBJECT.KEY`. Before 19 Studio saved it as a `ViewItem` with
+ * `viewKind: 'form'`, which the `view` door now refuses.
  */
 const studioForm = (sectionKey: 'groups' | 'sections') => ({
     name: 'lead.contact',
     object: 'lead',
-    viewKind: 'form',
     label: 'Contact us',
-    config: { type: 'simple', data: DATA, sharing: SHARING, [sectionKey]: [SECTION] },
+    type: 'simple',
+    sharing: SHARING,
+    [sectionKey]: [SECTION],
 });
 
 const leadObject = {
@@ -171,15 +172,16 @@ function mockRes() {
     return res;
 }
 
-/** Mount the real routes over a protocol that serves the STORED view body. */
-function routesOver(storedView: any) {
+/** Mount the real routes over a protocol that serves the STORED form body. */
+function routesOver(storedForm: any) {
     const createData = vi.fn().mockResolvedValue({ object: 'lead', id: 'rec_1', record: {} });
     const protocol: any = {
         getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
         getMetaTypes: vi.fn().mockResolvedValue([]),
         getMetaItems: vi.fn(async ({ type }: { type: string }) => {
-            if (type === 'form') return projectedFormsOf([storedView]);
-            if (type === 'view') return [storedView];
+            // [ADR-0159 D7] The `form` read serves the stored form; the `view` read holds no list here.
+            if (type === 'form') return [storedForm];
+            if (type === 'view') return [];
             if (type === 'object') return [leadObject];
             return [];
         }),
@@ -230,19 +232,16 @@ describe('#7134 a Studio-saved form authored with `groups` no longer degrades on
         // The claim under both routes above, stated directly: the fix is
         // that the ROW changed, not that `rest-server.ts` learned a second key.
         const stored = await persistedBody('lead.contact', studioForm('groups'));
-        expect(stored.config).not.toHaveProperty('groups');
-        expect(stored.config.sections).toEqual([SECTION]);
+        expect(stored).not.toHaveProperty('groups');
+        expect(stored.sections).toEqual([SECTION]);
     });
 
     it('an EMPTY `groups` folds to an empty `sections` — a declaration, still empty', async () => {
         // The row half of the empty-declaration guard below. Evidence: on revert
         // the row carries `groups: []` and no `sections` at all.
-        const stored = await persistedBody('lead.contact', {
-            ...studioForm('groups'),
-            config: { type: 'simple', data: DATA, sharing: SHARING, groups: [] },
-        });
-        expect(stored.config.sections).toEqual([]);
-        expect(stored.config).not.toHaveProperty('groups');
+        const stored = await persistedBody('lead.contact', { ...studioForm('groups'), groups: [] });
+        expect(stored.sections).toEqual([]);
+        expect(stored).not.toHaveProperty('groups');
     });
 });
 
@@ -274,13 +273,10 @@ describe('#7134 GUARD — a form authored with canonical `sections` is unaffecte
         // GUARD, green in BOTH directions: #6601 / #6920's refusal must survive
         // the fold. An empty `groups` folds to an empty `sections`, and an empty
         // declaration is an empty declaration either way — so this asserts ROUTE
-        // behaviour only. (An `expect(stored.config.sections).toEqual([])` here
+        // behaviour only. (An `expect(stored.sections).toEqual([])` here
         // would be fix-evidence under a guard's label; it lives in the evidence
         // block above, where reverse verification can read it correctly.)
-        const stored = await persistedBody('lead.contact', {
-            ...studioForm('groups'),
-            config: { type: 'simple', data: DATA, sharing: SHARING, groups: [] },
-        });
+        const stored = await persistedBody('lead.contact', { ...studioForm('groups'), groups: [] });
         const { resolve, submit, createData } = routesOver(stored);
 
         const readRes = mockRes();

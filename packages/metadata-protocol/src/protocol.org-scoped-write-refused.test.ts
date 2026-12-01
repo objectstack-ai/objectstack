@@ -51,7 +51,7 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 // `@objectstack/rest`), applied here to the protocol's real list reads.
 import { anonymousFormIntakeCandidates, anonymousFormIntakeWithdrawnIn } from '@objectstack/metadata-core';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
-import { expandViewContainer } from '@objectstack/spec/ui';
+import { expandViewContainer, formIntakeLayer, openFormAt } from '@objectstack/spec/ui';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 /**
@@ -408,25 +408,64 @@ describe('[ADR-0131 D6] no organization-scoped metadata write is accepted', () =
     });
 });
 
-describe('two packages shipping a view name', () => {
+/**
+ * The anonymous doors' own judgement at `slug` (`registerFormEndpoints` in
+ * `@objectstack/rest`), applied to the protocol's real reads, as protocol 19
+ * composes it: the candidates are the effective `form` list; the withdrawal
+ * layer is the effective and per-package lists of both `form` and `view`, the
+ * `view` list read with its stored old-shape forms (`getViewItemsWithStoredForms`).
+ * Answers every candidate the doors would serve: one the layer does not close.
+ */
+async function doorsServeAt(protocol: any, slug: string): Promise<Array<Record<string, any>>> {
+    const listOf = (r: any): any[] => (Array.isArray(r?.items) ? r.items : []);
+    const forms = listOf(await protocol.getMetaItems({ type: 'form' }));
+    const layer = formIntakeLayer({
+        forms: [...forms, ...listOf(await protocol.getMetaItemsPerPackage({ type: 'form' }))],
+        views: [
+            ...listOf(await protocol.getViewItemsWithStoredForms({})),
+            ...listOf(await protocol.getMetaItemsPerPackage({ type: 'view' })),
+        ],
+        unreadable: await protocol.getUnreadableFormBodies(),
+    });
+    return forms.filter((form) => openFormAt([form], layer, slug) !== null);
+}
+
+/**
+ * [ADR-0159] Two packages ship one form name. From protocol 19 a form is a
+ * `form` item, so each package ships `task.intake_form` as one. The `form`
+ * type takes no environment overlay, so a package's env-wide save of the
+ * name is refused (the managed seal); the withdrawal a release before 19
+ * stored as that package's `view` row of the name is still read, and still
+ * closes the form in every package.
+ */
+describe('two packages shipping a form name', () => {
     const NAME = 'task.intake_form';
     const LINK = '/forms/shared-intake';
-    const formView = (allowAnonymous: boolean, label = 'Intake') => ({
+    const sharing = (allowAnonymous: boolean) => ({ enabled: true, allowAnonymous, publicLink: LINK });
+    const formItem = (allowAnonymous: boolean, label = 'Intake') => ({
         name: NAME,
         label,
         object: 'task',
-        viewKind: 'form',
-        config: { sharing: { enabled: true, allowAnonymous, publicLink: LINK } },
+        type: 'simple',
+        sections: [{ label: 'Main', fields: ['title'] }],
+        sharing: sharing(allowAnonymous),
     });
-    const shippedA = { ...formView(true), _packageId: 'pkg_a' };
-    const shippedB = { ...formView(true), _packageId: 'pkg_b' };
+    /** The `view` row a release before 19 stored for a package's env-wide copy of the form. */
+    const storedFormView = (allowAnonymous: boolean, label = 'Intake') => ({
+        name: NAME, label, object: 'task', viewKind: 'form', config: { sharing: sharing(allowAnonymous) },
+    });
+    const shippedA = { ...formItem(true), _packageId: 'pkg_a', _provenance: 'package' };
+    const shippedB = { ...formItem(true), _packageId: 'pkg_b', _provenance: 'package' };
 
     /** Package A first in registry order: a lookup naming no package answers A's artifact. */
     function makeTwoPackageProtocol() {
         const { engine, rows } = makeStubEngine();
-        engine.registry.listItems = (type: string) => (type === 'view' ? [shippedA, shippedB] : []);
+        const listItems = engine.registry.listItems;
+        engine.registry.listItems = (type: string, packageId?: string) => (type === 'form'
+            ? [shippedA, shippedB].filter((f) => !packageId || f._packageId === packageId)
+            : listItems(type));
         engine.registry.getArtifactItem = (type: string, name: string, pkg?: string) => {
-            if (type !== 'view' || name !== NAME) return undefined;
+            if (type !== 'form' || name !== NAME) return undefined;
             return pkg === 'pkg_b' ? shippedB : shippedA;
         };
         const services = new Map<string, unknown>([['tenancy', { defaultOrgId: async () => 'org_a' }]]);
@@ -434,68 +473,66 @@ describe('two packages shipping a view name', () => {
         return { protocol, rows };
     }
 
-    /**
-     * [ADR-0131 C7] The env-wide read's copies of the view, where the doors
-     * find the form: the legacy organization read is deleted.
-     */
-    async function servedCopies(protocol: any): Promise<Array<Record<string, any>>> {
-        const envWide: any = await protocol.getMetaItems({ type: 'view' });
-        return (envWide.items as any[]).filter((v) => v?.name === NAME);
+    /** Each package's body of the form: the per-package `form` layer the doors judge withdrawals in. */
+    async function perPackageCopies(protocol: any): Promise<Array<Record<string, any>>> {
+        const layer: any = await protocol.getMetaItemsPerPackage({ type: 'form' });
+        return (layer.items as any[]).filter((f) => f?.name === NAME);
     }
 
-    /**
-     * The copies the anonymous doors would serve for the slug, by their own
-     * composition: open, and not withdrawn by any body of the view name in
-     * that same env-wide list.
-     */
-    async function doorsServe(protocol: any): Promise<Array<Record<string, any>>> {
-        const envWide: any = await protocol.getMetaItems({ type: 'view' });
-        const layer: unknown[] = envWide.items;
-        return (await servedCopies(protocol)).filter((view) => anonymousFormIntakeCandidates(view)
-            .some((c) => c.slug === 'shared-intake' && !anonymousFormIntakeWithdrawnIn(layer, view, c)));
-    }
-
-    it('the doors serve each package\'s shipped copy', async () => {
+    it('the doors serve the shipped form, and the per-package layer holds each package\'s copy', async () => {
         const { protocol } = makeTwoPackageProtocol();
-        const copies = await servedCopies(protocol);
-        expect(copies.map((v) => v.label)).toEqual(['Intake', 'Intake']);
-        expect(copies.map((v) => v._packageId).sort()).toEqual(['pkg_a', 'pkg_b']);
-        // Control: before any withdrawal the doors serve both copies.
-        expect(await doorsServe(protocol)).toHaveLength(2);
+        const copies = await perPackageCopies(protocol);
+        expect(copies.map((f) => f.label)).toEqual(['Intake', 'Intake']);
+        expect(copies.map((f) => f._packageId).sort()).toEqual(['pkg_a', 'pkg_b']);
+        // Control: before any withdrawal the doors serve the form.
+        expect((await doorsServeAt(protocol, 'shared-intake')).map((f) => f.name)).toContain(NAME);
     });
 
     for (const [order, withdrawing] of [['first', 'pkg_a'], ['second', 'pkg_b']] as const) {
         describe(`the package ${order} in registry order withdraws the name env-wide`, () => {
-            async function withdrawAfterSave() {
+            /**
+             * The 19 door refuses the package's env-wide `form` save of the
+             * name, and stores nothing; the withdrawal stands as the `view`
+             * row a release before 19 stored for that package.
+             */
+            async function withdrawnBeforeTheUpgrade() {
                 const { protocol, rows } = makeTwoPackageProtocol();
-                expect((await protocol.saveMetaItem({
-                    type: 'view', name: NAME, item: formView(false), packageId: withdrawing,
-                })).success).toBe(true);
+                const refusal = await protocol.saveMetaItem({
+                    type: 'form', name: NAME, item: formItem(false), packageId: withdrawing,
+                }).then(() => null, (e: any) => e);
+                expect({ code: refusal?.code, status: refusal?.status }).toEqual({ code: 'NOT_OVERRIDABLE', status: 403 });
+                expect(Array.from(rows.values()), 'the refused save stores nothing').toEqual([]);
+                rows.set(`view|${NAME}|active|${withdrawing}`, {
+                    id: `r_stored_${withdrawing}`, type: 'view', name: NAME, package_id: withdrawing,
+                    state: 'active', metadata: JSON.stringify(storedFormView(false)),
+                });
                 return { protocol, rows };
             }
 
-            it('the env-wide list the doors read holds the withdrawal beside the other package\'s body', async () => {
-                const { protocol } = await withdrawAfterSave();
-                const envWide: any = await protocol.getMetaItems({ type: 'view' });
-                const named = (envWide.items as any[]).filter((v) => v?.name === NAME)
-                    .map((v) => [v._packageId, v.config.sharing.allowAnonymous])
-                    .sort();
-                expect(named).toEqual([['pkg_a', withdrawing !== 'pkg_a'], ['pkg_b', withdrawing !== 'pkg_b']]);
+            it('the stored withdrawal is in the view layer the doors read, beside each package\'s open form', async () => {
+                const { protocol } = await withdrawnBeforeTheUpgrade();
+                const views: any = await protocol.getViewItemsWithStoredForms({});
+                const named = (views.items as any[]).filter((v) => v?.name === NAME)
+                    .map((v) => [v._packageId, v.config?.sharing?.allowAnonymous]);
+                expect(named).toEqual([[withdrawing, false]]);
+                expect((await perPackageCopies(protocol)).map((f) => [f._packageId, f.sharing.allowAnonymous]).sort())
+                    .toEqual([['pkg_a', true], ['pkg_b', true]]);
             });
 
             it('the doors serve no copy once one package withdraws the name', async () => {
-                const { protocol } = await withdrawAfterSave();
-                expect((await servedCopies(protocol)).map((v) => v._packageId).sort()).toEqual(['pkg_a', 'pkg_b']);
-                expect(await doorsServe(protocol)).toEqual([]);
+                const { protocol } = await withdrawnBeforeTheUpgrade();
+                expect((await perPackageCopies(protocol)).map((f) => f._packageId).sort()).toEqual(['pkg_a', 'pkg_b']);
+                expect(await doorsServeAt(protocol, 'shared-intake')).toEqual([]);
             });
 
             it('an organization-scoped save of the name is refused (no write is organization-scoped), and nothing changes', async () => {
-                const { protocol, rows } = await withdrawAfterSave();
+                const { protocol, rows } = await withdrawnBeforeTheUpgrade();
                 const before = Array.from(rows.values());
                 await expect(protocol.saveMetaItem({
-                    type: 'view', name: NAME, item: formView(true, 'Intake (org, again)'), organizationId: 'org_a',
+                    type: 'form', name: NAME, item: formItem(true, 'Intake (org, again)'), organizationId: 'org_a',
                 })).rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403, organizationId: 'org_a' });
                 expect(Array.from(rows.values())).toEqual(before);
+                expect(await doorsServeAt(protocol, 'shared-intake')).toEqual([]);
             });
         });
     }
