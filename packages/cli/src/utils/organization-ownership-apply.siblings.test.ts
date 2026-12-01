@@ -115,7 +115,7 @@ async function apply(warnings: string[] = []): Promise<OrganizationOwnershipAppl
       },
     },
     templates: { async find() { return undefined; } },
-    views: { async list() { return []; } },
+    forms: { async list() { return []; } },
     lock: { async verdict() { return { editable: true }; } },
     columnDrops,
     ledger: ledger(),

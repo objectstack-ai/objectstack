@@ -75,10 +75,9 @@ import type { DeclaredSharingRuleSkip } from '@objectstack/plugin-sharing';
  *  2a. `metadata-promotion` — rulings A on #22011 and #22008 (records
  *     6020163868, 6020151485): first every public-form withdrawal an
  *     organization saved is carried onto the environment, fail-closed (any
- *     organization's withdrawal wins), by writing it onto each active
- *     environment `view` of that name that still serves the form open,
- *     through the metadata door; the same predicate the anonymous doors
- *     judge by (`anonymousFormIntakeWithdrawnIn`) decides. A view a
+ *     organization's withdrawal wins), by writing it onto each served `form`
+ *     of that name that is still open, through the metadata door; the
+ *     anonymous doors' own layer (`formIntakeLayer`) decides. A form a
  *     read-only package ships takes it in that package's `.custom` pair,
  *     declared as the override of the base (ADR-0146 D1, D2, D3:
  *     {@link CustomizationPairPort}). Then, under
@@ -316,11 +315,6 @@ export function protocolCustomizationPairs(deps: {
       return { packageId, basedOn };
     },
   };
-}
-
-/** The env-wide `view` list the anonymous form doors read (every package's item of a name). */
-export interface ServedViewsPort {
-  list(): Promise<ReadonlyArray<Readonly<Record<string, unknown>>>>;
 }
 
 /**
@@ -699,17 +693,13 @@ export interface ApplyOptions {
   declaredWebhooks?: DeclaredWebhooksPort;
   /** [18.x step 5d] The schema door the NOT NULL step applies through. Absent, it applies nothing and says so. */
   notNull?: NotNullPort;
-  /** The served views, for carrying form withdrawals. */
-  views: ServedViewsPort;
   /**
-   * [ADR-0159 D7] The served `form` items, for carrying form withdrawals since
-   * protocol 19, where a form is its own item and no served view holds one.
-   * The command always composes it; absent, the carry judges the served views
-   * alone.
+   * [ADR-0159 D7] The served `form` items, for carrying form withdrawals: since
+   * protocol 19 a form is its own item and no served view holds one.
    */
-  forms?: ServedFormsPort;
+  forms: ServedFormsPort;
   /**
-   * The customization pair a withdrawal onto a read-only package's view is
+   * The customization pair a withdrawal onto a read-only package's form is
    * carried into. Absent, the carry saves naming the served package, and the
    * door's refusal of that save blocks.
    */
@@ -1627,38 +1617,29 @@ const authoredBodyOf = (item: Readonly<Record<string, unknown>>): Record<string,
 
 /**
  * Carry every organization-layer withdrawal onto the environment, fail-closed:
- * each view the environment serves (stored or from code, in every package)
- * whose name a withdrawing organization row shares, and which still serves the
- * withdrawn form open, takes the withdrawal (`sharing.enabled: false` on that
- * form), saved through the metadata door into its own package. The judgement
- * is the anonymous doors' own (`anonymousFormIntakeWithdrawnIn`), with the
- * organization rows as the layer: a 17.x organization row replaced the served
- * body whole, so its stored body is exactly what the doors judged.
+ * each `form` the environment serves (stored or from code, in every package;
+ * {@link ServedFormsPort}) still served open whose name the withdrawing
+ * organization rows withdraw takes the withdrawal (`sharing.enabled: false`
+ * on its top-level `sharing`), saved as a `form` through the metadata door.
+ * The judgement is the anonymous doors' own two-type layer
+ * (`formIntakeLayer`), with the organization rows as the layer: a 17.x
+ * organization row replaced the served body whole, so its stored body is
+ * exactly what the doors judged, read through the projection (identity is the
+ * served name).
  *
- * Under `single` a view whose own key an organization row holds is skipped:
- * that row is promoted in place (its withdrawal travels with it) or is a
- * conflict the operator resolves, and a door save there would make a conflict
- * of a promotion.
+ * [ADR-0159 D6, D7] Since protocol 19 a form is its own `form` item and the
+ * served view list holds lists only, so no served view carries a form to
+ * close: the served `form` items are the whole reach.
  *
- * [ADR-0146 D1, D2, D3] A view a READ-ONLY package ships is not saved naming
+ * [ADR-0146 D1, D2, D3] A form a READ-ONLY package ships is not saved naming
  * that package: the read-only base itself takes no customization, and the
  * door refuses the write where the pair can take it. It is carried into the
  * base's `.custom` pair instead ({@link carryIntoPair}), declared as the
  * override of the base, which every read of the base's name then serves. A
- * writable package's view is saved in place. Where the pair cannot take it
+ * writable package's form is saved in place. Where the pair cannot take it
  * (it cannot be ensured, or the door refuses the declared save), the save
  * naming the served package is made as before, and the door's refusal of
  * that one blocks, the pair's refusal named beside it.
- *
- * [ADR-0159 D6, D7] Since protocol 19 a form is its own `form` item, and the
- * served view list holds lists only: the forms the environment serves are
- * read from the served `form` items ({@link ServedFormsPort}). Each one still
- * served open whose name the organization rows withdraw, judged by the
- * doors' own two-type layer (`formIntakeLayer`, the stored old-shape bodies
- * read through the projection: identity is the served name), takes the
- * withdrawal on its top-level `sharing`, saved as a `form` the same way: into
- * the read-only base's pair as its declared override, else in place, and a
- * refusal blocks.
  */
 async function carryFormWithdrawals(run: Run, rows: readonly MetadataKeyRow[], summary: Record<string, number>, blockers: string[]): Promise<void> {
   const t = METADATA_OBJECT;
@@ -1681,22 +1662,6 @@ async function carryFormWithdrawals(run: Run, rows: readonly MetadataKeyRow[], s
     }
   }
   if (layerOf.size === 0) return;
-  const heldByOrganization = new Set(orgViews.map((r) => `${r.name}\u0000${r.packageId ?? ''}`));
-  for (const served of await run.opts.views.list()) {
-    const name = typeof served.name === 'string' ? served.name : undefined;
-    const layer = name === undefined ? undefined : layerOf.get(name);
-    if (!name || !layer) continue;
-    const packageId = servedPackageOf(served);
-    if (run.opts.posture === 'single' && heldByOrganization.has(`${name}\u0000${packageId ?? ''}`)) continue;
-    const body = authoredBodyOf(served);
-    const closing = anonymousFormIntakeCandidates(body).filter((c) => anonymousFormIntakeWithdrawnIn(layer, body, c));
-    if (closing.length === 0) continue;
-    for (const candidate of closing) {
-      candidate.form.sharing = { ...(candidate.form.sharing as Record<string, unknown>), enabled: false };
-    }
-    await carryClosing(run, 'view', name, packageId, body, closing.map((c) => c.slug), summary, blockers);
-  }
-  if (!run.opts.forms) return;
   // [ADR-0159 D6, D7] The served `form` items, judged by the doors' own layer
   // over the organization rows (their stored old-shape bodies, projected).
   const withdrawn = formIntakeLayer({ forms: [], views: [...layerOf.values()].flat() }).withdrawn;
@@ -1720,7 +1685,7 @@ async function carryFormWithdrawals(run: Run, rows: readonly MetadataKeyRow[], s
  */
 async function carryClosing(
   run: Run,
-  type: 'view' | 'form',
+  type: 'form',
   name: string,
   packageId: string | null,
   body: Record<string, unknown>,
@@ -1769,7 +1734,7 @@ async function carryClosing(
 async function carryIntoPair(
   run: Run,
   pairs: CustomizationPairPort,
-  type: 'view' | 'form',
+  type: 'form',
   name: string,
   base: string,
   body: Record<string, unknown>,

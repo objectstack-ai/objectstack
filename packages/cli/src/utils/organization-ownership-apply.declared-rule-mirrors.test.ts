@@ -176,7 +176,7 @@ async function apply(
       },
     },
     templates: { async find() { return undefined; } },
-    views: { async list() { return []; } },
+    forms: { async list() { return []; } },
     lock: { async verdict() { return { editable: true }; } },
     columnDrops,
     ledger: l,

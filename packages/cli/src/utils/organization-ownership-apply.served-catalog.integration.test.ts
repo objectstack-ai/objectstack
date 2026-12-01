@@ -148,8 +148,8 @@ async function ceremony(posture: string, db: Database.Database): Promise<Organiz
     catalog,
     // What the command hands it: the boot's own answer for the security plugin.
     securityPlugin: stack.composition.securityPlugin,
-    // No view is served here: the form-withdrawal carry has nothing to judge.
-    views: { list: async () => [] },
+    // No form is served here: the form-withdrawal carry has nothing to judge.
+    forms: { list: async () => [] },
     // The save door's own verdict, as the command reads it: the item read's `editable`.
     lock: {
       verdict: async (type, name, packageId) => {
