@@ -704,10 +704,12 @@ export async function judgeRuntimeAuthoringRules(
         name: evt.name,
         state: evt.state,
         body: evt.body,
-        // [#34901] A `view` write judges its field names against the STORAGE
-        // fold ({@link withDisabledExtensionsFolded}); every other type keeps
-        // the served objects.
-        objects: singular === 'view' ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
+        // [#34901] A `view` write, and [ADR-0159 D7] a `form` write (a form
+        // left the `view` type, its sections still name the object's fields),
+        // judges its field names against the STORAGE fold
+        // ({@link withDisabledExtensionsFolded}); every other type keeps the
+        // served objects.
+        objects: singular === 'view' || singular === 'form' ? withDisabledExtensionsFolded(this.engine?.registry, objects) : objects,
         permissions,
         books,
         datasets,
