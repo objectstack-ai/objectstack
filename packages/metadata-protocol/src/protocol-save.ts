@@ -246,7 +246,7 @@ export class ProtocolSaveFacet {
         const kindOn = (view: Record<string, unknown>) => `${String(view.viewKind)} view on '${String(view.object)}'`;
         const viewItem = (name: string) => `a view item (name, object, viewKind and config) under '${name}'`;
         const asMemberOf = (container: string) =>
-            `Add the view as a member of the container '${container}' (its list, listViews, form or formViews)`;
+            `Add the view as a member of the container '${container}' (its list or listViews)`;
         const ofItsOwn = 'the container under a name of its own that no package ships and no stored container expands';
 
         // ⛔ Every message names the owner, then gives the prescription, and
@@ -1527,8 +1527,9 @@ export class ProtocolSaveFacet {
             }
             // [ADR-0159 ruled question 3 = A] …and a `form` that would be left
             // open on a public address another form holds (the effective
-            // `form` read, projected old shapes included), `409`
-            // `FORM_ADDRESS_TAKEN`. See {@link formAddressClashRefusal}.
+            // `form` read, with the forms a stored old-shape row still holds
+            // an address by), `409` `FORM_ADDRESS_TAKEN`. See
+            // {@link formAddressClashRefusal}.
             {
                 const clash = await formAddressClashRefusal(
                     host, singularType, request.item, request.name, request.packageId,

@@ -3050,7 +3050,7 @@ export class ObjectStackProtocolImplementation implements
         return ProtocolDiscoveryAndBasesFacet.getPackagedMappingBase(protocolHost(this), name);
     }
 
-    /** Contract: the shared docblock on {@link getPackagedPageBase}; [ADR-0159 D5] an old-shape base's form is its projection. */
+    /** Contract: the shared docblock on {@link getPackagedPageBase}; [ADR-0159 D7] the base is the package's authored `form` item. */
     getPackagedFormBase(name: string): unknown {
         return ProtocolDiscoveryAndBasesFacet.getPackagedFormBase(protocolHost(this), name);
     }

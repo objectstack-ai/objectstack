@@ -376,9 +376,13 @@ function projectedServed(item: Record<string, unknown>, packageId: string | unde
  *   where the served-row order picks one at a package's address nothing of
  *   that name is served from the package while it stands (rule 11's kept
  *   replacement check, "After the major").
- * - `'before-the-switch'`, the stored-form census alone (`listStoredForms`,
- *   ADR-0159 D7-c): what the read served before the switch, the projected
- *   items included, so that the ceremony moves exactly the forms served today.
+ * - `'before-the-switch'`, the readings that identify what the stored old
+ *   shapes hold and serve no document from it: what the read served before
+ *   the switch, the projected items included. Two readers: the stored-form
+ *   census (`listStoredForms`, ADR-0159 D7-c), so that the ceremony moves
+ *   exactly the forms served before it; and the public-address clash
+ *   judgement of a `form` write (`formAddressClashRefusal`), so that a form a
+ *   stored old-shape row holds an address by still holds it.
  */
 export type StoredShapeReading = 'major-19' | 'before-the-switch';
 
