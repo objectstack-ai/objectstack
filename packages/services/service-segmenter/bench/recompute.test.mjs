@@ -121,6 +121,10 @@ describe('E0 recompute — the arithmetic under the rows', () => {
     const inScope = [true, false, true, true];
     expect(ids(keywordLeg(corpus, ['年假'], { inScope, inScopeCount: 3, vectorRank: null, limit: 40 }))).toEqual(['b', 'c']);
     expect(ids(keywordLeg(corpus, ['年假', '病假'], { ...base, vectorRank: null, limit: 1 }))).toEqual(['c']);
+    // One rare term outweighs two that most passages hold: ln 4 = 1.386 against 2 × ln(1 + 2.5 / 3.5) = 1.078.
+    const rare = new Corpus(['员工年假', '员工年假', '员工年假', '病假条款', '无关'].map((text, i) => ({ id: `r${i}`, text })));
+    const rareIds = keywordLeg(rare, ['员工', '年假', '病假'], { inScope: null, inScopeCount: 5, vectorRank: null, limit: 40 });
+    expect(rareIds.map((i) => rare.passages[i].id)).toEqual(['r3', 'r0', 'r1', 'r2']);
   });
 
   it('orders exactly as today’s fuse() at equal weight', () => {
