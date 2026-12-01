@@ -51,6 +51,14 @@ import MigrateApply from './apply.js';
 // Pay the first transform of the dist-resolved workspace deps the command
 // reaches through dynamic `import()`s at MODULE LOAD, not inside a case.
 import '@objectstack/objectql';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/metadata-protocol';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
