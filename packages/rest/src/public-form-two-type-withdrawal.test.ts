@@ -308,7 +308,7 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     await closedOnBothDoors(b);
   });
 
-  it('pin 2 — the mirror: withdrawn by a `form` override, open as an old-shape item in the base (ablate: the `form` half)', async () => {
+  it('pin 2 — the mirror on 19: a `form` override switched off over a base whose old-shape item serves no form stays closed (the `form` half is carried red by pin 5 for `form`, "narrowing only, the 19 twin" and "pin 2b, the 19 twin"; this pin stays green without it)', async () => {
     const b = await booted({ views: [container(true)] });
     await b.install(PAIR);
     await b.saveInto('form', PAIR, formItem(false, overrides));
@@ -724,7 +724,7 @@ describe('[ADR-0159 D5, D6 rule 9, card ② items 2, 5 and 7] the `form` write d
   const THIRD = `${OBJECT}.third`;
   const failure = (p: Promise<unknown>) => p.then(() => undefined, (e: any) => e);
 
-  it('rule 9 — an organization-scoped `form` save is refused as the same `view` save is, the withdrawal held in the other type, and nothing is written', async () => {
+  it('rule 9 — an organization-scoped `form` save is refused under every posture (here over a base whose old shape serves no form), as is the `view` save over a withdrawn `form` item: nothing is written, and both doors stay closed', async () => {
     // A form withdrawn in `form`, an organization-scoped `view` save that would leave it open…
     const a = await booted({ forms: [formItem(false)] });
     const viewErr = await failure(a.protocol.saveMetaItem({ type: 'view', name: NAME, mode: 'draft', item: viewItem(true), organizationId: 'org_a' } as any));
@@ -1580,6 +1580,23 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
 
   it('the switched-off form in a record-form slot, the stored twin: moved with its switch, not listed for removal, closed before and after (ablate: judge "public" by `sharing.enabled === true`)', async () => {
     const b = await booted({ views: [baseDefaultForm(sharing(true))] });
+    await b.install(PAIR);
+    await b.seedRow('view', DFORM, PAIR, slotItem(switchedOff, overrides));
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.applied).toBe(true);
+    expect(result.removed).toEqual([]);
+    expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId])).toEqual([[DFORM, 'form', PAIR]]);
+    expect(await activeBodies(b, 'form', DFORM, PAIR)).toEqual([expect.objectContaining({ sharing: switchedOff, overrides: overrides.overrides })]);
+    await closedOnBothDoors(b);
+  });
+
+  it('the switched-off form in a record-form slot, the stored twin over a base whose `form` item in the slot declares no link: the row\'s own switched-off link alone keeps it a public form; moved with its switch, not listed for removal, closed before and after (ablate: judge "public" by `sharing.enabled === true`)', async () => {
+    // The existing twin's base declares a link in the slot, which classes the
+    // row as public on its own. Here the base's item declares none, so the
+    // only thing that keeps the row out of removal is its own link, kept with
+    // the switch off (D7-a: a link switched off is still a link).
+    const b = await booted({ forms: [{ name: DFORM, object: OBJECT, label: 'In the slot', ...fields }] });
     await b.install(PAIR);
     await b.seedRow('view', DFORM, PAIR, slotItem(switchedOff, overrides));
     await closedOnBothDoors(b);
