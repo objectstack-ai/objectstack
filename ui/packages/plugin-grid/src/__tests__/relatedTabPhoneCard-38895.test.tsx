@@ -98,10 +98,15 @@ const LINES = [
   { id: 'l2', product_title: 'AI Agent Seat (Annual)', crm_product: PRODUCT_ID, crm_opportunity: 'o2', quantity: 5, unit_price: 1000, total_price: 5000 },
 ];
 
-/** A backend that honours `$expand`, as the ObjectStack read path does. */
+/**
+ * A backend that honours `$expand`, as the ObjectStack read path does. It
+ * holds the lines alone, so a lookup the list did not expand cannot be
+ * resolved by a second read and draws whatever the row carries.
+ */
 function makeDataSource() {
   return {
-    find: vi.fn(async (_object: string, params: { $expand?: string[] } = {}) => {
+    find: vi.fn(async (object: string, params: { $expand?: string[] } = {}) => {
+      if (object !== LINE_OBJECT) return { data: [], total: 0 };
       const expand = new Set(params.$expand ?? []);
       return {
         data: LINES.map((line) => ({
@@ -167,13 +172,13 @@ describe('the phone card of a related tab follows the relationship\'s list (obje
   it('with relatedListColumns declared, each card names its deal and its quantity, never the page\'s product', async () => {
     const { first, second, ds } = await phoneCards(PRODUCT_RELATED_COLUMNS);
     // The list expands the deal it lists and never the key back to the page.
-    const params = ds.find.mock.calls.at(-1)?.[1] as { $expand?: string[] };
+    const lineReads = ds.find.mock.calls.filter((call: unknown[]) => call[0] === LINE_OBJECT);
+    const params = lineReads.at(-1)?.[1] as { $expand?: string[] };
     expect(params.$expand).toContain('crm_opportunity');
     expect(params.$expand ?? []).not.toContain('crm_product');
 
-    expect(parts(first)?.[0]).toBe('Globex Line Expansion');
-    expect(parts(second)?.[0]).toBe('Lattice Student Success Platform');
-    expect(parts(first)).toContain('Quantity 8');
+    expect(parts(first)).toEqual(['Globex Line Expansion', 'Quantity 8', 'Total $8,000.00']);
+    expect(parts(second)).toEqual(['Lattice Student Success Platform', 'Quantity 5', 'Total $5,000.00']);
     // The amount is the first money field of the relationship's list.
     expect(within(first).getByTestId('grid-card-amount').textContent).toBe('$1,000.00');
     for (const card of [first, second]) {
