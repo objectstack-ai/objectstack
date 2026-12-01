@@ -26,6 +26,11 @@ import type { OrderablePlugin } from '@objectstack/core';
 import { AuthPlugin } from './auth-plugin.js';
 import { IdentityObjectsPlugin } from './identity-objects-plugin.js';
 
+// Pay the first transform of the dist-resolved dependency `auth-plugin`'s
+// reach loads through a dynamic `import()` at MODULE LOAD, never inside a
+// case's clocked window (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/core/egress';
+
 const GUARD_PLUGIN = 'com.objectstack.form-type-switch-boot-guard';
 const OWNERSHIP_GUARD_PLUGIN = 'com.objectstack.organization-ownership-boot-guard';
 const ENGINE_PLUGIN = 'com.objectstack.engine.objectql';
