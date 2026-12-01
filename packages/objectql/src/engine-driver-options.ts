@@ -395,8 +395,13 @@ function copyTenantIds(tenantIds: unknown): unknown {
  *
  * Projected: `none` (the `single` posture; a non-tenant, tenancy-disabled or
  * federated object; an exempt platform admin) → no scope; `organization` →
- * `tenantId`; `organizations` → `tenantIds`, with the active organization as
- * `tenantId` (the driver keys its scope on `tenantId` being present); `deny`
+ * `tenantId`; `organizations` → `tenantIds`, with a member of the union as
+ * `tenantId` (the driver keys its scope on `tenantId` being present): the
+ * active organization where the union holds it, else the union's first. That
+ * holds whichever source computed the union — the recorded verdict or the
+ * engine's own facts — and on every verb that takes the read scope, so a
+ * driver's tenant scope under a union stays inside it, and a key naming an
+ * active organization outside the union is judged as asking beyond it; `deny`
  * → the active organization if there is one — the narrowest scope a driver
  * can express, and where the wall ran its deny sentinel is already in the
  * predicate. Under `single` the driver therefore no longer narrows a read to
