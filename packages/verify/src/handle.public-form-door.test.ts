@@ -41,6 +41,9 @@ import type { ObjectQL, OperationContext } from '@objectstack/objectql';
 import { bootStack, type VerifyStack } from './harness.js';
 import type { EngineRow } from './handle.js';
 
+// Paid at collection: the harness's boot loads this lazily (check:test-source-alias).
+import '@objectstack/service-automation';
+
 // Booting the full in-process stack runs well past vitest's 5s default.
 const BOOT_TIMEOUT = 120_000;
 
