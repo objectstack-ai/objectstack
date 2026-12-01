@@ -19,7 +19,7 @@
  * |:---|:---|:---|:---|
  * | standalone **ViewItem record** | a nested `config` | {@link ViewItemNameSchema} — `QUALIFIED_ITEM_NAME_PATTERN`, dot REQUIRED | **rejected**, located at `["name"]` |
  * | flattened runtime **overlay** | an inline view config; no `config`, no container slot | `z.string().optional()` — no grammar at all | accepted |
- * | `defineView` **container** | a container slot (`list` / `form` / `listViews` / `formViews`) | `z.string().optional()` on {@link ViewSchema} — no grammar at all | accepted, and normally IS flat |
+ * | `defineView` **container** | a container slot (`list` / `listViews`; a body that names the retired `form` / `formViews` is read as a container too, and refused with their prescription) | `z.string().optional()` on {@link ViewSchema} — no grammar at all | accepted, and normally IS flat |
  *
  * The two permissive rows are deliberate, not gaps left to tighten later:
  *
@@ -5581,8 +5581,10 @@ function checkFormViewBody(view: any, ctx: z.RefinementCtx): void {
   // accepted-but-ignored shape. ⛔ No "at least 2 steps" floor: a one-step
   // wizard is legal and renders.
   //
-  // Scoped to the doors where the body claims to be a COMPLETE authored form
-  // view (`ViewSchema.form` / `formViews`, the ViewItem config arms). The
+  // Scoped to the doors where the body claims to be a COMPLETE authored form:
+  // `FormViewSchema` itself and the `form` item built from its shape (until
+  // protocol 19 also `ViewSchema.form` / `formViews` and the ViewItem config
+  // arm, which now refuse a form whole, ADR-0159 D7). The
   // flattened runtime-overlay member (the retired form overlay, built as
   // `.extend(flattenedViewOverlayFields()).strip()`) is exempt: an overlay is
   // a partial patch over a shadowed registry entry — `{ type: 'wizard' }`
@@ -6980,14 +6982,17 @@ export function defineForm(config: z.input<typeof FormSchema>): FormParsed {
 // and a console personalization overlay (raw view config + inherited identity)
 // both parse to `{}` — silently "valid" while their `config` is never checked.
 //
-// The three legitimate runtime shapes, each validated GENUINELY here:
+// The three legitimate runtime shapes, each validated GENUINELY here. A view is
+// a list since protocol 19 (ADR-0159 D7): the form family of each shape (a
+// container's `form` / `formViews`, a `viewKind: 'form'` record or flattened
+// body) is refused with its prescription, never validated as a view:
 //
 //   1. `defineView` aggregate **container** — at least one of
-//      `list`/`form`/`listViews`/`formViews`. An empty container is rejected
+//      `list`/`listViews`. An empty container is rejected
 //      (it registers zero views; mirrors the {@link defineView} guard).
 //   2. Standalone **ViewItem record** — `{ viewKind, config, … }`; the nested
-//      `config` is validated against ListView/FormView.
-//   3. **Flattened runtime overlay** — a raw ListView/FormView config at the
+//      `config` is validated against ListView.
+//   3. **Flattened runtime overlay** — a raw ListView config at the
 //      top level plus optional identity fields (`viewKind`/`object`/`label`,
 //      inherited from the shadowed registry entry by `normalizeViewMetadata`;
 //      see #2555). This is what a personalization PUT (column sort, inline
@@ -7352,8 +7357,8 @@ function assertViewIdentity(body: unknown, ctx: z.RefinementCtx): boolean {
     path: [],
     message:
       'Not a `view` body: no recognized `view` key. Expected at least one of a container slot ' +
-      '(`list` / `form` / `listViews` / `formViews`), a ViewItem record (`viewKind` + `config`), ' +
-      'or an inline view config (`type`, `columns`, `sections`, `filter`, …). ' +
+      '(`list` / `listViews`), a ViewItem record (`viewKind` + `config`), ' +
+      'or an inline view config (`type`, `columns`, `filter`, `sort`, …). ' +
       (keys.length === 0 ? 'Received `{}`.' : 'Received ') +
       (unknown.length > 0 ? `unrecognized ${unknown.length === 1 ? 'key' : 'keys'} ${quote(unknown)}` : '') +
       (unknown.length > 0 && identity.length > 0 ? ', and ' : '') +

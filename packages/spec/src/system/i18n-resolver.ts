@@ -2073,8 +2073,9 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // mapping by label from `GET /meta/mapping`, so registering here (and in
   // the name list) is the whole wiring.
   mapping: translateMapping,
-  // [ADR-0159 D8] A `form` item: `forms.<name>` first, its old-shape `_views`
-  // tails as the declared fallback.
+  // [ADR-0159 D8] A `form` item, translated from `forms.<name>`. The fallback
+  // read of its old-shape `_views` tails left with their tombstones in
+  // protocol 19.
   form: translateForm,
 } satisfies Record<(typeof TRANSLATED_METADATA_TYPE_NAMES)[number], MetadataDocumentTranslator>;
 

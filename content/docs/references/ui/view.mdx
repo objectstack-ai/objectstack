@@ -24,7 +24,7 @@ failure direction below is discoverable from the key being written:
 |:---|:---|:---|:---|
 | standalone **ViewItem record** | a nested `config` | `ViewItemNameSchema` — `QUALIFIED_ITEM_NAME_PATTERN`, dot REQUIRED | **rejected**, located at `["name"]` |
 | flattened runtime **overlay** | an inline view config; no `config`, no container slot | `z.string().optional()` — no grammar at all | accepted |
-| `defineView` **container** | a container slot (`list` / `form` / `listViews` / `formViews`) | `z.string().optional()` on `ViewSchema` — no grammar at all | accepted, and normally IS flat |
+| `defineView` **container** | a container slot (`list` / `listViews`; a body that names the retired `form` / `formViews` is read as a container too, and refused with their prescription) | `z.string().optional()` on `ViewSchema` — no grammar at all | accepted, and normally IS flat |
 
 The two permissive rows are deliberate, not gaps left to tighten later:
 
