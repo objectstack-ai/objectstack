@@ -537,14 +537,14 @@ export function withPublishAdvisories(
 }
 
 // ---------------------------------------------------------------------------
-// [#29196] The lint's `form-field-unknown` on a served view's `_diagnostics`
+// [#29196] The lint's `form-field-unknown` on a served form's `_diagnostics`
 // [#29309] …and its sibling `form-section-group-unknown`
 // ---------------------------------------------------------------------------
 //
 // A form section naming a field its object does not have is Zod-valid, so the
 // schema verdict above reads `valid: true`, and the renderer skips the field.
 // `validateFormLayout` (`@objectstack/lint`) is the rule that says so, and it
-// ran only in the CLI. The view read now runs that rule on the body it serves
+// ran only in the CLI. The read now runs that rule on the body it serves
 // and puts each `form-field-unknown` finding in `_diagnostics.warnings`, with
 // the rule's own message: one spelling, no second rule. [#29309] The rule's
 // other finding, `form-section-group-unknown` (a section's `group` names a
@@ -552,8 +552,15 @@ export function withPublishAdvisories(
 // nothing), is the same silent skip and travels the same way. The objects the
 // lookup answers carry their `fieldGroups`, which is all that finding reads.
 //
+// [ADR-0159 D9] A form is a `form` item from protocol 19, so the `form` read is
+// the one that carries both findings: the served item is handed to the rule as
+// the stack's `forms[]` entry, the shape the save and publish gate judges. A
+// `view` read still runs the rule on the body it serves, where the only form
+// the rule reads is a bare form view (root `sections`); a view container holds
+// lists only and the rule reads no form out of one.
+//
 // Save and publish answer both findings as `advisories` on their own: the
-// rule is crossed to the runtime gate (`runtimeTypes: ['view']` in
+// rule is crossed to the runtime gate (`runtimeTypes: ['form']` in
 // `@objectstack/lint`'s `AUTHORING_RULES`). That is not a second report on
 // this read: the read carries no runtime advisory, only the publish verdict's
 // refusals (`withPublishVerdict`), and these findings are never refusals.
@@ -564,7 +571,7 @@ export function withPublishAdvisories(
 // shape the read's other derived warnings already take (the admin read's
 // anonymous-intake reasons, a view container's rename note).
 //
-// The field set is the one the door already resolves for the view: the
+// The field set is the one the door already resolves for the item: the
 // caller's object lookup (`registry.getObject` at the read, the served object
 // with its extensions folded on), asked for the object names the body itself
 // spells. A name it cannot resolve is left out of the universe, and the rule
@@ -572,7 +579,7 @@ export function withPublishAdvisories(
 //
 // Loaded lazily from the package root, as `build-probes.ts` loads its lint
 // rule: the kernel boot path reaches `@objectstack/lint` only through its
-// `/runtime` entry, and a view read is where this one is first needed.
+// `/runtime` entry, and a form or view read is where this one is first needed.
 
 /** The names this pass reads from `@objectstack/lint`. */
 interface FormLayoutLint {
@@ -616,7 +623,8 @@ function spelledObjectNames(value: unknown, into: Set<string>, depth = 0): Set<s
 
 /**
  * Add the lint's `form-field-unknown` and `form-section-group-unknown`
- * warnings to a served view's `_diagnostics`. Returns `served` itself when there is nothing to add.
+ * warnings to a served form's (or view's) `_diagnostics`. Returns `served`
+ * itself when there is nothing to add.
  *
  * `getObject` is the door's own object lookup; an object it does not answer
  * is not judged.
@@ -626,12 +634,15 @@ export async function withFormLayoutWarnings<T>(
     served: T,
     getObject: ((name: string) => unknown) | undefined,
 ): Promise<T> {
-    if ((PLURAL_TO_SINGULAR[type] ?? type) !== 'view' || !isRec(served) || !getObject) return served;
+    const singular = PLURAL_TO_SINGULAR[type] ?? type;
+    if ((singular !== 'form' && singular !== 'view') || !isRec(served) || !getObject) return served;
     const lint = await loadFormLayoutLint();
     if (!lint) return served;
-    // [#29309] The served body is the rule's input as it is: the rule reads a
-    // form `ViewItem`'s `config` rung itself, the same walk the save and
-    // publish gate runs, so the read needs no adapter of its own.
+    // [#29309] The served body is the rule's input as it is, under the stack
+    // key of its own type (`forms` for a form item, `views` for a view): the
+    // same walk the save and publish gate runs, so the read needs no adapter
+    // of its own.
+    const stackKey = singular === 'form' ? 'forms' : 'views';
     const objects: Rec[] = [];
     for (const name of spelledObjectNames(served, new Set())) {
         const object = getObject(name);
@@ -639,10 +650,10 @@ export async function withFormLayoutWarnings<T>(
     }
     if (objects.length === 0) return served;
     const name = typeof served.name === 'string' ? served.name : '';
-    const warnings = lint.validateFormLayout({ objects, views: [served] })
+    const warnings = lint.validateFormLayout({ objects, [stackKey]: [served] })
         .filter((finding) => lint.servedRules.has(finding.rule))
         .map((finding) => ({
-            path: itemRelativeIssuePath('view', name, finding.path),
+            path: itemRelativeIssuePath(singular, name, finding.path),
             message: finding.message,
         }));
     if (warnings.length === 0) return served;
@@ -822,9 +833,10 @@ export function viewLintObjectLookup(registry: unknown): (name: string) => unkno
 }
 
 /**
- * The two lint passes a served view's read runs, in order: the form layout
- * ({@link withFormLayoutWarnings}) and the list-view field references
- * ({@link withListViewFieldWarnings}).
+ * The two lint passes a served read runs, in order: the form layout
+ * ({@link withFormLayoutWarnings}: a `form` item, or a bare form view) and
+ * the list-view field references ({@link withListViewFieldWarnings}: a `view`
+ * only).
  */
 export async function withViewLintWarnings<T>(
     type: string,

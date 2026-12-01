@@ -31,7 +31,7 @@
 import './__fixtures__/lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
-import { ObjectStackProtocolImplementation, applyStoredFormsOf, listStoredFormsOf } from '@objectstack/metadata-protocol';
+import { ObjectStackProtocolImplementation, applyStoredFormsOf, censusFormsServedBeforeTheSwitchOf, listStoredFormsOf } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
 import { ObjectQL } from './engine.js';
 
@@ -237,6 +237,15 @@ const viewItem = (name: string, object: string, extra: Record<string, unknown> =
 
 const census = (protocol: ObjectStackProtocolImplementation): Promise<any> => listStoredFormsOf(protocol);
 
+/**
+ * "What the read serves today", in the census's own reading: the forms served
+ * before the switch, the projected items included (the list `listStoredForms`
+ * plans from). ⛔ Never a served read of the major: that one serves no
+ * projected item, so a premise read through it and the plan would disagree.
+ */
+const servedToday = async (protocol: ObjectStackProtocolImplementation): Promise<any[]> =>
+    (await censusFormsServedBeforeTheSwitchOf(protocol)) as any[];
+
 describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
     it('lists a package-less old-shape row over the base\'s linked form as moving into the pair, and writes nothing', async () => {
         const { engine, protocol, snapshot } = await boot();
@@ -298,7 +307,7 @@ describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
         const before = snapshot();
         // The read today: the bound row seats the base's address, and the override is
         // the body served there and at the pair's; the bound row's body is served nowhere.
-        const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === name);
+        const served = (await servedToday(protocol)).filter((item: any) => item?.name === name);
         expect(served.map((item: any) => [item._packageId, item.label]).sort()).toEqual([
             [BASE, 'Override in the pair'],
             [PAIR, 'Override in the pair'],
@@ -321,7 +330,7 @@ describe('[ADR-0159 D7] listStoredForms over the real protocol', () => {
 describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another address than the package it is bound to, over the real protocol', () => {
     /** The effective `form` items of the name: the package each is served under, and its label. */
     const servedForms = async (protocol: ObjectStackProtocolImplementation): Promise<Array<[string, string]>> =>
-        ((await protocol.getMetaItems({ type: 'form' })) as any).items
+        (await servedToday(protocol))
             .filter((item: any) => item?.name === SUITE_NAME)
             .map((item: any) => [item._packageId, item.label] as [string, string]);
     const switchedOff = { ...viewItem(SUITE_NAME, SUITE_OBJECT, sharing(false)), label: 'Switched off' };
@@ -418,7 +427,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         const { engine, protocol } = await bootSuite({ appOwnsObject: true, moduleForm: {} });
         await storeRow(engine, SUITE_OBJECT, { name: SUITE_OBJECT, object: SUITE_OBJECT, formViews: { contact: formBody(SUITE_OBJECT, { layout: 'horizontal' }) } }, SUITE);
         // The read today: one form of the name, the module's own, under the module.
-        const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items.filter((item: any) => item?.name === SUITE_NAME);
+        const served = (await servedToday(protocol)).filter((item: any) => item?.name === SUITE_NAME);
         expect(served.map((item: any) => [item._packageId, item.layout])).toEqual([[MODULE, undefined]]);
         expect((await plansOf(protocol)).map((f) => [f.address.packageId, f.served.packageId, f.served.grain, f.outcome, f.destination])).toEqual([
             [SUITE, SUITE, 'expansion', 'left_in_place', undefined],
@@ -499,7 +508,7 @@ describe('[ADR-0159 D7, ruling 7254350842] a row the read serves at another addr
         await storeRow(engine, NAME, { ...viewItem(NAME, OBJECT, sharing(true)), label: 'Linked' }, 'com.example.other');
         const before = snapshot();
         // The read today: the package-less row's body at both Apps' addresses.
-        const served = ((await protocol.getMetaItems({ type: 'form' })) as any).items
+        const served = (await servedToday(protocol))
             .filter((item: any) => item?.name === NAME)
             .map((item: any) => [item._packageId, item.label]);
         expect(served.sort()).toEqual([[BASE, 'Internal'], ['com.example.other.desk', 'Internal']]);
@@ -594,7 +603,7 @@ describe('[ADR-0159 D7] applyStoredForms over the real protocol', () => {
         ((await engine.find('sys_metadata', { where: { type, name, state: 'active' } }, { context: { isSystem: true } })) as any[])
             .map((r) => ({ packageId: r.package_id ?? null, body: typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata }));
     const formsAt = async (protocol: ObjectStackProtocolImplementation, name: string): Promise<Array<[string | undefined, unknown]>> =>
-        ((await protocol.getMetaItems({ type: 'form' })) as any).items
+        (await servedToday(protocol))
             .filter((item: any) => item?.name === name)
             .map((item: any) => [item._packageId, item.sharing?.enabled]);
     const apply = (protocol: ObjectStackProtocolImplementation): Promise<any> => applyStoredFormsOf(protocol, { actor: null });
@@ -695,7 +704,7 @@ describe('[ADR-0159 D7] applyStoredForms over the real protocol', () => {
 describe('[ADR-0159 D7] a held row: applyStoredForms writes nothing at any address', () => {
     /** Every effective `form` item of `name`: the package it is served under, and its body. */
     const servedAt = async (protocol: ObjectStackProtocolImplementation, name: string): Promise<string> =>
-        JSON.stringify(((await protocol.getMetaItems({ type: 'form' })) as any).items
+        JSON.stringify((await servedToday(protocol))
             .filter((item: any) => item?.name === name)
             .map((item: any) => [item._packageId, item])
             .sort((a: any, b: any) => String(a[0]).localeCompare(String(b[0]))));

@@ -442,7 +442,7 @@ function declaredOverrideOf(body: unknown): string | undefined {
  * [ADR-0159 D7] The record-form slots a stored `view` row puts a form in,
  * named as the read serves them: the container's default `form`, its
  * `formViews.default` and `formViews.create`, an item with `isDefault: true`,
- * and any form named `OBJECT.create` — the slots `form-view-internal-not-loaded`
+ * and any form named `OBJECT.create` — the record-form slots ADR-0159 D1
  * names. The expansion is the spec's own, so the names are the served ones.
  */
 function recordSlotNames(body: unknown): Set<string> {
@@ -1875,4 +1875,18 @@ export async function listStoredForms(host: StoredFormCensusHost): Promise<Store
  */
 export function listStoredFormsOf(protocol: ObjectStackProtocolImplementation): Promise<StoredFormCensus> {
     return listStoredForms(protocolHost(protocol));
+}
+
+/**
+ * [ADR-0159 D7] The forms the census identifies as served before the switch,
+ * over a live protocol instance: the one reading {@link listStoredForms}
+ * plans from (`readEffectiveForms(…, 'before-the-switch')`), the projected
+ * items included. For tests of the census alone: a test states "what the read
+ * serves today" in the census's own reading, so its premise and the plan it
+ * checks cannot drift apart. ⛔ Not a served read: no route, no door and no
+ * renderer calls it, and the major's served `form` list is `getMetaItems`.
+ * Writes nothing.
+ */
+export function censusFormsServedBeforeTheSwitchOf(protocol: ObjectStackProtocolImplementation): Promise<unknown[]> {
+    return readEffectiveForms(protocolHost(protocol), { type: 'form' }, 'served', 'before-the-switch');
 }
