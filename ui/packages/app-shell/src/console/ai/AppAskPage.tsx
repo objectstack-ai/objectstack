@@ -33,6 +33,16 @@
  * composer slot: the drawer draws the same layout. Its heading is the entry's
  * declared title, else the time-of-day greeting; the entry's suggestions send.
  *
+ * objectstack#38454 — the page is the drawer's conversation body in its
+ * full-window presentation (`ChatDockConversation`): the history beside the
+ * chat, listing only this app's page conversations (the same rule as `?c=`,
+ * `conversationBelongsToAskPage`), and the drawer's title-bar set in the page
+ * header (`ChatTitleBarActions`: ☆, ＋, the history button, 「···」 with usage
+ * and Share), less expand and ×, which are the drawer's. The home state above
+ * is the body's start for a fresh question; the `?c=` verdicts stay the
+ * page's. On a phone the history covers the chat while open, as in the
+ * drawer's sheet.
+ *
  * The page is the one ask conversation on its screen: while it is the active
  * route the console's drawer stays closed and its triggers are hidden or inert
  * (`useConsoleChatDock`'s `askPageActive`). A build hand-off from here still
@@ -44,14 +54,13 @@
 
 import * as React from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowUp, Plus, Sparkles } from 'lucide-react';
+import { ArrowUp, Sparkles } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import { Badge, Button, Empty, EmptyDescription, EmptyTitle, Textarea } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveNavItemLabel } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
 import { resolveAgentParam, useAgents } from '@object-ui/plugin-chatbot/core';
-import { ChatPane, type PendingFirstMessage } from './AiChatPage.js';
 import { AiUnavailable } from './AiUnavailable.js';
 import { resolveApiBase } from './resolveApiBase.js';
 import {
@@ -64,10 +73,9 @@ import {
   readAiChatPageCopy,
   recentAskPageConversations,
 } from './appAskPageModel.js';
-import { useChatConversation, type HydratedUIMessage } from '../../hooks/useChatConversation.js';
 import { fetchConversation, type ServerConversation } from '../../hooks/useChatConversation.js';
 import { useAiSurfaceEnabled } from '../../hooks/useAiSurface.js';
-import { useConversationList } from '../../hooks/useConversationList.js';
+import { useConversationList, type ConversationListItem } from '../../hooks/useConversationList.js';
 import { EmptyConversation, EmptyConversationGreeting, RecentConversationList } from './EmptyConversation.js';
 import { appHomeSuggestions } from './emptyConversationModel.js';
 import { useHomePath } from '../../hooks/useHomePath.js';
@@ -75,8 +83,10 @@ import { useMetadata } from '../../providers/MetadataProvider.js';
 import { useNavigationContext } from '../../context/NavigationContext.js';
 import { matchAppBySegment } from '../../utils/appRoute.js';
 import { PageHeader } from '../../layout/PageHeader.js';
-
-const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
+import { ChatDockConversation } from '../../layout/ChatDockConversation.js';
+import { ChatTitleBarActions } from '../../layout/ChatTitleBarActions.js';
+import type { ChatDockConversationActions, ChatDockPresentation, ChatDockTarget } from '../../layout/chatDockTarget.js';
+import { usePhoneViewport } from '../../hooks/usePhoneViewport.js';
 
 /**
  * What the page knows about the conversation its address names. `failed`: the
@@ -125,12 +135,12 @@ export function AppAskPage() {
   const { agents, isLoading: agentsLoading, error: agentsError, refetch: refetchAgents } = useAgents({ apiBase });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
   const askAgent = agents.length > 0 ? resolveAgentParam('ask', catalogNames) : undefined;
-  const chatApi = askAgent ? `${apiBase}/agents/${encodeURIComponent(askAgent)}/chat` : undefined;
   const unavailable = !surface.isLoading && !surface.enabled && !agentsLoading;
 
   // ── The conversation the address names (`?c=`) ──────────────────────────
   const requestedId = searchParams.get(ASK_CONVERSATION_PARAM)?.trim() || undefined;
-  // Ids this page created: they are this app's by construction, so the
+  // Ids the page's body named (its first send minted it, or the page's own
+  // rule listed it in the history): this app's by construction, so the
   // address the page writes for them is never re-checked.
   const ownIdsRef = React.useRef<Set<string>>(new Set());
   const [requested, setRequested] = React.useState<RequestedVerdict | undefined>(undefined);
@@ -182,62 +192,22 @@ export function AppAskPage() {
     setRequested((prev) => (prev?.verdict === 'failed' ? { id: prev.id, verdict: 'checking' } : prev));
   }, []);
 
-  // ── The page's thread ───────────────────────────────────────────────────
-  // `started`: the first question was asked on the home state, so the pane is
-  // up while its conversation is created.
-  const [started, setStarted] = React.useState(false);
-  const scope = packageId ? askPageConversationScope(packageId) : undefined;
-  const createMetadata = React.useMemo(
-    () => (packageId ? askPageCreateMetadata(packageId) : undefined),
+  // ── The page's thread: the drawer's body, full window (objectstack#38454) ──
+  // The body speaks targets; the page speaks `?c=`. No `?c=` (or one still
+  // being judged) is a fresh question; an `ours` verdict names the thread.
+  const target = React.useMemo<ChatDockTarget>(
+    () => (activeId ? { conversationId: activeId } : { fresh: true }),
+    [activeId],
+  );
+  const hostScope = React.useMemo(
+    () => (packageId ? { key: askPageConversationScope(packageId), createMetadata: askPageCreateMetadata(packageId) } : undefined),
     [packageId],
   );
-  const {
-    conversationId,
-    conversationScope,
-    initialMessages,
-    isLoading: conversationLoading,
-    ensureConversation,
-    createError,
-  } = useChatConversation({
-    userId: askAgent && scope ? userId : undefined,
-    scope,
-    apiBase,
-    activeId,
-    activeRecord: requested?.verdict === 'ours' ? requested.record : undefined,
-    // The home state is a new question: never the last cached thread.
-    forceNew: !activeId,
-    createMetadata,
-  });
-  const scopeMatched = conversationScope === scope;
-  const paneConversationId = scopeMatched ? conversationId : undefined;
-  const paneInitialMessages = scopeMatched ? initialMessages : EMPTY_INITIAL_MESSAGES;
-
-  // The first send created the conversation: the address names it from now on.
-  React.useEffect(() => {
-    if (!started || !paneConversationId || requestedId === paneConversationId) return;
-    ownIdsRef.current.add(paneConversationId);
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(ASK_CONVERSATION_PARAM, paneConversationId);
-        return next;
-      },
-      { replace: true },
-    );
-  }, [started, paneConversationId, requestedId, setSearchParams]);
-
-  const pendingFirstMessageRef = React.useRef<PendingFirstMessage | null>(null);
-  const [selectedModelId, setSelectedModelId] = React.useState<string | undefined>(undefined);
-  const ask = React.useCallback((text: string) => {
-    const content = text.trim();
-    if (!content) return;
-    pendingFirstMessageRef.current = { content };
-    setStarted(true);
-  }, []);
+  const historyRowFilter = React.useCallback(
+    (row: ConversationListItem) => (packageId ? conversationBelongsToAskPage(row, packageId) : false),
+    [packageId],
+  );
   const startOver = React.useCallback(() => {
-    pendingFirstMessageRef.current = null;
-    setStarted(false);
-    setSelectedModelId(undefined);
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -258,11 +228,49 @@ export function AppAskPage() {
     },
     [setSearchParams],
   );
+  // What the body names is this app's by construction: the id its first send
+  // minted, or a history row the page's own rule listed. It is written to the
+  // address and never re-checked. A first conversation replaces the fresh
+  // address, as the first send always has; a switch between two is a step.
+  const requestedIdRef = React.useRef(requestedId);
+  React.useLayoutEffect(() => {
+    requestedIdRef.current = requestedId;
+  });
+  const onTargetChange = React.useCallback(
+    (next: ChatDockTarget | undefined) => {
+      const id = next?.conversationId;
+      if (!id) {
+        if (requestedIdRef.current) startOver();
+        return;
+      }
+      if (id === requestedIdRef.current) return;
+      ownIdsRef.current.add(id);
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          params.set(ASK_CONVERSATION_PARAM, id);
+          return params;
+        },
+        { replace: !requestedIdRef.current },
+      );
+    },
+    [setSearchParams, startOver],
+  );
+
+  // ── The title bar (ChatTitleBarActions, no expand and no ×) ─────────────
+  const phone = usePhoneViewport();
+  const [actions, setActions] = React.useState<ChatDockConversationActions | undefined>(undefined);
+  const [shareOpen, setShareOpen] = React.useState(false);
+  // The history sits beside the chat, and the title bar's history button
+  // folds it away; on a phone it covers the chat while open, as the drawer's
+  // sheet does.
+  const [historyBeside, setHistoryBeside] = React.useState(true);
+  const [historyOver, setHistoryOver] = React.useState(false);
+  const presentation: ChatDockPresentation = phone ? 'sheet' : historyBeside ? 'full' : 'rail';
 
   // ── What the page draws ─────────────────────────────────────────────────
-  const restoring = Boolean(checking) || (Boolean(activeId) && !started && conversationLoading);
-  const inConversation = started || Boolean(activeId);
   let body: React.ReactNode;
+  let ready = false;
   if (unavailable || (!surface.isLoading && surface.enabled && !agentsLoading && !askAgent)) {
     body = (
       <AiUnavailable
@@ -282,7 +290,7 @@ export function AppAskPage() {
         testId="app-ask-page-no-package"
       />
     );
-  } else if (surface.isLoading || restoring) {
+  } else if (surface.isLoading || checking) {
     body = <div className="flex-1" data-testid="app-ask-page-loading" aria-busy="true" />;
   } else if (restoreFailed) {
     body = (
@@ -301,48 +309,44 @@ export function AppAskPage() {
         </Button>
       </AskNotice>
     );
-  } else if (inConversation) {
+  } else {
+    ready = true;
     body = (
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="app-ask-page-conversation">
-        <ChatPane
-          key={`${chatApi ?? 'local'}:${paneConversationId ?? 'pending'}`}
-          agents={agents}
-          agentsLoading={agentsLoading}
-          agentsError={agentsError}
-          activeAgent={askAgent}
-          chatApi={chatApi}
+      <div className="flex min-h-0 flex-1 flex-col" data-testid={activeId ? 'app-ask-page-conversation' : 'app-ask-page-start'}>
+        <ChatDockConversation
+          userId={userId}
           apiBase={apiBase}
-          conversationId={paneConversationId}
-          requestedConversationId={activeId}
-          activeAppPackageId={packageId}
-          initialMessages={paneInitialMessages}
-          pendingFirstMessageRef={pendingFirstMessageRef}
-          ensureConversation={ensureConversation}
-          conversationCreateError={createError}
-          selectedModelId={selectedModelId}
-          onSelectedModelChange={setSelectedModelId}
-          onSent={noop}
-          onShare={noop}
-          hideHeader
+          appPackageId={packageId}
+          pinnedAgent="ask"
+          hostScope={hostScope}
+          historyRowFilter={historyRowFilter}
+          target={target}
+          onTargetChange={onTargetChange}
+          activeRecord={requested?.verdict === 'ours' ? requested.record : undefined}
+          presentation={presentation}
+          historyOpen={phone && historyOver}
+          onHistoryOpenChange={phone ? setHistoryOver : undefined}
+          onActionsChange={setActions}
+          shareOpen={shareOpen}
+          onShareOpenChange={setShareOpen}
+          renderEmptyState={(ask) => (
+            <AskHome
+              heading={copy.title ?? <EmptyConversationGreeting />}
+              subtitle={subtitle}
+              placeholder={placeholder}
+              suggestions={copy.suggestions}
+              scopeLabel={t('console.ai.askPage.scopeBadge', { defaultValue: 'Answers prefer this app' })}
+              sendLabel={t('console.ai.submit', { defaultValue: 'Submit' })}
+              onAsk={ask}
+              recent={
+                packageId && userId ? (
+                  <RecentAskConversations userId={userId} apiBase={apiBase} packageId={packageId} onOpen={openRecent} />
+                ) : null
+              }
+            />
+          )}
         />
       </div>
-    );
-  } else {
-    body = (
-      <AskHome
-        heading={copy.title ?? <EmptyConversationGreeting />}
-        subtitle={subtitle}
-        placeholder={placeholder}
-        suggestions={copy.suggestions}
-        scopeLabel={t('console.ai.askPage.scopeBadge', { defaultValue: 'Answers prefer this app' })}
-        sendLabel={t('console.ai.submit', { defaultValue: 'Submit' })}
-        onAsk={ask}
-        recent={
-          packageId && userId ? (
-            <RecentAskConversations userId={userId} apiBase={apiBase} packageId={packageId} onOpen={openRecent} />
-          ) : null
-        }
-      />
     );
   }
 
@@ -353,11 +357,21 @@ export function AppAskPage() {
         title={pageLabel || title}
         icon={<Sparkles className="h-4 w-4" />}
         actions={
-          inConversation && !unavailable ? (
-            <Button variant="outline" size="sm" onClick={startOver} data-testid="app-ask-page-new">
-              <Plus className="mr-1 h-4 w-4" />
-              {t('console.ai.newConversation', { defaultValue: 'New conversation' })}
-            </Button>
+          ready ? (
+            <span className="flex shrink-0 items-center gap-0.5" data-testid="app-ask-page-actions">
+              <ChatTitleBarActions
+                apiBase={apiBase}
+                actions={actions}
+                size={phone ? 'sheet' : 'rail'}
+                history={
+                  phone
+                    ? { open: historyOver, onToggle: () => setHistoryOver((open) => !open) }
+                    : { open: historyBeside, onToggle: () => setHistoryBeside((open) => !open) }
+                }
+                onStartNew={() => setHistoryOver(false)}
+                onShare={() => setShareOpen(true)}
+              />
+            </span>
           ) : undefined
         }
       />
@@ -366,7 +380,6 @@ export function AppAskPage() {
   );
 }
 
-function noop() {}
 
 /** A state the page explains in place of its question box: a title, a sentence, and its ways on. */
 function AskNotice({

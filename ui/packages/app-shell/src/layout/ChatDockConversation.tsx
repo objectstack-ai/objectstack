@@ -21,8 +21,8 @@ import { ChatPane, type PendingFirstMessage } from '../console/ai/AiChatPage.js'
 import { ConversationsSidebar } from '../console/ai/ConversationsSidebar.js';
 import { resolvePublicShareBase } from '../console/organizations/resolveHomeUrl.js';
 import { useChatConversation, type HydratedUIMessage } from '../hooks/index.js';
-import { fetchConversation } from '../hooks/useChatConversation.js';
-import { useConversationLabel } from '../hooks/useConversationList.js';
+import { fetchConversation, type ServerConversation } from '../hooks/useChatConversation.js';
+import { useConversationLabel, type ConversationListItem } from '../hooks/useConversationList.js';
 import { chatConversationScope, chatProductOfAgent } from '../hooks/chatScope.js';
 import { resolveSurfaceAgent } from '../hooks/surfaceAgent.js';
 import { isAiStudioEnabled } from '../runtime-config.js';
@@ -87,6 +87,36 @@ export interface ChatDockConversationProps {
    * again whenever it changes, so the host can record it at a close.
    */
   onShownConversationChange?: (shown: ShownConversation) => void;
+  /**
+   * objectstack#38454 — the host's own conversation key and the `metadata`
+   * its create records (the app's `ai:chat` page: `app:PKG:ask` and
+   * `{ activePackageId }`, ui ADR-0057 Amendment A4). Absent → the drawer's
+   * key, the product alone, and a create with no metadata.
+   */
+  hostScope?: { key: string; createMetadata?: Readonly<Record<string, unknown>> };
+  /**
+   * objectstack#38454 — the one agent this body runs (the page's `ask`). A
+   * target's agent is then not read, so no bare `/ai/ID` is resolved, and the
+   * pane draws no agent switcher. Absent → the target's agent, else the
+   * ambient one.
+   */
+  pinnedAgent?: string;
+  /** objectstack#38454 — which history rows the host lists (`ConversationsSidebar.rowFilter`). Absent → every row. */
+  historyRowFilter?: (row: ConversationListItem) => boolean;
+  /**
+   * objectstack#38454 — what a fresh target shows before its first question,
+   * in place of the pane: the host's own start (the page's entry copy and
+   * question box). `ask` sends the question as the thread's first message.
+   * The pane then keeps the chat's built-in empty state for an empty thread.
+   * Absent → the pane with the shared empty conversation.
+   */
+  renderEmptyState?: (ask: (text: string) => void) => React.ReactNode;
+  /**
+   * objectstack#38454 — the target conversation as the host has already read
+   * it, which the thread hydrates from instead of reading it again
+   * (`useChatConversation`'s `activeRecord`). Absent → the thread reads it.
+   */
+  activeRecord?: ServerConversation;
 }
 
 const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
@@ -107,6 +137,11 @@ const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
  * objectstack#35014 — a target belongs to the app it was opened in; the host
  * withholds it everywhere else, so the drawer's thread follows the app with
  * no prompt.
+ *
+ * objectstack#38454 — the app's `ai:chat` page mounts this same body in its
+ * full-window presentation, with its own key, agent, history rows, start and
+ * hydration read (the props from {@link ChatDockConversationProps.hostScope}
+ * on). With none of them the body is the drawer's, unchanged.
  */
 export function ChatDockConversation({
   userId,
@@ -124,6 +159,11 @@ export function ChatDockConversation({
   shareOpen: shareOpenProp,
   onShareOpenChange,
   onShownConversationChange,
+  hostScope,
+  pinnedAgent,
+  historyRowFilter,
+  renderEmptyState,
+  activeRecord,
 }: ChatDockConversationProps) {
   const { agents, isLoading, error } = useAgents({ apiBase });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
@@ -138,11 +178,12 @@ export function ChatDockConversation({
   // and no built-in is a legacy bare conversation id (`/ai/ID`), resolved to
   // its own agent below. A built-in the catalog does not serve (`build` with no
   // AI Studio) falls back to the ambient agent rather than reading as an id.
-  const targetAgent = target?.agent;
+  // objectstack#38454 — a pinned agent stands in for the target's.
+  const targetAgent = pinnedAgent ?? target?.agent;
   const namedAgent =
     targetAgent && agents.length > 0 ? resolveAgentParam(targetAgent, catalogNames) : undefined;
   const legacyConversationId =
-    targetAgent && agents.length > 0 && !namedAgent && !isBuiltinAgentName(targetAgent) && !target?.conversationId
+    !pinnedAgent && targetAgent && agents.length > 0 && !namedAgent && !isBuiltinAgentName(targetAgent) && !target?.conversationId
       ? targetAgent
       : undefined;
   const activeAgent = namedAgent ?? ambientAgent;
@@ -175,7 +216,7 @@ export function ChatDockConversation({
     ? `${apiBase}/agents/${encodeURIComponent(activeAgent)}/chat`
     : undefined;
   const product = chatProductOfAgent(activeAgent);
-  const scope = activeAgent ? chatConversationScope({ product }) : undefined;
+  const scope = activeAgent ? (hostScope?.key ?? chatConversationScope({ product })) : undefined;
   const requestedConversationId = legacyConversationId ? undefined : target?.conversationId;
   const forceNew = Boolean(target?.fresh) && !requestedConversationId;
   // The user the conversation resolves for (none until the agent is known).
@@ -193,7 +234,9 @@ export function ChatDockConversation({
     scope,
     apiBase,
     activeId: requestedConversationId,
+    activeRecord,
     forceNew,
+    createMetadata: hostScope?.createMetadata,
   });
   // #2450 — hand the pane only a scope-matched conversation. Switching agents
   // changes the scope while the dock stays mounted; until the hook
@@ -256,6 +299,22 @@ export function ChatDockConversation({
     if (conversationUserId) markFocusSending();
     return ensureConversation();
   }, [conversationUserId, markFocusSending, ensureConversation]);
+
+  // objectstack#38454 — the host's start stands in for the pane until a fresh
+  // target's first question; another target starts over. Derived state set
+  // during render, as the fresh snapshot above.
+  const [asked, setAsked] = React.useState<{ origin: string | undefined } | null>(null);
+  if (asked !== null && asked.origin !== focusOrigin) setAsked(null);
+  const askFirst = React.useCallback(
+    (text: string) => {
+      const content = text.trim();
+      if (!content) return;
+      pendingFirstMessageRef.current = { content };
+      setAsked({ origin: focusOrigin });
+    },
+    [focusOrigin],
+  );
+  const showHostStart = renderEmptyState !== undefined && forceNew && asked === null;
 
   // ── The drawer's own controls over its thread ───────────────────────────
   // The launcher in the pane opens targets through the host. Picking the agent the ambient thread already runs goes
@@ -373,6 +432,7 @@ export function ChatDockConversation({
       activeConversationId={paneConversationId}
       onSelectConversation={openConversation}
       onNewConversation={startNewConversation}
+      rowFilter={historyRowFilter}
       className={presentation === 'full' ? 'w-72 shrink-0 border-r' : 'border-r-0'}
     />
   );
@@ -382,6 +442,7 @@ export function ChatDockConversation({
       <div className="relative flex min-h-0 flex-1" data-testid="chat-dock-body" data-presentation={presentation}>
         {presentation === 'full' ? history : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {showHostStart ? renderEmptyState(askFirst) : (
           <ChatPane
             key={`${chatApi ?? 'local'}:${paneConversationId ?? 'pending'}`}
             agents={agents}
@@ -407,11 +468,15 @@ export function ChatDockConversation({
             onSent={handleSent}
             onShare={() => setShareOpen(true)}
             actionsInHost={actionsInHost}
+            // objectstack#38454 — a pinned agent offers no switcher.
+            hideHeader={pinnedAgent !== undefined}
             // objectstack#37862 — the shared empty conversation: large where
             // the drawer fills the window, compact in the rail and the sheet;
-            // a recent conversation opens here, as a history row does.
-            emptyConversation={emptyConversation}
+            // a recent conversation opens here, as a history row does. A host
+            // with its own start keeps the chat's built-in empty state.
+            emptyConversation={renderEmptyState ? undefined : emptyConversation}
           />
+          )}
         </div>
         {/* Rail and sheet: the history covers the chat while open; the pane
             stays mounted under it, so a streaming answer is never cut. */}

@@ -1,0 +1,20 @@
+[
+  { "id": "p01", "unit": "hq", "clause": "hq-leave", "text": "第十二条 员工累计工作已满1年不满10年的，年假5天；已满10年不满20年的，年假10天；已满20年的，年假15天。" },
+  { "id": "p02", "unit": "plant", "clause": "plant-leave", "text": "第八条 一分厂职工年休假按国家规定执行，生产旺季不安排年休假，可顺延至次年一季度。" },
+  { "id": "p03", "unit": "hq", "clause": "hq-sick", "text": "第十三条 员工因病需要停止工作治疗的，凭医院证明申请病假，病假期间按规定发放病假工资。" },
+  { "id": "p04", "unit": "hq", "clause": "hq-marriage", "text": "第十四条 员工本人结婚的，可享受婚假3天。" },
+  { "id": "p05", "unit": "hq", "clause": "hq-lodging", "text": "第二十条 出差人员住宿费按城市分级标准据实报销。" },
+  { "id": "p06", "unit": "hq", "clause": "hq-lodging", "text": "第二十条（续） 一类城市每人每天住宿费不超过500元，其他城市不超过350元。" },
+  { "id": "p07", "unit": "sales", "clause": "sales-lodging", "text": "第九条 销售人员出差住宿标准按集团差旅办法执行，驻外期间住宿费每月据实结算。" },
+  { "id": "p08", "unit": "hq", "clause": "hq-over-budget", "text": "第二十一条 差旅费用超预算的，须事先提交超预算申请，经部门负责人和财务总监批准后方可列支。" },
+  { "id": "p09", "unit": "sales", "clause": "sales-entertainment", "text": "第十二条 销售公司业务招待费实行事前审批，招待标准不得超过人均限额。" },
+  { "id": "p10", "unit": "plant", "clause": "plant-emergency", "text": "第三十条 因突发设备故障需要应急采购的，由使用部门提出申请，经分管领导批准后先行采购，事后补办手续。" },
+  { "id": "p11", "unit": "hq", "clause": "hq-central", "text": "第三十一条 单项金额在50万元以上的物资，实行集中采购，由采购中心统一组织招标。" },
+  { "id": "p12", "unit": "hq", "clause": "hq-declassification", "text": "第四十条 涉密人员离岗离职的，实行脱密期管理，核心涉密人员脱密期为三年。" },
+  { "id": "p13", "unit": "plant", "clause": "plant-renovation", "text": "第五十条 技改项目由生产技术部组织可行性论证，投资额超过1000万元的报集团董事会审议。" },
+  { "id": "p14", "unit": "hq", "clause": "hq-contract", "text": "第六十条 合同签订前须经法务部门审核，重大合同须经总经理办公会审议通过。" },
+  { "id": "p15", "unit": "plant", "clause": "plant-overtime", "text": "第七十条 职工加班须经车间主任事先批准，加班时间可以安排调休，不能调休的支付加班工资。" },
+  { "id": "p16", "unit": "hq", "clause": "hq-archive", "text": "第八条 集团档案按保管期限分为永久、定期两种，保管期限在12年以上的档案由档案室统一保管。" },
+  { "id": "p17", "unit": "hq", "clause": "hq-passport", "text": "第五条 集团员工因私出国（境）证件由集团保卫部统一保管，离职人员证件按规定收回。" },
+  { "id": "p18", "unit": "sales", "clause": "sales-leave", "text": "第六条 销售人员年休假应避开销售旺季，一年内未休完的，经批准可以折算为工资补偿。" }
+]

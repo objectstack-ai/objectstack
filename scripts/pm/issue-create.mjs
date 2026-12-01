@@ -6,6 +6,7 @@
  *
  *   node scripts/pm/issue-create.mjs --repo owner/name --title-file title.txt --body-file body.md [--label L]… [--assignee A]… [--json]
  *   node scripts/pm/issue-create.mjs --title 'A short title' --body-file body.md --dry-run
+ *   node scripts/pm/issue-create.mjs --title-file t.txt --body-file analysis.md --tier-evidence=PATH   # a card whose body is an at-tier decision analysis
  *   node scripts/pm/issue-create.mjs --self-test          # offline, a fake platform, no network at all
  *
  * ## Why this file exists
@@ -40,7 +41,16 @@
  *     (`check-half-states.mjs`, whose banner carries the shape and the ruling),
  *     listed beside the token refusal when both apply. Every card this door
  *     creates is seat-authored: the workflow-generated cards are written by
- *     their workflows, never through here.
+ *     their workflows, never through here;
+ *   - a body that is a DECISION ANALYSIS declaring `Served-tier:
+ *     CONTRACT_REVIEW_TIER` with no `--tier-evidence=PATH`, or with one
+ *     `verify-review-tier.mjs` refuses — `analysisTierEvidenceRefusal`
+ *     (`post-stamped.mjs`), the analysis half of the judge a comment meets,
+ *     imported and ⛔ never restated. Only that half: a `## Contract review`
+ *     record is a comment, never a card body, so a body QUOTING one is not
+ *     judged as a record. The transcript stays local; neither it nor a model identifier
+ *     enters the card. A body that is not an analysis, or names another tier,
+ *     is untouched.
  *
  * ## The transport — `OS_FLEET_TRANSPORT` direct | dispatch | auto
  *
@@ -107,7 +117,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
-import { EXIT_PREREQUISITE_NOT_MET, PROXY_FLAG, SEAT_SIGNATURE_SHAPE, proxyRearmPlan, resolveSweepRepo, signatureRefusal } from './check-half-states.mjs';
+import { DECISION_FACET_MARKER, EXIT_PREREQUISITE_NOT_MET, PROXY_FLAG, SEAT_SIGNATURE_SHAPE, proxyRearmPlan, resolveSweepRepo, signatureRefusal } from './check-half-states.mjs';
+import { analysisTierEvidenceRefusal, recordTierEvidenceRefusalText } from './post-stamped.mjs';
+// The self-test's transcript fixtures name the tier by the constants' own values, ⛔ never a spelled model id.
+import { CONTRACT_REVIEW_TIER, CONTRACT_REVIEW_TIER_NAME } from './dispatch-gates.mjs';
 import { EXIT_UNCONFIRMED, exitForResult, matchRunAnnotations, packRequest, parseRelayAnnotation, relayAnnotationMessage, resolveRoute, retiredLaneRewriteLine, rewriteRetiredLaneLabels, sendFleetWrite, unconfirmedText } from './fleet-write/dispatch.mjs';
 import { refusalText as relayRefusalText } from './fleet-write/validate.mjs';
 import { KIND_ISSUE, KIND_RULE_AWAITING_MERGE_PR_ONLY, classifyHttp, refuseKindLabels } from './label-write.mjs';
@@ -132,7 +145,7 @@ const STAMP_TOKEN = /\{\{(?:NOW|WAS:)/;
 // ---------------------------------------------------------------------------
 
 export function parseArgs(argv) {
-  const opts = { repo: null, title: null, titleFile: null, bodyFile: null, labels: [], assignees: [], json: false, dryRun: false, selfTest: false, help: false, unknown: [], errors: [] };
+  const opts = { repo: null, title: null, titleFile: null, bodyFile: null, tierEvidence: null, labels: [], assignees: [], json: false, dryRun: false, selfTest: false, help: false, unknown: [], errors: [] };
   const args = [...argv];
   const value = (flag) => {
     const v = args.shift();
@@ -152,6 +165,7 @@ export function parseArgs(argv) {
     else if (a === '--title') opts.title = value(a);
     else if (a === '--title-file') opts.titleFile = value(a);
     else if (a === '--body-file') opts.bodyFile = value(a);
+    else if (a === '--tier-evidence') opts.tierEvidence = value(a);
     else if (a === '--label') {
       const v = value(a);
       if (v !== null) opts.labels.push(v);
@@ -225,6 +239,13 @@ export function planFrom(opts, { read = (p) => readFileSync(p, 'utf8'), env = pr
       // The signature (#27113), judged beside the token rule so a body breaking both hears both.
       const unsigned = signatureRefusal(body);
       if (unsigned !== null) errors.push(`the body carries no signature line — ${unsigned.why}; its first line reads \`${unsigned.line}\`. Write ${SEAT_SIGNATURE_SHAPE} as the FIRST line; nothing inserts it for you`);
+      // A decision analysis at the contract-review tier carries local evidence that passes — post-stamped's own judge (header).
+      if (opts.tierEvidence === '') errors.push('--tier-evidence= names no file. Pass the analysing run\'s transcript (a sub-agent\'s output file, or this session\'s own): --tier-evidence=PATH');
+      else {
+        // The ANALYSIS half only: a record is a comment, never a card body, so a body quoting one is not judged as one.
+        const tier = analysisTierEvidenceRefusal(body, opts.tierEvidence ?? null);
+        if (tier !== null) errors.push(recordTierEvidenceRefusalText(tier, { tool: 'issue-create' }));
+      }
     }
   }
 
@@ -460,6 +481,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the relay transport: ONE dispatch carrying the create, the card found by title since the dispatch, and an accepted dispatch with no run UNCONFIRMED under auto too — never the direct POST': 9,
   'the retired lane aliases: a domain:engine / services / cli / rest --label is sent as domain:server on either transport, the dry run and the read-back say so, a live domain:* label passes untouched, and nothing is refused': 8,
   "the relay annotation: the number the relay run's annotation carries is read first — the card read back at it with NO list; absent, the title finds it as before; the read-back still judges the annotated card": 5,
+  'the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched': 10,
 });
 const SELF_TEST_BATTERY_FLOOR = 9;
 const UNATTRIBUTED_BATTERY = '(unattributed)';
@@ -532,6 +554,43 @@ export async function selfTest() {
     t('no labels ⇒ no labels key at all, nothing invented', 'labels' in planFrom(parseArgs(['--title', 'x', '--body-file', 'body.md']), { read, env }).payload, false);
     t('an empty body is refused', planFrom(parseArgs(['--title', 'x', '--body-file', 'empty.md']), { read, env }).errors.some((e) => e.includes('body is empty')));
     t('a body carrying a stamp token is refused — that is post-stamped\'s contract', planFrom(parseArgs(['--title', 'x', '--body-file', 'stamped.md']), { read, env }).errors.some((e) => e.includes('{{NOW}}')));
+  }
+
+  // ── the analysis tier ─────────────────────────────────────────────────────
+  battery('the analysis tier: a card body that is a decision analysis declaring CONTRACT_REVIEW_TIER is planned only on a transcript verify-review-tier.mjs passes — post-stamped\'s own judge; another tier, a body that is no analysis and a body quoting a record are untouched');
+  {
+    const tierDir = mkdtempSync(join(tmpdir(), 'issue-create-tier-'));
+    try {
+      const turn = (model) => JSON.stringify({ type: 'assistant', requestedModel: model, message: { role: 'assistant', model, content: [] } });
+      const atTier = join(tierDir, 'at-tier.output');
+      const offTier = join(tierDir, 'off-tier.output');
+      writeFileSync(atTier, [JSON.stringify({ type: 'user', message: { role: 'user', content: 'analyse' } }), turn(CONTRACT_REVIEW_TIER), turn(CONTRACT_REVIEW_TIER)].join('\n'));
+      writeFileSync(offTier, [turn(CONTRACT_REVIEW_TIER), turn('other-model-for-the-self-test')].join('\n'));
+      const analysis = (tier) => `${SIG}\n## 维护者速读\n- 问题:一句话。\n\nServed-tier: \`${tier}\`\nAnalysed-by: \`session_01AnalysisFixture9Qx\`\n\n${DECISION_FACET_MARKER}\n- ① 项目长远合理性:不扩大特例。\n`;
+      const tierFiles = { 't.txt': 'A decision card', 'at.md': analysis(CONTRACT_REVIEW_TIER_NAME), 'default.md': analysis('TIER_DEFAULT'), 'plain.md': `${SIG}\nA note: Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` is what analyses carry.\n`,
+        'quoted-record.md': `${SIG}\nThe record below was refused by the guard:\n\n## Contract review\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\nLocal-runs: none\n\n**VERDICT: PASS**\n`,
+        'fenced-record.md': `${SIG}\nThe record:\n\n\`\`\`\n## Contract review\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\n\`\`\`\n`,
+        'analysis-quoting.md': `${analysis(CONTRACT_REVIEW_TIER_NAME)}\n\`\`\`\n## Contract review\nServed-tier: \`TIER_DEFAULT\`\n\`\`\`\n` };
+      const tierRead = (p) => {
+        if (!(p in tierFiles)) throw new Error('ENOENT');
+        return tierFiles[p];
+      };
+      const plan = (...extra) => planFrom(parseArgs(['--title-file', 't.txt', '--body-file', ...extra]), { read: tierRead, env });
+      const none = plan('at.md');
+      t('⛔ an at-tier analysis body with no --tier-evidence is refused before any request, naming the analysis and the option', !none.ok && none.errors.some((e) => e.startsWith('issue-create: REFUSED — this decision analysis') && e.includes('--tier-evidence')));
+      t('⭐ …and the same body is planned on a transcript served at the tier throughout', plan('at.md', `--tier-evidence=${atTier}`).ok, true, plan('at.md', `--tier-evidence=${atTier}`).errors.join(' | '));
+      t('⛔ a transcript with one turn off the tier is refused', plan('at.md', '--tier-evidence', offTier).ok, false);
+      t('⛔ no refusal carries a model identifier or the evidence path', [none, plan('at.md', '--tier-evidence', offTier)].every((p) => !p.errors.join(' ').includes(CONTRACT_REVIEW_TIER) && !p.errors.join(' ').includes(tierDir)));
+      t('⭐ an analysis body at TIER_DEFAULT is untouched, with no evidence', plan('default.md').ok);
+      t('⭐ a body that is no analysis is untouched, with no evidence', plan('plain.md').ok);
+      t('⛔ --tier-evidence= with no path is refused, never read as absent', plan('default.md', '--tier-evidence=').errors.some((e) => e.includes('names no file')));
+      const own = readReal(SELF_PATH, 'utf8');
+      t('structural: the judge is post-stamped.mjs\'s analysis half, imported — ⛔ never restated here, and ⛔ never the record half', /import \{[^}]*\banalysisTierEvidenceRefusal\b[^}]*\} from '\.\/post-stamped\.mjs';/u.test(own) && !/function\s+(analysisTierEvidenceRefusal|recordTierEvidenceRefusal|readDecisionAnalysisTier)\b/u.test(own) && !/\brecordTierEvidenceRefusal\(/u.test(own));
+      t('⭐ a card body QUOTING a `## Contract review` record with an at-tier line is planned with no evidence — bare or fenced', plan('quoted-record.md').ok && plan('fenced-record.md').ok, true, [...plan('quoted-record.md').errors, ...plan('fenced-record.md').errors].join(' | '));
+      t('⛔ …while an analysis body that quotes a fenced record is still judged on its own at-tier line', plan('analysis-quoting.md').ok === false && plan('analysis-quoting.md', `--tier-evidence=${atTier}`).ok === true);
+    } finally {
+      rmSync(tierDir, { recursive: true, force: true });
+    }
   }
 
   // ── the signature ─────────────────────────────────────────────────────────
@@ -800,7 +859,7 @@ export async function selfTest() {
 const USAGE = [
   'usage:',
   '  node scripts/pm/issue-create.mjs [--repo owner/name] (--title-file <path> | --title <text>) --body-file <path>',
-  '                                   [--label <name>]… [--assignee <login>]… [--json] [--dry-run]',
+  '                                   [--label <name>]… [--assignee <login>]… [--tier-evidence=PATH] [--json] [--dry-run]',
   '  node scripts/pm/issue-create.mjs --self-test',
   '',
   '  The body comes from a file, always; the title from a file by preference. A batch of N ≥ 5 cards is',
@@ -808,6 +867,9 @@ const USAGE = [
   '  OS_FLEET_TRANSPORT=direct|dispatch|auto (default auto): dispatch sends the create through the fleet-write relay as',
   "  objectstack-fleet[bot]; auto takes it in a cloud seat container (the seat's session is read from the container's",
   '  CLAUDE_CODE_REMOTE_SESSION_ID; OS_FLEET_SESSION overrides it — a local checkout, a test) and direct elsewhere.',
+  '  A body that is a decision analysis (the four-facet marker outside code, or an `Analysed-by:` line) declaring',
+  '  `Served-tier: CONTRACT_REVIEW_TIER` is REFUSED unless --tier-evidence=PATH names the analysing run\'s transcript and',
+  '  `verify-review-tier.mjs` passes on it — the judge post-stamped.mjs gives a comment; the path stays local.',
   `  Exits: 0 created and read back · ${EXIT_USAGE} usage · ${EXIT_PREREQUISITE} prerequisite · ${EXIT_READ_BACK_MISMATCH} read-back mismatch · ${EXIT_PLATFORM_REFUSAL} platform refused · ${EXIT_UNCONFIRMED} dispatched but UNCONFIRMED · ${EXIT_WRITE_PACE_REFUSED} throttle refused`,
 ].join('\n');
 

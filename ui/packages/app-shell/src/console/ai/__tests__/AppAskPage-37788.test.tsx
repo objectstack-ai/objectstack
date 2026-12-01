@@ -20,7 +20,7 @@ import '@testing-library/jest-dom/vitest';
 import '@object-ui/plugin-grid';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, act, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { AI_CHAT_COMPONENT_REF } from '@objectstack/spec/ui';
 
@@ -217,8 +217,9 @@ describe('AppAskPage (objectstack#37788)', () => {
     mount();
     fireEvent.click(screen.getByRole('button', { name: 'How do I apply?' }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=conv-1'));
+    // objectstack#38454 — ＋ is the shared title bar's (`ChatTitleBarActions`).
     await act(async () => {
-      fireEvent.click(screen.getByTestId('app-ask-page-new'));
+      fireEvent.click(screen.getByTestId('chat-dock-new'));
     });
     expect(await screen.findByTestId('app-ask-home')).toBeInTheDocument();
     expect(screen.getByTestId('location')).not.toHaveTextContent('c=');
@@ -267,7 +268,9 @@ describe('AppAskPage recent conversations (objectstack#37790)', () => {
     expect(screen.queryByText('Drawer thread')).not.toBeInTheDocument();
     expect(screen.queryByText('String metadata')).not.toBeInTheDocument();
     expect(items[0]).toHaveTextContent('Question 6');
-    expect(lists()).toHaveLength(1);
+    // objectstack#38454 — one read for this list, one for the history beside
+    // it (`ConversationsSidebar`), as the drawer's full window reads them.
+    expect(lists()).toHaveLength(2);
   });
 
   it('shows the empty state when this app has none', async () => {
@@ -283,7 +286,8 @@ describe('AppAskPage recent conversations (objectstack#37790)', () => {
   it('draws nothing while the list fails, never an empty state', async () => {
     fetchMock.mockImplementation(async () => jsonResponse({ error: 'boom' }, 500));
     mount();
-    await waitFor(() => expect(lists()).toHaveLength(1));
+    // objectstack#38454 — this list and the history beside it each read once.
+    await waitFor(() => expect(lists()).toHaveLength(2));
     await act(async () => {});
     expect(screen.queryByTestId('empty-conversation-recent')).not.toBeInTheDocument();
   });
@@ -291,7 +295,9 @@ describe('AppAskPage recent conversations (objectstack#37790)', () => {
   it('a click opens the conversation in the page through ?c=', async () => {
     serveList([row('p1', 'Leave policy', '2026-11-20T10:00:00Z', { activePackageId: PKG })]);
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: /Leave policy/ }));
+    // objectstack#38454 — the history beside the home state lists it too; this
+    // is the home state's own list.
+    fireEvent.click(await within(await screen.findByTestId('empty-conversation-recent')).findByRole('button', { name: /Leave policy/ }));
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=p1'));
     await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
     expect(screen.queryByTestId('app-ask-home')).not.toBeInTheDocument();
@@ -335,7 +341,10 @@ describe('AppAskPage review follow-ups (objectstack#37908)', () => {
     mount('/apps/brightrule/component/ai/chat?c=conv-9');
     await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'conv-9'));
     await act(async () => {});
-    expect(conversationGets('conv-9')).toHaveLength(1);
+    // objectstack#38454 — the check's read hydrates the thread, which reads
+    // no history of its own; the one other read is the title bar's label
+    // (`useConversationLabel`, the drawer's same read, which the ☆ stores).
+    expect(conversationGets('conv-9')).toHaveLength(2);
   });
 
   it('an app with no package says it cannot keep conversations, and offers no question box', async () => {
@@ -387,6 +396,144 @@ describe('AppAskPage recent conversations read previews for listed rows only (ob
       .map((c) => String(c[0]))
       .filter((url) => url.includes('/conversations/'))
       .map((url) => decodeURIComponent(url.split('/conversations/')[1]));
-    expect(details.sort()).toEqual(['p3', 'p4', 'p5', 'p6', 'p7']);
+    // objectstack#38454 — the history beside the home state lists all seven
+    // of this app's rows and reads their previews; neither list reads a row
+    // of another app or a drawer thread.
+    expect([...new Set(details)].sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']);
+  });
+});
+
+/**
+ * objectstack#38454 — the page is the drawer's conversation body in its
+ * full-window presentation: the history beside the chat (this app's page
+ * conversations only) and the drawer's title-bar set less expand and ×.
+ * The real `ChatDockConversation`, `ConversationsSidebar` and
+ * `ChatTitleBarActions`; the pane is the stand-in above.
+ */
+describe('AppAskPage full window (objectstack#38454)', () => {
+  const page = (id: string, title: string, updatedAt: string) => ({
+    id,
+    title,
+    agentId: 'ask',
+    createdAt: updatedAt,
+    updatedAt,
+    metadata: { activePackageId: PKG },
+  });
+  const ROWS = [
+    page('p1', 'Leave policy', '2026-11-26T10:00:00Z'),
+    page('p2', 'Travel claims', '2026-11-25T10:00:00Z'),
+    { ...page('o1', 'Other app thread', '2026-11-26T09:00:00Z'), metadata: { activePackageId: 'com.other' } },
+    { id: 'd1', title: 'Drawer thread', agentId: 'ask', createdAt: '2026-11-26T08:00:00Z', updatedAt: '2026-11-26T08:00:00Z' },
+  ];
+  const USAGE = {
+    pool: { planType: 'free', fraction: 0.3, unmetered: false, resetKind: 'monthly', resetsAt: null, upgrade: false, topUp: false },
+  };
+  function serve() {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.endsWith('/usage')) return jsonResponse(USAGE);
+      if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: ROWS, hasMore: false });
+      const id = decodeURIComponent(url.split('/conversations/')[1] ?? '');
+      const found = ROWS.find((r) => r.id === id);
+      return found ? jsonResponse({ messages: [{ id: 'm1', role: 'user', content: 'hi' }], ...found }) : jsonResponse({ error: 'not found' }, 404);
+    });
+  }
+  const listed = () =>
+    Array.from(screen.getByTestId('ai-conversations-sidebar').querySelectorAll('[data-testid^="ai-conversation-row-"]')).map(
+      (el) => el.getAttribute('data-testid')!.replace('ai-conversation-row-', ''),
+    );
+  function titleBar(): string[] {
+    return Array.from(screen.getByTestId('app-ask-page-actions').querySelectorAll('button')).map(
+      (b) => b.getAttribute('data-testid') ?? '',
+    );
+  }
+
+  it('in a conversation, the history sits beside the chat and lists only this app\'s page conversations', async () => {
+    serve();
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
+    const body = screen.getByTestId('chat-dock-body');
+    expect(body).toHaveAttribute('data-presentation', 'full');
+    expect(within(body).getByTestId('ai-conversations-sidebar')).toBeInTheDocument();
+    await waitFor(() => expect(listed().sort()).toEqual(['p1', 'p2']));
+    expect(screen.queryByText('Other app thread')).not.toBeInTheDocument();
+    expect(screen.queryByText('Drawer thread')).not.toBeInTheDocument();
+    // The pane keeps the page's pinned `ask`, with no agent switcher row.
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-agent', 'ask');
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-hide-header', 'true');
+  });
+
+  it('the title bar carries favourite, new, history and the menu with usage and Share, and no expand or close', async () => {
+    serve();
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-dock-favorite')).toBeInTheDocument());
+    expect(titleBar()).toEqual(['chat-dock-favorite', 'chat-dock-new', 'chat-dock-history-toggle', 'chat-dock-more']);
+    expect(screen.queryByTestId('chat-dock-collapse')).not.toBeInTheDocument();
+    fireEvent.keyDown(screen.getByTestId('chat-dock-more'), { key: 'Enter' });
+    const menu = await screen.findByTestId('chat-dock-menu');
+    await waitFor(() => expect(within(menu).getByTestId('chat-dock-usage')).toHaveTextContent('30% used'));
+    expect(within(menu).getByTestId('chat-dock-share')).not.toHaveAttribute('data-disabled');
+    expect(within(menu).queryByTestId('chat-dock-maximize')).not.toBeInTheDocument();
+  });
+
+  it('the history button folds the history away and brings it back', async () => {
+    serve();
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
+    const toggle = screen.getByTestId('chat-dock-history-toggle');
+    expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId('ai-conversations-sidebar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('chat-dock-body')).toHaveAttribute('data-presentation', 'rail');
+    // The pane is not remounted by the fold.
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1');
+    fireEvent.click(screen.getByTestId('chat-dock-history-toggle'));
+    expect(screen.getByTestId('ai-conversations-sidebar')).toBeInTheDocument();
+  });
+
+  it('a history row opens on the page under ?c=', async () => {
+    serve();
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(listed()).toContain('p2'));
+    fireEvent.click(screen.getByTestId('ai-conversation-select-p2'));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=p2'));
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p2'));
+    expect(screen.getByTestId('ai-conversations-sidebar')).toBeInTheDocument();
+  });
+
+  it('the home state is the page\'s own start, beside the history', async () => {
+    serve();
+    mount();
+    const body = screen.getByTestId('chat-dock-body');
+    expect(within(body).getByTestId('app-ask-home')).toBeInTheDocument();
+    expect(within(body).getByTestId('empty-conversation-heading')).toHaveTextContent('Ask about our policies');
+    expect(within(body).getByTestId('app-ask-input')).toHaveAttribute('placeholder', 'Type a question');
+    expect(within(body).getByTestId('app-ask-scope')).toBeInTheDocument();
+    expect(screen.queryByTestId('chat-pane')).not.toBeInTheDocument();
+    await waitFor(() => expect(listed().sort()).toEqual(['p1', 'p2']));
+    // No favourite before a conversation exists.
+    expect(screen.queryByTestId('chat-dock-favorite')).not.toBeInTheDocument();
+  });
+
+  it('a first question creates on the page\'s own key, never the drawer\'s', async () => {
+    fetchMock.mockImplementation(async (input: unknown) =>
+      String(input).includes('/conversations?limit=')
+        ? jsonResponse({ conversations: [], hasMore: false })
+        : jsonResponse({ id: 'conv-1', messages: [], metadata: { activePackageId: PKG } }),
+    );
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'How do I apply?' }));
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=conv-1'));
+    const keys = Object.keys(localStorage).filter((k) => localStorage.getItem(k) === 'conv-1');
+    expect(keys).toHaveLength(1);
+    expect(keys[0]).toMatch(new RegExp(`:u1:app:${PKG.replace(/\./g, '\\.')}:ask$`));
+  });
+
+  it('a check that fails draws no title bar, only the retry notice', async () => {
+    fetchMock.mockImplementation(async () => jsonResponse({ error: 'unavailable' }, 503));
+    mount('/apps/brightrule/component/ai/chat?c=conv-9');
+    expect(await screen.findByTestId('app-ask-page-restore-failed')).toBeInTheDocument();
+    expect(screen.queryByTestId('app-ask-page-actions')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('chat-dock-body')).not.toBeInTheDocument();
   });
 });

@@ -269,3 +269,102 @@ describe('[ADR-0149 D2] the HTTP dataset tools when the i18n service resolves bu
         expect(plain.query.sourceLine).not.toBe(viaHeader.query.sourceLine);
     });
 });
+
+/**
+ * [ADR-0149 D3, amendment note of 2026-12-01] The HTTP door hands the executor
+ * a field-label read over the object `describe_object` serves and localizes:
+ * the authored label, and the translation-bundle label for this request's
+ * locale. The card's case: 「工时」 is the zh-CN bundle label of the field
+ * `hours`, authored "Hours", which a filtered measure 「计费工时」 sums; with
+ * the bundle label read, the term is answered from the field and not asked
+ * about. The control without a zh-CN bundle label keeps today's ask.
+ */
+describe('[ADR-0149 D3] the HTTP dataset tools read a field\'s label for the term-names-field test', () => {
+    const TIMESHEET = {
+        name: 'timesheet',
+        label: 'Timesheet',
+        fields: { id: { type: 'text', label: 'Id' }, hours: { type: 'number', label: 'Hours' }, billable: { type: 'boolean', label: 'Billable' } },
+    };
+    const TIMESHEETS = {
+        name: 'timesheets',
+        label: 'Timesheets',
+        object: 'timesheet',
+        dimensions: [],
+        measures: [{ name: 'billable_hours', label: '计费工时', aggregate: 'sum', field: 'hours', filter: { billable: true } }],
+    };
+
+    async function wiredAnalytics(): Promise<AnalyticsService> {
+        const engine = {
+            execute: async () => ({ rows: [] }),
+            hasObjectMiddleware: () => false,
+            getObject: (name: string) => (name === 'timesheet' ? TIMESHEET : undefined),
+            resolveEffectiveDatasource: () => undefined,
+        };
+        const security = {
+            getReadFilter: async () => undefined,
+            canReadObject: () => true,
+            getReadableFields: async () => Object.keys(TIMESHEET.fields),
+            getQueryableFields: async () => Object.keys(TIMESHEET.fields),
+        };
+        const registered: Record<string, unknown> = { data: engine, security };
+        const pluginCtx = {
+            getService: (name: string) => registered[name],
+            registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+            replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+            logger: { info() {}, warn() {}, error() {}, debug() {} },
+        };
+        await new AnalyticsServicePlugin({ queryCapabilities: () => ({ nativeSql: true, objectqlAggregate: false, inMemory: false }) }).init(pluginCtx as never);
+        return registered.analytics as AnalyticsService;
+    }
+
+    function i18nWith(zhCn: Record<string, unknown>) {
+        return {
+            getLocales: () => ['zh-CN', 'en'],
+            getTranslations: (locale: string) => (locale === 'zh-CN' ? zhCn : {}),
+            getDefaultLocale: () => 'zh-CN',
+        };
+    }
+
+    async function bridgeWith(zhCn: Record<string, unknown>) {
+        const analytics = await wiredAnalytics();
+        const protocol = {
+            getMetaItems: async ({ type }: { type: string }) => ({
+                type,
+                items: type === 'dataset' ? [TIMESHEETS] : type === 'object' ? [TIMESHEET] : [],
+            }),
+        };
+        const h = harness({ analytics, i18n: i18nWith(zhCn), protocol });
+        h.ctx.request.headers['accept-language'] = 'zh-CN';
+        h.ctx.executionContext = { ...EC, locale: 'zh-CN' };
+        const datasetTools = vi.spyOn(analytics, 'datasetTools');
+        return { bridge: buildMcpBridge(h.deps, h.ctx, { datasetTools: analytics }), datasetTools };
+    }
+
+    const ZH_FIELD = { objects: { timesheet: { fields: { hours: { label: '工时' } } } } };
+
+    it('the read answers the authored label and the bundle label for the request\'s locale, from the object describe_object serves', async () => {
+        const { bridge, datasetTools } = await bridgeWith(ZH_FIELD);
+        bridge.datasetToolDefinitions();
+        const read = datasetTools.mock.calls[0][0].readFieldLabel!;
+        expect(await read('timesheet', 'hours', undefined)).toEqual({ authored: 'Hours', translated: '工时' });
+        expect(await read('timesheet', 'no_such_field', undefined)).toEqual({ authored: undefined, translated: undefined });
+        expect(await read('no_such_object', 'hours', undefined)).toBeUndefined();
+    });
+
+    it('工时, the bundle label of the field a filtered measure sums ⇒ no_measure, no candidate, the field named', async () => {
+        const { bridge } = await bridgeWith(ZH_FIELD);
+        const answer = await bridge.listDatasets!({ terms: ['工时'] });
+        expect(answer.nextStep.decision).toBe('no_measure');
+        expect(answer.candidates).toBeUndefined();
+        expect(answer.nextStep.note).toContain('「工时」指的是字段 工时（对象 "timesheet"、字段 "hours"）');
+        expect(answer.nextStep.note).toContain('计费工时（数据集：Timesheets）');
+    });
+
+    it('control: with no zh-CN label for the field, 工时 is still a candidate and asked about', async () => {
+        const { bridge } = await bridgeWith({});
+        const answer = await bridge.listDatasets!({ terms: ['工时'] });
+        expect(answer.nextStep.decision).toBe('candidates_only');
+        expect(answer.candidates).toEqual([{ term: '工时', dataset: 'timesheets', member: 'measures.billable_hours' }]);
+        expect(answer.nextStep.note).toContain('先问用户指的是哪一个');
+    });
+});
