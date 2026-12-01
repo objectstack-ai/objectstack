@@ -410,7 +410,18 @@ export interface RecordPagePayload {
   }>;
   fieldAccess?: RecordFieldAccess | { error: RecordPagePartRefusal };
   explain?: Partial<Record<RecordPageOperation, unknown>>;
-  approvals?: { requests: Record<string, any>[]; lock: { locked: boolean } | null } | { error: RecordPagePartRefusal };
+  /**
+   * The record's approval requests and its lock: whether a locking approval
+   * holds the record, and — on a locked record only — which one, as
+   * `GET /approvals/records/{object}/{id}/lock` answers it: `record` (its own
+   * approval) or `master` (the master of a master-detail line; it wins when
+   * both hold). `lockSource` is absent on an unlocked record, and on a locked
+   * one whose service names no kind. `lock` is null when the deployment
+   * answers no lock.
+   */
+  approvals?:
+    | { requests: Record<string, any>[]; lock: { locked: boolean; lockSource?: 'record' | 'master' } | null }
+    | { error: RecordPagePartRefusal };
   /**
    * The record's comment thread and those comments' reactions
    * (objectstack#28470), or the comment read's refusal. The reactions carry
