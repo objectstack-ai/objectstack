@@ -2815,8 +2815,11 @@ function MetadataResourceEditPageImpl({
       const read = await readDraftForSave(client, type, name, readActivePackageBinding(), bundleMember);
       if (cancelled) return;
       setOutsidePulseChecked(pulse);
-      // The load reads the item as it is now, and clears `outsideDraftBehind`.
+      // The load reads the item as it is now. The flag is cleared here, not by
+      // the load: a load that fails or returns early must not leave it set, or
+      // this effect would re-run straight away and reload again, unbounded.
       if (outsideRelease) {
+        setOutsideDraftBehind(false);
         setReloadKey((k) => k + 1);
         return;
       }

@@ -52,6 +52,10 @@ const server = {
   active: new Map<string, Row>(),
   drafts: new Map<string, Row>(),
   layerReads: 0,
+  /** The item's `?state=draft` reads. */
+  draftReads: 0,
+  /** While set, `/layers` answers 503: the server is down for loads. */
+  failLayers: false,
   seq: 0,
 };
 
@@ -71,6 +75,12 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const key = `${seg[0]}/${seg[1]}`;
   if (seg.length === 3 && seg[2] === 'layers') {
     server.layerReads += 1;
+    if (server.failLayers) {
+      // Answered after a beat, as a network does: the page renders its loading
+      // state before the refusal lands.
+      await new Promise((r) => setTimeout(r, 20));
+      return json(503, { error: { code: 'UNAVAILABLE', message: 'down' } });
+    }
     const row = server.active.get(key);
     return row
       ? json(200, {
@@ -90,6 +100,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (seg.length === 3 && seg[2] === 'references') return json(200, []);
   if (method !== 'GET') return json(405, { error: { code: 'NOT_EXPECTED', message: `${method} ${key}` } });
   if (url.searchParams.get('state') === 'draft') {
+    server.draftReads += 1;
     const row = server.drafts.get(key);
     if (!row) return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
     return json(200, { type: seg[0], name: seg[1], item: row.body, version: row.version });
@@ -169,6 +180,8 @@ beforeEach(() => {
   server.active.clear();
   server.drafts.clear();
   server.layerReads = 0;
+  server.draftReads = 0;
+  server.failLayers = false;
   server.seq = 0;
   for (const fn of Object.values(toasts)) fn.mockClear();
   Object.defineProperty(window, 'confirm', { configurable: true, writable: true, value: vi.fn(() => false) });
@@ -331,6 +344,27 @@ describe('an unsaved local edit is never discarded or hidden (objectstack#38833)
     await waitFor(() => expect(strip()).toBeInTheDocument(), { timeout: 8000 });
     expect(await source()).toHaveValue('# Theirs, staged');
     expect(server.layerReads).toBe(loads + 1);
+  });
+});
+
+describe('a change seen under unsaved edits is read in once, even when that read fails (objectstack#38833)', () => {
+  it('the edit dropped and the reload refused: one load, one draft read, and nothing more', async () => {
+    await openGuide();
+    fireEvent.change(await source(), { target: { value: '# Live, my unsaved edit' } });
+    await settle();
+    stageElsewhere('# Theirs, staged');
+    await refocus();
+    await settle();
+    const loads = server.layerReads;
+    const draftReads = server.draftReads;
+
+    server.failLayers = true;
+    fireEvent.change(await source(), { target: { value: '# Live' } });
+    await waitFor(() => expect(server.layerReads).toBe(loads + 1), { timeout: 8000 });
+    for (let i = 0; i < 5; i++) await settle();
+    expect(server.layerReads).toBe(loads + 1);
+    // The release's own check read, then the failed load's draft read.
+    expect(server.draftReads).toBeLessThanOrEqual(draftReads + 2);
   });
 });
 
