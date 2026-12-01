@@ -1245,12 +1245,14 @@ export const CEILINGS = new Map([
   // measured at 8989 bytes; the parity round then put back, paid in the entry, the
   // `$icontains` example of the case-sensitivity trap and the stored-mirror prescription for a
   // search by a related record's title. The review round then added, paid in the entry, that
-  // `$like` / `$ilike` match the whole value (8984 -> 8987 bytes, the same 2240 tokens). The
-  // file is 18455 bytes (18428 priced) -> 8987 (8960 priced) -> 2240 tokens, pinned AT the
-  // measurement; with the filters row the sum of all ceilings falls by 2372.
+  // `$like` / `$ilike` match the whole value (8984 -> 8987 bytes, the same 2240 tokens), and
+  // the second review round, also paid in the entry, that the engine silently drops a dotted
+  // search field listed beside real ones (8987 -> 8984). The file is 18455 bytes (18428
+  // priced) -> 8984 (8957 priced) -> 2240 tokens, pinned AT the measurement; with the filters
+  // row the sum of all ceilings falls by 2372.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8960 / 4)
+  //   ceil(($(wc -c < skills/objectstack-query/SKILL.md) - 27) / 4) == ceil(8957 / 4)
   ['skills/objectstack-query/SKILL.md', 2240], //       -17 (was 5569), then -5 A2′ (was 5552), then -940 to the measurement (was 5547), then -2367 (was 4607)
   // 25125 -> 25143: the CRM UI Blueprint — the catalog's module-completeness
   // list, and the only place an agent is told what a finished module contains —

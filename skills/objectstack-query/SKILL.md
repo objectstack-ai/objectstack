@@ -28,8 +28,8 @@ metadata:
 3. **Read the contract; never recall a key or an operator.**
    [references/_index.md](./references/_index.md) lists the query and filter schemas;
    `data/data-engine.zod.ts` beside them holds each engine method's option keys.
-4. **Verify**: `os validate` reads no query in code, so run it (`os data query`, or a vitest
-   test); it does judge query *metadata* (a list view's filter, a dashboard dataset).
+4. **Verify**: `os validate` reads no query in code, so run it (`os data query` or a vitest
+   test); it judges query metadata (a list view's filter, a dashboard dataset).
 
 ## Calling convention
 
@@ -59,12 +59,11 @@ const perRegion = await engine.aggregate('deal', {
 });
 ```
 
-Each method's keys are a **closed set** (`EngineQueryOptionsSchema`,
-`EngineAggregateOptionsSchema`, `EngineCountOptionsSchema`): a key outside it is refused by
-name with the legal list, never ignored. An `aggregate` bag takes no `fields`, `orderBy` or
-`limit`: grouped fields are selected for you, and each measure is read, and named in
-`having`, under its `alias`. A literal that carries `object` is a `QueryAST`: an `expand`
-value or the protocol's `findData` `query`, never an engine bag.
+Each method's keys are a **closed set**: a key outside it is refused by name with the legal
+list, never ignored. An `aggregate` bag takes no `fields`, `orderBy` or `limit`: grouped
+fields are selected for you, and each measure is read, and named in `having`, under its
+`alias`. A literal that carries `object` is a `QueryAST`: an `expand` value or the protocol's
+`findData` `query`, never an engine bag.
 
 Operators, one example each in [filter rules](./rules/filters.md#operator-reference): `$eq`
 `$ne` `$gt` `$gte` `$lt` `$lte` `$in` `$nin` `$between` `$contains` `$notContains`
@@ -121,10 +120,11 @@ Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
 `searchableFields` or its default set; it only narrows. `count` and `aggregate` take the
 same pair.
 
-- **`search` never traverses**: a dotted path (`project_id.name`) is refused, and a relation
-  condition in `where` is a filter, not a search. To search by a related record's title,
-  mirror it into a **stored** field of the queried object (**objectstack-data → Search
-  Fields**) and name that: `searchFields: ['title', 'project_name']`.
+- **`search` never traverses**: a dotted path (`project_id.name`) is refused at the protocol
+  door and when it stands alone; beside real fields the engine drops it silently. A
+  relation condition in `where` is a filter, not a search. To search by a related record's
+  title, mirror it into a **stored** field of the queried object (**objectstack-data →
+  Search Fields**) and name that: `searchFields: ['title', 'project_name']`.
 - **Six knobs validate, then do nothing**: `fuzzy`, `boost`, `operator`, `minScore`,
   `language`, `highlight` of the object form `search: { query, fields }`.
 
