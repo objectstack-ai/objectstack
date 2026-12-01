@@ -1723,8 +1723,6 @@ const en = {
     lockedByApproval: 'Locked for approval',
     lockedTooltip: 'This record has a pending approval request; editing is locked',
     lockedByState: 'Not editable in its current state',
-    lockedClosed: 'Closed',
-    lockedClosedTooltip: 'This record is closed, so it can\'t be changed.',
     bodyTableRow: 'Row {{row}}',
     bodyTablesReadOnlyBulk: 'These line tables stay read-only while you edit: saving them together with the record needs bulk writes enabled on their objects. The record\'s own fields can still be edited and saved.',
     discardInlineEditsMessage: 'You have unsaved changes to this record\'s fields. Discard them to edit the whole record, or keep editing and save them first.',

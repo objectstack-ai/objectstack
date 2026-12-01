@@ -1651,8 +1651,6 @@ const pt = {
     lockedByApproval: "Bloqueado para aprovação",
     lockedTooltip: "Este registro tem uma solicitação de aprovação pendente; a edição está bloqueada",
     lockedByState: "Não editável no estado atual",
-    lockedClosed: "Fechado",
-    lockedClosedTooltip: "Este registro está fechado e não pode mais ser alterado.",
     bodyTableRow: "Linha {{row}}",
     bodyTablesReadOnlyBulk: "Estas tabelas de itens ficam somente leitura durante a edição: salvá-las junto com o registro exige gravações em massa habilitadas em seus objetos. Os campos do próprio registro ainda podem ser editados e salvos.",
     discardInlineEditsMessage: "Você tem alterações não salvas nos campos deste registro. Descarte-as para editar o registro inteiro ou continue editando e salve-as primeiro.",

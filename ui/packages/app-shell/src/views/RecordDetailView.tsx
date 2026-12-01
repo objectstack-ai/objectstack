@@ -95,8 +95,8 @@ import type { DataSource, FeedItem, Reaction, RecordPageOperation, RecordPagePay
 import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
 import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
-import { useRecordApprovals, openApprovalOf, isSubmitterOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
-import { recordDeleteRefusedByLock } from './recordDeleteHeldByMaster.js';
+import { useRecordApprovals, openApprovalOf, isSubmitterOf } from '../hooks/useRecordApprovals.js';
+import { recordDeleteHeldByMaster } from './recordDeleteHeldByMaster.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
 import { RecordApprovalsPanel, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
@@ -2577,28 +2577,16 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   //
   // The list serves a request only to its participants, so a reader outside
   // the slate reads it empty while a locking approval runs (objectstack#25934).
-  // For them the open approval is the data layer's lock read answering
-  // `lockReason: 'approval'` (ADR-0162 D9, `openApprovalOf`), which is rule 1's
-  // input exactly. No such answer is no open approval, so rule 2 is unchanged.
-  // The approvals-family lock (`recordLock`) still names the approval in the
-  // header's tag below; it decides no affordance.
+  // For them the open approval is the server's record lock: `{ locked: true }`
+  // says a pending request from a locking node exists, which is rule 1's input
+  // exactly. No lock answer (no approvals service answers its route 501) is no
+  // open approval, so rule 2 is unchanged.
   const lockedForReader = !approvals.pendingRequest && approvals.recordLock?.locked === true;
   const { pending: approvalPending, locked: approvalLocked } = resolveApprovalLock({
     readAnswered: approvals.answered,
     openApproval: openApprovalOf(approvals),
     recordStatus: (pageRecord as any)?.approval_status,
   });
-  // ADR-0162 — the record is CLOSED (its own declared closed state, or its
-  // master's for a master-detail line), as the data layer's lock read says to
-  // every reader, whether or not they may read the state field. "Closed" and
-  // "in approval" are different things to tell a reader: a closed record
-  // keeps its Edit drawn, greyed, with this sentence, and a record both closed
-  // and held reads as closed. Nothing else is shown: not the state field, not
-  // its value.
-  const recordClosed = recordClosedByLock(approvals);
-  const closedLockReason = String(t('detail.lockedClosedTooltip', {
-    defaultValue: 'This record is closed, so it can\'t be changed.',
-  }));
   // objectstack#35599 — the record page's EDIT STATE (`recordEditState.tsx`):
   // on a page that draws master-detail body tables, Edit turns the overview
   // into a form — the fields become inputs, the body tables editable lines —
@@ -5433,10 +5421,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // subtracts.
     const affordances = {
       edit: objectAffordances.edit && recordWriteAllowed && editVisible,
-      // objectstack#37195 / ADR-0162 D6: a closed record (either source), and a
-      // line held by its MASTER's approval, offer no Delete — the server
-      // refuses it — as the grid's row menu does.
-      delete: objectAffordances.delete && recordDeleteAllowed && deleteVisible && !recordDeleteRefusedByLock(approvals),
+      // objectstack#37195: a line held by its MASTER's approval offers no
+      // Delete — the server refuses it — as the grid's row menu does.
+      delete: objectAffordances.delete && recordDeleteAllowed && deleteVisible && !recordDeleteHeldByMaster(approvals),
     };
     const items: ActionDef[] = [];
     // [objectstack ADR-0142 D4] Claim, ahead of Edit: on a record sitting in a
@@ -5456,11 +5443,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     }
     // objectstack#35593 — a record an approval locks draws no Edit at all: the
     // header's approval tag says why it cannot be changed. Every other reason
-    // for "off" keeps Edit drawn and greyed, as below — a closed record
-    // (ADR-0162) among them, also when an approval holds it too.
+    // for "off" keeps Edit drawn and greyed, as below.
     // objectstack#35599 — in the edit state the Edit button's place holds the
     // state's Cancel and Save, through the same system-action props.
-    if (affordances.edit && !approvalLocked && !recordClosed && recordEditState) {
+    if (affordances.edit && !approvalLocked && recordEditState) {
       items.push({
         name: 'sys_record_edit_cancel',
         label: t('detail.cancel', { defaultValue: 'Cancel' }),
@@ -5488,18 +5474,15 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         onClick: () => { void recordEditControlRef.current?.save(); },
       } as any);
     }
-    if (affordances.edit && (!approvalLocked || recordClosed) && !recordEditState) {
-      const editOff = approvalLocked || recordClosed || editDisabledByPredicate || editLockedByState;
+    if (affordances.edit && !approvalLocked && !recordEditState) {
+      const editOff = approvalLocked || editDisabledByPredicate || editLockedByState;
       // objectstack#35135 — the reason a predicate-disabled Edit gives. The
       // approval band and the state-lock badge explain their own locks, so
       // the generic sentence is spoken only when `edit.disabledWhen` is what
       // turned Edit off and neither of those draws: one reason at a time.
-      // ADR-0162 — a closed record's Edit says it is closed, first.
-      const editReason = recordClosed
-        ? closedLockReason
-        : editDisabledByPredicate && !approvalLocked && !editLockedByState
-          ? predicateDisabledReason
-          : undefined;
+      const editReason = editDisabledByPredicate && !approvalLocked && !editLockedByState
+        ? predicateDisabledReason
+        : undefined;
       // Single primary Edit CTA → opens the full record form. Inline editing
       // is no longer a standalone header button; it is entered by
       // double-clicking a field (or its hover pencil) in the record body,
@@ -6150,20 +6133,7 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   // only), as the DetailView lock band draws the approval lock's. Not while
   // an approval lock already explains a disabled Edit.
   const stateLockLabel = t('detail.lockedByState', { defaultValue: 'Not editable in its current state' });
-  // ADR-0162 — a closed record's chip, in the state chip's place: it names no
-  // field and no value, so a reader who may not see the state field reads it too.
-  const closedLockLabel = t('detail.lockedClosed', { defaultValue: 'Closed' });
-  const stateLockChip = recordClosed ? (
-    <span
-      role="status"
-      data-testid="record-closed-lock"
-      title={closedLockReason}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-800 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
-    >
-      <Lock className="h-3 w-3" aria-hidden="true" />
-      <span>{closedLockLabel}</span>
-    </span>
-  ) : editLockedByState && !approvalLocked ? (
+  const stateLockChip = editLockedByState && !approvalLocked ? (
     <span
       role="status"
       data-testid="record-state-lock"
@@ -6236,10 +6206,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       )}
       // The band draws no lock badge once this tag names the approval: the
       // tag carries why the record is locked.
-      title={approvalLocked && !recordClosed
+      title={approvalLocked
         ? t('detail.lockedTooltip', { defaultValue: 'This record has a pending approval request; editing is locked' })
         : undefined}
-      data-record-approval-locked={approvalLocked && !recordClosed ? '' : undefined}
+      data-record-approval-locked={approvalLocked ? '' : undefined}
       data-testid="record-approval-tag"
     >
       {approvalTagText}
@@ -6402,14 +6372,11 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
             resolveRecordHeaderActionGates(objectDef, perms).edit
             && recordWriteAllowed
             && !approvalLocked
-            && !recordClosed
             && editVisible
             && !editDisabledByPredicate
             && !editLockedByState
           }
-          // ADR-0162 — a record both closed and held reads as closed: the band
-          // keeps the approval's status, and the closed chip names the lock.
-          locked={approvalLocked && !recordClosed}
+          locked={approvalLocked}
           approvalPending={approvalPending}
           approvalReadAnswered={approvals.answered}
           approvalProgress={approvalProgress}
@@ -6632,11 +6599,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                 parentRecord={pageRecord}
                 parentObjectFields={predicateFields}
                 /* objectstack#35599, ruling A (「一起锁」) — while an approval
-                   locks this record, or it is closed (ADR-0162 D3: a closed
-                   record's master-detail lines are closed with it), its
-                   master-detail children draw no New, Edit or Delete: the
-                   server refuses each RECORD_LOCKED. */
-                serve={approvalLocked || recordClosed
+                   locks this record, its master-detail children draw no New,
+                   Edit or Delete: the server refuses each RECORD_LOCKED. */
+                serve={approvalLocked
                   ? (bridge) => withDetailWritesWithheld(bridge, (child, fk) => isMasterDetailChild(objects, objectName, child, fk))
                   : undefined}
               >
@@ -6786,8 +6751,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                 data={pageRecord}
                 refresh={notifyRecordChanged}
                 fieldLabelFor={(name: string) => (objectDef as any)?.fields?.[name]?.label || fieldLabel(objectName || '', name, name)}
-                locked={approvalLocked || recordClosed}
-                lockedHint={recordClosed ? closedLockReason : t('detail.lockedTooltip', {
+                locked={approvalLocked}
+                lockedHint={t('detail.lockedTooltip', {
                   defaultValue: 'This record has a pending approval request; editing is locked',
                 })}
               />}

@@ -15,12 +15,9 @@
  * override reads `GET /approvals/requests?object=…&recordId=…` as
  * `200 { data: [] }` while a `lockRecord: true` approval runs. The page took
  * that for "no approval is running" and offered inline edit, and the save
- * answered `409 RECORD_LOCKED`. The page now asks the record's own lock,
- * answered to every reader: since objectstack#37773 the affordances read the
- * data layer's one lock read (`GET /data/:object/:recordId/lock`, ADR-0162
- * D9), whose `lockReason: 'approval'` says a locking approval holds it; the
- * approvals-family read (`GET /approvals/records/:object/:recordId/lock`) is
- * still asked when the list finds no pending request, for the header's tag.
+ * answered `409 RECORD_LOCKED`. The page now asks the record's own lock
+ * (`GET /approvals/records/:object/:recordId/lock`, answered to every reader)
+ * when the list finds no pending request.
  *
  * A composition without the approvals service answers that read 501, its
  * designed "no lock service": the page reads it silently and does not ask
@@ -37,11 +34,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-// The approvals reads, and the data layer's lock read (objectstack#37773), go
-// out through the authenticated fetch too; they answer from the file's wire
-// double, as before.
+// The approvals reads go out through the authenticated fetch too; they answer from
+// the file's wire double, as before.
 const authFetchSpy = vi.fn(async (url: string, init?: RequestInit) =>
-  String(url).includes('/approvals/') || /\/data\/[^/]+\/[^/]+\/lock$/.test(String(url))
+  String(url).includes('/approvals/')
     ? fetch(url, init)
     : new Response(JSON.stringify({ data: {} }), {
         status: 200,
@@ -158,8 +154,6 @@ type ListAnswer = { row: Record<string, unknown> | null } | { absent: number };
 type LockAnswer = { locked: boolean } | { refused: number };
 
 const LOCK_PATH = `/approvals/records/${OBJECT_NAME}/${RECORD_ID}/lock`;
-/** The data layer's lock read, which answers as the approvals one does here. */
-const DATA_LOCK_PATH = `/data/${OBJECT_NAME}/${RECORD_ID}/lock`;
 
 function stubApprovalsApi(answer: ListAnswer, lock: LockAnswer) {
   listGets = [];
@@ -168,13 +162,6 @@ function stubApprovalsApi(answer: ListAnswer, lock: LockAnswer) {
     'fetch',
     vi.fn(async (url: string) => {
       const u = String(url);
-      if (u.endsWith(DATA_LOCK_PATH)) {
-        const locked = 'locked' in lock && lock.locked;
-        return jsonResponse(200, {
-          success: true,
-          data: locked ? { locked: true, lockSource: 'record', lockReason: 'approval' } : { locked: false },
-        });
-      }
       if (u.endsWith(LOCK_PATH)) {
         lockGets.push(u);
         if ('refused' in lock) {

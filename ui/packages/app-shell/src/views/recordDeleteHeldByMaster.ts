@@ -1,30 +1,21 @@
 /**
- * Does the record page's Delete go, because the server refuses a caller's
- * delete of this record under the lock that holds it?
+ * objectstack#37195 — does the record page's Delete go, because the record is
+ * a master-detail line held by its MASTER's approval?
  *
- * Read off the data layer's one lock read (ADR-0162 D9, `dataLock`), reason
- * first:
- *
- * - `lockReason: 'closed_state'` — a closed record, by its own state or its
- *   master's: a caller's delete is refused for either source (ADR-0162 D6).
- * - `lockReason: 'approval'` — the published rule (objectstack#37195, ruling
- *   7148474531 on objectstack#37151): a record held by its OWN approval
- *   (`lockSource: 'record'`) is deleted by the server, which cancels the
- *   request, so that Delete stays; a master-detail line held by its MASTER's
- *   approval (`'master'`) is refused by the detail-row lock hook with
- *   `RECORD_LOCKED`, so that Delete goes.
- *
- * This is the rule the grid's row menu applies
- * (`useRowApprovalLocks.deleteRefused`, `objectGridActionsColumn`): only an
- * answer says so — no answer keeps Delete (fail open; the server still
- * refuses).
+ * The lock doors say which approval holds a locked record (`lockSource`,
+ * ruling 7148474531 on objectstack#37151): its own (`'record'`) or its
+ * master's (`'master'`, which wins when both hold). The server deletes a
+ * record held by its own approval and cancels the request, so that Delete
+ * stays; the detail-row lock hook refuses a line's delete with
+ * `RECORD_LOCKED` while its master is held, so that Delete goes. This is the
+ * rule the grid's row menu applies (`useRowApprovalLocks.heldByMaster`,
+ * `objectGridActionsColumn`): only an answer says so — no answer, or one that
+ * names no kind, keeps Delete (fail open; the server still refuses).
  *
  * Feedback only: it decides which affordance is SHOWN, never who may delete.
  */
-import type { DataRecordLock } from '../hooks/useRecordApprovals.js';
+import type { ApprovalLockSource } from '../hooks/useRecordApprovals.js';
 
-export function recordDeleteRefusedByLock(approvals: { dataLock: DataRecordLock | null }): boolean {
-  const lock = approvals.dataLock;
-  if (lock?.locked !== true) return false;
-  return lock.lockReason === 'closed_state' || lock.lockSource === 'master';
+export function recordDeleteHeldByMaster(approvals: { lockSource: ApprovalLockSource | null }): boolean {
+  return approvals.lockSource === 'master';
 }
