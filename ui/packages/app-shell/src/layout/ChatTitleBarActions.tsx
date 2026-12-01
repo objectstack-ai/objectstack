@@ -13,6 +13,10 @@
  * page has no drawer): a host leaves them out by not passing
  * {@link ChatTitleBarActionsProps.fill} and {@link ChatTitleBarActionsProps.onClose}.
  *
+ * A host that is not the drawer names the address its ☆ stores
+ * ({@link ChatTitleBarActionsProps.favoriteHref}), so the favourite reopens
+ * there (the app's `ai:chat` page, objectstack#38454); the drawer passes none.
+ *
  * This module is in the eager console graph through `ChatDock.tsx`, so ⛔ it
  * never imports `ChatDockConversation` or the chat UI behind it (objectui#13410).
  */
@@ -55,6 +59,12 @@ export interface ChatTitleBarActionsProps {
   fill?: { full: boolean; onToggle: () => void };
   /** Drawer only: the row's last control, ×. Absent → no close button. */
   onClose?: () => void;
+  /**
+   * A host that is not the drawer: the address the ☆ stores for the thread in
+   * view, which the sidebar's favourite row reopens. Absent → the drawer's
+   * `/ai…` address, opened in the drawer.
+   */
+  favoriteHref?: (conversationId: string) => string;
 }
 
 /**
@@ -70,12 +80,19 @@ export function ChatTitleBarActions({
   onShare,
   fill,
   onClose,
+  favoriteHref,
 }: ChatTitleBarActionsProps) {
   const { t } = useObjectTranslation();
   const closeLabel = t('console.ai.dock.close', { defaultValue: 'Close' });
   return (
     <>
-      <DockHeaderButtons actions={actions} history={history} size={size} onStartNew={onStartNew} />
+      <DockHeaderButtons
+        actions={actions}
+        history={history}
+        size={size}
+        onStartNew={onStartNew}
+        favoriteHref={favoriteHref}
+      />
       <ChatDockMenu apiBase={apiBase} actions={actions} onShare={onShare} fill={fill} />
       {onClose ? (
         <Button
@@ -222,6 +239,8 @@ interface DockHeaderButtonsProps {
   size: ChatTitleBarSize;
   /** Closes the history before a new thread replaces the one in view. */
   onStartNew?: () => void;
+  /** The address the ☆ stores, from a host that is not the drawer. */
+  favoriteHref?: (conversationId: string) => string;
 }
 
 /**
@@ -235,11 +254,13 @@ function DockFavoriteButton({
   box,
   icon,
   testId,
+  favoriteHref,
 }: {
   actions: ChatDockConversationActions;
   box: string;
   icon: string;
   testId: string;
+  favoriteHref?: (conversationId: string) => string;
 }) {
   const { t } = useObjectTranslation();
   const { isFavorite, toggleFavorite, refreshLabel } = useFavorites();
@@ -268,6 +289,7 @@ function DockFavoriteButton({
             conversationId,
             agent: actions.agent as string,
             label: label ?? t('console.ai.newConversation', { defaultValue: 'New conversation' }),
+            href: favoriteHref?.(conversationId),
           }),
         )
       }
@@ -286,7 +308,7 @@ function DockFavoriteButton({
  * ＋ starts a new conversation on the agent in use, the clock shows the
  * history over the chat (pressed while it does) and goes back to the chat.
  */
-function DockHeaderButtons({ actions, history, size, onStartNew }: DockHeaderButtonsProps) {
+function DockHeaderButtons({ actions, history, size, onStartNew, favoriteHref }: DockHeaderButtonsProps) {
   const { t } = useObjectTranslation();
   const box = size === 'sheet' ? 'h-9 w-9' : 'h-7 w-7';
   const icon = size === 'sheet' ? 'h-4 w-4' : 'h-3.5 w-3.5';
@@ -303,6 +325,7 @@ function DockHeaderButtons({ actions, history, size, onStartNew }: DockHeaderBut
           box={box}
           icon={icon}
           testId={size === 'sheet' ? 'chat-dock-mobile-favorite' : 'chat-dock-favorite'}
+          favoriteHref={favoriteHref}
         />
       ) : null}
       {startNew ? (
