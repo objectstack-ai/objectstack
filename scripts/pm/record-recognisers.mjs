@@ -850,7 +850,8 @@ export function readAnalysedBy(text) {
  *
  * ⭐ What makes a text an ANALYSIS (`analysis`): the four-facet block's marker outside code (the reading the handover
  * check and `post-stamped.mjs` give it) or an `Analysed-by:` line -- the line no other record carries. A `## Contract
- * review` record is never one: its `Served-tier:` line is the record's, read by the readers above. `carriesLine` is an
+ * review` record is never one: its `Served-tier:` line is the record's, read by the readers above. The heading is read
+ * outside fences, so an analysis that QUOTES a record in a fence is still an analysis. `carriesLine` is an
  * analysis that carries either line of the pair: the text a card-level reader takes the line from.
  *
  * ⛔ Fenced code is blanked before either line is read (`stripMarkdownCode`, inline spans KEPT, since the template's
@@ -864,7 +865,7 @@ export function readDecisionAnalysisTier(text) {
   const prose = stripMarkdownCode(raw, { inline: false });
   const served = readServedTier(prose);
   const analysedBy = readAnalysedBy(prose);
-  const record = CONTRACT_REVIEW_HEADING_MARKER.test(raw);
+  const record = CONTRACT_REVIEW_HEADING_MARKER.test(prose);
   const analysis = !record && (hasDecisionFacetMarker(stripMarkdownCode(raw)) || analysedBy.state !== 'missing');
   const state =
     served.state === 'missing' ? 'missing'
@@ -2968,7 +2969,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#18701: ONE thread set -- what the template STATES is what the queue guard READS': 23,
   'the `Local-runs:` reading — `none` or ONE named probe, judged when present; an absent line is not re-judged': 12,
   // The decision analysis's pair: at tier, below it, unreadable, missing (the card's Done-when: present, missing and below-tier).
-  '⭐ a decision analysis\'s `Served-tier:` / `Analysed-by:` pair — at tier, below it, unreadable or missing, read with the record\'s own parser; never off a contract review record or out of a fence': 18,
+  // 18 → 19: an analysis quoting a record in a fence stays an analysis (the record heading read outside fences).
+  '⭐ a decision analysis\'s `Served-tier:` / `Analysed-by:` pair — at tier, below it, unreadable or missing, read with the record\'s own parser; never off a contract review record or out of a fence': 19,
   // Raised 23 → 24 with ③'s SQL push-down check on every face's brief: one pin.
   'the reviewer BRIEF template — the read-only shape a hand-written brief dropped, built in and printed': 24,
   '⭐ B′ with C: the review tier FOLLOWS THE FACE that made it owed — exact, never a floor': 23,
@@ -3504,6 +3506,7 @@ export async function selfTest() {
   t('…and the `Analysed-by:` key is built by the one key-line convention, never a second spelling', ANALYSED_BY_LINE.source === keyLineRegex('Analysed-by').source);
   t('⛔ NOT AN ANALYSIS — a `Served-tier:` line with neither the facet marker nor an `Analysed-by:` line carries nothing', (() => { const r = da(DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``, null, null)); return r.state === 'at-tier' && !r.analysis && !r.carriesLine; })());
   t('⛔ a `## Contract review` record is never an analysis, whatever it carries — its line is the record\'s', (() => { const r = da(`## Contract review\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\nAnalysed-by: x\n${DECISION_FACET_MARKER}\n\n**VERDICT: PASS**`); return !r.analysis && !r.carriesLine; })());
+  t('⭐ …while an analysis QUOTING a record in a fence stays an analysis, its own line read — the heading is read outside fences', (() => { const r = da(`${DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)}\n\n\`\`\`\n## Contract review\nServed-tier: \`${TIER_DEFAULT_NAME}\`\n\`\`\``); return r.analysis && r.state === 'at-tier'; })());
   t('⛔ a FENCE quoting another analysis\'s pair and block is a citation: nothing read, no analysis', (() => { const r = da(`A note.\n\n\`\`\`\n${DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)}\n\`\`\`\n`); return r.state === 'missing' && r.analysedBy.state === 'missing' && !r.analysis; })());
   t('⛔ …and the marker inside an inline span is a quotation too, the reading the handover check gives it', da(`See the \`${DECISION_FACET_MARKER}\` block.\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``).analysis === false);
   t('decoration reads on `Analysed-by:` as on `Reviewed-by:` — a bulleted, bolded key and a backticked value', readAnalysedBy(`- **Analysed-by:** \`${DA_SESSION}\`, the decision thread`).value === DA_SESSION && readAnalysedBy(`> Analysed-by: ${DA_SESSION}.`).value === DA_SESSION);

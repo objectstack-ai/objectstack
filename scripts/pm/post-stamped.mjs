@@ -2354,13 +2354,40 @@ export function recordLineRefusalText(rows) {
  */
 export function recordTierEvidenceRefusal(body, tierEvidence) {
   const text = String(body ?? '');
-  const record = CONTRACT_REVIEW_HEADING_MARKER.test(text);
-  const analysis = record ? null : readDecisionAnalysisTier(text);
-  if (!record && !analysis.analysis) return null;
-  const served = record ? readServedTier(text) : analysis.served;
+  if (!CONTRACT_REVIEW_HEADING_MARKER.test(text)) return analysisTierEvidenceRefusal(text, tierEvidence);
+  const served = readServedTier(text);
   if (served.state !== 'read' || served.value !== CONTRACT_REVIEW_TIER_NAME) return null;
-  const kind = record ? 'record' : 'analysis';
-  if (tierEvidence === null || tierEvidence === undefined) return { kind, why: `no --tier-evidence was given — nothing shows this ${record ? 'review' : 'analysis'} was served at ${CONTRACT_REVIEW_TIER_NAME}` };
+  return tierEvidenceVerdict('record', tierEvidence);
+}
+
+/** Does this text carry a decision analysis whose `Served-tier:` line names `CONTRACT_REVIEW_TIER` — the one reading, `readDecisionAnalysisTier`'s? */
+function declaresAtTierAnalysis(text) {
+  const analysis = readDecisionAnalysisTier(text);
+  return analysis.analysis && analysis.served.state === 'read' && analysis.served.value === CONTRACT_REVIEW_TIER_NAME;
+}
+
+/**
+ * The ANALYSIS half of `recordTierEvidenceRefusal`, alone: what a CARD BODY is judged on. A record is a comment, never a
+ * card body, so a body that quotes a `## Contract review` record is not a record here, and `issue-create.mjs` and a
+ * body refresh call this half only.
+ */
+export function analysisTierEvidenceRefusal(body, tierEvidence) {
+  return declaresAtTierAnalysis(String(body ?? '')) ? tierEvidenceVerdict('analysis', tierEvidence) : null;
+}
+
+/**
+ * A card BODY refresh (`--body=N`): judged only when it INTRODUCES an at-tier analysis line the stored body does not
+ * carry. A refresh that keeps a line already written (a director's `Ruled:` edit over an analysis filed at the tier) has
+ * no transcript to show and is untouched; one that adds the line is the act of the run that just analysed, whose
+ * transcript is what `--tier-evidence=PATH` names. Reads the stored body the refresh already fetched for its unread check.
+ */
+export function bodyTierEvidenceRefusal(body, storedBody, tierEvidence) {
+  return declaresAtTierAnalysis(String(storedBody ?? '')) ? null : analysisTierEvidenceRefusal(body, tierEvidence);
+}
+
+/** The evidence verdict both halves share: no transcript, or one `verify-review-tier.mjs` refuses, is a refusal. */
+function tierEvidenceVerdict(kind, tierEvidence) {
+  if (tierEvidence === null || tierEvidence === undefined) return { kind, why: `no --tier-evidence was given — nothing shows this ${kind === 'record' ? 'review' : 'analysis'} was served at ${CONTRACT_REVIEW_TIER_NAME}` };
   const verdict = verifyReviewTranscriptFile(tierEvidence);
   return verdict.ok ? null : { kind, why: tierVerdictText(verdict) };
 }
@@ -3767,9 +3794,6 @@ export function parseOptions(argv) {
     }
   }
   const tierEvidence = readOption(args, 'tier-evidence');
-  if (tierEvidence !== null && comment === null) {
-    return { ok: false, error: '--tier-evidence belongs to a comment (--comment=N): it is the transcript behind a `## Contract review` record or a decision analysis comment. A NEW card whose body is an analysis takes it on issue-create.mjs.' };
-  }
   if (tierEvidence === '') {
     return { ok: false, error: '--tier-evidence= names no file. Pass the reviewing run\'s transcript (a sub-agent\'s output file, or this session\'s own): --tier-evidence=PATH.' };
   }
@@ -4158,7 +4182,7 @@ const USAGE = [
   'post-stamped — write a seat artefact to GitHub with a stamp this act read, never one typed from memory.',
   '',
   '  node scripts/pm/post-stamped.mjs --comment=N [--file=PATH] [--repo=OWNER/NAME] [--tier-evidence=PATH] [--dry-run] [--json]',
-  '  node scripts/pm/post-stamped.mjs --body=N    [--file=PATH] [--repo=OWNER/NAME] [--ack-through=ID] [--dry-run] [--json]',
+  '  node scripts/pm/post-stamped.mjs --body=N    [--file=PATH] [--repo=OWNER/NAME] [--ack-through=ID] [--tier-evidence=PATH] [--dry-run] [--json]',
   '  node scripts/pm/post-stamped.mjs --self-test',
   '',
   '  With no --file the body is read from stdin.',
@@ -4189,7 +4213,8 @@ const USAGE = [
   '  `probe — REASON`); a record without the line is not re-judged. A record whose `Served-tier:` names',
   '  `CONTRACT_REVIEW_TIER` is REFUSED unless --tier-evidence=PATH names the reviewing run\'s transcript and',
   '  `verify-review-tier.mjs` passes on it; the path and the model stay local, out of the comment. A decision',
-  '  analysis (the four-facet marker outside code, or an `Analysed-by:` line) naming it is judged the same way.',
+  '  analysis (the four-facet marker outside code, or an `Analysed-by:` line) naming it is judged the same way, and so',
+  '  is a --body refresh whose analysis INTRODUCES that line (the stored body does not carry it); one keeping it is not.',
   '  A comment that is a decision analysis — a decision frame, an options table or lettered options, and a',
   `  recommendation naming one — is REFUSED when it carries no \`${DECISION_FACET_MARKER}\` marker outside code; the`,
   '  refusal prints the four-facet block it owes. Card bodies and every other route are untouched.',
@@ -4278,7 +4303,7 @@ async function main(argv) {
         `${substitutionSummary(rendered)}. Stamp verdict: ${rendered.verdict} — ` +
         `${STAMP_VERDICTS[rendered.verdict]}. Target would be ` +
         `${repoRes.repo}#${options.number} (${options.mode}).` +
-        (options.mode === 'body' ? ' The unread-comment check reads the card and runs only on a live write.' : ''),
+        (options.mode === 'body' ? ' The unread-comment check and the introduced-tier check read the card and run only on a live write.' : ''),
     );
     console.log(rendered.body);
     return EXIT_OK;
@@ -4297,6 +4322,12 @@ async function main(argv) {
     unread = unreadComments({ storedBody: tail.card?.body, comments: tail.comments, ackThrough: options.ackThrough });
     if (!unread.ok) {
       console.error(unreadRefusalText(unread, options.number));
+      return EXIT_REFUSED;
+    }
+    // A refresh that INTRODUCES an at-tier analysis line carries the evidence of the run that analysed (`bodyTierEvidenceRefusal`).
+    const introduced = bodyTierEvidenceRefusal(rendered.body, tail.card?.body, options.tierEvidence ?? null);
+    if (introduced !== null) {
+      console.error(recordTierEvidenceRefusalText(introduced));
       return EXIT_REFUSED;
     }
   }
@@ -4455,7 +4486,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the one judge: every body refusal on ONE path — `main` and `label-write.mjs --comment-file` call `judgeBody`, never a copy': 14,
   'the review route: a `Request: contract-review` knock addressed to triage is refused; to a review or sibling seat, and every other key to triage, it passes': 13,
   'the record tier: a record naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes; another tier and a non-record comment are untouched': 16,
-  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 12,
+  'the analysis tier: a decision analysis naming `CONTRACT_REVIEW_TIER` is written only on a transcript `verify-review-tier.mjs` passes, read by the listing\'s own reader; another tier, no line, a quotation and a non-analysis are untouched': 17,
   'the claim stroke: a comment opening `Claim:` is refused on every route but `direct`, pointing at the `label-write` fold; the same body through that fold passes': 21,
 });
 const SELF_TEST_BATTERY_FLOOR = 30;
@@ -6184,7 +6215,7 @@ export function selfTest() {
       t('⭐ a comment that is not a record is untouched, with no evidence', judged(`${SIG}\nThe seat's own note: Served-tier: \`${CONTRACT_REVIEW_TIER_NAME}\` is what records carry.`, null).ok);
       t('⭐ a card BODY is untouched — the check is a record\'s, and a record is a comment', judgeBody(REC(CONTRACT_REVIEW_TIER_NAME), { mode: 'body' }, NOW_MS).ok);
       t('the CLI carries --tier-evidence=PATH on a comment, and leaves it null when absent', parseOptions(['--comment=1', `--tier-evidence=${atTier}`]).options.tierEvidence === atTier && parseOptions(['--comment=1']).options.tierEvidence === null);
-      t('⛔ --tier-evidence with --body, or with no path, is refused', parseOptions(['--body=1', '--tier-evidence=x']).ok === false && parseOptions(['--comment=1', '--tier-evidence=']).ok === false);
+      t('--tier-evidence is carried on a --body refresh too (its introduced-tier check), and with no path it is refused on either mode', parseOptions(['--body=1', '--tier-evidence=x']).options?.tierEvidence === 'x' && parseOptions(['--comment=1', '--tier-evidence=']).ok === false && parseOptions(['--body=1', '--tier-evidence=']).ok === false);
       const verifier = spawnSync(process.execPath, [fileURLToPath(new URL('./verify-review-tier.mjs', import.meta.url)), '--self-test'], { encoding: 'utf8', timeout: CHILD_RUN_TIMEOUT_MS });
       t('the verifier\'s own --self-test runs HERE, so CI runs it inside check:pm-post-stamped: exit 0 and its success line', verifier.status === 0 && /✓ verify-review-tier self-test: \d+ cases pass/u.test(verifier.stdout), childRunDetail(verifier));
       t('a child self-test that hangs is cut at its timeout and named, and a failing one relays its own ✗ lines', /timed out after \d+ ms/u.test(childRunDetail({ status: null, signal: 'SIGTERM', error: { code: 'ETIMEDOUT' }, stdout: '', stderr: '' })) &&
@@ -6213,6 +6244,7 @@ export function selfTest() {
       writeFileSync(atTier, [JSON.stringify({ type: 'user', message: { role: 'user', content: 'analyse' } }), turn(CONTRACT_REVIEW_TIER), turn(CONTRACT_REVIEW_TIER)].join('\n'));
       writeFileSync(offTier, [turn(CONTRACT_REVIEW_TIER), turn(OTHER)].join('\n'));
       const judged = (body, tierEvidence) => judgeBody(body, { mode: 'comment', tierEvidence }, NOW_MS);
+      const own = readFileSync(SELF_PATH, 'utf8');
       const none = judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null);
       t('⛔ an analysis declaring CONTRACT_REVIEW_TIER with no --tier-evidence is refused, and the refusal says it is an analysis', !none.ok && none.text.startsWith('post-stamped: REFUSED — this decision analysis') && none.text.includes('--tier-evidence') && none.text.includes('ANALYSED'));
       t('⭐ …and the same analysis passes on a transcript served at the tier throughout', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), atTier).ok);
@@ -6225,8 +6257,13 @@ export function selfTest() {
       t('⭐ the pair quoted inside a FENCE is a citation, not a declaration: untouched', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { fence: true }), null).ok);
       t('⭐ a note carrying the line with neither the facet marker nor an `Analysed-by:` line is no analysis: untouched', judged(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { by: null, marker: false }), null).ok);
       t('the refusal names the sender it was handed — the label-write fold judges an analysis on this same path', (() => { const lw = judgeBody(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), { mode: 'comment' }, NOW_MS, 'label-write'); return !lw.ok && lw.text.startsWith('label-write: REFUSED — this decision analysis'); })());
-      t('⛔ a card BODY refresh is not judged here — a new card\'s body is, by issue-create.mjs --tier-evidence (the stated bound)', judgeBody(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), { mode: 'body' }, NOW_MS).ok);
-      const own = readFileSync(SELF_PATH, 'utf8');
+      t('a card BODY is not judged inside judgeBody, which is stateless — the refresh is judged against the stored body below', judgeBody(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), { mode: 'body' }, NOW_MS).ok);
+      const intro = bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS(null), null);
+      t('⛔ a body refresh that INTRODUCES an at-tier analysis line the stored body lacks is refused without evidence, as an analysis', intro !== null && intro.kind === 'analysis' && recordTierEvidenceRefusalText(intro).startsWith('post-stamped: REFUSED — this decision analysis'));
+      t('⛔ …and so is one replacing a TIER_DEFAULT line with the contract tier, while at-tier evidence passes it and off-tier evidence does not', bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS('TIER_DEFAULT'), null) !== null && bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS(null), atTier) === null && bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME), ANALYSIS(null), offTier) !== null);
+      t('⭐ a refresh KEEPING an at-tier line already on the stored body is untouched — it has no transcript to show', bodyTierEvidenceRefusal(`${ANALYSIS(CONTRACT_REVIEW_TIER_NAME)}\n\nRuled: 7302999 · letter A · 2026-11-30T10:05Z`, ANALYSIS(CONTRACT_REVIEW_TIER_NAME), null) === null);
+      t('⭐ a refresh that is no analysis, or names another tier, is untouched; a card body quoting a record is no record', bodyTierEvidenceRefusal(ANALYSIS(CONTRACT_REVIEW_TIER_NAME, { by: null, marker: false }), '', null) === null && bodyTierEvidenceRefusal(ANALYSIS('TIER_DEFAULT'), '', null) === null && analysisTierEvidenceRefusal(`${SIG}\nA tooling card quoting a record:\n\n## Contract review\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\n\n**VERDICT: PASS**`, null) === null);
+      t('structural: main judges a --body refresh with bodyTierEvidenceRefusal on the stored body it read, right after the unread check', /unreadComments\(\{ storedBody: tail\.card\?\.body[^]*?const introduced = bodyTierEvidenceRefusal\(rendered\.body, tail\.card\?\.body, options\.tierEvidence \?\? null\);/u.test(own));
       t('structural: the analysis reading is `readDecisionAnalysisTier`, imported from record-recognisers.mjs — ⛔ no second reader of the pair here', /import \{[^}]*\breadDecisionAnalysisTier\b[^}]*\} from '\.\/record-recognisers\.mjs';/u.test(own) && !/function\s+(readDecisionAnalysisTier|readAnalysedBy)\b/u.test(own));
     } finally {
       rmSync(dir, { recursive: true, force: true });
