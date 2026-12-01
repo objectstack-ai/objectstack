@@ -189,6 +189,30 @@ Keys that merely hide/re-arrange correct information (`hideRelatedTab`, `showRef
 > [#37802](https://github.com/objectstack-ai/objectstack/issues/37802) lands it. The 2026-11-27 note
 > is left as written; read that sentence with this note.
 
+> **Note (2026-12-01, [#37802](https://github.com/objectstack-ai/objectstack/issues/37802), carried
+> by [#38438](https://github.com/objectstack-ai/objectstack/issues/38438)).** The second half of
+> that sentence of the 2026-11-27 note is answered too, so both keys are built, and no decision
+> changes. The 2026-11-30 note above says "The second half stands: `fieldTabs` is not in the spec";
+> that no longer describes `main`. `fieldTabs` is in the spec: `ObjectSchema.fieldTabs` is an
+> optional list of `{ key, groups }` entries
+> (`packages/spec/src/data/object.zod.ts#ObjectFieldTabSchema`). `key` names the tab, and `groups`
+> lists keys of the object's own `fieldGroups`: those groups are drawn in that order in a tab of
+> their own and leave the overview. The tabs come right after the overview, in declared order, ahead
+> of every other tab, as the 2026-11-27 note says. A tab takes its title and icon from its first
+> group, and the reader's arrangement neither moves nor hides it. The parse refuses a group the
+> object does not declare, a group two tabs name, a group that places a related list, and a repeated
+> `key`. The field tabs are drawn on every tier of the standard record page: the full page, the side
+> preview and a phone. The limit to the wide full page in the 2026-11-27 note is `pinOverview`'s
+> alone. Only the standard record page reads the key: the entry form, print pages and authored
+> `full`, `html` and `react` pages lay out every group as before. Like `pinOverview`, it is not an
+> object-extension key: `ObjectExtensionSchema` refuses it with guidance that names
+> `ObjectSchema.fieldTabs`. The placement is
+> `ui/packages/plugin-detail/src/synth/buildDefaultPageSchema.ts#fieldTabPlacement`. Built by
+> [#38742](https://github.com/objectstack-ai/objectstack/pull/38742); `pinOverview` was built by
+> [#38679](https://github.com/objectstack-ai/objectstack/pull/38679), as the note above records. The
+> two notes above are left as written; read "Neither key is in the spec yet" and "The second half
+> stands" with this note.
+
 ### 3. Deletions (all evidenced zero-author)
 
 - **`detail` block removed from `ObjectSchema`** — all three typed keys. `renderViaSchema` retires *together with* the legacy monolith renderer path in objectui (separate execution PR; the key is only that path's steering wheel, deleting it alone saves nothing). `hideReferenceRail`/`hideRelatedTab` are removed outright (the former is a proven no-op for spec authors; the latter's raison d'être — overriding rail/tab dedup — died with the rail).

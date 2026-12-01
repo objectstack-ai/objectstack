@@ -67,6 +67,7 @@
  * context, as the delete's `set_null` clear went (`engine-cascade-planning.ts`).
  */
 
+import { judgeClosedStateRestore } from '../closed-state-lock.js';
 import {
   RECYCLE_BIN_GRANT_KEYS,
   RECYCLE_BIN_OBJECT,
@@ -520,6 +521,8 @@ async function judgeRestore(
   /** Each master-detail reference whose parent is not live, in row order, and each such parent once. */
   const missing: Array<{ row: RecycleBinSnapshotRow; field: string; parent: { object: string; id: string } }> = [];
   const missingParents = new Map<string, { object: string; id: string }>();
+  /** [ADR-0162 D7] Each live master a row of the entry comes back under, for the closed-state lock. */
+  const liveParents: Array<{ object: string; field: string; master: string; id: string }> = [];
   for (const row of rows) {
     const schema = this._registry.getObject(row.object);
     const fields = fieldsOf(schema);
@@ -535,7 +538,10 @@ async function judgeRestore(
       // restored (its own entry would refuse RESTORE_PACKAGE_UNINSTALLED), so it
       // is gone for good, whatever the bin holds.
       if (!this._registry.getObject(parent.object)) throw parentPurgedRefusal(entryId, row, field, parent, true);
-      if (!missingParents.has(key) && await isLive(parent.object, { id: parent.id })) continue;
+      if (!missingParents.has(key) && await isLive(parent.object, { id: parent.id })) {
+        liveParents.push({ object: row.object, field, master: parent.object, id: parent.id });
+        continue;
+      }
       missing.push({ row, field, parent });
       missingParents.set(key, parent);
     }
@@ -552,6 +558,11 @@ async function judgeRestore(
       if (await isLive(row.object, where)) throw uniqueValueTakenRefusal(entryId, row, field, fieldLabelOf.call(this, row.object, field, context));
     }
   }
+  // [ADR-0162 D7] Then: no row comes back under a LIVE master that is closed
+  //    and not part of the entry: that is adding a line to a closed document
+  //    through another door. Judged before anything is written; a restore in
+  //    a system context passes.
+  await judgeClosedStateRestore.call(this, liveParents, context);
   if (missing.length === 0) return;
   // 4. The bin, asked once about every missing parent: one not held is purged
   //    (permanent); then, nothing permanent standing, one held is the reason.

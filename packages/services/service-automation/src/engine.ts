@@ -65,6 +65,7 @@ export const DEFAULT_BRANCH_LABEL = 'default';
 
 import { runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { flowContentChecksum } from './flow-identity.js';
+import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { HeldValueCycleError, hasReservedVariableKeySegment } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -472,6 +473,24 @@ export interface NodeExecutionResult {
      * approval request id). For observability / lookup; not required to resume.
      */
     correlation?: string;
+    /**
+     * [ADR-0162 Execution item 8] The child runs this execution of the node
+     * started — a `subflow`'s one run, the item runs of a `map` — on every exit,
+     * paused, failed, refused or completed, where a run started and has an id
+     * (a child that paused with no run id names none). The engine copies them
+     * onto the step's {@link StepLogEntry} (`childRunIds`), so a reader of the
+     * run's log reaches each child run without the parent's context: at most
+     * {@link MAX_STEP_CHILD_RUN_IDS} of them, the first ones started, and
+     * `childRunIdsTruncated` on the step where this execution started more.
+     * Two bounds of the durable history can still leave a reader without a
+     * link. A log of more than {@link MAX_PERSISTED_HISTORY_STEPS} steps is
+     * compacted ({@link compactStepLogForHistory}), which can drop a step
+     * with its link. And a step log over the history row's byte cap has its
+     * links shed before any step is dropped, each step that named child runs
+     * marked `childRunIdsTruncated` (`serializeStepsBounded` in
+     * `suspended-run-store.ts`).
+     */
+    childRunIds?: string[];
     /**
      * Screen to render — set by a `screen` node that suspends to collect input.
      * Surfaced on the paused {@link AutomationResult} so a UI runner can render
@@ -1011,6 +1030,19 @@ export const DEFAULT_MAX_EXECUTION_LOG_SIZE = 1000;
 export const MAX_PERSISTED_HISTORY_STEPS = 200;
 
 /**
+ * [ADR-0162 Execution item 8; seat ruling 7258590209 on #37767] Most child
+ * run ids one step names ({@link StepLogEntry.childRunIds}). A `map` starts
+ * up to its 10,000-item cap of item runs, and one run id is about 40
+ * characters: named whole, one step could carry a run's step log past the
+ * history row's byte cap and cost the row the steps it keeps. A step whose
+ * execution started more names the first ones started and carries
+ * `childRunIdsTruncated: true`, so a reader never takes the list for all of
+ * them. The same number as the approvals plugin's cap on the runs it reads
+ * for one approval.
+ */
+export const MAX_STEP_CHILD_RUN_IDS = 200;
+
+/**
  * Cap on the in-memory {@link AutomationEngine.consumedSuspensions} journal —
  * the hot half of the operator restore path (#13909).
  *
@@ -1175,6 +1207,23 @@ export interface StepLogEntry {
      * (`dropEventsOf`).
      */
     droppedFields?: DroppedFieldsEvent[];
+    /**
+     * [ADR-0162 Execution item 8] The child runs this step started
+     * ({@link NodeExecutionResult.childRunIds}), as `ExecutionStepLogSchema`
+     * declares the member: a `subflow`'s one run, the item runs of a `map`,
+     * at most {@link MAX_STEP_CHILD_RUN_IDS}. Absent where the step started
+     * none.
+     */
+    childRunIds?: string[];
+    /**
+     * [ADR-0162 Execution item 8; seat ruling 7258590209 on #37767] `true`
+     * where this step started more child runs than `childRunIds` names: its
+     * execution started more than {@link MAX_STEP_CHILD_RUN_IDS}, or the
+     * history row shed the step's links to fit its byte cap (`childRunIds`
+     * is then absent). Absent where the list names every child run the step
+     * started.
+     */
+    childRunIdsTruncated?: true;
     /**
      * #1479: structured-region grouping. When a step ran inside a `loop` /
      * `parallel` / `try_catch` body region, these tag it with its **immediate**
@@ -2111,6 +2160,19 @@ export interface RunRecord {
      * ⛔ Not a run state. See {@link ConsumedSuspension}.
      */
     consumedSuspension?: SuspendedRun;
+    /**
+     * The checksum of the flow body the run ran ({@link SuspendedRun.flowChecksum}),
+     * stamped on the run's context where it starts (`./run-flow-checksum.ts`)
+     * and carried here from it, so a finished run still says which body it ran
+     * after a restart or a re-registration of its flow. Absent for a run whose
+     * context carries none (its body could not be hashed, it was parked
+     * before the stamp and its suspension pinned none, or it resumed on
+     * another body once the one it started on could no longer be found), for
+     * a record that carries {@link consumedSuspension} (a strand can be
+     * restored, and its row's `flow_checksum` is that pause's pin, not this),
+     * and on rows written before this field existed.
+     */
+    flowChecksum?: string;
     /**
      * [#13937] The store could not persist the snapshot this run had — the
      * object store DROPS one over its row byte budget rather than truncating
@@ -3272,6 +3334,12 @@ export class AutomationEngine implements IAutomationService {
      * {@link flowVersionHistory}, or a pinned body read back on resume.
      */
     private readonly flowChecksums = new WeakMap<FlowParsed, string>();
+    /**
+     * The body checksum each in-memory run entry's record carried — see
+     * {@link getRunFlowChecksum}. Beside the entry, never on it: the entry is
+     * served verbatim by the run-detail route.
+     */
+    private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
     /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
     private flowHistorySource?: FlowHistorySource;
     private nodeExecutors = new Map<string, NodeExecutor>();
@@ -3811,6 +3879,36 @@ export class AutomationEngine implements IAutomationService {
     private nextRunId(): string {
         // The body lives in ./dispatch-claims.ts (#25222).
         return nextRunId();
+    }
+
+    /**
+     * [ADR-0162 Execution item 8] The run each context object handed to
+     * {@link execute} last started, keyed by that object. A run that completes,
+     * fails or refuses inside the call answers no `runId` (the contract sets it
+     * on a paused run only), so a delegating node that must record the child
+     * run it started asks {@link runStartedFor} with the context it passed.
+     * Weakly held: an entry lives as long as the caller keeps its context.
+     */
+    private readonly runsStartedByContext = new WeakMap<object, string>();
+
+    /** Note that `runId` was started for the caller's `context` ({@link runsStartedByContext}). */
+    private noteRunStarted(context: AutomationContext | undefined, runId: string): void {
+        if (context && typeof context === 'object') this.runsStartedByContext.set(context, runId);
+    }
+
+    /**
+     * [ADR-0162 Execution item 8] The id of the run the last {@link execute}
+     * call handed this very `context` object started, whatever it ended in;
+     * `undefined` where no run started (the flow was missing, disabled, had no
+     * start node, its start condition skipped it, or the re-entry guard did):
+     * a run is noted once it is past those gates, where it leaves a history
+     * row, or where it fails before its first node and is recorded as failed.
+     * Under `errorHandling.strategy: 'retry'` it is the last attempt that
+     * started a run. Read by the `subflow` and `map` nodes, which pass each
+     * child a context of its own.
+     */
+    runStartedFor(context: AutomationContext): string | undefined {
+        return this.runsStartedByContext.get(context);
     }
 
     /**
@@ -7885,6 +7983,37 @@ export class AutomationEngine implements IAutomationService {
         return key === undefined ? [] : this.flowVersionHistory.get(key) ?? [];
     }
 
+    /**
+     * The content checksum of the flow body the FINISHED run `runId` ran
+     * ({@link RunRecord.flowChecksum}): durable, so it answers after a
+     * restart, on another replica, and after the flow is registered again.
+     * Read as {@link getRun} reads a finished run (ring, then terminal row).
+     * `undefined` for a run not finished, one that recorded none, or one not
+     * found; throws when the store throws. The body lives in
+     * `./run-flow-checksum.ts`.
+     */
+    getRunFlowChecksum(runId: string): Promise<string | undefined> {
+        const readStore = () => this.store;
+        const host: ThisParameterType<typeof getRunFlowChecksum> = {
+            executionLogs: this.executionLogs,
+            entryFlowChecksums: this.entryFlowChecksums,
+            get store() { return readStore(); },
+        };
+        return getRunFlowChecksum.call(host, runId);
+    }
+
+    /**
+     * The content checksum of `flow`, a body this engine holds (the object
+     * {@link getFlow}, {@link getRunFlow} or {@link getFlowSlot} answered):
+     * the identity a run of it records ({@link getRunFlowChecksum}), equal for
+     * two registrations of the same content, a restart's included.
+     * `undefined` for an object this engine did not register, or a body that
+     * could not be hashed.
+     */
+    getFlowBodyChecksum(flow: unknown): string | undefined {
+        return flow !== null && typeof flow === 'object' ? this.flowChecksumOf(flow as FlowParsed) : undefined;
+    }
+
     /** Rollback flow to a specific version */
     rollbackFlow(name: string, version: number): void {
         // The body lives in ./flow-definitions.ts (#25222).
@@ -8015,7 +8144,15 @@ export class AutomationEngine implements IAutomationService {
         return suspendedRunToLogEntry(run);
     }
 
-    getRun(runId: string): Promise<ExecutionLogEntry | null> {
+    /**
+     * One run's log entry: the in-memory entry, else its terminal history row,
+     * else its suspension row; `null` where none answers. A store that fails
+     * is logged and read as `null` too, unless `options.strict` is set
+     * ([ADR-0162 Execution item 8]): then the store's failure is thrown, so a
+     * caller that decides on a missing run can tell a run with no row from a
+     * store that did not answer.
+     */
+    getRun(runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
         // The body lives in ./run-history.ts (#25222).
         const readStore = () => this.store;
         const host: ThisParameterType<typeof getRun> = {
@@ -8025,7 +8162,7 @@ export class AutomationEngine implements IAutomationService {
             logger: this.logger,
             suspendedRunToLogEntry: (...a) => this.suspendedRunToLogEntry(...a),
         };
-        return getRun.call(host, runId);
+        return getRun.call(host, runId, options);
     }
 
     /**
@@ -8389,11 +8526,16 @@ export class AutomationEngine implements IAutomationService {
             // and recorded as such, never a throw out of `execute()`. Any
             // other throw is unchanged.
             if (!(err instanceof HeldValueCycleError)) throw err;
+            // [ADR-0162 Execution item 8] A run that fails before its first
+            // node is recorded as a failed run: it started.
+            this.noteRunStarted(context, runId);
             return this.failRunBeforeFirstNode({ runId, flowName, flow, startedAt, startTime, context, error: err.message });
         }
         stampFlowRunSlot(runContext, flowName, runPackage);
         // [ADR-0162 item 7] The run's root run: itself, or its parent's.
         stampRootRun(runContext, { runId, flowName, startedAt });
+        // The body this run runs, by content: its own, never its parent's.
+        stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
 
         try {
             // Find the start node
@@ -8479,6 +8621,10 @@ export class AutomationEngine implements IAutomationService {
                 this.activeRecordFlows.add(reentryKey);
                 reentryHeld = true;
             }
+            // [ADR-0162 Execution item 8] Past both gates the run is dispatched
+            // and leaves a history row whatever it ends in. Neither skip above
+            // records one, so neither names a run here ({@link runStartedFor}).
+            this.noteRunStarted(context, runId);
 
             // Validate node input schemas before execution. [#9889] The same
             // call sits in `executeWithoutRetry` — every retry attempt must be
@@ -9760,7 +9906,7 @@ export class AutomationEngine implements IAutomationService {
             error:
                 `Invalid screen input: ${summary} — declared fields: ` +
                 `${declared.map((n) => `'${n}'`).join(', ') || '(none)'}`,
-            // [#37526] The same findings, one per field, so a runner can place
+            // [#37526] The same findings, one entry per finding, so a runner can place
             // each at its field in its own language rather than show `error`,
             // which names the screen's declared fields for logs and API callers.
             fields: issues.map(({ field, code, message }) => ({ field, code, message })),
@@ -10747,7 +10893,11 @@ export class AutomationEngine implements IAutomationService {
             compactStepsForHistory: (...a) => this.compactStepsForHistory(...a),
             consumedSuspensions: this.consumedSuspensions,
         };
-        return recordLog.call(host, entry, context, consumedSuspension);
+        const logged = recordLog.call(host, entry, context, consumedSuspension);
+        // The body a finished run ran, beside its ring entry (see {@link getRunFlowChecksum}).
+        const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
+        if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);
+        return logged;
     }
 
     /**
@@ -12276,6 +12426,7 @@ export class AutomationEngine implements IAutomationService {
             isFlowEnabled: (...a) => this.isFlowEnabled(...a),
             describeDisabledFlow: (...a) => this.describeDisabledFlow(...a),
             nextRunId: (...a) => this.nextRunId(...a),
+            noteRunStarted: (...a) => this.noteRunStarted(...a),
             seedRunVariables: (...a) => this.seedRunVariables(...a),
             resolveRunContext: (...a) => this.resolveRunContext(...a),
             evaluateCondition: (...a) => this.evaluateCondition(...a),

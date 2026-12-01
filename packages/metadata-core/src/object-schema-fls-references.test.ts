@@ -485,6 +485,22 @@ describe('[ADR-0106 D1] references to a denied field — inside a READABLE field
         expect(served.uiReadonlyWhen).toBe("record.title != ''");
     });
 
+    // [ADR-0162 D1] The closed states are keyed by this object's fields.
+    it('[ADR-0162] drops a `closedStates` entry keyed by the denied field, and keeps the readable one', () => {
+        const served = mask({ name: 'thing', fields: fieldsWith(), closedStates: { secret_score: ['high'], title: ['done'] } });
+        expect(served.closedStates).toEqual({ title: ['done'] });
+    });
+
+    it('[ADR-0162] deletes `closedStates` when its only entry is keyed by the denied field', () => {
+        const served = mask({ name: 'thing', fields: fieldsWith(), closedStates: { secret_score: ['high'] } });
+        expect('closedStates' in served).toBe(false);
+    });
+
+    it('[ADR-0162] CONTROL: a closing VALUE spelled like the denied field is a literal, served as written', () => {
+        const served = mask({ name: 'thing', fields: fieldsWith(), closedStates: { title: ['secret_score'] } });
+        expect(served.closedStates).toEqual({ title: ['secret_score'] });
+    });
+
     it('drops a `lookupAutofill` pair whose target is denied, and keeps a source named on the referenced object', () => {
         // #27945 — `target` is a field of THIS object; `source` names a field of
         // the lookup's `reference` object, which this projection cannot judge.

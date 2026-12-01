@@ -161,7 +161,7 @@ export const TaskWorkbenchPage = definePage({
 
 ## Record Presentation — surface, width & columns are auto-derived
 
-An object's New / Edit / detail is built from its `fieldGroups`, never a form view:
+An object's New / Edit / detail is built from its `fieldGroups`, never a `form` item:
 you do **not** author its surface, overlay width or column count, all derived from
 the client's screen. **Write the data (fields, `fieldGroups`); let the platform lay
 it out.**
@@ -178,10 +178,10 @@ it out.**
 - **Column count.** On those forms, not authored: the grid follows its **real
   rendered width**, 1 column in a narrow drawer to 4 on a wide page. On a named or
   public form, authored per section: `{ group: 'contact_info', columns: 2 }`
-  (1–4; 1 on a phone). A form view's own `columns` is not read by the form page
+  (1–4; 1 on a phone). A form's own `columns` is not read by the form page
   today.
 - **`sections` are the escape hatch — reach for them last.** New and Edit
-  never read them ([Form Views](./list-views.md#form-views)); a named or
+  never read them ([Forms](./list-views.md#forms)); a named or
   public form and a page's `record:details` or form block do. The ladder:
   (1) **derive** — declare `fieldGroups`, author no `sections`;
   (2) **reference** — a section names a declared group, `{ group: 'contact_info' }`,

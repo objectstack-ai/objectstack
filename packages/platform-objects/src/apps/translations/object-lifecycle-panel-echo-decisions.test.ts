@@ -1369,7 +1369,9 @@ describe('#19403 round 10 — the verdicts, on the live bundles', () => {
       // 875 since #37802: the object form's `fieldTabs` repeater (the record
       // page's field tabs) — the row and its `key` and `groups` sub-rows,
       // three labels, authored in all three locales.
-      expect(translated.length, `${locale} positive control`).toBe(875);
+      // 876 since ADR-0162 D1: the object form's `closedStates` row (the
+      // states that close a record), authored in every locale.
+      expect(translated.length, `${locale} positive control`).toBe(876);
     }
     // ⭐ DARK — the blindness, executable. On a synthetic two-locale catalog the
     // all-three predicate returns 0 while the per-locale one returns 1, so the

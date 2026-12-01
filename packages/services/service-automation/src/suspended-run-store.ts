@@ -727,6 +727,7 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
   private async writeTerminal(record: RunRecord): Promise<void> {
     const now = new Date().toISOString();
     const id = HISTORY_PREFIX + record.runId;
+    const snapshot = serializeConsumedSuspension(record.consumedSuspension, this.logger);
     const row = {
       id,
       // [#10101, the cloud#1395 Option A ruling] SUBJECT first, actor second:
@@ -808,7 +809,13 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       // `node_type` rides along because the resume authority gate (#3801) keys
       // on it: a suspension restored without it is one a `resumeAuthority`
       // check can only fall back on the live flow for.
-      ...serializeConsumedSuspension(record.consumedSuspension, this.logger),
+      ...snapshot,
+      // The body the run ran, by content (`RunRecord.flowChecksum`), on every
+      // terminal row, so a finished run still says which body it ran. A
+      // strand's row carries its snapshot's pin instead, the body a restore
+      // re-arms the pause on (#28405); it is never read back as the run's
+      // identity (`readTerminalFlowChecksum`).
+      flow_checksum: snapshot.flow_checksum ?? record.flowChecksum ?? null,
     };
     const existing = await this.engine.find(TABLE, {
       where: { id }, limit: 1, context: SYSTEM_CTX,
@@ -926,6 +933,10 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       // say", which is a different and false statement.
       refusalMessage: row.refusal_message ?? undefined,
       nodeId: row.node_id ?? undefined,
+      // The body the run ran, by content (`RunRecord.flowChecksum`); none on
+      // a row written before terminal rows carried it, and none on a strand's
+      // row, whose column is the consumed pause's pin for a restore.
+      flowChecksum: readTerminalFlowChecksum(row),
       organizationId: row.organization_id ?? null,
       userId: row.user_id ?? undefined,
       // #7533 — read the trigger columns back. `?? undefined` (not `?? ''`):
@@ -1156,6 +1167,21 @@ function readFlowChecksum(row: any): string | undefined {
 }
 
 /**
+ * A terminal row's `RunRecord.flowChecksum`: its `flow_checksum`, except on a
+ * row that carries a consumed suspension or its drop notice (`variables_json`,
+ * which nothing but that path writes on a terminal row — the discriminator
+ * {@link deserializeConsumedSuspension} keys on). There the column is the
+ * pause's pin, which a restore re-arms, not the body the run ran: a run that
+ * lost its pinned body and parked again on another is pinned to the other.
+ * A strand records no identity, as the engine's record of it carries none
+ * (`runRecordFlowChecksum`), so both stores answer alike.
+ */
+function readTerminalFlowChecksum(row: any): string | undefined {
+  if (row.variables_json != null && row.variables_json !== '') return undefined;
+  return readFlowChecksum(row);
+}
+
+/**
  * [#32284] A paused row's (or a consumed snapshot's) wait clock, as
  * `SuspendedRun.activeMs` — nothing for a row written before the column
  * existed, whose run then records no `waitMs` rather than a guessed one.
@@ -1241,15 +1267,40 @@ function readConsumedSuspensionDropNotice(row: any): ConsumedSuspensionDropNotic
  * BYTES — a few huge step errors can still blow up a row. When over, the step
  * tail is halved until it fits (the newest steps carry the failure); an empty
  * result stores `null`.
+ *
+ * [ADR-0162 Execution item 8; seat ruling 7258590209 on #37767] Before any
+ * step goes, the links to child runs do ({@link shedChildRunIds}): a log
+ * over the cap is stored without every step's `childRunIds`, each step that
+ * named child runs marked `childRunIdsTruncated: true`, and only a log still
+ * over the cap without them is halved. The links are what the log gained
+ * when steps began to name their child runs, so shedding them first keeps
+ * the steps a log without them kept; the mark is what keeps a reader from
+ * taking a step that names no run for one that started none. A mark costs
+ * 28 bytes on each step it lands on, so a log that fits the cap without its
+ * links by less than its marks' bytes is halved, where a log that never
+ * named a child run was not.
  */
 function serializeStepsBounded(steps: RunRecord['steps']): string | null {
   let tail = steps ?? [];
+  if (tail.length > 0 && JSON.stringify(tail).length > MAX_STEPS_JSON_BYTES) tail = tail.map(shedChildRunIds);
   while (tail.length > 0) {
     const json = JSON.stringify(tail);
     if (json.length <= MAX_STEPS_JSON_BYTES) return json;
     tail = tail.slice(Math.ceil(tail.length / 2));
   }
   return null;
+}
+
+/**
+ * [ADR-0162 Execution item 8] One step without its links to child runs, for
+ * {@link serializeStepsBounded}: a step that named any carries
+ * `childRunIdsTruncated: true` in their place; any other step is returned as
+ * it was.
+ */
+function shedChildRunIds(step: NonNullable<RunRecord['steps']>[number]): NonNullable<RunRecord['steps']>[number] {
+  if (!Array.isArray(step?.childRunIds) && step?.childRunIdsTruncated !== true) return step;
+  const { childRunIds: _shed, ...rest } = step;
+  return { ...rest, childRunIdsTruncated: true };
 }
 
 /**

@@ -470,6 +470,7 @@ describe('#6216 — the field set is CLOSED', () => {
     'transaction',
     'traceId',
     'flowRunId',
+    'flowRootRunId',
     'skipTriggers',
     'skipAutomations',
     'seedReplay',

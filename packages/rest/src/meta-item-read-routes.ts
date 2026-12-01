@@ -762,7 +762,9 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // protocol's validator hashes neither. With no reason
                         // the folded ETag is byte-identical, so a view's
                         // `304` answers exactly as before.
-                        const intakeFolds = metaType === 'view';
+                        // [ADR-0159] And for a `form` item, the type a public
+                        // form moves to: the same reason, from its own `sharing`.
+                        const intakeFolds = metaType === 'view' || metaType === 'form';
                         // [#22639] And for the two types this arm serves that
                         // the per-caller read gate judges — a list view (one
                         // refused whole, a container pruned) and an object
@@ -940,7 +942,9 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // public form is not offered on this posture.
                         let intakeFingerprint = '';
                         if (intakeFolds) {
-                            const warnings = await this.anonymousFormIntakeWarnings(environmentId, req, p, cachedDocument);
+                            const warnings = await this.anonymousFormIntakeWarnings(
+                                environmentId, req, p, cachedDocument, metaType === 'form' ? 'form' : 'view',
+                            );
                             cachedDocument = stampAnonymousFormIntakeWarnings(cachedDocument, warnings);
                             intakeFingerprint = anonymousFormIntakeFingerprint(warnings);
                         }

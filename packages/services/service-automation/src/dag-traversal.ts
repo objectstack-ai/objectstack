@@ -24,7 +24,7 @@ import { summarizeRun } from './run-summary.js';
 import { withDroppedFields } from './run-dropped-fields.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 // The values below (`AutomationEngine` for its public static
-// `MAX_NODE_REENTRIES`, and `activeMsAtPause`) are read only inside the function bodies, at call time,
+// `MAX_NODE_REENTRIES`, `activeMsAtPause` and `MAX_STEP_CHILD_RUN_IDS`) are read only inside the function bodies, at call time,
 // never while a module is evaluating, so the import cycle with ./engine.js is
 // safe under ESM live bindings; the tsup bundle is one file and has no cycle.
 import {
@@ -36,6 +36,7 @@ import {
     FlowSuspendSignal,
     isRefusalSignal,
     isSuspendSignal,
+    MAX_STEP_CHILD_RUN_IDS,
     nestedChildRunId,
     type ExecutionLogEntry,
     type NodeExecutionResult,
@@ -68,6 +69,7 @@ import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
+import { stampRunFlowChecksum } from './run-flow-checksum.js';
 import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
 
 /**
@@ -101,6 +103,26 @@ export function runUserOf(context: AutomationContext | undefined): EvalUserParse
         positions: Array.isArray(context?.positions) ? context.positions : [],
         ...(typeof context?.tenantId === 'string' ? { organizationId: context.tenantId } : {}),
     });
+}
+
+/**
+ * [ADR-0162 Execution item 8] The child runs a step started
+ * (`NodeExecutionResult.childRunIds`), copied onto the step: the non-empty
+ * strings only, the member omitted where none is left. Total, never throwing,
+ * for the reason {@link stepAdvisoriesOf} gives.
+ *
+ * [seat ruling 7258590209 on #37767] Bounded here, for every executor: the
+ * step names at most {@link MAX_STEP_CHILD_RUN_IDS} runs, the first ones
+ * started, and carries `childRunIdsTruncated: true` where there were more.
+ */
+function stepChildRunsOf(result: NodeExecutionResult): { childRunIds?: string[]; childRunIdsTruncated?: true } {
+    const raw: unknown = result.childRunIds;
+    if (!Array.isArray(raw)) return {};
+    const ids = raw.filter((id): id is string => typeof id === 'string' && id.length > 0);
+    if (ids.length === 0) return {};
+    return ids.length > MAX_STEP_CHILD_RUN_IDS
+        ? { childRunIds: ids.slice(0, MAX_STEP_CHILD_RUN_IDS), childRunIdsTruncated: true }
+        : { childRunIds: ids };
 }
 
 /**
@@ -179,6 +201,7 @@ export interface DagTraversalHost {
     readonly isFlowEnabled: AutomationEngine['isFlowEnabled'];
     readonly describeDisabledFlow: AutomationEngine['describeDisabledFlow'];
     readonly nextRunId: AutomationEngine['nextRunId'];
+    readonly noteRunStarted: AutomationEngine['noteRunStarted'];
     readonly seedRunVariables: AutomationEngine['seedRunVariables'];
     readonly resolveRunContext: AutomationEngine['resolveRunContext'];
     readonly validateNodeInputSchemas: AutomationEngine['validateNodeInputSchemas'];
@@ -496,6 +519,7 @@ export async function executeNode(
                 error: { code: 'NODE_FAILURE', message: errMsg },
                 // In the declared step-log shape only (`stepAdvisoriesOf`).
                 ...stepAdvisoriesOf(result),
+                ...stepChildRunsOf(result),
                 // #4354 — a node that failed PART WAY may still have written
                 // rows; dropping its counts would understate what the run did.
                 ...(result.metrics ? { metrics: result.metrics } : {}),
@@ -571,6 +595,7 @@ export async function executeNode(
             // (`dropEventsOf`). Both members are copied in the declared
             // step-log shape only (`stepAdvisoriesOf`).
             ...stepAdvisoriesOf(result),
+            ...stepChildRunsOf(result),
             ...(result.metrics ? { metrics: result.metrics } : {}),
         });
 
@@ -1355,7 +1380,7 @@ export function startConditionHolds(
 
 /** The body of {@link AutomationEngine.executeWithoutRetry}, moved unedited; that method's docblock is its contract. */
 export async function executeWithoutRetry(
-    this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage'>,
+    this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'noteRunStarted' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage'>,
     flowName: string,
     context?: AutomationContext,
     dispatched?: { errorMessage: string | undefined },
@@ -1416,6 +1441,8 @@ export async function executeWithoutRetry(
     // [ADR-0162 item 7] Each attempt is a run of its own, and its own root
     // when it has no parent, as `execute()` stamps it.
     stampRootRun(runContext, { runId, flowName, startedAt });
+    // The body this attempt runs, by content, as `execute()` stamps it.
+    stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
 
     try {
         const startNode = flow.nodes.find(n => n.type === 'start');
@@ -1437,6 +1464,10 @@ export async function executeWithoutRetry(
             this.logger.debug(`Flow '${flowName}' skipped: start condition not met`);
             return { success: true, output: { skipped: true, reason: 'condition_not_met' }, flowLabel: flow.label };
         }
+        // [ADR-0162 Execution item 8] Past the gate this attempt is a run
+        // that leaves a history row; the skip above records none, so it
+        // names no run ({@link AutomationEngine.runStartedFor}).
+        this.noteRunStarted(context, runId);
 
         // [#9889] The SAME definition-level guard attempt 1 runs under —
         // the sixth instance of this method drifting from `execute()`

@@ -45,6 +45,7 @@
  * this module.
  */
 
+import { withPackagedClosedStates, withoutClosedStateFieldBreaches } from './registry-closed-state-fold.js';
 import { BASE_FIELD_DISPLAY_WHITELIST, isInjectedColumnDefinition, materializeTreeSelfReferences, provisionPrimary, resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { ObjectOwnership, RelatedListsArrangement, ServiceObject } from '@objectstack/spec/data';
 import { QUEUE_FIELD_DEF, applyAuditFieldGovernance, fieldPatchTargetMisses, installedManifestsOf, isCodeArtifactBody, isTenantAuthored, pairsOf } from '@objectstack/metadata-core';
@@ -927,6 +928,9 @@ export class ObjectRegistrationFacet {
     let merged = tenantRules
       ? this.withPackagedOwnerRules(contributors, baseDefinition, tenantRules)
       : { ...baseDefinition };
+    // [ADR-0162 D1] A tenant overlay base may add closed values of its own
+    // and may not shorten the package's list, or break a field it names.
+    if (owner && owner !== baseDefinition) merged = withPackagedClosedStates(owner, merged);
     // [#28835] Each extension's `fields` as the merge took them, in fold order.
     const folded: FoldedExtensionFields[] = [];
     for (const contrib of contributors) {
@@ -950,7 +954,9 @@ export class ObjectRegistrationFacet {
         const admitted = misses.length > 0
           ? { ...extension, fieldPatches: admittedFieldPatches(patches!, misses) } as ObjectExtensionBody
           : extension;
-        merged = mergeObjectDefinitions(merged, admitted, tenantAuthored, tenantRules, tenantPatched, ownFields);
+        // [ADR-0162 D1] An extension's redeclaration of a field the served
+        // `closedStates` names is refused where it would break the declaration.
+        merged = mergeObjectDefinitions(merged, withoutClosedStateFieldBreaches(merged, admitted, contrib.packageId), tenantAuthored, tenantRules, tenantPatched, ownFields);
         // [#28809] …and the same judge once more, over the admitted patches
         // against the owner's fields as MERGED, which only names: an admitted
         // option an earlier layer left out (an extension's `fields`

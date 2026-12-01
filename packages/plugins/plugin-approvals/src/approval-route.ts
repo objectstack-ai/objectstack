@@ -154,10 +154,18 @@ export function stepsAhead(
 /**
  * [#35863] Where the record's approval stands after the decided request
  * `current` (`flow_route.outcome`, the contract doc is the rule): the run's
- * latest request opened after `current`, on any node, a pending one first;
- * else, once the run has ended, `current` itself. `undefined` when neither
- * says anything, and when several later requests are pending at once: no one
- * step is where a parallel approval stands, and none is picked.
+ * latest request opened after `current` was DECIDED (`completed_at`; its
+ * `created_at` on a row that records no decision time), on any node, a
+ * pending one first; else, once the run has ended, `current` itself.
+ * `undefined` when neither says anything, and when several later requests are
+ * pending at once: no one step is where a parallel approval stands, and none
+ * is picked.
+ *
+ * From the decision, not from the opening: a request of the same run opened
+ * while `current` was still pending is a sibling, not where the approval went
+ * after `current`. A run opens one beside another when one node fans out to
+ * two approval steps over unconditional edges (the engine runs those targets
+ * together), which a flow can declare.
  *
  * `runRows` is the run's own request rows, as for {@link passedSteps};
  * `runEnded` is whether the record's approval is KNOWN to have stopped: the
@@ -168,19 +176,19 @@ export function stepsAhead(
  * it cannot tell.
  */
 export function routeOutcome(
-  current: { id: string; status?: string; created_at?: string },
+  current: { id: string; status?: string; created_at?: string; completed_at?: string },
   runRows: ReadonlyArray<RouteRequestRow>,
   runEnded: boolean,
   label: RouteStepLabel,
 ): RouteOutcome | undefined {
-  const openedAt = current.created_at;
+  const decidedAt = current.completed_at || current.created_at;
   const later: Array<{ node: string; status: string; at: string }> = [];
-  if (openedAt) {
+  if (decidedAt) {
     for (const r of runRows) {
       const node = typeof r.flow_node_id === 'string' ? r.flow_node_id : undefined;
       const at = typeof r.created_at === 'string' ? r.created_at : undefined;
       const status = typeof r.status === 'string' ? r.status : undefined;
-      if (!node || !at || !status || String(r.id) === current.id || at <= openedAt) continue;
+      if (!node || !at || !status || String(r.id) === current.id || at <= decidedAt) continue;
       later.push({ node, status, at });
     }
   }
@@ -208,7 +216,7 @@ export function routeOutcome(
  * names no node.
  */
 export function flowRoute(
-  row: Pick<ApprovalRequestRow, 'id' | 'flow_node_id' | 'created_at' | 'status'>,
+  row: Pick<ApprovalRequestRow, 'id' | 'flow_node_id' | 'created_at' | 'completed_at' | 'status'>,
   flow: RouteFlowGraph,
   runRows: ReadonlyArray<RouteRequestRow>,
   label: RouteStepLabel,

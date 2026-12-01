@@ -3692,6 +3692,16 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/approval-mirror-unfinished-readings.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-mirror-unfinished-readings.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/approval-positions-name-authority.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -4432,13 +4442,28 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-email/src/email-plugin.attachment-storage.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-email/src/email-plugin.outbox-sweep.test.ts",
       "verb": "delete",
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-email/src/email-plugin.outbox-sweep.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-email/src/email-plugin.queue-delivery.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-email/src/email-plugin.queue-delivery.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {
@@ -6012,6 +6037,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-automation/src/step-child-runs.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-automation/src/stranded-run-object-store.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -6329,6 +6359,11 @@
     {
       "file": "packages/services/service-queue/src/job-queue-retention.test.ts",
       "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/services/service-queue/src/job-queue-retention.test.ts",
+      "verb": "update",
       "pinned": 1
     },
     {

@@ -118,7 +118,7 @@ export const SysApprovalRequest = ObjectSchema.create({
   searchableFields: [
     'process_name', 'process_package', 'process_label', 'object_name', 'record_id', 'submitter_comment', 'status',
     'cancel_reason', 'current_step', 'current_step_label', 'pending_approvers', 'pending_approver_labels',
-    'flow_run_id', 'flow_node_id', 'root_run_id', 'record_run_id', 'node_config_json',
+    'flow_run_id', 'flow_node_id', 'root_run_id', 'record_run_id', 'between_steps_json', 'node_config_json',
   ],
 
   // Curated built-in list views — render as segmented tabs in the console.
@@ -554,6 +554,38 @@ export const SysApprovalRequest = ObjectSchema.create({
       group: 'State',
     }),
 
+    // [ADR-0162 Execution item 7] The nodes that stand between two steps of the
+    // request's approval: a JSON list of `{ flow, node }`, the flow by the key
+    // the engine files it under. The check when an approval opens works the set
+    // out at the approval's first request and stamps it on every request of
+    // the approval as it opens, so that a stop or a pause of the run can later
+    // be placed against it (ADR-0162 item 8). Engine-written at open and never
+    // re-derived; null on a request of an approval no step of which can act on
+    // an object that declares `closedStates`, and on one the plugin could not
+    // place.
+    between_steps_json: Field.textarea({
+      label: 'Between Steps',
+      required: false,
+      readonly: true,
+      description: 'Flow nodes that stand between two steps of the approval this request belongs to.',
+      group: 'State',
+    }),
+
+    // [ADR-0162 D5, Execution item 8] The mark: when the request was decided,
+    // while what follows that decision has not been judged yet. Set in the
+    // update that records an approve or a reject on a request of an approval
+    // the check stamped (`between_steps_json`), and cleared when the plugin
+    // has judged the approval: finished, abandoned, or moved on to its next
+    // request on the record. The store filters on it, oldest first, so that
+    // whatever no door judged can be found; null on every other request.
+    unjudged_since: Field.datetime({
+      label: 'Unjudged Since',
+      required: false,
+      readonly: true,
+      description: 'When this request was decided, while what follows the decision has not been judged yet.',
+      group: 'State',
+    }),
+
     node_config_json: Field.textarea({
       label: 'Node Config',
       required: false,
@@ -622,6 +654,8 @@ export const SysApprovalRequest = ObjectSchema.create({
     { fields: ['root_run_id', 'object_name', 'record_id'] },
     // Every request on the record one run carries.
     { fields: ['record_run_id'] },
+    // [ADR-0162 Execution item 8] The decided requests whose approval is not judged yet, oldest first.
+    { fields: ['unjudged_since'] },
   ],
 
   // Server-declared decision actions (objectui#2678 P2-4). The console's

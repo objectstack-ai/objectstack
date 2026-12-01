@@ -10,9 +10,9 @@ const data = { provider: 'object' as const, object: 'showcase_contact' };
  * The create and edit forms lay a contact out by the object's `fieldGroups`
  * (data/objects/contact.object.ts): four sections, Contact, Work, Status and
  * Notes. The create form leaves out every field marked `showOnCreate: false`,
- * so it asks only for name, email, phone and company. A hand-written default
- * `form` or `formViews.create` would not be loaded by either surface
- * (lint: form-view-internal-not-loaded).
+ * so it asks only for name, email, phone and company. A record create or edit
+ * form is never a `form` item (ADR-0159 D1): a `form` item is a public form or
+ * one an action opens, and nothing on the record surfaces loads one.
  *
  * Scenario guide: content/docs/ui/create-vs-edit-form.mdx
  * Decision record: ADR-0047 (object UI run modes).

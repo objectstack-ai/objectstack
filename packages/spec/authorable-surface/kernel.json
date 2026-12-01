@@ -175,6 +175,7 @@
     "kernel/ExecutionContext:authGate",
     "kernel/ExecutionContext:currency",
     "kernel/ExecutionContext:email",
+    "kernel/ExecutionContext:flowRootRunId",
     "kernel/ExecutionContext:flowRunId",
     "kernel/ExecutionContext:impersonatedBy",
     "kernel/ExecutionContext:isSystem",

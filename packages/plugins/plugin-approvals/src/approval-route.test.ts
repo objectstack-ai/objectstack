@@ -247,3 +247,31 @@ describe('[#35863] flowHostsChildRuns — a flow whose run may file requests und
     expect(flowHostsChildRuns({})).toBe(false);
   });
 });
+
+/**
+ * `routeOutcome` reads "later" from this request's DECISION (`completed_at`),
+ * not its opening: a request of the same run opened while this one was still
+ * pending is a sibling (one node fanning out to two approval steps over
+ * unconditional edges opens two side by side), not where the approval went
+ * after this one. The served path over the real engine is the fan-out pin in
+ * `flow-route.integration.test.ts`.
+ */
+describe('routeOutcome measures "later" from the decision, not the opening', () => {
+  const decided = { id: 'a@1', status: 'approved', created_at: at(1), completed_at: at(5) };
+
+  it('a sibling opened while this request was pending is not where the approval went', () => {
+    expect(routeOutcome(decided, [row('b', 'pending', at(2))], false, label)).toBeUndefined();
+    expect(routeOutcome(decided, [row('b', 'pending', at(2))], true, label)).toEqual({ status: 'approved', ended: true });
+  });
+
+  it('a request opened after the decision is', () => {
+    expect(routeOutcome(decided, [row('b', 'pending', at(2)), row('c', 'pending', at(6))], false, label))
+      .toEqual({ step: { id: 'c', label: 'C' }, status: 'pending', ended: false });
+  });
+
+  it('a row that records no decision time is read from its opening, as before', () => {
+    const { completed_at: _dropped, ...opened } = decided;
+    expect(routeOutcome(opened, [row('b', 'pending', at(2))], false, label))
+      .toEqual({ step: { id: 'b', label: 'B' }, status: 'pending', ended: false });
+  });
+});

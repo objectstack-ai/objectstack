@@ -42,8 +42,9 @@ export interface ScreenInputIssue {
    * #17306 added three conditions to this surface and no code to that catalog.
    *
    * NOT an `error.code` (ADR-0112 D1). These are FIELD-ADDRESSED validator
-   * codes that ride inside the refusal's message; the refusal's own machine
-   * code is the SCREAMING `INVALID_SCREEN_INPUT` the engine returns.
+   * codes that ride on the refusal's `error.details.fields`, one entry per
+   * issue; the refusal's own machine code is the SCREAMING
+   * `INVALID_SCREEN_INPUT` the engine returns.
    */
   code: FieldErrorCode;
   message: string;

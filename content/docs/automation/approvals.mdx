@@ -408,6 +408,10 @@ never deadlock against itself. The exemption is keyed on run identity rather tha
 elevation, so a `runAs:'user'` run stays row-level-security scoped while it
 writes — it does not become a system write.
 
+On an object that declares `closedStates`, the document is held for the whole
+approval, between its steps as well, and every run of the approval writes it:
+see [the hold](#hold).
+
 **The record's lines are locked with it.** Rows of a `master_detail` child of the
 locked record (an expense claim's lines, an opportunity's products) refuse insert,
 update and delete with the same `409 RECORD_LOCKED`, and so does moving a row into
@@ -1256,18 +1260,25 @@ in `outcome`, so its step line can answer "what happened next":
 }
 ```
 
-`step` is the run's latest request opened after this one (a pending one first),
-and is absent when none was opened; `status` is that request's status, or this
+`step` is the run's latest request opened after this one was decided (a pending
+one first), and is absent when none was opened; a request of the same run opened
+while this one was still pending (a step that fans out to two approvals) is not
+a later step; `status` is that request's status, or this
 request's own without a `step`; `ended` is `true` only when the record's
 approval is known to have stopped: the request's run is a root run (an approval
 inside a `subflow` or a `map` item runs in a child run, whose end is not the
 approval's), the flow body the run ran holds no `subflow` or `map` node
 anywhere (a child run files its requests under its own run, so the root run's
 requests cannot show what it decided), and the run has stopped for good. The
-body the run ran is known only while the flow has not been registered again
-since the run started: after an edit, a rollback or a restart, older runs are
-not judged by today's body, and their requests are not served "ended". `false`
-means not known to have stopped, including a run that cannot be read. So on a
+body the run ran is known by its content: the run's record keeps the checksum of
+the body it ran, and "ended" is served only when the body armed now has the same
+checksum. A restart, another server, or the same content registered again keeps
+the line; an edit or a rollback to other content does not, and neither does a
+run that recorded no checksum: one that finished before runs kept it, whose body
+could not be hashed, that was parked before runs kept it and whose pause pinned
+none, that resumed on another body because the one it started on could no
+longer be found, or that failed after a resume and can still be restored.
+`false` means not known to have stopped, including a run that cannot be read. So on a
 flow that starts a child run, a decided request's line names the later steps of
 its own run but never says the approval ended. `outcome` is left out when nothing past
 the request is known: no later request and the approval not known to have
@@ -1410,6 +1421,424 @@ in-flight request, `reassign` hands one slot to another user directly.
 - Forget rejection paths
 - Hard-code approvers
 
+## Approvals on an object that declares `closedStates` [#closed-states]
+
+An object can declare [`closedStates`](/docs/references/data/object) (ADR-0162):
+values of its own `select` fields on which a record and its direct
+`master_detail` lines are closed to every caller that is not a system context,
+who is refused `409 RECORD_LOCKED`. The approval status mirror writes in a system
+context, so it can move such a record: the `pending` of a new approval takes a
+document off a closed `approved`. That is why the platform asks more of an
+approval on such an object, and what this section describes. In an application
+where no object declares `closedStates`, none of it applies and nothing is read.
+
+### Which approvals are judged, and when
+
+An approval here is one passage of a record through its approval flow, taken
+whole: the run started for the record and every child run under it, a `subflow`
+body or an item of a `map`, to any depth. It holds one request for each step it
+reaches, and one more each time a returned request is resubmitted. ADR-0044
+numbers those resubmissions as the rounds of a request, and the word means
+nothing else on this page.
+
+The platform judges an approval once, at its first request, before anything is
+written. It reads every approval step of the flow the record's run was started
+on and of every flow a `subflow` or a `map` in it names, to any depth, each with
+its own `approvalStatusField` and every object it can act on: the record's
+object, and under a `map` the object the node names for its items as well. A
+later request of the same approval is not judged again, since refusing it would
+end the approval between two steps that were already decided. Nor is a request
+the platform cannot place as first or later, which is a request of an approval
+whose earlier requests were opened before requests recorded the run they
+belong to. So an approval that was in flight when its object first declared
+`closedStates` is not held to what follows.
+
+A step is **concerned** where the object closes on its mirror field at a status
+the mirror writes for a request that is not abandoned: `pending`, `returned`,
+`approved` or `rejected`. An object that closes on that field only on values of
+its own, such as `paid` or `void`, is asked none of the field and flow
+conditions below.
+
+### What the mirror field owes
+
+For every concerned step, the step's mirror field:
+
+- **declares `pending`**, and the object closes on **neither `pending` nor
+  `returned`**. Those are the statuses of a request in flight, and the revise
+  window of a returned request opens on `returned` (ADR-0044).
+- has **`pending` among the moves out of a closed `approved` or `rejected`**,
+  wherever a `state_machine` rule on the field declares those moves. A new
+  approval of a decided document opens it by writing `pending`.
+- carries **no `readonlyWhen`**, and **no `visibleWhen` on its options for a
+  request's status** (`pending`, `returned`, `approved`, `rejected`,
+  `recalled`). The platform does not evaluate those predicates ahead, and on a
+  record where one holds it takes away a write the mirror needs. Keep callers
+  off a mirror field with `readonly`, which the mirror passes.
+
+The field's other rules and hooks cannot be read ahead, and they meet every
+write of the mirror. A `state_machine` rule on the field owes the mirror its
+other moves as well: from `pending` to each outcome, and out of `pending` and
+`returned` when a request is abandoned. Where the object closes on the field at
+`approved` or `rejected`, a write of the mirror that a rule or a hook refuses is
+not swallowed:
+
+- **The `pending` of an approval's first request.** The approval does not open.
+  The request just written is voided as `cancelled`, its timeline carries the
+  refusal, no lock is taken, and the run fails at that step with the refusal's
+  own message. The record keeps the value it held.
+- **Any other write.** The field keeps the value it holds, and the refusal is
+  reported three ways: an `error` line in the server log, a line with no actor on
+  the request's timeline that carries the refusal's message, and a notice to the
+  organization's administrators, who can change the rule.
+
+### What the flow owes
+
+- **One mirror field for every step.** Every approval step that can act on a
+  record of the object names the same mirror field as the concerned step. A
+  step that names another field, or none, refuses the approval, whether it comes
+  ahead of the concerned step or after it. A step in a `map` body counts as one
+  that can act on the parent's record, unless the node writes its items out and
+  every one of them is a record.
+- **No pause between two steps.** *Between two steps* means after a step is
+  decided, either way, and before the next step opens. The next step can be the
+  same step opened again, so in a `map` or a `loop` body that holds a step, a
+  node after the body's last step stands between two steps too. No node that can
+  pause the run of itself may stand there, in a flow that runs as the user or in
+  one that runs as system: a `wait` or a `screen` there would hold the document
+  in approval with nobody asked to decide. The platform reads this off the node
+  type's descriptor (`supportsPause`), and reads a `subflow` or a `map` through
+  the body it calls. The revise window of a returned request (`approval_revise`)
+  is not such a pause.
+- **A node type without a descriptor.** A node whose type publishes no
+  descriptor counts as one that can pause, and so does a node whose type the
+  platform cannot read: such a node between two approval steps refuses the
+  approval. The structural types `start` and `end` have no executor and never
+  pause, so the `end` of a `map` body or of a `subflow` body refuses nothing.
+- **No `map` of approvals on the parent's record.** Where a concerned step can
+  act on the parent's record, the approval holds no `map` with an approval step
+  in its body, at any depth, unless the node writes its items out and none of
+  them is a record. An item that is a record has its request filed on the item,
+  and the parent's run waits on it as it would on a pause. A parent run that
+  carries no record, such as a batch sign-off that hands a `map` its items, is
+  not refused on this ground.
+- **Readable whole.** Every flow a `subflow` or a `map` names is one the
+  platform can read. An approval it cannot read whole cannot be judged, and is
+  refused.
+
+One more ground is the host's, not the author's. An approval any step of which
+can act on an object that declares `closedStates`, concerned or not, opens only
+on a host that runs the approvals plugin's sweeps, which needs a `job` service.
+The sweeps are what release a record held by a dead run, and what judge an
+approval that no action judged, below.
+
+### An approval that does not mirror onto the closing field
+
+An approval none of whose steps mirrors onto a field the object closes on is
+asked none of the field and flow conditions, only the host's. It moves nothing on
+the closing field, so it does not open a closed document: a record that is closed
+stays closed through it, on the value its last writer left, and every caller's
+edit of it is refused, in the revise window after a send-back as well. Such an
+approval is not a way out of the closed state. Where a closed document should
+not be sent for approval at all, gate the flow's start on the state.
+
+### Each item under a `map` is an approval of its own record
+
+Under a `map` whose items are records, each item's request is filed on that
+item, on the object the node names for its items, and what follows is judged for
+that record alone:
+
+- the item object's closed values and mirror field are judged, with the rest of
+  the approval, at the approval's first request;
+- the submitter is told an item's outcome without waiting for the items after it;
+- when an item's request is abandoned, only the requests on that item's record
+  count, never another item's (below).
+
+### What a refused opening is for the person who submitted
+
+When the check refuses, the approval does not open: no request is written,
+nothing is mirrored, no lock is taken, and nobody is asked to decide. The
+approval node fails the run with a `VALIDATION_FAILED` error, and that failed run
+is what the person who submitted sees. Its message names the record whose
+approval was not started, and then, for each gap, the flow, the step, the object,
+the field and what is missing. Its lead says that the object closes on its
+approval field only where a gap concerns that field; where the only gaps are the
+host's or a flow that could not be read, the lead says instead that the approval
+can act on an object that declares `closedStates`. The message is in the run's
+locale where the plugin carries it, and in English otherwise. The record keeps the
+value it held, and the server log carries a warning that names the gaps.
+
+Nothing in the message is the submitter's to fix: every gap is the app's
+configuration or the host's. Whoever maintains the app fixes the field, the flow
+or the host, and the submitter then submits again.
+
+### Refused where the approval is authored
+
+The same conditions are refused before anyone submits, wherever the flow and
+the object are in view together. `os validate`, `os build` and `os lint` fail
+on a project's stack with the finding `approval-closed-state-gap`, one per gap,
+in the same words as the refused opening. Studio, the REST `/meta` API and MCP
+refuse to save or publish a `flow` or an `object` that would leave a gap, with
+`INVALID_METADATA` (422) and the same words: at an active save, when a draft is
+promoted, at a restore, and in a package publish. A draft save is not refused;
+its promotion is. A package that declares `closedStates` and fixes its flow in
+the same publish passes.
+
+An authoring door judges only what it has in view, so the refusal at the first
+request stays the rule. These are left to the first request:
+
+- a flow that a `subflow` or a `map` names and the project or the deployment
+  does not hold there. When one flow is saved on its own, the flows it calls and
+  the flows that call it are not in view;
+- a node type that a plugin adds, between two steps. At authoring only the
+  spec's own pausing types, such as `wait` and `screen`, count as a pause;
+- whether the host runs a `job` service;
+- a flow that declares no object, with no `start` object and no record input,
+  started by an action or by name on a record. At authoring a flow is judged on
+  its `start` object, or where it declares none, on the object of each record
+  input; the first request judges on the record the run was started on.
+
+### What an abandoned approval leaves
+
+Three writers abandon a request: its submitter's recall, of a pending request or
+of a returned one in its revise window; an administrator's override of a pending
+request, the override arm of the same recall; and the sweep that releases a
+record held by a dead run. Each records `recalled` on the request. The platform
+also abandons an approval whose run ended between two steps, below, at the
+action that found it or in the reconciler: the requests keep the decisions
+already made, a line with no actor on the latest request's timeline says that
+the approval did not go on, why, and what the record was put back to, and the
+submitter is told, and submits again. Where the object closes on the mirror
+field at any value, one of its own or a status, an abandoned request never
+writes a closed value of that field:
+
+1. **A closed value the approval did not write is left alone.** Where the field
+   holds a closed value that no request of this approval on this record had as
+   its status, another writer put it there, and the mirror writes nothing. A
+   request of the same approval on another record, another item of a `map`, does
+   not count.
+2. **Otherwise `recalled`**, where the field declares it, or declares no options,
+   and the object does not close on it.
+3. **Otherwise the first usable value in this order:** the value the field held
+   at submit, the field's declared default, empty. A closed value is passed over
+   at each step, and so is a value the field does not declare. On a required
+   field an empty value at submit is passed over for the default.
+
+So listing `recalled` among the field's closed values closes nothing through the
+mirror: a withdrawn approval leaves the record open. A record that was closed
+when it was submitted, and that the approval opened, is left open on the value a
+never-submitted record carries, its default or empty. To close a withdrawn
+document, use an action or a flow of the app's own. To show a withdrawn approval
+on the record, declare `recalled` among the field's options and do not close on
+it.
+
+Where the platform cannot tell whether the approval wrote the closed value the
+field holds, because the abandoned request, or one opened on the record since the
+approval's run started, does not record the run it belongs to, it goes down the
+order. The server log says when the mirror withholds a declared `recalled` (a
+warning) and when it passes over a closed value or leaves one alone. On a
+required field that is not `readonly`, with no default the mirror can use, the
+write of empty is refused: the field keeps the value it holds, and the refusal is
+logged, and reported as above where the object closes on the field at `approved`
+or `rejected`.
+
+### When the outcome lands on the record
+
+Where the object closes on a step's mirror field at `approved` or `rejected`,
+the step's decision is held back: the request records it, and the field keeps
+`pending` until the approval is over for the record. Every other status is
+written as before: `pending` as a request opens, `returned` at a send-back, and
+what an abandoned request leaves.
+
+So a node that follows a decision in the flow reads `pending` on the field, not
+the decision, and a flow or a trigger that fires when the field becomes
+`approved` fires once, when the approval is over, not at each step. A node that
+needs a step's decision reads it on the step's outcome, as the flow's own edges
+do.
+
+After each action that moves a run of the approval on (a decision, by a person
+or by the escalation clock, a send-back, a resubmission, a recall, and the
+continuation of a restored run), the platform reads the approval's requests on
+the record and every run of the approval: the run that carries the record and,
+through the steps that started them, every `subflow` child under it, and every
+`map` item run that does not carry another record (an item that is a record has
+an approval of its own). It answers one of:
+
+- **In progress.** A request is pending or returned on the record, or a run is
+  parked at a node between two steps. A run parked there on a child run counts
+  as what its child run is. Nothing is written.
+- **Ended between two steps.** A run stopped on a node a step could still follow
+  (it failed or was cancelled there), a failure the flow routed at the top level
+  of a run ended it, to an end or to a pause no step follows, or a later step
+  could not open, and no request of the approval opened after it. The approval
+  is abandoned, above.
+- **Cannot tell.** A run is being advanced by another process, the store did
+  not answer for a run, or the requests cannot be read. Nothing is written.
+- **Finished**, otherwise: every run reached an end of the flow, a refusing end
+  included, stopped after the last step, or is parked at a pause no step can
+  follow. The latest request's decision is written, in the name of the person
+  who decided it.
+
+The platform keeps what it read on the approval's own requests, at each of these
+actions, one that leaves the next request pending included, and as each request
+opens: the runs it read to their end, and a failure between two steps it found
+in one. A run is not read again once it, and every run its steps started, were
+read to their end. Until then it is read again at the next action or sweep, so
+a run that a stored step lists, and that the platform could not read once, is
+not passed over later. One reading takes at most 200 runs beside those it does
+not read again; a larger tree cannot tell on that reading and is read on at the
+next. That has an end: once the approval's marks have stood for an hour, the
+platform reads on only while a reading adds to the runs it does not read again
+(it keeps at most 200 of them), and the reading that adds none places the
+approval by the step last decided, below. Two costs come with that. An approval
+whose runs the platform cannot finish reading is placed without having been
+read to its end, and that can begin at about 399 runs: for a `map` step of 199
+items that each call a `subflow`, every reading takes the run and its 199 item
+runs, and never the runs below them. And the cause is the shape of the flow, so
+the same approval submitted again can meet the same end: give one approval
+fewer runs to read, because submitting again does not help. Reading on can take
+up to 200 further visits after the hour. The reconciler visits an approval once
+a sweep, every five minutes by default (the plugin's `escalationScanIntervalMs`),
+or once a turn of its walk where more requests are marked than one sweep reads,
+below.
+
+The platform trims every flow's run history in time. A run it read before that
+is not needed again. A run it never read counts as passed where the history of
+a run it did read shows that the flow went on past the step that started it:
+that step succeeded, and the flow reached an end or went on to a later step.
+Such a run does not hold the approval. A step that failed does not count, also
+where the flow routed the failure and went on.
+
+Four more states cannot tell at first: a run with no history left to read,
+which the platform never read and which no run it read went on past (a process
+stopped while it was advancing it); a run whose history does not list every run
+its steps started (a `map` step that started more than 200 item runs, or a step
+history that lost steps, or the lists of the runs its steps started, to its
+size limit when it was stored); an approval with more runs than the platform
+can read in full, above;
+and a decided request whose run is still parked at that request's own step (a
+process stopped before the run was resumed), in the run that carries the record
+or in a `subflow` or `map` run below it. An hour after the approval's marks
+were set, each has stopped at the step last decided, once two checks in a row
+find it in the same state. The hour is counted from the marks, not from when
+the run last moved, and a run the platform is resuming at that moment looks
+like one a stopped process left: a run with no history to read, or a paused run
+with nothing to resume it. An approval can wait longer than an hour between two
+steps by design (a `wait` node, a batch of records approved one by one) only
+where none of its steps is concerned: the flow conditions above refuse both for
+one that is. Such an approval holds nothing back, and it is past the hour
+whenever it resumes. So the check that first finds a run in such a state only
+notes it, and the next check places the run if it finds the same. A check made
+within the hour counts as the first, so this adds one visit of the reconciler,
+and only where the check before did not find the same: one sweep, five minutes
+at the default interval, or one turn of the walk where more requests are marked
+than one sweep reads. Where a later step could
+follow that step, the approval is abandoned, above, and a run still parked
+there is cancelled, with the runs that wait on it, so nothing resumes it; the
+decisions already made stay on their requests, and the submitter submits again.
+The cancel is not tried again once the record is put back: where it fails, the
+run stays parked, the approval stays abandoned, and continuing that run is
+refused. Where the step was the last, its decision is written and, once it is
+on the record, the organization's
+administrators are told that the flow could not be seen through to its end
+after that step (the notice `approval.flow_not_continued`). The run's pause is left: where the run is still
+paused, an operator can continue the flow's remaining nodes or cancel the run;
+where it has ended or no run is left, check that the steps after the decision
+were done. A write that a rule or a hook refuses sends no such notice; the
+notice goes out with the write that lands. An approval placed for a history
+that does not list every run, or for more runs than the platform can read, can
+be one whose flow did go on: the platform could not read it in full, so the
+notice asks for a check and does not state a failure.
+
+A step history that loses whole steps carries no mark of it; this is a limit
+of this release (ruling 7268216330 on #37767). The platform marks one thing: a
+step that lost the list of the runs it started. Whole steps are lost in three
+ways: a run that logged more than 200 steps is stored with 200 of them (its
+top-level steps and its failed steps first, then the most recent of the rest);
+a history over its 64 KB limit is stored as its most recent steps; and one that
+still does not fit is stored with none. The platform reads what the history
+kept, and a run named only by a step that was dropped reads as one the flow
+went past: it is not read. In the last two cases the platform can still tell,
+from the run's count of its steps, that steps are missing, and treats the
+history as one that does not list every run, above. In the first it cannot. A
+`subflow` or `map` step that is not among the 200 (one that succeeded inside a
+`loop`, `parallel` or `try_catch`, or an early step of a very long run) no
+longer lists the runs it started: a failure the flow routed inside one of them
+is not seen, and the approval can be written as finished, with no notice. A
+process that still holds the run in memory reads all of its steps. For a flow
+whose run can log more than 200 steps and that starts child flows inside such a
+region, read the outcome of those child runs in the flow's run history as well.
+
+Every decision on an approval any step of which can act on an object that
+declares `closedStates` leaves a mark on its request (`unjudged_since`), also
+where nothing is held back. The mark is cleared once the approval is judged, or
+when its next request opens. The plugin's sweeps run a reconciler that judges
+every approval whose mark still stands, as the action would have: after a run
+that was cancelled, a parent run cancelled while its child's request was pending,
+or a process that stopped, as above. Each sweep reads the oldest marks and the
+next page of a walk over every marked request, so that approvals that stay in
+progress do not keep the newer ones from being judged. Once the mark has stood
+for an hour, it also reads as stopped where it stood a run that reports paused
+while its pause is gone, and a run parked at a `subflow` or a `map` whose child
+run has ended or has no history left, each once two sweeps in a row find it
+so. That holds for a `map` over records too:
+the platform does not read such an item run's steps, which belong to the item's
+own approval, only whether the run has ended.
+Where nothing was held back it clears the mark and writes nothing; where it
+concluded that a run had stopped, a line in the server log says so. A write that
+a rule or a hook refuses is reported as above, once, and tried again on each
+sweep while the mark stands. Where the record was deleted, the approval is over:
+it is marked abandoned on its latest request, its marks are cleared, and nothing
+is written. The delete does that as it lands, below, and the reconciler does it
+for a record that went another way.
+
+### The document is held for the whole approval [#hold]
+
+On an object that declares `closedStates`, every approval holds the document from
+its submission until it is over: while a request is pending, as on any object,
+and also through each passage, from a step's decision until the next request
+opens or the approval is over (ADR-0162 D5). A passage holds the record and its
+direct `master_detail` lines as a pending request does, whatever field the
+object closes on and whatever the step's `lockRecord` says: a step that leaves
+the record open while its request is pending (`lockRecord: false`) still holds
+it once that request is decided. A caller's edit in a passage is refused
+`409 RECORD_LOCKED`, so the document cannot change between the decision on it
+and the outcome the approval writes. That caller includes an automation that
+runs as a user outside the approval's own flow: a record-change flow with
+`runAs: 'user'` that a decision sets off starts a run tree of its own, and its
+write to the document is refused the same way. Run such a flow with
+`runAs: 'system'`, or make the write from the approval's own flow.
+
+What passes the hold:
+
+- **The approval's own runs.** A write made by any run of the approval, the run
+  started for the record or a `subflow` or `map` run under it at any depth, a
+  hook's write through its own `ctx.api` included, lands. A run is known by the
+  root run it belongs to, which the automation engine carries on every write of
+  a run (`flowRootRunId`, beside `flowRunId`). A write a hook makes outside that
+  context, as another caller, is refused.
+- **A system context**, the approval status mirror among them.
+- **A write that carries only the mirror field.**
+- **The revise window** of a returned request, as on any object.
+- **The record's own delete.** It lands and ends the approval: the approval is
+  marked abandoned on its latest request, its marks are cleared, and nothing is
+  written. A line's delete, or a delete that cascades into a line, is held as
+  an edit is.
+
+A passage lasts as long as the approval's marks stand (`unjudged_since`, above).
+A run that pauses between two steps, at a `wait` or a screen, holds the
+document while it waits; so does a process that stops in a passage, until the
+reconciler judges the approval: at its next sweep where the runs can be read,
+otherwise once the hour above has passed. Where that is too long for the
+business, the flow should not pause between two steps on such an object.
+
+An approval that was in flight when its object first declared `closedStates`
+left no marks, and is not held between its steps.
+
+The approvals-family lock read (`getRecordLock`, above) answers for a pending
+request only: in a passage it answers `{ "locked": false }` while an edit is
+refused `409 RECORD_LOCKED`. A page that offers an edit in a passage learns of
+the hold from the refusal.
+
 ## Why
 
 Separating *who configures* from *who approves* from *as whom it runs* is the same capability/assignment/requirement decoupling as the rest of authorization (ADR-0066). The `runAs` default of `user` means an approval flow can't silently grant the submitter cross-tenant or cross-owner reach — elevation is opt-in and auditable. That is the safe-by-default posture: the common case respects RLS; the elevated case is explicit.
@@ -1427,6 +1856,6 @@ Separating *who configures* from *who approves* from *as whom it runs* is the sa
 
 ## See also
 
-- Decision records: **ADR-0049** (`runAs`), **ADR-0066** (unified authorization).
+- Decision records: **ADR-0049** (`runAs`), **ADR-0066** (unified authorization), **ADR-0044** (send-back and resubmission), **ADR-0162** (closed states and the approvals on them).
 - Guide: [Hooks](/docs/automation/hooks) and [Flows](/docs/automation/flows); [Who can see data / automation / interface](/docs/permissions/access-recipes).
 - Reference: [Flow](/docs/references/automation/flow), [Approval](/docs/references/automation/approval).

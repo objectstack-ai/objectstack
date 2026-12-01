@@ -1,5 +1,53 @@
 # @objectstack/console
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- 04ca403: perf(app-shell): every Console page stops loading the Studio designer's English strings before its first screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Since the Studio forms list gained its "On" column, every Console page fetched the Studio designer's string table (about 81 KB gzip in two files) before its first screen, though only that list shows the words. The column's words now load the first time the column draws. By then the Studio list has already loaded the same strings, so they show at once.
+  
+  Nothing a user sees or saves changes. Nothing to migrate.
+- 1afd9c1: perf(app-shell): an object list stops loading the package ask, the view settings panel and the create-view dialog before its first screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object list page fetched about 183 KB (brotli) of authoring code before its first screen, though it only needs that code when someone opens it. Three pieces did this. The "pick or create a package" ask that a view create may open was drawn closed on every list, and it brought in the package page's create dialog, its form and the Studio strings. The view settings panel and the create-view dialog were also drawn closed on every list. Now each one loads the first time it is opened, and after that it stays mounted, so closing it works as before. When a view create is refused, the reason loads with the refusal, and its toast shows once those strings arrive.
+  
+  Nothing a user sees or saves changes, apart from a short wait the first time one of these opens. Nothing to migrate.
+- 1b516cf: perf(plugin-view, app-shell): an object list stops loading the form package before its first screen
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An object list page fetched the whole form package (about 46 KB gzip) before its first screen, though it draws a form only when someone creates or edits a record. Two things did this. The object view imported its create and edit form statically, and the console drew a closed record-form dialog on every object page. Now the object view loads its form the first time one opens, and the console mounts the record-form dialog the first time it opens and keeps it mounted after that, so closing it works as before.
+  
+  Nothing a user sees or saves changes, apart from a short wait the first time a form opens on a page. Nothing to migrate.
+- 2efcedd: perf(console): the chat UI, the sign-in pages and the QR encoder leave the Console's first load
+  
+  Clause-②: no (load order only)
+  Metadata-protocol: none
+  
+  The chunks every Console page fetches before it can draw are about 326 KB smaller gzipped. Nothing a user sees or saves changes; some code now loads when it is first needed instead of on every page.
+  
+  - **`@object-ui/console`, `@objectstack/console`.** The chat UI (the `plugin-chatbot` chunk and the markdown highlighter behind it) had come back into every first load, because two helpers the chat package's side-effect-free entry re-exports were missing from the chunk group that keeps that entry apart from the chat UI. They are listed now, so the chat UI loads when a chat panel first opens. The sign-in, sign-up, password, e-mail verification, OAuth consent and device sign-in pages, and the four developer harness pages, load with their own routes; a visitor who opens `/login` sees the loading screen for a moment while that page's chunk arrives.
+  - **`@object-ui/app-shell`.** The QR encoder used by the two-factor setup and the action result dialog loads when a QR code is first drawn. If it cannot load, the message shows in place of the code, as an encoding error already did.
+  
+  Nothing to migrate.
+- 2052c89: fix(app-shell): an unset switch on a Studio metadata form shows the default its schema declares
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A switch on a Studio metadata form drew every unset value as off. Where the schema gives the key a default of `true`, that is the opposite of what runs: a knowledge source that stores neither `aiExposed` nor `refresh.onRecordChange` is searched by AI agents and kept in step with its records, while both switches read off beside help text saying "On by default". Such a switch now draws the default in effect, in edit and in read-only mode. It holds for every boolean row of a form whose schema default is `true`, among them an agent's, skill's, app's and email template's `active`, an object's capability switches such as `enable.apiEnabled`, and a dashboard header's `showTitle`.
+  
+  Nothing is written for it: an item you open and save without touching the switch still stores no value for the key and keeps following the default. Toggling the switch stores an explicit `true` or `false`, as before. A boolean with no declared default still draws off when unset, and a stored `false` draws off.
+
 ## 19.0.0-next.2
 
 No changes in this release.

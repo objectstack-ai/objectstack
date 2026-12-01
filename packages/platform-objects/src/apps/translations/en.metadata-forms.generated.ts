@@ -445,6 +445,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Ui Readonly When",
         helpText: "CEL predicate over the record (e.g. record.status in ['confirmed', 'done']) — while it is TRUE, people cannot edit any field of an existing record anywhere in the console (the edit dialog, the record page, grids, kanban, calendar and Gantt drag, the timesheet); a new record's create dialog is not judged. A field that sets its own hand lock (uiReadonly turned on, or uiReadonlyWhen) is judged by that instead, so uiReadonlyWhen: false on a field keeps it editable; uiReadonly turned off does not, and the field follows this lock. Actions, imports, the API and flows still write every field, judged by the object's validations. Reads the record's own columns. The in-app assistant acting for a person does not honour it yet."
       },
+      closedStates: {
+        label: "Closed States",
+        helpText: "States in which a record is closed, as a map from a single-value select field of this object to the list of its option values that close the record, e.g. { \"status\": [\"paid\", \"void\"], \"approval_status\": [\"approved\"] }. While a record is closed, no one but the system edits or deletes it, or adds, edits, moves or removes its lines. Each field needs its options declared on it; each value must be one of them, listed once. A field or option named here cannot be removed or retyped until it is taken out of this map."
+      },
       activityMilestones: {
         label: "Activity Milestones",
         helpText: "Timeline entries fired by a field reaching a value (ADR-0052 §5b.2): when an update moves the watched field into the value, the audit plugin writes the milestone's summary to the record's activity timeline instead of the field-change entry. The first milestone that matches wins."

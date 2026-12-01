@@ -618,7 +618,8 @@ describe('#37094 — the open edition registers EMBEDDER_SERVICE from the ai.emb
     await expect(indexOne(knowledge, 'hello')).rejects.toThrow(named);
     // The adapter's search answers the error; the service's search refuses
     // the source (never no hits), and the only source refused refuses the
-    // whole search. The embedder's own text stays on the operator's line.
+    // whole search. The embedder's refusal is coded (SERVICE_UNAVAILABLE), so
+    // the search round logs its own text, remedy included, at `warn`.
     await expect(knowledge.getAdapter('vec').search('hello', { source: knowledge.getSource('docs')!, topK: 5 }))
       .rejects.toThrow(named);
     await expect(knowledge.search('hello', { sourceIds: ['docs'], executionContext: SYSTEM })).rejects.toMatchObject({
@@ -626,7 +627,7 @@ describe('#37094 — the open edition registers EMBEDDER_SERVICE from the ai.emb
       status: 503,
       refused: [expect.objectContaining({ sourceId: 'docs', code: 'SERVICE_UNAVAILABLE', status: 503 })],
     });
-    expect(lines.some((l) => l.level === 'error' && named.test(l.line))).toBe(true);
+    expect(lines.some((l) => l.level === 'warn' && named.test(l.line))).toBe(true);
     // A vector column cannot be sized from it either.
     expect(() => embedder.dimensions).toThrow(named);
     expect(requests).toHaveLength(0);

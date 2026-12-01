@@ -80,6 +80,7 @@ export * from './knowledge-service.js';
 export * from './reranker.js';
 export * from './knowledge-adapter.js';
 export * from './embedder.js';
+export * from './segmenter-service.js';
 
 // Provisioning & Deployment
 // './provisioning-service.js' (IProvisioningService) and './tenant-router.js'
