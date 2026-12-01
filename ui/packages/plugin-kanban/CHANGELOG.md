@@ -1,5 +1,101 @@
 # @object-ui/plugin-kanban
 
+## 19.0.0-next.3
+
+### Patch Changes
+
+- c279520: feat(plugin-kanban): the object's whole-record hand lock (`uiReadonlyWhen`) holds here
+  
+  Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.uiReadonlyWhen`)
+  Metadata-protocol: added
+  
+  An object's `uiReadonlyWhen` is the hand lock of every field that declares none of its own: a card drag judges the lane field against the object's whole-record lock at the drop, through the one verdict of `@object-ui/core`. Writes outside the console are unchanged.
+- 6ce1975: fix(kanban): a list view board laned by a lookup draws its "Uncategorized" lane when every record with an empty lookup sits past the first page
+  
+  Clause-②: yes (widening) — `@object-ui/plugin-kanban` `bucketCardsIntoColumns` (exported from the package entry) gains the optional sixth parameter `keepUncolumned`, default `false`
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query. On a board laned by a lookup field, the grouped lane read already counts every lane, the records with an empty lookup included, and the lanes whose records all sit past the page are drawn from it. The trailing "Uncategorized" lane was not: it was drawn only by the cards it held, so when every record with an empty lookup sat past the first page those records had no lane on the board at all. The board now draws that lane from the read's count, last, with its whole count and the "Cards not loaded" line. A source with no grouped door, or a read that is refused or cut, draws it from the page's cards as before. Boards laned by a text field or by declared options are unchanged. Nothing to migrate.
+- f294277: fix(kanban): a list view board laned by a lookup loads the rest of a lane's cards with "Load more"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query. On a board laned by a lookup field, the grouped lane read counts every lane, so a lane could read 30 while drawing the 13 cards of it on the page, and a lane whose records all sat past the page (the trailing "Uncategorized" lane included) read 10 with no card and no way to see them. Each lane that draws fewer cards than the read counts now has "Load more" at its foot. It reads the lane's next records under the view's filter, sort and search, starting right after the lane's cards on the page, and adds them to the lane. The list's page and the cards a lane loaded are read again together when the list refetches. A source with no grouped door, or a read that is refused or cut, offers no "Load more", as before. Boards laned by a text field or by declared options are unchanged. Nothing to migrate.
+- f19350b: fix(kanban): a windowed swimlane board counts each whole swimlane, and each whole column when it queries itself
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A kanban drawn in swimlanes that holds only a window of its query (a page a list view hands it, or its own fetch that filled its `limit`) wrote each swimlane row's count from the cards it held, marked `+`, and a board that queried itself wrote its column counts the same way. Such a board now asks one grouped read on the lane field and the swimlane field together, each group's record count under the board's filter and search, and writes every swimlane row's whole count from it; a board that queries itself also writes every column's whole count from the same read. A board that holds every record of its query asks nothing more. A source with no grouped door, or a read that is refused or cut, keeps the counts marked `+`, as before. Nothing to migrate.
+- ec087c2: fix(kanban): a list view board laned by a text field draws its "Uncategorized" lane when every record with no value sits past the first page, and loads the rest of a lane's cards with "Load more"
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query, and on a board laned by a text field the grouped lane read already counts each whole lane. The trailing "Uncategorized" lane was drawn only by the cards it held, so when every record with no value, or an empty one, sat past the first page those records had no lane on the board; and a lane that counted 30 records while drawing the page's 13 offered no way to load the rest. Both now behave as on a board laned by a lookup: "Uncategorized" is drawn last from the read's count with the "Cards not loaded" line, and a lane that draws fewer cards than it counts offers "Load more", reading its next records under the view's filter, order and search ("Uncategorized" reads the records whose value is empty or blank). A source with no grouped door, or a read that is refused or cut, draws the page's cards as before. A text value whose records all sit past the page still draws no lane of its own. Boards laned by a field's options already page each lane under a list view and are unchanged. Nothing to migrate.
+- cd19179: fix(kanban): a list view board laned by a text field draws a lane for a value whose records all sit past the first page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A list view hands its kanban one page of the view's query. On a board laned by a text field, the grouped lane read already counted every value, but a value whose records all sat past the page got no lane: its records were counted and could not be found on the board. The board now draws that lane after the page's lanes, as it does for a lookup field, titled by the stored value itself, with its whole count, the "Cards not loaded" line and "Load more". A source with no grouped door, or a read that is refused or cut, draws the page's lanes only, as before. Boards laned by a number, boolean or date field still draw the page's lanes only. Nothing to migrate.
+- Updated dependencies [1332e2c]
+- Updated dependencies [bcb7e7f]
+- Updated dependencies [23cefa0]
+- Updated dependencies [6123f2b]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [5f741ed]
+- Updated dependencies [a56e1da]
+- Updated dependencies [e68d23b]
+- Updated dependencies [fce6f78]
+- Updated dependencies [fe0473d]
+- Updated dependencies [ffa9559]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [079edad]
+- Updated dependencies [c573d28]
+- Updated dependencies [eb03564]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [9957484]
+- Updated dependencies [ce51400]
+- Updated dependencies [d528ebc]
+- Updated dependencies [ccdfe62]
+- Updated dependencies [eec2bc3]
+- Updated dependencies [3d1de0b]
+- Updated dependencies [7b90456]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [887f4de]
+- Updated dependencies [9603893]
+- Updated dependencies [bc31d45]
+- Updated dependencies [d9c5f45]
+- Updated dependencies [c665d05]
+- Updated dependencies [ea82c96]
+- Updated dependencies [0124851]
+- Updated dependencies [3fbcce2]
+- Updated dependencies [28c2fe8]
+- Updated dependencies [714124a]
+- Updated dependencies [dee7531]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [643519b]
+- Updated dependencies [e130fd4]
+- Updated dependencies [0b30bb6]
+- Updated dependencies [5fbb899]
+  - @object-ui/i18n@19.0.0-next.3
+  - @object-ui/types@19.0.0-next.3
+  - @object-ui/core@19.0.0-next.3
+  - @object-ui/components@19.0.0-next.3
+  - @object-ui/plugin-detail@19.0.0-next.3
+  - @object-ui/fields@19.0.0-next.3
+  - @object-ui/react@19.0.0-next.3
+  - @object-ui/permissions@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Patch Changes

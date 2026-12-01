@@ -1,5 +1,153 @@
 # @objectstack/plugin-sharing
 
+## 19.0.0-next.3
+
+### Minor Changes
+
+- f38a3ca: fix(plugin-sharing)!: a manual share, or a sharing rule, to a user id that names no user is refused instead of stored as a grant that grants nothing
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  
+  <!-- adr-0087: registered share-user-recipient-unresolved-refused -->
+  
+  **What was wrong.** `POST /api/v1/data/OBJECT/ID/shares` with `{"recipientType":"user","recipientId":"nobody_xyz"}` answered 201 and stored a `sys_record_share` row, listed by `GET …/shares` like any other grant. The read and write gates look a share up by `recipient_id` equal to the signed-in user's id, so a row naming an id no user carries grants no one anything: a share that looks granted and enforces nothing. `grant()` checked only that `recipientId` was present. `POST /api/v1/sharing/rules` (`defineRule`) stored a rule with the same kind of `user` recipient.
+  
+  **Now.** On the non-system path, `SharingService.grant` asks whether the recipient names a user the gates could ever match before it writes:
+  
+  - on a deployment walled by organization (tenancy posture `isolated` or `group`) with the record's organization known: a member of that organization (`organizationMemberStanding`, the engine's one membership predicate);
+  - on `single`, and behind a wall on a deployment that registers no membership table: an existing `sys_user`;
+  - on a walled deployment where the grant's organization does not resolve (the record's organization could not be read, or the record carries none and the session has no active one): nothing is judged, because the engine already refuses that insert for every recipient alike (`ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`, 500) and writes nothing; judging the recipient there would answer an unknown id differently from a real one.
+  
+  A recipient that does not resolve is refused `VALIDATION_FAILED` (400 at the REST door) with `recipientId "ID" does not name a user this record can be shared with, so no access check would ever match the share. Name an existing user (on a multi-organization deployment, a member of the record's organization).` and nothing is written. On a walled deployment, a user of another organization gets the same answer as an id that does not exist, so the door tells no caller who exists in another tenant. The check runs after the caller's authorization, so a caller who may not manage shares on the record learns nothing about the user directory.
+  
+  `SharingRuleService.defineRule` applies the same check, in the rule's organization, to a non-system `user` recipient when the rule is new or its recipient changes (the refusal says `…a user this rule can share with, so the rule would grant no one access…`). The rule's organization is the caller's or, for a platform operator with no active organization, the stored rule's own when the call updates one: that update is not refused by the engine's insert-only organization rule, so a move onto a user outside the stored rule's organization is refused here with the same answer. A new rule written with no organization on a walled deployment is not judged: the engine refuses that insert for every recipient alike. Saving a stored rule again with its recipient unchanged is not judged, so a rule whose user has since left can still be switched off.
+  
+  **BREAKING** for a caller that shares a record, or saves a sharing rule, naming a user id that does not exist or, on a walled deployment with the record's or rule's organization known, a user outside that organization: it answered 201 and stored a row that granted nothing; it answers 400 `VALIDATION_FAILED` and stores nothing.
+  The fix for a caller: send the id of an existing user, on a multi-organization deployment a member of the record's (or rule's) organization.
+  
+  Unchanged: the system context (the rule materialiser's own grants), shares and rules already stored (nothing is rewritten or removed), a deployment that registers no `sys_user` (nothing to resolve against: the check stands aside), and a `sys_sharing_rule` row written through the `/data` door, which this change does not judge.
+
+### Patch Changes
+
+- 33a0d4f: fix(plugin-sharing): a predicate update or delete also writes the rows an app-authored update or delete policy admits, as the by-id write does
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  By id, a row an app-authored `using` update or delete policy admits was written although the caller neither owned it nor held a share on it: the sharing gate defers to the security service's `checkAuthoredRowWrite`. A predicate write (`update` / `delete` with `multi: true`, as a flow's bulk node runs) left those rows out, with no error and a smaller count.
+  
+  The sharing middleware's bulk write scope is now the sharing scope OR the authored policies' own scope, asked of the security service (`getAuthoredRowWriteFilter`), then ANDed into the write as before. An update policy widens update only and a delete policy delete only. A delegated (on-behalf-of) write is not widened, as its by-id write is not. A security service without the member, a caller with no authored `using` policy, or any failure leaves the scope as it was. `buildWriteFilter`, `checkEdit` and `checkDelete` are unchanged. Nothing to migrate: a deployment whose flows relied on the smaller set now writes the rows its own policies declare.
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [1d19acf]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [74a15cb]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [6ee2a63]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fce6f78]
+- Updated dependencies [fe0473d]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [191235b]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [e81a44f]
+- Updated dependencies [d085e6c]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [7d6692e]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [61cde6d]
+- Updated dependencies [ba2d960]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [6c5a317]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [f7252bc]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [c35318c]
+- Updated dependencies [1dccbb1]
+- Updated dependencies [62eecbc]
+- Updated dependencies [b993a58]
+- Updated dependencies [a5e71ae]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [2d6102c]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [94b3463]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [53a5506]
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/objectql@19.0.0-next.3
+  - @objectstack/formula@19.0.0-next.3
+  - @objectstack/platform-objects@19.0.0-next.3
+  - @objectstack/metadata-core@19.0.0-next.3
+  - @objectstack/core@19.0.0-next.3
+  - @objectstack/types@19.0.0-next.3
+
 ## 19.0.0-next.2
 
 ### Patch Changes
