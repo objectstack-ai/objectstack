@@ -2,7 +2,7 @@
 
 ## 分不分区,动态定
 
-- 区是席内文件簇租约,只防两 dev 同改一批文件,⛔ 不定席取何卡:取卡照座位贴点名的专题(`area:*`、epic)与级;一 `area:*` 可切几区或并入现有区。
+- 区是席内文件簇租约,只防两 dev 同改一批文件,⛔ 不定席取何卡:取卡照座位贴点名专题(`area:*`、epic)与级;一 `area:*` 可切几区或并入现有区。
 - 坐席、交接或换班时席位重判:分不分、分几区、边界;⛔ 不沿用上一班的表。
 - 分区阈值(经验):可认领卡 ≥15 张且跨 ≥3 个互不相干模块簇;不足照常按卡认领。
 - 边界按卡触及的文件与包聚类;⛔ 不按卡标题或词汇分。
@@ -32,13 +32,13 @@
   - `Pre-claim lane:` 所改路径的 `domain:*`(只记文件归属),点名依据路径;交出只照留道行闭集。
   - `Pre-claim deps:` 卡点名的 `Blocked-by:`、「after #N」逐个已合;热文件照下文重叠检查。
   - `Prior rulings read:` 照 `decision-analysis.md`;grep `docs/adr/**`、链卡(⛔ 行在内)与反向 pin 测试;记录冲突,或路线改门的可见行为超出本卡裁决,同作不过。
-- 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后(拆分 PR 除外),3 补前提重跑。
+- 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后(p1/p2 卡遇拆分 PR 除外),3 补前提重跑。
 - 认领加宽:补 `Claim amendment` 前重跑 `check-handover.mjs --inflight --paths=PATH[,PATH…] --card=N`(只填新增文件与本卡号);无交即补;撞他人认领 ⇒ 该部分排其后(`Notify: serial`)或拆成带 `Blocked-by:` 的卡,⛔ 不越过;拆分认领 ⛔ 不挡 p1/p2 卡,拆分让行。
 - 认领照 `execution-duties.md` 派发原子对与〈定档〉,`Claim:` 带 `Area: <区>` 行。
 - 认领后回读(SKILL.md 标签写四步)只查 `pm:dispatched` 与 assignee,缺即重挂;首推即开 draft PR。
 - 认领前照 `dispatch-runbook.md` 派发前置核前提;开线程请求交席位攒批(`coordinator.md` 三)。
 - 写码与开发期读码全经 `os-dev` 等子代理(一卡或一组耦合卡,文件面不相交)。
-- 同系列卡可从前卡分支起步(AGENTS.md §2 主干形,⛔ 不叠 PR);新测试建按卡命名的新文件(AGENTS.md 共享 harness 规则适用除外),由重叠检查定排队。
+- 同系列卡可从前卡分支起步(AGENTS.md §2 主干形,⛔ 不叠 PR);新测试建按卡命名新文件(AGENTS.md 共享 harness 规则适用除外),由重叠检查定排队。
 - 席线程只协调,⛔ 不读 diff 与日志;ACCEPT 欠的自读(`contract-review.md`、〈路径分叉〉)除外。所落 PR 欠的红检查日志派子代理读(`readings-ci.md`)。
 - 每区 dev 位空即补;逐位上张 PR 入合并队列才领下张,此前跑修复轮;Tier H 或待裁 PR 让位。
 - 席每轮逐区查,核认领 Container & model 行;取卡照点名范围次序,p0/p1 插队;p3 留收口或搭同文件 PR 成批(每 PR ≤5 卡)。
@@ -49,12 +49,12 @@
 - 落地:区先读 `check-governed-merges.mjs --pr N`;非受管 PR 照 `landing-operations.md` 自落,受拒报原文。
 - PASS 且全绿的非受管 PR 10 分钟内落地;挂前查已有落地评论,有即 ⛔ 不再挂。
 - 受管面与超 3000 行 PR 区 ⛔ 不落,交席位;席照 SKILL.md〈路径分叉〉①–④ 一笔交棒。
-- 席位每轮照 `execution-duties.md` 四件套行复查全部已 PASS 受管 PR(含各区转来的)。
-- 性能卡与 PR 提速数字只引已过 L1 的 bench PR 读数;⛔ 不引估算或未过 L1 的本地测量。
+- 席位每轮照 `execution-duties.md` 四件套行复查全部已 PASS 受管 PR(含各区转来)。
+- 性能卡与 PR 提速数字只引已过 L1 的 bench PR 读数;⛔ 不引估算或未过 L1 本地测量。
 - 席只裁路由(拆并延、归区;区边界扩缩并释放,重写租约表为记);改可见行为或解读 ADR 照 SKILL.md〈升级与决策〉呈维护者。
 - 卡碰租约外文件 ⇒ 区交席位;席三选一:扩区;该区只认领此卡(文件级 `File surface:`,`check-handover.mjs --inflight` 复查);转他席。⛔ 不呈维护者、不起评审,只留否决窗口。
 - 租约外是共享热文件(如 `packages/core`)⇒ 默认逐卡认领、租约路径不动。
-- 两卡排同一超 2,000 行源文件 ⇒ 席立其纯移动拆分卡,`Blocked-by:` 同文件 p1/p2 卡与其上 open PR,余卡排其后;严重拖累车队效率须即拆者,席写实测代价呈维护者;拆分 PR 连上限登记 `facade-delegation-registry.json`。
+- 两卡排同一超 2,000 行源文件 ⇒ 席立其拆分卡,`Blocked-by:` 同文件 p1/p2 卡与其上 open PR,余卡排其后;严重拖累车队效率须即拆者,席写实测代价呈维护者。拆分取状态归属形:模块自有状态、构造器收窄依赖,原文件成组合根、公开方法一行委托,无 host 块,签名与文档注释各一份;先交席审状态归属图,再一状态簇一 PR 带行为测试;纯移动 facade 形仅凭维护者明令,已成 facade 者 `facade-delegation-registry.json` 行照留。
 - 仅呈维护者选项组过独立评审(档位照 `decision-analysis.md`),多卡一批;席自裁 ⛔ 不起评审,自读码。均带 `Prior rulings read:` 行,开工前呈 ⛔ 不在施工中途。
 - 席信箱只收:待裁、待落地受管 PR、跨区冲突、阻塞、交接完成;安全照 `security-findings.md`。
 - 线程约 150k 即在干净点轮换,⛔ 不在 L1/L2 中途;交接写 `/mnt/project-files/<席>/handover-<区>.md`。
