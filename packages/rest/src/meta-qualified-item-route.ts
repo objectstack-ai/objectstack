@@ -16,7 +16,9 @@
  *  - `_env`: the environment's own item, or `409` naming every served
  *    holder (`admitEnvironmentQualifier`), read as a caller with no package;
  *    a name only disabled packages hold answers that read's `404` (#33385),
- *    its draft and layered reads included (#34261).
+ *    its draft and layered reads included (#34261), and beside an enabled
+ *    package's stored row it is refused naming that package, never the
+ *    disabled one (#38753).
  *
  * D5's order, as the runtime dispatcher's `/meta` domain reads the same path:
  * a sub-resource literal in the last position keeps its route — registered
@@ -74,6 +76,18 @@ interface QualifiedAddressProtocol {
 const DISABLED_HOLDERS_ONLY_REFUSAL = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
 
 /**
+ * [#38753, #32354] The `Symbol.for` key of the judgment that marked refusal
+ * carries (`ENVIRONMENT_READ_REFUSAL` in `@objectstack/metadata-protocol`):
+ * handed what the read naming no package answered, it returns `_env`'s
+ * refusal naming the ENABLED packages that read answers with, or nothing,
+ * when `_env` is admitted. The runtime dispatcher reads the same key.
+ */
+const ENVIRONMENT_READ_REFUSAL = Symbol.for('objectstack.metadata-protocol.environmentReadRefusal');
+
+/** What the read naming no package answered: its answer, or what it threw. */
+type EnvironmentReadOutcome = { readonly answer: unknown } | { readonly error: unknown };
+
+/**
  * [#34261] The switches of the read the item read answers this caller, beyond
  * the plain read: an admitted draft switch (`?state=draft` is `state`,
  * `?preview=draft` is `previewDrafts`), as the item read hands them to
@@ -91,8 +105,12 @@ interface EnvironmentReadSwitches {
  * marked {@link DISABLED_HOLDERS_ONLY_REFUSAL} is admitted when the read
  * naming no package withholds the name: a disabled package holds no name,
  * so `_env` answers the read's own 404, naming no package. When that read
- * serves an item or refuses, a package holds the name through a stored row
- * the registry has not read, and the refusal stands.
+ * serves an item or refuses, [#38753, #32354] the refusal's
+ * {@link ENVIRONMENT_READ_REFUSAL} judgment answers: `409` naming the
+ * ENABLED packages that read answers with (a package holding the name
+ * through a stored row the registry has not read), never the disabled one,
+ * or, naming none, `_env` admitted, answering as that read does. FROM
+ * (`main` 8338d070): the refusal stood, naming the disabled package.
  *
  * [#34261, ADR-0150 2026-11-26 note] The read judged is the one the caller is
  * answered. An admitted draft read (`?state=draft`, `?preview=draft`) is
@@ -113,19 +131,31 @@ async function admitEnvironmentAddress(
         if ((refusal as Record<symbol, unknown> | null)?.[DISABLED_HOLDERS_ONLY_REFUSAL] !== true
             || typeof p.getMetaItem !== 'function') throw refusal;
         const getMetaItem = p.getMetaItem.bind(p);
-        const withholds = async (switches: EnvironmentReadSwitches): Promise<boolean> => {
+        const read = async (switches: EnvironmentReadSwitches): Promise<EnvironmentReadOutcome> => {
             try {
-                return (await getMetaItem({ ...request, ...switches }))?.item == null;
+                return { answer: await getMetaItem({ ...request, ...switches }) };
             } catch (error) {
-                // The strict draft read's absence is its `404 NO_DRAFT` (no
-                // other read throws it); any other failure is no withheld name.
-                if ((error as { code?: unknown } | null)?.code === 'NO_DRAFT') return true;
-                return false;
+                return { error };
             }
         };
-        if (!(await withholds({}))) throw refusal;
+        // The strict draft read's absence is its `404 NO_DRAFT` (no other read
+        // throws it); any other failure is no withheld name.
+        const withheld = (outcome: EnvironmentReadOutcome): boolean => ('error' in outcome
+            ? (outcome.error as { code?: unknown } | null)?.code === 'NO_DRAFT'
+            : (outcome.answer as { item?: unknown } | undefined)?.item == null);
+        // [#38753] Not withheld: the enabled holders that read answers with judge `_env`.
+        const judge = (outcome: EnvironmentReadOutcome): void => {
+            const restate = (refusal as Record<symbol, unknown>)[ENVIRONMENT_READ_REFUSAL];
+            if (typeof restate !== 'function') throw refusal;
+            const restated = (restate as (outcome: EnvironmentReadOutcome) => unknown)(outcome);
+            if (restated !== undefined) throw restated;
+        };
+        const plain = await read({});
+        if (!withheld(plain)) return judge(plain);
         const switches = await answeredRead();
-        if (Object.keys(switches).length > 0 && !(await withholds(switches))) throw refusal;
+        if (Object.keys(switches).length === 0) return;
+        const answered = await read(switches);
+        if (!withheld(answered)) judge(answered);
     }
 }
 

@@ -388,6 +388,16 @@ export async function servedRowHolderOf(
         activeRows = [];
     }
     const rows = await host.packagelessAddress(type, name, member, 'active', activeRows);
+    const every: readonly string[] = registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? [];
+    // [#38753 (folded #38771), #32354] One ENABLED package's row beside a
+    // package-less row, where a disabled package holds the name (in code
+    // alone): judged below over the served set, so every bare door serves
+    // that package's row, as it does without the disabled package. Left as it
+    // was (the two guards below), the read withheld the disabled package's
+    // code item and every bare read answered 404, in both save orders, with
+    // or without the package-less row as the environment item.
+    const oneEnabledBesideDisabled = rows.unbound && rows.candidates.length === 1 && !disabled(rows.candidates[0])
+        && every.some(disabled);
     // [#33210, ADR-0150 D3] The registry's environment item of a name no
     // package ships is the bare slot's entry, the row hydrated last: after a
     // reboot that is the package-less row whenever it was saved last. Beside
@@ -395,8 +405,7 @@ export async function servedRowHolderOf(
     // customization of a name it cannot say whose, judged with them below, so
     // the answer follows no save order. Otherwise the environment's own item
     // leaves the read as it was.
-    if (environmentItem && !(rows.unbound && rows.candidates.length > 1)) return undefined;
-    const every: readonly string[] = registry.packageScopedHoldersOf(type, name, null, { includeDisabledPackages: true }) ?? [];
+    if (environmentItem && !(rows.unbound && rows.candidates.length > 1) && !oneEnabledBesideDisabled) return undefined;
     const anyDisabled = [...every, ...rows.candidates].some(disabled);
     // [#33210] The no-disabled arm judges a package-less row itself
     // ({@link storedRowHoldersRefusal}).
@@ -406,7 +415,7 @@ export async function servedRowHolderOf(
     // {@link storedRowHoldersRefusal} leaves it (`holding.unbound` with fewer
     // than two candidates): whether the bare slot holds an environment item
     // then moves no answer.
-    if (rows.unbound && rows.candidates.length < 2) return undefined;
+    if (rows.unbound && rows.candidates.length < 2 && !oneEnabledBesideDisabled) return undefined;
     // [#34440, ADR-0150 D3] Beside a disabled holder a package-less row is
     // judged over the served set as it is with no disabled holder (#33210):
     // two or more served holders are refused naming only them, one is served
