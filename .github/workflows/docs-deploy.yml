@@ -222,18 +222,104 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # ## A bounded retry of the upload, and a failure that names its cause
+      #
+      # Read from the logs of the failed runs 46421807466, 46487702664 and
+      # 46551161614 (2026-11-30 12:46Z to 2026-12-01 01:10Z, CLI 60.1.3,
+      # Node 22.23.5, the same runner image as the green runs before them):
+      # each upload stopped with ONE `fetch failed` 301-302 s after its
+      # `Uploading [---]` line, then `AbortError` / `Upload aborted` for every
+      # other file. A green upload of the same ~540 MB finishes in about 60 s,
+      # so that request was not slow: nothing answered it. 300 s is Node
+      # fetch's default response timeout (undici's headersTimeout /
+      # bodyTimeout); that it fired is inferred from the timing, since the
+      # CLI prints `fetch failed` without its cause. The 2026-11-21 failures
+      # stopped 56 s and 71 s in: another `fetch failed` with no HTTP status.
+      #
+      # The CLI retries a failed file upload only when the error text matches
+      # ETIMEDOUT, ECONNRESET, ECONNREFUSED, ENOTFOUND, EAI_FAIL, `socket hang
+      # up` or `network socket disconnected` (`isClientNetworkError` in the
+      # 60.1.3 bundle). An undici timeout ("Headers Timeout Error") matches
+      # none of them, and neither did the cause of any failure above, so the
+      # CLI aborted every other upload and exited 1: one stalled request
+      # fails the whole deploy.
+      #
+      # So this step runs the deploy up to DEPLOY_ATTEMPTS times, and retries
+      # ONLY on that connection-failure signature (or on its own attempt cap).
+      # Each attempt is a new CLI process with new connections, and it asks
+      # the API again which files it lacks (the CLI's `missing_files`
+      # exchange). Any other failure (a refused token, a config error, an
+      # HTTP error with a message) fails at once, with no retry. A deploy that
+      # needed a retry is green with a warning, so a recovered abort stays
+      # visible on the run page. When every attempt fails, the error names the
+      # cause and each attempt's time, and production keeps its previous
+      # deployment.
+      #
+      # The CLI pin stays at 60.1.3: the same version deployed the ten green
+      # runs before the first failure, so the logs give no reason to move it.
+      #
+      # Budget: the deploy step started 5-6.5 minutes into the failed runs; a
+      # failed attempt took 308-311 s and a green one 74 s. ATTEMPT_LIMIT caps
+      # one attempt (`timeout` signals the CLI's whole process group) so a hang
+      # outside the upload cannot eat the job: 3 x 6 min + the 30 s and 60 s
+      # waits is 19.5 minutes, 26 with the build before it, inside the job's
+      # 30.
       - name: Deploy the prebuilt output to production
         id: deploy
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DEPLOY_ATTEMPTS: '3'
+          ATTEMPT_LIMIT: '6m'
         run: |
           set -euo pipefail
-          # stdout is the deployment URL and nothing else; progress goes to
-          # stderr. `set -e` fails the step on a non-zero exit before the URL
-          # is used.
-          url=$(npx --yes "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt --prod --token="$VERCEL_TOKEN")
-          echo "url=${url}" >> "$GITHUB_OUTPUT"
-          echo "Deployed: ${url}"
+          url_file="$RUNNER_TEMP/vercel-deploy-url.txt"
+          err_file="$RUNNER_TEMP/vercel-deploy-stderr.txt"
+          retry_waits=(30 60)
+          transient='fetch failed|ECONNRESET|ETIMEDOUT|socket hang up|other side closed'
+          history=""
+          for attempt in $(seq 1 "$DEPLOY_ATTEMPTS"); do
+            echo "Deploy attempt ${attempt} of ${DEPLOY_ATTEMPTS} ($(date -u +%H:%M:%SZ))"
+            started=$(date +%s)
+            status=0
+            # stdout is the deployment URL and nothing else, into url_file.
+            # Progress and errors go to stderr: shown live in this log
+            # (its timestamps are how the 300 s stall was read) and kept in
+            # err_file for the retry decision.
+            timeout --kill-after=30s "$ATTEMPT_LIMIT" \
+              npx --yes "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt --prod --token="$VERCEL_TOKEN" \
+              2>&1 >"$url_file" | tee "$err_file" >&2 || status=${PIPESTATUS[0]}
+            elapsed=$(( $(date +%s) - started ))
+            url=$(grep -E '^https://' "$url_file" | tail -n 1 || true)
+            if [ "$status" -eq 0 ] && [ -n "$url" ]; then
+              echo "url=${url}" >> "$GITHUB_OUTPUT"
+              echo "Deployed: ${url}"
+              if [ "$attempt" -gt 1 ]; then
+                echo "::warning::Docs deployed on attempt ${attempt} of ${DEPLOY_ATTEMPTS}, after a retry.${history}"
+              fi
+              exit 0
+            fi
+            if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+              cause="stopped by the ${ATTEMPT_LIMIT} attempt cap"
+            elif [ "$status" -ne 0 ] && grep -qE "$transient" "$err_file"; then
+              cause="connection failure, \"$(grep -m1 -oE "$transient" "$err_file")\" with no HTTP response"
+            else
+              # Not a connection failure, so not retried: a refused token, a
+              # config or HTTP error with a message, or an exit 0 that printed
+              # no URL (a retry could publish a second deployment).
+              first=$(grep -m1 -E '^Error' "$err_file" || tail -n 1 "$err_file" || true)
+              echo "::error::vercel deploy failed (exit ${status}, no deployment URL) with an error that is not a connection failure, so it is not retried (${first:-no stderr}). Production keeps its previous deployment."
+              exit 1
+            fi
+            history="${history} Attempt ${attempt} failed after ${elapsed} s (${cause})."
+            echo "Attempt ${attempt} failed after ${elapsed} s: ${cause}."
+            if [ "$attempt" -lt "$DEPLOY_ATTEMPTS" ]; then
+              wait_s=${retry_waits[$(( attempt - 1 ))]:-60}
+              echo "Retrying in ${wait_s} s."
+              sleep "$wait_s"
+            fi
+          done
+          echo "::error::The Vercel upload failed on all ${DEPLOY_ATTEMPTS} attempts, so the docs were NOT deployed and production keeps its previous deployment.${history} An attempt that stops about 300 s after its Uploading line is one upload request Vercel never answered (Node fetch's 300 s response timeout), which Vercel CLI ${VERCEL_CLI_VERSION} does not retry; a stop a minute or so in is a dropped connection. Either way the cause is on the network path to Vercel's upload endpoint, not in the build output."
+          exit 1
 
       - name: Publish the run to the summary
         if: always()
