@@ -18,6 +18,10 @@
  *    item whose rows are bound to a disabled package and to the one enabled
  *    holder the read naming no package serves: they act at that holder's
  *    address, as the read and the bare publish save already do.
+ *
+ * And the delete receipt's two claims about what is left
+ * ({@link countedRowHolders}, {@link shippedByCountedPackage}): a disabled
+ * package's row is no remaining overlay and its code no artifact default.
  */
 
 import { pairsOf } from '@objectstack/metadata-core';
@@ -27,6 +31,7 @@ import {
     type PackageScopedResolvableType,
 } from '@objectstack/core';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { shippingPackageIds } from './protocol-environment-rows.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
 
@@ -194,4 +199,50 @@ export function disabledHoldersOnlyRefusal(
     Object.defineProperty(error, marker, { value: true });
     Object.defineProperty(error, ENVIRONMENT_READ_REFUSAL, { value: environmentReadRefusalOf(host, request, disabledHolders) });
     return error;
+}
+
+/**
+ * [#38753 (folded delete-receipt finding), ADR-0150 D3, #32354] The packages
+ * among `packageIds` (the packages an item's stored rows are bound to) that a
+ * receipt may say still hold a row: every one but a disabled package and the
+ * customization pair of a disabled holder of the name. Their rows stay
+ * stored, and a table drop still counts them, but the read naming no package
+ * serves none of them, so a delete receipt neither names them nor calls them
+ * an overlay the item still carries. FROM (`main` 645e6b15): the receipt
+ * said "its row bound to package 'D' remains" of a disabled D.
+ */
+export function countedRowHolders(
+    host: Pick<ProtocolHost, 'engine'>,
+    type: string,
+    name: string,
+    packageIds: readonly string[],
+): string[] {
+    const registry = host.engine?.registry as EnabledHolderRegistry | undefined;
+    if (typeof registry?.isPackageDisabled !== 'function') return [...packageIds];
+    const every = registry.packageScopedHoldersOf?.(type, name, null, { includeDisabledPackages: true }) ?? [];
+    const countsNothing = countsForNothing(host, registry, every.filter((id) => registry.isPackageDisabled?.(id) === true));
+    return packageIds.filter((id) => !countsNothing(id));
+}
+
+/**
+ * [#38753 (folded delete-receipt finding), ADR-0150 D2/D3, #32354] Whether
+ * the code-shipped item a delete receipt calls the artifact default is one a
+ * read serves: `false` only when every package that ships `(type, name)` is
+ * disabled (a disabled package holds no name, so its code is no default the
+ * delete resets to). A name shipped by no package (code with no package
+ * stamp) answers `true`, as before. FROM (`main` 645e6b15): the delete of an
+ * enabled package's row of a name only a disabled package ships in code
+ * answered "reset to artifact default", where without that code it answers
+ * "it no longer exists".
+ */
+export function shippedByCountedPackage(
+    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,
+    type: string,
+    name: string,
+    member: string | undefined,
+): boolean {
+    const registry = host.engine?.registry as EnabledHolderRegistry | undefined;
+    if (typeof registry?.isPackageDisabled !== 'function') return true;
+    const shippers = [...shippingPackageIds(host.shippedArtifactsOf(type, name, undefined, member))];
+    return shippers.length === 0 || shippers.some((id) => registry.isPackageDisabled?.(id) !== true);
 }

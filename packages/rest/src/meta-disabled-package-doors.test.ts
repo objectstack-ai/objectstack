@@ -1549,4 +1549,72 @@ describe('[#38753] RestServer: the bare delete and draft discard beside a disabl
         }
         expect(await rowsOf(host)).toEqual(before);
     }, 60_000);
+
+    /**
+     * [#38753 (folded delete-receipt finding), ADR-0150 D3, #32354] The
+     * receipts of those writes say what the read naming no package serves
+     * once they land, so a disabled package's row is no remaining overlay and
+     * is never named: each receipt reads as it reads without D (its `[seq=N]`
+     * aside), the delete naming E and the no-op repeats included. FROM (`main`
+     * 645e6b15 with the re-address above): the delete answered "still carries
+     * another overlay: its row bound to package 'D' remains", and the repeats
+     * "so nothing was deleted (discarded): its row (draft) bound to package
+     * 'D' remains".
+     */
+    const receiptsOf = async (host: ReturnType<typeof setup>, packageId: string | undefined): Promise<string[]> => {
+        const named = packageId === undefined ? {} : { packageId };
+        const receipts: string[] = [];
+        for (const request of [{ state: 'draft' }, {}, { state: 'draft' }, {}]) {
+            const answer = await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'one_shipper_dash', ...named, ...request });
+            receipts.push(`${answer?.success}:${answer?.reset}:${String(answer?.message).replace(/ \[seq=\d+\]$/, '')}`);
+        }
+        return receipts;
+    };
+    it.each(CELLS)('%s: the delete and discard receipts, bare and naming E, read as without D and never name D', async (_label, order, disabledShips) => {
+        for (const packageId of [undefined, OTHER_PKG]) {
+            const answers: string[][] = [];
+            for (const withD of [true, false]) answers.push(await receiptsOf(await boot(order, withD, disabledShips), packageId));
+            expect([packageId, answers[0]], JSON.stringify(answers)).toEqual([packageId, answers[1]]);
+            expect(answers[0].join('\n')).not.toContain(PKG);
+            expect(answers[0][1], 'the delete removed E\'s row').toContain(`package=${OTHER_PKG}`);
+        }
+    }, 60_000);
+});
+
+/**
+ * [#38753 (folded delete-receipt finding), ADR-0150 D2/D3, #32354] One
+ * enabled package E's row (beside a package-less row or not) of a name a
+ * DISABLED package ships in code only: the delete of E's row, bare or naming
+ * E, says what is left as it says without the disabled package's code item.
+ * A disabled package's code is no artifact default a delete resets to, and
+ * its row is no remaining overlay. FROM (`main` 645e6b15): "Customization
+ * overlay deleted (package=E) — reset to artifact default" (or "still carries
+ * another overlay"), where without the disabled code the same delete answers
+ * "it no longer exists" (or "and it still exists").
+ */
+describe('[#38753] RestServer: the delete receipt beside a disabled package that ships the name in code only', () => {
+    const lay = (host: ReturnType<typeof setup>, pkg: string | null) => (host.protocol as any).engine.insert('sys_metadata', {
+        type: 'dashboard', name: 'code_only_dash', package_id: pkg, state: 'active', scope: 'platform', strategy: 'merge', version: 1,
+        metadata: JSON.stringify({ name: 'code_only_dash', label: pkg === null ? 'package-less row' : 'healthy row', widgets: [] }),
+    });
+    const receiptOf = async (packagelessRow: boolean, disabledShips: boolean, packageId: string | undefined): Promise<string> => {
+        const host = setup();
+        for (const pkg of [PKG, OTHER_PKG]) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+        if (disabledShips) host.registry.registerItem('dashboard', { name: 'code_only_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+        await lay(host, OTHER_PKG);
+        if (packagelessRow) await lay(host, null);
+        host.registry.disablePackage(PKG);
+        const answer = await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'code_only_dash', ...(packageId === undefined ? {} : { packageId }) })
+            .catch((error: any) => ({ refused: `${error?.code}:${error?.message}` }));
+        return answer?.refused ?? `${answer?.success}:${answer?.reset}:${String(answer?.message).replace(/ \[seq=\d+\]$/, '')}`;
+    };
+    it.each([[false], [true]] as const)('package-less row %s: the delete of E\'s row reads as without the disabled code item', async (packagelessRow) => {
+        for (const packageId of [undefined, OTHER_PKG]) {
+            const withD = await receiptOf(packagelessRow, true, packageId);
+            const withoutD = await receiptOf(packagelessRow, false, packageId);
+            expect([packageId, withD]).toEqual([packageId, withoutD]);
+            expect(withD).toContain(`package=${OTHER_PKG}`);
+            expect(withD).not.toContain('artifact default');
+        }
+    }, 60_000);
 });
