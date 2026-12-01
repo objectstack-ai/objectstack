@@ -570,7 +570,57 @@ export const CEILINGS = new Map([
   // (the registry's 409 names both doors), and "Rerank and hybrid weighting"
   // became one clause. Banked at the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28987 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7247],
+  // 7247 -> 7401 (2026-12-01, the document unit): the Knowledge Sources section
+  // did not name `source.documentBy`. It gains the key's row (the single-valued
+  // `lookup` / `master_detail` parent link, listed in `metadataFields`; any
+  // other field is refused; setting it rebuilds nothing) and one rule beside
+  // the corpus rules: an app that cuts its own passages writes each as a child
+  // record indexed with `split: { strategy: 'whole' }`, the index stays one
+  // record = one document, and `documentBy` is the unit `granularity: 'record'`
+  // counts in `topK` and groups by. Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID DOWN
+  // FIRST: the `maxChars` sentence's "the longest passage" (the setting it
+  // overrides is named **Longest passage** in the same sentence). Arithmetic in
+  // priced bytes (stamp line excluded), against `main`'s 28987 (the row's 7247,
+  // headroom 0): the file is 29014 -> 29629 bytes, so the LANDED priced text is
+  // 29602 -> ceil(29602 / 4) = 7401; the row moves +154, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29602 / 4)
+  // 7401 -> 7489 (2026-12-01, mounted is not enabled): the section said a
+  // shipped item mounts the knowledge service and its store, which read as
+  // "shipped, so searchable". ADR-0161 K8's dated note on item 12 holds a
+  // runtime-mounted service until an embedder provider is saved, the
+  // deployment's store is mounted and the server restarts, and the sentence
+  // now says so: held sources are listed and never built or searched,
+  // `search_knowledge` is not offered, a search or a run-time save answers
+  // `503 SERVICE_UNAVAILABLE` naming the missing half, `os knowledge status`
+  // prints the state and why, and `os knowledge rebuild` exits 1 with it; the
+  // remedy where an app ships none gains the embedder save and its restart.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, in the same paragraph: the
+  // "(`KnowledgeSourceSchema` in `@objectstack/spec/ai`)" aside (the section's
+  // example imports that schema from that path), the second
+  // "`SERVICE_UNAVAILABLE`, nothing written" (the held refusal beside it says
+  // both), and "to the stack" / "the server" of the remedy. Arithmetic in
+  // priced bytes (stamp line excluded), against 29602 (the row's 7401,
+  // headroom 0): the file is 29629 -> 29980 bytes, so the LANDED priced text is
+  // 29953 -> ceil(29953 / 4) = 7489; the row moves +88, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29953 / 4)
+  // 7489 -> 7499 (2026-12-01, the same two additions' review round): the
+  // `source.documentBy` row ended "Setting it rebuilds nothing" right after
+  // requiring the field in `metadataFields`. The key is in neither hash, but
+  // `metadataFields` is in the recipe hash, so listing the parent field there
+  // for the first time rebuilds the source in place; the row now says both
+  // halves. Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). PAID DOWN FIRST: the held sentence's "and
+  // its store" (the same sentence names the deployment's store as one of the
+  // halves the service waits for). Arithmetic in priced bytes (stamp line
+  // excluded), against 29953 (the row's 7489, headroom 0): the file is 29980 ->
+  // 30020 bytes, so the LANDED priced text is 29993 -> ceil(29993 / 4) = 7499;
+  // the row moves +10, the measured remainder only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29993 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7499],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
