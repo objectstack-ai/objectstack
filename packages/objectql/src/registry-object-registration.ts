@@ -1515,14 +1515,28 @@ export class ObjectRegistrationFacet {
   }
 
   /** The body of `SchemaRegistry#tenantRuleCopyRefusal`; the method's docblock there is its contract. */
-  static tenantRuleCopyRefusal(this: Pick<ObjectRegistrationHost, 'objectContributors' | 'packagedRules' | 'resolveObjectKey'>, name: string, body: unknown): Error | null {
+  static tenantRuleCopyRefusal(this: Pick<ObjectRegistrationHost, 'objectContributors' | 'packagedRules' | 'resolveObjectKey' | 'withholdDisabledExtensions'>, name: string, body: unknown): Error | null {
     const fqn = this.resolveObjectKey(name);
     const contributors = fqn === undefined ? undefined : this.objectContributors.get(fqn);
     if (!contributors) return null;
+    // [ruling 7302979086, option B] The rules the served fold enforces; then each name
+    // only a disabled code extender ships, still reserved, judged against its rule.
+    const withheld = this.withholdDisabledExtensions(contributors);
     const packaged = new Map<string, unknown>();
-    for (const rule of this.packagedRules(contributors) ?? []) {
+    const switchedOff = new Map<string, string | undefined>();
+    for (const rule of this.packagedRules(withheld?.kept ?? contributors) ?? []) {
       const ruleName = validationRuleName(rule);
       if (ruleName !== undefined) packaged.set(ruleName, rule);
+    }
+    for (const contrib of withheld ? contributors : []) {
+      if (withheld!.kept.includes(contrib) || !isCodeArtifactBody(contrib.definition)) continue;
+      const list = contrib.definition.validations;
+      for (const rule of Array.isArray(list) ? list : []) {
+        const ruleName = validationRuleName(rule);
+        if (ruleName === undefined || !withheld!.withheldRules.has(ruleName)) continue;
+        packaged.set(ruleName, rule);
+        switchedOff.set(ruleName, contrib.packageId);
+      }
     }
     if (packaged.size === 0) return null;
     const rules = (body as { validations?: unknown } | null | undefined)?.validations;
@@ -1531,7 +1545,7 @@ export class ObjectRegistrationFacet {
       const ruleName = validationRuleName(rule);
       if (ruleName === undefined || !packaged.has(ruleName)) continue;
       const changed = changedPackagedRuleKeys(rule, packaged.get(ruleName));
-      if (changed.length > 0) return new ValidationRuleCopyRefusedError(fqn!, ruleName, changed);
+      if (changed.length > 0) return new ValidationRuleCopyRefusedError(fqn!, ruleName, changed, switchedOff.get(ruleName));
     }
     return null;
   }

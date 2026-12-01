@@ -1037,11 +1037,20 @@ class ValidationRuleCopyRefusedError extends Error {
   readonly ruleName: string;
   /** Every key the copy changes from the packaged rule, `type` first. */
   readonly changedKeys: readonly string[];
+  /**
+   * [ruling 7302979086] The switched-off package whose rule the copy was judged
+   * against: the name is one only that disabled package ships, still reserved
+   * for it. `undefined` when the rule is one the served object enforces.
+   */
+  readonly switchedOffPackageId: string | undefined;
 
-  constructor(objectName: string, ruleName: string, changedKeys: readonly string[]) {
+  constructor(objectName: string, ruleName: string, changedKeys: readonly string[], switchedOffPackageId?: string) {
     const keys = changedKeys.map((k) => `\`${k}\``).join(', ');
+    const whose = switchedOffPackageId === undefined
+      ? 'is a packaged rule'
+      : `is a packaged rule of package "${switchedOffPackageId}", which is switched off and keeps the rule's name until it is uninstalled`;
     super(
-      `Object "${objectName}": validation rule "${ruleName}" is a packaged rule, and this copy changes ` +
+      `Object "${objectName}": validation rule "${ruleName}" ${whose}, and this copy changes ` +
         `${keys}. On a packaged rule only \`message\` and \`active\` may be changed; its condition and ` +
         'type belong to the package. To change the condition, add a rule under a new name, or change it ' +
         'in the package.',
@@ -1050,6 +1059,7 @@ class ValidationRuleCopyRefusedError extends Error {
     this.objectName = objectName;
     this.ruleName = ruleName;
     this.changedKeys = changedKeys;
+    this.switchedOffPackageId = switchedOffPackageId;
   }
 }
 
@@ -3171,8 +3181,15 @@ export class SchemaRegistry {
    * `null` when every copy changes at most those two, and when no code layer
    * ships a rule of any name the body carries (rules of new names add).
    *
-   * Judged against the code layers registered NOW, the packaged rule set the
-   * fold enforces. The first changed rule is named, with every key it changes.
+   * Judged against the code layers registered NOW [ruling of record
+   * 7302979086, option B]: a name an enabled layer ships is judged against the
+   * rule the served fold enforces, never against a disabled extender's rule of
+   * that name, which the fold withholds; a name only a disabled package's code
+   * extension ships stays reserved — a disable is reversible, and the package
+   * takes the name back on re-enable — and is judged against that package's
+   * rule, the refusal naming the package as switched off
+   * (`switchedOffPackageId`). The first changed rule is named, with every key
+   * it changes.
    */
   tenantRuleCopyRefusal(name: string, body: unknown): Error | null {
     // [#33949 codemod] The body moved to `registry-object-registration.ts` (see `ObjectRegistrationHost`).
