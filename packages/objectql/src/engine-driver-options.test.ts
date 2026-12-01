@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { DriverOptionsSchema } from '@objectstack/spec/data';
+import { DriverOptionsSchema, RLS_DENY_FILTER } from '@objectstack/spec/data';
 import type { EngineQueryOptions, EngineUpdateOptions } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { ObjectQL } from './engine.js';
@@ -408,5 +408,133 @@ describe('the tenant keys the engine fills itself are not judged as the bag’s'
     const beyond = { where: {}, tenantId: 'org_c', context: MEMBER } as unknown as EngineQueryOptions;
     await expect(engine.find('dopt_task', beyond)).rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
     expect(asked).toEqual([{ tenantId: 'org_c', tenantIds: undefined }]);
+  });
+});
+
+describe('a read the organization wall denied answers nothing, whatever a before-hook hands back', () => {
+  /** No active organization: the engine projects no driver scope for this caller. */
+  const ORGLESS: ExecutionContext = { userId: 'usr_1' } as ExecutionContext;
+
+  /** An engine whose wall records `verdict` and composes its filter, and whose `beforeFind` hands back a fresh AST. */
+  async function engineWithWall(verdict: Record<string, unknown>) {
+    const { engine, received } = await makeEngine();
+    await engine.insert('dopt_task', [{ title: 'a' }, { title: 'b' }], { context: CALLER } as any);
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      if (opCtx.operation === 'find' || opCtx.operation === 'findOne') {
+        const wall = verdict.kind === 'deny' ? RLS_DENY_FILTER : { organization_id: verdict.organizationId };
+        opCtx.ast.where = opCtx.ast.where ? { $and: [opCtx.ast.where, wall] } : wall;
+        opCtx.tenantLayer0Verdict = verdict;
+      }
+      await next();
+    });
+    engine.registerHook('beforeFind', async (ctx: any) => {
+      ctx.input.ast = { object: 'dopt_task', where: {} };
+    }, { object: 'dopt_task' });
+    received.length = 0;
+    return { engine, received };
+  }
+
+  it('find answers no rows, and the driver is not asked', async () => {
+    const { engine, received } = await engineWithWall({ kind: 'deny' });
+    expect(await engine.find('dopt_task', { where: { title: 'a' }, context: ORGLESS })).toEqual([]);
+    expect(received.filter((c) => c.method === 'find')).toEqual([]);
+  });
+
+  it('findOne answers null, and the driver is not asked', async () => {
+    const { engine, received } = await engineWithWall({ kind: 'deny' });
+    expect(await engine.findOne('dopt_task', { where: { title: 'a' }, context: ORGLESS })).toBeNull();
+    expect(received.filter((c) => c.method === 'findOne')).toEqual([]);
+  });
+
+  it('control: a read the wall admits still reaches the driver, scoped to the recorded organization', async () => {
+    const { engine, received } = await engineWithWall({ kind: 'organization', organizationId: ORG });
+    expect(await engine.find('dopt_task', { where: { title: 'a' }, context: CALLER })).toHaveLength(2);
+    expect(received.filter((c) => c.method === 'find').map((c) => c.options!.tenantId)).toEqual([ORG]);
+    expect(await engine.findOne('dopt_task', { where: { title: 'a' }, context: CALLER })).not.toBeNull();
+  });
+});
+
+describe('the hooks’ view of the driver’s tenantIds is never the driver’s own array', () => {
+  const MEMBER: ExecutionContext = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
+
+  /** A `group` engine whose driver, as it reads, first lets a kept hook view change its `tenantIds`. */
+  async function groupEngineWithKeptView() {
+    const { engine } = await makeEngine();
+    engine.setTenancyPostureProvider(() => 'group');
+    const kept: { input?: any } = {};
+    const seen: unknown[] = [];
+    engine.registerHook('beforeFind', async (ctx: any) => { kept.input = ctx.input; }, { object: 'dopt_task' });
+    const driver: any = (engine as any).getDriver('dopt_task');
+    const find = driver.find;
+    driver.find = async (o: string, ast: unknown, options: any) => {
+      const view = kept.input?.options?.tenantIds;
+      if (Array.isArray(view)) view.push('org_c');
+      seen.push([...(options?.tenantIds ?? [])]);
+      return find.call(driver, o, ast, options);
+    };
+    return { engine, seen };
+  }
+
+  it('a change to the view’s array after the build does not change what the driver reads', async () => {
+    const { engine, seen } = await groupEngineWithKeptView();
+    await engine.find('dopt_task', { where: {}, context: MEMBER });
+    expect(seen).toEqual([[ORG, 'org_b']]);
+  });
+
+  it('a caller’s own tenantIds array is copied for the driver: a later change to it does not reach the driver', async () => {
+    const { engine, seen } = await groupEngineWithKeptView();
+    const asked = [ORG];
+    await engine.find('dopt_task', { where: {}, tenantIds: asked, context: MEMBER } as unknown as EngineQueryOptions);
+    expect(seen).toEqual([[ORG]]);
+  });
+
+  it('merging hands the hooks a copy of each array the driver was handed', () => {
+    const driverBag = { tenantId: ORG, tenantIds: [ORG, 'org_b'] };
+    for (const caller of [undefined, { where: {} }]) {
+      const view = mergeDriverOptionsIntoHookView(caller, driverBag) as { tenantIds: string[] };
+      expect(view.tenantIds).toEqual([ORG, 'org_b']);
+      view.tenantIds.push('org_c');
+      expect(driverBag.tenantIds).toEqual([ORG, 'org_b']);
+    }
+  });
+});
+
+describe('a before-hook’s change to the context does not move the driver’s projected scope', () => {
+  it('an active organization a hook writes onto the context is not the one the driver is scoped to', async () => {
+    const { engine, received } = await makeEngine();
+    engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.options.context.tenantId = 'org_other'; }, { object: 'dopt_task' });
+    const context = { userId: 'usr_1', tenantId: ORG } as ExecutionContext;
+    await engine.find('dopt_task', { where: {}, context });
+    await engine.findOne('dopt_task', { where: { title: 'x' }, context: { userId: 'usr_1', tenantId: ORG } as ExecutionContext });
+    expect(received.filter((c) => c.method === 'find' || c.method === 'findOne').map((c) => c.options!.tenantId)).toEqual([ORG, ORG]);
+  });
+
+  it('an organization a hook adds to the context’s access set is not in the driver’s union', async () => {
+    const { engine, received } = await makeEngine();
+    engine.setTenancyPostureProvider(() => 'group');
+    engine.registerHook('beforeFind', async (ctx: any) => { ctx.input.options.context.accessible_org_ids.push('org_c'); }, { object: 'dopt_task' });
+    const context = { userId: 'usr_1', tenantId: ORG, accessible_org_ids: [ORG, 'org_b'] } as unknown as ExecutionContext;
+    await engine.find('dopt_task', { where: {}, context });
+    expect(received.filter((c) => c.method === 'find').map((c) => c.options!.tenantIds)).toEqual([[ORG, 'org_b']]);
+  });
+});
+
+describe('where the engine projects no tenant scope, any explicit tenant key is judged', () => {
+  it('a bag key on a read of a caller with no active organization is asked of the check', async () => {
+    const { engine, received } = await makeEngine();
+    const asked: unknown[] = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      opCtx.driverTenantScopeCheck = {
+        judge: (keys: Record<string, unknown>) => {
+          asked.push(keys);
+          return { tenantId: 'org_judged' };
+        },
+      };
+      await next();
+    });
+    const bag = { where: {}, tenantId: ORG, context: { userId: 'usr_1' } } as unknown as EngineQueryOptions;
+    await engine.find('dopt_task', bag);
+    expect(asked).toEqual([{ tenantId: ORG, tenantIds: undefined }]);
+    expect(received.filter((c) => c.method === 'find').map((c) => c.options!.tenantId)).toEqual(['org_judged']);
   });
 });

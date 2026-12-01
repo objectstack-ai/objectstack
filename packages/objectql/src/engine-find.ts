@@ -30,9 +30,9 @@
  */
 
 import { formulaWorkCalendarsFor } from './formula-work-calendars.js';
-import { SortNodeSchema, lowerFilterCondition, resolveSearchFieldResolution } from '@objectstack/spec/data';
+import { RLS_DENY_FILTER, SortNodeSchema, lowerFilterCondition, resolveSearchFieldResolution } from '@objectstack/spec/data';
 import type { EngineAggregateOptions, EngineCountOptions, EngineQueryOptions, FilterCondition, FilterLoweringOptions, HookContext, QueryAST, QueryInput, ServiceObject } from '@objectstack/spec/data';
-import { mergeDriverOptionsIntoHookView } from './engine-driver-options.js';
+import { mergeDriverOptionsIntoHookView, readScopeContextOf, recordedWallDeniesRead } from './engine-driver-options.js';
 import { RELATION_SCOPE_PLAN, type RelationScopePlan } from './relation-semi-join.js';
 import {
   assertLatestPerShape, latestPerFieldRefusal, latestPerJudgedSortKeys, latestPerRegistryRefusal, latestPerRequestOf,
@@ -608,10 +608,16 @@ export class FindFacet {
           transaction: opCtx.context?.transaction,
           ql: this.facade
       };
+      // [ADR-0095 D1] The driver scope is projected from the context as the
+      // wall judged it, before any hook can reach it (`readScopeContextOf`).
+      const scopeContext = readScopeContextOf(opCtx.context);
       await this.triggerHooks('beforeFind', hookContext);
       // The driver is handed `driverOptions` — the declared driver options and
       // nothing else; `input.options` stays the hooks' additive view of the bag.
-      const driverOptions = this.buildDriverOptions(object, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
+      const driverOptions = this.buildDriverOptions(object, scopeContext, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
+      // [ADR-0123 D2] A read the organization wall denied answers nothing,
+      // whatever AST `beforeFind` hands back (`recordedWallDeniesRead`).
+      const deniedByWall = recordedWallDeniesRead(opCtx.tenantLayer0Verdict);
       hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
       // [ADR-0139 D2] The executor boundary: the AST is final here — after the
       // doors, the middleware chain and `beforeFind` — so every `ReadableIds`
@@ -632,13 +638,13 @@ export class FindFacet {
       if (plan !== undefined) {
           // A planned read is never a latest-per read: the planner reads ids.
           if (latestPer !== undefined) throw new Error(`find('${object}'): a planned read cannot carry a latest-per request.`);
-          plan.capture(driverAst.where as FilterCondition | undefined, driverOptions);
+          plan.capture(deniedByWall ? RLS_DENY_FILTER : (driverAst.where as FilterCondition | undefined), driverOptions);
           opCtx.result = plan.rows;
           return opCtx.result;
       }
 
       try {
-          let result = await driver.find(object, driverAst, driverOptions);
+          let result = deniedByWall ? [] : await driver.find(object, driverAst, driverOptions);
           // [latest per group] The driver answered the window: the request's
           // carriers read this back, and a read that comes back without it
           // was not served as one row per group.
@@ -927,14 +933,17 @@ export class FindFacet {
           transaction: opCtx.context?.transaction,
           ql: this.facade
       };
+      // The driver scope's context, taken before the hooks run, as in `find`.
+      const scopeContext = readScopeContextOf(opCtx.context);
       await this.triggerHooks('beforeFind', hookContext);
       // The driver is handed `driverOptions` alone, as in `find`.
-      const driverOptions = this.buildDriverOptions(objectName, opCtx.context, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
+      const driverOptions = this.buildDriverOptions(objectName, scopeContext, hookContext.input.options as any, { recordedVerdict: opCtx.tenantLayer0Verdict, tenantScopeCheck: opCtx.driverTenantScopeCheck });
       hookContext.input.options = mergeDriverOptionsIntoHookView(hookContext.input.options, driverOptions);
       // [ADR-0139 D2] The executor boundary, as in `find`.
       const driverAst = await this.composeReadableIdsAtBoundary(objectName, 'findOne', hookContext.input.ast as QueryAST, opCtx.context, driverOptions);
 
-      let result = await driver.findOne(objectName, driverAst, driverOptions);
+      // A read the organization wall denied answers nothing, as in `find`.
+      let result = recordedWallDeniesRead(opCtx.tenantLayer0Verdict) ? null : await driver.findOne(objectName, driverAst, driverOptions);
 
       // [#21571] Same default projection as `find`, same position: the
       // declared field set, applied to the row as the driver returned it.

@@ -191,12 +191,59 @@ export function mergeDriverOptionsIntoHookView(
   driverOptions: Record<string, unknown> | undefined,
 ): unknown {
   if (driverOptions === undefined) return callerBag;
-  if (callerBag === null || typeof callerBag !== 'object') return { ...driverOptions };
+  if (callerBag === null || typeof callerBag !== 'object') return hookViewOf(driverOptions);
   const bag = callerBag as Record<string, unknown>;
   const addsNothing = Object.keys(driverOptions).every(
     (key) => Object.prototype.propertyIsEnumerable.call(bag, key) && bag[key] === driverOptions[key],
   );
-  return addsNothing ? callerBag : { ...bag, ...driverOptions };
+  return addsNothing ? callerBag : { ...bag, ...hookViewOf(driverOptions) };
+}
+
+/**
+ * The driver options as the hooks' view carries them: a copy, whose array
+ * values (`tenantIds`) are copies too, so no value the driver was handed is
+ * one object with a value a hook can reach — a hook that changes the view's
+ * array after the build changes nothing the driver reads.
+ */
+function hookViewOf(driverOptions: Record<string, unknown>): Record<string, unknown> {
+  const view: Record<string, unknown> = { ...driverOptions };
+  for (const key of Object.keys(view)) {
+    if (Array.isArray(view[key])) view[key] = copyTenantIds(view[key]);
+  }
+  return view;
+}
+
+/**
+ * [ADR-0095 D1 · ADR-0123 D2] Does the organization wall recorded on this read
+ * ({@link OperationContext.tenantLayer0Verdict}) deny it? A denied read
+ * answers nothing: the wall put its deny sentinel on the predicate, and the
+ * read's executor boundary holds that answer whatever AST its before-hooks
+ * hand back, without asking the driver. Only a recorded verdict that parses
+ * as `deny` answers `true`; an absent or unparseable one answers `false`, and
+ * the read keeps its predicate and driver scope as they stand.
+ */
+export function recordedWallDeniesRead(recordedVerdict: unknown): boolean {
+  if (recordedVerdict === undefined) return false;
+  const recorded = TenantLayer0VerdictSchema.safeParse(recordedVerdict);
+  return recorded.success && recorded.data.kind === 'deny';
+}
+
+/**
+ * The context a read's driver scope is projected from, taken BEFORE its
+ * before-hooks run: a frozen copy of the operation's context, its
+ * organization access set copied by index. A before-hook can reach the
+ * context through `input.options.context` (the caller's bag carries it), and
+ * a change it makes there must not move the scope the engine projects for
+ * the read — the active organization, the access set — after the wall
+ * judged it.
+ */
+export function readScopeContextOf(execCtx: ExecutionContext | undefined): ExecutionContext | undefined {
+  if (execCtx === null || typeof execCtx !== 'object') return execCtx;
+  const snapshot: Record<string, unknown> = { ...(execCtx as Record<string, unknown>) };
+  if (Array.isArray(snapshot.accessible_org_ids)) {
+    snapshot.accessible_org_ids = Object.freeze(copyTenantIds(snapshot.accessible_org_ids) as unknown[]);
+  }
+  return Object.freeze(snapshot) as ExecutionContext;
 }
 
 /**
@@ -406,8 +453,9 @@ export function buildDriverOptions(
   // read back the keys the engine itself filled into the hooks' view
   // (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one that
   // clears it, is judged. `tenantIds` is copied once, so the judged value and
-  // the driver's are the same array.
-  if (scope.tenantScopeCheck && declared && declared.tenantIds !== undefined) {
+  // the driver's are the same array — and, judged or not, the driver's array
+  // is never one object with the caller's.
+  if (declared && declared.tenantIds !== undefined) {
     declared.tenantIds = copyTenantIds(declared.tenantIds);
   }
   if (

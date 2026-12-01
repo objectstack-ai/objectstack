@@ -464,6 +464,30 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       await expect(applyAppAutomationOrganizationWall(none, depsFor(NONE))).resolves.toBeUndefined();
     });
 
+    it('a tenantIds array is judged by what it holds, not by what its own iterator yields', async () => {
+      const read: any = { object: 'task', operation: 'find', context: member(), options: {}, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(read, depsFor(ORG_A));
+      const iterating = ['org_b'];
+      Object.defineProperty(iterating, Symbol.iterator, { value: function* () { yield 'org_a'; } });
+      expect(read.driverTenantScopeCheck.judge({ tenantIds: iterating })).toEqual({ tenantId: undefined, tenantIds: [RLS_DENY_FILTER.id] });
+      const write: any = { object: 'task', operation: 'update', context: member(), options: {}, data: { name: 'x' }, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(write, depsFor(ORG_A));
+      const e = await refusalOf(async () => write.driverTenantScopeCheck.judge({ tenantIds: iterating }));
+      expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
+    });
+
+    it('a tenantIds array is read once: what passes on is what was judged, whatever an element answers later', async () => {
+      const read: any = { object: 'task', operation: 'find', context: member(), options: {}, ast: { object: 'task' } };
+      await applyAppAutomationOrganizationWall(read, depsFor(ORG_A));
+      let reads = 0;
+      const shifting: string[] = [];
+      Object.defineProperty(shifting, 0, { enumerable: true, configurable: true, get: () => (reads++ === 0 ? 'org_a' : 'org_b') });
+      const judged = read.driverTenantScopeCheck.judge({ tenantIds: shifting });
+      expect(judged.tenantIds).not.toBe(shifting);
+      expect(judged.tenantIds).toEqual(['org_a']);
+      expect(judged.tenantIds).toEqual(['org_a']);
+    });
+
     it('control: a platform writer’s own system bag is untouched', async () => {
       const options: Record<string, unknown> = { tenantId: 'org_b' };
       const opCtx: any = { object: 'task', operation: 'update', context: { isSystem: true }, options, ast: { object: 'task' } };
