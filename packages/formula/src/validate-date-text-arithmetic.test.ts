@@ -22,7 +22,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine } from './cel-engine';
-import { validateExpression, type ExprSchemaHint } from './validate';
+import { validateExpression, type ExprSchemaHint, type ExprValidationError } from './validate';
 
 const RECORD_SCOPE: ExprSchemaHint = {
   scope: 'record',
@@ -686,9 +686,11 @@ describe('a flow condition types bare names and record. / previous. reads in one
     expect(r.errors, source).toHaveLength(1);
     return r.errors[0];
   };
+  /** A refusal's param by name. */
+  const param = (e: ExprValidationError, key: string): unknown => (e.params as Record<string, unknown> | undefined)?.[key];
   /** The words with the read named as written replaced: the verdict's sentence and prescription. */
-  const words = (e: { message: string; params?: Record<string, unknown> }) => {
-    const reference = e.params?.reference;
+  const words = (e: ExprValidationError) => {
+    const reference = param(e, 'reference');
     return typeof reference === 'string' ? e.message.split(`\`${reference}\``).join('`READ`') : e.message;
   };
   /** The prescription a verdict closes on. */
@@ -717,13 +719,17 @@ describe('a flow condition types bare names and record. / previous. reads in one
       { ...CONDITION, bareNamesUnproven: true }],
   ];
 
-  it.each(MIXED)('refuses %s with the verdict, code and prescription of its consistent spellings', (mixed, consistent, hint = CONDITION) => {
+  const MIXED_ROWS = MIXED.map(([mixed, consistent, hint]) => ({
+    mixed, consistent, hint: hint ?? CONDITION,
+    arm: !hint ? 'run proven' : hint.bareNamesUnproven ? 'bare names unproven' : 'no declared outcome',
+  }));
+  it.each(MIXED_ROWS)('refuses $mixed ($arm) with the verdict, code and prescription of its consistent spellings', ({ mixed, consistent, hint }) => {
     const got = refusalOf(mixed, hint);
     expect(got.code).toMatch(/^date-text-arithmetic-run-(?:fails|may-fail)$/);
     for (const spelling of consistent) {
       const want = refusalOf(spelling, hint);
       expect(got.code, spelling).toBe(want.code);
-      expect(got.params?.operands, spelling).toBe(want.params?.operands);
+      expect(param(got, 'operands'), spelling).toBe(param(want, 'operands'));
       expect(words(got), spelling).toBe(words(want));
       expect(prescription(got.message), spelling).toBe(prescription(want.message));
     }
@@ -755,14 +761,14 @@ describe('a flow condition types bare names and record. / previous. reads in one
     const got = refusalOf(index);
     const want = refusalOf(member);
     expect(got.code).toBe(want.code);
-    expect(got.params?.reference).toBe(want.params?.reference);
+    expect(param(got, 'reference')).toBe(param(want, 'reference'));
     if (got.code.startsWith('date-text-arithmetic-')) {
       // Arithmetic names the read by its member spelling: the same verdict, byte for byte.
       expect({ ...got, source: member }).toEqual(want);
     } else {
       // A call is named as written, and its prescribed parse is proven: it checks clean and evaluates.
       expect(words(got).replace(/\[["'](\w+)["']\]/g, '.$1')).toBe(words(want));
-      const fixed = index.replace(/\[\s*'(\w+)'\s*\]/g, '["$1"]').replace(String(got.params?.call), String(got.params?.rewrite));
+      const fixed = index.replace(/\[\s*'(\w+)'\s*\]/g, '["$1"]').replace(String(param(got, 'call')), String(param(got, 'rewrite')));
       expect(fixed).not.toBe(index);
       expect(check(fixed), fixed).toEqual({ ok: true, errors: [], warnings: [] });
       expect(run(fixed), fixed).toEqual({ ok: true, value: true });
