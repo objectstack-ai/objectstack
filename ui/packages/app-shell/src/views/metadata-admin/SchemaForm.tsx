@@ -283,10 +283,10 @@ function unionMembers(schema: JsonSchema): JsonSchema[] | undefined {
  * A value that carries no key at all contradicts no branch — an empty
  * create-mode value is no evidence, and it still lands on the first branch.
  *
- * This is what tells the four `view` members apart: `viewKind` is a `const` /
- * one-value `enum` on each of them, the overlays require `object` + `viewKind`
- * (a container carries no `viewKind`), and the ViewItem member declares
- * neither the overlay's inline keys nor the container's slots.
+ * This is what tells the `view` members apart: `viewKind` is a `const` /
+ * one-value `enum` on the ViewItem and the list overlay, the overlay requires
+ * `object` + `viewKind` (a container carries no `viewKind`), and the ViewItem
+ * member declares neither the overlay's inline keys nor the container's slots.
  */
 function valueContradictions(branch: JsonSchema, value: Record<string, unknown>): number {
   const props = branch.properties as Record<string, unknown> | undefined;
@@ -1302,8 +1302,8 @@ function SchemaFormBody({
   const required: string[] = Array.isArray(effectiveSchema.required) ? effectiveSchema.required : [];
   // Per-property visibility predicate context — the current draft under
   // `data`, mirroring the sectioned form's field-level filtering. Lets a flat
-  // (create) schema gate a field on a sibling value (e.g. show the list layout
-  // picker only when `data.viewKind == 'list'`). No predicate → always shown.
+  // (create) schema gate a field on a sibling value (e.g. show a layout
+  // picker only when `data.kind == 'list'`). No predicate → always shown.
   const predicateData = (value ?? {}) as Record<string, unknown>;
   const keys = flatFormRowKeys(props, hiddenFields, fieldOrder, predicateData, hostScope);
 
@@ -1323,7 +1323,7 @@ function SchemaFormBody({
   // Guard: when none of the fields declared by the layout actually exist
   // in the JSON schema (typically because the schema was reshaped under
   // a nested wrapper, e.g. `view` now bundles its props under
-  // `list/form/listViews/formViews`), the layout would render a wall of
+  // `list/listViews`), the layout would render a wall of
   // amber "missing from schema" warnings and nothing else. Detect that
   // total mismatch and fall through to the flat schema-driven
   // rendering so the user still gets a usable form.

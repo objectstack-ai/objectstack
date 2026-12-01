@@ -6,17 +6,15 @@
  * `config` body injected as a named `listView` so the preview reflects the
  * unsaved edit (not the last saved version).
  *
- * A view is the canonical first-class **ViewItem** ({ viewKind, config }):
+ * A view is the canonical first-class **ViewItem** ({ viewKind: 'list', config }):
  * one view, one `config` body — there are no in-document variant tabs. An
  * object's *other* views are independent ViewItems surfaced by the view
  * switcher (a query), not nested here.
  *
- * The render path forks on `viewKind`:
- *   - list-family (grid / kanban / calendar / …) → `object-view`, with the
- *     draft body injected as a named listView (below);
- *   - form-family (simple / drawer / …) → `object-form`, with the draft's
- *     sections mapped onto the form schema (a form view binds a record layout,
- *     not a list, so the list renderer would just fall back to a bare grid).
+ * A view is a list (grid / kanban / calendar / …), drawn by `object-view` with
+ * the draft body injected as a named listView (below). `@objectstack/spec` 19
+ * retired the form family (ADR-0159 D7): a form is a `form` item, which has
+ * its own editor and canvas, and this preview draws none.
  *
  * A raw single-schema draft (a bare `{ type, … }` with no `config` wrapper,
  * e.g. an ad-hoc preview) is rendered straight through SchemaRenderer.
@@ -33,13 +31,11 @@
 import * as React from 'react';
 import { SchemaRenderer, PreviewModeProvider } from '@object-ui/react';
 import { resolveI18nLabel } from '@objectstack/spec/ui';
-import { toInlineFormType } from './form-preview.js';
 import type { MetadataPreviewProps } from '../preview-registry.js';
 import { PreviewShell, PreviewErrorBoundary, PreviewMessage } from './PreviewShell.js';
 import { primaryVariantBinding } from '../view-variant-model.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { withNodes } from './row-nodes.js';
-import { resolveFormViewChrome, type FormViewDefinition } from '../../../utils/recordFormNavigation.js';
 
 /**
  * The object a stored `view` draft is bound to, read under the spellings the
@@ -66,72 +62,6 @@ export function resolveObjectName(
   return undefined;
 }
 
-// A ViewItem form section uses the spec's `{ field, readonly, … }` shape, but
-// `object-form` selects fields by `name` and reads `readOnly`. Normalize so the
-// section's fields resolve (otherwise every section comes up empty).
-function toFormFieldEntry(f: unknown): string | Record<string, unknown> {
-  if (typeof f === 'string') return f;
-  if (f && typeof f === 'object') {
-    const o = f as Record<string, unknown>;
-    const name = (o.field ?? o.name) as string | undefined;
-    if (!name) return o;
-    return { ...o, name, readOnly: o.readOnly ?? o.readonly };
-  }
-  return String(f);
-}
-
-/**
- * The `object-form` schema the form view canvas renders from a form view's
- * `config` body: Studio Design and Run both draw through it. Exported for its
- * pin (objectstack#29676); no other module reads it.
- */
-export function buildFormPreviewSchema(
-  objectName: string,
-  body: Record<string, unknown>,
-  locale: string | undefined,
-): Record<string, unknown> {
-  const rawType = typeof body.type === 'string' ? body.type : 'simple';
-  const formType = toInlineFormType(rawType);
-  const sections = Array.isArray(body.sections)
-    ? (body.sections as any[]).map((s) => ({
-        ...s,
-        fields: Array.isArray(s?.fields) ? s.fields.map(toFormFieldEntry) : [],
-      }))
-    : undefined;
-  return {
-    type: 'object-form',
-    objectName,
-    // A blank create-mode form: the preview shows the layout without needing a
-    // sample record to be selected.
-    mode: 'create',
-    formType,
-    sections,
-    fields: Array.isArray(body.fields) ? body.fields : undefined,
-    // objectstack#29676 — the form view's keys `ObjectForm` and its layouts
-    // read, which this canvas dropped, so Studio Design and Run drew a view
-    // otherwise than the console does. `layout` (the label above or beside its
-    // control) goes through the console form hosts' own mapping,
-    // `resolveFormViewChrome`, so the canvas and the runtime read it one way;
-    // only its layout is taken, as the canvas draws no submit / cancel and
-    // seeds no create values. The rest are read as the record page reads
-    // them: `columns` by the field grid, `defaultTab` / `tabPosition` by the
-    // tabbed layout, `allowSkip` / `showStepIndicator` by the wizard.
-    layout: resolveFormViewChrome(body as FormViewDefinition, {
-      flow: 'create',
-      language: locale ?? 'en',
-      submitText: '',
-      cancelText: '',
-    }).layout,
-    columns: body.columns,
-    defaultTab: body.defaultTab,
-    tabPosition: body.tabPosition,
-    allowSkip: body.allowSkip,
-    showStepIndicator: body.showStepIndicator,
-    showSubmit: false,
-    showCancel: false,
-  };
-}
-
 /**
  * objectstack#31938 — the item-relative path of a served warning ON a list
  * column, the entry itself or its `field`: what the read's
@@ -143,30 +73,20 @@ export function buildFormPreviewSchema(
 const LIST_COLUMN_WARNING_PATH = /^config\.columns\.(\d+)(?:\.field)?$/;
 
 /**
- * objectstack#29311 — where a served warning on a view points, said with the
+ * objectstack#31938 — where a served warning on a view points, said with the
  * author's own text. The path is the item-relative one the server writes;
  * `body` is the item's `config`.
  *
- * - Into a form section (`config.sections.0.fields.1`): the section's `label`
- *   (resolved in the designer `locale`), else its `name`.
- * - objectstack#31938 — onto a list column ({@link LIST_COLUMN_WARNING_PATH}):
- *   the column's `label`, else the field it names; a bare-string column is
- *   its field name.
+ * Onto a list column ({@link LIST_COLUMN_WARNING_PATH}): the column's `label`,
+ * else the field it names; a bare-string column is its field name.
  *
- * A path into neither is shown as the server wrote it, and an absent one
+ * A path onto no column is shown as the server wrote it, and an absent one
  * names nothing.
  */
 function warningPlace(path: string | undefined, body: Record<string, unknown>, locale: string | undefined): string | undefined {
   if (!path) return undefined;
   const column = LIST_COLUMN_WARNING_PATH.exec(path);
-  if (column) return columnPlace(body, Number(column[1]), locale) ?? path;
-  const at = /^config\.sections\.(\d+)(?:\.|$)/.exec(path);
-  const section = at && Array.isArray(body.sections) ? (body.sections as unknown[])[Number(at[1])] : undefined;
-  if (!section || typeof section !== 'object') return path;
-  const s = section as { label?: Parameters<typeof resolveI18nLabel>[0]; name?: unknown };
-  const label = resolveI18nLabel(s.label, locale);
-  if (label && label.trim()) return label;
-  return typeof s.name === 'string' && s.name ? s.name : path;
+  return column ? columnPlace(body, Number(column[1]), locale) ?? path : path;
 }
 
 /** The column at `index` in a list view body, named as {@link warningPlace} says. */
@@ -193,22 +113,19 @@ function holdsListCanvas(diagnostics: MetadataPreviewProps['diagnostics']): bool
 }
 
 /**
- * objectstack#29311 — a view's served warnings, each at the place it points
- * into ({@link warningPlace}), in the canvas's existing warn block: a form
- * view's `form-field-unknown` at its sections, and (objectstack#31938) a list
+ * objectstack#31938 — a view's served warnings, each at the place it points
+ * into ({@link warningPlace}), in the canvas's existing warn block: a list
  * view's `list-view-field-unknown` at its columns. The message is the
  * server's, as served. Errors are not this block's: the editor that holds the
  * verdict says those. Nothing is drawn when there are none. `held` adds the
  * line saying the list preview waits for the columns to be fixed.
  */
 function ViewWarnings({
-  kind,
   diagnostics,
   body,
   locale,
   held = false,
 }: {
-  kind: 'form' | 'list';
   diagnostics: MetadataPreviewProps['diagnostics'];
   body: Record<string, unknown>;
   locale: string | undefined;
@@ -218,7 +135,7 @@ function ViewWarnings({
   if (warnings.length === 0) return null;
   return (
     <PreviewMessage tone="warn">
-      <div data-testid={`view-${kind}-warnings`}>
+      <div data-testid="view-list-warnings">
         <div className="font-medium">
           {tFormat('engine.edit.diagnostics.warnTitle', locale, { count: warnings.length })}
         </div>
@@ -226,7 +143,7 @@ function ViewWarnings({
           {warnings.map((w, i) => {
             const place = warningPlace(w.path, body, locale);
             return (
-              <li key={i} data-testid={`view-${kind}-warning`} data-path={w.path} className="whitespace-normal break-words">
+              <li key={i} data-testid="view-list-warning" data-path={w.path} className="whitespace-normal break-words">
                 {place && <span className="font-medium">{place}: </span>}
                 {w.message}
               </li>
@@ -292,7 +209,7 @@ export function ViewPreview({ name, draft, editing, locale, diagnostics }: Metad
 
   // Hoisted above the early returns below so this hook runs on every render
   // (hook order must stay stable). Only the final `object-view` branch reads it;
-  // the earlier branches shadow it with their own local `schema`/`formSchema`.
+  // the raw-schema branch shadows it with its own local `schema`.
   const schema = React.useMemo(
     () => ({
       type: 'object-view',
@@ -340,27 +257,6 @@ export function ViewPreview({ name, draft, editing, locale, diagnostics }: Metad
   }
 
   // -------------------------------------------------------------------------
-  // Form-family view (`viewKind: 'form'`): render the record form layout via
-  // `object-form`. The list renderer (`object-view`) has no form layout, so a
-  // form view routed through it just falls back to a bare grid.
-  // -------------------------------------------------------------------------
-  if ((draft as any).viewKind === 'form' && body) {
-    const rawType = String((body as any).type ?? 'simple');
-    const formSchema = buildFormPreviewSchema(objectName, body as Record<string, unknown>, locale);
-    return (
-      <PreviewShell hint={`view · ${rawType} · form${designMode ? ' · design' : ''}`}>
-        <ViewLabelHeading label={viewLabel} />
-        <ViewWarnings kind="form" diagnostics={diagnostics} body={body as Record<string, unknown>} locale={locale} />
-        <PreviewErrorBoundary fallbackHint={tr('engine.viewPreview.formFailed', locale)}>
-          <div className="min-h-[300px] max-h-[75vh] overflow-auto">
-            <PreviewModeProvider><SchemaRenderer schema={formSchema as any} /></PreviewModeProvider>
-          </div>
-        </PreviewErrorBoundary>
-      </PreviewShell>
-    );
-  }
-
-  // -------------------------------------------------------------------------
   // Delegate to `object-view` — the same renderer the runtime route uses —
   // with the draft body injected so the preview reflects unsaved edits.
   // -------------------------------------------------------------------------
@@ -372,7 +268,7 @@ export function ViewPreview({ name, draft, editing, locale, diagnostics }: Metad
     <PreviewShell hint={`view · ${defaultViewType}${designMode ? ' · design' : ''}`}>
       <ViewLabelHeading label={viewLabel} />
       {body && (
-        <ViewWarnings kind="list" diagnostics={diagnostics} body={body as Record<string, unknown>} locale={locale} held={held} />
+        <ViewWarnings diagnostics={diagnostics} body={body as Record<string, unknown>} locale={locale} held={held} />
       )}
       {!held && (
         <PreviewErrorBoundary fallbackHint={tr('engine.viewPreview.listFailed', locale)}>

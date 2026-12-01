@@ -9,7 +9,7 @@
  *   {
  *     name: "crm_campaign.campaign_calendar",
  *     object: "crm_campaign",
- *     viewKind: "list",            // list-family | form-family discriminant
+ *     viewKind: "list",            // a view item is a list (ADR-0159 D7)
  *     label: "Launch Calendar",
  *     scope: "package",
  *     config: {                    // ← the single-view spec lives here
@@ -31,11 +31,14 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 /**
- * True when `item` is a **bare aggregated view container** — the legacy
- * per-object `defineView({ list, form, listViews, formViews })` document
+ * True when `item` is a **bare aggregated view container** — the
+ * per-object `defineView({ list, listViews })` document
  * the framework still registers under the bare `<object>` key for runtime
  * back-compat (dual-read). It carries NO `viewKind` discriminant and holds
- * at least one of the aggregate buckets.
+ * at least one of the aggregate buckets. The spec's predicate still reads a
+ * stored container that names the retired `form` / `formViews` members as a
+ * container (ADR-0159 D7), so such a row is hidden from the list like any
+ * other.
  *
  * Studio expands every such container into independent `<object>.<viewKey>`
  * ViewItems (including the defaults), so the container row is fully
@@ -53,16 +56,15 @@ export { isAggregatedViewContainer } from '@objectstack/spec';
 /**
  * Derive the display "type" of a view list row. Expanded ViewItems keep
  * their display type under `config.type` (`grid` / `calendar` / `kanban`
- * / …) and only the list/form *family* at the top level (`viewKind`); a
- * legacy flat view carries `type` directly. Returns `undefined` when
- * nothing is resolvable (e.g. an aggregated container).
+ * / …) and only the *family* at the top level (`viewKind`, which is `list`:
+ * ADR-0159 D7); a legacy flat view carries `type` directly. Returns
+ * `undefined` when nothing is resolvable (e.g. an aggregated container).
  */
 export function viewDisplayType(item: unknown): string | undefined {
   if (!isPlainObject(item)) return undefined;
   const config = item.config;
   if (isPlainObject(config) && typeof config.type === 'string') return config.type;
   if (typeof item.type === 'string') return item.type;
-  if (item.viewKind === 'form') return 'form';
   if (item.viewKind === 'list') return 'list';
   return undefined;
 }
