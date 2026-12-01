@@ -89,6 +89,15 @@ export interface NamedMappingProtocol {
  */
 const DISABLED_HOLDERS_ONLY_REFUSAL = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal');
 
+/**
+ * [#38753, #32354] The `Symbol.for` key of the judgment that marked refusal
+ * carries (`ENVIRONMENT_READ_REFUSAL` in `@objectstack/metadata-protocol`),
+ * the key the `/meta` door's qualified route reads: handed what the read
+ * naming no package answered, it returns `_env`'s refusal naming the ENABLED
+ * packages that read answers with, or nothing, when `_env` is admitted.
+ */
+const ENVIRONMENT_READ_REFUSAL = Symbol.for('objectstack.metadata-protocol.environmentReadRefusal');
+
 /** The by-name read a `mappingName` asks for. */
 type MappingRead = { type: 'mapping'; name: string; packageId?: string };
 
@@ -110,7 +119,9 @@ type MappingRead = { type: 'mapping'; name: string; packageId?: string };
  *    [#33385] Its refusal of a name only disabled packages hold is marked,
  *    and is admitted as the `/meta` door admits it: when the read naming no
  *    package withholds the name, which then answers not found, naming no
- *    package. When that read serves an item or refuses, the refusal stands.
+ *    package. [#38753] When that read serves an item or refuses, the
+ *    refusal's judgment answers: refused naming the ENABLED packages that
+ *    read answers with, never the disabled one, or, naming none, admitted.
  *
  * Anything else is no address, and is read exactly as before this spelling
  * existed: the whole string, by name. A mapping name is snake_case, so such a
@@ -140,13 +151,18 @@ async function namedMappingRead(p: NamedMappingProtocol, mappingName: string): P
         } catch (refusal) {
             if ((refusal as Record<symbol, unknown> | null)?.[DISABLED_HOLDERS_ONLY_REFUSAL] !== true
                 || typeof p.getMetaItem !== 'function') throw refusal;
-            let withheld: boolean;
+            let outcome: { readonly answer: unknown } | { readonly error: unknown };
             try {
-                withheld = ((await p.getMetaItem(read)) as { item?: unknown } | undefined)?.item == null;
-            } catch {
-                throw refusal;
+                outcome = { answer: await p.getMetaItem(read) };
+            } catch (error) {
+                outcome = { error };
             }
-            if (!withheld) throw refusal;
+            if ('answer' in outcome && (outcome.answer as { item?: unknown } | undefined)?.item == null) return read;
+            // [#38753] Not withheld: the enabled holders that read answers with judge `_env`.
+            const restate = (refusal as Record<symbol, unknown>)[ENVIRONMENT_READ_REFUSAL];
+            if (typeof restate !== 'function') throw refusal;
+            const restated = (restate as (outcome: unknown) => unknown)(outcome);
+            if (restated !== undefined) throw restated;
         }
         return read;
     }

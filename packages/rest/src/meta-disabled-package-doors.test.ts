@@ -1107,26 +1107,32 @@ describe('[#34440] RestServer: a package-less row beside a disabled holder\'s ro
             noTrace([read, layers, published]);
         }, 60_000);
 
-    // [#34440 contract review S2] CONTROL: beside rows bound to ONE package (an
-    // enabled package's row and a package-less row), with the disabled package
-    // holding the name only as code, the read is left as it was on `main`:
-    // every bare door answers 404, with or without an environment item in the
-    // registry's bare slot. The judgment above is the one beside rows bound to
-    // two or more packages. (With the guard removed these doors served the
-    // enabled package's row, a move outside the declared surface.)
-    it.each(ORDERS)('CONTROL %s: one bound package beside a disabled code holder is left as it was, whatever the bare slot holds', async (_order, packages) => {
+    // [#34440 contract review S2; #38753 (folded #38771), #32354] Beside rows
+    // bound to ONE enabled package (its row and a package-less row), with the
+    // disabled package holding the name only as code, every bare door answers
+    // as it does without the disabled package: the enabled package's row.
+    // FROM (`main` 8338d070, the CONTROL "left as it was"): every bare read
+    // answered 404, in both orders, with or without an environment item in
+    // the registry's bare slot. The answer is compared with the same fixture
+    // minus the disabled package's code item, so it can never pass on a 404.
+    it.each(ORDERS)('%s: one bound package beside a disabled code holder is served on every bare door, as without the disabled package, whatever the bare slot holds', async (_order, packages) => {
         for (const environmentItem of [false, true]) {
-            const host = setup();
-            for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
-            host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
-            for (const pkg of [OTHER_PKG, null]) await lay(host, 'pl_s2_dash', pkg);
-            if (environmentItem) host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'package-less row', widgets: [] } as any, 'name');
-            host.registry.disablePackage(PKG);
-            const read = await host.plain('dashboard', 'pl_s2_dash');
-            const layers = await host.layers('dashboard', 'pl_s2_dash');
-            const published = await host.published('dashboard', 'pl_s2_dash');
-            expect([environmentItem, read.status, layers.status, published.status], JSON.stringify([read.body, layers.body, published.body]))
-                .toEqual([environmentItem, 404, 404, 404]);
+            const answers = [];
+            for (const disabledShips of [true, false]) {
+                const host = setup();
+                for (const pkg of packages) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+                if (disabledShips) host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+                for (const pkg of [OTHER_PKG, null]) await lay(host, 'pl_s2_dash', pkg);
+                if (environmentItem) host.registry.registerItem('dashboard', { name: 'pl_s2_dash', label: 'package-less row', widgets: [] } as any, 'name');
+                host.registry.disablePackage(PKG);
+                const read = await host.plain('dashboard', 'pl_s2_dash');
+                const layers = await host.layers('dashboard', 'pl_s2_dash');
+                const published = await host.published('dashboard', 'pl_s2_dash');
+                answers.push([read.status, read.body?.item?.label, read.body?.packageId, layers.status, layers.body?.effective?.label, published.status, published.body?.label]);
+                if (disabledShips) noTrace([read, layers, published]);
+            }
+            expect([environmentItem, answers[0]], JSON.stringify(answers)).toEqual([environmentItem, [200, 'healthy row', OTHER_PKG, 200, 'healthy row', 200, 'healthy row']]);
+            expect([environmentItem, answers[0]]).toEqual([environmentItem, answers[1]]);
         }
     }, 60_000);
 });
@@ -1468,6 +1474,147 @@ describe('[#37915] RestServer: the history naming no package of a name only a di
             expect([again.status, again.body?.events?.length], JSON.stringify(again.body)).toEqual([200, 2]);
         } finally {
             await engine.destroy().catch(() => undefined);
+        }
+    }, 60_000);
+});
+
+/**
+ * [#38753 (folded #38769), ADR-0150 D3/D5, #32354] Rows bound to a disabled
+ * package D and to E, the only ENABLED package that ships the name: the bare
+ * read serves E and the bare publish save writes E's row, so the bare delete
+ * and the bare draft discard act at E's address, as without D, and D's rows
+ * stay byte-unchanged. FROM (`main` 8338d070, measured on this fixture, both
+ * save orders, D shipping the name in code or not): both refused `409
+ * RESOURCE_CONFLICT` naming D and E. The bare draft save still refuses
+ * naming both: its judgment sits in a file this change does not edit.
+ */
+describe('[#38753] RestServer: the bare delete and draft discard beside a disabled package\'s rows and the one enabled shipper', () => {
+    const lay = (host: ReturnType<typeof setup>, pkg: string, label: string, state: 'active' | 'draft') => (host.protocol as any).engine.insert('sys_metadata', {
+        type: 'dashboard', name: 'one_shipper_dash', package_id: pkg, state, scope: 'platform', strategy: 'merge', version: 1,
+        metadata: JSON.stringify({ name: 'one_shipper_dash', label, widgets: [] }),
+    });
+    const rowsOf = async (host: ReturnType<typeof setup>) => ((await (host.protocol as any).engine.find('sys_metadata', { where: { type: 'dashboard', name: 'one_shipper_dash' } })) as any[])
+        .map((row) => `${row.state}:${row.package_id}:${row.metadata}`).sort();
+    const boot = async (order: readonly string[], withD: boolean, disabledShips: boolean) => {
+        const host = setup();
+        for (const pkg of [PKG, OTHER_PKG]) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+        host.registry.registerItem('dashboard', { name: 'one_shipper_dash', label: 'healthy code', widgets: [] } as any, 'name', OTHER_PKG);
+        if (withD && disabledShips) host.registry.registerItem('dashboard', { name: 'one_shipper_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+        for (const state of ['active', 'draft'] as const) {
+            for (const pkg of order) if (withD || pkg !== PKG) await lay(host, pkg, `${pkg === PKG ? 'disabled' : 'healthy'} ${state}`, state);
+        }
+        host.registry.disablePackage(PKG);
+        return host;
+    };
+    const CELLS = (['disabled saved first', 'enabled saved first'] as const).flatMap((order) => [false, true].map((disabledShips) =>
+        [`${order}, D ${disabledShips ? 'ships the name in code' : 'holds rows only'}`, order === 'disabled saved first' ? [PKG, OTHER_PKG] : [OTHER_PKG, PKG], disabledShips] as const));
+
+    it.each(CELLS)('%s: the bare delete and the bare draft discard remove E\'s row and draft, as without D, and D\'s rows stay', async (_label, order, disabledShips) => {
+        const effects: Array<{ deleted: string[]; discarded: string[] }> = [];
+        for (const withD of [true, false]) {
+            const host = await boot(order, withD, disabledShips);
+            const read = await host.plain('dashboard', 'one_shipper_dash');
+            expect([withD, read.status, read.body?.item?.label], JSON.stringify(read.body)).toEqual([withD, 200, 'healthy active']);
+            const before = await rowsOf(host);
+            const discarded = await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'one_shipper_dash', state: 'draft' });
+            expect([withD, discarded?.success, String(discarded?.message)], JSON.stringify(discarded)).toEqual([withD, true, expect.stringContaining(`package=${OTHER_PKG}`)]);
+            const afterDiscard = await rowsOf(host);
+            const deleted = await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'one_shipper_dash' });
+            expect([withD, deleted?.success, String(deleted?.message)], JSON.stringify(deleted)).toEqual([withD, true, expect.stringContaining(`package=${OTHER_PKG}`)]);
+            const afterDelete = await rowsOf(host);
+            effects.push({
+                discarded: before.filter((row) => !afterDiscard.includes(row)),
+                deleted: afterDiscard.filter((row) => !afterDelete.includes(row)),
+            });
+            // D's rows, both states, byte-unchanged.
+            expect(afterDelete.filter((row) => row.includes(`:${PKG}:`)), 'D\'s rows').toEqual(before.filter((row) => row.includes(`:${PKG}:`)));
+        }
+        expect(effects[0], JSON.stringify(effects)).toEqual(effects[1]);
+        expect(effects[0].discarded.map((row) => row.split(':').slice(0, 2).join(':'))).toEqual([`draft:${OTHER_PKG}`]);
+        expect(effects[0].deleted.map((row) => row.split(':').slice(0, 2).join(':'))).toEqual([`active:${OTHER_PKG}`]);
+    }, 60_000);
+
+    it('CONTROL — a second enabled shipper: the bare delete and draft discard still refuse 409 naming the two enabled shippers, never D, and nothing is removed', async () => {
+        const THIRD_PKG = 'app.third_demo';
+        const host = await boot([PKG, OTHER_PKG], true, true);
+        host.registry.installPackage({ id: THIRD_PKG, name: THIRD_PKG, version: '1.0.0' } as any, 'code');
+        host.registry.registerItem('dashboard', { name: 'one_shipper_dash', label: 'third code', widgets: [] } as any, 'name', THIRD_PKG);
+        const before = await rowsOf(host);
+        for (const state of [undefined, 'draft'] as const) {
+            let refusal: any;
+            try { await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'one_shipper_dash', ...(state ? { state } : {}) }); } catch (error) { refusal = error; }
+            expect([state, refusal?.code, refusal?.status ?? refusal?.httpStatus], String(refusal?.message)).toEqual([state, 'RESOURCE_CONFLICT', 409]);
+            for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(String(refusal?.message)).toContain(pkg);
+            expect(String(refusal?.message)).not.toContain(PKG);
+        }
+        expect(await rowsOf(host)).toEqual(before);
+    }, 60_000);
+
+    /**
+     * [#38753 (folded delete-receipt finding), ADR-0150 D3, #32354] The
+     * receipts of those writes say what the read naming no package serves
+     * once they land, so a disabled package's row is no remaining overlay and
+     * is never named: each receipt reads as it reads without D (its `[seq=N]`
+     * aside), the delete naming E and the no-op repeats included. FROM (`main`
+     * 645e6b15 with the re-address above): the delete answered "still carries
+     * another overlay: its row bound to package 'D' remains", and the repeats
+     * "so nothing was deleted (discarded): its row (draft) bound to package
+     * 'D' remains".
+     */
+    const receiptsOf = async (host: ReturnType<typeof setup>, packageId: string | undefined): Promise<string[]> => {
+        const named = packageId === undefined ? {} : { packageId };
+        const receipts: string[] = [];
+        for (const request of [{ state: 'draft' }, {}, { state: 'draft' }, {}]) {
+            const answer = await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'one_shipper_dash', ...named, ...request });
+            receipts.push(`${answer?.success}:${answer?.reset}:${String(answer?.message).replace(/ \[seq=\d+\]$/, '')}`);
+        }
+        return receipts;
+    };
+    it.each(CELLS)('%s: the delete and discard receipts, bare and naming E, read as without D and never name D', async (_label, order, disabledShips) => {
+        for (const packageId of [undefined, OTHER_PKG]) {
+            const answers: string[][] = [];
+            for (const withD of [true, false]) answers.push(await receiptsOf(await boot(order, withD, disabledShips), packageId));
+            expect([packageId, answers[0]], JSON.stringify(answers)).toEqual([packageId, answers[1]]);
+            expect(answers[0].join('\n')).not.toContain(PKG);
+            expect(answers[0][1], 'the delete removed E\'s row').toContain(`package=${OTHER_PKG}`);
+        }
+    }, 60_000);
+});
+
+/**
+ * [#38753 (folded delete-receipt finding), ADR-0150 D2/D3, #32354] One
+ * enabled package E's row (beside a package-less row or not) of a name a
+ * DISABLED package ships in code only: the delete of E's row, bare or naming
+ * E, says what is left as it says without the disabled package's code item.
+ * A disabled package's code is no artifact default a delete resets to, and
+ * its row is no remaining overlay. FROM (`main` 645e6b15): "Customization
+ * overlay deleted (package=E) — reset to artifact default" (or "still carries
+ * another overlay"), where without the disabled code the same delete answers
+ * "it no longer exists" (or "and it still exists").
+ */
+describe('[#38753] RestServer: the delete receipt beside a disabled package that ships the name in code only', () => {
+    const lay = (host: ReturnType<typeof setup>, pkg: string | null) => (host.protocol as any).engine.insert('sys_metadata', {
+        type: 'dashboard', name: 'code_only_dash', package_id: pkg, state: 'active', scope: 'platform', strategy: 'merge', version: 1,
+        metadata: JSON.stringify({ name: 'code_only_dash', label: pkg === null ? 'package-less row' : 'healthy row', widgets: [] }),
+    });
+    const receiptOf = async (packagelessRow: boolean, disabledShips: boolean, packageId: string | undefined): Promise<string> => {
+        const host = setup();
+        for (const pkg of [PKG, OTHER_PKG]) host.registry.installPackage({ id: pkg, name: pkg, version: '1.0.0' } as any, 'code');
+        if (disabledShips) host.registry.registerItem('dashboard', { name: 'code_only_dash', label: 'disabled code', widgets: [] } as any, 'name', PKG);
+        await lay(host, OTHER_PKG);
+        if (packagelessRow) await lay(host, null);
+        host.registry.disablePackage(PKG);
+        const answer = await (host.protocol as any).deleteMetaItem({ type: 'dashboard', name: 'code_only_dash', ...(packageId === undefined ? {} : { packageId }) })
+            .catch((error: any) => ({ refused: `${error?.code}:${error?.message}` }));
+        return answer?.refused ?? `${answer?.success}:${answer?.reset}:${String(answer?.message).replace(/ \[seq=\d+\]$/, '')}`;
+    };
+    it.each([[false], [true]] as const)('package-less row %s: the delete of E\'s row reads as without the disabled code item', async (packagelessRow) => {
+        for (const packageId of [undefined, OTHER_PKG]) {
+            const withD = await receiptOf(packagelessRow, true, packageId);
+            const withoutD = await receiptOf(packagelessRow, false, packageId);
+            expect([packageId, withD]).toEqual([packageId, withoutD]);
+            expect(withD).toContain(`package=${OTHER_PKG}`);
+            expect(withD).not.toContain('artifact default');
         }
     }, 60_000);
 });
