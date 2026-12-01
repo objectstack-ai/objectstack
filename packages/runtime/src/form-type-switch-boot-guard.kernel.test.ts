@@ -25,7 +25,8 @@
  *     hears of the older one first, and a fresh store carries both markers;
  *  9. the guard is not SQL-only: an in-memory store born here boots, one
  *     restored with rows is refused;
- * 10. a plugin that takes the guard's name replaces it on the kernel, which is
+ * 10. a composition that stores metadata and registers no ledger is refused;
+ * 11. a plugin that takes the guard's name replaces it on the kernel, which is
  *     why the host refuses that composition before it starts.
  */
 
@@ -127,8 +128,10 @@ interface BootOptions {
    * `use()`d first, so only the app's declared ordering holds its seed back.
    */
   seed?: boolean;
-  /** The organization-ownership guard too, as `os serve` composes both. */
+  /** The organization-ownership guard too, `use()`d after this one, so only the declared ordering judges it first. */
   ownership?: boolean;
+  /** Leave the platform objects out: a composition with no `sys_migration` ledger. */
+  noLedger?: boolean;
   /** Plugins `use()`d last, as a stack's own `plugins` are. */
   late?: unknown[];
   driver?: unknown;
@@ -147,11 +150,11 @@ async function boot(file: string | null, opts: BootOptions = {}): Promise<{ kern
     useNullAsDefault: true,
   })) as never));
   await kernel.use(new ObjectQLPlugin());
-  if (opts.ownership) await kernel.use(new OrganizationOwnershipBootGuardPlugin());
   const guard = opts.guard ?? 'serve';
   if (guard === 'serve') await kernel.use(new FormTypeSwitchBootGuardPlugin());
   if (guard === 'birth') await kernel.use(new FormTypeSwitchBirthMarkerPlugin());
-  await kernel.use(new PlatformObjectsPlugin() as never);
+  if (opts.ownership) await kernel.use(new OrganizationOwnershipBootGuardPlugin());
+  if (!opts.noLedger) await kernel.use(new PlatformObjectsPlugin() as never);
   for (const plugin of opts.late ?? []) await kernel.use(plugin as never);
   try {
     await kernel.bootstrap();
@@ -325,6 +328,21 @@ describe('not limited to SQL stores: a stored form is a sys_metadata row on what
     const { kernel, error } = await boot(null, { driver });
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
     expect(kernel.getState()).not.toBe('running');
+  });
+});
+
+describe('what the guard can and cannot judge', () => {
+  it('a composition that stores metadata and registers no ledger has no switch record to read: refused', async () => {
+    const file = databaseFile();
+    const { kernel, error } = await boot(file, { noLedger: true });
+    expect(refusalIn(error)?.reason, String(error)).toBe('no-ledger');
+    expect(kernel.getState()).not.toBe('running');
+  });
+
+  it('a kernel with no engine has no database to judge: the guard and the birth half do nothing', async () => {
+    const noEngine = { getService: () => { throw new Error('service objectql is not registered'); } } as never;
+    await expect(new FormTypeSwitchBootGuardPlugin().start(noEngine)).resolves.toBeUndefined();
+    await expect(new FormTypeSwitchBirthMarkerPlugin().start(noEngine)).resolves.toBeUndefined();
   });
 });
 
