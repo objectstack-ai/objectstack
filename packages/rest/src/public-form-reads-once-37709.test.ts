@@ -54,10 +54,15 @@ const SLUG = 'contact-37709';
 const body = { type: 'simple', sections: [{ fields: ['name'] }], sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` } };
 const INQUIRY = { name: OBJECT, label: 'Inquiry', fields: { name: { name: 'name', type: 'text' as const, label: 'Name' } } };
 
-/** The two shapes a first-party form takes: an authored `form` item, an old-shape container's `formViews` entry. */
+/**
+ * The two shapes a first-party form takes: an authored `form` item, an
+ * old-shape container's `formViews` entry. [ADR-0159 D7] On 19 the projection
+ * serves no content, so the old shape's form is served by no read: the
+ * by-name `form` read answers no item and the door 404.
+ */
 const SHAPES = {
-  'an authored `form` item': { forms: [{ name: NAME, object: OBJECT, label: 'Contact us', ...body }] },
-  'an old-shape `formViews` entry': { views: [{ object: OBJECT, formViews: { contact: { ...body, data: { provider: 'object', object: OBJECT } } } }] },
+  'an authored `form` item': { ships: { forms: [{ name: NAME, object: OBJECT, label: 'Contact us', ...body }] }, served: true },
+  'an old-shape `formViews` entry': { ships: { views: [{ object: OBJECT, formViews: { contact: { ...body, data: { provider: 'object', object: OBJECT } } } }] }, served: false },
 } as const;
 
 function mockServer() {
@@ -163,13 +168,17 @@ describe('[ADR-0159 D5, D6] one form request reads the `view` list once and each
     return b;
   };
 
-  describe.each(Object.entries(SHAPES))('the form is %s', (_shape, ships) => {
+  describe.each(Object.entries(SHAPES))('the form is %s', (_shape, { ships, served }) => {
     it('a by-name `form` read: the `view` list once, each type\'s stored rows once, and the rows of the name once', async () => {
       const b = await booted(ships);
       let answer: any;
       const reads = await b.counted(async () => { answer = await b.byName(); });
-      expect(answer?.item?.name).toBe(NAME);
-      expect(answer?.item?._packageId).toBe(BASE);
+      if (served) {
+        expect(answer?.item?.name).toBe(NAME);
+        expect(answer?.item?._packageId).toBe(BASE);
+      } else {
+        expect(answer?.item).toBeUndefined();
+      }
       expect(reads.lists).toEqual({ 'form:effective': 1, 'view:effective': 1 });
       expect(reads.rows).toEqual(ONCE);
       // The generic by-name read: its own row read, predicated on the name.
@@ -180,7 +189,7 @@ describe('[ADR-0159 D5, D6] one form request reads the `view` list once and each
       const b = await booted(ships);
       let answer: any;
       const reads = await b.counted(async () => { answer = await b.door(); });
-      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(served ? 200 : 404);
       expect(reads.lists).toEqual({
         'view:effective': 1, 'form:effective': 1, 'form:per-package': 1, 'view:per-package': 1,
       });
@@ -200,7 +209,7 @@ describe('[ADR-0159 D5, D6] one form request reads the `view` list once and each
       b.protocol.readFormRequest = undefined;
       let answer: any;
       const reads = await b.counted(async () => { answer = await b.door(); });
-      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(served ? 200 : 404);
       // The `view` list twice: the door's own read, and the `form` list's step 2.
       expect(reads.lists['view:effective']).toBe(2);
       // The `view` rows: the `view` list, the `form` list's scope, the unreadable bodies, the per-package
