@@ -520,6 +520,12 @@ member `IApprovalService.getRecordLocks`, and an approvals service without it
 answers `501`. A list that edits in place reads it when a cell is first
 selected, and holds an edit asked before the answer arrives until it does.
 
+These two reads answer for approvals alone. Whether a record is locked by
+either lock, its closed state (`closedStates`) or an approval, is the data
+layer's read, `GET /api/v1/data/:object/:id/lock` and
+`POST /api/v1/data/:object/locks` ([Record locks](/docs/api/data-api#record-locks)),
+which also says which lock holds it.
+
 Only `approvers` is required on the node; everything else has a default
 (`behavior: 'first_response'`, `lockRecord: true`, `maxRevisions: 3`).
 
@@ -1836,8 +1842,10 @@ left no marks, and is not held between its steps.
 
 The approvals-family lock read (`getRecordLock`, above) answers for a pending
 request only: in a passage it answers `{ "locked": false }` while an edit is
-refused `409 RECORD_LOCKED`. A page that offers an edit in a passage learns of
-the hold from the refusal.
+refused `409 RECORD_LOCKED`. The data layer's lock read
+(`GET /api/v1/data/:object/:id/lock`, [Record locks](/docs/api/data-api#record-locks))
+answers the hold in a passage too, as `lockReason: "approval"`, beside the
+closed-state lock, so a page that offers an edit can learn of the hold before the save.
 
 ## Why
 
