@@ -25,6 +25,7 @@ export type CellReadOnlyKind =
   | 'viewOff'
   | 'objectReadOnly'
   | 'noPermission'
+  | 'closedLocked'
   | 'approvalLocked'
   | 'noRecordPermission';
 
@@ -38,6 +39,7 @@ export function readOnlyReasonText(kind: CellReadOnlyKind, t: (key: string) => s
     case 'viewOff': return t('grid.readOnlyReason.viewOff');
     case 'objectReadOnly': return t('grid.readOnlyReason.objectReadOnly');
     case 'noPermission': return t('grid.readOnlyReason.noPermission');
+    case 'closedLocked': return t('grid.readOnlyReason.closedLocked');
     case 'approvalLocked': return t('grid.readOnlyReason.approvalLocked');
     case 'noRecordPermission': return t('grid.readOnlyReason.noRecordPermission');
   }
@@ -68,6 +70,12 @@ export interface CellReadOnlyInputs {
   objectEditable: boolean;
   /** The reader's `update` grant on the object. */
   canUpdate: boolean;
+  /**
+   * The record is closed (ADR-0162): its own declared closed state, or its
+   * master's for a master-detail line. Said before an approval's hold: a
+   * record both closed and held reads as closed.
+   */
+  closedLocked?: boolean;
   /** The record is held by an approval that locks it. */
   approvalLocked: boolean;
   /** The server's record-grained `update` verdict for this row; `undefined` while unknown. */
@@ -88,6 +96,7 @@ export function cellReadOnlyKind(inputs: CellReadOnlyInputs): CellReadOnlyKind |
   if (!inputs.canUpdate) return 'noPermission';
   if (!inputs.objectEditable) return 'objectReadOnly';
   if (!inputs.gridEditable) return 'viewOff';
+  if (inputs.closedLocked) return 'closedLocked';
   if (inputs.approvalLocked) return 'approvalLocked';
   if (inputs.recordUpdate === false) return 'noRecordPermission';
   return null;

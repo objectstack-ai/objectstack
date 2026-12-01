@@ -1,0 +1,309 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#38988, ADR-0162 Execution item 8] A top-level fan-out: the cells the
+ * time-based reading of #38691 did not reach.
+ *
+ * #38691 reads a terminal run by the steps it logged by its end: a step
+ * completed after the run's `completedAt` is another branch's, which the
+ * engine did not stop when the run ended. Three readings did not apply it:
+ *
+ *  - a suspension held in memory (`suspendedRunStore: 'memory'`) was the live
+ *    log, so a run cancelled where it waited carried the other branch's steps,
+ *    logged before its end (the engine now copies it at the pause);
+ *  - a run that reached an `end` (`completed` or `refused`) passed every
+ *    successful step, a late one included: a `refused` end unwinds the fan-out
+ *    as a failure does, and the other branches go on;
+ *  - the routed-failure reading takes a failure another branch logged after the
+ *    run had ended for one the flow went on from. That reading is held for
+ *    the maintainer's ruling (the last describe records it as it stands).
+ *
+ * Real kernel, real ObjectQL engine, real automation engine, real approval
+ * node, driver-sql on better-sqlite3 `:memory:`.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
+import { ApprovalService } from './approval-service.js';
+import { registerApprovalNode } from './approval-node.js';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { SysApprovalAction } from './sys-approval-action.object.js';
+import { SysApprovalApprover } from './sys-approval-approver.object.js';
+import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
+import { SysApprovalToken } from './sys-approval-token.object.js';
+
+const ORG = 'org_default';
+const SYS = { isSystem: true } as const;
+const asPerson = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
+
+const text = (name: string) => ({ name, type: 'text' as const });
+const PLATFORM_GLOBAL = { enabled: false };
+const authzObjects = [
+  { owner: '@objectstack/plugin-auth', def: { name: 'sys_user', label: 'User', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, email: text('email') } } },
+  { owner: '@objectstack/plugin-auth', def: { name: 'sys_member', label: 'Member', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), organization_id: text('organization_id'), role: text('role') } } },
+  { owner: '@objectstack/plugin-security', def: { name: 'sys_user_position', label: 'User Position', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), position: text('position'), organization_id: text('organization_id') } } },
+  { owner: '@objectstack/plugin-security', def: { name: 'sys_user_permission_set', label: 'User Permission Set', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), permission_set: text('permission_set'), organization_id: text('organization_id') } } },
+] as const;
+
+const statusField = {
+  name: 'approval_status', type: 'select' as const, defaultValue: 'draft',
+  options: ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'].map((value) => ({ label: value, value })),
+};
+const fields = { name: text('name'), approval_status: statusField, stage: text('stage') };
+/** Closes on its approval's outcome, both ways. */
+const invoice = { name: 'crm_invoice', label: 'Invoice', fields, closedStates: { approval_status: ['approved', 'rejected'] } };
+
+const step = (id: string, approver: string, extra: Record<string, unknown> = {}) => ({
+  id, type: 'approval', label: id,
+  config: { approvers: [{ type: 'user', value: approver }], approvalStatusField: 'approval_status', ...extra },
+});
+const mark = (id: string) => ({ id, type: 'mark', label: id });
+const START = { id: 'start', type: 'start', label: 'Start' };
+const END = { id: 'end', type: 'end', label: 'End' };
+const edge = (source: string, target: string, label?: string, type?: string) =>
+  ({ id: `${source}_${target}_${label ?? type ?? ''}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
+const flow = (name: string, nodes: unknown[], edges: unknown[], extra: Record<string, unknown> = {}) =>
+  ({ name, label: name, type: 'autolaunched', nodes: [START, ...nodes, END], edges, ...extra });
+/** `a` then `b`, each step's reject edge to the end. */
+const decided = (a: string, b: string) => [edge(a, b, 'approve'), edge(a, 'end', 'reject')];
+
+const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
+const sub = (id: string, flowName: string) => ({ id, type: 'subflow', label: id, config: { flowName } });
+
+const REFUSE = { id: 'refuse', type: 'end', label: 'Refuse', config: { outcome: 'refused', message: 'Refused' } };
+
+const FLOWS = [
+  // A child whose one node takes its time: the branch that calls it finishes late.
+  flow('child_slow', [mark('slow')], [edge('start', 'slow'), edge('slow', 'end')]),
+  flow('child_one_step', [step('only', 'approver')], [edge('start', 'only'), edge('only', 'end', 'approve'), edge('only', 'end', 'reject')]),
+  // The control of #38691, on the memory store: a run parked at `mid` while `note` is logged after it, then cancelled.
+  flow('fork_parked', [mark('fork'), sub('mid', 'child_one_step'), mark('note'), step('second', 'approver2')],
+    [edge('start', 'fork'), edge('fork', 'mid'), edge('fork', 'note'), edge('note', 'end'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // After the only step `fork` fans out: `note` reaches a refusing end; `mid` calls
+  // the slow child and ends, finishing after the run was refused.
+  flow('fork_refuse', [step('first', 'approver'), mark('fork'), sub('mid', 'child_slow'), mark('note'), REFUSE],
+    [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+      edge('fork', 'mid'), edge('fork', 'note'), edge('mid', 'end'), edge('note', 'refuse')]),
+  // After the first step `fork` fans out: `note` reaches a refusing end; `late`
+  // fails, unrouted, between the two steps, after the run was refused.
+  flow('fork_refuse_fail', [step('first', 'approver'), mark('fork'), mark('note'), mark('late'), step('second', 'approver2'), REFUSE],
+    [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+      edge('fork', 'note'), edge('fork', 'late'), edge('note', 'refuse'), edge('late', 'second'), ...decided('second', 'end')]),
+  // After the first step `fork` fans out: `note`, on the way to the end, fails
+  // unrouted and ends the run; `late`, between the two steps, fails after it.
+  // Only the late branch could have led to `second`.
+  flow('fork_fail_both', [step('first', 'approver'), mark('fork'), mark('note'), mark('late'), step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+      edge('fork', 'note'), edge('fork', 'late'), edge('note', 'end'), edge('late', 'second'), ...decided('second', 'end')]),
+];
+
+/** One composition of the approvals plugin over a real automation engine. */
+interface Harness {
+  ql: ObjectQL;
+  automation: AutomationEngine;
+  svc: ApprovalService;
+  /** What runs while a node of type `mark` executes, by id: inside the passage that reached it. */
+  during: Map<string, () => Promise<void>>;
+  shutdown: () => Promise<void>;
+}
+
+async function boot(automationOptions: ConstructorParameters<typeof AutomationServicePlugin>[0] = {}): Promise<Harness> {
+  const during = new Map<string, () => Promise<void>>();
+  const kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+  await kernel.use(new ObjectQLPlugin());
+  await kernel.use(new AutomationServicePlugin(automationOptions));
+  await kernel.bootstrap();
+  const ql = kernel.getService<ObjectQL>('objectql');
+  const automation = kernel.getService<AutomationEngine>('automation');
+
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  await driver.connect();
+  ql.registerDriver(driver, true);
+  for (const def of [invoice, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+    ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+  }
+  for (const o of authzObjects) ql.registry.registerObject(o.def as any, o.owner);
+  ql.registry.registerObject(
+    { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: text('name'), slug: text('slug') } } as any,
+    '@objectstack/plugin-auth',
+  );
+  await ql.syncSchemas();
+  await ql.insert('sys_organization', { id: ORG, name: 'Default Organization', slug: 'default' }, { context: SYS });
+  for (const id of ['owner', 'approver', 'approver2']) {
+    await ql.insert('sys_user', { id, email: `${id}@example.test` }, { context: SYS });
+    await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG, role: 'member' }, { context: SYS });
+  }
+  const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+  const svc = new ApprovalService({ engine: ql, logger: quiet as any });
+  svc.noteSweepClockScheduled();
+  svc.attachMessaging({ emit: async () => {} } as any);
+  svc.attachAutomation(automation as any);
+  registerApprovalNode(automation as any, svc, quiet as any);
+  (automation as any).registerNodeExecutor({
+    type: 'mark',
+    descriptor: { type: 'mark', supportsPause: false },
+    async execute(node: any) {
+      await during.get(node.id)?.();
+      return { success: true };
+    },
+  });
+  for (const f of FLOWS) automation.registerFlow(f.name, f as any);
+  return { ql, automation, svc, during, shutdown: async () => { try { await kernel.shutdown(); } catch { /* noop */ } } };
+}
+
+/** The reading helpers of #38691's suite, over one harness. */
+function helpers(h: Harness) {
+  const { ql, automation, svc } = h;
+  const read = async (object: string, id: string) => (await ql.find(object, { where: { id }, context: SYS }))[0];
+  const field = async (object: string, id: string) => (await read(object, id))?.approval_status;
+  const requestsOn = async (id: string) =>
+    (await ql.find('sys_approval_request', { where: { record_id: id }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS })) as any[];
+  const marks = async (id: string) => (await requestsOn(id)).map((r) => r.unjudged_since != null);
+  const timeline = async (requestId: string) =>
+    (await ql.find('sys_approval_action', { where: { request_id: requestId }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS }) as any[])
+      .map((a) => [a.action, a.actor_id ?? null, a.comment ?? null]);
+  const seed = (object: string, id: string) =>
+    ql.insert(object, { id, name: id, organization_id: ORG }, { context: { isSystem: true, tenantId: ORG } });
+  const start = async (name: string, object: string, id: string) => {
+    await seed(object, id);
+    return automation.execute(name, { object, record: await read(object, id), userId: 'owner' } as any) as Promise<any>;
+  };
+  const decide = async (id: string, decision: 'approve' | 'reject', who: string) =>
+    svc.decide(String((await requestsOn(id)).find((r) => r.status === 'pending').id), { decision, actorId: who, ...(decision === 'reject' ? { comment: 'no' } : {}) } as any, asPerson(who));
+  const settle = <T>(p: Promise<T>) => p.then((v) => ({ ok: v as T }), (e: any) => ({ error: e as Error }));
+  /** Run `fn` with no door judging: the shape a process that died after the door's own action leaves. */
+  const withoutDoor = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const judge = (svc as any).judgeApprovalAfterDoor;
+    (svc as any).judgeApprovalAfterDoor = async () => 'undetermined';
+    try { return await fn(); } finally { (svc as any).judgeApprovalAfterDoor = judge; }
+  };
+  /** The run carrying `id`'s first request, once every branch of it has logged `until`. */
+  const settled = async (id: string, until: string) => {
+    const [first] = await requestsOn(id);
+    const runId = String(first.record_run_id);
+    for (let i = 0; i < 100; i++) {
+      const run: any = await automation.getRun(runId);
+      if (run?.steps?.some((s: any) => s.nodeId === until)) return { first, runId, run };
+      await sleep(20);
+    }
+    throw new Error(`the run '${runId}' never logged '${until}'`);
+  };
+  /** Hide `childId`'s row, as a trimmed history leaves it. */
+  const trim = (childId: string) => {
+    const real = automation.getRun.bind(automation);
+    (automation as any).getRun = async (id: string, options?: { strict?: boolean }) => (id === childId ? null : real(id, options));
+  };
+  return { field, requestsOn, marks, timeline, start, decide, settle, withoutDoor, settled, trim };
+}
+
+describe('[#38988] a suspension held in memory: a run cancelled where it waited is read where it parked', () => {
+  let h: Harness;
+  beforeEach(async () => { h = await boot({ suspendedRunStore: 'memory' }); });
+  afterEach(async () => { await h?.shutdown(); });
+
+  it('the memory store: the cancelled run ends at the node it parked at, and the approval is placed there', async () => {
+    const { requestsOn, settled, decide, withoutDoor, settle, timeline, start } = helpers(h);
+    h.during.set('note', () => sleep(40));
+    await start('fork_parked', 'crm_invoice', 'i_parked');
+    const [child] = await requestsOn('i_parked');
+    const rootId = String(child.record_run_id);
+    const { run: paused } = await settled('i_parked', 'note');
+    expect(paused.steps.map((s: any) => s.nodeId).slice(-2), 'while parked, the other branch is logged after the pause').toEqual(['mid', 'note']);
+    await h.automation.cancelRun(rootId);
+    const cancelled: any = await h.automation.getRun(rootId);
+    expect(cancelled.status).toBe('cancelled');
+    expect(cancelled.steps.map((s: any) => s.nodeId).at(-1), 'the log as at the pause').toBe('mid');
+    await withoutDoor(() => settle(decide('i_parked', 'approve', 'approver')));
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+    const reqs = await requestsOn('i_parked');
+    expect((await timeline(String(reqs.at(-1).id))).at(-1)![2]).toMatch(new RegExp(`its run '${rootId}' ended cancelled at node 'mid', between two steps`));
+  });
+});
+
+describe('[#38988] a refused fan-out run: a step another branch completed after the refusal is not passed', () => {
+  let h: Harness;
+  beforeEach(async () => { h = await boot(); });
+  afterEach(async () => { await h?.shutdown(); });
+
+  it('a refused run: a step another branch completed after the refusal is not one the run went past', async () => {
+    const { start, decide, withoutDoor, settle, settled, trim, field, marks } = helpers(h);
+    await start('fork_refuse', 'crm_invoice', 'i_refuse');
+    h.during.set('slow', () => sleep(120));
+    await withoutDoor(() => settle(decide('i_refuse', 'approve', 'approver')));
+    const { run } = await settled('i_refuse', 'mid');
+    expect(run.status).toBe('refused');
+    const mid = run.steps.at(-1);
+    expect(mid.nodeId).toBe('mid');
+    expect(Date.parse(mid.completedAt), 'completed after the run was refused').toBeGreaterThan(Date.parse(run.completedAt));
+    trim(String(mid.childRunIds[0]));
+
+    expect((await h.svc.reconcileMarkedApprovals()).judged, 'within the bound: nothing speaks for the child').toEqual({ undetermined: 1 });
+    expect(await field('crm_invoice', 'i_refuse')).toBe('pending');
+    expect(await marks('i_refuse')).toEqual([true]);
+  });
+});
+
+/**
+ * Held out of this change: the routed-failure reading still takes a failure
+ * another branch logged after the run had ended for one the flow went on
+ * from. Ignoring it would make the reconciler agree with the door below,
+ * `approved`, while the late branch was the only one that could have led to
+ * the next step, which was never asked. Whether a step that can follow from a
+ * branch still open at the run's end counts as between two steps is the
+ * maintainer's to rule. These pins record the reading as it stands, and are
+ * expected to change with that ruling.
+ */
+describe('[#38988, held] a failure another branch logged after the run ended: the reading as it stands', () => {
+  let h: Harness;
+  beforeEach(async () => { h = await boot(); });
+  afterEach(async () => { await h?.shutdown(); });
+
+  it('fork_fail_both: the door writes approved, the reconciler recalled, and the next step is never asked', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('note', async () => { await sleep(30); throw new Error('note failed'); });
+    h.during.set('late', async () => { await sleep(120); throw new Error('late failed'); });
+
+    // The reconciler, reading the whole stored log.
+    await start('fork_fail_both', 'crm_invoice', 'i_both_rec');
+    await withoutDoor(() => settle(decide('i_both_rec', 'approve', 'approver')));
+    const rec = await settled('i_both_rec', 'late');
+    expect(rec.run.status).toBe('failed');
+    expect(rec.run.steps.map((s: any) => [s.nodeId, s.status]).slice(-2)).toEqual([['note', 'failure'], ['late', 'failure']]);
+    expect(Date.parse(rec.run.steps.at(-1).completedAt), 'failed after the run ended').toBeGreaterThan(Date.parse(rec.run.completedAt));
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    // The door, judging as the failure ends the run.
+    await start('fork_fail_both', 'crm_invoice', 'i_both_door');
+    await settle(decide('i_both_door', 'approve', 'approver'));
+    await settled('i_both_door', 'late');
+
+    expect(await field('crm_invoice', 'i_both_rec'), 'the reconciler').toBe('recalled');
+    expect(await field('crm_invoice', 'i_both_door'), 'the door').toBe('approved');
+    for (const id of ['i_both_rec', 'i_both_door']) {
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+    }
+    const why = String((await timeline(String(rec.first.id))).at(-1)![2]);
+    expect(why, 'the reconciler names the late branch').toMatch(/its node 'late' failed between two steps/);
+  });
+
+  it('a refused run: a failure another branch logged after the refusal is read as one the flow went on from', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    await start('fork_refuse_fail', 'crm_invoice', 'i_refuse_fail');
+    h.during.set('late', async () => { await sleep(120); throw new Error('late failed'); });
+    await withoutDoor(() => settle(decide('i_refuse_fail', 'approve', 'approver')));
+    const { run, first } = await settled('i_refuse_fail', 'late');
+    expect(run.status).toBe('refused');
+    const late = run.steps.at(-1);
+    expect([late.nodeId, late.status]).toEqual(['late', 'failure']);
+    expect(Date.parse(late.completedAt), 'failed after the run was refused').toBeGreaterThan(Date.parse(run.completedAt));
+
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+    expect(await field('crm_invoice', 'i_refuse_fail')).toBe('recalled');
+    expect((await requestsOn('i_refuse_fail')).length, 'no later step opened').toBe(1);
+    const why = String((await timeline(String(first.id))).at(-1)![2]);
+    expect(why, 'the late branch is named').toMatch(/its node 'late' failed between two steps/);
+  });
+});

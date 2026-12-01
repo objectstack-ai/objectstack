@@ -1921,11 +1921,15 @@ const REACHED_AN_END: ReadonlySet<string> = new Set(['completed', 'refused']);
  * unrouted failure is the last step a run logs, and a run that was cancelled,
  * failed by a child's failure or settled as unresumable logs nothing after
  * the node it stood on, so the last step names that node; an earlier failure
- * that the flow routed on is not where the run stopped. Two failures log no
- * step for the node the run died on: the engine's re-entry guard, and a
- * suspension refused inside a region. There the last step logged is the node
- * before it, and the run is placed by that node. `undefined` for a run that
- * reached an `end` ({@link REACHED_AN_END}).
+ * that the flow routed on is not where the run stopped. That sentence rests
+ * on the engine writing such a run from its suspension as it was at the
+ * pause: a durable store copies the run as it saves it, and a suspension held
+ * in memory is copied at the pause too (#38988). Steps another branch of a
+ * fan-out logged during the pause are in the run's live log, never in the one
+ * it ends with. Two failures log no step for the node the run died on: the
+ * engine's re-entry guard, and a suspension refused inside a region. There
+ * the last step logged is the node before it, and the run is placed by that
+ * node. `undefined` for a run that reached an `end` ({@link REACHED_AN_END}).
  *
  * [#38691] "The last step" is a convention of log order, and a top-level
  * fan-out breaks it: the engine runs a node's unconditional out-edges
@@ -1933,7 +1937,12 @@ const REACHED_AN_END: ReadonlySet<string> = new Set(['completed', 'refused']);
  * appending their steps to the run's log after the run has ended. So the
  * steps read here are those the run logged by its end, `endedAt` (its
  * `completedAt`; {@link loggedAfterEnd}); a step completed after it is
- * another branch's, and never where the run stood.
+ * another branch's, and never where the run stood. A late step is left out
+ * wherever it sits in the log, and where every step is late (which one clock
+ * does not produce: see {@link loggedAfterEnd}) the whole log is read, so the
+ * run is still placed. {@link childRunsOf} leaves late steps out the same way
+ * and has no such fallback: there a log of late steps only passes no step,
+ * which errs toward undetermined.
  */
 function stopOf(
   log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown; completedAt?: unknown }>,
@@ -1955,6 +1964,16 @@ function stopOf(
  * (see {@link stopOf}). Strictly after: a step completed within the same
  * millisecond as the run is read as the run's, as every step was before, and
  * a run or step with no readable instant has nothing logged after its end.
+ *
+ * [#38988] It assumes both instants come from one clock that does not step
+ * back: each is the `new Date()` of the process that wrote it. A step the run
+ * really logged reads as late only when the wall clock steps back between the
+ * step and the run's end, or when another process writes the end (a cancel, a
+ * child's failure or an unresumable settle of a run another instance parked)
+ * with a clock behind by more than the run was parked. Then the readers
+ * place the run at an earlier node and pass fewer steps, toward undetermined.
+ * The plugin relies on the same clock where it compares a run's end with when
+ * a request opened.
  */
 function loggedAfterEnd(step: { completedAt?: unknown } | null | undefined, ended: number): boolean {
   const at = instantOf(step?.completedAt);
@@ -2140,7 +2159,11 @@ interface ChildRunRef {
  * the visit is over and every child of it has ended. The convention is one of
  * log order: in a top-level fan-out a later step can be another branch's, so
  * a step a terminal run completed after its end, `endedAt`, is no later step
- * ({@link loggedAfterEnd}, #38691). Two things are never passed:
+ * ({@link loggedAfterEnd}, #38691). Nor is such a step passed itself, on a
+ * run that reached an end included (#38988): an `end` that refuses unwinds
+ * the fan-out as a failure does, and the other branches go on, so the end the
+ * run reached says nothing of a step completed after it. Two things are never
+ * passed:
  *
  *  - the latest visit of the node a paused run is parked at (`parkedAt`),
  *    whatever was logged after it: a step on another branch of the flow can
@@ -2162,7 +2185,8 @@ function childRunsOf(
   while (lastInRun >= 0 && loggedAfterEnd(steps[lastInRun], ended)) lastInRun -= 1;
   steps.forEach((s, i) => {
     if (!Array.isArray(s?.childRunIds)) return;
-    const passed = speaks && s.status === 'success' && i !== parkedVisit && (reachedAnEnd || i < lastInRun);
+    const passed = speaks && s.status === 'success' && i !== parkedVisit && !loggedAfterEnd(s, ended)
+      && (reachedAnEnd || i < lastInRun);
     for (const id of s.childRunIds) {
       if (typeof id !== 'string' || !id) continue;
       out.push({ id, item: s.nodeType === 'map', passed });
