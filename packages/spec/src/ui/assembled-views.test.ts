@@ -27,6 +27,7 @@ import {
   AssembledViewArtifactSchema,
   partitionAssembledViewArtifacts,
   expandViewContainer,
+  expandServedViewContainer,
 } from './index';
 import { ObjectStackDefinitionSchema } from '../stack.zod';
 
@@ -116,8 +117,11 @@ describe('partitionAssembledViewArtifacts — re-aggregation where a container e
     expect(folded.sort()).toEqual(['account.default']);
   });
 
-  it('[ADR-0159 D7] an old-shape container expands to its lists only — its `form` is not served', () => {
-    expect(expandViewContainer('account', OLD_SHAPE_CONTAINER).map((v) => v.name)).toEqual(['account.default']);
+  it('[ADR-0159 D7] an old-shape container is SERVED as its lists only — its `form` is not served', () => {
+    expect(expandServedViewContainer('account', OLD_SHAPE_CONTAINER).map((v) => v.name)).toEqual(['account.default']);
+    // …while the raw expansion still sees the stored form: the replacement
+    // check and the stored-form ceremony read a stored container through it.
+    expect(expandViewContainer('account', OLD_SHAPE_CONTAINER).map((v) => v.name)).toEqual(['account.default', 'account.form']);
   });
 
   it('keeps a standalone ViewItem — no container to re-aggregate from', () => {

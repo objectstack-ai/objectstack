@@ -8396,29 +8396,43 @@ export function expandViewContainerWithDiagnostics(object: string, container: an
   return { items: out, collisions };
 }
 
+/**
+ * Expand an aggregated view container into independent ViewItems.
+ *
+ * Thin wrapper over {@link expandViewContainerWithDiagnostics} that discards the
+ * collision diagnostics — the shape every runtime loader consumes. Behaviour is
+ * unchanged: colliding names are still renamed so the registry key stays unique.
+ *
+ * [ADR-0159 D7] This is the RAW expansion: a stored old-shape container still
+ * expands its `form` and `formViews` members here, because the readers that
+ * must still see a stored old-shape form read through it: the stored-row
+ * holdings the replacement check and the stored-form ceremony read
+ * (ADR-0159 D6 rule 11, D7), and the projection the kept withdrawal reader
+ * reads (rule 10). What a `view` read SERVES is lists only:
+ * {@link expandServedViewContainer}.
+ */
+export function expandViewContainer(object: string, container: any): ExpandedViewItem[] {
+  return expandViewContainerWithDiagnostics(object, container).items;
+}
+
 /** A served view item: a list (ADR-0159 D7). */
 export type ServedViewItem = ExpandedViewItem & { viewKind: 'list' };
 
+/** Whether an expanded or stored view item is one a `view` read serves: a list (ADR-0159 D7). */
+export function isServedViewItem(item: unknown): boolean {
+  return !!item && typeof item === 'object' && (item as { viewKind?: unknown }).viewKind !== 'form';
+}
+
 /**
- * Expand an aggregated view container into the independent ViewItems a `view`
- * serves.
- *
- * A wrapper over {@link expandViewContainerWithDiagnostics} that discards the
- * collision diagnostics — the shape every runtime loader consumes. Colliding
- * names are still renamed so the registry key stays unique.
- *
- * [ADR-0159 D7] A view serves lists only since @objectstack/spec 19, so the
- * form members of a stored old-shape container (`form`, `formViews`) are not
- * served: they are dropped here, never refused, and the stored row is not
- * rewritten. The form family is expanded after the list family, so dropping it
- * renames no list. The raw expansion, forms included, stays on
- * {@link expandViewContainerWithDiagnostics} for the readers that must still
- * see a stored old-shape form: the projection ({@link projectViewForms}), which
- * the kept withdrawal reader and the replacement check read (ADR-0159 D6 rules
- * 10 and 11), and the conversions that move such a form to a `form` item.
+ * [ADR-0159 D7] The ViewItems a `view` read serves from an aggregated
+ * container: {@link expandViewContainer}, lists only. A view serves lists only
+ * since @objectstack/spec 19, so the form members of a stored old-shape
+ * container (`form`, `formViews`) are not served: they are dropped here, never
+ * refused, and the stored row is not rewritten. The form family is expanded
+ * after the list family, so dropping it renames no list.
  */
-export function expandViewContainer(object: string, container: any): ServedViewItem[] {
-  return expandViewContainerWithDiagnostics(object, container).items.filter(
+export function expandServedViewContainer(object: string, container: any): ServedViewItem[] {
+  return expandViewContainer(object, container).filter(
     (item): item is ServedViewItem => item.viewKind === 'list',
   );
 }
