@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { CubeSchema, ObjectSchema } from '@objectstack/spec/data';
-import { DatasetSchema } from '@objectstack/spec/ui';
+import { DatasetSchema, FormSchema } from '@objectstack/spec/ui';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import {
   CARRIER_ROOTS,
@@ -2030,5 +2030,58 @@ describe('[#37448] validateFieldConsumers — a field-lock predicate reads the f
   it('the hand lock `uiReadonlyWhen` reads its operand, as the server lock `readonlyWhen` does', () => {
     expect(verdictOfX({ readonlyWhen: "record.x == 'done'" })).toBeUndefined();
     expect(verdictOfX({ uiReadonlyWhen: "record.x == 'done'" })).toBeUndefined();
+  });
+});
+
+describe('[ADR-0159] validateFieldConsumers — a `forms:` item draws the fields of the object it binds', () => {
+  /**
+   * `message` on `inquiry` is collected only by the form item; `notes` is named
+   * by nothing. `contact` declares `message` too, and the form binds `inquiry`,
+   * so `contact.message` stays reported. `name` is each object's title, exempt.
+   */
+  const objects = [
+    { name: 'inquiry', fields: { name: { type: 'text' }, message: { type: 'textarea' }, notes: { type: 'textarea' } } },
+    { name: 'contact', fields: { name: { type: 'text' }, message: { type: 'textarea' } } },
+  ];
+  const contactForm = (fields: unknown[]): AnyRec => ({
+    name: 'inquiry.contact',
+    object: 'inquiry',
+    type: 'simple',
+    sections: [{ name: 'about', label: 'About', fields }],
+  });
+  const reported = (s: AnyRec): string[] =>
+    validateFieldConsumers(s).map((f) => `${f.object}.${f.field}`).sort();
+
+  it('the fixture is a `form` item the spec accepts, in both field spellings', () => {
+    expect(FormSchema.safeParse(contactForm([{ field: 'message', required: true }])).success).toBe(true);
+    expect(FormSchema.safeParse(contactForm(['message'])).success).toBe(true);
+  });
+
+  it('`forms` is a consumer root', () => {
+    expect(CONSUMER_ROOTS).toContain('forms');
+  });
+
+  it('a field only a form item collects is consumed, in either field spelling', () => {
+    for (const fields of [[{ field: 'message', required: true }], ['message']]) {
+      expect(reported({ objects, forms: [contactForm(fields)] }), JSON.stringify(fields)).toEqual([
+        'contact.message',
+        'inquiry.notes',
+      ]);
+    }
+  });
+
+  it('the `forms:` map shape credits the same way', () => {
+    expect(reported({ objects, forms: { contact: contactForm(['message']) } })).toEqual([
+      'contact.message',
+      'inquiry.notes',
+    ]);
+  });
+
+  it('CONTROL: a field nothing reads is still reported, and the form wakes the rule on its own', () => {
+    expect(reported({ objects, forms: [contactForm(['name'])] })).toEqual([
+      'contact.message',
+      'inquiry.message',
+      'inquiry.notes',
+    ]);
   });
 });
