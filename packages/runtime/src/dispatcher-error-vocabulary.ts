@@ -647,7 +647,7 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
     },
     {
         code: 'OS_METADATA_CONVERSION_TODO',
-        file: 'packages/services/service-automation/src/engine.ts',
+        file: 'packages/services/service-automation/src/engine-registration.ts',
         shape: 'objlitconst',
         door: 'none',
         verdict: 'foreign-vocabulary',
