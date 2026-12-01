@@ -526,7 +526,7 @@ interface IKnowledgeAdapter {
   };
   upsert(docs: KnowledgeDocument[], ctx: AdapterContext): Promise<void>;
   search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]>;
-  embedQuery?(query: string): Promise<number[]>;       // a question, embedded as search embeds it
+  embedQuery?(query: string): Promise<number[]>;       // a question, embedded as its search embeds it
   delete(documentIds: string[], ctx: AdapterContext): Promise<void>;
   listDocuments?(
     ctx: AdapterContext,
@@ -565,11 +565,25 @@ search to chosen records the same way — see [Record scope](#record-scope).
 report, not configuration. `AdapterSearchOptions.retrieval` carries the mode
 a search runs, a per-request parameter like `topK`, and only ever a mode the
 adapter lists.
-`embedQuery` embeds a question exactly as the adapter's `search` does (its
-embedder, its query prefix). The service calls it at most once per adapter per
-search, never under `keyword`, and hands the vector back as
-`AdapterSearchOptions.queryVector` to every call of that search, the refill
-included; an adapter without it embeds the question on every call, as before.
+`embedQuery` embeds a question exactly as the adapter's `search` embeds it,
+through its embedder and with its query prefix; it takes no source, so an
+adapter whose query embedding differs from source to source does not
+implement it. Its presence is the signal (ADR-0161, the dated note of
+2026-12-01 under K8): the service then hands every `search` call it makes to
+that adapter instance in one search the same function,
+`AdapterSearchOptions.queryVector: () => Promise<readonly number[]>`. Its first
+call asks the instance's `embedQuery` for the query; every later call in that
+search (another source of the instance, the refill round, the adapter's own
+retry) answers the same promise, a rejected one too. The adapter calls it
+where its `search` embeds the query, after everything it decides first, so a
+search under `keyword`, a search that ranks nothing and a source it refuses
+(`KNOWLEDGE_REBUILD_REQUIRED` among them) cost no embedding call, and that
+refusal is the one answered. It checks the answer's width as it checks one its
+embedder answered, and never changes the array. The service judges nothing
+about a call and reads no vector: the question is embedded at most once for
+each adapter instance in a search, by the adapter. An adapter without
+`embedQuery` is handed nothing and embeds the question on every call, as
+before.
 `listDocuments` lists the documents the
 adapter holds for a source, a page of at most `limit` entries at a time, each
 with the `docHash` it was stored with; `nextCursor` is absent once the
@@ -621,7 +635,10 @@ the embedder's budget is removed and reported; and the index fingerprint of
 §3.6 — that every call carries one, that a write or a search under another
 is refused by code, a complete reindex as one build, and, for an adapter that
 keeps generations, the switch at the end of a build; and, for an adapter that declares the optional
-`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words. `implements` declares the optional members, and the suite
+`keywordLeg`, an unspaced Chinese question that ranks the passage holding its figure and words; and,
+for an adapter that declares `embedQuery`, that a search handed a function answering its own
+`embedQuery` answers as without it and makes no embedding call of its own, and that one answering
+a vector of another width is rejected. `implements` declares the optional members, and the suite
 checks the declaration against the adapter. `./testing` is a test-only,
 ESM-only entry that imports `vitest`; nothing in the runtime entry reaches it.
 `knowledge-memory` runs it as the reference implementation; `knowledge-pgvector`
