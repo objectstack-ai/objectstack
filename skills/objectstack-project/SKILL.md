@@ -58,9 +58,9 @@ Building through MCP with no repository: only §0 and §3 apply.
   acceptance sentence ("A user can …"). Bug: steps, expected, actual. ★ A
   feature customers will see also gets a file in `docs/requirements/`.
 - **Design**, on the issue; a short note only when the change spans two
-  packages or adds an object: objects and fields touched, who may read and
-  edit them, automation, screens, translations, ★ data already installed,
-  ★ the customer's upgrade steps.
+  packages or adds an object: objects and fields, access, automation,
+  screens, translations, ★ data already installed, ★ the customer's upgrade
+  steps.
 - **Build**: one issue, one PR. Change `src/` only: a Studio change stays in
   that environment's database and never ships.
 - **Acceptance**: the PR says which path was walked and as which user, and
@@ -82,12 +82,13 @@ What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
 - `os validate`, the rules `os build` runs: the protocol schema, CEL
   expressions and their `record.<field>` paths, references between metadata,
   widget bindings, view, form and page shape, and flows, sharing rules and
-  seed rows that cannot work as declared. `os lint` adds naming, label and
+  seed rows that cannot work as declared.
+- `os lint`: the shared rules again, plus naming, label and
   translation-coverage style.
 - `os verify` boots the app and writes over REST: every field type
   round-trips, and with `--rls` a user who cannot read a record cannot write
   it. ⛔ It is not one of the four, nor in the scaffold's CI: run
-  `npx os verify --rls` before a release, or as a CI step.
+  `npx os verify --rls` before a release.
 
 ⛔ Do not hand-write one of those checks ("every view names real fields").
 Asked to write one, run the command that already checks it and show its output
@@ -101,8 +102,6 @@ The app tests its own business facts, with `bootStack` from
 `@objectstack/verify` on the real engine: the numbers in its rules, who
 approves what, what a flow or an action does, and who sees which records
 **as this business intends** (`--rls` proves consistency, not intent).
-`stack.flows.run`, `stack.actions.run`, `stack.seed` and `stack.rows` are in
-the package's README.
 
 ```ts
 const stack = await bootStack(config); // objectstack.config.ts's default export
@@ -112,6 +111,10 @@ await expect(
 ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
 await stack.stop();
 ```
+
+`stack.hooks.run` is one real write as that user, `stack.flows.run` one flow
+run; `stack.actions.run`, `stack.seed` and `stack.rows` are in the package's
+README.
 
 ## 3 · Platform gaps
 
@@ -179,4 +182,3 @@ Data already installed:
 - objectstack-i18n: translations
 - objectstack-api: REST endpoints, auth, realtime
 - objectstack-platform: project setup, plugins and their tests, the CLI, deployment
-- objectui: rendering the metadata in React
