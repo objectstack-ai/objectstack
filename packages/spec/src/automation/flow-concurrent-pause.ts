@@ -53,8 +53,8 @@
  *    line and the run parks at the one pause);
  *  - an approval after a `parallel` region (the region joins before it);
  *  - an `approval`'s `approve` / `reject` edges, or the branches of a
- *    `decision` that has a fallback edge, each to its own approval (one branch
- *    is taken);
+ *    `decision` that has a fallback edge or a literal `true` catch-all
+ *    condition, each to its own approval (one branch is taken);
  *  - a `fault` edge beside a success edge (the fault edge is taken only when
  *    the node fails, instead of its success edges).
  *
@@ -64,8 +64,8 @@
  *    true branch pauses, a later true sibling never runs (measured) — a
  *    different defect from this one, not refused here;
  *  - an `isDefault` edge beside an unconditional one. `traverseNext` takes the
- *    default edge, awaited, before the unconditional bucket (read, not
- *    measured): one pause at most, and a pausing default edge unwinds the
+ *    default edge, awaited, before the unconditional bucket (measured in
+ *    review): one pause at most, and a pausing default edge unwinds the
  *    traversal before its unconditional sibling starts.
  *
  * ## What "concurrent" and "reaches" mean here — mirrored from the engine
@@ -81,6 +81,22 @@
  * `default` when no condition matches, nothing claims it, and the engine then
  * runs EVERY unconditional out-edge together — so that whole set is a group,
  * and its refusal prescribes the fallback edge.
+ *
+ * EXHAUSTIVE decisions add no such group. A `decision` one of whose
+ * `config.conditions` has the expression `true` — a string whose trimmed text
+ * is exactly `true`, the CEL literal the executor evaluates it as
+ * (`{ dialect: 'cel', source: expression }`) — always matches a condition, so
+ * the no-match pick is unreachable: the run takes that branch, or an earlier
+ * one that matched, or fails on an earlier condition that faulted, and never
+ * opens two pauses (measured in review on the real engine). Only that literal
+ * reads as exhaustive. Any other always-true expression (`1 == 1`, `(true)`,
+ * `!false`, a set of conditions that together cover every record) would have
+ * to be evaluated or proved, which the parse does not do, so it is still
+ * refused, and the prescription still holds for it: mark one branch edge
+ * `isDefault: true`. A non-string `expression` is not one either; it is
+ * refused at `registerFlow` and `objectstack validate` on its own. A catch-all
+ * whose label no edge carries runs every out-edge too, but that is the
+ * door's `flow-branch-label-unmatched` refusal, not this one.
  *
  * A branch REACHES a pausing node along ANY path of the flow's edges from the
  * branch's target, conditions, defaults, faults and back-edges included — the
@@ -169,11 +185,24 @@ interface ConcurrentGroup { readonly edges: EdgeView[]; readonly unclaimedDefaul
  * True for a `decision` that picks a branch by label (it declares
  * `config.conditions`) and has no out-edge to claim its no-match pick: none
  * labelled `default`, none marked `isDefault`. `traverseNext` then considers
- * every out-edge for a run that matches no condition.
+ * every out-edge for a run that matches no condition. False for an exhaustive
+ * decision, one of whose conditions is the literal `true` (header): it never
+ * makes the no-match pick.
  */
 function decisionDefaultUnclaimed(node: NodeView, outEdges: readonly EdgeView[]): boolean {
   if (node.type !== 'decision' || !picksBranchByLabel(node)) return false;
+  if (hasLiteralTrueCondition(node)) return false;
   return !outEdges.some((e) => e.type !== 'fault' && (e.label === FLOW_DECISION_DEFAULT_BRANCH_LABEL || e.isDefault === true));
+}
+
+/** True when one of the decision's `config.conditions` is the literal CEL `true` (trimmed string), so a condition always matches. */
+function hasLiteralTrueCondition(node: NodeView): boolean {
+  const conditions = (node.config as { conditions?: unknown } | undefined)?.conditions;
+  if (!Array.isArray(conditions)) return false;
+  return conditions.some((c) => {
+    const expression = (c as { expression?: unknown } | null)?.expression;
+    return typeof expression === 'string' && expression.trim() === 'true';
+  });
 }
 
 /** The groups of `node`'s out-edges the engine runs together, as `traverseNext` buckets them. */
@@ -259,7 +288,9 @@ export function concurrentPauseRefusals(
             + 'together; a run parks at one place only, so the pause on the other branch is left with nothing to '
             + 'resume — an approval request opened there stays pending, and deciding it never moves the run. Mark '
             + `the fallback edge \`isDefault: true\` (or label it \`${FLOW_DECISION_DEFAULT_BRANCH_LABEL}\`), so a run `
-            + 'that matches no condition takes exactly one branch.',
+            + 'that matches no condition takes exactly one branch; marking one existing branch edge '
+            + '`isDefault: true` is enough. Conditions that cover every record are refused all the same unless one '
+            + 'of them is the literal `true`, because the flow cannot be checked for which records they cover.',
         });
         continue;
       }

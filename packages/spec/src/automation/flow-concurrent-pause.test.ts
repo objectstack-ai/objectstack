@@ -175,6 +175,36 @@ describe('a `decision` routing by label with no fallback edge runs every branch 
   it('CONTROL: the same decision with its fallback edge labelled `default` parses', () => {
     expect(parses(routed([['route', 'other', { label: 'default' }]]))).toBe(true);
   });
+
+  /** The same two branches, the second condition replaced by `expression` (a catch-all candidate). */
+  const catchAll = (expression: string) => flowOf([
+    { id: 'route', type: 'decision', label: 'Route', config: { conditions: [
+      { label: 'high', expression: 'record.amount > 1000' }, { label: 'low', expression },
+    ] } },
+    approval('a_review'), approval('b_review'), end('ok'),
+  ], [
+    ['start', 'route'], ['route', 'a_review', { label: 'high' }], ['route', 'b_review', { label: 'low' }],
+    ['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }],
+  ]);
+
+  it.each(['true', ' true '])(
+    'CONTROL: a literal `true` catch-all condition (%j) makes the decision exhaustive, so no fallback edge is owed',
+    (expression) => {
+      // Measured in review on the real engine: a matching record pauses at
+      // `a_review` only, any other at `b_review` only; the no-match pick is
+      // unreachable. The lint suite's own control for a label-routed decision.
+      expect(parses(catchAll(expression))).toBe(true);
+    },
+  );
+
+  it('any OTHER always-true expression is not read as exhaustive: the parse does not evaluate it', () => {
+    expect(unclaimed(catchAll('1 == 1')).map(([path]) => path)).toEqual(['edges.2']);
+    expect(unclaimed(catchAll('(true)')).map(([path]) => path)).toEqual(['edges.2']);
+  });
+
+  it('a `fault` edge labelled `default` does not claim the no-match pick', () => {
+    expect(unclaimed(routed([['route', 'other', { label: 'default', type: 'fault' }]])).map(([path]) => path)).toEqual(['edges.2']);
+  });
 });
 
 describe('controls: shapes that park at one place are accepted', () => {
