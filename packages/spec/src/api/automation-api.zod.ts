@@ -433,8 +433,11 @@ export const TriggerFlowResponseSchema = lazySchema(() => BaseResponseSchema.ext
     // #37526 — mirrors `AutomationResult.fields`; the element IS the error
     // envelope's `FieldErrorSchema`, the entries `VALIDATION_FAILED` serves.
     fields: z.array(FieldErrorSchema).optional().describe(
-      'The field-addressed findings behind an `INVALID_SCREEN_INPUT` refusal, one per violated '
-      + 'screen field: its `name`, the field-level code it broke and the engine\'s English line. '
+      'The field-addressed findings behind an `INVALID_SCREEN_INPUT` refusal, one entry per '
+      + 'finding: the screen field\'s `name`, the field-level code it broke and the engine\'s '
+      + 'English line. One field can carry two entries (a `required` `record_link` field sent '
+      + '`null`; a value above a field\'s `max` but below its larger `min`). For `unknown_field`, '
+      + '`field` is the key the caller sent, not a declared screen field name. '
       + 'Set with that code only. A transport serves it as `error.details.fields`',
     ),
     // `stranded` is the contract half of the #13937 shape-4 ruling (#14384);

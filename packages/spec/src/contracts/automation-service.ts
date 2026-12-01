@@ -695,10 +695,15 @@ export interface AutomationResult {
     code?: 'PERMISSION_DENIED' | 'INVALID_SIGNAL' | 'RUN_NOT_FOUND' | 'STORE_UNAVAILABLE' | 'RESUME_IN_PROGRESS' | 'RESUME_CHILD_PENDING' | 'INVALID_SCREEN_INPUT' | 'FLOW_DISABLED' | 'FLOW_NO_START_NODE' | 'FLOW_INPUT_SCHEMA_INVALID';
     /**
      * [#37526] The field-addressed findings behind an `'INVALID_SCREEN_INPUT'`
-     * refusal, one entry per violated field: the screen field's `name`, the
+     * refusal, one entry per finding: the screen field's `name`, the
      * `FieldErrorCode` it broke (ADR-0114 D2: `required`, `invalid_type`,
      * `invalid_value`, `min_value`, `max_value`, `unknown_field`) and the
      * engine's English line for it. Set with that code only; absent otherwise.
+     * One field can carry two entries — a `required` `record_link` field sent
+     * `null` breaks `required` and `invalid_value`, and a value above a field's
+     * `max` but below its larger `min` breaks both bounds — so a runner groups by
+     * `field` rather than counting one entry per field. For `unknown_field`,
+     * `field` is the key the caller sent, not a declared screen field name.
      *
      * It is what lets a runner place the refusal AT the field, in its own
      * language, by the label it shows, instead of reading `error`: `error`
