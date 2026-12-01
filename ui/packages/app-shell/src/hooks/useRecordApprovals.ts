@@ -258,6 +258,30 @@ export function recordLockedByApproval(request: ApprovalRequestLite | null | und
 }
 
 /**
+ * Which approval holds a locked record, as the lock doors answer it
+ * (objectstack#37151, ruling 7148474531): its own (`'record'`), or — for a
+ * master-detail line — its master's (`'master'`, which wins when both hold).
+ */
+export type ApprovalLockSource = 'record' | 'master';
+
+/** A lock door's answer: `locked`, and on a locked record which approval holds it. */
+export interface RecordLockAnswer {
+  locked: boolean;
+  lockSource?: ApprovalLockSource;
+}
+
+/**
+ * A lock answer as it came off the wire, kept to the two bits the doors serve:
+ * `lockSource` only on a locked answer and only when it names a kind the doors
+ * answer — the grid's `useRowApprovalLocks` reads its answers the same way.
+ */
+export function recordLockAnswerOf(answer: { locked?: unknown; lockSource?: unknown } | null | undefined): RecordLockAnswer {
+  if (answer?.locked !== true) return { locked: false };
+  const source = answer.lockSource;
+  return source === 'record' || source === 'master' ? { locked: true, lockSource: source } : { locked: true };
+}
+
+/**
  * The open approval on the record as the approvals read found it, reduced to
  * its lock policy — `resolveApprovalLock`'s `openApproval` input
  * (`@object-ui/react`). A pending request the viewer can read decides with its
@@ -360,9 +384,20 @@ interface UseRecordApprovalsResult {
    * `lock_record`), no adapter is mounted, or the read has never answered — a
    * composition without the approvals service answers it 501, so there the
    * record is not locked by this signal, and the read is not sent again. A
-   * later failed read keeps the last answer, as the list read does.
+   * later failed read keeps the last answer, as the list read does. A locked
+   * answer carries `lockSource` when the door named it (objectstack#37195).
    */
-  recordLock: { locked: boolean } | null;
+  recordLock: RecordLockAnswer | null;
+  /**
+   * Which approval holds the record, whenever a lock answer said so — also
+   * beside a pending request the viewer can see, where `recordLock` is `null`:
+   * the record page's one read answers the lock either way. `null` when no
+   * answer named a kind (not read, unlocked, or a service that names none).
+   * The record page hides Delete on `'master'` (objectstack#37195), as the
+   * grid's row menu does: the detail-row lock hook refuses a line's delete
+   * while its master is held.
+   */
+  lockSource: ApprovalLockSource | null;
   refresh: () => Promise<void>;
 }
 
@@ -502,7 +537,9 @@ interface ApprovalsSnapshot {
   /** Rows as the server sent them, the pending one enriched. Unsorted. */
   rows: ApprovalRequestLite[];
   /** The server's record lock, when the rows hold no pending request. */
-  recordLock: { locked: boolean } | null;
+  recordLock: RecordLockAnswer | null;
+  /** Which approval holds the record, whenever a lock answer named it. */
+  lockSource: ApprovalLockSource | null;
 }
 
 const EMPTY_ROWS: ApprovalRequestLite[] = [];
@@ -512,6 +549,7 @@ const INITIAL_SNAPSHOT: ApprovalsSnapshot = Object.freeze({
   answered: false,
   rows: EMPTY_ROWS,
   recordLock: null,
+  lockSource: null,
 }) as ApprovalsSnapshot;
 
 interface ApprovalsEntry {
@@ -577,11 +615,11 @@ const lockReadLogger = createQuietHttpLogger();
  * latched, and every other failure is logged here, through the same logger
  * the client would have used.
  */
-async function readRecordLock(objectName: string, recordId: string): Promise<{ locked: boolean }> {
+async function readRecordLock(objectName: string, recordId: string): Promise<RecordLockAnswer> {
   const path = `/approvals/records/${encodeURIComponent(objectName)}/${encodeURIComponent(recordId)}/lock`;
   try {
     const body = await fetchJson<any>(path);
-    // `{ success: true, data: { locked } }`, the declared envelope.
+    // `{ success: true, data: { locked, lockSource? } }`, the declared envelope.
     return body && typeof body.success === 'boolean' && 'data' in body ? body.data : body;
   } catch (err: any) {
     if (err?.status === 501) {
@@ -607,7 +645,7 @@ async function readRecordLock(objectName: string, recordId: string): Promise<{ l
  */
 export interface SeededRecordApprovals {
   requests: ApprovalRequestLite[];
-  lock: { locked: boolean } | null;
+  lock: RecordLockAnswer | null;
 }
 
 /**
@@ -651,11 +689,13 @@ function startRead(
         const pending = rows.find((r) => r.status === 'pending');
         if (!answer.lock) recordLockAbsent = true;
         if (latestSeq.get(key) !== seq) return;
+        const lock = answer.lock ? recordLockAnswerOf(answer.lock) : null;
         publish(key, {
           rows,
           available: true,
           answered: true,
-          recordLock: !pending && answer.lock ? { locked: answer.lock.locked === true } : null,
+          recordLock: !pending ? lock : null,
+          lockSource: lock?.lockSource ?? null,
         });
         return;
       }
@@ -670,12 +710,12 @@ function startRead(
       // A pending row the viewer can see decides the lock with its own node's
       // `lock_record`. Without one, ask the record itself (objectstack#25934):
       // the list hides a request from a non-participant, the lock does not.
-      let recordLock: { locked: boolean } | null = null;
+      let recordLock: RecordLockAnswer | null = null;
       if (!pending && readsLock && !recordLockAbsent) {
         recordLock = entries.get(key)?.snapshot.recordLock ?? null;
         try {
           const lock = await readRecordLock(objectName, recordId);
-          recordLock = { locked: lock?.locked === true };
+          recordLock = recordLockAnswerOf(lock);
         } catch {
           // A read that never answered (501 without the approvals service)
           // leaves none; a failure after an answer keeps it, as the rows are.
@@ -687,6 +727,9 @@ function startRead(
         available: true,
         answered: true,
         recordLock,
+        // Read only when no visible pending request decides the lock; beside
+        // one, this read does not ask the door, so no kind is known.
+        lockSource: recordLock?.lockSource ?? null,
       });
     } catch (err: any) {
       if (latestSeq.get(key) !== seq) return;
@@ -815,6 +858,7 @@ export function useRecordApprovals(
     pendingRequest,
     latestRequest,
     recordLock: readKey === null ? null : snapshot.recordLock,
+    lockSource: readKey === null ? null : snapshot.lockSource,
     refresh,
   };
 }
