@@ -7,7 +7,7 @@ Register them under `defineStack({ actions: [...] })`; the six types:
 folds the action into that object's surfaces: `locations` without it
 is refused at validate and publish (`action-no-object-binding`; set it, or
 `locations: []` if headless). With neither `locations` nor a view naming it in
-`rowActions` / `bulkActions` / `bulkActionDefs` it renders nowhere (`action-no-placement`). A body
+`rowActions` / `bulkActionDefs` it renders nowhere (`action-no-placement`). A body
 that returns or assigns values writes nothing
 (`action-record-write-discarded`): it calls `ctx.api.object(...).update(...)`
 in `language: 'js'` (an `expression` body has no I/O) with
@@ -16,16 +16,17 @@ in `language: 'js'` (an `expression` body has no I/O) with
 
 ## Where Actions Appear (`locations`)
 
-| Value            | Acts on, and where |
-|:-----------------|:--------|
-| `list`           | No record: the list page toolbar; one ticked row is its `recordId`, several are refused (no `_selectedIds`) |
-| `record`         | One record, the default: the record page and each list row |
-| `record_page`    | The record page only; `component: 'action:menu'` puts it in the ⋯ menu |
-| `record_row`     | Each list row only |
+| Value | Acts on, and where |
+|:--|:--|
+| `list` | No record: the list page toolbar; one ticked row is its `recordId`, several are refused (no `_selectedIds`) |
+| `record` | One record, the default: the record page and each list row |
+| `record_page` | The record page only; `component: 'action:menu'` puts it in the ⋯ menu |
+| `record_row` | Each list row only |
 | `record_related` | Related-list section in a record |
 | `record_section` | Body section/tab of a record |
+| `selection` | Many records, once per ticked row: every grid view's selection bar |
 
-Until protocol 19: `list_toolbar` (now `list`), `list_item` (`record_row`), `record_header` / `record_more` (`record_page`).
+Until protocol 19: `list_toolbar` (now `list`), `list_item` (`record_row`), `record_header` / `record_more` (`record_page`), a view's `bulkActions` (`selection`).
 
 ## Button Order (`actionLayout`)
 
@@ -35,7 +36,8 @@ The object's `actionLayout` arranges one scope per arm:
 goes to the ⋯ menu, those `more` names first. `record` takes `record` /
 `record_page` actions wherever that header draws (record page, side preview,
 phone bar, a row's ⋮ menu order); `list` takes `list` actions and may
-pin `$import` / `$export` (pinned only). `os validate` refuses a name the arm's
+pin `$import` / `$export` (pinned only); `selection` takes `selection`
+actions. `os validate` refuses a name the arm's
 scope does not place, on the object or an extension of one the same stack
 defines. On an installed object only its paired `.custom` package's extension
 writes it (as `fieldGroups`, objectstack-data), each arm whole, not judged
@@ -55,7 +57,7 @@ there: a wrong name draws nothing.
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry (`resent: 'Invitation resent to {{ result.email }}'`) read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an **Undo** in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
-- A list view's `bulkActions: ['<name>']` runs it once per ticked row. A body that writes each selected row takes that form: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`; `crm_create_campaign` below); a row whose run throws is listed with its message. A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs it once for the selection. A script body or a flow receives the ids under the built-in key `params._selectedIds` (`input._selectedIds`), at most 5000 and only ids the caller can read: one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`), and in any other form (counts, one list) reported as unreadable.
+- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message. A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs it once for the selection. A script body or a flow receives the ids under the built-in key `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`), and in any other form (counts, one list) reported as unreadable.
 
 <!-- os:check -->
 ```typescript
@@ -112,6 +114,7 @@ export const AddToCampaignAction = defineAction({
   name: 'crm_create_campaign',
   label: 'Add to Campaign',
   objectName: 'lead',
+  locations: ['selection'],
   type: 'script',
   execution: 'perRecord',
   params: [{ field: 'campaign_id', objectOverride: 'campaign', required: true }],
