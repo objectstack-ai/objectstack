@@ -579,7 +579,7 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     return pendingOn(record.id);
   };
   const decide = async (svc: ApprovalService, req: any, decider: string, decision: 'approve' | 'reject'): Promise<any> => {
-    const out = await svc.decide(req.id, { decision, actorId: decider }, asUser(decider));
+    const out = await svc.decide(req.id, { decision, actorId: decider, ...(decision === 'reject' ? { comment: 'Not this quarter' } : {}) }, asUser(decider));
     expect([out.finalized, out.resumed], `${decider} ${decision}d ${req.flow_node_id}`).toEqual([true, true]);
     return pendingOn(req.record_id);
   };
