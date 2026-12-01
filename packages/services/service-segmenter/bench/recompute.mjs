@@ -169,7 +169,7 @@ export function checkExport({ questions, passages, vectors }) {
 }
 
 /** The passages, lower-cased once, and the passages each term is found in, found once per term. */
-class Corpus {
+export class Corpus {
   constructor(passages) {
     this.passages = passages;
     this.lowered = passages.map((p) => p.text.toLowerCase());
