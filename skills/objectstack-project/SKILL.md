@@ -75,7 +75,7 @@ pnpm validate && pnpm lint && pnpm typecheck && pnpm test
 ```
 
 Only errors fail `validate` and `lint`: a warning (label case, an unresolved
-navigation target) passes. `--strict` on either fails warnings too; use it
+navigation target) passes. `--strict` on either fails warnings; use it
 instead of re-checking them in a test.
 
 What the platform checks (in full: https://objectstack.ai/docs/deployment/cli):
@@ -103,9 +103,9 @@ The app tests its own business facts, with `bootStack` from
 `@objectstack/verify` on the real engine: the numbers in its rules
 (`stack.hooks.run`: one real write as a user), who approves what and what a
 flow or an action does (`stack.flows.run`, `stack.actions.run`), and who sees
-which records **as this business intends** (`stack.rows`; `--rls` proves
-consistency, not intent). Add vitest, a `test` script and
-`@objectstack/verify` if missing.
+which records **as this business intends** (`stack.rows` with `as`: without
+it the read is the system's; `--rls` proves consistency, not intent). Add
+vitest, a `test` script and `@objectstack/verify` if missing.
 
 ```ts
 const stack = await bootStack(config); // objectstack.config.ts's default export
@@ -116,7 +116,7 @@ await expect(
 await stack.stop();
 ```
 
-`stack.seed` and each option are in the package's README.
+`stack.seed` and each option: the package's README.
 
 ## 3 · Platform gaps
 
@@ -129,7 +129,7 @@ await stack.stop();
   line) and keep its priority.
 - It unblocks when the fix is in a version the app can install, not when the
   upstream PR merges: `npm view @objectstack/<package> version`, then its `CHANGELOG.md`.
-- Relief for customers before the fix ships: the owner decides, on the issue.
+- Customer relief before the fix ships: the owner decides, on the issue.
 
 ## 4 · ★ Describing a change for customers
 
@@ -154,8 +154,8 @@ Bump:
    entries. Crossing a protocol major: objectstack-upgrade.
 3. Run the four checks. A new rule that reports existing metadata is fixed in
    the metadata, ⛔ never silenced.
-4. Sweep what the bump may have settled: the blocked issues (§3), the
-   `PLATFORM-GAP` tests (§2) and the `PLATFORM-CANDIDATE` markers (§0).
+4. Sweep the blocked issues (§3), the `PLATFORM-GAP` tests (§2) and the
+   `PLATFORM-CANDIDATE` markers (§0).
 
 Data already installed:
 - Schema changes (`renamedFrom`; `os migrate plan` then `os migrate apply`,
