@@ -1,0 +1,32 @@
+{
+  "number": 38814,
+  "kind": "pull_request",
+  "title": "docs(spec): screen-input refusal fields carry one entry per finding",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T01:33:59Z",
+  "updated_at": "2026-12-01T01:56:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38814",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFixes #37659\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户无感:接口说明与流程文档里关于屏幕输入被拒时逐项错误列表的说法改准了,接口返回内容不变。\n所属流程自动化,替调用方解决:按「每个字段一条」去数错误条目的客户端会看到重复行却不知原因。\n只改文字,没有任何运行行为变化,可直接撤回。\n无\n\n## What changes\n\nText and doc comments only; the response is unchanged.\n\n- `packages/spec/src/contracts/automation-service.ts`: the `AutomationResult.fields` jsdoc now says one entry per finding, says one field can carry more than one entry (with the `min`-above-`max` case as its example), says a runner groups by `field`, and says that for `unknown_field` the `field` is the key the caller sent (N1).\n- `packages/spec/src/api/automation-api.zod.ts`: the `TriggerFlowResponseSchema` `data.fields` describe says the same (N1); `packages/spec/docs/references/api/automation-api.md` regenerated from it with `gen:docs` (the generator `check:generated` named).\n- `content/docs/automation/flows.mdx`: the hand-written copy of the sentence, reworded the same way (N1).\n- `packages/services/service-automation/src/screen-input-contract.ts`: the `ScreenInputIssue.code` jsdoc points at `error.details.fields` instead of \"ride inside the refusal's message\" (N2).\n- `packages/services/service-automation/src/engine.ts`: the comment above the `fields` mapping in the screen-input refusal says one entry per finding, not one per field (comment only).\n- `.changeset/37659-screen-input-fields-wording.md`: `@objectstack/spec` patch (the describe ships in the JSON schema). The service-automation edit is a comment only, so it takes no bump.\n\nThe example is checked against `validateScreenInputs`, and the engine maps its issues one to one onto `fields`. For a field whose `min` exceeds its `max`, only a value above `max` and below `min` trips both `min_value` and `max_value`. A value at or under `max` trips `min_value` alone, and the wording says exactly that. No authoring rule refuses `min` above `max`, so a published flow can serve it. The first round also named a `required` `record_link` field sent `null`. That case is removed: the screen-field authoring schema refuses `required` on a `record_link` field at publish, so no served screen can produce it. The text says \"more than one entry\", not \"two\", because two is not a ceiling.\n\n## Tests\n\nNo behaviour changed, so no test was added or ablated. Local readings at `7ec661d938`:\n\n<details><summary>Local runs</summary>\n\n- `pnpm --filter @objectstack/spec build`: VERDICT command-exit 0.\n- `pnpm --filter @objectstack/spec check:generated`: first run named one stale artifact (`content/docs/references/**`, regenerate with `gen:docs`); after `gen:docs`, `check:docs` printed \"249 generated files in sync with packages/spec\", exit 0, and a rerun of `check:generated` exited 0.\n- `pnpm --filter @objectstack/spec typecheck` plus `vitest run src/api/automation-api.zod.test.ts`: VERDICT command-exit 0, 77 tests passed (first round, at `19efb34bd4`; the second round changed only describe text and comments).\n- `check:api-surface` \"public API surface + factory signatures unchanged\", `check:authorable-surface`, `check:nul-bytes`, `check:doc-authoring`, `check-issue-citations` and 15 more derived families: exit 0.\n\n</details>\n\n## Acceptance notes\n\n- The dispatch order's zero-hit grep for the sentence in `flows.mdx` was a line-wrap miss: the guide carried it across two lines (\"one\" ending one line, \"entry per violated field\" opening the next). It is reworded here.\n- Copies left outside this card's file surface, noted, not filed: the Console runner's doc comment in `ui/packages/app-shell/src/views/FlowRunner.tsx` (\"per violated field\"), two copies in `packages/services/service-automation/src/builtin/screen-input-whitespace-fields-37526.test.ts` (its header comment at line 5 and a test title at line 89), the header comment of `packages/runtime/src/domains/automation-resume-screen-input-fields-37526.test.ts` (line 7), and the released changeset text in `.changeset/pre/` and the package CHANGELOGs (shipped release notes, not rewritten).\n- Local gate coverage is a declared narrowing: 21 of the 111 derived families ran here; the rest are CI's. `check:docs-transcript-drift`, `check:doc-security-posture` and `check:doc-formula-expressions` reported PREREQUISITE NOT MET (the lint package is not built in this container), so they are NOT MEASURED locally and read from CI.\n\n## Verification\n\nRead first: `packages/spec/src/api/automation-api.zod.ts` (the describe text that feeds the published JSON schema and reference page), then `packages/spec/src/contracts/automation-service.ts`.\n\nTwo-minute check: `git grep -n \"per violated field\" -- packages/spec/src packages/spec/docs content/docs` prints nothing (the released CHANGELOG text still carries it, by design); the four edited passages each say \"one entry per finding\".\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYnrQ7UMtHofKQVjcH2)_\n\n"
+}

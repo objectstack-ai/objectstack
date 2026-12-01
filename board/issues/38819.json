@@ -1,0 +1,31 @@
+{
+  "number": 38819,
+  "kind": "pull_request",
+  "title": "chore(ci)(deps): bump docker/login-action from 4.7.0 to 4.8.0",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "dependabot[bot]",
+    "id": 49699333,
+    "type": "Bot"
+  },
+  "labels": [
+    "ci/cd",
+    "dependencies",
+    "github_actions",
+    "size/xs"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T02:13:52Z",
+  "updated_at": "2026-12-01T02:14:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38819",
+  "body": "Bumps [docker/login-action](https://github.com/docker/login-action) from 4.7.0 to 4.8.0.\n<details>\n<summary>Release notes</summary>\n<p><em>Sourced from <a href=\"https://github.com/docker/login-action/releases\">docker/login-action's releases</a>.</em></p>\n<blockquote>\n<h2>v4.8.0</h2>\n<ul>\n<li>Set Docker Hub OIDC token lifetime default to 1 hour by <a href=\"https://github.com/crazy-max\"><code>@​crazy-max</code></a> in <a href=\"https://redirect.github.com/docker/login-action/pull/1070\">docker/login-action#1070</a></li>\n<li>Bump <code>@​aws-sdk/client-ecr</code> and <code>@​aws-sdk/client-ecr-public</code> to 3.1161.0 in <a href=\"https://redirect.github.com/docker/login-action/pull/1103\">docker/login-action#1103</a></li>\n<li>Bump <code>@​docker/actions-toolkit</code> from 0.107.0 to 0.109.0 in <a href=\"https://redirect.github.com/docker/login-action/pull/1105\">docker/login-action#1105</a></li>\n<li>Bump vite from 7.3.6 to 7.3.7 in <a href=\"https://redirect.github.com/docker/login-action/pull/1101\">docker/login-action#1101</a></li>\n</ul>\n<p><strong>Full Changelog</strong>: <a href=\"https://github.com/docker/login-action/compare/v4.7.0...v4.8.0\">https://github.com/docker/login-action/compare/v4.7.0...v4.8.0</a></p>\n</blockquote>\n</details>\n<details>\n<summary>Commits</summary>\n<ul>\n<li><a href=\"https://github.com/docker/login-action/commit/8aa5831fb8d48d8f76594c7ddde61ae58019f550\"><code>8aa5831</code></a> Merge pull request <a href=\"https://redirect.github.com/docker/login-action/issues/1105\">#1105</a> from docker/dependabot/npm_and_yarn/docker/actions-t...</li>\n<li><a href=\"https://github.com/docker/login-action/commit/043f81d4e05e27a19df9020f2e39dd823f4d2d8f\"><code>043f81d</code></a> [dependabot skip] chore: update generated content</li>\n<li><a href=\"https://github.com/docker/login-action/commit/3ff6998ba6383ce47260ffcee94d4c6842a8b82a\"><code>3ff6998</code></a> build(deps): bump <code>@​docker/actions-toolkit</code> from 0.107.0 to 0.109.0</li>\n<li><a href=\"https://github.com/docker/login-action/commit/694ef6a96b98401c14cb99361bb25142fc540e33\"><code>694ef6a</code></a> Merge pull request <a href=\"https://redirect.github.com/docker/login-action/issues/1103\">#1103</a> from docker/dependabot/npm_and_yarn/aws-sdk-dependen...</li>\n<li><a href=\"https://github.com/docker/login-action/commit/7c6e412a106e8281efb167d841ac30d9a1e148bc\"><code>7c6e412</code></a> [dependabot skip] chore: update generated content</li>\n<li><a href=\"https://github.com/docker/login-action/commit/aa2441f70facbd0c60782b7bfa92a9430707b661\"><code>aa2441f</code></a> build(deps): bump the aws-sdk-dependencies group across 1 directory with 2 up...</li>\n<li><a href=\"https://github.com/docker/login-action/commit/d6c10b0849c4d7c082f3e15f0d7dd2c5a3b6885a\"><code>d6c10b0</code></a> Merge pull request <a href=\"https://redirect.github.com/docker/login-action/issues/1106\">#1106</a> from docker/dependabot/github_actions/codeql-actions...</li>\n<li><a href=\"https://github.com/docker/login-action/commit/319f1ee2c2e4d3703fe262e3a6c99fa9ec1b66af\"><code>319f1ee</code></a> Merge pull request <a href=\"https://redirect.github.com/docker/login-action/issues/1104\">#1104</a> from docker/dependabot/github_actions/actions/setup-...</li>\n<li><a href=\"https://github.com/docker/login-action/commit/b483b7fe94742a2022eaca73acbef42f721e8ad0\"><code>b483b7f</code></a> Merge pull request <a href=\"https://redirect.github.com/docker/login-action/issues/1101\">#1101</a> from docker/dependabot/npm_and_yarn/vite-7.3.7</li>\n<li><a href=\"https://github.com/docker/login-action/commit/dc7d67cbf207b05c94d86fc176c0b8a3043322f0\"><code>dc7d67c</code></a> Merge pull request <a href=\"https://redirect.github.com/docker/login-action/issues/1070\">#1070</a> from crazy-max/increase-oidc-default-expiry</li>\n<li>Additional commits viewable in <a href=\"https://github.com/docker/login-action/compare/81c6f93d4bc991e510b342a00b419b3bb4efc5c6...8aa5831fb8d48d8f76594c7ddde61ae58019f550\">compare view</a></li>\n</ul>\n</details>\n<br />\n\n\n[![Dependabot compatibility score](https://dependabot-badges.githubapp.com/badges/compatibility_score?dependency-name=docker/login-action&package-manager=github_actions&previous-version=4.7.0&new-version=4.8.0)](https://docs.github.com/en/github/managing-security-vulnerabilities/about-dependabot-security-updates#about-compatibility-scores)\n\nDependabot will resolve any conflicts with this PR as long as you don't alter it yourself. You can also trigger a rebase manually by commenting `@dependabot rebase`.\n\n[//]: # (dependabot-automerge-start)\n[//]: # (dependabot-automerge-end)\n\n---\n\n<details>\n<summary>Dependabot commands and options</summary>\n<br />\n\nYou can trigger Dependabot actions by commenting on this PR:\n- `@dependabot rebase` will rebase this PR\n- `@dependabot recreate` will recreate this PR, overwriting any edits that have been made to it\n- `@dependabot show <dependency name> ignore conditions` will show all of the ignore conditions of the specified dependency\n- `@dependabot ignore this major version` will close this PR and stop Dependabot creating any more for this major version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this minor version` will close this PR and stop Dependabot creating any more for this minor version (unless you reopen the PR or upgrade to it yourself)\n- `@dependabot ignore this dependency` will close this PR and stop Dependabot creating any more for this dependency (unless you reopen the PR or upgrade to it yourself)\n\n\n</details>"
+}

@@ -14,18 +14,20 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T14:30:47Z",
-  "updated_at": "2026-11-30T14:34:04Z",
+  "updated_at": "2026-12-01T02:06:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38776",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmQu29PQequUrXXHYMn\nFiled by zone o3-U, from a real-app reading made while closing #38061 (comment 7281447551).\n\n### What was seen\n\nOn a fresh showcase boot at `origin/main` `f576dee581` (`objectstack dev --ui --seed-admin`, admin, zh-CN), Setup → 软件包 shows the loose-items banner 「有 N 个散落项，不属于任何软件包」 with a link 「数据源（1）」.\n\n- The one counted datasource is the platform's `default` datasource: `GET /api/v1/meta/datasource` serves it with no `_packageId`.\n- The link `/_console/studio/~all/metadata/datasource?source=loose` lands on Setup's 数据源 page (`/_console/apps/com.objectstack.setup/metadata/datasource`). That page lists Default and External Analytics, both tagged as code, with no loose selection and no move-to-package control.\n\nSo the banner asks the admin to sort out an item that the platform provides, and the page it sends them to cannot act on it.\n\n### Status\n\nSeen once, in one run. Not traced in code: which reader counts the banner's loose items, and whether `datasource` is meant to be counted at all (#38174 names four kinds exempt from the package-required rule).\n\n### Expected (for the claimer to confirm against #38174 and ADR-0084)\n\nThe banner counts only items the admin can move into a package, and each of its links opens a list where that move is offered.\n\nSuggested-grade: p2 · area:ux · domain:ui · Bug · S"

@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-justin"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T11:18:30Z",
-  "updated_at": "2026-11-29T13:34:15Z",
+  "updated_at": "2026-12-01T02:19:48Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38578",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ② seat ruled A (\"file it as its own card, p2, pm:queue, not claimed\"), on a measured defect from #38548 (dev report 7254980060, open question 1 and out_of_scope_findings class a).\nGrading: area:ai · domain:server · Bug · p2 · reach: every per-message queue on the database queue adapter (mail send, mail attachment reclaim, API-flow subscriptions) on a deployment with more than one node · evidence: reproduced by the CONTROL case in PR #38575's `db-queue-adapter.test.ts` (5 messages, each handled twice).\nRelated: #38548 (batch path, PR #38575), #38413, ruling 7250307515 on #38413 (scope of that PR only; it does not forbid this fix, per the seat).\n\n## 维护者速读\n\n- 出了什么事：数据库队列的主循环领取消息时只按 id 写回\"已领取\"，不检查它是不是还在待处理状态。多节点部署时，两个节点同时读到同一条待处理消息，就会都领到、都执行。\n- 用户看到的：同一封邮件可能发两次；附件回收和 API 流订阅也会重复执行。\n- 要做什么：只把领取那一次写入改成\"比较后再写\"（按 id 集合，同时要求仍是待处理且已到期），和 #38548 给批量路径做的一样。每次轮询的节奏和一次处理一条消息的方式都不变。\n- 要你做的：无。\n\n## What is measured\n\n- `packages/services/service-queue/src/db-queue-adapter.ts` `claimBatch` (main loop, ~L828, called at ~L573): it reads up to `batchSize * 3` due rows, then claims each with a by-id update matched by id alone.\n- Two adapters over one store that both read a row as pending both claim it and both dispatch it. PR #38575 keeps a CONTROL case in `db-queue-adapter.test.ts` that pins exactly this on the main loop: 5 per-message messages, each handled twice.\n- PR #38575 fixed the batch path only (`claimSet`: one `multi: true` write over `id $in`, matched on `status: pending` and due, then one read of the ids it holds to learn which it won), because the order kept the main loop out of that PR.\n\n## Ask\n\n1. Make the main loop's claim a compare-and-set: one claim write per tick over the candidate ids, matched on `pending` and due as well as id; learn which rows were won with one read, the same shape `claimSet` lands in PR #38575.\n2. Keep the main loop's pacing (`batchSize` per `pollIntervalMs`) and its one-message-per-handler-call shape. Only the claim write changes.\n3. Flip PR #38575's CONTROL case: two adapters over one store handle each per-message message once.\n\nAcceptance: the two-adapter test on the main loop shows each message handled once; an ablation that drops `status: pending` from the claim match turns it red; the per-message suites of the three consumers stay green.\n\nNot in scope: the batch path (#38548); the lease length; at-least-once retries after a crash (a handler that dies mid-run is still re-delivered after its lease, which is intended).\n\nDedupe: `claimBatch double claim`, `per-message duplicate delivery`, `double-claim main loop queue`: only #38548 and #38413 (batch path) and closed #17612 (ordering), none covers this.\n\nBlocked-by: #38548\n"

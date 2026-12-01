@@ -1,0 +1,31 @@
+{
+  "number": 38804,
+  "kind": "issue",
+  "title": "lint: a type 'form' action targeting an authored form item is warned as not resolving to any view, and a field only a form item collects is reported as having no consumer",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:devx",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T21:05:18Z",
+  "updated_at": "2026-11-30T21:14:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38804",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmaT5PwLmXgonaxjYG\n\nFiling gate: ① a product defect with a named landing point. Source: fleet — measured by the #37088 card thread while moving the showcase forms to `forms:` (ADR-0159 card ④), with `os validate --json` on the moved showcase.\nGrading: area:build · Bug · Suggested-grade: p2 · class a · reach: `os validate --json` on any stack that authors a form as a `form` item (the ADR-0159 shape) prints false advisories.\nDedupe: `view-ref-form-target-missing`, `field-no-consumers forms`. No open card names these.\nWho acts: the `area:build` lane seat that takes it. Files: `packages/lint/src/lint-view-refs.ts`, `packages/lint/src/validate-field-consumers.ts`, their tests, one `@objectstack/lint` patch changeset. When this lands, remove the matching allow-list rows in `examples/app-showcase/test/author-time-advisories.test.ts` (its stale check forces the removal).\n\n## Items\n\n- [ ] 1. `lint-view-refs.ts` `view-ref-form-target-missing` checks a `type: 'form'` action's target against the expanded VIEW set only. In the moved showcase, all 6 actions that target authored `form` items are warned \"Form action target '…' does not resolve to any view\", but the Console opens each one. Fix: resolve the target against the stack's `forms` items too, as the console's form page does, and keep the warning for a target that is neither.\n- [ ] 2. `validate-field-consumers.ts` `CONSUMER_ROOTS` has no `forms` root. A field collected only by a form item reads as `field-no-consumers` (measured on `showcase_inquiry.message`, which only the moved contact form collects). Fix: add `forms` to the consumer roots, reading the form's field references.\n\n## Re-check\n\n`os validate --json` on `examples/app-showcase` after PR for #37088 lands: the 7 advisories it allow-lists, gone."
+}

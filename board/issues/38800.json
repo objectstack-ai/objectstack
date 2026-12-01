@@ -13,18 +13,18 @@
   "labels": [
     "area:build",
     "domain:devx",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T19:40:41Z",
-  "updated_at": "2026-11-30T19:44:10Z",
+  "updated_at": "2026-11-30T22:51:06Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38800",
   "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmaT5PwLmXgonaxjYG\n\nFiling gate: ① a product defect with a named landing point. Source: fleet — the #38733 dev report 7289680474 (`out_of_scope_findings`), PR #38799.\nGrading: area:build · Bug · Suggested-grade: p2 · class a · measured through `extractLoweredBody`; the `os build` → run-time reach is read in code, not yet measured end to end.\nDedupe: `renamed action parameter unbound`, `ReferenceError lowered action` — only #38733 (the hook-face sibling) and seat posts. No open card names the action face.\nWho acts: the `area:build` lane seat that takes it. Same file as PR #38799 (`packages/cli/src/utils/extract-hook-body.ts`); start after it merges.\n\nBlocked-by: #38733\n\n## What\n\n`os build` lowers an inline action target to a body string that runs inside an `(input, ctx)` wrapper. The hook face rebinds a renamed context parameter to `ctx` with a prologue (`planHookParameterRebind`). The action face does not: the `LoweringFace` doc in `extract-hook-body.ts` says it is left untouched (#22837).\n\nMeasured by the #38733 dev at `origin/main` 6cc2024e:\n\n- `extractLoweredBody(async (input, c) => { c.log.info('x') }, 'action')` returns source `c.log.info('x')` and capabilities `[]`.\n- `lower-callables` `tryExtractBody` ships `ext.source` as is, so `c` is unbound in the `(input, ctx)` wrapper. The action throws `ReferenceError: c is not defined` at the call. No build or lint message warns.\n\n**reach:** every inline action target that names its context parameter anything but `ctx`. Spelling it `ctx` avoids it.\n\n## Ask\n\nEither rebind a renamed second parameter to `ctx` on the action face, as the hook face does (then infer and judge capabilities through it, as PR #38799 does for hooks), or refuse the renamed parameter at build with a message naming the fix. Pin: the body above, before and after.\n\n## Re-check\n\nFirst, reproduce end to end: one inline action target `async (input, c) => { c.log.info('x') }` in a showcase stack, then `os build`, then invoke the action, and record the error. Then run the body through `extractLoweredBody(..., 'action')`.\n\nDedupe words: action target renamed ctx parameter rebind, lowered action body unbound parameter ReferenceError, planHookParameterRebind action face."

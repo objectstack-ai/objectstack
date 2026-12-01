@@ -14,18 +14,20 @@
     "area:ai",
     "bug",
     "domain:skills",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-30T15:06:43Z",
-  "updated_at": "2026-11-30T15:32:08Z",
+  "updated_at": "2026-12-01T02:13:40Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38782",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. Zone o3-K found it while doing #38458 (PR #38781). The evidence is in #38458 comment 7256584550. Not triaged and not claimed. Seen in that comment's runs; the seat has not re-run it.\n\n**Class:** b · **Grade:** p2 candidate (same family as #38458) · **Reach:** the `objectstack-upgrade` skill's eval score. A correct answer fails, so the eval under-reports the skill.\n\n## What\n\n- `skills/objectstack-upgrade/evals/protocol-major-upgrade.json`, cases 2–4, have the same defect #38458 fixed in `objectstack-platform` case 20.\n- Their `must_not_contain` lists a literal that a correct answer writes, or the case requires one spelling where several are right.\n\n## Ask\n\nRewrite each case's assertions so that a correct answer passes and the wrong answer the case targets still fails. Measure with the skill loaded, before and after (as #38458 did: 0/3 → 3/3). Governed `skills/**`, Tier H.\n\n**Likely lane:** `domain:skills`, area:ai. Related: #38458, PR #38781."

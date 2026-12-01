@@ -1,0 +1,37 @@
+{
+  "number": 38805,
+  "kind": "issue",
+  "title": "rest: an administrator reading a public form item (GET /meta/form/NAME) under a walled posture gets no intake warning saying why it is not offered; only view reads carry it",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-11-30T21:12:40Z",
+  "updated_at": "2026-12-01T00:19:32Z",
+  "closed_at": "2026-12-01T00:19:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38805",
+  "body": "repo:objectstack@huangyiirene · huangyiirene · session_01J8VVAmaT5PwLmXgonaxjYG\n\nFiling gate: ① a product defect with a named landing point. Source: fleet — measured by the #37088 card thread (ADR-0159 card ④) after moving the showcase contact form to a `form` item.\nGrading: area:build · Bug · Suggested-grade: p2 · class a · reach: `GET /api/v1/meta/form/showcase_inquiry.contact` as an administrator under the isolated (walled) posture returns no `_diagnostics` warning; `GET /meta/view/…` carried one before the move (`showcase-public-form-walled-intake.dogfood.test.ts`, \"the administrator's read names why\").\nDedupe: `anonymousFormIntakeWarnings form`, `meta form intake warning walled`. No open card.\nWho acts: the `area:build` lane seat that takes it. Files: `packages/rest/src/rest-server.ts` (the meta read's `translateEnvelope` arm, ~4485 at `origin/main`), one rest pin, one `@objectstack/rest` patch changeset. #37088's PR waits on this (its dogfood file keeps the assertion as is).\n\n## What\n\n`rest-server.ts` stamps `anonymousFormIntakeWarnings` on a meta item read only when `metaTypeSingular(type) === 'view'`. The helper reads its candidates through `anonymousFormIntakeCandidates`, which takes view shapes. Since ADR-0159 a public form can be a `form` item, and an administrator reading one under a walled posture loses the \"why it is not offered\" warning. The write gate already judges type `form` (`runtime-authoring-gate.ts` ~453), so read and write disagree.\n\n## Ask\n\nJudge a `form` item as its own single candidate, path `sharing`, on the same read arm (cached and uncached), so the admin read of a moved public form carries the same warning the view read did. Pin: the walled-posture admin read of a form item carries exactly one warning, and an open posture carries none.\n\n## Re-check\n\nOn #37088's branch, `showcase-public-form-walled-intake.dogfood.test.ts` \"the administrator's read names why\" goes green."
+}

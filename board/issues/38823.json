@@ -1,0 +1,28 @@
+{
+  "number": 38823,
+  "kind": "issue",
+  "title": "skills eval: a data-skill eval case that declares closedStates and checks the answer (owed by #37768)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T02:29:03Z",
+  "updated_at": "2026-12-01T02:29:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/38823",
+  "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (b) a card's own Done-when names a follow-up that has no card. Source: fleet — #37768's Done-when line \"The key is authorable, so three things are named in the PR: the `skills/**` follow-up card, the docs (item 5), and an eval that exercises a declaration\". The skills card is #38425 and the docs card is #37772; the eval was written as \"owed by the card\" on #38421 and #38497 with no number. The key reached `main` with PR #38810.\nSuggested-grade: p3 · area:ai · Task — an eval, no runtime change; it lands with or after #38425.\nreach: every author asking the published data skill to model a document that locks once it reaches a state.\nDedupe: searched `is:issue is:open closedStates`; the open cards are #38425 (skills text), #37770–#37774, #38518 and #36253; none adds an eval case.\n\n## What the eval must exercise\n\n- One behaviour case in `skills/objectstack-data/evals/` (the existing files there, or a new one with the README's shape): an author asks for an object whose records, and their detail lines, can no longer be changed once a status field reaches given values (for example a paid invoice).\n- The answer declares `closedStates` on the object with the right field and values, and does not hand-write per-object hooks or validation rules for the lock. Required literals and forbidden literals come from the merged contract (`packages/spec/src/data/closed-states.ts`, `object.zod.ts`) and ADR-0162, not from this card.\n- If the case needs the skill's text first, it waits on #38425.\n\n## Done when\n\n- [ ] The case is in the data skill's evals, with `must_contain` / `must_not_contain` literals read from the merged contract.\n- [ ] A before/after round under ruling 7249189592 is reported on the PR that adds it (or on #38425's PR if it ships there).\n\nBlocked-by: #38425 if the skill text is needed for the case to pass.\nPart of #36253."
+}

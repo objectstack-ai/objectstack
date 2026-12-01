@@ -1,0 +1,38 @@
+{
+  "number": 38803,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): the stored-form census reads a pair held as booted code as a pair",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T21:03:41Z",
+  "updated_at": "2026-11-30T22:38:37Z",
+  "closed_at": "2026-11-30T22:38:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-11-30T22:38:35Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38803",
+  "body": "_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9SSdM6AYsxMukn8uhMeGEh7)_\n\nPart of #37111 — PR 3 (the card's two remaining acceptance items). PR 1 is #38613 (`1d959b0910`) and PR 2 is #38748 (`c4472c8631`). The seat closes the card once this PR merges.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：把 `.custom` 定制包当作代码启动的部署，升级时定制包自己那张旧写法表单会搬成它自己的表单行，不再被误拦住；定制包代码里自己也带这个表单名时同样如此。公开地址前后应答不变。\n- 另一项只加钉子：在一个真正强制「一槽一行」的存储上，证明两个计划抢同一槽时升级照旧被拦，什么都不写。\n- 要你做什么:Tier H 的 draft,审核后按受管流程批准。\n- 风险：小。普查只多认出一种已知形状;其余计划不变(planner、引擎、rest 全套件绿)。\n\n## What changes\n\n- **③ a pair held as booted code** (`protocol-stored-form-migration.ts`). A `.custom` pair registered as code is read-only, so the census reads it at a `base` address. It then asked the pair door for a pair of the pair, which ADR-0146 D3 never gives. Measured before the change: the pair's own old-shape row held the upgrade with the refusal \"is itself a paired customization package\". The census now reads the pair by what its package is (`customizationBasePackageId`), not by the address kind:\n  - the pair's own old-shape row moves into the pair's own `form` row (`pair_form`, no `overrides`), as ADR-0159 D7 already states for the pair's own row;\n  - a stored `form` row already there is kept.\n  This holds on both destination routes: where the pair's code ships no form of the name, and where it ships the name itself (an old-shape form among its items; review 7292231403 S1). On the second route the store's seal is still read first: where the pair ships the name as a sealed `form` item, the hold is the seal's, naming the pair. The pair door is not asked. Two other shapes were measured over the same booted pair and were already right, so they are unchanged: a declared override in the pair, and a row bound to the base.\n- **Step 7 of ruling record 7265816895: one slot, one row, on a store that enforces it.** Measured first: neither the engine tests' memory store nor the rest tests' SQL store refuses a second active row in a slot as booted, because the overlay unique index is built by `ensureOverlayIndex`. The new rest pin builds that index and proves the store refuses a second active row in a pair's slot (control). Then, with the pair's own `form` row beside a row planned into that pair, it asserts that the census holds both, `--apply` writes nothing, the slot keeps its one row byte-equal, every stored row is byte-equal, and both doors answer the same.\n\n## Why\n\nThese are the two acceptance items #38748 left owed on #37111, with their reasons (the `③` note of record 7253682863 on `pairFormDestination`, and step 7 of ruling record 7265816895). The seat's ruling of 2026-11-30T20:09Z puts them on this card as PR 3 (claim amendment 6, 7290758981). N7 of contract review 7282065700 does not fit here: the early route has no destination that could be read as a move. It stays where the seat put it.\n\nThe operator page (`content/docs/deployment/stored-forms-upgrade.mdx`) gains one clause (review 7292231403 N1): a row of a `.custom` package the deployment holds as code stays in that package as its own form.\n\n## Verification\n\nHead `0a1bb19fd8`.\n\n- **Red first** (the pins run against `origin/main`'s planner): planner \"③ a pair held as booted code…\" 2 red; rest \"③ a pair held as booted code…\" red. For S1 (the pins run against `5a6cb82666`'s planner): planner \"where the pair's code ships the name itself…\" 3 red (the first two held, the third named the pair door's refusal instead of the seal); rest \"③ a pair held as booted code that ships the name itself…\" red (it held). The step 7 pin pins behaviour that already held, so the ablation below is its proof.\n- **Ablations** (`scripts/ablation-replace.mjs`, each restored to `HEAD`):\n  - Reading the pair from the address kind where the pair ships no form of the name: the two ③ planner pins and the ③ rest pin red; engine 38/38.\n  - Reading the pair from the address kind where the pair ships the name itself: exactly the three S1 planner pins and the S1 rest pin red; engine 38/38.\n  - Not keeping the pair's own `form` row where it stands: exactly the planner \"its stored `form` row is kept\" pin red.\n  - Dropping the hold of a pair slot two plans claim: the step 7 rest pin red, with 9 planner and 7 engine contested-slot pins.\n- **Suites at the head:** planner 112/112, engine 38/38, rest 97/97; metadata-protocol type-check clean.\n- **Derived gates:** `dispatch-gates --commands` derived 95 commands; all 95 exit 0, each run with `< /dev/null`; `dispatch-gates --ran`: 95 run, 0 NOT-MEASURED.\n- **`overlap-check`:** clean against `origin/main`. Two open trunk pulls of the approvals lane are named. #38797 merges cleanly. #38497 conflicts in the planner test file only because its head predates #38748, which those files came from; neither authors a change to these files.\n- **Not measured locally, CI owns:** the type-check lanes and the CI-only jobs the derivation names.\n\n## Deviations\n\n- **File surface** (claim amendment 6): the planner and the rest pin file; the planner's own test file and the changeset are implicit. The operator page is added by the seat's order on review 7292231403 (N1). No other path.\n- **`Clause-②: no`** differs from the claim's standing `yes`, which was written for PR 2's exports (review 7292231403 N2). This PR changes no export, type, route or schema, so nothing an author writes or a consumer imports changes.\n- **No ADR change.** ADR-0159 D7 already says the pair's own row moves into the pair's own `form` row; the code now agrees with it for a pair held as booted code.\n- **N7 of record 7282065700 is not built.** The seat records it as an accepted deviation when it closes the card.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No `packages/spec` change.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` was not run locally (CI's lint lane owns it).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQrGTjSRSiwWSe6AhK\n\n<!-- signed: repo:objectstack#3 · os-steve · session_01ADHkmQrGTjSRSiwWSe6AhK -->\n"
+}

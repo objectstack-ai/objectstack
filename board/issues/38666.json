@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "huangyiirene"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T01:24:19Z",
-  "updated_at": "2026-11-30T12:05:20Z",
+  "updated_at": "2026-12-01T01:27:12Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38666",
   "body": "repo:objectstack#2 · os-warren · session_01JQwxbXyLoBzNYY1U8SNPFu\n\nFiled on the maintainer's word: split card 3 of the large-file plan.\n\nFiling gate: ③ maintainer-directed. Source: maintainer (Warren, `os-warren`), os-warren's fleet project thread, 2026-11-30T01:18:13Z 「同意，立卡」 and 2026-11-30T01:18:26Z 「按照 fable的方案」, approving the large-file plan of an isolated fable analysis (measured on origin/main f5da514b; prior rulings 6624258595 on #29465 and 6897467376 on #33949: a split file carries a facade ceiling, an unsplit file none, \"at most a warning\"; #33949 closed 11-22 with \"a future split that pays for itself can be filed on its own measurement\").\nGrading: area:build · Task (no behaviour change) · Suggested-grade: p2 · reach: every card that adds a lint rule · evidence: `packages/lint/src/rule-explanations.ts` 7,567 lines at f5da514b, 5,485 → 7,567 in 30 days, 112 commits; 6 open PRs touched it at measurement (most of any file); a data catalog, not a class.\nBlocked-by: #38550, #38643, #38650, #38651, #38662\n\n## 维护者速读\n\n- 问题：所有 lint 规则的解释写在一个 7,500 行的文件里，测量时有 6 个 PR 同时改它，是全仓最挤的文件。\n- 做什么：按规则族拆成多个文件，再用一个索引文件汇总，只搬不改。\n- 要你做什么：无（超过 3,000 行变更时需您批准）。\n\n## Ask\n\n1. One file per rule family (the families the file's own `// ── … ──` section headers already mark), beside an index that builds `RULE_EXPLANATIONS` exactly as today (same keys, same order of insertion if anything reads it).\n2. Move-only: no explanation text changes; `os explain <rule>` output is byte-identical for every rule.\n3. It is a table, not a facade: no `facade-delegation-registry.json` row. A sentence in the index header says new families get their own file.\n4. One PR. Start from main after the blockers merge; land before another card opens a PR on the file.\n\n## Acceptance\n\n- `os explain` for every rule id prints the same bytes before and after (the PR body shows the comparison command and result).\n- Every lint test passes unchanged; the package's public declaration is unchanged.\n- No file in the new set exceeds 2,000 lines.\n\n## Not here\n\n- `packages/lint/src/authoring-rules.ts` (3,652 lines, 3 open PRs): a later card if it keeps queueing."

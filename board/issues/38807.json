@@ -1,0 +1,37 @@
+{
+  "number": 38807,
+  "kind": "pull_request",
+  "title": "fix(rest): the admin read of a public form item names why it is not offered on a walled posture",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "huangyiirene"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-11-30T23:12:17Z",
+  "updated_at": "2026-12-01T00:19:32Z",
+  "closed_at": "2026-12-01T00:19:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T00:19:29Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/38807",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"huangyiirene\"} -->\n_Requested by **Irene** · [project thread](https://claude.ai/code/project/chan_01TJXtQ1tVD26ecLDZxFS67x?thread=cmsg_01TJXtQ1tVD26ecLDZxFS67xFxPeCxykt4ZygjUo6vjf2s)_\n\nFixes #38805\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在隔离租户模式下打开一张公开表单的元数据时,以前看不到「为什么匿名访客打不开这张表单」的提示,现在能看到,和改造前打开视图时一样。\n- 属于「表单成为独立元数据类型」那组工作,解开示例表单迁移那张单(把示例里的公开表单改成独立表单)的卡点。\n- 出错只会是提示多一条或少一条,不影响匿名提交和任何数据;合并后可直接撤回。\n- 无。\n\n## What changes\n\n`GET /meta/form/NAME` (and `/meta/forms/NAME`) now carries the public-form intake warning the view read already gave. Before this, both arms of the item read stamped `anonymousFormIntakeWarnings` only for type `view`, so a public form moved to a `form` item (ADR-0159) lost the \"why it is not offered\" reason on a walled posture, while the write gate (`findPublicFormIntakeGaps`, which judges type `form`) still warned at save.\n\n- `packages/rest/src/rest-server.ts`: `anonymousFormIntakeWarnings` takes the item's type. A `form` item is its own one candidate: slug from its own `sharing` (`anonymousFormIntakeSlug`), object its own `object`, warning path `sharing` (item-relative, as the view's `config.sharing` / `form.sharing` paths are). That is the reading the anonymous doors (`openFormAt`) and the write gate already use, so the three agree. The uncached arm (`metaItemAnswerSources` → `translateEnvelope`) stamps for `view` or `form`.\n- `packages/rest/src/meta-item-read-routes.ts` (surface amended on the claim, 7293674094): the cached arm's `intakeFolds` gate widens to `view` or `form`, and its call passes the type. The ETag fold is unchanged: with no reason the validator stays byte-identical, so the `304` answers as before.\n- One `@objectstack/rest` patch changeset.\n\n## Tests\n\nNew pin `packages/rest/src/public-form-item-intake-warning-38805.test.ts` (7 cases), on both arms: a walled (`isolated`) admin read of a `form` item, at `/meta/form` and `/meta/forms`, carries exactly one warning at `sharing` naming the slug, the object, `organization_id` and the posture; an open (`single`) posture, a `tenancy: { enabled: false }` object, and a form with `allowAnonymous: false` carry none and leave `_diagnostics` untouched; on the cached arm the reason enters the validator (bare protocol ETag revalidates into the reason, the folded ETag answers `304`).\n\n<details><summary>Readings (head 9857b10c)</summary>\n\n- `pnpm --filter @objectstack/rest typecheck && pnpm --filter @objectstack/rest test`: exit 0, Test Files 443 passed, Tests 9136 passed, 351 skipped.\n- Ablation, uncached arm (`singular === 'view' || singular === 'form'` → view only, via `ablation-replace.mjs`): 2 failed, 5 passed (the two uncached walled rows); restored, `git diff HEAD` empty. A first try whose replacement was a substring of the anchor was refused by the tool before running (no-op), then redone with a distinct replacement.\n- Ablation, cached arm (`intakeFolds` → view only): 3 failed, 4 passed (the two cached walled rows and the ETag row); restored, `git diff HEAD` empty.\n- PR #38806's `showcase-public-form-walled-intake.dogfood.test.ts` on a local merge of this head with `claude/project-thread-sl6obj` at 0fb3615f (merge not pushed): 3 passed (its admin-read line already asserts `sharing`). Control on the same merge with the two rest files at origin/main and rest rebuilt: 1 failed (\"the administrator's read names why, located at the form's sharing\"), 2 passed.\n\n</details>\n\n## Acceptance notes\n\n- Path is `sharing`, as the card asks: a form item's `sharing` is top level. PR #38806's dogfood line was re-pointed from `config.sharing` to `sharing` on its own branch (seat ruling on the claim thread); no expected difference remained on the merge run.\n- The claim's surface named `rest-server.ts` only; the cached arm's gate lives in `meta-item-read-routes.ts:765`, added by the claim amendment before that file was pushed.\n\n## Verification\n\nRead first: `rest-server.ts` `anonymousFormIntakeWarnings` (the new `form` branch), then `meta-item-read-routes.ts` `intakeFolds`.\n\nTwo-minute check: `pnpm --filter @objectstack/rest exec vitest run src/public-form-item-intake-warning-38805.test.ts`, expected 7 passed.\n\n<details><summary>Local gates (head 9857b10c)</summary>\n\n`dispatch-gates --commands`: 75 derived; `--ran` reconciliation: 75 accounted, 74 run (all exit 0), 1 NOT MEASURED: `pnpm check:dual-build-cjs-loads` (PREREQUISITE NOT MET, reads every package's dist; full build outside the foreground budget), left to CI. `check:plugin-teardown-shape --self-test` first exited 3 on the shallow clone (pinned fixture commit unreachable), green after fetching that commit. `check:query-options-erasure` timed out at 240s once, green on a 560s budget (314s). `check-commit-card-trailers --range origin/main..HEAD`: green.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01J8VVAmzDa8xNw9D5JWdVGk)_\n"
+}
