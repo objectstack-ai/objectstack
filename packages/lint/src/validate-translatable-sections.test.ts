@@ -17,7 +17,9 @@ import { ShowcaseTranslationBundle } from '../../../examples/app-showcase/src/sy
 // the shipped app gets RIGHT, which no fix to the app can pull out from under.
 import {
   SnapshotContact,
+  SnapshotContactForms,
   SnapshotContactViews,
+  SnapshotTaskForms,
   SnapshotTaskViews,
   SnapshotTranslationBundle,
 } from './showcase-shape.fixtures.js';
@@ -72,18 +74,20 @@ describe('validateTranslatableSections — the HotCRM shape (#5417)', () => {
       {
         name: 'case_views',
         list: { name: 'all', type: 'grid', data },
-        formViews: { edit: { type: 'simple', data, sections: hotcrmSections } },
       },
     ],
+    // [ADR-0159 D9] The form is a `forms[]` item from protocol 19; the
+    // container beside it holds its list alone.
+    forms: [{ name: 'crm_case.edit', object: 'crm_case', type: 'simple', sections: hotcrmSections }],
     translations: caseTranslated,
   };
 
   it('warns once per nameless labelled section, in authoring order', () => {
     const findings = validateTranslatableSections(stack);
     expect(findings.map((f) => f.path)).toEqual([
-      'views[0].formViews.edit.sections[0]',
-      'views[0].formViews.edit.sections[1]',
-      'views[0].formViews.edit.sections[2]',
+      'forms[0].sections[0]',
+      'forms[0].sections[1]',
+      'forms[0].sections[2]',
     ]);
     expect(findings.map((f) => f.rule)).toEqual([
       TRANSLATION_SECTION_NAME_MISSING,
@@ -100,7 +104,7 @@ describe('validateTranslatableSections — the HotCRM shape (#5417)', () => {
 
   it('names the heading, the object, and the key that can never exist', () => {
     const [first] = validateTranslatableSections(stack);
-    expect(first.where).toBe('object "crm_case" · view "case_views" · formViews.edit · section "Case"');
+    expect(first.where).toBe('object "crm_case" · form "crm_case.edit" · section "Case"');
     expect(first.message).toContain('Section "Case" declares a label but no `name`');
     expect(first.message).toContain('objects.crm_case._sections.<name>.label');
     // The coverage half of the invisibility, said out loud: #5405's walker is
@@ -128,17 +132,12 @@ describe('validateTranslatableSections — the HotCRM shape (#5417)', () => {
   it('says nothing once the sections carry names', () => {
     const named = {
       ...stack,
-      views: [
+      forms: [
         {
-          name: 'case_views',
-          list: { name: 'all', type: 'grid', data },
-          formViews: {
-            edit: {
-              type: 'simple',
-              data,
-              sections: hotcrmSections.map((s, i) => ({ ...s, name: ['case', 'sla', 'resolution'][i] })),
-            },
-          },
+          name: 'crm_case.edit',
+          object: 'crm_case',
+          type: 'simple',
+          sections: hotcrmSections.map((s, i) => ({ ...s, name: ['case', 'sla', 'resolution'][i] })),
         },
       ],
     };
@@ -149,7 +148,7 @@ describe('validateTranslatableSections — the HotCRM shape (#5417)', () => {
 describe('validateTranslatableSections — the opt-in gate', () => {
   const nameless = {
     objects: [crmCase],
-    views: [{ name: 'case_views', form: { type: 'simple', data, sections: hotcrmSections } }],
+    forms: [{ name: 'crm_case.intake', object: 'crm_case', type: 'simple', sections: hotcrmSections }],
   };
 
   it('says nothing on a monolingual stack (no bundles at all)', () => {
@@ -203,15 +202,16 @@ describe('validateTranslatableSections — the section face', () => {
 
   const anchors: Array<[string, (sections: unknown[]) => Record<string, unknown>, string]> = [
     [
-      "a container's default `form` (#5415)",
-      (sections) => ({ objects: [crmCase], views: [{ name: 'v', form: { type: 'simple', data, sections } }] }),
+      'a `forms[]` item (#5415)',
+      (sections) => ({ objects: [crmCase], forms: [{ name: 'crm_case.intake', object: 'crm_case', type: 'simple', sections }] }),
       'form_section',
     ],
     [
-      'a named `formViews.*` entry',
+      'a `forms[]` item beside a list-only container of its object',
       (sections) => ({
         objects: [crmCase],
-        views: [{ name: 'v', list: { name: 'all', data }, formViews: { create: { type: 'simple', sections } } }],
+        views: [{ name: 'v', list: { name: 'all', data } }],
+        forms: [{ name: 'crm_case.create', object: 'crm_case', type: 'simple', sections }],
       }),
       'create_section',
     ],
@@ -231,7 +231,7 @@ describe('validateTranslatableSections — the section face', () => {
     [
       'a view embedded on the object',
       (sections) => ({
-        objects: [{ ...crmCase, views: [{ name: 'inner', form: { type: 'simple', sections } }] }],
+        objects: [{ ...crmCase, views: [{ name: 'inner', sections }] }],
       }),
       'inner_section',
     ],
@@ -317,7 +317,7 @@ describe('validateTranslatableSections — what it deliberately leaves alone', (
   it('ignores a name-keyed `sections` MAP (the key supplies the name)', () => {
     const findings = validateTranslatableSections({
       objects: [crmCase],
-      views: [{ name: 'v', form: { type: 'simple', data, sections: { intro: { label: 'Intro' } } } }],
+      forms: [{ name: 'crm_case.intake', object: 'crm_case', type: 'simple', sections: { intro: { label: 'Intro' } } }],
       translations: caseTranslated,
     });
     expect(findings).toEqual([]);
@@ -326,7 +326,7 @@ describe('validateTranslatableSections — what it deliberately leaves alone', (
   it('ignores a section with no heading at all — that is `required/label`\'s question', () => {
     const findings = validateTranslatableSections({
       objects: [crmCase],
-      views: [{ name: 'v', form: { type: 'simple', data, sections: [{ fields: ['subject'] }] } }],
+      forms: [{ name: 'crm_case.intake', object: 'crm_case', type: 'simple', sections: [{ fields: ['subject'] }] }],
       translations: caseTranslated,
     });
     expect(findings).toEqual([]);
@@ -337,10 +337,18 @@ describe('validateTranslatableSections — what it deliberately leaves alone', (
     // describe — and guessing an owner is how a rule reports the wrong one.
     const findings = validateTranslatableSections({
       objects: [crmCase],
-      views: [{ name: 'v', form: { type: 'simple', sections: hotcrmSections } }],
+      views: [{ name: 'v', sections: hotcrmSections }],
+      forms: [{ name: 'intake', type: 'simple', sections: hotcrmSections }],
       translations: caseTranslated,
     });
     expect(findings).toEqual([]);
+    // Lit control: the same two records, each bound, report every heading.
+    expect(validateTranslatableSections({
+      objects: [crmCase],
+      views: [{ name: 'v', object: 'crm_case', sections: hotcrmSections }],
+      forms: [{ name: 'crm_case.intake', object: 'crm_case', type: 'simple', sections: hotcrmSections }],
+      translations: caseTranslated,
+    })).toHaveLength(6);
   });
 
   // #5730: `label` is the only heading spelling `RecordDetailsProps.sections[]`
@@ -434,14 +442,15 @@ describe('validateTranslatableSections — what it deliberately leaves alone', (
  * still exited 0, because they are `warning` findings and only `error` gates.)
  */
 describe('validateTranslatableSections — the snapshotted showcase task views', () => {
-  it('reports both nameless headings the shipped task container declares', () => {
+  it('reports both nameless headings the shipped task forms declare', () => {
     const findings = validateTranslatableSections({
       views: [SnapshotTaskViews],
+      forms: SnapshotTaskForms,
       translations: [SnapshotTranslationBundle],
     });
     expect(findings.map((f) => f.where)).toEqual([
-      'object "showcase_task" · formViews.edit · section "Task"',
-      'object "showcase_task" · formViews.quick · section "Quick Edit"',
+      'object "showcase_task" · form "showcase_task.edit" · section "Task"',
+      'object "showcase_task" · form "showcase_task.quick" · section "Quick Edit"',
     ]);
     for (const finding of findings) {
       expect(finding.rule).toBe(TRANSLATION_SECTION_NAME_MISSING);
@@ -453,31 +462,32 @@ describe('validateTranslatableSections — the snapshotted showcase task views',
 /**
  * The other half of the showcase evidence, on the surface #5415 pinned.
  *
- * `ContactViews` is exported from the views barrel but not listed in the
- * showcase's `views:` array, so it is composed here exactly as #5415's sibling
- * test composes it — object + container. What makes it worth pinning is the
- * CONTRAST it carries in one file: the default `form` names all four of its
- * sections (and #5415 pins that the reference validator accepts bundles for
- * exactly those four), while the sparse `formViews.create` override names none.
- * One rule must therefore be silent about the first and loud about the second,
- * or the two rules would tell an author opposite things about one surface.
+ * What makes this surface worth pinning is the CONTRAST it carries: the four
+ * sections of the contact record form are named (and #5415 pins that the
+ * reference validator accepts bundles for exactly those four), while the sparse
+ * create form names none. One rule must therefore be silent about the first
+ * and loud about the second, or the two rules would tell an author opposite
+ * things about one surface.
  *
  * ⚠️ The two cases below read the same surface from DIFFERENT places, and the
  * split is the point of #8515 rather than an oversight:
  *
- *   - the NAMELESS half — `formViews.create`'s "Who is this?" — is the defect
+ *   - the NAMELESS half — the create form's "Who is this?" — is the defect
  *     #8231 is fixing, so pinning it against the live app made the rule's
- *     coverage depend on the app staying broken. It reads the frozen snapshot.
- *   - the NAMED half — the four sections of the default `form` — is what the
- *     shipped app gets RIGHT. Nothing about fixing the create override can
- *     remove it, so it stays pinned against the metadata that really ships, and
- *     the rule keeps one live real-metadata anchor.
+ *     coverage depend on the app staying broken. It reads the frozen snapshot,
+ *     where the two contact forms are `forms[]` items (ADR-0159 D9).
+ *   - the NAMED half — the four names the shipped app gets RIGHT. From
+ *     protocol 19 the contact record form is the object's own `fieldGroups`
+ *     (ADR-0159 D1), whose keys are those four names, so it stays pinned
+ *     against the metadata that really ships and the rule keeps one live
+ *     real-metadata anchor.
  */
 describe('validateTranslatableSections — the showcase contact surface (#5415)', () => {
   /** The frozen snapshot (#8515) — the nameless-section half. */
   const snapshotContactStack = {
     objects: [SnapshotContact],
     views: [SnapshotContactViews],
+    forms: SnapshotContactForms,
     translations: [SnapshotTranslationBundle],
   };
 
@@ -488,23 +498,22 @@ describe('validateTranslatableSections — the showcase contact surface (#5415)'
     translations: [ShowcaseTranslationBundle],
   };
 
-  it('reports the sparse create override and nothing from the named default form', () => {
+  it('reports the sparse create form and nothing from the form that names its sections', () => {
     const findings = validateTranslatableSections(snapshotContactStack);
     expect(findings).toHaveLength(1);
     expect(findings[0].rule).toBe(TRANSLATION_SECTION_NAME_MISSING);
-    expect(findings[0].path).toBe('views[0].formViews.create.sections[0]');
+    expect(findings[0].path).toBe('forms[1].sections[0]');
     expect(findings[0].where).toBe(
-      'object "showcase_contact" · formViews.create · section "Who is this?"',
+      'object "showcase_contact" · form "showcase_contact.create" · section "Who is this?"',
     );
     expect(findings[0].severity).toBe('warning');
     expect(findings[0].hint).toContain('objects.showcase_contact._sections.who_is_this.label');
   }, 60_000);
 
-  it('agrees with #5415 about the four sections the default form names', () => {
+  it('agrees with #5415 about the four sections the contact record form names', () => {
     // Those four ARE addressable, and `validateTranslationReferences` accepts
     // bundles for them. This rule must stay silent there.
-    const paths = validateTranslatableSections(showcaseContactStack).map((f) => f.path);
-    expect(paths.filter((p) => p.startsWith('views[0].form.sections'))).toEqual([]);
+    expect(validateTranslatableSections(showcaseContactStack)).toEqual([]);
     expect(
       validateTranslationReferences({
         objects: [Contact],
@@ -533,8 +542,9 @@ describe('validateTranslatableSections — the showcase contact surface (#5415)'
 describe('[#22161] one-line verdict — translation-section-name-missing', () => {
   it('every verdict the cases above fired is one line of at most 200 characters', () => {
     const converted = fired.filter((f) => f.rule === TRANSLATION_SECTION_NAME_MISSING);
-    // The coverage control first: the id fired, on a view's form sections and
-    // on a page's `record:details` sections.
+    // The coverage control first: the id fired, on a form item's sections, on a
+    // view record's sections and on a page's `record:details` sections.
+    expect(converted.some((f) => f.path.startsWith('forms['))).toBe(true);
     expect(converted.some((f) => f.path.startsWith('views['))).toBe(true);
     expect(converted.some((f) => f.path.includes('.properties.sections['))).toBe(true);
     for (const f of converted) {
@@ -546,7 +556,7 @@ describe('[#22161] one-line verdict — translation-section-name-missing', () =>
   it('reads as one sentence', () => {
     const [first] = validateTranslatableSections({
       objects: [crmCase],
-      views: [{ name: 'case_views', formViews: { edit: { type: 'simple', data, sections: hotcrmSections } } }],
+      forms: [{ name: 'crm_case.edit', object: 'crm_case', type: 'simple', sections: hotcrmSections }],
       translations: caseTranslated,
     });
     expect(first!.message).toBe(
@@ -580,8 +590,9 @@ describe('[#22161] one-line verdict — translation-section-name-missing', () =>
 describe('[#22161] one-line fix — translation-section-name-missing', () => {
   it('every `fix:` line the cases above fired is one line of at most 200 characters', () => {
     const converted = fired.filter((f) => f.rule === TRANSLATION_SECTION_NAME_MISSING);
-    // Coverage control: the id fired, on a view's form sections and on a
-    // page's `record:details` sections.
+    // Coverage control: the id fired, on a form item's sections, on a view
+    // record's sections and on a page's `record:details` sections.
+    expect(converted.some((f) => f.path.startsWith('forms['))).toBe(true);
     expect(converted.some((f) => f.path.startsWith('views['))).toBe(true);
     expect(converted.some((f) => f.path.includes('.properties.sections['))).toBe(true);
     for (const f of converted) {
@@ -593,7 +604,7 @@ describe('[#22161] one-line fix — translation-section-name-missing', () => {
   it('reads as one remedy', () => {
     const [first] = validateTranslatableSections({
       objects: [crmCase],
-      views: [{ name: 'case_views', formViews: { edit: { type: 'simple', data, sections: hotcrmSections } } }],
+      forms: [{ name: 'crm_case.edit', object: 'crm_case', type: 'simple', sections: hotcrmSections }],
       translations: caseTranslated,
     });
     expect(first!.hint).toBe(

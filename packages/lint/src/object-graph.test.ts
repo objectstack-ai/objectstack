@@ -637,12 +637,11 @@ describe('[#30383] the field-path rules read the objects as served', () => {
       permissions: [{ name: 's', label: 'S', rowLevelSecurity: [{ name: 'p', object: 'xs_deal', operation: 'select', using: `record.${f} == 'x'` }] }],
     })],
     ['validate-thank-you-record-fields', THANK_YOU_RECORD_FIELD, validateThankYouRecordFields, (f) => ({
-      views: [{
-        name: 'vv',
-        form: {
-          type: 'simple', data: { provider: 'object', object: 'xs_deal' }, sections: [{ name: 'a', fields: ['name'] }],
-          submitBehavior: { kind: 'thank-you', title: 'T', message: `Ref {{record.${f}}}` },
-        },
+      // [ADR-0159 D9] A form is a `forms[]` item from protocol 19.
+      forms: [{
+        name: 'xs_deal.vv', object: 'xs_deal',
+        type: 'simple', sections: [{ name: 'a', fields: ['name'] }],
+        submitBehavior: { kind: 'thank-you', title: 'T', message: `Ref {{record.${f}}}` },
       }],
     })],
     ['validate-mapping-target-fields', MAPPING_TARGET_FIELD_UNKNOWN, validateMappingTargetFields, (f) => ({
@@ -813,12 +812,10 @@ describe('[#30383] the field-path rules read the objects as served', () => {
     it('is admitted on a thank-you panel only when every tied definition is engine-generated', () => {
       const panel = (stack: Rec) => ({
         ...stack,
-        views: [{
-          name: 'vv',
-          form: {
-            type: 'simple', data: { provider: 'object', object: 'xs_deal' }, sections: [{ name: 'a', fields: ['name'] }],
-            submitBehavior: { kind: 'thank-you', title: 'T', message: 'Ref {{record.ref_no}}' },
-          },
+        forms: [{
+          name: 'xs_deal.vv', object: 'xs_deal',
+          type: 'simple', sections: [{ name: 'a', fields: ['name'] }],
+          submitBehavior: { kind: 'thank-you', title: 'T', message: 'Ref {{record.ref_no}}' },
         }],
       });
       expect(ids(validateThankYouRecordFields, panel(tie({ ref_no: { type: 'autonumber' } }, { ref_no: { type: 'autonumber' } })))).toEqual([]);
@@ -1209,13 +1206,12 @@ describe('[#30608] the remaining field indexes read the objects as served', () =
   };
   const verdicts = (run: Run, stack: Rec) => run(stack).map((f) => [f.rule, f.severity]);
 
+  // [ADR-0159 D9] A form is a `forms[]` item from protocol 19.
   const form = (field: string, sharing?: Rec): Rec => ({
-    views: [{
-      name: 'vf',
-      form: {
-        type: 'simple', data: { provider: 'object', object: 'xs_deal' }, sections: [{ name: 's', fields: ['name', field] }],
-        ...(sharing ? { sharing } : {}),
-      },
+    forms: [{
+      name: 'xs_deal.vf', object: 'xs_deal',
+      type: 'simple', sections: [{ name: 's', fields: ['name', field] }],
+      ...(sharing ? { sharing } : {}),
     }],
   });
   const publicForm = (field: string) => form(field, { enabled: true, allowAnonymous: true, publicLink: 'intake' });

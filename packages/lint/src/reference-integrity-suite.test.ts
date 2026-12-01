@@ -224,15 +224,19 @@ describe('reference-integrity suite — every member actually runs', () => {
           // validateActionNameRefs: no such action.
           rowActions: ['mass_update'],
         },
-        // validateTranslatableSections (#5417): a form section authored with a
-        // `label` and no `name`. `_sections` is keyed by name, so this heading
-        // has no key any bundle can carry — and crm_lead IS translated below,
-        // which is what opens the rule's opt-in gate.
-        form: {
-          type: 'simple',
-          data: { provider: 'object', object: 'crm_lead' },
-          sections: [{ label: 'Qualification', columns: 2, fields: ['name'] }],
-        },
+      },
+    ],
+    // validateTranslatableSections (#5417): a form section authored with a
+    // `label` and no `name`. `_sections` is keyed by name, so this heading
+    // has no key any bundle can carry — and crm_lead IS translated below,
+    // which is what opens the rule's opt-in gate. [ADR-0159 D9] The form is a
+    // `forms[]` item from protocol 19.
+    forms: [
+      {
+        name: 'crm_lead.intake',
+        object: 'crm_lead',
+        type: 'simple',
+        sections: [{ label: 'Qualification', columns: 2, fields: ['name'] }],
       },
     ],
     pages: [
