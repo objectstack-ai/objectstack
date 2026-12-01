@@ -762,7 +762,8 @@ export async function withListViewFieldWarnings<T>(
 // ---------------------------------------------------------------------------
 
 /**
- * [#34901] The objects a `view` write is judged against: each object a
+ * [#34901] The objects a `view` write, and [ADR-0159 D7] a `form` write, is
+ * judged against: each object a
  * disabled package extends, folded with that package's `extend` contribution
  * IN (`includeDisabledExtensions`, the fold the storage layer keeps), and
  * every other object exactly as served.
@@ -779,9 +780,10 @@ export async function withListViewFieldWarnings<T>(
  *
  * The runtime authoring gate applies it to the merged universe (registered
  * and stored halves alike), so a stored overlay of an extended object is
- * folded the same way. ⛔ View writes ONLY: a flow, a formula or a
- * validation rule written while the package is off would read a field the
- * served object does not carry. A served view's lint reads the same fold
+ * folded the same way. ⛔ View and form writes ONLY (a form left the `view`
+ * type on 19 and its sections still name its object's fields): a flow, a
+ * formula or a validation rule written while the package is off would read a
+ * field the served object does not carry. A served view's lint reads the same fold
  * ({@link viewLintObjectLookup}), so the read and the save door judge one
  * body alike.
  */
