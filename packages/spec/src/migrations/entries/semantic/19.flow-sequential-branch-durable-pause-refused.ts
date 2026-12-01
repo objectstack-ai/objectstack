@@ -20,16 +20,22 @@ export const entry: SemanticMigration = {
     + 'earlier one reaching a pausing node, out of any node but an exclusive `decision` (an inclusive '
     + '`decision` included); a conditioned edge reaching a pausing node beside an unconditional sibling, on '
     + 'any node, whichever is declared first; an `isDefault` edge reaching a pausing node beside an '
-    + 'unconditional sibling. On an `approval` / `approval_revise` node, and on a `decision` that declares '
-    + '`config.conditions`, only the out-edges sharing ONE `label` are taken together, and they are judged '
-    + 'per label. ⛔ `subflow` and `map` are not in the population: whether they pause is decided by the '
+    + 'unconditional sibling, or before a later `isDefault` edge of the same node. On an `approval` / '
+    + '`approval_revise` node, and on a `decision` that declares `config.conditions`, only the out-edges '
+    + 'sharing ONE `label` are taken together, and they are judged per label; such a `decision`, on a run '
+    + 'matching none of its conditions, picks `default`: with no edge labelled `default` it claims EVERY '
+    + '`isDefault` edge whatever its label and takes them in turn, and with no claimant at all it takes every '
+    + 'out-edge in the order above, so both sets are judged too (unless a condition is the literal `true`). '
+    + '⛔ `subflow` and `map` are not in the population: whether they pause is decided by the '
     + 'child flow they name, a different record.',
   replacement:
     'Where every branch should run, make the branch that parks the LAST one the node takes — declare its '
     + 'edge after its conditioned siblings, with no unconditional sibling beside it — or chain the steps onto '
     + 'one branch (`x1 → sync_step → a_review`), so the work after the pause runs on resume. Where only one '
     + 'branch should run, route them through a `decision` (exclusive by default: only the first edge whose '
-    + 'condition holds is taken), or delete `mode: \'inclusive\'` from the `decision` that carries it. Two '
+    + 'condition holds is taken), or delete `mode: \'inclusive\'` from the `decision` that carries it; on a '
+    + '`decision` that already takes only the first, mark the unconditional otherwise-branch `isDefault: true` '
+    + 'and keep one `isDefault` edge per node. Two '
     + 'branches that each park the run cannot both be taken from one node in any order: chain them.',
   reason:
     'A run parks at ONE place, and a resumed run continues from the node that parked — it never goes back '
