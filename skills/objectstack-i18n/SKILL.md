@@ -70,14 +70,14 @@ bundles; delete it and the shipped value returns.
 
 ## Key map
 
-`{path}`, `{column_path}` and `{list}` are the declared string as one key, dots included
-(`'event.related_to'`); `fields.{path}` and `{column_path}` hold plain strings.
+`{path}`, `{column_path}`, `{list}` and `{form}` are the declared string as one key, dots
+included (`'event.related_to'`); `fields.{path}` and `{column_path}` hold plain strings.
 
 ```text
 objects.{object}: label, pluralLabel, description
   fields.{field}: label, help, placeholder, options.{value}, inlineTitle, relatedListTitle
-  _views.{view}: label, description, title, emptyState.{title,message},
-    submitBehavior.{title,message}, bulkActions.{bulkActionDefs_name}
+  _views.{view}: label, description, emptyState.{title,message},
+    bulkActions.{bulkActionDefs_name}
   _actions.{action}: label, description, confirmText, submitText, cancelText,
     successMessage, disabledReason, params.{param}(.options.{value}),
     outcomeMessages.{outcome}, resultDialog.{title,description,acknowledge},
@@ -97,6 +97,8 @@ datasets.{dataset}.{dimensions,measures}.{member}
 books.{book}: label, description, groups.{group_key}.label
 mappings.{mapping}.label, packages.{manifest.id}: name, description
 pages.{page}.components.{tabs_id}.items.{value}.label
+forms.{form}: label, description, title, submitBehavior.{title,message},
+  sections.{section}: the _sections keys
 flows.{flow}: approvals.{node_id}.label, screens.{node_id}.title, nodes.{node_id}.label,
   records.{node_id}.fields.{field}
 hooks.{hook}: texts.{key}.message, and refusals as under _actions
@@ -107,8 +109,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   `relatedListTitle` (its related list on the parent's record page) are keys of the CHILD
   object, where the field lives: `objects.crm_opportunity_line_item.fields.opportunity.inlineTitle`.
   Untranslated, the authored text shows, never the child's plural label.
-- `_views.{view}.title` is a form's own heading. `_sections` `fields` is that form's
-  override: `helpText` there, `help` under `fields.{field}`.
+- A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
   `preflight` holds `fields` and `columns` only, no `title`.
