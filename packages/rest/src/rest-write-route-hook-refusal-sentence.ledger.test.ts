@@ -133,6 +133,9 @@ const READS: Record<string, Fn> = {
     getMetaItemsPerPackage: async (req: { type?: string }) => (req?.type === 'form' ? [FORM_ITEM] : []),
     // [ADR-0159 D7, D6 rule 10] No stored old-shape row for the withdrawal layer to read.
     getViewItemsWithStoredForms: async () => [],
+    // [ADR-0146 D8, ADR-0159 D7] No packaged base under the form: the door's base
+    // read is synchronous, so the rejecting fallback below must not answer it.
+    getPackagedFormBase: () => undefined,
     // [ADR-0159 D6 rule 7] No stored body the projection cannot read.
     getUnreadableFormBodies: async () => [],
     // [ADR-0159 D5, D6] The form doors' five reads run as one request reading.
