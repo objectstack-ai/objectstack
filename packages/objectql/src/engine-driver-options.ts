@@ -32,6 +32,19 @@
  * hands a driver that object; the merged view goes to hooks, never to a
  * driver.
  *
+ * ## A read's executor boundary holds the recorded wall (ADR-0095 D1)
+ *
+ * The module also owns what `find` and `findOne` hold after their
+ * before-hooks, in five helpers: `recordedVerdictOf` (the one reader of the
+ * verdict recorded on an operation), `recordedWallDeniesRead` (a read the wall
+ * denied answers nothing), `withRecordedWallOnUnscopedRead` (the verdict's
+ * filter on the final AST of a read whose driver is handed no tenant scope),
+ * `recordedVerdictTenantScopeCheck` (the recorded verdict bounding a read's
+ * explicit tenant keys where no enforcement layer installed a check) and
+ * `readScopeContextOf` (the context the read's later steps run on, out of the
+ * hooks' reach). The private `hookViewOf` gives the hooks' view of the driver
+ * options its own arrays.
+ *
  * ## The transaction seam's same-origin half (ADR-0119, ADR-0067)
  *
  * `buildDriverOptions` threads the open transaction handle only to the driver
@@ -63,7 +76,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import { DriverOptionsSchema, isTenancyDisabled } from '@objectstack/spec/data';
+import { DriverOptionsSchema, RLS_DENY_FILTER, isTenancyDisabled } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import {
   // [ADR-0131 D8] The ONE tenant read predicate, shared with plugin-security's
@@ -191,12 +204,131 @@ export function mergeDriverOptionsIntoHookView(
   driverOptions: Record<string, unknown> | undefined,
 ): unknown {
   if (driverOptions === undefined) return callerBag;
-  if (callerBag === null || typeof callerBag !== 'object') return { ...driverOptions };
+  if (callerBag === null || typeof callerBag !== 'object') return hookViewOf(driverOptions);
   const bag = callerBag as Record<string, unknown>;
   const addsNothing = Object.keys(driverOptions).every(
     (key) => Object.prototype.propertyIsEnumerable.call(bag, key) && bag[key] === driverOptions[key],
   );
-  return addsNothing ? callerBag : { ...bag, ...driverOptions };
+  return addsNothing ? callerBag : { ...bag, ...hookViewOf(driverOptions) };
+}
+
+/**
+ * The driver options as the hooks' view carries them: a shallow copy in which
+ * every array value (`tenantIds`) is copied as well. A hook that keeps the
+ * view and changes one of its arrays later changes nothing the driver reads.
+ * Scalar values (`tenantId`, `timezone`, …) are strings or booleans the build
+ * judged as they stand, and a string cannot be changed in place, so they are
+ * shared as they are.
+ */
+function hookViewOf(driverOptions: Record<string, unknown>): Record<string, unknown> {
+  const view: Record<string, unknown> = { ...driverOptions };
+  for (const key of Object.keys(view)) {
+    if (Array.isArray(view[key])) view[key] = copyTenantIds(view[key]);
+  }
+  return view;
+}
+
+/**
+ * [ADR-0131 D8] The organization wall's verdict as recorded on an operation
+ * ({@link OperationContext.tenantLayer0Verdict}), parsed: `undefined` when
+ * nothing was recorded or the value does not parse as
+ * `TenantLayer0VerdictSchema` — never read as an organization. The one reader
+ * of the recorded value in this module.
+ */
+export function recordedVerdictOf(recordedVerdict: unknown): TenantLayer0Verdict | undefined {
+  if (recordedVerdict === undefined) return undefined;
+  const recorded = TenantLayer0VerdictSchema.safeParse(recordedVerdict);
+  return recorded.success ? recorded.data : undefined;
+}
+
+/**
+ * [ADR-0095 D1 · ADR-0123 D2] Does the organization wall recorded on this read
+ * deny it? A read the wall denied answers nothing (no rows, `null`), whatever
+ * a before-hook hands back, and the driver is not asked: the wall's own answer
+ * for it was its deny sentinel on the predicate, which matches no row. Only a
+ * recorded verdict that parses as `deny` answers `true`.
+ */
+export function recordedWallDeniesRead(recordedVerdict: unknown): boolean {
+  return recordedVerdictOf(recordedVerdict)?.kind === 'deny';
+}
+
+/**
+ * [ADR-0095 D1 · ADR-0015] The organization filter a read keeps at its
+ * executor boundary on an object the driver is handed no tenant scope for (a
+ * federated object, see {@link buildDriverOptions}): where the recorded
+ * verdict names organizations, the read's final AST is the AST the
+ * before-hooks left with the verdict's own filter AND-composed onto its
+ * `where` — `organization_id` equal to the organization, or in the union. The
+ * wall's filter for that verdict is the same projection (plugin-security's
+ * `tenantLayer0FilterOf`), so on an AST the hooks left alone the read answers
+ * as before. Every other case answers `ast` itself: a tenant object (the
+ * driver scope holds the verdict), a `none` verdict, none recorded.
+ */
+export function withRecordedWallOnUnscopedRead<A extends { where?: unknown }>(
+  objectSchema: unknown,
+  ast: A,
+  recordedVerdict: unknown,
+): A {
+  if (!isFederatedObject(objectSchema as any)) return ast;
+  const verdict = recordedVerdictOf(recordedVerdict);
+  if (verdict === undefined) return ast;
+  const filter =
+    verdict.kind === 'organization'
+      ? { organization_id: verdict.organizationId }
+      : verdict.kind === 'organizations'
+        ? { organization_id: { $in: [...verdict.organizationIds] } }
+        : undefined;
+  if (filter === undefined) return ast;
+  const where = ast?.where;
+  return { ...ast, where: where ? { $and: [where, filter] } : filter };
+}
+
+/**
+ * [ADR-0095 D1] The bound on a read's explicit tenant keys where a wall was
+ * recorded on the read and no enforcement layer installed its own
+ * ({@link OperationContext.driverTenantScopeCheck}): the keys are judged
+ * against the organizations the recorded verdict admits. A key inside them
+ * passes; an organization outside them scopes to none (the deny sentinel's
+ * id); a cleared key (`null`, `''`, any value that is not an organization id)
+ * and a `tenantIds` that is not an array are left to the operation's own
+ * scope. `undefined` — no bound — where nothing was recorded or the verdict
+ * walls nothing (`none`).
+ */
+export function recordedVerdictTenantScopeCheck(recordedVerdict: unknown): DriverTenantScopeCheck | undefined {
+  const verdict = recordedVerdictOf(recordedVerdict);
+  if (verdict === undefined || verdict.kind === 'none') return undefined;
+  const admitted = new Set<string>(
+    verdict.kind === 'organization' ? [verdict.organizationId] : verdict.kind === 'organizations' ? verdict.organizationIds : [],
+  );
+  const inWall = (id: unknown): id is string => typeof id === 'string' && id !== '' && admitted.has(id);
+  return {
+    judge(asked) {
+      const askedTenantId = asked.tenantId;
+      const tenantId =
+        typeof askedTenantId === 'string' && askedTenantId !== '' ? (inWall(askedTenantId) ? askedTenantId : RLS_DENY_FILTER.id) : undefined;
+      const ids = copyTenantIds(asked.tenantIds);
+      const inside = Array.isArray(ids) ? ids.filter(inWall) : undefined;
+      const tenantIds = inside === undefined ? undefined : inside.length > 0 ? inside : [RLS_DENY_FILTER.id];
+      return { tenantId, tenantIds };
+    },
+  };
+}
+
+/**
+ * The context the second half of a read runs on — everything after its
+ * before-hooks: a shallow copy of the operation's context taken BEFORE the
+ * hooks run, its organization access set copied by index. A before-hook can
+ * reach the operation's context through `input.options.context` (the caller's
+ * bag carries it); the copy is out of its reach, so a change a hook makes
+ * there moves neither the driver's tenant scope nor any later step of the
+ * read. Called once before the hooks, and again on that copy for each later
+ * step, so no step hands the next one an object it could have changed.
+ */
+export function readScopeContextOf(execCtx: ExecutionContext | undefined): ExecutionContext | undefined {
+  if (execCtx === null || typeof execCtx !== 'object') return execCtx;
+  const snapshot: Record<string, unknown> = { ...(execCtx as Record<string, unknown>) };
+  if (Array.isArray(snapshot.accessible_org_ids)) snapshot.accessible_org_ids = copyTenantIds(snapshot.accessible_org_ids);
+  return snapshot as ExecutionContext;
 }
 
 /**
@@ -263,8 +395,13 @@ function copyTenantIds(tenantIds: unknown): unknown {
  *
  * Projected: `none` (the `single` posture; a non-tenant, tenancy-disabled or
  * federated object; an exempt platform admin) → no scope; `organization` →
- * `tenantId`; `organizations` → `tenantIds`, with the active organization as
- * `tenantId` (the driver keys its scope on `tenantId` being present); `deny`
+ * `tenantId`; `organizations` → `tenantIds`, with a member of the union as
+ * `tenantId` (the driver keys its scope on `tenantId` being present): the
+ * active organization where the union holds it, else the union's first. That
+ * holds whichever source computed the union — the recorded verdict or the
+ * engine's own facts — and on every verb that takes the read scope, so a
+ * driver's tenant scope under a union stays inside it, and a key naming an
+ * active organization outside the union is judged as asking beyond it; `deny`
  * → the active organization if there is one — the narrowest scope a driver
  * can express, and where the wall ran its deny sentinel is already in the
  * predicate. Under `single` the driver therefore no longer narrows a read to
@@ -406,8 +543,9 @@ export function buildDriverOptions(
   // read back the keys the engine itself filled into the hooks' view
   // (`mergeDriverOptionsIntoHookView`). A key beyond that scope, or one that
   // clears it, is judged. `tenantIds` is copied once, so the judged value and
-  // the driver's are the same array.
-  if (scope.tenantScopeCheck && declared && declared.tenantIds !== undefined) {
+  // the driver's are the same array — and, judged or not, the driver's array
+  // is never one object with the caller's.
+  if (declared && declared.tenantIds !== undefined) {
     declared.tenantIds = copyTenantIds(declared.tenantIds);
   }
   if (
@@ -522,15 +660,24 @@ export function driverReadScope(
     execCtx?.tenantId !== undefined && execCtx.tenantId !== null && String(execCtx.tenantId) !== ''
       ? String(execCtx.tenantId)
       : undefined;
-  const recorded = recordedVerdict === undefined ? undefined : TenantLayer0VerdictSchema.safeParse(recordedVerdict);
-  const verdict = recorded?.success ? recorded.data : this.engineLayer0Verdict(execCtx, activeOrganization);
+  const verdict = recordedVerdictOf(recordedVerdict) ?? this.engineLayer0Verdict(execCtx, activeOrganization);
   switch (verdict.kind) {
     case 'none':
       return undefined;
     case 'organization':
       return { tenantId: verdict.organizationId };
-    case 'organizations':
-      return { tenantId: activeOrganization ?? verdict.organizationIds[0], tenantIds: [...verdict.organizationIds] };
+    case 'organizations': {
+      // The union is the scope; `tenantId` rides beside it only because a
+      // driver keys its scope on `tenantId` being present, and it is a member
+      // of the union: the active organization where the union holds it, else
+      // the union's first. An active organization outside the union (a
+      // delegated read's intersection, a decided segment judged by its run's
+      // caller) is never projected, so a key naming it is judged as beyond
+      // the scope, and a driver that falls back to `tenantId` stays inside.
+      const ids = verdict.organizationIds;
+      const tenantId = activeOrganization !== undefined && ids.includes(activeOrganization) ? activeOrganization : ids[0];
+      return { tenantId, tenantIds: [...ids] };
+    }
     case 'deny':
       return activeOrganization !== undefined ? { tenantId: activeOrganization } : undefined;
   }
@@ -591,9 +738,7 @@ export function wallExemptedOperation(
   execCtx: ExecutionContext | undefined,
   recordedVerdict: unknown,
 ): boolean {
-  if (recordedVerdict === undefined) return false;
-  const recorded = TenantLayer0VerdictSchema.safeParse(recordedVerdict);
-  if (!recorded.success || recorded.data.kind !== 'none') return false;
+  if (recordedVerdictOf(recordedVerdict)?.kind !== 'none') return false;
   const activeOrganization =
     execCtx?.tenantId !== undefined && execCtx.tenantId !== null && String(execCtx.tenantId) !== ''
       ? String(execCtx.tenantId)

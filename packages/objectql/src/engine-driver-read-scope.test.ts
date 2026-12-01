@@ -146,8 +146,9 @@ describe('[ADR-0131 D8] the driver read scope is the verdict the wall RECORDED o
     });
     await engine.find('ds_task', {}, { context: GROUP_MEMBER });
     // The recorded verdict (e.g. a delegator intersection) wins over the
-    // caller's own membership list.
-    expect(last('find')).toMatchObject({ tenantId: ORG_A, tenantIds: [ORG_B] });
+    // caller's own membership list, and the `tenantId` beside the union is a
+    // member of it, never the active organization the union does not hold.
+    expect(last('find')).toMatchObject({ tenantId: ORG_B, tenantIds: [ORG_B] });
   });
 
   it('a recorded `organization` is the driver\'s equality', async () => {
@@ -161,8 +162,13 @@ describe('[ADR-0131 D8] the driver read scope is the verdict the wall RECORDED o
 
   it('a recorded `deny` keeps the active organization — the narrowest scope a driver can express', async () => {
     const { engine, last } = await makeEngine({ posture: 'isolated', recordedVerdict: { kind: 'deny' } });
-    await engine.find('ds_task', {}, { context: MEMBER });
-    expect(last('find')).toMatchObject({ tenantId: ORG_A });
+    await engine.count('ds_task', {}, { context: MEMBER });
+    expect(last('count')).toMatchObject({ tenantId: ORG_A });
+    // …and a `find` or `findOne` the wall denied answers nothing without asking the driver.
+    expect(await engine.find('ds_task', {}, { context: MEMBER })).toEqual([]);
+    expect(await engine.findOne('ds_task', { where: { name: 'A' } }, { context: MEMBER })).toBeNull();
+    expect(last('find')).toBeUndefined();
+    expect(last('findOne')).toBeUndefined();
   });
 
   it('a recorded value that does not parse reads as absent — the engine decides, with no exemption', async () => {

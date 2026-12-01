@@ -348,9 +348,11 @@ const BAG_VERBS: ReadonlySet<string> = new Set(['find', 'findOne', 'insert', 'up
 
 /**
  * What an option bag's tenant keys ask of the driver: the organizations they
- * name, and whether `tenantId` is present yet names none (`null`, `''`, any
- * value that is not an organization id) — the driver then applies no tenant
- * scope at all. `undefined` when the bag sets neither key.
+ * name, and whether either key is present yet names none — a `tenantId` that
+ * is `null`, `''` or any value that is not an organization id (the driver then
+ * applies no tenant scope at all), or a `tenantIds` that is not an array or
+ * holds any element that is not an organization id. Either reaches past every
+ * wall. `undefined` when the bag sets neither key.
  */
 interface BagTenantAsk {
   organizations: string[];
@@ -361,13 +363,30 @@ function bagTenantAsk(options: unknown): BagTenantAsk | undefined {
   if (!options || typeof options !== 'object') return undefined;
   const bag = options as { tenantId?: unknown; tenantIds?: unknown };
   const tenantId = bag.tenantId;
-  const tenantIds = bag.tenantIds;
+  const tenantIds = plainTenantIds(bag.tenantIds);
   if (tenantId === undefined && tenantIds === undefined) return undefined;
   const organizations: string[] = [];
-  const clears = tenantId !== undefined && !(typeof tenantId === 'string' && tenantId !== '');
-  if (typeof tenantId === 'string' && tenantId !== '') organizations.push(tenantId);
-  if (Array.isArray(tenantIds)) for (const id of tenantIds) if (typeof id === 'string' && id !== '') organizations.push(id);
+  const isOrganization = (id: unknown): id is string => typeof id === 'string' && id !== '';
+  const clears =
+    (tenantId !== undefined && !isOrganization(tenantId)) ||
+    (tenantIds !== undefined && !(Array.isArray(tenantIds) && tenantIds.every(isOrganization)));
+  if (isOrganization(tenantId)) organizations.push(tenantId);
+  if (Array.isArray(tenantIds)) for (const id of tenantIds) if (isOrganization(id)) organizations.push(id);
   return { organizations, clears };
+}
+
+/**
+ * A bag's `tenantIds`, read once by index into a plain array, so what is
+ * judged is what it holds — not what its own iterator yields, and not what an
+ * element answers on a later read. A value that is not an array is returned
+ * as is.
+ */
+function plainTenantIds(tenantIds: unknown): unknown {
+  if (!Array.isArray(tenantIds)) return tenantIds;
+  const length = tenantIds.length;
+  const copy: unknown[] = [];
+  for (let i = 0; i < length; i++) copy.push(tenantIds[i]);
+  return copy;
 }
 
 /** Does the bag's ask reach past `admitted` (`undefined`: the verdict has no wall)? */
@@ -393,11 +412,14 @@ function bagRefusal(source: ElevationSource, object: string, operation: string):
  * it scopes to none, and a cleared key is left to the operation's own scope.
  */
 function judgeDriverTenantKeys(
-  asked: { tenantId?: unknown; tenantIds?: unknown },
+  handed: { tenantId?: unknown; tenantIds?: unknown },
   narrows: () => boolean,
   admitted: () => ReadonlySet<string> | undefined,
   refuse: () => Error,
 ): { tenantId?: unknown; tenantIds?: unknown } {
+  // Judged, and handed on, as one plain copy, each key read once: the keys
+  // passed on are the keys judged.
+  const asked: { tenantId?: unknown; tenantIds?: unknown } = { tenantId: handed.tenantId, tenantIds: plainTenantIds(handed.tenantIds) };
   const ask = bagTenantAsk(asked);
   if (!ask) return asked;
   const wall = admitted();
