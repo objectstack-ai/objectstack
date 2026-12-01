@@ -597,7 +597,9 @@ function typeSoundnessIssue(
     // [#34363] The `date` fields (never `datetime`) by name: `timestamp()` faults on their text.
     const dateOnly = new Set(Object.keys(bareCelTypes).filter((name) => fieldTypes[name] === 'date'));
     const bare = dateTextIssue(source, bareCelTypes, scope, role, dateArm(scope, faultOutcome, bareNamesUnproven), dateOnly);
-    return bare ?? (scope === 'flattened' ? recordRootDateTextIssue(source, fieldTypes, celFieldTypes, role, faultOutcome) : null);
+    return bare ?? (scope === 'flattened'
+      ? recordRootDateTextIssue(source, fieldTypes, celFieldTypes, bareCelTypes, role, faultOutcome, bareNamesUnproven)
+      : null);
   }
   const reference = mismatch.field
     ? (mismatch.root !== undefined
@@ -935,19 +937,39 @@ const DATE_TEXT_FAMILY_RE = /^date-text-(?:call|arithmetic)(?:-|$)/;
  * their bare spellings are. Only `date-text-call*` / `date-text-arithmetic*`
  * are kept. The outcome arm is the row's: a root read keeps the declared
  * outcome whatever binds the bare names (#30025), so `bareNamesUnproven` is
- * not asked.
+ * not asked of a verdict the roots prove alone.
+ *
+ * [#35295] Nor is a bare name left `dyn` beside the roots when the object's
+ * field table types it. `due_date - record.borrow_date > duration('24h')`
+ * subtracts one date text from another on every run, as its all-bare and
+ * all-root spellings do, yet the bare pass left the root `dyn` and the roots
+ * alone left the bare name `dyn`, so neither faulted. The bare names (less
+ * the ones a flow variable shadows: `bareCelTypes`) and the roots are typed
+ * in ONE pass, and the mixed spelling takes the same verdict, code and words.
+ * A genuinely unproven operand — a flow variable, a node's output, a shadowed
+ * name — stays `dyn` there and keeps passing (ADR-0032 §1c). That pass is
+ * asked only once the roots alone answered nothing, so every verdict they
+ * prove keeps its arm, and what it adds leans on a bare name: where a node can
+ * rebind one (`bareNamesUnproven`) it takes the bare name's weaker arm
+ * ({@link dateArm}).
  */
 function recordRootDateTextIssue(
   source: string,
   fieldTypes: Readonly<Record<string, string>>,
   celFieldTypes: Readonly<Record<string, FieldCelType>>,
+  bareCelTypes: Readonly<Record<string, FieldCelType>>,
   role: 'predicate' | 'value',
   faultOutcome: ExprSchemaHint['faultOutcome'],
+  bareNamesUnproven: boolean | undefined,
 ): { issue: ExprValidationError; severity: 'error' | 'warning' } | null {
   if (!RECORD_ROOT_READ_RE.test(source) || !Object.values(celFieldTypes).includes('timestamp')) return null;
   const dateOnly = new Set(Object.keys(celFieldTypes).filter((name) => fieldTypes[name] === 'date'));
-  const found = dateTextIssue(source, {}, 'flattened', role, dateArm('flattened', faultOutcome, false), dateOnly, celFieldTypes);
-  return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found : null;
+  const judged = (bare: Readonly<Record<string, FieldCelType>>, arm: DateArm | null) => {
+    const found = dateTextIssue(source, bare, 'flattened', role, arm, dateOnly, celFieldTypes);
+    return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found : null;
+  };
+  return judged({}, dateArm('flattened', faultOutcome, false))
+    ?? judged(bareCelTypes, dateArm('flattened', faultOutcome, bareNamesUnproven));
 }
 
 /**

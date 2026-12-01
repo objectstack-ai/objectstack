@@ -1260,12 +1260,14 @@ function withoutNames(
 }
 
 /**
- * [#29959, #34662] A `record.` / `previous.` read spelled member-wise — the gate
- * of every flattened record-root pass ({@link firstTypeMismatch}'s and
- * `validate.ts`'s date-text one), so the two can never disagree on whether a
- * source reads a root.
+ * [#29959, #34662] A `record.` / `previous.` read — the gate of every flattened
+ * record-root pass ({@link firstTypeMismatch}'s and `validate.ts`'s date-text
+ * one), so the two can never disagree on whether a source reads a root.
+ * [#35295] Spelled member-wise or by index (`record['borrow_date']`,
+ * `previous["due_date"]`): the typed env types the index read as the member
+ * read, and the run hands both the same text, so the gate admits both.
  */
-export const RECORD_ROOT_READ_RE = /(?<![\w$.])(?:record|previous)\s*\./;
+export const RECORD_ROOT_READ_RE = /(?<![\w$.])(?:record|previous)\s*[.[]/;
 
 /**
  * [#29959] The `record.<field>` / `previous.<field>` read of a field of
