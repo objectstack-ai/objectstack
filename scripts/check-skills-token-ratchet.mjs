@@ -586,7 +586,28 @@ export const CEILINGS = new Map([
   // 29602 -> ceil(29602 / 4) = 7401; the row moves +154, the measured remainder
   // only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29602 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7401],
+  // 7401 -> 7489 (2026-12-01, mounted is not enabled): the section said a
+  // shipped item mounts the knowledge service and its store, which read as
+  // "shipped, so searchable". ADR-0161 K8's dated note on item 12 holds a
+  // runtime-mounted service until an embedder provider is saved, the
+  // deployment's store is mounted and the server restarts, and the sentence
+  // now says so: held sources are listed and never built or searched,
+  // `search_knowledge` is not offered, a search or a run-time save answers
+  // `503 SERVICE_UNAVAILABLE` naming the missing half, `os knowledge status`
+  // prints the state and why, and `os knowledge rebuild` exits 1 with it; the
+  // remedy where an app ships none gains the embedder save and its restart.
+  // Raise path the standing ruling 「A:先削重复,余额按实测提高」 (ruling record
+  // 6513306068, letter B). PAID DOWN FIRST, in the same paragraph: the
+  // "(`KnowledgeSourceSchema` in `@objectstack/spec/ai`)" aside (the section's
+  // example imports that schema from that path), the second
+  // "`SERVICE_UNAVAILABLE`, nothing written" (the held refusal beside it says
+  // both), and "to the stack" / "the server" of the remedy. Arithmetic in
+  // priced bytes (stamp line excluded), against 29602 (the row's 7401,
+  // headroom 0): the file is 29629 -> 29980 bytes, so the LANDED priced text is
+  // 29953 -> ceil(29953 / 4) = 7489; the row moves +88, the measured remainder
+  // only. Pinned AT the measurement.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29953 / 4)
+  ['skills/objectstack-ai/SKILL.md', 7489],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying

@@ -233,16 +233,20 @@ names, a skill's `context` over MCP, `os validate` rules:
 
 ## Knowledge Sources (RAG)
 
-A RAG source is a **`knowledge_source`** metadata item (`KnowledgeSourceSchema`
-in `@objectstack/spec/ai`). Ship it in a package (`knowledgeSources`,
-`*.knowledge-source.ts` / `.yml`) or author it in Studio or over MCP;
-`KnowledgeServicePlugin({ sources })` and `registerSource` are a second door for
-the same schema. A source is identified by its package and `name`; the ☁️
-`search_knowledge` tool lists a package's source to agents as `NAMESPACE-NAME`
-(bare for one no package holds). A shipped item mounts the
-knowledge service and its store; where an app ships none, a run-time save is
-refused (`503 SERVICE_UNAVAILABLE`, nothing written) until you add
-`requires: ['knowledge']` to the stack and restart the server.
+A RAG source is a **`knowledge_source`** metadata item. Ship it in a package
+(`knowledgeSources`, `*.knowledge-source.ts` / `.yml`) or author it in Studio
+or over MCP; `KnowledgeServicePlugin({ sources })` and `registerSource` are a
+second door for the same schema. A source is identified by its package and
+`name`; the ☁️ `search_knowledge` tool lists a package's source to agents as
+`NAMESPACE-NAME` (bare for one no package holds). A shipped item mounts the
+knowledge service and its store, which does not enable it: the service is
+**held** until an embedder provider is saved, the deployment's store is
+mounted, and the server restarts. Held sources are listed, never built or
+searched: `search_knowledge` is not offered, and a search or a run-time save
+answers `503 SERVICE_UNAVAILABLE` naming the missing half (nothing written).
+`os knowledge status` prints the state and why; `os knowledge rebuild` exits 1
+with it. Where an app ships none, the save answers that `503` until you add
+`requires: ['knowledge']`, restart, save an embedder provider and restart again.
 
 **A source is an egress and cost decision.** Its first build sends every listed
 field of every matching record to the embedding provider and keeps the text (and
