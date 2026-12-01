@@ -15,11 +15,15 @@
  * Pinned here, on the default read and the strict read alike:
  *  - a second engine finishes the run: the first engine's `getRun` answers the
  *    terminal row;
- *  - the terminal row is written straight to the store: the same;
+ *  - the terminal row is written straight to the store and no live pause is
+ *    left: the same;
+ *  - a terminal row AND a live pause (the shape an operator's restore of a
+ *    failed run leaves, `consumed-suspension-restore.test.ts` pins it through
+ *    the real door): the ring's `paused` entry answers;
  *  - no terminal row: the ring's own `paused` entry still answers, and the
  *    suspension row is not read for it;
  *  - a terminal ring entry answers with no store read at all (the cost bound);
- *  - the one extra read fails: the default read answers the ring entry and
+ *  - either extra read fails: the default read answers the ring entry and
  *    logs that it did, the strict read throws the store's failure.
  */
 
@@ -72,6 +76,11 @@ function replica(store: SuspendedRunStore, logger: never = recordingLogger().log
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
+function terminalRow(runId: string, status: RunRecord['status']): RunRecord {
+    const now = new Date().toISOString();
+    return { runId, flowName: 'held_flow', status, startedAt: now, finishedAt: now, durationMs: 1, steps: [] };
+}
+
 /** Parks one run on `engine`; its ring now holds the run's `paused` entry. */
 async function parkOne(engine: AutomationEngine): Promise<string> {
     const paused = await engine.execute('held_flow', { event: 'test' } as AutomationContext);
@@ -79,12 +88,16 @@ async function parkOne(engine: AutomationEngine): Promise<string> {
     return paused.runId!;
 }
 
-/** A store whose reads are counted, and whose `loadTerminal` can be made to throw. */
-function countingStore(inner: InMemorySuspendedRunStore, opts: { failLoadTerminal?: Error } = {}) {
+/** A store whose reads are counted, and whose `loadTerminal` or `load` can be made to throw. */
+function countingStore(inner: InMemorySuspendedRunStore, opts: { failLoadTerminal?: Error; failLoad?: Error } = {}) {
     const calls = { loadTerminal: 0, load: 0 };
     const store: SuspendedRunStore = {
         save: (run: SuspendedRun) => inner.save(run),
-        load: async (runId: string) => { calls.load++; return inner.load(runId); },
+        load: async (runId: string) => {
+            calls.load++;
+            if (opts.failLoad) throw opts.failLoad;
+            return inner.load(runId);
+        },
         delete: (runId: string) => inner.delete(runId),
         claimSuspension: (runId, parkedAt) => inner.claimSuspension(runId, parkedAt),
         list: () => inner.list(),
@@ -122,22 +135,30 @@ describe('getRun: a terminal store row wins over a non-terminal ring entry', () 
             expect(run!.id).toBe(runId);
         });
 
-        it(`${read}: a terminal row written straight to the store answers over this ring's 'paused'`, async () => {
+        it(`${read}: a terminal row written straight to the store, with no live pause left, answers over this ring's 'paused'`, async () => {
             const store = new InMemorySuspendedRunStore();
             const engine = replica(store);
             const runId = await parkOne(engine);
 
-            await store.recordTerminal({
-                runId,
-                flowName: 'held_flow',
-                status: 'cancelled',
-                startedAt: new Date().toISOString(),
-                finishedAt: new Date().toISOString(),
-                durationMs: 1,
-                steps: [],
-            });
+            await store.recordTerminal(terminalRow(runId, 'cancelled'));
+            await store.delete(runId);
 
             expect((await engine.getRun(runId, { strict }))!.status).toBe('cancelled');
+        });
+
+        it(`${read}: a terminal row beside a live pause leaves this ring's 'paused' entry the answer`, async () => {
+            const inner = new InMemorySuspendedRunStore();
+            const { store, calls } = countingStore(inner);
+            const engine = replica(store);
+            const runId = await parkOne(engine);
+
+            // The run ended, and was then put back: its pause is live again.
+            await inner.recordTerminal(terminalRow(runId, 'failed'));
+            expect(await inner.load(runId)).not.toBeNull();
+
+            expect((await engine.getRun(runId, { strict }))!.status).toBe('paused');
+            expect(calls.loadTerminal).toBe(1);
+            expect(calls.load).toBe(1);
         });
 
         it(`${read}: with no terminal row the ring's 'paused' entry answers, and the suspension row is not read`, async () => {
@@ -188,6 +209,32 @@ describe('getRun: a terminal store row wins over a non-terminal ring entry', () 
         const engine = replica(inner);
         const runId = await parkOne(engine);
         engine.setSuspendedRunStore(countingStore(inner, { failLoadTerminal: failure }).store);
+
+        await expect(engine.getRun(runId, { strict: true })).rejects.toBe(failure);
+    });
+
+    it("default read: a failing live-pause read beside a terminal row answers this ring's 'paused' entry and logs that it did", async () => {
+        const failure = new Error('store unreachable');
+        const inner = new InMemorySuspendedRunStore();
+        const { logger, warns } = recordingLogger();
+        const engine = replica(inner, logger);
+        const runId = await parkOne(engine);
+        await inner.recordTerminal(terminalRow(runId, 'completed'));
+        engine.setSuspendedRunStore(countingStore(inner, { failLoad: failure }).store);
+
+        expect((await engine.getRun(runId))!.status).toBe('paused');
+        const record = warns.filter((w) => w.includes('durable paused-run lookup failed'));
+        expect(record).toHaveLength(1);
+        expect(record[0]).toContain("DEGRADES to this process's own 'paused' entry");
+    });
+
+    it('strict read: a failing live-pause read beside a terminal row throws the store failure', async () => {
+        const failure = new Error('store unreachable');
+        const inner = new InMemorySuspendedRunStore();
+        const engine = replica(inner);
+        const runId = await parkOne(engine);
+        await inner.recordTerminal(terminalRow(runId, 'completed'));
+        engine.setSuspendedRunStore(countingStore(inner, { failLoad: failure }).store);
 
         await expect(engine.getRun(runId, { strict: true })).rejects.toBe(failure);
     });
