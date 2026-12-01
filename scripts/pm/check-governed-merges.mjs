@@ -1207,6 +1207,7 @@ import { gitFreeEnv, withoutGitEnv } from '../git-env.mjs';
 import { quoteLine, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { EXIT_PREREQUISITE_NOT_MET, INSTALL_FIX, reportPrerequisiteNotMet } from '../import-prerequisite.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
+import { cardPullView, readCardSize, renderCardLines } from './card-size.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -3606,11 +3607,20 @@ export function sizeVerdict(size = null, approval = null) {
   const approvalState = typeof approval?.state === 'string' ? approval.state : null;
   const measured =
     Number.isInteger(additions) && additions >= 0 && Number.isInteger(deletions) && deletions >= 0;
+  // The CARD reading (ruling 7303003476, `card-size.mjs`): the total of every open or merged pull naming this
+  // pull's card(s), handed in by a mode that read it (`--pr`, the queue guard, the relay's fence). `null` is NOT
+  // MEASURED — every caller that reads no card — and an unread reading never raises or lowers `exceeds` here:
+  // each caller refuses on it in its own words.
+  const card = size && typeof size === 'object' && size.card && typeof size.card === 'object' ? size.card : null;
   if (!measured) {
-    return { measured: false, additions: null, deletions: null, changedLines: null, threshold: HUMAN_MERGE_LINE_THRESHOLD, exceeds: false, lifted: null, approvalState, source: null };
+    return { measured: false, additions: null, deletions: null, changedLines: null, threshold: HUMAN_MERGE_LINE_THRESHOLD, exceeds: false, lifted: null, approvalState, source: null, card, exceedsBy: null };
   }
   const changedLines = additions + deletions;
-  const exceeds = changedLines > HUMAN_MERGE_LINE_THRESHOLD;
+  // ⭐ Per card: over the line when this pull is, OR when a non-exempt card it names totals more (two 2,000-line
+  // pulls on one card are both over). The lift below is this pull's own, whichever limb fired.
+  const pullExceeds = changedLines > HUMAN_MERGE_LINE_THRESHOLD;
+  const cardExceeds = card?.measured === true && card.exceeds === true;
+  const exceeds = pullExceeds || cardExceeds;
   return {
     measured: true,
     additions,
@@ -3621,6 +3631,8 @@ export function sizeVerdict(size = null, approval = null) {
     lifted: exceeds ? sizeLiftFrom(approval) : null,
     approvalState,
     source: typeof size?.source === 'string' && size.source !== '' ? size.source : null,
+    card,
+    exceedsBy: !exceeds ? null : pullExceeds ? 'pull' : 'card',
   };
 }
 
@@ -3769,13 +3781,16 @@ export function renderSizeLines(size) {
   // The provenance of the number is NOT in these words — it is on the
   // derivation line (`--pr`, `--branch`) or the stderr note (`--test`), so the
   // verdict stays byte-identical across modes on the same list and numbers.
-  const reading = `${s.changedLines} changed line(s) (+${s.additions} / -${s.deletions})`;
-  if (!s.exceeds) return `  size: ${reading} ≤ ${t} — under the human-merge threshold (generated files included in the count).`;
+  const card = `\n${renderCardLines(s.card ?? null).join('\n')}`;
+  const own = `${s.changedLines} changed line(s) (+${s.additions} / -${s.deletions})`;
+  if (!s.exceeds) return `  size: ${own} ≤ ${t} — under the human-merge threshold (generated files included in the count).${card}`;
+  // Over BY THE CARD alone (ruling 7303003476): the pull's own number is under, and the verdict says so.
+  const reading = s.exceedsBy === 'card' ? `${own} on this pull, and its card's pulls total more (below),` : own;
   if (s.lifted) {
     return (
       `  ✅  SIZE LIFTED — ${reading} > ${t}, over the human-merge line, and an authorized APPROVED review lifts it\n` +
       `      (${s.lifted.ruling}): ${renderLiftApprovals(s.lifted)}.\n` +
-      `      The OWNING seat lands this PR through the queue (席位落地); the maintainer's direct merge is the other landing.`
+      `      The OWNING seat lands this PR through the queue (席位落地); the maintainer's direct merge is the other landing.${card}`
     );
   }
   return (
@@ -3784,7 +3799,7 @@ export function renderSizeLines(size) {
     `      as a Tier H governed diff: no seat flips it ready, enqueues it, or arms auto-merge until an account in\n` +
     `      GOVERNED_APPROVERS has APPROVED it, on ANY commit (${SIZE_LIFT_RULING}) — then the OWNING seat lands it\n` +
     `      through the queue; the maintainer's own merge is the other landing. ACCEPT on the card,\n` +
-    `      \`pm:awaiting-merge\` on the PR, the final 维护者速读, review requested from GOVERNED_APPROVERS.`
+    `      \`pm:awaiting-merge\` on the PR, the final 维护者速读, review requested from GOVERNED_APPROVERS.${card}`
   );
 }
 
@@ -5153,6 +5168,8 @@ export async function fetchPullFiles({ apiUrl, slug, pull, channels, fetchImpl =
     lowRisk: pullLowRiskReading(head, paths, {
       timeline: lowRiskRowHit(paths) ? await fetchTimelineOver({ fetchImpl, url: `${apiUrl}/repos/${slug}/issues/${pull}/timeline`, channel: chosen, pageCap }) : null,
     }),
+    // The per-card reading's view of this pull (`card-size.mjs`): the same GET, nothing re-read.
+    view: cardPullView(head),
     // What the arm's record stage derives the card from (`pullRecordStage`): the body and the head branch.
     pullHead: { number: pull, body: typeof head?.body === 'string' ? head.body : '', head: { ref: typeof head?.head?.ref === 'string' ? head.head.ref : null } },
     derivation: {
@@ -6242,6 +6259,10 @@ export function renderReport({ window, repos, scanned, entries, lookups, sweepCo
     `  An entry the maintainer does not recognise is the violation signal — file it as an incident (#9495 regime).`,
     `  A landing over ${HUMAN_MERGE_LINE_THRESHOLD} changed lines (additions + deletions, generated files INCLUDED) is listed too, on SIZE`,
     `  alone — it was due a human merge (2026-09-18 ruling), whatever its paths; the number is the LANDED diff's, read locally.`,
+    `  The line is counted per card (ruling 7303003476), and this sweep does NOT read card totals: it reads landed diffs locally,`,
+    `  and a card total costs a card timeline plus a GET per sibling for EVERY landing in the window. The per-card line is held`,
+    `  before the merge instead — by \`--pr\`, the queue guard's size leg and the relay's front-of-queue fence — and a sibling`,
+    `  that landed before its card crossed is listed in the later pull's hand-off (\`label-write.mjs --handoff\`).`,
   ];
   const preamble = [head, ...auditedLines, ...unauditedLines, ...edgeLines, ...unauditedNote, ...nextRoundRefLine(repos), ...contract].join('\n');
 
@@ -7055,7 +7076,45 @@ async function runPullMode(args) {
     },
     runGit: sameCheckout ? checkoutGitReader(root) : null,
   });
-  return await emitVerdict(derived.paths, args, derived.derivation, derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged);
+  // ⭐ The line is counted PER CARD (ruling 7303003476): every open or merged pull naming this pull's card(s) is
+  // read and summed. An unread total is a REFUSAL of the derivation (exit 1), ⛔ never this pull's size alone.
+  const token = derived.derivation.channel === 'env-token' ? process.env.GITHUB_TOKEN || process.env.GH_TOKEN || null : null;
+  const card = await pullCardReading({ view: derived.view, slug: target.slug, readers: () => loadArmReaders(), api: { ...apiContext(process.env), slug: target.slug, token } });
+  if (card.measured !== true) {
+    console.error(renderDerivationRefusal({ mode: `--pr ${target.slug}#${target.pull}`, reason: `the per-card total could not be read: ${card.reason}`, remedy: 'Re-run once the card timeline and its pulls can be read; an unread card total is never a total under the line.' }));
+    return EXIT_CANNOT_SWEEP;
+  }
+  return await emitVerdict(derived.paths, args, derived.derivation, derived.size ? { ...derived.size, card } : derived.size, { fork: derived.fork, checks: derived.checks }, repo, workflowDiff, staged);
+}
+
+/**
+ * `--pr`'s per-card reading (ruling 7303003476, `card-size.mjs`): the cards the pull NAMES through the record
+ * recognisers' `namedCards` (the one naming relation), each card's timeline and its cross-referenced pulls read with
+ * the guard's own readers over `api`. `readers` is `loadArmReaders` (lazy: the guard imports this file). Answers
+ * `readCardSize`'s reading; a reader that did not load is `measured: false`, never "names no card". Never throws.
+ */
+export async function pullCardReading({ view, slug, readers, api }) {
+  let loaded;
+  try {
+    loaded = await readers();
+  } catch (error) {
+    loaded = { available: false, reason: String(error?.message ?? error).split('\n')[0] };
+  }
+  if (loaded?.available !== true) return { measured: false, reason: `the guard's readers did not load (${loaded?.reason ?? 'no reason given'})`, apiCalls: 0 };
+  const { guard, recognisers } = loaded;
+  if (recognisers?.available !== true || typeof recognisers.namedCards !== 'function') {
+    return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no namedCards'})`, apiCalls: 0 };
+  }
+  const fetchPull = guard.makePullReader(api);
+  return readCardSize({
+    self: view,
+    named: recognisers.namedCards(view ?? {}),
+    slug,
+    threshold: HUMAN_MERGE_LINE_THRESHOLD,
+    namesCard: (pull, card) => recognisers.namedCards(pull).includes(card),
+    fetchTimeline: guard.makeTimelineReader(api),
+    fetchPullView: async (n) => (await fetchPull(n))?.view ?? null,
+  });
 }
 
 /**
@@ -9884,6 +9943,7 @@ async function selfTest() {
       'scripts/pm/check-governed-merges.mjs',
       'scripts/pm/git-history.mjs',
       'scripts/pm/clause2-line.mjs',
+      'scripts/pm/card-size.mjs',
       'scripts/import-prerequisite.mjs',
       'scripts/cli-build-prerequisite.mjs',
       'scripts/git-env.mjs',

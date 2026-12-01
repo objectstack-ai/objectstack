@@ -749,6 +749,7 @@ import {
 import { CLAUSE2_ARMS, CLAUSE2_VALUES, METADATA_PROTOCOL_KINDS, readClause2Line, readMetadataProtocolLine } from './clause2-line.mjs';
 import { gitFreeEnv } from '../git-env.mjs';
 import { isEntrypoint } from '../invoked-as.mjs';
+import { cardPullView, readCardSize, renderCardLines } from './card-size.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -2956,6 +2957,18 @@ export const SIZE_LEG_NAME = 'Human-Merge Size Line (2026-09-18 ruling)';
  */
 export function sizeReading(pr, size, repo, approval = null) {
   const verdict = testVerdict([], { repo, size, approval });
+  // ⭐ The per-card total (ruling 7303003476): a size handed WITH a card reading that did not read is `unreadable`
+  // — the card could put this pull over the line, so an unread total is never a pass. `runSizeGuard` always hands
+  // one; a size handed with no `card` key is judged on its own number (the pure readings below pin both).
+  if (verdict.size?.measured === true && size && typeof size === 'object' && 'card' in size && size.card?.measured !== true) {
+    return {
+      pr,
+      state: 'unreadable',
+      verdict,
+      approval,
+      reason: `the per-card total could not be read (${size.card?.reason ?? 'no card reading'}) — an unread card total is never a total under the line`,
+    };
+  }
   if (verdict.size?.measured !== true) {
     return {
       pr,
@@ -3025,7 +3038,7 @@ export function sizeGuardVerdict({ event, repo, pulls = [], readings = new Map()
  * count is printed and pinned. A throw is caught into an `unreadable` reading,
  * never a pass and never an escaping rejection.
  */
-export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, approvals = new Map() }) {
+export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchPull, fetchReviews = null, fetchTimeline = null, approvals = new Map(), readCard = null }) {
   assertGovernedRepo(repo, 'runSizeGuard');
   if (event !== EVENT_MERGE_GROUP) return sizeGuardVerdict({ event, repo });
   const pulls = queuedPullsInGroup(rows, namedPull);
@@ -3035,7 +3048,19 @@ export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchP
     try {
       apiCalls += 1;
       const pull = await fetchPull(pr);
-      let reading = sizeReading(pr, pull?.size ?? null, repo);
+      // ⭐ The card total (ruling 7303003476), read for EVERY queued pull — one under the line is over it when its
+      // card's open and merged pulls total more. No reader supplied is an unread total: fail closed.
+      let card = { measured: false, reason: 'no card reader was supplied to the size leg', apiCalls: 0 };
+      if (pull?.size && typeof readCard === 'function') {
+        try {
+          card = await readCard(pull);
+        } catch (error) {
+          card = { measured: false, reason: String(error?.message ?? error).split('\n')[0], apiCalls: 0 };
+        }
+        apiCalls += card?.apiCalls ?? 0;
+      }
+      const sized = pull?.size ? { ...pull.size, card } : null;
+      let reading = sizeReading(pr, sized, repo);
       if (reading.state === 'oversized') {
         // ⭐ THE LIFT (2026-09-27, #20153): over the line, so the approval is
         // consulted — the SAME verdict the governed leg computed on this build
@@ -3074,7 +3099,7 @@ export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchP
           }
           approval = { ...approval, enqueue };
         }
-        reading = sizeReading(pr, pull?.size ?? null, repo, approval);
+        reading = sizeReading(pr, sized, repo, approval);
       }
       readings.set(pr, reading);
     } catch (error) {
@@ -3087,6 +3112,33 @@ export async function runSizeGuard({ event, repo, rows, namedPull = null, fetchP
     }
   }
   return sizeGuardVerdict({ event, repo, pulls, readings, apiCalls });
+}
+
+/**
+ * The size leg's card reader (ruling 7303003476, `card-size.mjs`): for one pull the `fetchPull` above answered, every
+ * card it NAMES (the record recognisers' `namedCards`, loaded once, lazily), each card's whole timeline and its
+ * cross-referenced pulls — read through the SAME `fetchPull` (so a sibling queued beside it is read once) and
+ * `fetchTimeline`. Answers `readCardSize`'s reading; recognisers that did not load are an unread total. Never throws.
+ */
+export function makeCardReader({ slug, fetchPull, fetchTimeline, loadRecognisers = loadRecordRecognisers }) {
+  let loading = null;
+  return async function readCard(pull) {
+    loading ??= Promise.resolve().then(() => loadRecognisers()).catch((error) => ({ available: false, reason: String(error?.message ?? error).split('\n')[0] }));
+    const recognisers = await loading;
+    if (recognisers?.available !== true || typeof recognisers.namedCards !== 'function') {
+      return { measured: false, reason: `the naming relation did not load (${recognisers?.reason ?? 'the recognisers carry no namedCards'})`, apiCalls: 0 };
+    }
+    const self = pull?.view ?? null;
+    return readCardSize({
+      self,
+      named: self ? recognisers.namedCards(self) : null,
+      slug,
+      threshold: HUMAN_MERGE_LINE_THRESHOLD,
+      namesCard: (view, card) => recognisers.namedCards(view).includes(card),
+      fetchTimeline,
+      fetchPullView: async (n) => (await fetchPull(n))?.view ?? null,
+    });
+  };
 }
 
 // ── #19344: the remedy's terminal is a RULESET fact, so it is READ ─────────
@@ -3135,7 +3187,9 @@ export function renderSizeVerdict(verdict) {
     `${SIZE_LEG_NAME} — ${verdict.event} — ${verdict.entries.length} queued pull request(s), ` +
       `${verdict.apiCalls} pull read(s).`,
   );
-  const numbers = (e) => `${e.verdict.size.changedLines} changed line(s) (+${e.verdict.size.additions} / -${e.verdict.size.deletions})`;
+  const numbers = (e) =>
+    `${e.verdict.size.changedLines} changed line(s) (+${e.verdict.size.additions} / -${e.verdict.size.deletions})` +
+    (e.verdict.size.exceedsBy === 'card' ? ' on this pull, its CARD\'s pulls totalling more (below),' : '');
   // Why an oversized entry was NOT lifted, off the approval verdict this leg
   // read (or reused): the four non-lift cases of the 2026-09-27 ruling, named.
   // ...and the enqueue reading beside it (2026-10-26), named the same way.
@@ -3182,6 +3236,8 @@ export function renderSizeVerdict(verdict) {
     } else {
       lines.push('', `  #${entry.pr} — ✅ ${numbers(entry)}, at or under the human-merge line ${entry.verdict.size.threshold}.`);
     }
+    // The per-card total behind the entry (ruling 7303003476): an entry over by its CARD says which card, and why.
+    if (entry.state !== 'unreadable' && entry.verdict?.size?.card) lines.push(...renderCardLines(entry.verdict.size.card).map((l) => `    ${l}`));
   }
 
   if (verdict.conclusion === 'clear') {
@@ -3935,6 +3991,9 @@ export function makePullReader({ apiUrl, slug, token, fetchImpl = fetch }) {
       fork: forkVerdict(row),
       headRef: String(row?.head?.ref ?? ''),
       size: pair === null ? null : { ...pair, source: `GET /repos/${slug}/pulls/${pull}` },
+      // The per-card reading's view of the same object (`card-size.mjs`): state, merge and open times, the pair,
+      // the body and the head branch — what a card total reads of this pull, and of each sibling.
+      view: cardPullView(row),
     };
   };
 }
@@ -4186,6 +4245,8 @@ async function main() {
     fetchPull,
     fetchReviews,
     fetchTimeline,
+    // The per-card total (ruling 7303003476): the same pull and timeline readers, the recognisers' naming relation.
+    readCard: makeCardReader({ slug: reader.slug, fetchPull, fetchTimeline }),
     // The enqueue reading rides WITH the approval verdict it was read beside,
     // so the size lift reads both off one object and never re-reads either.
     approvals: new Map(verdict.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
@@ -4298,6 +4359,8 @@ const REPLAYS = [
 let selfTestReachedVerdict = false;
 
 export async function selfTest() {
+  // The size leg's card reader for the cases that judge ONE pull's own number: a pull naming no card (ruling 7303003476's battery reads real ones).
+  const NO_CARD_READ = async () => ({ measured: true, cards: [], exceeds: false, over: [], apiCalls: 0 });
   // The battery ledger this self-test's floor is evaluated against (#13489).
   // `battery()` opens a battery; every assertion below is attributed to the one
   // most recently opened, so a section that stops running stops registering and
@@ -4395,7 +4458,7 @@ export async function selfTest() {
   const liftRejects = await liftGeneratedExceptions('/w', 'base', [], []).then(() => null, (error) => error);
   assert('⛔ and-so-are-the-verdict-builders-the-size-leg-and-the-lift', [() => guardVerdict({ event: 'merge_group' }), () => sizeGuardVerdict({ event: EVENT_MERGE_GROUP, pulls: [1] }), () => sizeReading(1, { additions: 1, deletions: 1 })].every((fn) => threw(fn) instanceof TypeError) && liftRejects instanceof TypeError, String(liftRejects?.message));
   const guardRejects = await runGuard({ event: 'merge_group', rows: [row(1, [WF])], fetchReviews: async () => [], fetchPull: async () => pull() }).then(() => null, (error) => error);
-  const sizeRejects = await runSizeGuard({ event: EVENT_MERGE_GROUP, rows: [row(1, [WF])], fetchPull: async () => pull() }).then(() => null, (error) => error);
+  const sizeRejects = await runSizeGuard({ readCard: NO_CARD_READ, event: EVENT_MERGE_GROUP, rows: [row(1, [WF])], fetchPull: async () => pull() }).then(() => null, (error) => error);
   assert('⛔ runGuard-and-runSizeGuard-REJECT-without-a-repository', guardRejects instanceof TypeError && sizeRejects instanceof TypeError, `${guardRejects?.message}\n${sizeRejects?.message}`);
   assert('an-unknown-repository-is-refused-too-with-the-roster-in-the-words', threw(() => decomposeGovernedWork([row(1, [WF])], 'objectstack-ai/objectstack')) instanceof TypeError && /not a GOVERNED_REPOS id/.test(threw(() => decomposeGovernedWork([row(1, [WF])], 'objectstack-ai/objectstack')).message));
   // Where main() gets the repository: GITHUB_REPOSITORY, resolved; unset means this file's own.
@@ -5463,7 +5526,7 @@ export async function selfTest() {
     sizePrLeg.conclusion === 'not-applicable' && sizePrLeg.exitCode === EXIT_CLEAR && renderSizeVerdict(sizePrLeg) === '',
   );
   let sizeReadsOnPr = 0;
-  const sizePrRun = await runSizeGuard({
+  const sizePrRun = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_PULL_REQUEST,
     rows: [queuedRow(5)],
@@ -5475,7 +5538,7 @@ export async function selfTest() {
   assert('and-makes-ZERO-pull-reads-there-measured-with-a-spy-that-THROWS', sizeReadsOnPr === 0 && sizePrRun.apiCalls === 0 && sizePrRun.conclusion === 'not-applicable');
   // End to end through the orchestrator: one pull read per queued PR, the enumeration `queuedPullsInGroup`'s.
   const sizeReads = [];
-  const e2eSize = await runSizeGuard({
+  const e2eSize = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_MERGE_GROUP,
     rows: [queuedRow(11), queuedRow(22), queuedRow(11)],
@@ -5491,7 +5554,7 @@ export async function selfTest() {
     JSON.stringify({ reads: sizeReads, apiCalls: e2eSize.apiCalls, exit: e2eSize.exitCode }),
   );
   let sizeUrl = '';
-  const e2eReader = await runSizeGuard({
+  const e2eReader = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_MERGE_GROUP,
     rows: [queuedRow(42)],
@@ -5508,7 +5571,7 @@ export async function selfTest() {
     /\/repos\/o\/r\/pulls\/42$/.test(sizeUrl) && e2eReader.exitCode === EXIT_CLEAR && renderSizeVerdict(e2eReader).includes('12 changed line(s) (+10 / -2)'),
     sizeUrl,
   );
-  const e2eSizeThrows = await runSizeGuard({
+  const e2eSizeThrows = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_MERGE_GROUP,
     rows: [queuedRow(11)],
@@ -5521,7 +5584,7 @@ export async function selfTest() {
     e2eSizeThrows.exitCode === EXIT_REFUSED_SIZE_UNREADABLE && /403/.test(renderSizeVerdict(e2eSizeThrows)) && /REFUSED/.test(renderSizeVerdict(e2eSizeThrows)),
     renderSizeVerdict(e2eSizeThrows),
   );
-  const e2eNoPair = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [queuedRow(11)], fetchPull: async () => pull() });
+  const e2eNoPair = await runSizeGuard({ readCard: NO_CARD_READ, repo: REPO, event: EVENT_MERGE_GROUP, rows: [queuedRow(11)], fetchPull: async () => pull() });
   assert(
     '⛔ a-pull-object-with-no-pair-is-exit-9-too',
     e2eNoPair.exitCode === EXIT_REFUSED_SIZE_UNREADABLE && /no `additions` \/ `deletions` pair/.test(renderSizeVerdict(e2eNoPair)),
@@ -5535,7 +5598,7 @@ export async function selfTest() {
     throw new Error('the governed leg must not read for an ungoverned diff');
   };
   const g18971 = await runGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: pr18971, fetchReviews: explodeForSize, fetchPull: explodeForSize, fetchComments: explodeForSize });
-  const s18971 = await runSizeGuard({
+  const s18971 = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_MERGE_GROUP,
     rows: pr18971,
@@ -5580,7 +5643,7 @@ export async function selfTest() {
   // code, already the top of the table.
   const bothRows = [row(9527, ['AGENTS.md', 'packages/x.ts'])];
   const gBoth = await runGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: bothRows, fetchReviews: async () => [], fetchPull: async () => pull(HEAD, { size: sizePair(LINE, 1) }), fetchComments: async () => [] });
-  const sBoth = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: bothRows, fetchPull: async () => pull(HEAD, { size: sizePair(LINE, 1) }) });
+  const sBoth = await runSizeGuard({ readCard: NO_CARD_READ, repo: REPO, event: EVENT_MERGE_GROUP, rows: bothRows, fetchPull: async () => pull(HEAD, { size: sizePair(LINE, 1) }) });
   assert(
     '⭐ governed-AND-oversized-prints-BOTH-limbs-and-exits-on-the-GOVERNED-code',
     gBoth.exitCode === EXIT_REFUSED_UNAPPROVED && sBoth.exitCode === EXIT_REFUSED_OVERSIZED &&
@@ -5600,7 +5663,7 @@ export async function selfTest() {
   // is handed to the size leg, which reads it — no second review read (the spy
   // throws) — and the group exits 0 on both limbs.
   let sizeReviewReadsReused = 0;
-  const sApprovedBig = await runSizeGuard({
+  const sApprovedBig = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_MERGE_GROUP,
     rows: bothRows,
@@ -5620,7 +5683,7 @@ export async function selfTest() {
   );
   // The register's lift lifts a PATH, never the number: rows whose every path
   // the register lifted still pay the size — and with no approval, still refuse.
-  const liftedAll = await runSizeGuard({
+  const liftedAll = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO,
     event: EVENT_MERGE_GROUP,
     rows: [{ sha: 'f'.repeat(40), subject: 'x (#77)', pr: 77, paths: [] }],
@@ -5632,7 +5695,7 @@ export async function selfTest() {
   const bigUngoverned = (pr = 20125) => [{ sha: 'c'.repeat(40), subject: `feat!: retire the saved-report stack (#${pr})`, pr, paths: ['packages/x.ts', 'packages/y.ts'] }];
   const PR20125_SHA = 'e4ead748' + '1'.repeat(32);
   const liftRun = (reviews, { size = sizePair(10764, 999, 'GET /repos/objectstack-ai/objectstack/pulls/20125'), sha = PR20125_SHA } = {}) =>
-    runSizeGuard({
+    runSizeGuard({ readCard: NO_CARD_READ,
       repo: REPO,
       event: EVENT_MERGE_GROUP,
       rows: bigUngoverned(),
@@ -5687,7 +5750,7 @@ export async function selfTest() {
       /review list could NOT be read \(GET \/repos\/o\/r\/pulls\/20125\/reviews answered HTTP 403\) — fail closed, no lift/.test(renderSizeVerdict(reviewsThrow)),
     renderSizeVerdict(reviewsThrow),
   );
-  const noReader = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: bigUngoverned(), fetchPull: async () => pull(PR20125_SHA, { size: sizePair(LINE, 1) }) });
+  const noReader = await runSizeGuard({ readCard: NO_CARD_READ, repo: REPO, event: EVENT_MERGE_GROUP, rows: bigUngoverned(), fetchPull: async () => pull(PR20125_SHA, { size: sizePair(LINE, 1) }) });
   assert(
     '⛔ a-size-leg-run-with-NO-review-reader-at-all-fails-CLOSED-on-8-too',
     noReader.exitCode === EXIT_REFUSED_OVERSIZED && /no review reader was supplied/.test(renderSizeVerdict(noReader)),
@@ -6850,19 +6913,19 @@ export async function selfTest() {
 
   // The SIZE limb follows the same predicate — through the sibling's lift, never one spelled here.
   const BIG = { additions: 6000, deletions: 1 };
-  const bigEnqueued = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf([added(GOVERNED_APPROVERS[0])]) });
+  const bigEnqueued = await runSizeGuard({ readCard: NO_CARD_READ, repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf([added(GOVERNED_APPROVERS[0])]) });
   const bigEnqueuedText = renderSizeVerdict(bigEnqueued);
   assert('⭐ an-oversized-PR-the-maintainer-ENQUEUED-is-LIFTED-and-the-log-names-the-enqueuer',
     bigEnqueued.exitCode === EXIT_CLEAR && bigEnqueued.entries[0].state === 'lifted' && bigEnqueued.apiCalls === 3 &&
       bigEnqueuedText.includes(`LIFTED by the maintainer's own`) && bigEnqueuedText.includes(`${GOVERNED_APPROVERS[0]} (enqueued it at 2026-10-26T15:00:00Z)`), bigEnqueuedText);
-  const bigSeat = await runSizeGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf([added(SEAT)]) });
+  const bigSeat = await runSizeGuard({ readCard: NO_CARD_READ, repo: REPO, event: EVENT_MERGE_GROUP, rows: [row(18971, ['packages/x.ts'])], fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: timelineOf([added(SEAT)]) });
   assert('⛔ an-oversized-PR-a-SEAT-enqueued-is-still-REFUSED-on-8-and-says-why', bigSeat.exitCode === EXIT_REFUSED_OVERSIZED && renderSizeVerdict(bigSeat).includes(`enqueued by ${SEAT}, outside GOVERNED_APPROVERS`), renderSizeVerdict(bigSeat));
   // main()'s own wiring, reproduced: the governed leg's enqueue reading rides into the size leg and is NOT read twice.
   let timelineReads = 0;
   const countedTimeline = async () => { timelineReads += 1; return [added(GOVERNED_APPROVERS[0])]; };
   const bigGovernedRows = [row(26066, ['AGENTS.md'])];
   const bigGoverned = await runGuard({ repo: REPO, event: EVENT_MERGE_GROUP, rows: bigGovernedRows, fetchReviews: async () => [], fetchPull: async () => pull(HEAD, { size: BIG }), fetchTimeline: countedTimeline });
-  const bigGovernedSize = await runSizeGuard({
+  const bigGovernedSize = await runSizeGuard({ readCard: NO_CARD_READ,
     repo: REPO, event: EVENT_MERGE_GROUP, rows: bigGovernedRows, fetchPull: async () => pull(HEAD, { size: BIG }), fetchReviews: async () => [], fetchTimeline: countedTimeline,
     approvals: new Map(bigGoverned.entries.map((e) => [e.pr, e.enqueue === undefined ? e.approval : { ...e.approval, enqueue: e.enqueue }])),
   });
