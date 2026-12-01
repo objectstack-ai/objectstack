@@ -271,7 +271,8 @@ export interface RecordLockAnswer {
 }
 
 /**
- * A lock answer as it came off the wire, kept to the two bits the doors serve:
+ * The lock door's answer as it came off the wire (`readRecordLock`, read
+ * untyped), kept to the two bits the doors serve:
  * `lockSource` only on a locked answer and only when it names a kind the doors
  * answer — the grid's `useRowApprovalLocks` reads its answers the same way.
  */
@@ -689,13 +690,15 @@ function startRead(
         const pending = rows.find((r) => r.status === 'pending');
         if (!answer.lock) recordLockAbsent = true;
         if (latestSeq.get(key) !== seq) return;
-        const lock = answer.lock ? recordLockAnswerOf(answer.lock) : null;
+        // Typed by the payload (`RecordPagePayload.approvals.lock`, the spec's
+        // `RecordPageApprovalsSchema`): the kind rides a locked answer only.
+        const lock = answer.lock;
         publish(key, {
           rows,
           available: true,
           answered: true,
           recordLock: !pending ? lock : null,
-          lockSource: lock?.lockSource ?? null,
+          lockSource: lock?.locked === true ? lock.lockSource ?? null : null,
         });
         return;
       }
