@@ -1,5 +1,125 @@
 # @objectstack/example-starter
 
+## 0.1.1-next.3
+
+### Patch Changes
+
+- d751790: refactor(example-starter): the Starter app's namespace is now `biz` (was `starter`)
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Every API name that carried the `starter_` prefix now carries `biz_`: the objects `starter_company` → `biz_company` and `starter_contact` → `biz_contact`, the app `starter_app` → `biz_app`, the dashboard `starter_overview_dashboard` → `biz_overview_dashboard`, and the datasets `starter_company_metrics` → `biz_company_metrics` and `starter_contact_metrics` → `biz_contact_metrics`, with their translation keys in both locales. The manifest id stays `com.example.starter`, and the package name and display name are unchanged. No alias is kept: the Starter installs unmanaged, as a copy the organization owns, so an environment that already installed it keeps its `starter_*` objects as they are.
+- 65d9617: feat(example-starter, create-objectstack): help articles in the Starter app and the blank template
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The Starter app and the project `npm create objectstack` scaffolds now start with help articles: an Article object (`biz_article` in the Starter, `<namespace>_article` in a new project) with a title, a Markdown body, a category (How-to, FAQ, Reference) and a status (Draft by default, Published), a grid of every article, an Articles entry in the menu between Contacts and Tasks, and four sample articles of generic office help (setting up a laptop, a Wi-Fi and printing FAQ, a meeting rooms reference, and a draft on sharing files). Each sample body opens with the article's title as a `#` heading, then one `##` section per topic. The Starter labels the articles in English and Simplified Chinese; a new project's labels are the English ones in its source. A new project also gains `src/data/`, the sample rows seeded on each boot, listed by name in `data` in `objectstack.config.ts`. Neither app declares a knowledge source.
+- 75108ea: fix(create-objectstack, example-starter): the scaffold summary and the descriptions name the help articles
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  `npm create objectstack` now lists the help articles in the "Your project starts with:" block it prints after creating a project: an Articles line beside Companies and Contacts, pointing at `src/objects/` and `src/views/` and at the sample articles in `src/data/`. The `Template: blank — …` line it prints first, the template table and the "What you get" tree in this package's README (the tree now lists `article.object.ts` and the `src/data/` seed), the blank template's description in `objectstack.config.ts` and in `objectstack.manifest.json`, and the Starter's package description (in English and in Simplified Chinese), its app description (in English and in Simplified Chinese) and its `package.json` description now read companies, contacts and help articles, with tasks and notes from the platform in the menu. A scaffolded project still drops the template's description from its own files.
+- Updated dependencies [b503291]
+- Updated dependencies [f38a3ca]
+- Updated dependencies [f3028c5]
+- Updated dependencies [22e1089]
+- Updated dependencies [e606bab]
+- Updated dependencies [9670e99]
+- Updated dependencies [8455490]
+- Updated dependencies [c2a3e61]
+- Updated dependencies [4d5cfa9]
+- Updated dependencies [d33183a]
+- Updated dependencies [d578952]
+- Updated dependencies [74a15cb]
+- Updated dependencies [81f2ff8]
+- Updated dependencies [ad3d04f]
+- Updated dependencies [751e839]
+- Updated dependencies [c06dac7]
+- Updated dependencies [58b513a]
+- Updated dependencies [acf3b33]
+- Updated dependencies [4997cae]
+- Updated dependencies [7e1b2b9]
+- Updated dependencies [a56e1da]
+- Updated dependencies [1f1cd21]
+- Updated dependencies [10321fa]
+- Updated dependencies [fe0473d]
+- Updated dependencies [3550665]
+- Updated dependencies [148c6eb]
+- Updated dependencies [0a71cde]
+- Updated dependencies [c279520]
+- Updated dependencies [c279520]
+- Updated dependencies [038ccf5]
+- Updated dependencies [33a0d4f]
+- Updated dependencies [ee2ffca]
+- Updated dependencies [fd9ac00]
+- Updated dependencies [5df10ec]
+- Updated dependencies [d2caaec]
+- Updated dependencies [319b06f]
+- Updated dependencies [7870900]
+- Updated dependencies [98099ea]
+- Updated dependencies [3ffa92d]
+- Updated dependencies [2db5c6c]
+- Updated dependencies [9609c13]
+- Updated dependencies [cd10d6a]
+- Updated dependencies [da08375]
+- Updated dependencies [32dc5d8]
+- Updated dependencies [86ce7a3]
+- Updated dependencies [49c09ed]
+- Updated dependencies [fea0712]
+- Updated dependencies [9cbb41b]
+- Updated dependencies [08a1a89]
+- Updated dependencies [8db60b1]
+- Updated dependencies [f9c6f92]
+- Updated dependencies [d59478f]
+- Updated dependencies [a7f7f3f]
+- Updated dependencies [93fa911]
+- Updated dependencies [34daac1]
+- Updated dependencies [03f39cc]
+- Updated dependencies [898b056]
+- Updated dependencies [887f4de]
+- Updated dependencies [bd46e3d]
+- Updated dependencies [216524a]
+- Updated dependencies [c665d05]
+- Updated dependencies [d95948d]
+- Updated dependencies [d994002]
+- Updated dependencies [7971d24]
+- Updated dependencies [ba2d960]
+- Updated dependencies [923c406]
+- Updated dependencies [945334e]
+- Updated dependencies [4fd11b9]
+- Updated dependencies [b29b77a]
+- Updated dependencies [f5f77c8]
+- Updated dependencies [f4d02e6]
+- Updated dependencies [f19ee34]
+- Updated dependencies [0771cdd]
+- Updated dependencies [91fc398]
+- Updated dependencies [c1fb1fe]
+- Updated dependencies [a5fe764]
+- Updated dependencies [d042837]
+- Updated dependencies [d89d3e2]
+- Updated dependencies [c35318c]
+- Updated dependencies [62eecbc]
+- Updated dependencies [0d68ce2]
+- Updated dependencies [4b57756]
+- Updated dependencies [0346b57]
+- Updated dependencies [e6b424b]
+- Updated dependencies [94b3463]
+- Updated dependencies [d316627]
+- Updated dependencies [f576dee]
+- Updated dependencies [643519b]
+- Updated dependencies [c8b1dbb]
+- Updated dependencies [f950e92]
+- Updated dependencies [fc198b2]
+- Updated dependencies [5d8d69d]
+- Updated dependencies [f72f335]
+- Updated dependencies [fd06b7a]
+- Updated dependencies [560b558]
+  - @objectstack/spec@19.0.0-next.3
+  - @objectstack/runtime@19.0.0-next.3
+
 ## 0.1.1-next.2
 
 ### Patch Changes
