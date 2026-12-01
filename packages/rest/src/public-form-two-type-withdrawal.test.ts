@@ -613,6 +613,18 @@ describe('[ADR-0159 D6, D5] the `form` half of the layer, served rows only, and 
     await closedOnBothDoors(b);
   });
 
+  it('pin 2b, the 19 twin — the `form` half alone: the base authors the form switched off with its link kept, and a dependent\'s stored `form` row of the name stands open on that link (ablate: the `form` half of the layer)', async () => {
+    // [ADR-0159 D7] The original pin's open row is an old shape, which serves
+    // no form on 19; here the dependent's open row is a stored `form` row, so
+    // the base's `form` item is the only body that withdraws the name.
+    const b = await booted({ forms: [formItem(false)] });
+    await b.install(DEPENDENT);
+    await b.seedRow('form', NAME, DEPENDENT, formItem(true));
+    const views = ((await b.protocol.getMetaItems({ type: 'view' })).items as any[]).filter((v) => v?.name === NAME);
+    expect(views).toEqual([]);
+    await closedOnBothDoors(b);
+  });
+
   it('pin 2b, twin — a package-less old-shape row open over the base\'s switched-off `form` item: the base\'s own document still withdraws it', async () => {
     const b = await booted({ forms: [formItem(false)] });
     await b.seedRow('view', NAME, null, viewItem(true));
