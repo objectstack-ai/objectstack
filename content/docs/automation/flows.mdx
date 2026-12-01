@@ -1742,10 +1742,42 @@ for that. Write instead:
 
 A `parallel` region is no way out: a region body may not hold a pausing step at
 all. Still accepted: one pausing branch beside branches that run without
-pausing, an approval after a `parallel` region, an approval's `approve` /
-`reject` edges each to its own step, and conditioned edges out of one node,
-which run one after another. Not judged here: a `subflow` or `map` on a
+pausing, an approval after a `parallel` region, and an approval's `approve` /
+`reject` edges each to its own step. Not judged here: a `subflow` or `map` on a
 concurrent branch, whose pause is decided by the child flow it names.
+
+**A branch that parks the run, taken before another out-edge, is refused.**
+A node takes its out-edges in a fixed order, each one finished before the
+next: its conditioned edges in the order they are declared (every one whose
+condition holds, except on a `decision` without `mode: 'inclusive'`, which
+takes only the first), then its `isDefault` edge when no condition held, then
+its unconditional edges together. A run that parks inside an earlier branch
+resumes from the step it parked at and never comes back to the node, so the
+edges it had not taken yet are never taken, and nothing reports it. The flow
+schema refuses that shape at the same doors, naming the node, the edge whose
+branch parks the run and the edges it would leave untaken:
+
+- two conditioned edges out of one node, the earlier one reaching a pausing
+  step, on any node but an exclusive `decision` (an inclusive one included);
+- a conditioned or `isDefault` edge reaching a pausing step beside an
+  unconditional sibling, whichever is declared first.
+
+Conditions are judged as if they may all hold, so two conditioned edges whose
+conditions exclude each other are refused too. Write instead:
+
+- the branch that parks as the **last** one the node takes: its edge declared
+  after its conditioned siblings, with no unconditional sibling beside it;
+- the steps **chained** onto one branch, so the work after the pause runs when
+  the run resumes;
+- a `decision` in front of the branches when only **one** of them should run
+  (it takes only the first edge whose condition holds), or `mode: 'inclusive'`
+  deleted from the `decision` that carries it.
+
+Two branches that each park the run cannot both be taken from one node in any
+order: chain them. Still accepted: the last conditioned branch reaching a
+pausing step, an exclusive `decision`'s branches, an `isDefault` edge beside
+conditioned ones, and a `fault` edge. A `subflow` or `map` whose child pauses
+drops the later edges all the same, and is not judged here either.
 
 ### Batch approval — a `map` node, one item at a time
 
