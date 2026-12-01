@@ -349,6 +349,23 @@ describe('#37112 a stored old-shape row on a major-19 build, at a package\'s ope
       expect(await b.rows()).toBe(stored);
       expect(await doors(b)).toEqual(CLOSED);
     });
+
+    it('a save-back of an old-shape container is refused, so no stored state is lost: the by-name `view` read serves the stored container whole, the same body saved back through the `view` door answers 422, and the row and both doors stay as they were', async () => {
+      const b = await boot();
+      expect(await doors(b)).toEqual(OPEN);
+      await b.seedRow('view', OBJECT, BASE, oldShapeContainer(false));
+      const stored = await b.rows();
+      expect(await doors(b)).toEqual(CLOSED);
+      // The console's read-merge-write: the served body, its read envelope dropped.
+      const served = (await b.protocol.getMetaItem({ type: 'view', name: OBJECT })).item;
+      expect(served?.formViews?.contact?.sharing).toEqual(sharing(false));
+      const { _packageId, _provenance, _diagnostics, ...body } = served;
+      const err: any = await b.protocol.saveMetaItem({ type: 'view', name: OBJECT, item: body }).then(() => undefined, (e: unknown) => e);
+      expect([err?.code, err?.status]).toEqual(['INVALID_METADATA', 422]);
+      expect(((err?.issues ?? []) as any[]).map((i) => (Array.isArray(i.path) ? i.path.join('.') : String(i.path ?? '')))).toContain('formViews');
+      expect(await b.rows()).toBe(stored);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
   });
 });
 

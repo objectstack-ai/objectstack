@@ -39,6 +39,7 @@ import {
   SysMetadataCommitObject,
   SysMetadataHistoryObject,
   SysMetadataObject,
+  hashSpec,
 } from '@objectstack/metadata-core';
 import { RestServer } from './rest-server';
 
@@ -51,17 +52,14 @@ const SLUG = 'contact-28409';
 
 const sharing = (allowAnonymous: boolean) => ({ enabled: true, allowAnonymous, publicLink: `/forms/${SLUG}` });
 
+/** [ADR-0159 D7] The form as major 19 holds it: a `form` item named `OBJECT.KEY`, bound by `object`. */
 const formView = (allowAnonymous: boolean, label = 'Contact us', extra: Record<string, unknown> = {}) => ({
   name: VIEW,
   object: OBJECT,
-  viewKind: 'form',
   label,
-  config: {
-    type: 'simple',
-    data: { provider: 'object', object: OBJECT },
-    sections: [{ fields: ['name', 'email'] }],
-    sharing: sharing(allowAnonymous),
-  },
+  type: 'simple',
+  sections: [{ fields: ['name', 'email'] }],
+  sharing: sharing(allowAnonymous),
   ...extra,
 });
 
@@ -107,20 +105,8 @@ async function boot(baseAllowsAnonymous = true) {
     // so a base with a pair declares one.
     namespace: 'pfw',
     objects: [INQUIRY],
-    // A shipped view is a container; its `formViews.contact` slot expands to
-    // the `<object>.contact` form view the doors read.
-    views: [{
-      object: OBJECT,
-      formViews: {
-        contact: {
-          label: 'Contact us',
-          type: 'simple',
-          data: { provider: 'object', object: OBJECT },
-          sections: [{ fields: ['name', 'email'] }],
-          sharing: sharing(baseAllowsAnonymous),
-        },
-      },
-    }],
+    // [ADR-0159 D7] The base ships its public form as a `form` item.
+    forms: [formView(baseAllowsAnonymous)],
   } as any);
   await engine.syncSchemas();
   const protocol: any = new ObjectStackProtocolImplementation(engine as any, () => new Map());
@@ -153,24 +139,25 @@ async function boot(baseAllowsAnonymous = true) {
     },
   });
   const saveInto = async (packageId: string, item: Record<string, unknown>) => {
-    await protocol.saveMetaItem({ type: 'view', name: VIEW, item, mode: 'draft', packageId });
-    await protocol.publishMetaItem({ type: 'view', name: VIEW, packageId });
+    await protocol.saveMetaItem({ type: 'form', name: VIEW, item, mode: 'draft', packageId });
+    await protocol.publishMetaItem({ type: 'form', name: VIEW, packageId });
   };
   // [#28410, ADR-0146 D2, ruling A on #28390] A dependent package's row under
   // a name the base ships is refused at the save door now (rename is its one
   // fix), so the withdrawing row this file pins is one stored BEFORE that gate:
-  // the door's refusal is asserted first, then the same body goes through the
-  // same draft save and per-item publish with the gate's verdict held at
-  // `not_concerned` for that one write, the row a pre-gate save left.
+  // the door's refusal is asserted first, then the same body is written as the
+  // active row a pre-gate save left. (A `form` write meets a second gate
+  // behind the first, the sealed packaged base, so the row is written past
+  // the door rather than through it with one verdict held.)
   const saveIntoBeforeTheGate = async (packageId: string, item: Record<string, unknown>) => {
-    await expect(protocol.saveMetaItem({ type: 'view', name: VIEW, item, mode: 'draft', packageId }))
+    await expect(protocol.saveMetaItem({ type: 'form', name: VIEW, item, mode: 'draft', packageId }))
       .rejects.toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
-    protocol.overrideWriteVerdict = () => ({ verdict: 'not_concerned' });
-    try {
-      await saveInto(packageId, item);
-    } finally {
-      delete protocol.overrideWriteVerdict;
-    }
+    const now = new Date().toISOString();
+    await engine.insert('sys_metadata', {
+      id: `seed_form_${VIEW}_${packageId}`, type: 'form', name: VIEW,
+      package_id: packageId, state: 'active', metadata: JSON.stringify(item), checksum: hashSpec(item, 'form'),
+      version: 1, created_at: now, updated_at: now,
+    }, { context: { isSystem: true } });
   };
   return { engine, protocol, get, post, install, saveInto, saveIntoBeforeTheGate };
 }
@@ -203,8 +190,8 @@ describe('[#28409] the form doors judge withdrawal against the effective read, n
 
   it('CONTROL: the base\'s public form is served by the real list', async () => {
     const { protocol, get } = await booted();
-    const shipped = ((await protocol.getMetaItems({ type: 'view' })).items as any[]).filter((v) => v?.name === VIEW);
-    expect(shipped.map((v) => [v._packageId, v.config?.sharing?.allowAnonymous])).toEqual([[BASE, true]]);
+    const shipped = ((await protocol.getMetaItems({ type: 'form' })).items as any[]).filter((v) => v?.name === VIEW);
+    expect(shipped.map((v) => [v._packageId, v.sharing?.allowAnonymous])).toEqual([[BASE, true]]);
     const answer = await get();
     expect(answer.status, JSON.stringify(answer.body)).toBe(200);
   });
@@ -217,10 +204,12 @@ describe('[#28409] the form doors judge withdrawal against the effective read, n
     // The premise: the effective list serves the base's (public) document
     // alone under the name, and the withdrawing row is the dependent's own
     // item in the per-package layer.
-    const effective = ((await protocol.getMetaItems({ type: 'view' })).items as any[]).filter((v) => v?.name === VIEW);
-    expect(effective.map((v) => v.config?.sharing?.allowAnonymous)).toEqual([true]);
-    const layer = ((await protocol.getMetaItemsPerPackage({ type: 'view' })).items as any[]).filter((v) => v?.name === VIEW);
-    expect(layer.map((v) => v.config?.sharing?.allowAnonymous).sort()).toEqual([false, true]);
+    const effective = ((await protocol.getMetaItems({ type: 'form' })).items as any[]).filter((v) => v?.name === VIEW);
+    expect(effective.map((v) => v.sharing?.allowAnonymous)).toEqual([true]);
+    const layer = ((await protocol.getMetaItemsPerPackage({ type: 'form' })).items as any[]).filter((v) => v?.name === VIEW);
+    // The `form` per-package layer holds the dependent's withdrawing row (its
+    // stored rows; the base's shipped item is the effective list's above).
+    expect(layer.map((v) => v.sharing?.allowAnonymous)).toContain(false);
 
     expect(closed(await get())).toEqual([404, 'FORM_NOT_FOUND']);
     expect(closed(await post())).toEqual([404, 'FORM_NOT_FOUND']);
