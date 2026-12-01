@@ -88,7 +88,7 @@ async function mountAt(address: string) {
   window.history.replaceState(null, '', address);
   lastGridProps = null; // read only what THIS mount hands the grid
   const ds = dataSource();
-  render(
+  return render(
     <SchemaRendererProvider dataSource={ds}>
       <ListView
         schema={{ type: 'list-view', objectName: OBJECT, viewType: 'grid', columns: ['name'] } as any}
@@ -96,38 +96,62 @@ async function mountAt(address: string) {
       />
     </SchemaRendererProvider>,
   );
+}
+
+/** Mount and wait for the first rows the grid is handed. */
+async function mountAndLoad(address: string) {
+  const view = await mountAt(address);
   await waitFor(() => expect(handedRows().length).toBeGreaterThan(0));
-  return ds;
+  return view;
 }
 
 describe('objectstack#37029 — the list scroll key leaves out the record drawer', () => {
   it('Back to an entry carrying the drawer loads back the rows the list kept with the drawer closed', async () => {
     // The position the list kept while scrolled with no drawer in the address
     // (the key ✕ returns to): 110 rows, past two windows.
-    await mountAt(LIST_PATH);
+    await mountAndLoad(LIST_PATH);
     const plainKey = handedKey();
     expect(plainKey).toBe(`${OBJECT}|${LIST_PATH}`);
     cleanup();
     window.sessionStorage.setItem(`os:list-scroll:${plainKey}`, JSON.stringify({ top: 4000, rows: 110 }));
 
     // Back lands on the entry the record was opened from, drawer open.
-    await mountAt(`${LIST_PATH}?recordId=r2&recordObject=${OBJECT}`);
+    await mountAndLoad(`${LIST_PATH}?recordId=r2&recordObject=${OBJECT}`);
     expect(handedKey()).toBe(plainKey);
     await waitFor(() => expect(handedRows()).toHaveLength(120));
   });
 
   it('a list that mounted under an open drawer keeps its position under the key a plain return reads', async () => {
-    await mountAt(`${LIST_PATH}?recordId=r2`);
+    await mountAndLoad(`${LIST_PATH}?recordId=r2`);
     expect(handedKey()).toBe(`${OBJECT}|${LIST_PATH}`);
   });
 
   it('every other parameter stays in the key: two filters are two lists', async () => {
-    await mountAt(`${LIST_PATH}?filter=open&recordId=r2`);
+    await mountAndLoad(`${LIST_PATH}?filter=open&recordId=r2`);
     const openKey = handedKey();
     cleanup();
-    await mountAt(`${LIST_PATH}?filter=closed`);
+    await mountAndLoad(`${LIST_PATH}?filter=closed`);
     const closedKey = handedKey();
     expect(openKey).toBe(`${OBJECT}|${LIST_PATH}?filter=open`);
     expect(closedKey).toBe(`${OBJECT}|${LIST_PATH}?filter=closed`);
+  });
+});
+
+describe('objectstack#37029 — a mount that returns to a kept position says so on its root', () => {
+  const marked = (container: HTMLElement) => container.querySelectorAll('[data-list-kept-position]').length;
+
+  it('marks the root when the address it returns to kept a scrolled position, drawer open or not', async () => {
+    window.sessionStorage.setItem(`os:list-scroll:${OBJECT}|${LIST_PATH}`, JSON.stringify({ top: 4000, rows: 60 }));
+    const { container } = await mountAndLoad(`${LIST_PATH}?recordId=r2`);
+    expect(marked(container)).toBe(1);
+  });
+
+  it('leaves it unmarked with no kept position, or one kept at the top', async () => {
+    const first = await mountAndLoad(`${LIST_PATH}?recordId=r2`);
+    expect(marked(first.container)).toBe(0);
+    cleanup();
+    window.sessionStorage.setItem(`os:list-scroll:${OBJECT}|${LIST_PATH}`, JSON.stringify({ top: 0, rows: 50 }));
+    const second = await mountAndLoad(`${LIST_PATH}?recordId=r2`);
+    expect(marked(second.container)).toBe(0);
   });
 });
