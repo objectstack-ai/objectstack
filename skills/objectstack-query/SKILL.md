@@ -23,8 +23,8 @@ metadata:
 
 1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
    `compatibility` line, the installed contract is right.
-2. **Read what exists**: the object's declared fields (a query names nothing else), which of
-   them are relation fields, and its `searchableFields`.
+2. **Read what exists**: the object's fields (declared or platform-injected; a query invents
+   none), which of them are relation fields, and its `searchableFields`.
 3. **Read the contract; never recall a key or an operator.**
    [references/_index.md](./references/_index.md) lists the query and filter schemas;
    `data/data-engine.zod.ts` beside them holds each engine method's option keys.
@@ -81,7 +81,8 @@ Each is accepted and answers, wrong or slow, with no error.
    own context. On a read it may also be a trailing `{ context }` argument, which wins.
 2. **`$contains`, `$notContains`, `$startsWith` and `$endsWith` compare CASE-SENSITIVELY.**
    Text a user typed wants `$icontains` (ASCII folding only):
-   `{ email: { $icontains: '@company.com' } }`.
+   `{ email: { $icontains: '@company.com' } }`. `$like` / `$ilike` match the WHOLE value and
+   you write the `%`: `{ name: { $like: 'acme' } }` is an exact match.
 3. **A column with no value fails every ordering test**, in `where`, a measure's `filter` and
    `having` alike: `{ amount: { $lte: 0 } }` skips the rows with no amount. Say
    `{ $or: [{ amount: { $lte: 0 } }, { amount: { $null: true } }] }`. And `$null` misses a
@@ -92,9 +93,9 @@ Each is accepted and answers, wrong or slow, with no error.
    `tree`); the engine skips any other. Of a nested value only `fields`, `where` and a
    further `expand` (three levels) take effect: to page or sort related records, query the
    related object.
-5. **A page needs `orderBy`, and a keyset must match it.** Unsorted pages are not stable.
-   Deep or infinite scroll is keyset paging, a `where` on the sort key past the last row
-   seen, in the sort's direction (`$lt` under `desc`, `$gt` under `asc`), plus `limit`:
+5. **A page needs `orderBy`, and a keyset must match it.** Deep or infinite scroll is keyset
+   paging, a `where` on the sort key past the last row seen, in the sort's direction (`$lt`
+   under `desc`, `$gt` under `asc`), plus `limit`:
    `{ where: { created_at: { $lt: lastSeen } }, orderBy: [{ field: 'created_at', order: 'desc' }], limit: 20 }`.
    An `offset` still scans the rows it skips.
 6. **`where` scopes the rows before grouping; `having` filters the groups; a measure's own
@@ -117,9 +118,8 @@ Each is accepted and answers, wrong or slow, with no error.
 `engine.find('article', { search: 'machine learning', searchFields: ['title', 'content'] })`.
 Whitespace-separated terms are AND-ed, each an `$icontains` across the fields; a
 `select` / `status` field matches by option *label*. Omitted, `searchFields` is the object's
-`searchableFields` or its default set; it only narrows, and over REST a name outside the
-set is `400 INVALID_FIELD`. `count` and `aggregate` take the same pair, applied before
-counting or grouping.
+`searchableFields` or its default set; it only narrows. `count` and `aggregate` take the
+same pair.
 
 - **`search` never traverses**: a dotted path (`project_id.name`) is refused, and a relation
   condition in `where` is a filter, not a search. To search by a related record's title,
