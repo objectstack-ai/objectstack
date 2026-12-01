@@ -12,20 +12,31 @@
  * ## The fixture
  *
  * A project whose config is a booted code package (read-only: its manifest is
- * registered at boot) shipping an object and a public form view, over a
- * database a served boot of this tree left behind, shaped like v17:
- * `sys_metadata` carries `organization_id`, and an organization's row of the
- * form view withdraws it (`sharing.enabled: false`).
+ * registered at boot) shipping an object and a public form, over a database a
+ * served boot of this tree left behind, shaped like v17: `sys_metadata`
+ * carries `organization_id`, and an organization's row of the form view
+ * withdraws it (`sharing.enabled: false`). [ADR-0159 D7] Since protocol 19
+ * the package ships the form as a `form` item under `forms:` (a view holds
+ * lists only and the parse refuses a form a view holds); the organization's
+ * row stays the stored 17.x `view` row it is.
  *
  * ## What each case measures
  *
  * The real command, in process through oclif (plan, then `--apply`): the step
  * carries the withdrawal into the pair, the pair is in `sys_packages`, its row
- * declares the override at the base's version, and the env-wide view list the
- * anonymous doors judge by serves the form withdrawn. A second `--apply` over
+ * declares the override at the base's version, and the anonymous doors'
+ * reading (the effective `form` list, judged against the withdrawal layer of
+ * both types, as the doors build it) serves the form withdrawn. A second `--apply` over
  * the same database finds the step checkpointed and writes nothing. (A re-run
  * of the carry itself, with no checkpoint, is pinned in
  * `organization-ownership-apply.test.ts`.)
+ *
+ * Each case runs under one tenancy posture (`OS_TENANCY_POSTURE`). Under
+ * `single` the organization's row is promoted to an environment row; under
+ * `isolated` it stays the organization's, reported, so the env-wide reading
+ * the doors judge holds no withdrawal but the one the carry writes: there the
+ * served form is withdrawn only if the carry reads the served `form` items
+ * and saves the withdrawal as the pair's `form` override.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -35,7 +46,7 @@ import { randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { anonymousFormIntakeCandidates, anonymousFormIntakeWithdrawnIn } from '@objectstack/metadata-core';
+import { formIntakeLayer, openFormAt } from '@objectstack/spec/ui';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateOrganizationOwnership from './organization-ownership.js';
@@ -45,6 +56,14 @@ import MigrateOrganizationOwnership from './organization-ownership.js';
 import '@objectstack/runtime';
 import '@objectstack/objectql';
 import '@objectstack/metadata-protocol';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/system';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/spec/automation';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
 import { PackageServicePlugin } from '@objectstack/service-package';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -53,7 +72,7 @@ const CASE_TIMEOUT_MS = 240_000;
 
 const OVERRIDING_ENV = [
   'OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'OS_ARTIFACT_PATH',
-  'OS_TELEMETRY_DB', 'OS_AUTH_SECRET', 'OS_MULTI_ORG_ENABLED',
+  'OS_TELEMETRY_DB', 'OS_AUTH_SECRET', 'OS_MULTI_ORG_ENABLED', 'OS_TENANCY_POSTURE',
 ] as const;
 
 const BASE = 'com.example.wdpair';
@@ -68,10 +87,13 @@ const FORM = {
   sections: [{ name: 'main', label: 'Main', columns: 1, fields: [{ field: 'name' }] }],
   sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
 };
+/** The shipped form, as protocol 19 authors it: a `form` item, its binding lifted to `object`. */
+const { data: _binding, ...FORM_BODY } = FORM;
 const CONFIG = {
   manifest: { id: BASE, name: 'Withdrawal Pair', version: VERSION, type: 'app', namespace: 'wdp' },
   objects: [{ name: 'wdp_lead', label: 'Lead', fields: { name: { type: 'text', label: 'Name' } } }],
-  views: [{ list: { label: 'Leads', type: 'grid', data: DATA, columns: [{ field: 'name' }] }, formViews: { intake: FORM } }],
+  views: [{ list: { label: 'Leads', type: 'grid', data: DATA, columns: [{ field: 'name' }] } }],
+  forms: [{ name: VIEW, object: 'wdp_lead', label: 'Intake', ...FORM_BODY }],
 };
 /** The organization's 17.x row of the form view: the served body, the form withdrawn. */
 const WITHDRAWN = {
@@ -132,22 +154,42 @@ async function applyOver(dbFile: string, tag: string): Promise<{ report: any; ex
 const promotion = (report: any): { status: string; summary: Record<string, number>; blockers: string[] } =>
   report.steps.find((s: { step: string }) => s.step === 'metadata-promotion');
 
-/** The stored `view` rows of the form, `package/state`, with the declaration each body carries. */
+/**
+ * The stored `form` rows of the form, by package, with the switch and the
+ * declaration each body carries ([ADR-0159 D7] a `form` body keeps its
+ * `sharing` at the top level).
+ */
 function storedForm(dbFile: string): Array<{ pkg: string; enabled: unknown; overrides: unknown }> {
   const db = new Database(dbFile, { readonly: true });
   try {
-    return (db.prepare(`SELECT package_id, metadata FROM sys_metadata WHERE type = 'view' AND name = ? ORDER BY package_id`)
+    return (db.prepare(`SELECT package_id, metadata FROM sys_metadata WHERE type = 'form' AND name = ? ORDER BY package_id`)
       .all(VIEW) as Array<{ package_id: string | null; metadata: string }>)
       .map((row) => {
-        const body = JSON.parse(row.metadata) as { config?: { sharing?: { enabled?: unknown } }; overrides?: unknown };
-        return { pkg: row.package_id ?? '-', enabled: body.config?.sharing?.enabled, overrides: body.overrides };
+        const body = JSON.parse(row.metadata) as { sharing?: { enabled?: unknown }; overrides?: unknown };
+        return { pkg: row.package_id ?? '-', enabled: body.sharing?.enabled, overrides: body.overrides };
       });
   } finally {
     db.close();
   }
 }
 
-/** On a fresh boot of `dbFile`: the base's served form, and the views the anonymous doors serve the slug from. */
+/** The stored rows of the form's name, of either type, bound to `pkg`. */
+function boundTo(dbFile: string, pkg: string): Array<{ type: string }> {
+  const db = new Database(dbFile, { readonly: true });
+  try {
+    return db.prepare(`SELECT type FROM sys_metadata WHERE name = ? AND package_id = ? ORDER BY type`).all(VIEW, pkg) as Array<{ type: string }>;
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * On a fresh boot of `dbFile`: the base's served form (its `sharing`), and the
+ * forms the anonymous doors serve the slug from, read as the doors read them
+ * since protocol 19: the effective `form` list for the candidates, judged
+ * against the withdrawal layer of both types (the stored old-shape `view`
+ * rows included, `getViewItemsWithStoredForms`) and the per-package layers.
+ */
 async function served(dbFile: string): Promise<{ base: unknown; open: string[] }> {
   process.chdir(projectDir);
   const stack = await bootSchemaStack({
@@ -157,13 +199,20 @@ async function served(dbFile: string): Promise<{ base: unknown; open: string[] }
   });
   try {
     const protocol = stack.kernel.getService('protocol') as any;
-    const base = (await protocol.getMetaItem({ type: 'view', name: VIEW, packageId: BASE }))?.item;
-    const listed = await protocol.getMetaItems({ type: 'view' });
-    const list = ((Array.isArray(listed) ? listed : listed?.items) ?? []) as Array<Record<string, unknown>>;
-    const open = list
-      .filter((v) => anonymousFormIntakeCandidates(v).some((c) => c.slug === SLUG && !anonymousFormIntakeWithdrawnIn(list, v, c)))
-      .map((v) => `${String(v.name)}|${String(v._packageId ?? '')}`);
-    return { base: (base as { config?: { sharing?: unknown } } | undefined)?.config?.sharing, open };
+    const listOf = (listed: any): Array<Record<string, unknown>> =>
+      ((Array.isArray(listed) ? listed : listed?.items) ?? []) as Array<Record<string, unknown>>;
+    const base = (await protocol.getMetaItem({ type: 'form', name: VIEW, packageId: BASE }))?.item;
+    const forms = listOf(await protocol.getMetaItems({ type: 'form' }));
+    const views = listOf(await protocol.getViewItemsWithStoredForms({ type: 'view' }));
+    const layer = formIntakeLayer({
+      forms: [...forms, ...listOf(await protocol.getMetaItemsPerPackage({ type: 'form' }))],
+      views: [...views, ...listOf(await protocol.getMetaItemsPerPackage({ type: 'view' }))],
+      unreadable: await protocol.getUnreadableFormBodies(),
+    });
+    const open = forms
+      .filter((f) => openFormAt([f], layer, SLUG) !== null)
+      .map((f) => `${String(f.name)}|${String(f._packageId ?? '')}`);
+    return { base: (base as { sharing?: unknown } | undefined)?.sharing, open };
   } finally {
     await stack.shutdown();
     process.chdir(savedCwd);
@@ -215,30 +264,47 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-describe('organization-ownership --apply: a withdrawal onto a read-only package\'s view goes into its .custom pair', () => {
-  it('⭐ carried into the pair, declared as the override of the base; the served form is withdrawn; a re-run carries nothing', async () => {
-    const dbFile = join(dir, 'case.db');
-    copyFileSync(templateDb, dbFile);
-    expect((await served(dbFile)).open, 'PRECONDITION: the shipped form is served open').toEqual([`${VIEW}|${BASE}`]);
+/** Run `body` with `OS_TENANCY_POSTURE` set to `posture`, restored after. */
+async function underPosture<T>(posture: 'single' | 'isolated', body: () => Promise<T>): Promise<T> {
+  const saved = process.env.OS_TENANCY_POSTURE;
+  process.env.OS_TENANCY_POSTURE = posture;
+  try {
+    return await body();
+  } finally {
+    if (saved === undefined) delete process.env.OS_TENANCY_POSTURE;
+    else process.env.OS_TENANCY_POSTURE = saved;
+  }
+}
 
-    const { report } = await applyOver(dbFile, 'first');
-    const step = promotion(report);
-    expect(step.blockers.filter((b) => b.includes(VIEW))).toEqual([]);
-    expect(step.summary.withdrawalsCarried).toBe(1);
-    expect(storedForm(dbFile).filter((r) => r.pkg === PAIR)).toEqual([
-      { pkg: PAIR, enabled: false, overrides: { package: BASE, basedOn: VERSION } },
-    ]);
-    // ⛔ Nothing bound to the read-only base itself.
-    expect(storedForm(dbFile).filter((r) => r.pkg === BASE)).toEqual([]);
+describe('organization-ownership --apply: a withdrawal onto a read-only package\'s form goes into its .custom pair', () => {
+  for (const posture of ['single', 'isolated'] as const) {
+    it(`⭐ ${posture}: carried into the pair, declared as the override of the base; the served form is withdrawn; a re-run carries nothing`, async () => {
+      await underPosture(posture, async () => {
+        const dbFile = join(dir, `case-${posture}.db`);
+        copyFileSync(templateDb, dbFile);
+        expect((await served(dbFile)).open, 'PRECONDITION: the shipped form is served open').toEqual([`${VIEW}|${BASE}`]);
 
-    const after = await served(dbFile);
-    expect(after.base).toMatchObject({ enabled: false });
-    expect(after.open).toEqual([]);
+        const { report } = await applyOver(dbFile, `first-${posture}`);
+        const step = promotion(report);
+        expect(step.blockers.filter((b) => b.includes(VIEW))).toEqual([]);
+        expect(step.summary.withdrawalsCarried).toBe(1);
+        expect(storedForm(dbFile).filter((r) => r.pkg === PAIR)).toEqual([
+          { pkg: PAIR, enabled: false, overrides: { package: BASE, basedOn: VERSION } },
+        ]);
+        // ⛔ Nothing bound to the read-only base itself.
+        expect(storedForm(dbFile).filter((r) => r.pkg === BASE)).toEqual([]);
+        expect(boundTo(dbFile, BASE)).toEqual([]);
 
-    // A re-run finds the step checkpointed and writes nothing more.
-    const rows = storedForm(dbFile);
-    const again = await applyOver(dbFile, 'again');
-    expect(promotion(again.report).status).toBe('checkpointed');
-    expect(storedForm(dbFile)).toEqual(rows);
-  }, CASE_TIMEOUT_MS);
+        const after = await served(dbFile);
+        expect(after.base).toMatchObject({ enabled: false });
+        expect(after.open).toEqual([]);
+
+        // A re-run finds the step checkpointed and writes nothing more.
+        const rows = storedForm(dbFile);
+        const again = await applyOver(dbFile, `again-${posture}`);
+        expect(promotion(again.report).status).toBe('checkpointed');
+        expect(storedForm(dbFile)).toEqual(rows);
+      });
+    }, CASE_TIMEOUT_MS);
+  }
 });

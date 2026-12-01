@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { ORGANIZATION_OWNERSHIP_MIGRATION_ID, ORGANIZATION_OWNERSHIP_SHAPE_GENERATION } from '@objectstack/spec/system';
+import { anonymousFormIntakeSlug, formIntakeLayer } from '@objectstack/spec/ui';
 import {
   convertPositionBindingRows,
   permissionSetDefinitionFromRow,
@@ -267,7 +268,7 @@ export interface CatalogPort {
 /** The metadata door: an environment metadata save. Throws when the door refuses. */
 export interface MetadataDoorPort {
   save(
-    type: 'position' | 'permission' | 'email_template' | 'view' | 'dashboard' | 'report' | 'translation',
+    type: 'position' | 'permission' | 'email_template' | 'view' | 'form' | 'dashboard' | 'report' | 'translation',
     name: string,
     body: Record<string, unknown>,
     target?: { packageId: string | null },
@@ -319,6 +320,16 @@ export function protocolCustomizationPairs(deps: {
 
 /** The env-wide `view` list the anonymous form doors read (every package's item of a name). */
 export interface ServedViewsPort {
+  list(): Promise<ReadonlyArray<Readonly<Record<string, unknown>>>>;
+}
+
+/**
+ * [ADR-0159 D6, D7] The env-wide `form` list the anonymous form doors offer
+ * their candidates from (every package's item of a name, a declared override
+ * served for its base's name). Since protocol 19 a form is its own `form`
+ * item: the served `view` list holds lists only.
+ */
+export interface ServedFormsPort {
   list(): Promise<ReadonlyArray<Readonly<Record<string, unknown>>>>;
 }
 
@@ -690,6 +701,13 @@ export interface ApplyOptions {
   notNull?: NotNullPort;
   /** The served views, for carrying form withdrawals. */
   views: ServedViewsPort;
+  /**
+   * [ADR-0159 D7] The served `form` items, for carrying form withdrawals since
+   * protocol 19, where a form is its own item and no served view holds one.
+   * The command always composes it; absent, the carry judges the served views
+   * alone.
+   */
+  forms?: ServedFormsPort;
   /**
    * The customization pair a withdrawal onto a read-only package's view is
    * carried into. Absent, the carry saves naming the served package, and the
@@ -1631,6 +1649,16 @@ const authoredBodyOf = (item: Readonly<Record<string, unknown>>): Record<string,
  * (it cannot be ensured, or the door refuses the declared save), the save
  * naming the served package is made as before, and the door's refusal of
  * that one blocks, the pair's refusal named beside it.
+ *
+ * [ADR-0159 D6, D7] Since protocol 19 a form is its own `form` item, and the
+ * served view list holds lists only: the forms the environment serves are
+ * read from the served `form` items ({@link ServedFormsPort}). Each one still
+ * served open whose name the organization rows withdraw, judged by the
+ * doors' own two-type layer (`formIntakeLayer`, the stored old-shape bodies
+ * read through the projection: identity is the served name), takes the
+ * withdrawal on its top-level `sharing`, saved as a `form` the same way: into
+ * the read-only base's pair as its declared override, else in place, and a
+ * refusal blocks.
  */
 async function carryFormWithdrawals(run: Run, rows: readonly MetadataKeyRow[], summary: Record<string, number>, blockers: string[]): Promise<void> {
   const t = METADATA_OBJECT;
@@ -1666,48 +1694,82 @@ async function carryFormWithdrawals(run: Run, rows: readonly MetadataKeyRow[], s
     for (const candidate of closing) {
       candidate.form.sharing = { ...(candidate.form.sharing as Record<string, unknown>), enabled: false };
     }
-    let pairRefusal: string | undefined;
-    if (packageId !== null && run.opts.pairs) {
-      const outcome = await carryIntoPair(run, run.opts.pairs, name, packageId, body);
-      if (outcome.carried) {
-        summary.withdrawalsCarried += closing.length;
-        run.opts.onProgress?.(
-          `carried ${closing.length} public-form withdrawal(s) onto the view ${name} through the customization package ` +
-            `${outcome.pair}, declared as the override of ${packageId} at ${outcome.basedOn}`,
-        );
-        continue;
-      }
-      pairRefusal = outcome.refusal;
-    }
-    try {
-      await run.opts.door.save('view', name, body, { packageId });
-      summary.withdrawalsCarried += closing.length;
-      run.opts.onProgress?.(`carried ${closing.length} public-form withdrawal(s) onto the environment view ${name}`);
-    } catch (error) {
-      blockers.push(
-        `An organization withdrew the public form(s) ${closing.map((c) => c.slug).join(', ')} of the view ${name}` +
-          `${packageId ? ` (package ${packageId})` : ''}, and the metadata door refused to carry that withdrawal onto ` +
-          `the environment: ${messageOf(error)}.${pairRefusal ? ` Nor could its customization package take it: ${pairRefusal}.` : ''} ` +
-          'Withdraw the form there (sharing.enabled false), then re-run. An upgrade never reopens a withdrawn form ' +
-          '(ruling record 6020151485).',
-      );
-    }
+    await carryClosing(run, 'view', name, packageId, body, closing.map((c) => c.slug), summary, blockers);
+  }
+  if (!run.opts.forms) return;
+  // [ADR-0159 D6, D7] The served `form` items, judged by the doors' own layer
+  // over the organization rows (their stored old-shape bodies, projected).
+  const withdrawn = formIntakeLayer({ forms: [], views: [...layerOf.values()].flat() }).withdrawn;
+  if (withdrawn.size === 0) return;
+  for (const served of await run.opts.forms.list()) {
+    const name = typeof served.name === 'string' ? served.name : undefined;
+    if (!name || !withdrawn.has(name)) continue;
+    const slug = anonymousFormIntakeSlug(served.sharing);
+    if (slug === null) continue;
+    const body = authoredBodyOf(served);
+    body.sharing = { ...(body.sharing as Record<string, unknown>), enabled: false };
+    await carryClosing(run, 'form', name, servedPackageOf(served), body, [slug], summary, blockers);
   }
 }
 
 /**
- * [ADR-0146 D1, D2, D3] Carry a withdrawal onto `base`'s view `name` into the
+ * Save one served `type` item `name` with its withdrawn form(s) closed
+ * (`slugs`): into the read-only base's pair ({@link carryIntoPair}), else
+ * naming the served package, whose refusal blocks, the pair's refusal named
+ * beside it.
+ */
+async function carryClosing(
+  run: Run,
+  type: 'view' | 'form',
+  name: string,
+  packageId: string | null,
+  body: Record<string, unknown>,
+  slugs: readonly string[],
+  summary: Record<string, number>,
+  blockers: string[],
+): Promise<void> {
+  let pairRefusal: string | undefined;
+  if (packageId !== null && run.opts.pairs) {
+    const outcome = await carryIntoPair(run, run.opts.pairs, type, name, packageId, body);
+    if (outcome.carried) {
+      summary.withdrawalsCarried += slugs.length;
+      run.opts.onProgress?.(
+        `carried ${slugs.length} public-form withdrawal(s) onto the ${type} ${name} through the customization package ` +
+          `${outcome.pair}, declared as the override of ${packageId} at ${outcome.basedOn}`,
+      );
+      return;
+    }
+    pairRefusal = outcome.refusal;
+  }
+  try {
+    await run.opts.door.save(type, name, body, { packageId });
+    summary.withdrawalsCarried += slugs.length;
+    run.opts.onProgress?.(`carried ${slugs.length} public-form withdrawal(s) onto the environment ${type} ${name}`);
+  } catch (error) {
+    blockers.push(
+      `An organization withdrew the public form(s) ${slugs.join(', ')} of the ${type} ${name}` +
+        `${packageId ? ` (package ${packageId})` : ''}, and the metadata door refused to carry that withdrawal onto ` +
+        `the environment: ${messageOf(error)}.${pairRefusal ? ` Nor could its customization package take it: ${pairRefusal}.` : ''} ` +
+        'Withdraw the form there (sharing.enabled false), then re-run. An upgrade never reopens a withdrawn form ' +
+        '(ruling record 6020151485).',
+    );
+  }
+}
+
+/**
+ * [ADR-0146 D1, D2, D3] Carry a withdrawal onto `base`'s `type` item `name` into the
  * base's `.custom` pair, when `base` is read-only: the pair ensured through
  * the ensure door, then `body` saved into it through the metadata door,
  * declaring `overrides: { package: base, basedOn }` (a body that already
  * declares the base, the pair's own override as served, keeps its
  * declaration). `carried: false` with no refusal: `base` is writable, and its
- * view is saved in place. With one: the pair could not take it, in the
+ * item is saved in place. With one: the pair could not take it, in the
  * door's or the ensure door's own words.
  */
 async function carryIntoPair(
   run: Run,
   pairs: CustomizationPairPort,
+  type: 'view' | 'form',
   name: string,
   base: string,
   body: Record<string, unknown>,
@@ -1728,7 +1790,7 @@ async function carryIntoPair(
     ? { package: base, basedOn: own.basedOn }
     : { package: base, basedOn: pair.basedOn };
   try {
-    await run.opts.door.save('view', name, { ...body, overrides }, { packageId: pair.packageId });
+    await run.opts.door.save(type, name, { ...body, overrides }, { packageId: pair.packageId });
   } catch (error) {
     return { carried: false, refusal: `the metadata door refused the save into ${pair.packageId}: ${messageOf(error)}` };
   }
