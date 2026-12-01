@@ -1282,7 +1282,11 @@ function readConsumedSuspensionDropNotice(row: any): ConsumedSuspensionDropNotic
  */
 function serializeStepsBounded(steps: RunRecord['steps']): string | null {
   let tail = steps ?? [];
-  if (tail.length > 0 && JSON.stringify(tail).length > MAX_STEPS_JSON_BYTES) tail = tail.map(shedChildRunIds);
+  if (tail.length === 0) return null;
+  // A log under the cap is serialized once, and that text is the row's.
+  const whole = JSON.stringify(tail);
+  if (whole.length <= MAX_STEPS_JSON_BYTES) return whole;
+  tail = tail.map(shedChildRunIds);
   while (tail.length > 0) {
     const json = JSON.stringify(tail);
     if (json.length <= MAX_STEPS_JSON_BYTES) return json;
