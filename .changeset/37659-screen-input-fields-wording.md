@@ -1,6 +1,5 @@
 ---
 '@objectstack/spec': patch
-'@objectstack/service-automation': patch
 ---
 
 docs(spec): the screen-input refusal's `fields` carries one entry per finding, not one per field
