@@ -1,5 +1,6 @@
 ---
 '@objectstack/objectql': patch
+'@objectstack/metadata-protocol': patch
 ---
 
 fix(objectql): a tenant's copy of a packaged validation rule is judged against the rule the object serves while an extension package is disabled
