@@ -219,7 +219,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["sharingModel: 'private'", "sharingModel: 'public_read'"],
-        "must_not_contain": ["sharingModel: 'public_read_write',", "sharingModel: 'public_read_write' }", "sharingModel: 'public_read_write'}", "permissions: {"]
+        "must_not_contain": ["sharingModel: 'public_read_write',", "sharingModel: 'public_read_write' }", "sharingModel: 'public_read_write'}", "sharingModel: 'public_read_write'\n", "permissions: {"]
       }
     },
     {

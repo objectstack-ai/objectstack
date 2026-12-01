@@ -87,7 +87,17 @@
         ],
         "must_not_contain": [
           "\nos rollback",
-          "\nos data seed"
+          "  os rollback",
+          "$ os rollback",
+          "npx os rollback",
+          "pnpm os rollback",
+          "&& os rollback",
+          "\nos data seed",
+          "  os data seed",
+          "$ os data seed",
+          "npx os data seed",
+          "pnpm os data seed",
+          "&& os data seed"
         ]
       }
     },

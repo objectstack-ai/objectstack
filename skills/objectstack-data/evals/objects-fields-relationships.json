@@ -238,7 +238,8 @@
           "reference: 'user'",
           "ownership: 'user',",
           "ownership: 'user' }",
-          "ownership: 'user'}"
+          "ownership: 'user'}",
+          "ownership: 'user'\n"
         ]
       }
     },

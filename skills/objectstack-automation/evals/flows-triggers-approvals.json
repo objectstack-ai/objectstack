@@ -133,6 +133,7 @@
           "onEmptyApprovers: 'auto_approve',",
           "onEmptyApprovers: 'auto_approve' }",
           "onEmptyApprovers: 'auto_approve'}",
+          "onEmptyApprovers: 'auto_approve'\n",
           "in current_user.positions",
           "current_user.positions.exists(",
           "current_user.positions.contains(",
@@ -210,6 +211,7 @@
           "runAs: 'system',",
           "runAs: 'system' }",
           "runAs: 'system'}",
+          "runAs: 'system'\n",
           "sudo(",
           "sudo:"
         ]
