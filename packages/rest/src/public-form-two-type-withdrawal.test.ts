@@ -300,7 +300,7 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     await closedOnBothDoors(b);
   });
 
-  it('pin 1 — withdrawn by a `view` override in `.custom`, open as an authored `form` item: closed (ablate: the `view` half of the layer)', async () => {
+  it('pin 1 — withdrawn by a `view` override in `.custom`, open as an authored `form` item: closed three ways over (ablate together: the closed reading of a served old-shape row, the `form` half and the `view` half of the layer; any two of them alone leave it closed, and pin 3 carries the `view` half alone)', async () => {
     const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
     // [ADR-0159 D7] The `view` override is a stored old-shape row: no door admits the shape on 19.
