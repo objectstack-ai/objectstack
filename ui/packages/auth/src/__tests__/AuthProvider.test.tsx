@@ -644,8 +644,9 @@ describe('updateUser keeps the signed-in identity (objectstack#36972)', () => {
 
   function MountCounter() {
     const { user, updateUser } = useAuth();
+    const keyedOn = React.useRef(String(user?.id));
     React.useEffect(() => {
-      mounted.push(String(user?.id));
+      mounted.push(keyedOn.current);
     }, []);
     return (
       <div>
