@@ -317,7 +317,20 @@ export function suspendedRunToLogEntry(run: SuspendedRun): ExecutionLogEntry {
     };
 }
 
-/** The body of {@link AutomationEngine.getRun}, moved unedited; that method's docblock is its contract. */
+/**
+ * The body of {@link AutomationEngine.getRun}; that method's docblock is its
+ * contract, and this one states which source answers when two disagree.
+ *
+ * A terminal entry in this process's ring answers alone, with no store read.
+ * A NON-terminal one (`paused`) is this process's own last sight of the run,
+ * and another process may have finished it since: a replica resumed it, or
+ * something wrote its terminal row straight to the store. So the store's
+ * terminal row is asked first and, when there is one, it wins over the ring
+ * entry, on the default read and the strict read alike. Which source answers is
+ * not what `strict` is about; it says only what a store failure becomes. Where
+ * that one extra read fails, the default read answers the ring entry and says
+ * so, and the strict read throws the failure, as it does for the other reads.
+ */
 export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store' | 'runRecordToLogEntry' | 'logger' | 'suspendedRunToLogEntry'>, runId: string, options?: { strict?: boolean }): Promise<ExecutionLogEntry | null> {
     // LAST entry wins, not the first: a run that pauses and later finishes
     // records TWO entries under the same run id ('paused', then
@@ -329,11 +342,23 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
     for (let i = this.executionLogs.length - 1; i >= 0; i--) {
         if (this.executionLogs[i].id === runId) { inMem = this.executionLogs[i]; break; }
     }
-    if (inMem) return inMem;
+    // A terminal ring entry is this process's own record of how the run ended:
+    // nothing is later evidence, so the store is not asked.
+    if (inMem && isTerminalRunStatus(inMem.status)) return inMem;
     // Durable fallback: after a restart (or ring-buffer eviction) the run's
     // terminal history row still answers "what happened, at which node?".
     // Best-effort — a store failure degrades to "not found" and does not
     // throw, except on a strict read, which rethrows it to its caller.
+    //
+    // Asked ALSO when the ring holds a non-terminal entry for the run: a
+    // paused entry is only what this process last saw, and a run another
+    // process resumed and finished leaves a terminal row here while this ring
+    // still says `paused`. Answering the ring first handed that stale `paused`
+    // to every caller that decides on it, the approvals plugin's judgement of
+    // a run that is paused with no pause left (`placeApprovalRun`) among them,
+    // which reads such a run as stopped and can abandon an approval that
+    // finished. The cost is this one read, and only for a non-terminal entry;
+    // a run with no ring entry already paid it.
     if (this.store?.loadTerminal) {
         try {
             const rec = await this.store.loadTerminal(runId);
@@ -358,10 +383,15 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
                     ? `[Automation] durable run lookup failed for '${runId}' — this strict read throws the ` +
                         `failure to its caller. The terminal row, if one exists, ` +
                         `is untouched. Fix the store failure in this record's meta.`
-                    : `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to null, so ` +
-                        `the caller sees exactly what it would see if the run had never run and cannot tell ` +
-                        `the two apart. The terminal row, if one exists, is untouched. Fix the store failure ` +
-                        `in this record's meta.`,
+                    : inMem
+                        ? `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to this ` +
+                            `process's own '${inMem.status}' entry, so a run another process has finished still ` +
+                            `reads as '${inMem.status}' here. The terminal row, if one exists, is untouched. Fix ` +
+                            `the store failure in this record's meta.`
+                        : `[Automation] durable run lookup failed for '${runId}' — this read DEGRADES to null, so ` +
+                            `the caller sees exactly what it would see if the run had never run and cannot tell ` +
+                            `the two apart. The terminal row, if one exists, is untouched. Fix the store failure ` +
+                            `in this record's meta.`,
                 describeThrownForLog(err),
             );
             // [ADR-0162 Execution item 8] A strict read is one a caller decides
@@ -369,6 +399,10 @@ export async function getRun(this: Pick<RunHistoryHost, 'executionLogs' | 'store
             if (options?.strict) throw err;
         }
     }
+    // No terminal row: the ring's own non-terminal entry answers, as it did
+    // before the terminal row was asked, and the suspension row is not read
+    // for it. Only a terminal row outranks the ring here.
+    if (inMem) return inMem;
     // [#8050] …and the PAUSED fallback, so run-detail and `listRuns` answer
     // out of one story. The card measured both surfaces failing together
     // after a restart — list returning zero rows AND this method 404ing —
