@@ -16,7 +16,9 @@ export const entry: SemanticMigration = {
     + '`decision` that declares `config.conditions`, only the out-edges sharing ONE `label` run together, '
     + 'so `approve` / `reject` edges to two steps are not the shape — unless the `decision` declares no fallback '
     + 'edge (none labelled `default`, none `isDefault: true`): a run matching no condition picks `default`, no edge '
-    + 'claims it, and every out-edge runs together, so its branches are judged as one group. Two branches merging into one pausing '
+    + 'claims it, and every out-edge runs together, so its branches are judged as one group — unless one of its '
+    + 'conditions is the literal `true` (`expression: \'true\'`), which always matches and makes the decision '
+    + 'exhaustive; any other always-true expression is not read as one. Two branches merging into one pausing '
     + 'node are the shape (the merged node runs once per arriving branch). ⛔ `subflow` and `map` are not '
     + 'in the population: whether they pause is decided by the child flow they name, a different record.',
   replacement:
@@ -24,8 +26,9 @@ export const entry: SemanticMigration = {
     + 'b_review`); where several people must approve at once, use ONE `approval` step with several approver '
     + 'groups and `behavior: \'unanimous\'`; where only one of the branches should run, put a `decision` in '
     + 'front of them with its fallback edge marked `isDefault: true` (or labelled `default`), so exactly one is '
-    + 'taken even when no condition matches; a `decision` refused for having no fallback edge needs only that '
-    + 'edge marked. A `parallel` region is not a replacement: a region body may '
+    + 'taken even when no condition matches; a `decision` refused for having no fallback edge needs only one of '
+    + 'its existing branch edges marked `isDefault: true` (or a literal `true` catch-all condition). A `parallel` '
+    + 'region is not a replacement: a region body may '
     + 'not hold a pausing node at all.',
   reason:
     'A run parks at ONE place. The engine runs a node\'s unconditional out-edges under `Promise.all`; when '

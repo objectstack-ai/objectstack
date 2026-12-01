@@ -1724,7 +1724,12 @@ per arriving branch. So is a `decision` that declares `config.conditions` but
 no fallback edge (none labelled `default`, none `isDefault: true`) when two of
 its branches reach such a step: a run that matches no condition picks the
 `default` branch, no edge claims it, and every out-edge runs together. Mark the
-fallback edge `isDefault: true` (or label it `default`). Write instead:
+fallback edge `isDefault: true` (or label it `default`); marking one existing
+branch edge `isDefault: true` is enough. A decision one of whose conditions is
+the literal `true` (`expression: 'true'`) always matches a condition, so it is
+exhaustive and owes no fallback edge; any other expression or set of conditions
+that covers every record is still refused, because the flow cannot be checked
+for that. Write instead:
 
 - the steps **one after another** on a single branch (`a_review` → `approve` →
   `b_review`);
