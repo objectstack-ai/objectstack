@@ -14,7 +14,8 @@ switch, and the deployment stays on the release it is running.
 
 `os migrate stored-forms` shows you that outcome before you upgrade. It writes
 nothing, and it has no `--apply`: the move is reached only from the upgrade
-command ([below](#what-the-upgrade-command-writes)).
+command, `os migrate protocol --to 19 --apply`
+([below](#what-the-upgrade-command-writes)).
 
 ```bash
 os migrate stored-forms
@@ -84,7 +85,23 @@ that is closed today.
 
 ## What the upgrade command writes
 
-The major's upgrade command runs the same check first, and writes only when
+The major's upgrade command is `os migrate protocol --to 19`. Without
+`--apply` it previews: it runs the same check, prints the same report, and
+writes nothing. It exits `0` when the deployment can switch and `1` when a row
+holds it, with each holding row and the action for its cause; take each action
+on the release you are running, then run it again.
+
+```bash
+os migrate protocol --to 19           # preview: writes nothing
+os migrate protocol --to 19 --apply   # move the stored forms, check again, switch
+os migrate protocol --to 19 --json
+```
+
+It composes the deployment as `os serve` does, so pass the same `--preset`,
+`--dev` and `--database-url`. `--apply` is refused while another process holds
+a SQLite database file.
+
+With `--apply`, the command runs the same check first, and writes only when
 no row holds the upgrade. If one row holds it, nothing is written: every
 stored row stays byte for byte as it is, both public doors answer as they do
 today, and the deployment stays on the release it is running.
@@ -119,6 +136,13 @@ to move or remove is not refused.
 
 A form left in place is not touched, nor is a draft. Run the command again and
 it finds nothing left to move.
+
+After the transaction commits, the command runs the check once more. Only
+when that check finds the deployment can switch, with nothing left to move or
+remove, does it record the switch: a verified `sys_migration` row,
+`adr-0159-form-type-switch`. A run the check holds records nothing, that row
+included. The row is the switch's record; no server start reads it in this
+release.
 
 ## Clearing a row that holds the upgrade
 
