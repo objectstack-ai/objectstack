@@ -5702,7 +5702,12 @@ jobs:
       # `@object-ui/data-objectstack:build` at its tsup DTS step. No `error
       # TS` line, so memory is inferred, not proven. A per-process
       # `--max-old-space-size` would not bound that: it caps each heap, not
-      # how many run at once. The job is CPU-bound, so 4 costs little wall.
+      # how many run at once. Measured on PR #38991's same mcp selection (20
+      # packages, 100 tasks): runs 46705556874, 46707522838 and 46709197141
+      # green, this step 4m06 / 4m06 / 5m59; the last executed 23 tasks, spec,
+      # cli and organizations tsc and the DTS build among them. The uncapped
+      # green it replaces took 4m51 with 19 executed: CPU-bound, so 4 costs
+      # little wall against the 35-minute body budget above.
       - name: Type check workspace packages
         id: type-check-workspace-packages
         continue-on-error: true
