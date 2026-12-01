@@ -1707,6 +1707,46 @@ is a separate, larger capability ([ADR-0039](https://github.com/objectstack-ai/o
 Track B); the aggregating node covers the common parallel/batch-approval demand
 without it. Worked example: `showcase_invoice_signoff` in the showcase app.
 
+**Two pausing steps on concurrent branches are refused.** A node's out-edges
+that carry no `condition` (and are not `isDefault` or `fault` edges) run
+**together**, and a run parks at one place only. So when one node fans out
+over such edges and two or more of the branches reach a step that parks the
+run (`approval`, `approval_revise`, `screen`, `wait`), only the first branch
+to pause holds the run: the other step still opens its request, which stays
+`pending`, and deciding it never moves the run. The flow schema refuses that
+shape at every door (a `422 INVALID_METADATA` at the metadata save, draft or
+active, a refused registration at the engine, an error at
+`objectstack validate`), naming the fan-out node and each branch. It counts
+every path down a branch, through `condition`s, `decision`s and back-edges,
+since which conditions can hold together cannot be checked; two branches that
+merge into **one** approval are refused too, because the merged step runs once
+per arriving branch. So is a `decision` that declares `config.conditions` but
+no fallback edge (none labelled `default`, none `isDefault: true`) when two of
+its branches reach such a step: a run that matches no condition picks the
+`default` branch, no edge claims it, and every out-edge runs together. Mark the
+fallback edge `isDefault: true` (or label it `default`); marking one existing
+branch edge `isDefault: true` is enough. A decision one of whose conditions is
+the literal `true` (`expression: 'true'`) always matches a condition, so it is
+exhaustive and owes no fallback edge; any other expression or set of conditions
+that covers every record is still refused, because the flow cannot be checked
+for that. Write instead:
+
+- the steps **one after another** on a single branch (`a_review` → `approve` →
+  `b_review`);
+- **one** `approval` step with several approver groups and
+  `behavior: 'unanimous'`, as above, when several people must sign off at
+  once;
+- a `decision` in front of the steps when only **one** of them should run,
+  with its fallback edge marked `isDefault: true`, so a run that matches no
+  condition still takes exactly one branch.
+
+A `parallel` region is no way out: a region body may not hold a pausing step at
+all. Still accepted: one pausing branch beside branches that run without
+pausing, an approval after a `parallel` region, an approval's `approve` /
+`reject` edges each to its own step, and conditioned edges out of one node,
+which run one after another. Not judged here: a `subflow` or `map` on a
+concurrent branch, whose pause is decided by the child flow it names.
+
 ### Batch approval — a `map` node, one item at a time
 
 "Sign off **every** task in the release, in turn" is a **`map` node**: it runs a
