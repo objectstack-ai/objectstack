@@ -21,7 +21,7 @@ metadata:
 # Running an ObjectStack metadata-app project
 
 Where the installed `@objectstack/cli` differs from the `compatibility` line,
-the installed command is right (`npx os <command> --help`).
+the installed command is right.
 
 ## 0 · Three questions before any work
 
@@ -105,7 +105,7 @@ The app tests its own business facts, with `bootStack` from
 flow or an action does (`stack.flows.run`, `stack.actions.run`), and who sees
 which records **as this business intends** (`stack.rows`; `--rls` proves
 consistency, not intent). Add vitest, a `test` script and
-`@objectstack/verify` where missing.
+`@objectstack/verify` if missing.
 
 ```ts
 const stack = await bootStack(config); // objectstack.config.ts's default export
@@ -158,8 +158,9 @@ Bump:
    `PLATFORM-GAP` tests (§2) and the `PLATFORM-CANDIDATE` markers (§0).
 
 Data already installed:
-- Schema changes (`renamedFrom`; `os migrate plan` then `os migrate apply`):
-  objectstack-data `rules/field-types.md` § Changing a field that has data.
+- Schema changes (`renamedFrom`; `os migrate plan` then `os migrate apply`,
+  `--allow-destructive` for a drop): objectstack-data `rules/field-types.md`
+  § Changing a field that has data.
 - Removing a field or object, or changing what its value means, puts the old
   values out of reach once the new metadata is installed. Copy them first with
   a backfill script in `scripts/`:

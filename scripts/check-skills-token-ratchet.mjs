@@ -2916,14 +2916,14 @@ export const CEILINGS = new Map([
   // pinned AT the measurement. Raise path: the standing ruling (2026-10-27,
   // verbatim and untranslated) 「A:先削重复,余额按实测提高」, recognised per
   // ruling record 6513306068.
-  // 2990 -> 2242 (#34770): the entry becomes a router. It keeps the three questions asked
+  // 2990 -> 2244 (#34770): the entry becomes a router. It keeps the three questions asked
   // before any work (app or platform, own use or product, does the platform ship it), what is
   // written at each stage, the four checks with what each platform command covers, one
   // `bootStack` test, the platform-gap rules, the customer changeset and release rules, the
   // bump steps, the backfill rules and the list of which skill teaches which kind of change.
   // This skill has no hand-authored reference file (its one reference, the platform catalog,
   // is generator-owned), so nothing MOVED: the rest is CUT. Behind a pointer: the per-command
-  // check lists (the published CLI page; `npx os <command> --help`), the rest of the
+  // check lists (the published CLI page), the rest of the
   // `bootStack` handle (the README `@objectstack/verify` ships), the schema-change table
   // (objectstack-data `rules/field-types.md`). Restated inside the entry or by its own
   // frontmatter: the stage-table rows that only named a later section, the sweep step's
@@ -2932,12 +2932,12 @@ export const CEILINGS = new Map([
   // note, the changesets set-up command, the `os explain` caveat; and the two routing rows for
   // work outside the metadata project (objectstack-ask, objectui), which each skill's own
   // description still routes. No row rises and no row is added. The file is
-  // 11987 bytes (11960 priced) -> 8995 (8968 priced) -> 2242 tokens, pinned AT the
-  // measurement; the sum of all ceilings falls by the same 748.
+  // 11987 bytes (11960 priced) -> 9000 (8973 priced) -> 2244 tokens, pinned AT the
+  // measurement; the sum of all ceilings falls by the same 746.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 27) / 4) == ceil(8968 / 4)
-  ['skills/objectstack-project/SKILL.md', 2242],
+  //   ceil(($(wc -c < skills/objectstack-project/SKILL.md) - 27) / 4) == ceil(8973 / 4)
+  ['skills/objectstack-project/SKILL.md', 2244],
 ]);
 
 /**
