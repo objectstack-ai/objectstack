@@ -73,7 +73,7 @@ import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
   canServeApiOperation, isFileIdToken, referenceTargetOf, SINGLE_OPTION_TYPES, MULTI_OPTION_TYPES,
 } from '@objectstack/spec/data';
-import type { EnableLike, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
+import type { EnableLike, EngineQueryOptions, ObjectCapabilitiesParsed } from '@objectstack/spec/data';
 import { validateActionParams } from '@objectstack/spec/ui';
 // [#11993] The SANCTIONED renderer for OPERATION-level refusal copy. The
 // Operation Message Catalog is the ONE seat for these sentences — its own
@@ -5396,7 +5396,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const rows = await this.engine.find('sys_user', {
         where: { id: userId }, fields: ['id', 'manager_id'], limit: 1, context: SYSTEM_CTX,
-      } as any);
+      } satisfies EngineQueryOptions);
       const row: any = Array.isArray(rows) ? rows[0] : null;
       const managerId = row?.manager_id ? String(row.manager_id) : null;
       if (!managerId) return null;
@@ -5587,7 +5587,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         fields: ['id', 'delegator_id', 'delegate_id', 'valid_from', 'valid_until', 'reason', 'organization_id'],
         limit: 50,
         context: SYSTEM_CTX,
-      } as any);
+      } satisfies EngineQueryOptions);
     } catch { return null; } // table absent on minimal stacks — no OOO, resolve as-is
     const requestOrg = organizationNamed(organizationId);
     const active: any[] = [];
@@ -7585,7 +7585,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     try {
       const rows = await this.engine.find(object, {
         where: { id: recordId }, limit: 1, context: SYSTEM_CTX,
-      } as any);
+      } satisfies EngineQueryOptions);
       const live = Array.isArray(rows) ? rows[0] : rows;
       if (live) return live;
       this.logger?.warn?.(
@@ -14354,7 +14354,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       object: filter?.object, recordId: filter?.recordId,
     }, caller))) return [];
 
-    const findOpts: any = {
+    const findOpts: EngineQueryOptions = {
       where,
       orderBy: [{ field: 'created_at', order: 'desc' }],
       context: SYSTEM_CTX,
