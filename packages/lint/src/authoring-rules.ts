@@ -135,7 +135,6 @@ import { validateRecordPageHeader } from './validate-record-page-header.js';
 import { validateFieldConsumers } from './validate-field-consumers.js';
 import { validateSemanticRoles } from './validate-semantic-roles.js';
 import { validateFormLayout } from './validate-form-layout.js';
-import { validateInternalFormViews } from './validate-internal-form-views.js';
 import { validatePublicFormFileFields } from './validate-public-form-file-fields.js';
 import { validateFormConsumers, validateFormPublicAddresses } from './validate-form-items.js';
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
@@ -1956,24 +1955,6 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     runtimeTypes: ['view'],
     run: (stack) => validateFormLayout(stack),
   },
-  // #36425 — an internal create / edit form view the app still declares: the
-  // Console's create and edit surfaces no longer load one (they lay out by the
-  // object's field groups), so it installs, runs and steers nothing. Advisory,
-  // once per form. `normalized`: it reads only the authored `views[]` shapes,
-  // so `os lint`, which never parses, runs it too.
-  {
-    name: 'validateInternalFormViews',
-    tier: 'advisory',
-    input: 'normalized',
-    commands: ALL,
-    source: 'packages/lint/src/validate-internal-form-views.ts',
-    surfaces: CLI_ONLY,
-    surfaceReason:
-      'Advisory-tier retirement notice for the app author at the check tools (`os lint`, `os validate`, ' +
-      '`os build`): an internal form view still installs and runs, inert, so the runtime door has nothing ' +
-      'to refuse, and the Studio no longer offers internal form views to save.',
-    run: (stack) => validateInternalFormViews(stack),
-  },
   // [ADR-0159 ruled question 3 = A] An authored `form` left open on a public
   // address another form of the stack holds (authored or projected out of an
   // old `view` shape). Gating. The runtime half is the save door's own
@@ -1991,8 +1972,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       '`409 FORM_ADDRESS_TAKEN`): a per-write snapshot carries no other form, so the gate would judge nothing.',
     run: (stack) => validateFormPublicAddresses(stack),
   },
-  // [ADR-0159 D1] An authored `form` no link and no action reaches: the
-  // successor of `form-view-internal-not-loaded` for `form` items. Advisory.
+  // [ADR-0159 D1] An authored `form` no link and no action reaches. Advisory.
+  // It succeeds `form-view-internal-not-loaded`, retired with protocol 19: a
+  // `view` holds no form there, so that rule had nothing left to read.
   {
     name: 'validateFormConsumers',
     tier: 'advisory',
