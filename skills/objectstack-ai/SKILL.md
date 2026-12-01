@@ -128,7 +128,7 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   source: {
     kind: 'object', // the one kind
     object: 'kb_article',
-    // Egress: sent to the embedding provider. Named fields only, never '*'.
+    // Egress: sent to the embedding provider. Named fields, never '*'.
     content: ['title', 'body'],
     metadataFields: ['category'],
     where: { published: true },
@@ -151,9 +151,9 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   `search_knowledge({ query, sourceIds: ['support_kb'] })`. `topK` is that
   tool's argument.
 - **`split: { strategy: 'markdown', maxChars: 600 }`**: `recursive` (the
-  default), `markdown` (per heading section) or `whole`; passages never
-  overlap. An app cutting its own passages indexes those child records with
-  `strategy: 'whole'` and `documentBy` (the parent link):
+  default), `markdown` (per heading) or `whole`. Passages never overlap: no
+  key adds one. An app cutting its own passages indexes those child records
+  with `strategy: 'whole'` and `documentBy` (the parent link):
   `granularity: 'record'` without `groupBy` then answers one hit per parent.
 
 ## Common Pitfalls

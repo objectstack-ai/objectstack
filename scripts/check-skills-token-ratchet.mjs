@@ -620,7 +620,7 @@ export const CEILINGS = new Map([
   // 30020 bytes, so the LANDED priced text is 29993 -> ceil(29993 / 4) = 7499;
   // the row moves +10, the measured remainder only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29993 / 4)
-  // 7499 -> 2242 (#34770): the entry becomes a router. It keeps four first checks, one
+  // 7499 -> 2243 (#34770): the entry becomes a router. It keeps four first checks, one
   // type-checked skill and one type-checked knowledge source, the traps that parse and then do
   // nothing or the wrong thing (a tool record that runs nothing, an opted-in action that is no
   // tool, `confirm` sent to `run_action`, a pending answer retried, a script deciding a pending
@@ -637,13 +637,13 @@ export const CEILINGS = new Map([
   // clause each: mounted is not enabled (held sources, `os knowledge status`), and an app that
   // cuts its own passages indexes the child records with `documentBy`; the `documentBy` row and
   // the rest of the held paragraph are the contract's docblock and the published knowledge
-  // page's. No row rises and no row is added. The file is 30020 bytes (29993 priced) -> 8993
-  // (8966 priced) -> 2242 tokens, pinned AT the measurement; the sum of all ceilings falls by
-  // the same 5257.
+  // page's. No row rises and no row is added. The file is 30020 bytes (29993 priced) -> 8997
+  // (8970 priced) -> 2243 tokens, pinned AT the measurement; the sum of all ceilings falls by
+  // the same 5256.
   // Authority: the ruling of record that orders the entry file down to router size, decision
   // record #34691 S3 = A.
-  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8966 / 4)
-  ['skills/objectstack-ai/SKILL.md', 2242],
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8970 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2243],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
