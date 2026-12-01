@@ -442,7 +442,7 @@ function declaredOverrideOf(body: unknown): string | undefined {
  * [ADR-0159 D7] The record-form slots a stored `view` row puts a form in,
  * named as the read serves them: the container's default `form`, its
  * `formViews.default` and `formViews.create`, an item with `isDefault: true`,
- * and any form named `OBJECT.create` — the slots `form-view-internal-not-loaded`
+ * and any form named `OBJECT.create` — the record-form slots ADR-0159 D1
  * names. The expansion is the spec's own, so the names are the served ones.
  */
 function recordSlotNames(body: unknown): Set<string> {
