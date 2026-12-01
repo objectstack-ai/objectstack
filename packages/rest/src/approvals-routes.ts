@@ -136,9 +136,11 @@ export function readRecordLocksBody(body: unknown): { recordIds: string[] } | { 
  * implementation hands back (a request id, a `pending` flag) is never served:
  * the answer stays one lock bit plus one kind bit (#8652 ruling 5299823744).
  * A locked answer from an implementation that names no kind is served
- * `{ locked: true }` alone, never a guessed kind.
+ * `{ locked: true }` alone, never a guessed kind. The record page composite
+ * (`record-page-routes.ts`) serves its `approvals.lock` through this too, so
+ * the fifth door cannot answer a different lock than these two.
  */
-function recordLockPayload(
+export function recordLockPayload(
     lock: { locked: boolean; lockSource?: unknown },
 ): { locked: boolean; lockSource?: 'record' | 'master' } {
     if (lock.locked !== true) return { locked: false };

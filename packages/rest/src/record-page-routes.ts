@@ -48,6 +48,7 @@ import { measureServerTiming } from '@objectstack/observability';
 import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError, sendOk } from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
+import { recordLockPayload } from './approvals-routes.js';
 import { logUnexpectedRouteError, mapDataError, nestedRefusalEnvelope } from './error-response.js';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { apiAccessDenialFromEnable, type RestServer } from './rest-server.js';
@@ -482,10 +483,14 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                             if (full && full.id === pending.id) enriched = { ...pending, ...full };
                         }
                         const requests = enriched ? rows.map((r) => (r === pending ? enriched : r)) : rows;
-                        let lock: { locked: boolean } | null = null;
+                        // The lock door's own projection (`recordLockPayload`):
+                        // `locked`, and `lockSource` on a locked record, so the
+                        // page tells a line held by its own approval from one
+                        // held by its master's, as the grid does.
+                        let lock: ReturnType<typeof recordLockPayload> | null = null;
                         if (typeof svc.getRecordLock === 'function') {
                             const answer = await svc.getRecordLock(object, id, context ?? {});
-                            lock = answer ? { locked: answer.locked === true } : null;
+                            lock = answer ? recordLockPayload(answer) : null;
                         }
                         return { requests, lock };
                     } catch (error) {

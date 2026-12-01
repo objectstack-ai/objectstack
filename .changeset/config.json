@@ -66,6 +66,7 @@
       "@objectstack/service-cluster-redis",
       "@objectstack/service-datasource",
       "@objectstack/service-i18n",
+      "@objectstack/service-segmenter",
       "@objectstack/service-job",
       "@objectstack/service-knowledge",
       "@objectstack/service-mailbox",

@@ -96,6 +96,7 @@ import { arrangedHeaderActions, placedHeaderActions } from '@object-ui/types';
 import type { ActionContext, ActionDef, ActionParamDef, ActionResult, ConfirmationHandler, ParamCollectionHandler } from '@object-ui/core';
 import type { ConsoleActionDispatch } from '../consoleActionDispatch.js';
 import { useRecordApprovals, openApprovalOf, isSubmitterOf } from '../hooks/useRecordApprovals.js';
+import { recordDeleteHeldByMaster } from './recordDeleteHeldByMaster.js';
 import { RecordAttachmentsPanel } from './RecordAttachmentsPanel.js';
 import { RecordApprovalsPanel, stepDisplayText } from './RecordApprovalsPanel.js';
 import { ApprovalBandOnceScope, RecordStageMenu, RelatedListConditionsSlotContext } from '@object-ui/plugin-detail';
@@ -5420,7 +5421,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     // subtracts.
     const affordances = {
       edit: objectAffordances.edit && recordWriteAllowed && editVisible,
-      delete: objectAffordances.delete && recordDeleteAllowed && deleteVisible,
+      // objectstack#37195: a line held by its MASTER's approval offers no
+      // Delete — the server refuses it — as the grid's row menu does.
+      delete: objectAffordances.delete && recordDeleteAllowed && deleteVisible && !recordDeleteHeldByMaster(approvals),
     };
     const items: ActionDef[] = [];
     // [objectstack ADR-0142 D4] Claim, ahead of Edit: on a record sitting in a
