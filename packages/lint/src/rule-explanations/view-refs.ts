@@ -1,0 +1,43 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { RuleExplanation } from '../rule-explanations.js';
+
+// ── View references (`lint-view-refs.ts`) ──────────────────────────────────
+
+export const VIEW_REF_NAV_VIEW_MISSING_EXPLANATION: RuleExplanation = {
+  rule: 'view-ref-nav-view-missing',
+  covers: 'how a navigation viewName is resolved',
+  paragraphs: [
+    'An app navigation entry\'s `viewName` names a list view of its object, and an unresolvable name ' +
+      'does not fail: the console falls back to the object\'s default view, else its first list ' +
+      'view, and keeps the entry\'s authored label and icon. The sidebar reads correctly while ' +
+      'opening the wrong view, `os validate` and `os build` stay green, and renaming a list view ' +
+      'silently degrades every entry that points at it; the console\'s only signal is a ' +
+      'browser-console warning.',
+    'The name is matched the way the console\'s `resolveViewId` matches it, in all three ' +
+      'directions: the exact id, a short name retried as `OBJECT.NAME`, and a qualified name ' +
+      'retried with the `OBJECT.` prefix stripped. `all` is not special-cased: it resolves only ' +
+      'when the object declares it. A name that resolves to a FORM view of the object is still ' +
+      'reported, because the object\'s view switcher never offers one. The verdict quotes at most ' +
+      'three of the object\'s list views.',
+    'An error, because it fires only when this stack declared a non-empty list-view namespace for ' +
+      'the object. Skipped: an object this stack does not declare or contributes no expandable list ' +
+      'view for, an entry carrying `requiresObject` (another package provides the object), an ' +
+      'interpolated name, and an entry with `recordId` (the schema ignores `viewName` there). A view ' +
+      'saved at runtime is invisible to any author-time pass.',
+  ],
+};
+
+export const VIEW_KEY_COLLISION_EXPLANATION: RuleExplanation = {
+  rule: 'view-key-collision',
+  covers: 'what a renamed view key does to its references',
+  paragraphs: [
+    'List and form views share one `OBJECT.KEY` namespace when a view container is expanded. A ' +
+      'colliding key is renamed — `OBJECT.KEY` becomes `OBJECT.KEY_2` — so the registry key stays ' +
+      'unique, and every reference to the requested name resolves to the OTHER view: a ' +
+      '`type: \'form\'` action target and a navigation `viewName` alike.',
+    'A warning, not an error: the rename alone breaks something only when the name is referenced, ' +
+      'and a reference that lands on the wrong kind of view is reported on its own, by ' +
+      '`view-ref-form-target-kind` or `view-ref-nav-view-missing`.',
+  ],
+};

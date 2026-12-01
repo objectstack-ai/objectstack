@@ -1,0 +1,623 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { RuleExplanation } from '../rule-explanations.js';
+import { UNPROVISIONED_ANCHOR_REMEDY } from './shared.js';
+
+// ── Record writes (the body, flow-node and readonly write rules) ────────────
+// Three surfaces write a record's fields by name: an L2 (`language: 'js'`)
+// hook body, an L2 action body, and the `fields` map of a flow
+// `create_record` / `update_record` node. Three families of rules ask the same
+// questions of all three — does the field exist (`validate-hook-body-writes.ts`,
+// `validate-action-body-writes.ts`, `validate-flow-node-writes.ts`), does it
+// have storage, and is it writable through this channel
+// (`validate-readonly-{flow,hook,action}-writes.ts`) — so the reasoning they
+// share is written ONCE, as the constants below that every entry it explains
+// references, and the families cannot drift apart. The rule files share their
+// verdict clauses the same way.
+
+/** Why the engine refuses a write that names an undeclared field — the three undeclared-field ids. */
+const DECLARED_FIELD_DOOR =
+  'The engine\'s declared-field door judges every caller-supplied write payload against the object\'s ' +
+  'declared fields and refuses a key the object does not declare: INVALID_FIELD / 400, identically on ' +
+  'every driver, before any statement is built. The whole payload is refused, so the correctly named ' +
+  'fields beside the bad key never land either. The refusal arrives at run time, on whichever record ' +
+  'first exercises the write and far from the line that made the mistake, which is why the rule ' +
+  'reports it at author time, naming the field, the object and the write. Declared includes every field ' +
+  'an `objectExtensions` entry of the same artifact adds to the object, which the registry serves.';
+
+/** The cause and the consequence of writing an unprovisioned anchor — the three anchor ids. */
+const UNPROVISIONED_ANCHOR_WRITE: readonly string[] = [
+  'The registry injects system columns — the ownership anchors `owner_id` and `organization_id`, the ' +
+    'audit family — into every object. On an ADR-0015 external object the remote database owns the ' +
+    'schema, so the platform registers these anchors without provisioning a column: the name resolves, ' +
+    'but no storage stands behind it.',
+  'A write naming such an anchor can never land. The anchor exists only in the registered schema, which ' +
+    'is what carries it PAST the write-path validator that refuses an undeclared name outright ' +
+    '(INVALID_FIELD); the remote database is what rejects it. On a SQL remote that is an untyped driver ' +
+    'error (`no such column`) that aborts the whole statement, so the correctly named fields of the same ' +
+    'payload never land either; on a schemaless remote the key is persisted into a column no read ' +
+    'surface returns.',
+  'Only a name that resolved BECAUSE it is injected is judged: an author-declared column of the same ' +
+    'name maps a remote column the author vouches for and is never reported. The finding is a warning ' +
+    'because the rule cannot see the remote table, only that the platform provisions no storage for the ' +
+    'anchor.',
+];
+
+/** What a body that does not parse leaves unchecked — the two body-source ids. */
+const BODY_PARSE_FAILURE: readonly string[] = [
+  'The body is parsed — never executed, never type-checked — so its writes can be checked. A body with ' +
+    'a syntax error is only partially recovered by the parser, so the write set the checks read comes ' +
+    'from that recovered tree: a write in the part the parser could not read is judged by no rule.',
+  'It is reported rather than skipped because the body would otherwise come back with nothing to ' +
+    'report — the same silence the undeclared write itself has at run time, this time wearing the ' +
+    'checker\'s badge. It is a warning: it says what the checker could read, not a second syntax verdict.',
+];
+
+/** The static `readonly` strip — the flow and hook static-readonly ids. */
+const READONLY_STATIC_STRIP =
+  'The engine strips every static `readonly: true` field from a caller-supplied write payload, on ' +
+  'UPDATE and on INSERT alike, unless the write runs in a system context. The strip is silent: the call ' +
+  'or step still reports success, the rest of the payload lands, and on INSERT the column falls back to ' +
+  'the field\'s `defaultValue`; only a run-time warning naming the dropped field records it. `readonly` ' +
+  'governs the end-user and API surface, not trusted system writers, so a system context is the ' +
+  'intended channel for maintaining such a field.';
+
+/** The conditional `readonlyWhen` strip — the three readonlyWhen ids. */
+const READONLY_WHEN_STRIP: readonly string[] = [
+  'A `readonlyWhen` field is locked per record. On an UPDATE the engine strips it from the ' +
+    'caller-supplied payload wherever its predicate is TRUE for the record being written over, and a ' +
+    'bulk update strips it from every matched row once any one of them is locked. The strip is silent, ' +
+    'so whether the write lands depends on the record\'s state, which is why the finding is a warning.',
+  'Unlike the static `readonly` strip, the conditional lock is NOT waived by a system context, so ' +
+    'elevation is no workaround. A value a `beforeUpdate` hook derives is not caller-supplied and does ' +
+    'land, even on a locked record. An INSERT is never judged: there is no prior record for the ' +
+    'predicate to read, and the engine runs no conditional strip there.',
+];
+
+/** How a flow CRUD node's `fields` map reaches the engine — the two flow readonly ids. */
+const FLOW_FIELDS_CALLER_PAYLOAD =
+  'A `create_record` or `update_record` node hands its `fields` map to the engine as a caller-supplied ' +
+  'payload, under the flow\'s run identity: `runAs`, which defaults to \'user\'.';
+
+/** How a hook body's `ctx.api` write reaches the engine — the two hook readonly ids. */
+const HOOK_API_CALLER_PAYLOAD =
+  'A hook\'s `ctx.api` is a scoped handle over the TRIGGERING operation\'s context, so on every ' +
+  'non-system trigger a `ctx.api.object(NAME).update / updateById / insert(…)` payload is an ordinary ' +
+  'caller-supplied one.';
+
+export const HOOK_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-write-unknown-field',
+  covers: 'why an undeclared field write is refused',
+  paragraphs: [
+    'A hook body writes a record\'s fields through two channels, and both reach the same door. A ' +
+      '`ctx.input.NAME = …` write mutates the triggering record: the sandboxed script runs clean, the ' +
+      'value is copied back onto the record payload unfiltered, and the declared-field door runs a ' +
+      'second time over the payload the `before*` hooks produced. A ' +
+      '`ctx.api.object(NAME).insert / update / updateById(…)` write is a second, nested engine call: ' +
+      '`ctx.api` is a scoped handle on the running engine, so its payload arrives as an ordinary CALLER ' +
+      'write.',
+    DECLARED_FIELD_DOOR,
+    'What fails depends on the channel. A `ctx.input` write takes the triggering record write down with ' +
+      'it: the record is never written, and the refusal names the field far from the body that wrote it. ' +
+      'A `ctx.api` write lands nothing, and its refusal escapes the body and fails the operation that ' +
+      'triggered the hook.',
+    'A `ctx.input` write is judged against the hook\'s target objects, and a multi-target hook is ' +
+      'reported only when the field is missing on every one of them: the body may branch per object. ' +
+      'What the parser cannot pin down is skipped silently — a dynamic object name, an `object: \'*\'` ' +
+      'hook\'s input, a target another package declares — because a false positive costs an advisory ' +
+      'rule more than a miss. The rule stays a warning: it reads the body through a parser, never by ' +
+      'running it.',
+    'Only the literal write shapes in `HOOK_BODY_WRITE_PATTERNS` are checked: a computed key, a spread ' +
+      'and an aliased `ctx.input` are not, so a clean run does not prove every write lands. The warning ' +
+      'never blocks a build. The `fix:` line suggests the nearest declared or system column when one is ' +
+      'close.',
+  ],
+};
+
+export const HOOK_BODY_WRITE_UNPROVISIONED_ANCHOR_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-write-unprovisioned-anchor',
+  covers: 'why a write to an unprovisioned anchor never lands',
+  paragraphs: [
+    ...UNPROVISIONED_ANCHOR_WRITE,
+    'On a hook body both write channels are judged. A `ctx.input` write is judged against the hook\'s ' +
+      'target objects, and a multi-target hook is reported only when the anchor is unprovisioned on ' +
+      'every one of them: the body may branch per object, so an anchor that is real on one target is a ' +
+      'legitimate write there. A `ctx.api.object(NAME)` write is judged against the object it names.',
+    UNPROVISIONED_ANCHOR_REMEDY,
+  ],
+};
+
+export const HOOK_BODY_SOURCE_UNPARSEABLE_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-source-unparseable',
+  covers: 'what an unparseable body leaves unchecked',
+  paragraphs: [
+    ...BODY_PARSE_FAILURE,
+    'The gating readonly rule on the same body (`hook-api-update-readonly-field`) skips an unparseable ' +
+      'body rather than guess at what the unread part wrote, so this finding is the one that describes ' +
+      'the problem.',
+  ],
+};
+
+export const ACTION_BODY_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-write-unknown-field',
+  covers: 'why an undeclared field write is refused',
+  paragraphs: [
+    'An action body persists records only through `ctx.api`: ' +
+      '`ctx.api.object(NAME).insert({ … })`, `.update({ id, … })` or `.updateById(id, { … })` for one record, ' +
+      '`.upsert(…)` or `.updateMany(…)`, the leaves the sandbox installs that carry fields. `ctx.api` is a ' +
+      'scoped handle on ' +
+      'the running engine, so the payload arrives as an ordinary CALLER write. An action\'s `ctx.input` ' +
+      'is its params bag, validated against the action\'s own `params`, so it is never resolved against ' +
+      'fields.',
+    DECLARED_FIELD_DOOR,
+    'The nested write lands nothing, and its refusal escapes the body and fails the action. Hook bodies ' +
+      'get the same check (`hook-body-write-unknown-field`) through the same extractor, so the two rules ' +
+      'judge the same write shape the same way.',
+    'Only the literal write shapes in `ACTION_BODY_WRITE_PATTERNS` are checked — today the ' +
+      '`ctx.api.object(NAME)` call with a literal payload — so a clean run does not prove every write ' +
+      'lands, and the `ctx.input` shapes are excluded because an action\'s input is its params bag. The ' +
+      'warning never blocks a build. The `fix:` line suggests the nearest declared or system column when ' +
+      'one is close.',
+  ],
+};
+
+export const ACTION_RECORD_WRITE_DISCARDED_EXPLANATION: RuleExplanation = {
+  rule: 'action-record-write-discarded',
+  covers: 'why an assignment to the record snapshot is discarded',
+  paragraphs: [
+    'The runtime hands an action body a plain snapshot of the record as `ctx.record` and never writes it ' +
+      'back: the handler returns the body\'s value and applies nothing to the record. So ' +
+      '`ctx.record.NAME = …` changes a copy that dies with the sandbox, whether or not NAME is a declared ' +
+      'field, and the action still returns success. The snapshot stays read-only by design: an action\'s ' +
+      'write channel is `ctx.api`.',
+    'This is its own rule id rather than a case of `action-body-write-unknown-field` on purpose: ' +
+      'reporting only the undeclared half would imply that a write to a declared field persists, the ' +
+      'false completion the rule exists to stop.',
+    'It is reported only when the write is provably dead: `ctx.record` never leaves the body as a ' +
+      'value. Handed to anything — an argument, an assignment, a spread, a return — the snapshot may be ' +
+      'a payload under construction, so every write in that body is skipped. An alias ' +
+      '(`const r = ctx.record`) counts as an escape; a property read does not. The warning never blocks ' +
+      'a build.',
+  ],
+};
+
+export const ACTION_BODY_SOURCE_UNPARSEABLE_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-source-unparseable',
+  covers: 'what an unparseable body leaves unchecked',
+  paragraphs: [
+    ...BODY_PARSE_FAILURE,
+    'The readonly rule on the same body (`action-api-update-readonly-when-field`) skips an unparseable ' +
+      'body rather than guess at what the unread part wrote, so this finding is the one that describes ' +
+      'the problem.',
+  ],
+};
+
+export const ACTION_BODY_DOES_NOT_COMPILE_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-does-not-compile',
+  covers: 'the wrapper an action body is compiled in',
+  paragraphs: [
+    'An action body is not a script of its own. The runtime pastes `body.source` into the body of ' +
+      '`(async (input, ctx) => { … })` and calls it with the action\'s params and its context, so the ' +
+      'statements share a scope with two parameters the author never wrote. A source that is valid on its ' +
+      'own can fail to compile there, and then every run of the action fails, on every door, before any ' +
+      'statement runs.',
+    'The common case is declaring a parameter again: `const input = ctx.input || {}` or `let ctx = …` is a ' +
+      'redeclaration, a SyntaxError. Read the params as `input` (they are also `ctx.input`), or give the ' +
+      'local another name. `var input = …` is not a redeclaration and compiles.',
+    'The rule compiles the body inside the same expression the runtime builds, from the same function, ' +
+      'with this host\'s JavaScript engine and without running it. The runtime\'s engine is QuickJS. ' +
+      'The two agree on redeclarations, grammar and strict-mode errors, and on almost every ' +
+      'regular-expression pattern: an unterminated group, nothing to repeat, a class range out of order, ' +
+      'a back-reference to a group the pattern does not name, a Unicode property name neither knows and an ' +
+      'incomplete quantifier are refused by both, so they are refused here like any other compile error. ' +
+      'Measured against Node 22\'s V8, the two differ on two pattern constructs, duplicate named capture ' +
+      'groups and modifier groups (`(?i:…)`), and on three Unicode property names, `IDS_Unary_Operator`, ' +
+      '`Modifier_Combining_Mark` and the script `Katakana_Or_Hiragana` (with their aliases): Node 22 ' +
+      'refuses them and QuickJS runs them, so such a pattern is reported as a warning rather than refused (a ' +
+      'later Node that accepts them reports nothing). A property name is judged by this host\'s Unicode ' +
+      'tables; on a host whose tables are older than the measured Unicode 17.0, every property name it ' +
+      'refuses is a warning. A literal that never closes on its line, or whose flags ' +
+      'are not a flag set, is refused: QuickJS refuses it too. Syntax the host accepts and QuickJS does ' +
+      'not is not caught here; at run time such an action answers a 500 that names the action and the ' +
+      'compile error.',
+  ],
+};
+
+export const ACTION_BODY_WRITE_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-write-capability-undeclared',
+  covers: 'the grant a script action body\'s writes need',
+  paragraphs: [
+    'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
+      'lists (none by default). The sandbox installs the `ctx.api` write leaves (`insert`, `update`, ' +
+      '`updateById`, `delete`, `updateMany`, `deleteMany`, `upsert`) behind `api.write`, and a call the ' +
+      'body was not granted throws at the call site: the action answers `403 INSUFFICIENT_PRIVILEGES` ' +
+      'every time it reaches the call, and nothing is written.',
+    'The rule reads the body\'s source with comments, strings and template literals blanked, and finds ' +
+      'a write leaf called through `ctx.api` (with `?.` allowed), through a local bound once to `ctx.api` ' +
+      '(`const api = ctx.api`, or `api` destructured from `ctx`), or through a handle bound once to ' +
+      '`.object(…)` (`const repo = ctx.api.object(\'x\'); repo.update(…)`). Each of those is also read ' +
+      'off a local bound once to `ctx` itself (`const c = ctx; c.api.object(…)`). It does not parse or run ' +
+      'the body: the runtime save door may load no parser. A write spelled another way is not found, ' +
+      'which leaves the author where the sandbox would.',
+    'To fix it, add `\'api.write\'` to the action\'s `body.capabilities` (Studio\'s action inspector ' +
+      'draws the list), or remove the write. A body `os build` lowers from a handler gets the grant ' +
+      'inferred from the same shapes, so a handler is not refused by its own build.',
+  ],
+};
+
+/**
+ * [#37815] The two ids beside `action-body-write-capability-undeclared`: every
+ * other sandbox gate on an action body, and every gate on a hook body. One
+ * paragraph set, worded per kind.
+ */
+const BODY_GATES_PARAGRAPH =
+  'The sandbox gates these calls, each behind its own token: the `ctx.api.object(…)` read leaves (`find`, ' +
+  '`findOne`, `count`, `aggregate`) behind `api.read`, the write leaves behind `api.write`, ' +
+  '`ctx.api.transaction(…)` behind `api.transaction`, `ctx.log.debug|info|warn|error(…)` behind `log`, ' +
+  '`ctx.crypto.randomUUID()` behind `crypto.uuid`, `ctx.email.send(…)` behind `email.send` and ' +
+  '`ctx.activity.append(…)` behind `activity.append`. A call the body was not granted throws at the call site ' +
+  'with `403 INSUFFICIENT_PRIVILEGES`.';
+const BODY_GATES_READING =
+  'The rule reads the body\'s source with comments, strings and template literals blanked, and finds a gated ' +
+  'call on the `ctx` member itself (with `?.` allowed), on a local bound once to it (`const log = ctx.log`, or ' +
+  '`log` destructured from `ctx`), or, for the `ctx.api.object(…)` leaves, on a handle bound once to ' +
+  '`.object(…)`; each of those also off a local bound once to `ctx` itself (`const c = ctx; c.log.info(…)`). ' +
+  'It does not parse or run the body: the runtime save door may load no parser. A call spelled ' +
+  'another way is not found, which leaves the author where the sandbox would.';
+
+export const ACTION_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-capability-undeclared',
+  covers: 'the grant an action body\'s other gated calls need',
+  paragraphs: [
+    'A script action body runs in the QuickJS sandbox with only the capabilities its `body.capabilities` ' +
+      'lists (none by default). ' + BODY_GATES_PARAGRAPH + ' The action answers that refusal every time it ' +
+      'reaches the call. A write without `api.write` has its own id, `action-body-write-capability-undeclared`.',
+    BODY_GATES_READING,
+    'To fix it, add the token the message names to the action\'s `body.capabilities` (Studio\'s action ' +
+      'inspector draws the list), or remove the call. An action body the build lowered from an inline ' +
+      '`target` function is judged the same way: its grant is the one the build inferred from its calls.',
+  ],
+};
+
+export const HOOK_BODY_CAPABILITY_UNDECLARED_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-capability-undeclared',
+  covers: 'the grant a hook body\'s gated calls need',
+  paragraphs: [
+    'A hook body runs in the same QuickJS sandbox as an action body, with only the capabilities its ' +
+      '`body.capabilities` lists (none by default). ' + BODY_GATES_PARAGRAPH + ' A hook body also has ' +
+      '`ctx.title(FIELD)`, which reads the related record and needs `api.read`; `ctx.title()` with no argument ' +
+      'needs no token. Under the hook\'s default `onError: \'abort\'` the refusal aborts the write that ran it.',
+    BODY_GATES_READING,
+    'To fix it, add the token the message names to the hook\'s `body.capabilities`, or remove the call. A hook ' +
+      'body is never granted `email.send`, because a message cannot be taken back if the write that runs the ' +
+      'hook rolls back: remove the `ctx.email.send` call and send the mail from an action, a job or a flow. ' +
+      'A hook body the build lowered from an inline `handler` is judged the same way: its grant is the one the ' +
+      'build inferred from its calls.',
+  ],
+};
+
+export const SEED_RECORD_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'seed-record-unknown-field',
+  covers: 'which keys a seed record may carry',
+  paragraphs: [
+    'The seed load writes each record through the engine\'s insert, keys as authored. The insert door ' +
+      'refuses a key the object does not declare, and the load runs in partial mode, so that record is ' +
+      'dropped while the rest land: the build and the publish read as passed, and the first sign is a ' +
+      '`[Seeder] … dropped record(s)` line at boot.',
+    'A key is accepted when the engine\'s door accepts it: a field of the object as served (fields an ' +
+      'object extension adds count), a system column the platform injects on that object (the owner, ' +
+      'tenant and audit columns, unless the object opts out), or one of the columns every table carries ' +
+      '(`id`, `created_at`, `updated_at`). A seed `columns` key that names none of them is refused too: ' +
+      'its policy governs nothing, and the column it was meant for keeps the `always` default. A dataset ' +
+      'whose object is not known, or whose object has no field map, is not judged.',
+    'To fix it, spell the key as the field it means, declare the field on the object, or remove the ' +
+      'key. `defineSeed` refuses such a key when it runs; this rule asks the same of a plain ' +
+      '`data: [{ object, records }]` entry and of a seed saved at the runtime save door.',
+  ],
+};
+
+export const LIST_VIEW_KANBAN_GROUP_FIELD_UNCATEGORICAL_EXPLANATION: RuleExplanation = {
+  rule: 'list-view-kanban-group-field-uncategorical',
+  covers: 'which fields a kanban board can draw its lanes from',
+  paragraphs: [
+    'A kanban board draws its lanes from the options of the field named by `groupByField`. A field with no ' +
+      'options gets lanes from the values on the cards the board has loaded instead: a lookup gets one lane ' +
+      'per record it names, a boolean gets two. For a text, number or date field that means one lane per ' +
+      'distinct value, often one per card, no lane for a value no loaded card holds (so no card can be ' +
+      'dragged there), and no lanes at all while the list is empty. A multi-valued field (`multiselect`, ' +
+      '`checkboxes`, `tags`, or a `multiple` select or reference) puts a card holding several values in one ' +
+      'lane named by all of them together.',
+    'A warning: every card still renders and a drag still writes the lane\'s value, so the board groups, but ' +
+      'not into lanes anyone chose. Judged on a list view whose `type` is `kanban`, against the group field\'s ' +
+      'declaration. Not judged: a dotted `groupByField`, one that names no field (`list-view-field-unknown`), ' +
+      'and a field whose type is not readable.',
+    'To fix it, group the board by a single-valued `select` field (one lane per option), a boolean or a ' +
+      'lookup; or show the field in a grid instead of board lanes. A stored, single-valued field (text, ' +
+      'number, date) can be a grid grouping. A multi-valued field, a JSON-stored field (`json`, `address`, ' +
+      '`composite` and the like) or a `formula` field can only be a grid column: the engine refuses to group ' +
+      'a list by one (`400 INVALID_FIELD`), so a grid grouping on it opens on an error.',
+  ],
+};
+
+export const LIST_VIEW_FILTER_FIELD_VIRTUAL_EXPLANATION: RuleExplanation = {
+  rule: 'list-view-filter-field-virtual',
+  covers: 'why a list view cannot filter on a formula field',
+  paragraphs: [
+    'A `formula` field is computed when a record is read and has no stored column. The engine therefore ' +
+      'refuses every query whose filter names one (`400 INVALID_FIELD`), rather than answering with no ' +
+      'records in both directions. A list view whose own `filter`, or a `userFilters.tabs[]` preset, keys on ' +
+      'a formula sends that query on every open: the view shows the error and no records.',
+    'An error, so the publish is refused and `os validate` and `os build` fail. Judged at an undotted filter ' +
+      'key that resolves on the bound object; a dotted key whose head is a formula is `list-view-field-dotted`. ' +
+      'The filter bar\'s field list (`userFilters.fields`) is not judged: it offers a field, it does not filter.',
+    'To fix it, filter on the stored fields the formula reads, or keep the value in a stored field written ' +
+      'when its sources change and filter on that; or remove the condition.',
+  ],
+};
+
+export const DASHBOARD_WITHOUT_WIDGETS_EXPLANATION: RuleExplanation = {
+  rule: 'dashboard-without-widgets',
+  covers: 'why a dashboard needs a widget',
+  paragraphs: [
+    'A dashboard with `widgets: []` parses and publishes, and opens on its header over an empty canvas: the ' +
+      'renderer draws no empty state for it, so a user reaching it from navigation sees nothing and is told ' +
+      'nothing.',
+    'A warning at every door (`os validate`, `os lint`, `os build` and the runtime publish door): the shape ' +
+      'breaks no request, and the platform\'s own create steps write `widgets: []` and fill it afterwards ' +
+      '(Studio, the spec\'s dashboard create seed, and `os generate dashboard`).',
+    'To fix it, add a widget bound to a dataset, or remove the dashboard and any navigation entry that ' +
+      'opens it.',
+  ],
+};
+
+export const APP_NAVIGATION_EMPTY_EXPLANATION: RuleExplanation = {
+  rule: 'app-navigation-empty',
+  covers: 'why an app needs a navigation entry',
+  paragraphs: [
+    'The console opens an app on its first navigation entry. An app with no entry, in `navigation` or in any ' +
+      '`areas[].navigation` (a `separator`, or a `group` with nothing under it, counts as nothing), opens on ' +
+      'the "no access" empty state, for every member and for its author.',
+    'A warning: Studio may save a new app before its first entry, and another package may contribute the ' +
+      'entries (`navigationContributions`). Contributions this stack makes into the app are counted. Runs on ' +
+      'the runtime `app` door as on `os validate`, `os lint` and `os build`.',
+    'To fix it, add an entry that opens an object, a page, a dashboard or a report, or remove the app.',
+  ],
+};
+
+export const OBJECT_UNREACHABLE_FROM_NAVIGATION_EXPLANATION: RuleExplanation = {
+  rule: 'object-unreachable-from-navigation',
+  covers: 'when an object is reachable from the app shell',
+  paragraphs: [
+    'An object is reachable when some app\'s navigation, or navigation the stack contributes into another ' +
+      'package\'s app, names it in a `type: \'object\'` entry. The finding says only that no navigation ' +
+      'entry opens the object\'s list; it does not say no user can reach a record some other way.',
+    'A warning, on `os validate`, `os lint` and `os build` only: the verdict reads every app and object of ' +
+      'the stack, which the runtime door\'s per-write snapshot does not carry. Not judged: a stack with no ' +
+      'app and no contributed navigation; an object with a `master_detail` field, or one another object ' +
+      'names in `relatedLists` (it shows on its parent\'s record page); an object a page names when a ' +
+      '`type: \'page\'` entry opens that page; and an object whose `enable.apiEnabled` is `false`.',
+    'To fix it, add a `type: \'object\'` entry for it to an app\'s navigation, or name it in its parent ' +
+      'object\'s `relatedLists`.',
+  ],
+};
+
+export const OBJECT_WITHOUT_VIEW_EXPLANATION: RuleExplanation = {
+  rule: 'object-without-view',
+  covers: 'what an object opened from navigation shows with no view',
+  paragraphs: [
+    'An object a navigation entry opens as a list (an entry with no `recordId`), with no `listViews` entry ' +
+      'and no `views` item bound to it, ' +
+      'opens on an "All records" tab the console builds itself: the name field followed by `highlightFields`, ' +
+      'or by the first five fields in declared order, with no filter, sort or grouping and no other tab.',
+    'A warning, on `os validate`, `os lint` and `os build` only, for the reason `object-unreachable-from-' +
+      'navigation` gives. Judged only for objects navigation opens, the one place that list is shown.',
+    'To fix it, declare the list users should see: a `listViews` entry on the object, or a `views` entry ' +
+      'bound to it.',
+  ],
+};
+
+/** Shared by the hook and job compile rules: the two bodies run in one wrapper. */
+const CTX_BODY_COMPILE: readonly string[] = [
+  'The rule compiles the body inside the same expression the runtime builds, from the same function, ' +
+    'with this host\'s JavaScript engine and without running it, and reads the failure the way ' +
+    '`action-body-does-not-compile` does: a regular-expression pattern Node 22 refuses as a duplicate ' +
+    'named capture group, a modifier group or a Unicode property name only QuickJS knows ' +
+    '(`IDS_Unary_Operator`, `Modifier_Combining_Mark`, `Katakana_Or_Hiragana`) is a warning, because the ' +
+    'runtime\'s QuickJS runs it; ' +
+    'every other compile failure, every other pattern failure and a literal that never closes or whose ' +
+    'flags are not a flag set included, is refused. Syntax the host accepts and QuickJS does not is not ' +
+    'caught here; at run time such a body fails with a sentence that names it and the compile error.',
+];
+
+export const HOOK_BODY_DOES_NOT_COMPILE_EXPLANATION: RuleExplanation = {
+  rule: 'hook-body-does-not-compile',
+  covers: 'the wrapper a hook body is compiled in',
+  paragraphs: [
+    'A hook body is not a script of its own. The runtime pastes `body.source` into the body of ' +
+      '`(async (ctx) => { … })` and calls it with the hook\'s context, so the statements share a scope with ' +
+      'a parameter the author never wrote. A source that is valid on its own can fail to compile there, and ' +
+      'then every run of the hook fails before any statement runs.',
+    'The common cases are declaring the parameter again (`const ctx = …`, `let ctx`), declaring any name ' +
+      'twice with `let` / `const`, and grammar errors. Use `ctx` as it is, or give the local another name ' +
+      '(`const input = ctx.input || {}`).',
+    ...CTX_BODY_COMPILE,
+    'The parse check on the same body (`hook-body-source-unparseable`) uses a parser, which reports no ' +
+      'redeclaration and no other early error, so it passes most bodies this rule refuses.',
+  ],
+};
+
+export const JOB_BODY_DOES_NOT_COMPILE_EXPLANATION: RuleExplanation = {
+  rule: 'job-body-does-not-compile',
+  covers: 'the wrapper a job body is compiled in',
+  paragraphs: [
+    'A job body runs in the hook\'s wrapper, `(async (ctx) => { … })`: a job has no input to hand in, so ' +
+      '`ctx` is its whole surface. A source that is valid on its own can fail to compile there, and then ' +
+      'every scheduled run of the job fails before any statement runs.',
+    'The common cases are declaring the parameter again (`const ctx = …`, `let ctx`), declaring any name ' +
+      'twice with `let` / `const`, and grammar errors. Use `ctx` as it is, or give the local another name ' +
+      '(`const api = ctx.api`).',
+    ...CTX_BODY_COMPILE,
+  ],
+};
+
+export const ACTION_BODY_WRITE_UNPROVISIONED_ANCHOR_EXPLANATION: RuleExplanation = {
+  rule: 'action-body-write-unprovisioned-anchor',
+  covers: 'why a write to an unprovisioned anchor never lands',
+  paragraphs: [
+    ...UNPROVISIONED_ANCHOR_WRITE,
+    'On an action body only the `ctx.api.object(NAME)` write is judged: an action\'s `ctx.input` is its ' +
+      'params bag, not a record, and its `ctx.record` is a snapshot the runtime never writes back ' +
+      '(`action-record-write-discarded`).',
+    UNPROVISIONED_ANCHOR_REMEDY,
+  ],
+};
+
+export const FLOW_NODE_WRITE_UNKNOWN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'flow-node-write-unknown-field',
+  covers: 'why an undeclared field write is refused',
+  paragraphs: [
+    'A `create_record` or `update_record` node hands its `fields` map to the data engine directly — the ' +
+      'flow executor calls the engine\'s insert or update, not the metadata API — so the map arrives as an ' +
+      'ordinary caller payload.',
+    DECLARED_FIELD_DOOR,
+    'The node folds the refusal into a step failure, so the run fails. On `create_record` the row is ' +
+      'never created at all, so every later node that expected the new record\'s id is working from a ' +
+      'record that does not exist.',
+    'This rule gates where the hook and action body rules advise: nothing here is parsed — the key and ' +
+      'the object name are both literal metadata — so a finding is a certainty. Not judged: a templated ' +
+      'object name (resolved from flow variables at run time), a non-literal `fields` map, a dotted key ' +
+      '(a nested path the document drivers forward verbatim) and an object another package declares. ' +
+      '`runAs` is not consulted: no run identity conjures a column.',
+  ],
+};
+
+export const FLOW_NODE_WRITE_UNPROVISIONED_ANCHOR_EXPLANATION: RuleExplanation = {
+  rule: 'flow-node-write-unprovisioned-anchor',
+  covers: 'why a write to an unprovisioned anchor never lands',
+  paragraphs: [
+    ...UNPROVISIONED_ANCHOR_WRITE,
+    'On a flow the `fields` map of a `create_record` or `update_record` node is judged against the ' +
+      'node\'s literal object name. This finding is a warning where the node\'s undeclared-field finding ' +
+      'is an error: that one is a certainty about this stack, this one is a claim about a remote schema ' +
+      'the build cannot see.',
+    UNPROVISIONED_ANCHOR_REMEDY,
+  ],
+};
+
+export const FLOW_UPDATE_READONLY_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'flow-update-readonly-field',
+  covers: 'why a readonly field write is silently dropped',
+  paragraphs: [
+    FLOW_FIELDS_CALLER_PAYLOAD,
+    READONLY_STATIC_STRIP,
+    'A `runAs: \'system\'` flow bypasses the static strip and legitimately maintains readonly fields ' +
+      '(users cannot edit them, automation does), so it is never reported here; the same flow is still ' +
+      'judged for `readonlyWhen` fields, whose lock elevation does not waive. A `create_record` on a ' +
+      'platform-internal object (an engine-owned, append-only or better-auth bucket, or a `sys_` name) ' +
+      'is not judged: the engine runs no create-side strip there. The rule gates because a literal ' +
+      'field name against a declared `readonly: true` is a certain no-op.',
+    'So if automation is meant to maintain the field, declare the flow `runAs: \'system\'`; otherwise ' +
+      'remove the field from the node. Seeding a readonly column at create time is a SYSTEM act, so a ' +
+      '`create_record` has a third route: stamp the value in a `beforeInsert` hook on the object, because a ' +
+      'hook-assigned key is the hook\'s write, not a caller-supplied one, and survives the strip.',
+    'Elevation has one limit where a person starts the flow. A button, an action, an endpoint or the ' +
+      'trigger route does not let a user start an `autolaunched`, `record_change` or `schedule` flow ' +
+      'declared `runAs: \'system\'`: it answers 403 `PERMISSION_DENIED`, because those types start on ' +
+      'their own trigger or from a parent flow\'s `subflow` node. So for a flow a user starts from a ' +
+      'button, the elevated routes are a `screen` or `api` flow declared `runAs: \'system\'` (it admits ' +
+      'whoever holds the capabilities its `requiredPermissions` names), or a user-run flow whose ' +
+      '`subflow` node calls the elevated flow, which then writes as the system.',
+  ],
+};
+
+export const FLOW_UPDATE_READONLY_WHEN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'flow-update-readonly-when-field',
+  covers: 'why a readonlyWhen field write may not land',
+  paragraphs: [
+    FLOW_FIELDS_CALLER_PAYLOAD,
+    ...READONLY_WHEN_STRIP,
+    'So a `runAs: \'system\'` flow is judged here like any other, and the verdict names the run ' +
+      'identity it was judged under. Only `update_record` is judged.',
+    'To fix it, derive the value in a `beforeUpdate` hook on the record\'s own object, or make sure the ' +
+      'node only targets records whose `readonlyWhen` predicate is FALSE; otherwise remove the field from ' +
+      'the `update_record` node. The warning never blocks a build.',
+  ],
+};
+
+export const FLOW_UPDATE_SUMMARY_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'flow-update-summary-field',
+  covers: 'why a roll-up summary field write is dropped',
+  paragraphs: [
+    FLOW_FIELDS_CALLER_PAYLOAD,
+    'A roll-up `summary` field is computed by the engine from its child records, so the engine treats it ' +
+      'as `readonly: true` on create and on update whether or not the field declares it. A value a ' +
+      'non-system write sends for it is dropped, the rest of the write lands, the step still reports ' +
+      'success and the drop is reported as `readonly`; under `strictReadonlyWrites` the whole write is ' +
+      'refused. A created record starts the column as if no child record existed: `0` for `count` and ' +
+      '`sum`, empty for `min`, `max` and `avg`.',
+    'Reported as a warning, so it never blocks a build. A roll-up that declares `readonly: true` is ' +
+      'reported as `flow-update-readonly-field` instead, which does. A `runAs: \'system\'` flow writes the ' +
+      'column and is not reported, and neither is a create on a platform object, which the create-side ' +
+      'strip does not judge.',
+    'To fix it, remove the field from the node: the engine recomputes the value whenever a child record ' +
+      'is created, changed or deleted. To change what it adds up, change the child records or the ' +
+      'roll-up\'s `summaryOperations`.',
+  ],
+};
+
+export const HOOK_API_UPDATE_READONLY_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-api-update-readonly-field',
+  covers: 'why a readonly field write is silently dropped',
+  paragraphs: [
+    HOOK_API_CALLER_PAYLOAD,
+    READONLY_STATIC_STRIP,
+    'Never reported, because it never reaches the strip: a hook that declares `runAs: \'system\'` (its ' +
+      '`ctx.api` gets a system context, so the write lands and the triggering user is still stamped on ' +
+      'the record), and a `ctx.input.NAME = …` stamp in the record\'s own `beforeInsert` / `beforeUpdate` ' +
+      'hook, a server value rather than a caller\'s, which survives the strip. The rule keys on the write ' +
+      'channel, not the field, so that correct stamp is never touched. `ctx.api.sudo()` is no way out ' +
+      'from a body: `sudo()` lives on the in-process scoped context and is not marshalled into the ' +
+      'sandbox, so calling it is a TypeError at run time.',
+    'Seeding a readonly column at create time is a SYSTEM act, so the two routes are the remedy whichever ' +
+      'verb the body calls: `runAs: \'system\'` on this hook, or the own-hook stamp — on an update the ' +
+      'recommended shape, since a value automation maintains belongs on the record\'s own hook. Otherwise drop ' +
+      'the field from the payload, or drop `readonly: true` from the field.',
+    'The rule gates because both halves are declared in this stack: the field\'s `readonly` and the ' +
+      'body\'s literal `ctx.api` write. `id` in an update payload is the write\'s address, not a field ' +
+      'write, and is not judged; a body that does not parse is skipped, and its ' +
+      '`hook-body-source-unparseable` finding describes the problem.',
+  ],
+};
+
+export const HOOK_API_UPDATE_READONLY_WHEN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'hook-api-update-readonly-when-field',
+  covers: 'why a readonlyWhen field write may not land',
+  paragraphs: [
+    HOOK_API_CALLER_PAYLOAD,
+    ...READONLY_WHEN_STRIP,
+    'Neither `runAs: \'system\'` nor `ctx.api.sudo()` helps: a system context does not waive the ' +
+      'conditional lock, and `sudo()` is not marshalled into the sandbox in any case (calling it from a ' +
+      'body is a TypeError at run time).',
+    'So derive the value in a `beforeUpdate` hook on the record\'s own object, or make sure the call only ' +
+      'targets records whose `readonlyWhen` predicate is FALSE; otherwise drop the field from the ' +
+      'payload. The warning never blocks a build.',
+  ],
+};
+
+export const ACTION_API_UPDATE_READONLY_WHEN_FIELD_EXPLANATION: RuleExplanation = {
+  rule: 'action-api-update-readonly-when-field',
+  covers: 'why a readonlyWhen field write may not land',
+  paragraphs: [
+    'An action body\'s `ctx.api` runs elevated by design, in a system context. That exempts its writes ' +
+      'from the STATIC `readonly` strip — a `readonly: true` field written there lands, so this surface ' +
+      'has no static-readonly rule — but NOT from the conditional one.',
+    ...READONLY_WHEN_STRIP,
+    'Only `ctx.api.object(NAME).update / updateById(…)` is judged. `ctx.record` is not a write surface ' +
+      '(`action-record-write-discarded` owns that shape), and `id` in an update payload is the write\'s ' +
+      'address, not a field write.',
+    'Elevation is no way out here: the body already runs system-elevated and the lock still applies, so ' +
+      '`ctx.api.sudo()` changes nothing. So derive the value in a `beforeUpdate` hook on the record\'s own ' +
+      'object, or make sure the call only targets records whose `readonlyWhen` predicate is FALSE; ' +
+      'otherwise drop the field from the payload. The warning never blocks a build.',
+  ],
+};

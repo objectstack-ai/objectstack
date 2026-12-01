@@ -1,0 +1,231 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+import type { RuleExplanation } from '../rule-explanations.js';
+
+// ── Publish-time refusals of metadata that parses and does nothing ──────────
+// (`validate-flow-node-executors.ts`, `lint-flow-patterns.ts`,
+// `validate-inert-object-declarations.ts`, `validate-action-object-binding.ts`)
+
+export const FLOW_NODE_TYPE_NO_EXECUTOR_EXPLANATION: RuleExplanation = {
+  rule: 'flow-node-type-no-executor',
+  covers: 'which node types a flow may use',
+  paragraphs: [
+    'A flow node\'s `type` is an open name: plugins contribute node types, so the schema cannot list them and ' +
+      'refuses only the retired callout names. A node typed after anything the deployment does not run — most ' +
+      'often an AI author\'s own tool name, such as `query_records` for a read — parses and publishes, and then ' +
+      'every run that reaches it fails with NO_EXECUTOR.',
+    'The rule judges against the node types the deployment\'s automation engine runs, and only once the engine ' +
+      'has declared that vocabulary closed, at the end of boot. Before that a plugin can still add a type, so ' +
+      '"no executor" would be a verdict the boot can contradict. The CLI commands therefore judge nothing here: ' +
+      'which plugins a deployment loads is not part of the stack. The publish door of a running server judges ' +
+      'every node, region bodies included, and its message lists the types that deployment runs.',
+  ],
+};
+
+export const FLOW_APPROVAL_DECISION_UNROUTED_EXPLANATION: RuleExplanation = {
+  rule: 'flow-approval-decision-unrouted',
+  covers: 'how an approval decision picks its branch',
+  paragraphs: [
+    'An approval node continues down the out-edge whose `label` is exactly `approve` or `reject`, matching the ' +
+      'decision. A decision that no edge claims is not an error at run time: the engine falls back to every ' +
+      'out-edge, so the approving and the rejecting branch both run on the same decision.',
+    'So both labels must be on an out-edge, spelled exactly: `Approve`, `approved` or a translated label is ' +
+      'another label. An approval with no out-edge at all simply ends the flow and is not reported, and a ' +
+      '`fault` edge routes failures rather than decisions, so it is not counted. A `revise` edge (send back ' +
+      'for revision) is checked by the `flow-approval-revise-*` rules.',
+  ],
+};
+
+// #35143 — the second batch of publish-time flow checks.
+
+export const FLOW_TRIGGER_OBJECT_MISSING_EXPLANATION: RuleExplanation = {
+  rule: 'flow-trigger-object-missing',
+  covers: 'what a record-change start with no object watches',
+  paragraphs: [
+    'A record-change start (`triggerType: \'record-…\'`) names the object it watches in `config.objectName`. ' +
+      'With none, the trigger registers its hook with no object target, and the data engine reads an absent ' +
+      'target as every object. So the flow is not idle: it starts on a write to any object, with that row as ' +
+      '`record`, and its conditions and steps read fields that row usually does not have.',
+    'A blank name (`\'\'` or spaces) is refused too, for the opposite reason: the data engine refuses to ' +
+      'register a hook on an empty object name, so the trigger is never bound and the flow never starts.',
+    'An error: the start node alone settles it. Name the object whose records should start the flow.',
+  ],
+};
+
+export const FLOW_CONDITION_OPTION_LABEL_EXPLANATION: RuleExplanation = {
+  rule: 'flow-condition-option-label',
+  covers: 'why flow conditions and filters use option values',
+  paragraphs: [
+    'A select field stores the option\'s `value`, never its `label`. A flow that compares the field with a ' +
+      'quoted label (`record.stage == \'Closed Lost\'` where the option is ' +
+      '`{ value: \'closed_lost\', label: \'Closed Lost\' }`) never matches a record, or matches every record ' +
+      'for `!=`, and the run still reports success.',
+    'The rule reads every place a flow compares the field: a record-change start condition, an edge ' +
+      '`condition`, a `decision` branch\'s `expression`, and the `filter` of a `get_record`, `update_record` or ' +
+      '`delete_record` step or of a time-relative sweep. A flow filter reaches the data engine as written and ' +
+      'is never translated from label to value, so the read finds nothing, the update or delete changes ' +
+      'nothing, and the branch is never taken.',
+    'In a condition, reported only when the label is the comparand of that field: `F == \'L\'`, ' +
+      '`F != \'L\'`, `\'L\' == F`, or a member of `F in [...]`. `F` is the trigger record\'s field, read bare or ' +
+      'as `record.F` / `previous.F`, or a field of the row a single-row `get_record` step bound to its ' +
+      '`outputVariable` (`deal.F`). A variable that something else in the flow also binds is not judged: ' +
+      'which row it holds is decided by the run.',
+    'In a filter, reported when the label is the field\'s plain equality, its `$eq` / `$ne` operand or a ' +
+      'member of its `$in` / `$nin` list, at the top level or under `$and` / `$or` / `$not`. A related ' +
+      'object\'s field, an ordering or text operator, and a string carrying a brace (a template such as ' +
+      '`{current_user_id}`) are not judged. To find rows that still hold a label on purpose, for a clean-up ' +
+      'after the options changed, write the operand as a CEL value envelope (`{ dialect: \'cel\', source }`): ' +
+      'it is not judged.',
+    'Everywhere, a label quoted elsewhere, such as the comparand of another field, is not reported, and a ' +
+      'label that is also some option\'s value never is. Fields whose options come from a shared picklist are ' +
+      'not judged: the stack does not hold that list.',
+  ],
+};
+
+export const FLOW_TIME_RELATIVE_SHADOWED_EXPLANATION: RuleExplanation = {
+  rule: 'flow-time-relative-shadowed',
+  covers: 'which trigger wins on a start with both',
+  paragraphs: [
+    'The engine picks one trigger per flow, in a fixed order: a `record-*` `triggerType` first, then a ' +
+      '`config.timeRelative` descriptor, then a schedule. A start node carrying both a `record-*` token and a ' +
+      'descriptor is therefore a record-change flow: the date sweep is never installed, and the flow runs only ' +
+      'when someone writes a record.',
+    'Keep the one you mean: remove `triggerType` for the date sweep, or remove `timeRelative` for the ' +
+      'record-change trigger.',
+  ],
+};
+
+export const FLOW_TIME_RELATIVE_KEY_MISPLACED_EXPLANATION: RuleExplanation = {
+  rule: 'flow-time-relative-key-misplaced',
+  covers: 'where a sweep reads its filter and cap',
+  paragraphs: [
+    'A time-relative sweep reads `filter` and `maxRecords` from inside its descriptor ' +
+      '(`config.timeRelative.filter`, `config.timeRelative.maxRecords`). The start node\'s own `config` ' +
+      'hands the sweep only its `schedule` and `condition`, so a `filter` written beside the descriptor ' +
+      'narrows nothing (the flow runs for every record in the window, including those the filter meant to ' +
+      'skip), and a `maxRecords` there caps nothing.',
+    'Reported only when the descriptor does not carry the same key itself. Move the key inside the descriptor.',
+  ],
+};
+
+export const FLOW_TIME_RELATIVE_DATE_FIELD_INVALID_EXPLANATION: RuleExplanation = {
+  rule: 'flow-time-relative-date-field-invalid',
+  covers: 'what field a sweep can run on',
+  paragraphs: [
+    'A sweep selects the records whose `dateField` falls in a window of days, as a range query on that ' +
+      'column. A field the swept object does not have, or one that is not a `date` or `datetime` field, ' +
+      'matches no record, so the flow never runs.',
+    'Judged only when this stack declares the swept object; an object it does not declare is ' +
+      '`flow-trigger-unknown-object`\'s. The platform\'s own timestamp columns (`created_at`, `updated_at`) ' +
+      'count as datetime fields.',
+  ],
+};
+
+export const FLOW_SCHEDULE_TIMEZONE_MISSING_EXPLANATION: RuleExplanation = {
+  rule: 'flow-schedule-timezone-missing',
+  covers: 'which zone a cron hour runs in',
+  paragraphs: [
+    'A cron schedule fires at its hour in the zone `timezone` names, and with none it fires in UTC. An ' +
+      'author who wants "every day at 9" for a team in another zone, and writes `0 9 * * *` with no zone, gets ' +
+      '09:00 UTC; one who converts the hour to UTC by hand records the conversion nowhere, so the next reader ' +
+      'takes the converted hour for the intended one.',
+    'A warning: UTC may be the intent. Name the zone the hour is meant in, ' +
+      '`{ type: \'cron\', expression: \'0 9 * * *\', timezone: \'Asia/Shanghai\' }`, or write `timezone: \'UTC\'` ' +
+      'to say so. Read on schedule flows and on a time-relative sweep\'s cadence.',
+  ],
+};
+
+export const FLOW_SUBFLOW_UNKNOWN_EXPLANATION: RuleExplanation = {
+  rule: 'flow-subflow-unknown',
+  covers: 'how a subflow step finds the flow it calls',
+  paragraphs: [
+    'A `subflow` or `map` step runs another flow by the name in `config.flowName`. When no flow has that ' +
+      'name, the step fails on every run, and every run of the calling flow fails with it.',
+    'On the CLI it is a warning: another installed package may ship the called flow, which this stack ' +
+      'cannot see. At publish it is an error, judged against every flow the deployment holds: every ' +
+      'installed package\'s flows (a disabled package\'s too), the stored flows in every state (a draft ' +
+      'counts), the flows published in the same batch or installed in the same package, and the flows the ' +
+      'automation engine holds. Save the called flow first, then publish the one that calls it.',
+  ],
+};
+
+export const FLOW_NODE_WRITE_UNKNOWN_OPTION_EXPLANATION: RuleExplanation = {
+  rule: 'flow-node-write-unknown-option',
+  covers: 'what a flow may write to a select field',
+  paragraphs: [
+    'A select field stores one of its options\' values. The record validator refuses a write of anything ' +
+      'else (`invalid_option`), and a flow\'s create or update step hands its `fields` to that validator like ' +
+      'any caller, so the step fails the run. The usual cause is the option\'s label written where its value ' +
+      'belongs (`stage: \'Closed Lost\'` for `closed_lost`).',
+    'Only literal values are judged; a CEL value envelope is evaluated at run time. Fields whose options come ' +
+      'from a shared picklist, and `readonly` fields, are not judged.',
+  ],
+};
+
+export const FLOW_NODE_WRITE_DATE_HELPER_TEXT_EXPLANATION: RuleExplanation = {
+  rule: 'flow-node-write-date-helper-text',
+  covers: 'how a flow computes a date it writes',
+  paragraphs: [
+    'A plain string in a flow\'s `fields` is written as the text it spells. `due: \'today()\'` writes the ' +
+      'seven characters `today()` to a date field, which the record validator refuses (`invalid_date`), so the ' +
+      'step fails the run. A date helper is evaluated only inside a CEL value envelope: ' +
+      '`{ dialect: \'cel\', source: \'isoDate(today())\' }` for a date, `isoDatetime(now())` for a datetime, ' +
+      '`isoDate(daysFromNow(7))` for a day offset.',
+  ],
+};
+
+export const FLOW_CREATE_UPDATE_PAIR_EXPLANATION: RuleExplanation = {
+  rule: 'flow-create-update-pair',
+  covers: 'one rule written as two flows',
+  paragraphs: [
+    'Two record-change flows on the same object, one started after create and one after update, that run ' +
+      'the same steps are one rule written twice. The copies drift the first time only one of them is edited. ' +
+      'One flow with `triggerType: \'record-after-write\'` runs on both events; on the create run `previous` ' +
+      'is null, so its condition must allow that.',
+    'A warning: both copies run as written. Judged on the CLI, where the stack holds both flows.',
+  ],
+};
+
+export const FLOW_HTTP_TIMEOUT_MISSING_EXPLANATION: RuleExplanation = {
+  rule: 'flow-http-timeout-missing',
+  covers: 'why an http node needs a timeout',
+  paragraphs: [
+    'The `http` node arms a timer only when `config.timeoutMs` is a positive number (`0` arms none), and the ' +
+      'engine races a node against its node-level `timeoutMs` only when that is positive. With neither, the call ' +
+      'waits for as long as the transport does: an endpoint that never answers holds the run, and a flow ' +
+      'triggered by a record save holds that save with it. A `durable: true` node is not reported: it hands the ' +
+      'request to the HTTP outbox and does not wait on the endpoint.',
+    'A warning, not an error: the run is held, not lost, and a slow endpoint may be expected. Set `timeoutMs` to ' +
+      'the longest answer the flow should wait for, in milliseconds.',
+  ],
+};
+
+export const STATE_MACHINE_NO_INITIAL_STATES_EXPLANATION: RuleExplanation = {
+  rule: 'state-machine-no-initial-states',
+  covers: 'why a state machine needs an entry guard',
+  paragraphs: [
+    'A `state_machine` validation\'s `transitions` judge UPDATES: from this state, a record may move to those. ' +
+      'Nothing in them judges an insert, and a select field accepts any of its options on create, so without ' +
+      '`initialStates` a record can be created already `approved` or `done` and skip the whole process. An ' +
+      'empty `initialStates` list is the same as none: the engine reads it as no entry contract.',
+    '`initialStates` lists the states a record may be created in, and the server refuses an insert in any ' +
+      'other. Seed rows are exempt from the machine on purpose, so curated sample data can start mid-process. ' +
+      'A machine with `active: false` is not run, so it is not reported; nor is one whose `events` leave out ' +
+      '`insert`, because the engine never runs it on create and would never read its `initialStates`.',
+  ],
+};
+
+export const ACTION_NO_OBJECT_BINDING_EXPLANATION: RuleExplanation = {
+  rule: 'action-no-object-binding',
+  covers: 'which actions need an objectName',
+  paragraphs: [
+    'Every action location is a surface of an object: its list toolbar, a list row, a record\'s header, menu, ' +
+      'related list or section. A standalone action reaches them only through `objectName`, which folds it into ' +
+      'that object\'s actions and keys its dispatch. Without it the action registers under the global scope and ' +
+      'the button it declares renders nowhere. The handler itself still runs when called: an object-less action ' +
+      'answers every object\'s action route, so only the placement is lost.',
+    'An action written inside an object\'s own `actions` is bound by that object and is never reported. An ' +
+      'action with no UI surface at all declares `locations: []`; one that omits `locations` is ' +
+      '`action-no-placement`\'s question.',
+  ],
+};

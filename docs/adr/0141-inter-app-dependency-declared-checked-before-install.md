@@ -121,7 +121,7 @@ an installed package and validates its shape by reference to that very schema �
 (`packages/metadata-protocol/src/protocol.ts#resolveWritePackageScope`); a declared dependency the registry cannot resolve
 stays in the closure and the walk stops there — an absent dependency is not a fault at the save door. A view bound outside
 the closure is refused `422`, and the refusal's fix line already reads "declare a dependency on the package that defines
-the object" (`packages/lint/src/rule-explanations.ts#LIST_VIEW_OBJECT_OUTSIDE_CLOSURE_EXPLANATION`). The same text records
+the object" (`packages/lint/src/rule-explanations/list-view-field-refs.ts#LIST_VIEW_OBJECT_OUTSIDE_CLOSURE_EXPLANATION`). The same text records
 the boundary of that judgement: `os validate`, `os build` and `os lint` "judge neither: a stack there is one app, and an
 unresolved binding may be a dependency package's object the stack does not carry". What `defineStack` does say about a
 reference across packages is measured in ADR-0130 §1.5 and pinned in `packages/spec/src/stack.zod.ts`: a lookup or
