@@ -64,6 +64,42 @@ function currentSurfaceFloor(): string {
     return `${major}.${minor}.${patch + 1}`;
 }
 
+/**
+ * [ADR-0159 D7] The door's answer to an artifact that still holds a form in
+ * `views[]`, since @objectstack/spec 19: the predicate scan runs first, on the
+ * definition as forwarded, and the strict parse then refuses the artifact,
+ * located at each form it holds. The notice assertions below read what the
+ * scan logged before that refusal.
+ */
+async function ingestRefusedForItsViewForms(plugin: any, ctx: any, artifact: any, label: string): Promise<void> {
+    const err: any = await plugin._parseAndRegisterArtifact(ctx, artifact, label).then(() => undefined, (e: unknown) => e);
+    expect(err?.name, `'${label}' is refused`).toBe('ZodError');
+    const refused = (err.issues as any[]).map((issue) => [issue.path.join('.'), String(issue.message).split(' was removed')[0]]);
+    expect(refused.length).toBeGreaterThan(0);
+    for (const [path, key] of refused) {
+        expect(path).toMatch(/^views\.\d+\.form$/);
+        expect(key).toBe('`view.form`');
+    }
+}
+
+/**
+ * [ADR-0159 D7] The same artifact with each form where @objectstack/spec 19
+ * holds it: a `forms[]` item named `OBJECT.form`, bound with `object`, its body
+ * at the top level; a list stays in its `views[]` container.
+ */
+function loadFormItemFixture(): any {
+    const fixture = loadFixture();
+    fixture.forms = fixture.views.map((view: any) => {
+        const { data, ...body } = view.form;
+        return { name: `${data.object}.form`, object: data.object, ...body };
+    });
+    fixture.views = fixture.views.flatMap((view: any) => {
+        const { form: _moved, ...rest } = view;
+        return Object.keys(rest).length > 0 ? [rest] : [];
+    });
+    return fixture;
+}
+
 /** Just the notices this feature emits — never the #12772 conversion summaries. */
 function unboundRootWarnings(ctx: any): string[] {
     return (ctx.logger.warn.mock.calls as any[])
@@ -104,7 +140,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
         const plugin = newPlugin();
         const ctx = fakeCtx();
 
-        await plugin._parseAndRegisterArtifact(ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
 
         const warnings = unboundRootWarnings(ctx);
         expect(warnings).toHaveLength(1);
@@ -140,9 +176,9 @@ describe('artifact door — unbound form-predicate roots are announced to the op
         const plugin = newPlugin();
         const ctx = fakeCtx();
 
-        await plugin._parseAndRegisterArtifact(ctx, loadFixture(), 'fixture-bare-roots');
-        await plugin._parseAndRegisterArtifact(ctx, loadFixture(), 'fixture-bare-roots');
-        await plugin._parseAndRegisterArtifact(ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
 
         expect(unboundRootWarnings(ctx)).toHaveLength(1);
     });
@@ -166,7 +202,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await plugin._parseAndRegisterArtifact(ctx, fixture, 'fixture-current-floor');
+        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-current-floor');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });
@@ -181,7 +217,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await plugin._parseAndRegisterArtifact(ctx, fixture, 'fixture-record-rooted');
+        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-record-rooted');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });
@@ -213,7 +249,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
             const plugin = newPlugin();
             const ctx = fakeCtx();
-            await plugin._parseAndRegisterArtifact(ctx, fixture, `fixture-cu-${source}`);
+            await ingestRefusedForItsViewForms(plugin, ctx, fixture, `fixture-cu-${source}`);
 
             expect(unboundRootWarnings(ctx), source).toEqual([]);
         }
@@ -246,7 +282,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await plugin._parseAndRegisterArtifact(ctx, fixture, 'fixture-section-cu');
+        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-section-cu');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });
@@ -272,7 +308,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await plugin._parseAndRegisterArtifact(ctx, fixture, 'fixture-section-bare');
+        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-section-bare');
 
         const warnings = unboundRootWarnings(ctx);
         expect(warnings).toHaveLength(1);
@@ -307,28 +343,67 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await plugin._parseAndRegisterArtifact(ctx, fixture, 'fixture-literal-control');
+        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-literal-control');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });
 
     it('changes NO behaviour: the artifact still registers and its predicates are untouched', async () => {
+        // [ADR-0159 D7] Read on the artifact with its forms in `forms[]`: one
+        // that still holds them in `views[]` is refused by the strict parse,
+        // whatever this notice says (the cases above).
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        const pristine = loadFixture();
+        const pristine = loadFormItemFixture();
 
-        const total = await plugin._parseAndRegisterArtifact(ctx, loadFixture(), 'fixture-bare-roots');
+        const total = await plugin._parseAndRegisterArtifact(ctx, loadFormItemFixture(), 'fixture-bare-roots');
         expect(total).toBeGreaterThan(0);
 
         // No refusal (the call above would have thrown) and no rewrite: the
-        // registered view carries the authored source verbatim, bare root and
+        // registered form carries the authored source verbatim, bare root and
         // all. Rewriting is #12915 scope A, deferred by the same ruling.
-        const registered: any = await plugin.manager.get('view', 'crm_lead');
+        const registered: any = await plugin.manager.get('form', 'crm_lead.form');
         expect(registered).toBeDefined();
-        const authored = pristine.views[0].form.sections[0].fields;
-        const stored = registered.form.sections[0].fields;
+        const authored = pristine.forms[0].sections[0].fields;
+        const stored = registered.sections[0].fields;
         for (const [index, field] of authored.entries()) {
             expect(stored[index].visibleWhen?.source).toBe(field.visibleWhen?.source);
         }
+    });
+});
+
+describe('[ADR-0159 D7] artifact door — the notice reads a form where protocol 19 holds it, in `forms[]`', () => {
+    it('emits ONE notice naming the form, located in `forms[]`, and the artifact registers', async () => {
+        const plugin = newPlugin();
+        const ctx = fakeCtx();
+
+        const total = await plugin._parseAndRegisterArtifact(ctx, loadFormItemFixture(), 'fixture-form-items');
+        expect(total).toBeGreaterThan(0);
+
+        const warnings = unboundRootWarnings(ctx);
+        expect(warnings).toHaveLength(1);
+        const notice = warnings[0]!;
+        expect(notice).toContain('fixture-form-items');
+        expect(notice).toContain('3 form-view predicate(s)');
+        expect(notice).toContain("'status'");
+        expect(notice).toContain("'duplicate_of_type'");
+        expect(notice).toContain('crm_lead.form');
+        expect(notice).toContain('forms[0].sections[0].fields[4].visibleWhen');
+        expect(notice).not.toContain('form SECTION');
+        // The healthy sibling form is NOT named.
+        expect(notice).not.toContain('crm_case');
+    });
+
+    it('says NOTHING once every predicate of the form items carries a bound root', async () => {
+        const fixture = loadFormItemFixture();
+        for (const field of fixture.forms[0].sections[0].fields) {
+            if (field.visibleWhen && !field.visibleWhen.source.startsWith('record.') && !field.visibleWhen.source.startsWith('current_user.')) {
+                field.visibleWhen.source = `record.${field.visibleWhen.source}`;
+            }
+        }
+        const plugin = newPlugin();
+        const ctx = fakeCtx();
+        await plugin._parseAndRegisterArtifact(ctx, fixture, 'fixture-form-items-rooted');
+        expect(unboundRootWarnings(ctx)).toEqual([]);
     });
 });
