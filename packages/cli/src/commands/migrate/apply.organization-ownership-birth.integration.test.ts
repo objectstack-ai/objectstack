@@ -33,8 +33,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { ORGANIZATION_OWNERSHIP_MIGRATION_ID, ORGANIZATION_OWNERSHIP_SHAPE_GENERATION } from '@objectstack/spec/system';
-import { assertOrganizationOwnershipMigrated, isOrganizationOwnershipBootRefusal } from '@objectstack/runtime';
+import {
+  FORM_TYPE_SWITCH_MIGRATION_ID,
+  ORGANIZATION_OWNERSHIP_MIGRATION_ID,
+  ORGANIZATION_OWNERSHIP_SHAPE_GENERATION,
+} from '@objectstack/spec/system';
+import {
+  assertFormTypeSwitched,
+  assertOrganizationOwnershipMigrated,
+  isFormTypeSwitchBootRefusal,
+  isOrganizationOwnershipBootRefusal,
+} from '@objectstack/runtime';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateApply from './apply.js';
@@ -42,6 +51,14 @@ import MigrateApply from './apply.js';
 // Pay the first transform of the dist-resolved workspace deps the command
 // reaches through dynamic `import()`s at MODULE LOAD, not inside a case.
 import '@objectstack/objectql';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/driver-sql';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/platform-objects/system';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/metadata-protocol';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
@@ -119,7 +136,10 @@ const markerRows = (file: string): Array<Record<string, unknown>> =>
  * the data stack alone registers no `sys_migration`, and the guard is inert
  * there — it would admit every file. Case (b)'s refusal is the control.
  */
-async function guardVerdict(file: string): Promise<void> {
+async function guardVerdict(
+  file: string,
+  judge: (engine: never) => Promise<void> = (engine) => assertOrganizationOwnershipMigrated(engine),
+): Promise<void> {
   const stack = await bootSchemaStack({
     jsonOutput: false,
     databaseUrl: `file:${file}`,
@@ -131,7 +151,7 @@ async function guardVerdict(file: string): Promise<void> {
   });
   try {
     const engine = (stack.kernel as { getService: (name: string) => unknown }).getService('objectql');
-    await assertOrganizationOwnershipMigrated(engine as never);
+    await judge(engine as never);
   } finally {
     await stack.shutdown();
   }
@@ -237,5 +257,49 @@ describe('os migrate apply writes the organization-ownership birth marker on a d
     expect(payload.created).toEqual([expect.objectContaining({ table: DROPPED_TABLE, kind: 'create_table' })]);
 
     expect(markerRows(file)).toEqual(before);
+  }, CASE_TIMEOUT_MS);
+});
+
+/**
+ * [ADR-0159 D7; ruling record 7308112533] The same flush writes the
+ * protocol-19 switch's BIRTH MARKER, on the same counts: a database `os
+ * migrate apply` created from empty stores no form, so its switch is recorded
+ * at birth and the served boot's guard (`assertFormTypeSwitched`, read as
+ * above on a boot that creates nothing) admits it. A database the apply did
+ * not create gets none, though the flush creates a table in it, and the guard
+ * still refuses it, naming the switch command.
+ */
+describe('os migrate apply writes the protocol-19 switch birth marker on a database it created from empty', () => {
+  const switchRows = (file: string): Array<Record<string, unknown>> =>
+    withDb(file, (db) => db.prepare('SELECT * FROM sys_migration WHERE id = ?').all(FORM_TYPE_SWITCH_MIGRATION_ID) as Array<Record<string, unknown>>);
+  const switchVerdict = (file: string) => guardVerdict(file, (engine) => assertFormTypeSwitched(engine));
+
+  it('an empty file: one verified birth row naming protocol 19, no ceremony claimed, and the guard admits it', async () => {
+    expect(freshApply.exitCode, JSON.stringify(freshApply.payload).slice(0, 400)).toBe(0);
+    const rows = switchRows(freshDb);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].verified_at).not.toBeNull();
+    expect(rows[0].applied_at).toBeNull();
+    expect(Number(rows[0].blocking)).toBe(0);
+    expect(JSON.parse(String(rows[0].details)).birth).toMatchObject({ protocol: 19 });
+
+    await expect(switchVerdict(freshDb)).resolves.toBeUndefined();
+  }, CASE_TIMEOUT_MS);
+
+  it('a database the apply did not create: no birth marker, though the flush creates a table, and the guard refuses it', async () => {
+    const file = copyOfFresh((db) => {
+      db.prepare('DELETE FROM sys_migration WHERE id = ?').run(FORM_TYPE_SWITCH_MIGRATION_ID);
+      db.exec(`DROP TABLE ${DROPPED_TABLE}`);
+    });
+
+    const { payload, exitCode } = await runJson(applyArgv(file));
+    expect(exitCode, JSON.stringify(payload).slice(0, 400)).toBe(0);
+    expect(payload.created).toEqual([expect.objectContaining({ table: DROPPED_TABLE, kind: 'create_table' })]);
+
+    expect(switchRows(file)).toEqual([]);
+    const refusal = await switchVerdict(file).then(() => null, (error: unknown) => error);
+    expect(isFormTypeSwitchBootRefusal(refusal), String(refusal)).toBe(true);
+    expect((refusal as { reason?: string }).reason).toBe('absent');
+    expect((refusal as Error).message).toContain("'os migrate protocol --to 19 --apply --yes'");
   }, CASE_TIMEOUT_MS);
 });

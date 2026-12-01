@@ -193,6 +193,11 @@ export class AppPlugin implements Plugin {
      * plugin's `start()`, which loads the inline seed, runs only after the guard
      * has judged. Order-if-present: every other kernel is unchanged.
      *
+     * The protocol-19 boot guard (ADR-0159 D7; the guard module's
+     * `FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME`, a literal for the same
+     * reason): it judges after the ownership guard, and the inline seed loads
+     * only once both have judged. Order-if-present.
+     *
      * The host's package-state store (`PACKAGE_STATE_STORE_PLUGIN_NAME`,
      * `./package-state-host-store.ts`, spelled as a literal for the same
      * reason): `init()` seeds the registry's disabled set from it, so it must
@@ -202,6 +207,7 @@ export class AppPlugin implements Plugin {
     optionalDependencies = [
         'com.objectstack.engine.objectql',
         'com.objectstack.organization-ownership-boot-guard',
+        'com.objectstack.form-type-switch-boot-guard',
         'com.objectstack.auth',
         'com.objectstack.auth.identity-objects',
         'com.objectstack.package-state-store',
