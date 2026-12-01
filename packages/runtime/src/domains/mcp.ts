@@ -1235,6 +1235,38 @@ export function buildMcpBridge(
         return translationWarning === undefined ? described : { ...described, translationWarning };
     };
 
+    /**
+     * [ADR-0149 D3, amendment note of 2026-12-01] One field's label for the
+     * dataset tools' term-names-field test, from the read `describe_object`
+     * localizes with ({@link describeForCaller}): the object as this caller
+     * is served it ({@link servedToCaller}), its authored label, and the same
+     * object through {@link inCallerLocale}, whose label is the translation
+     * bundle's for this request's locale (the locale `loadDatasets`
+     * translates for). A field the caller is not served has no label; an
+     * object not served answers `undefined`. Each object is read once per
+     * request.
+     */
+    const servedObjectPair = new Map<string, Promise<{ served: any; localized: any } | undefined>>();
+    const datasetFieldLabelRead = async (object: string, field: string) => {
+        let pair = servedObjectPair.get(object);
+        if (pair === undefined) {
+            pair = (async () => {
+                const declared: any = await readServedObject(object);
+                const served: any = declared ? await servedToCaller(declared) : declared;
+                if (!served) return undefined;
+                const [localized] = await inCallerLocale([served]);
+                return { served, localized };
+            })();
+            servedObjectPair.set(object, pair);
+        }
+        const read = await pair;
+        if (!read) return undefined;
+        return {
+            authored: fieldOfObject(read.served, field)?.label,
+            translated: fieldOfObject(read.localized, field)?.label,
+        };
+    };
+
     const bridge = {
         listObjects: () => listObjectSummaries(),
         /**
@@ -1744,7 +1776,9 @@ export function buildMcpBridge(
         ...(seams.recordFiles ? recordFileMembers(seams.recordFiles, callData, driver, envId, ec, deps, context) : {}),
         // [ADR-0149 D2] The dataset seam (`list_datasets` / `query_dataset`),
         // carried only where the analytics service serves its executor.
-        ...(seams.datasetTools ? datasetToolMembers(seams.datasetTools, getProtocol, ec, deps, context) : {}),
+        ...(seams.datasetTools
+            ? datasetToolMembers(seams.datasetTools, getProtocol, ec, deps, context, datasetFieldLabelRead)
+            : {}),
         // [#35442] The docs seam (`search_package_docs` / `read_package_doc`),
         // carried only where the protocol serves the `/meta` list read. Every
         // page is read through the `/meta/doc` docs-audience gate AS this
@@ -1938,6 +1972,8 @@ export interface McpDatasetToolsService {
         loadDatasets: (context: unknown) => Promise<readonly unknown[] | { items: readonly unknown[]; warning?: string; translationWarning?: string }>;
         translationLocale?: (context: unknown) => Promise<string | undefined>;
         diagnoseDelegation?: (object: string, context: unknown) => Promise<{ narrowed: boolean; statement?: string } | undefined>;
+        /** [ADR-0149 D3, note of 2026-12-01] One field's authored label and its bundle label for the answer's locale. */
+        readFieldLabel?: (object: string, field: string, context: unknown) => Promise<{ authored?: unknown; translated?: unknown } | undefined>;
         maxQueryLimit?: number;
     }): {
         readonly definitions: ReadonlyArray<{ name: string; description: string }>;
@@ -2070,6 +2106,14 @@ function metaTranslationSources(
     };
 }
 
+/** A field of an object definition by name: `fields` as a name-keyed record, or a list of named fields. */
+function fieldOfObject(def: any, field: string): { label?: unknown } | undefined {
+    const fields = def?.fields;
+    if (Array.isArray(fields)) return fields.find((f: any) => f?.name === field);
+    const found = fields && typeof fields === 'object' ? fields[field] : undefined;
+    return found && typeof found === 'object' ? found : undefined;
+}
+
 /**
  * [ADR-0149 D2] The bridge's three dataset members over the analytics
  * service's executor, bound to THIS request's principal.
@@ -2088,6 +2132,10 @@ function metaTranslationSources(
  *   exactly where `query_records` does.
  * - `maxRows` is the tool layer's page cap; the executor holds
  *   `selection.limit` to it.
+ * - [ADR-0149 D3, note of 2026-12-01] `readFieldLabel` is the bridge's own
+ *   field-label read over the object `describe_object` serves and localizes
+ *   (`datasetFieldLabelRead` in {@link buildMcpBridge}): the authored label
+ *   and the bundle label for this request's locale.
  */
 function datasetToolMembers(
     service: McpDatasetToolsService,
@@ -2095,6 +2143,7 @@ function datasetToolMembers(
     ec: unknown,
     deps: DomainHandlerDeps,
     context: HttpProtocolContext,
+    readFieldLabel?: NonNullable<Parameters<McpDatasetToolsService['datasetTools']>[0]['readFieldLabel']>,
 ) {
     const envId = context.environmentId;
     const loadDatasets = async () => {
@@ -2124,7 +2173,13 @@ function datasetToolMembers(
         }
     };
     const executor = (maxQueryLimit?: number) =>
-        service.datasetTools({ loadDatasets, translationLocale, diagnoseDelegation, ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}) });
+        service.datasetTools({
+            loadDatasets,
+            translationLocale,
+            diagnoseDelegation,
+            ...(readFieldLabel ? { readFieldLabel } : {}),
+            ...(maxQueryLimit !== undefined ? { maxQueryLimit } : {}),
+        });
     return {
         listDatasets: (input: unknown) => executor().listDatasets(input, ec),
         queryDataset: (input: unknown, opts: { maxRows: number }) => executor(opts.maxRows).queryDataset(input, ec),

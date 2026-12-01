@@ -254,6 +254,26 @@ describe('[#34919] initialize instructions — follow nextStep, cite sourceLine'
  * description (the real one, read from the executor's package), so the two
  * doors cannot drift apart.
  */
+/**
+ * [ADR-0149 D3, amendment note of 2026-12-01] A word that names the field a
+ * filtered measure candidate aggregates is answered from that field and not
+ * asked about for that measure: both doors say it in the same words.
+ */
+describe('[ADR-0149 D3 note of 2026-12-01] initialize instructions — the field a word names, in the same words as list_datasets', () => {
+  const FIELD_TERM =
+    'A word that names the field a filtered candidate measure aggregates (it equals or is inside that field\'s '
+    + 'label or name) is not asked about for that measure: the field answers it through the object query tools, '
+    + 'labelled as not from a governed metric, and the measure is mentioned as a narrower declared metric.';
+
+  it('both doors carry the sentence', async () => {
+    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+    const text = await instructionsOf(runtime, makeBridge());
+    const list = getDatasetToolDefinitions().find((d) => d.name === LIST_DATASETS_TOOL_NAME)!;
+    expect(text).toContain(FIELD_TERM);
+    expect(list.description).toContain(FIELD_TERM);
+  });
+});
+
 describe('[#35005] initialize instructions — the ask-back is scoped in the same words as list_datasets', () => {
   const SCOPED =
     'A word whose candidates are all dimensions is at most a possible grouping: never ask about it, and it never '

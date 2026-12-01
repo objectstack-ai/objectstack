@@ -39,6 +39,12 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * {@link findDatasetTermCandidates} is the D3 amendment note's half (behind
  * `list_datasets.candidates`): for a term with no hit anywhere, the members
  * offered for a clarifying question. It never changes what a hit is.
+ *
+ * {@link readDatasetTerms} adds the amendment note of 2026-12-01: a filtered
+ * measure candidate whose aggregated field the term NAMES is taken out of the
+ * candidates, and the field is reported instead, so the term is answered from
+ * that field and not asked about. Naming is a test put to a candidate, never a
+ * hit: rule 1 stands.
  */
 
 /** A member's match targets, as the dataset declares them. */
@@ -109,7 +115,65 @@ export function matchDatasetTerms(
 export interface CandidateDataset {
   readonly name: string;
   readonly dimensions: readonly MatchableMember[];
-  readonly measures: readonly MatchableMember[];
+  readonly measures: readonly CandidateMeasure[];
+}
+
+/**
+ * [ADR-0149 D3, amendment note of 2026-12-01] The field a measure aggregates,
+ * as the term-names-field test reads it: a BASE field of the dataset's object
+ * (never a relationship path, never `*`), its name, and the labels the host
+ * read for it.
+ */
+export interface AggregatedField {
+  /** The dataset's base object, which declares the field. */
+  readonly object: string;
+  /** The field's name, the measure's `field`. */
+  readonly name: string;
+  /**
+   * The field's labels: its authored label and the translation-bundle label
+   * resolved for the answer's locale, each one plain string (a field's label
+   * is a string, `FieldSchema`; there is no inline locale map to read).
+   * Empty when the host reads no label: the name alone is then tested.
+   */
+  readonly labels: readonly string[];
+  /** The label a sentence names the field by, in the answer's locale; the name when absent. */
+  readonly displayLabel?: string;
+}
+
+/** A listed measure: its match targets, and the base field it aggregates when it aggregates one. */
+export interface CandidateMeasure extends MatchableMember {
+  readonly aggregatedField?: AggregatedField;
+  /**
+   * The measure's own `filter`, as the dataset declares it. Only a measure
+   * that carries one is a narrower slice of its field, so only such a measure
+   * is taken out ({@link readDatasetTerms}); an unfiltered measure over the
+   * named field is the governed number for that field and stays offered.
+   */
+  readonly filter?: unknown;
+}
+
+/** Whether a measure carries a `filter`: present, and not an empty object or list. */
+function carriesFilter(measure: CandidateMeasure): boolean {
+  const filter = measure.filter;
+  if (filter == null) return false;
+  if (Array.isArray(filter)) return filter.length > 0;
+  if (typeof filter === 'object') return Object.keys(filter as object).length > 0;
+  return true;
+}
+
+/**
+ * [ADR-0149 D3, amendment note of 2026-12-01] A term answered by the field the
+ * measures it names aggregate: the measures taken out of its candidates, each
+ * a `{ dataset, member }` pointer to a measure the same answer lists, and the
+ * one field they aggregate.
+ */
+export interface DatasetTermNamedField {
+  readonly term: string;
+  readonly object: string;
+  readonly field: string;
+  /** The label the sentence names the field by; the field's name when absent. */
+  readonly label?: string;
+  readonly measures: readonly { readonly dataset: string; readonly member: string }[];
 }
 
 /**
@@ -148,6 +212,35 @@ function isNear(normalizedTerm: string, member: MatchableMember): boolean {
 }
 
 /**
+ * Whether `member` is near `term` ({@link isNear}), the term normalized here:
+ * what a host-side read is narrowed to before {@link readDatasetTerms} runs (a
+ * measure near no term sent is never a candidate, so its field is never
+ * tested).
+ */
+export function isNearDatasetTerm(term: string, member: MatchableMember): boolean {
+  const normalized = normalizeDatasetTerm(term);
+  return codePoints(normalized) >= DATASET_TERM_NEAR_MIN_CODE_POINTS && isNear(normalized, member);
+}
+
+/**
+ * [ADR-0149 D3, amendment note of 2026-12-01] Whether `normalizedTerm` NAMES
+ * `field`: it equals, or is contained in, one of the field's labels given
+ * (the authored one and the bundle one for the answer's locale), or its name, both sides normalized as rule 1 normalizes. The
+ * containment runs one way, the term inside the label or the name. A test put
+ * to a candidate, never a hit.
+ */
+function namesField(normalizedTerm: string, field: AggregatedField): boolean {
+  const targets = [field.name, ...field.labels];
+  return targets.some((target) => normalizeDatasetTerm(target).includes(normalizedTerm));
+}
+
+/** What {@link readDatasetTerms} answers: the candidates, and the terms answered by a named field. */
+export interface DatasetTermReading {
+  readonly candidates: DatasetTermCandidate[];
+  readonly namedFields: DatasetTermNamedField[];
+}
+
+/**
  * [ADR-0149 D3, amendment note] The members `list_datasets` offers as possible
  * readings of each term that matched nothing: `ListDatasetsOutputSchema`'s
  * `candidates`, to its shape, order and cap.
@@ -168,14 +261,27 @@ function isNear(normalizedTerm: string, member: MatchableMember): boolean {
  *   5), each in the order given. At most
  *   `LIST_DATASETS_MAX_CANDIDATES_PER_TERM` per term, the first in that order;
  *   nothing marks the cut.
+ * - [amendment note of 2026-12-01] A measure candidate that carries a
+ *   `filter` and whose aggregated base field the term names
+ *   ({@link namesField}) is taken out, and the field is reported in
+ *   `namedFields` with every measure taken out. The take-out runs over the
+ *   whole near set, BEFORE the cap, so a measure taken out spends no slot and
+ *   the cap applies to what is left. Not covered by the note, so today's
+ *   candidates are kept: a measure with no `filter` over the named field (it
+ *   is the governed number for that field, not a narrower one), and a term
+ *   naming DIFFERENT fields through different candidates (two objects, or two
+ *   fields of one object), which takes nothing out. A measure over a
+ *   relationship path, `*` or no field carries no `aggregatedField` and is
+ *   never taken out.
  *
- * An empty array when there is nothing to offer: the caller omits the key.
+ * Empty arrays when there is nothing to offer: the caller omits the key.
  */
-export function findDatasetTermCandidates(
+export function readDatasetTerms(
   terms: readonly string[],
   datasets: readonly CandidateDataset[],
-): DatasetTermCandidate[] {
+): DatasetTermReading {
   const candidates: DatasetTermCandidate[] = [];
+  const namedFields: DatasetTermNamedField[] = [];
   const seen = new Set<string>();
   for (const term of terms) {
     if (seen.has(term)) continue;
@@ -185,16 +291,58 @@ export function findDatasetTermCandidates(
     const hit = datasets.some((d) =>
       [...d.dimensions, ...d.measures].some((m) => matchedOn(normalized, m) !== undefined));
     if (hit) continue;
-    let offered = 0;
-    scan: for (const dataset of datasets) {
-      for (const [kind, list] of [['measures', dataset.measures], ['dimensions', dataset.dimensions]] as const) {
-        for (const member of list) {
-          if (!isNear(normalized, member)) continue;
-          candidates.push({ term, dataset: dataset.name, member: `${kind}.${member.name}` });
-          if (++offered >= LIST_DATASETS_MAX_CANDIDATES_PER_TERM) break scan;
-        }
+    // The whole near set, in listing order, uncapped.
+    const near: Array<{ candidate: DatasetTermCandidate; field?: AggregatedField; filtered?: boolean }> = [];
+    for (const dataset of datasets) {
+      for (const member of dataset.measures) {
+        if (!isNear(normalized, member)) continue;
+        near.push({
+          candidate: { term, dataset: dataset.name, member: `measures.${member.name}` },
+          field: member.aggregatedField,
+          filtered: carriesFilter(member),
+        });
+      }
+      for (const member of dataset.dimensions) {
+        if (!isNear(normalized, member)) continue;
+        near.push({ candidate: { term, dataset: dataset.name, member: `dimensions.${member.name}` } });
       }
     }
+    // The take-out, over the uncapped set: only when every field the term
+    // names, through any measure candidate, filtered or not, is ONE field; and
+    // then only the measures that carry a `filter`.
+    const named = near.filter((n) => n.field !== undefined && namesField(normalized, n.field));
+    const fields = new Set(named.map((n) => `${n.field!.object}.${n.field!.name}`));
+    const takenOut = new Set(fields.size === 1 ? named.filter((n) => n.filtered) : []);
+    if (takenOut.size > 0) {
+      const out = [...takenOut];
+      const field = out[0].field!;
+      namedFields.push({
+        term,
+        object: field.object,
+        field: field.name,
+        ...(field.displayLabel !== undefined ? { label: field.displayLabel } : {}),
+        measures: out.map((n) => ({ dataset: n.candidate.dataset, member: n.candidate.member })),
+      });
+    }
+    // The cap, over what is left.
+    let offered = 0;
+    for (const n of near) {
+      if (takenOut.has(n)) continue;
+      candidates.push(n.candidate);
+      if (++offered >= LIST_DATASETS_MAX_CANDIDATES_PER_TERM) break;
+    }
   }
-  return candidates;
+  return { candidates, namedFields };
+}
+
+/**
+ * {@link readDatasetTerms}' candidates alone: the members offered for each
+ * term that matched nothing, a measure whose aggregated field the term names
+ * already taken out.
+ */
+export function findDatasetTermCandidates(
+  terms: readonly string[],
+  datasets: readonly CandidateDataset[],
+): DatasetTermCandidate[] {
+  return readDatasetTerms(terms, datasets).candidates;
 }
