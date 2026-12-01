@@ -199,6 +199,14 @@ async function boot(ships: { forms?: unknown[]; views?: unknown[]; objects?: unk
       version: 1, created_at: now, updated_at: now,
     }, { context: { isSystem: true } });
   };
+  /**
+   * A stored row as an 18 save left it, its history version included: written
+   * by the store's own put, past the save door that refuses the old shapes on
+   * 19 (ADR-0159 D7). The undo pins restore the version it records.
+   */
+  const seedSavedRow = async (type: string, name: string, packageId: string, item: Record<string, unknown>) => {
+    await protocol.getOverlayRepo().put({ type, name }, item, { parentVersion: null, actor: null, packageId });
+  };
   /** `GET /api/v1/meta/:type/:name` as `caller` (`systemPermissions`), or anonymous-free when `caller` is omitted. */
   const meta = async (type: string, name: string, caller?: { systemPermissions: string[] }, headers: Record<string, string> = {}): Promise<Answer> => {
     (rest as any).resolveExecCtx = async () => (caller ? { userId: 'u_reader', ...caller } : undefined);
@@ -215,7 +223,7 @@ async function boot(ships: { forms?: unknown[]; views?: unknown[]; objects?: unk
     await list.handler({ method: 'GET', path: `/api/v1/meta/${type}`, params: { type }, query: {}, body: {}, headers: {} } as any, res);
     return { status: res._status ?? 200, body: res._json };
   };
-  return { engine, protocol, rest, get, post, records, install, saveInto, saveBeforeTheGate, seedRow, meta, metaList };
+  return { engine, protocol, rest, get, post, records, install, saveInto, saveBeforeTheGate, seedRow, seedSavedRow, meta, metaList };
 }
 
 type Booted = Awaited<ReturnType<typeof boot>>;
@@ -283,17 +291,20 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     await openOnBothDoors(b);
   });
 
-  it('CONTROL: an old-shape form open in the base is served on both doors, and read as a `form` item', async () => {
+  it('an old-shape form open in the base\'s code is read as no `form` item, and its doors answer 404 (ADR-0159 D7)', async () => {
     const b = await booted({ views: [container(true)] });
+    // [ADR-0159 D7] On 19 the projection serves no content: the old shape in
+    // booted code is served as no `form` item, and no door serves it.
     const forms = ((await b.protocol.getMetaItems({ type: 'form' })).items as any[]).filter((f) => f?.name === NAME);
-    expect(forms.map((f) => [f._packageId, f.object, f._formDefinedIn])).toEqual([[BASE, OBJECT, 'view']]);
-    await openOnBothDoors(b);
+    expect(forms).toEqual([]);
+    await closedOnBothDoors(b);
   });
 
   it('pin 1 — withdrawn by a `view` override in `.custom`, open as an authored `form` item: closed (ablate: the `view` half of the layer)', async () => {
     const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
-    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    // [ADR-0159 D7] The `view` override is a stored old-shape row: no door admits the shape on 19.
+    await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
     await closedOnBothDoors(b);
   });
 
@@ -318,9 +329,11 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     // lists serve it alone. A dependent package's row of the same name keeps
     // its link on ANOTHER slug, switched off: the body of the name withdraws
     // the form, whatever slug it points at (rule 6).
-    const b = await booted({ views: [container(true)] });
+    // [ADR-0159 D7] The open definition is the base's `form` item (the form its
+    // code ships on 19); the dependent's row is a stored old-shape row.
+    const b = await booted({ forms: [formItem(true)] });
     await b.install(DEPENDENT);
-    await b.saveBeforeTheGate('view', DEPENDENT, viewItem(false, {}, OTHER_SLUG));
+    await b.seedRow('view', NAME, DEPENDENT, viewItem(false, {}, OTHER_SLUG));
     const effective = ((await b.protocol.getMetaItems({ type: 'form' })).items as any[]).filter((f) => f?.name === NAME);
     expect(effective.map((f) => [f._packageId, f.sharing?.publicLink, f.sharing?.allowAnonymous])).toEqual([[BASE, `/forms/${SLUG}`, true]]);
     await closedOnBothDoors(b);
@@ -330,10 +343,12 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
     // The base ships the name in the withdrawing row's own type, so the
     // effective list of that type serves the base's document alone and the
     // dependent's row sits in the per-package layer only.
-    const b = await booted(type === 'form' ? { forms: [formItem(true)] } : { views: [container(true)] });
+    // [ADR-0159 D7] On 19 the base ships the form as a `form` item in both
+    // cases; the dependent's `view` row is a stored old-shape row.
+    const b = await booted({ forms: [formItem(true)] });
     await b.install(DEPENDENT);
     if (type === 'form') await b.seedRow('form', NAME, DEPENDENT, formItem(false));
-    else await b.saveBeforeTheGate('view', DEPENDENT, viewItem(false));
+    else await b.seedRow('view', NAME, DEPENDENT, viewItem(false));
     // The premise, for `view`: the effective read serves the base's open
     // form alone, and the withdrawing row sits in the per-package layer only.
     // (A dependent's `form` row under the base's name is sealed at the write
@@ -369,7 +384,7 @@ describe('[ADR-0159 D6] the form doors read both types: a withdrawal in either c
   it('pin 7 — replacement across the types: a `view` override with no link over an open authored `form` item closes the address (ablate: the cross-type resolution of D5)', async () => {
     const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
-    await b.saveBeforeTheGate('view', PAIR, viewItem(null, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(null, overrides));
     await closedOnBothDoors(b);
   });
 
@@ -441,9 +456,10 @@ describe('[ADR-0159 D5] the `form` writes: the old-shape row goes with the save;
   };
 
   it('a `form` save at a package removes that package\'s old-shape row of the name, in the same write', async () => {
-    const b = await booted({ views: [container(true)] });
+    const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
-    await b.saveInto('view', PAIR, viewItem(true, { ...overrides, label: 'Old shape' }));
+    // [ADR-0159 D7] The pair's old-shape row is stored as an 18 save left it.
+    await b.seedRow('view', NAME, PAIR, viewItem(true, { ...overrides, label: 'Old shape' }));
     expect((await storedViews(b)).length).toBe(1);
     await b.saveInto('form', PAIR, formItem(true, { ...overrides, label: 'New type' }));
     expect(await storedViews(b)).toEqual([]);
@@ -574,12 +590,14 @@ describe('[ADR-0159 D6, D5] the `form` half of the layer, served rows only, and 
   it('pin 2b — the `form` half alone: the base authors the form switched off with its link kept, and a dependent\'s old-shape row of the name stands open on that link (ablate: the `form` half of the layer)', async () => {
     const b = await booted({ forms: [formItem(false)] });
     await b.install(DEPENDENT);
-    await b.saveBeforeTheGate('view', DEPENDENT, viewItem(true));
-    // The premise: the open old shape is a candidate, and the only body that
-    // withdraws the name is the base's `form` item: no `view` body does.
-    expect(await servedAt(b)).toEqual(expect.arrayContaining([[BASE, false], [DEPENDENT, true]]));
+    await b.seedRow('view', NAME, DEPENDENT, viewItem(true));
+    // The premise: the only body that withdraws the name is the base's `form`
+    // item: no `view` body does. [ADR-0159 D7] On 19 the projection serves no
+    // content, so the open old shape is no served `form` candidate, and the
+    // served `view` list holds lists only.
+    expect(await servedAt(b)).toEqual([[BASE, false]]);
     const views = ((await b.protocol.getMetaItems({ type: 'view' })).items as any[]).filter((v) => v?.name === NAME);
-    expect(views.map((v) => v.config?.sharing?.allowAnonymous)).toEqual([true]);
+    expect(views).toEqual([]);
     await closedOnBothDoors(b);
   });
 
@@ -714,11 +732,14 @@ describe('[ADR-0159 D5, D6 rule 9, card ② items 2, 5 and 7] the `form` write d
     await closedOnBothDoors(b);
   });
 
-  it('an old-shape `view` write on a taken slug still saves as before', async () => {
+  it('an old-shape `view` write on a taken slug is refused for its shape, never as a taken address, and nothing is stored (ADR-0159 D7)', async () => {
     const b = await booted({ forms: [formItem(true)] });
     await b.install(DEPENDENT);
-    await expect(b.saveInto('view', DEPENDENT, viewItem(true, { name: SECOND }, SLUG), SECOND)).resolves.toBeUndefined();
-    expect((await rawRows(b, 'view', SECOND, DEPENDENT)).length).toBe(1);
+    // [ADR-0159 D7] On 19 the `view` door admits no form: the write is refused
+    // by the spec check, not by the address check a `form` write meets.
+    const err = await failure(b.protocol.saveMetaItem({ type: 'view', name: SECOND, packageId: DEPENDENT, mode: 'draft', item: viewItem(true, { name: SECOND }, SLUG) }));
+    expect([err?.status, err?.code]).toEqual([422, 'INVALID_METADATA']);
+    expect(await rawRows(b, 'view', SECOND, DEPENDENT)).toEqual([]);
   });
 
   it('publish — a `form` draft left open on an address another form took after the draft was saved is refused 409 FORM_ADDRESS_TAKEN, naming both forms, and nothing is promoted', async () => {
@@ -809,7 +830,7 @@ describe('[ADR-0159 D5] a `form` save, reset and delete: the old-shape row of th
     const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
     await b.saveInto('form', PAIR, formItem(false, overrides));
-    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
     expect((await rawRows(b, 'view', NAME, PAIR)).length).toBe(1);
     await b.protocol.deleteMetaItem({ type: 'form', name: NAME, packageId: PAIR });
     expect(await rawRows(b, 'form', NAME, PAIR)).toEqual([]);
@@ -818,10 +839,10 @@ describe('[ADR-0159 D5] a `form` save, reset and delete: the old-shape row of th
   });
 
   it('a `form` delete at the pair removes the pair\'s old-shape row of the name', async () => {
-    const b = await booted({ views: [container(true)] });
+    const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
     await b.saveInto('form', PAIR, formItem(false, overrides));
-    await b.saveInto('view', PAIR, viewItem(false, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
     expect((await rawRows(b, 'view', NAME, PAIR)).length).toBe(1);
     await b.protocol.deleteMetaItem({ type: 'form', name: NAME, packageId: PAIR });
     expect(await rawRows(b, 'form', NAME, PAIR)).toEqual([]);
@@ -833,7 +854,7 @@ describe('[ADR-0159 D5] a `form` save, reset and delete: the old-shape row of th
     const b = await booted({});
     await b.install(PAIR);
     await pairShipsNote(b);
-    await b.saveBeforeTheGate('view', PAIR, intakeContainer(NOTE_OBJECT, NOTE_SLUG), 'intake');
+    await b.seedRow('view', 'intake', PAIR, intakeContainer(NOTE_OBJECT, NOTE_SLUG));
     const [before] = await rawRows(b, 'view', 'intake', PAIR);
     expect(JSON.parse(before.metadata).formViews?.contact).toBeDefined();
     await b.saveInto('form', PAIR, noteForm(false), NOTE_FORM);
@@ -881,9 +902,9 @@ describe('[ADR-0159 D5] a `form` save, reset and delete: the old-shape row of th
   });
 
   it('a `form` write that fails leaves both rows as they were', async () => {
-    const b = await booted({ views: [container(true)] });
+    const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
-    await b.saveInto('view', PAIR, viewItem(true, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(true, overrides));
     const view = await rawRows(b, 'view', NAME, PAIR);
     await b.protocol.saveMetaItem({ type: 'form', name: NAME, packageId: PAIR, mode: 'draft', item: formItem(false, overrides) });
     // The old-shape row's removal, the second write of the transaction, fails.
@@ -936,27 +957,30 @@ describe('[ADR-0159 card ② item 2, D5, ADR-0029 D9.2a] the `/meta/form` read: 
   // taken here, once, and each test's budget is for its own reads.
   beforeAll(async () => {
     const b = await booted({});
-    await b.seedRow('view', NAME, null, viewItem(true));
+    // A stored list: the served by-name `view` read serves lists only on 19 (ADR-0159 D7).
+    await b.seedRow('view', NAME, null, LIST);
     expect((await b.meta('view', NAME, holder)).status).toBe(200);
   });
 
-  it('a caller refused a form\'s document at `/api/v1/meta/view/NAME` is refused it at `/api/v1/meta/form/NAME`; its holder is served both', async () => {
+  it('a stored old-shape item of the form\'s name, gated by an audience, is served on neither `/api/v1/meta/view/NAME` nor `/api/v1/meta/form/NAME`, to a stranger or to its holder (ADR-0159 D7)', async () => {
     // A view item's own audience gate travels with the form it projects. On
     // this tree only a row at rest carries one on a form (the `view` write
     // door refuses an item-level `requiredPermissions`, and a form body
     // declares none), so the row is seeded as stored.
     const b = await booted({});
     await b.seedRow('view', NAME, null, viewItem(true, { requiredPermissions: [CAP] }));
-    const view = await b.meta('view', NAME, stranger);
-    const form = await b.meta('form', NAME, stranger);
-    expect(view.status, JSON.stringify(view.body)).toBe(403);
-    expect([form.status, form.body?.error?.code ?? form.body?.code]).toEqual([view.status, view.body?.error?.code ?? view.body?.code]);
-    expect(JSON.stringify(form.body)).not.toContain('Contact us');
-    // CONTROL: the holder reads both.
-    expect((await b.meta('view', NAME, holder)).status).toBe(200);
-    const served = await b.meta('form', NAME, holder);
-    expect(served.status, JSON.stringify(served.body)).toBe(200);
-    expect(JSON.stringify(served.body)).toContain('Contact us');
+    // [ADR-0159 D7] On 19 the served `view` read holds lists only and the
+    // projection serves no content: the stored item is served on neither read,
+    // and the stranger learns no more than the holder.
+    const code = (a: Answer) => a.body?.error?.code ?? a.body?.code;
+    for (const caller of [stranger, holder]) {
+      const view = await b.meta('view', NAME, caller);
+      const form = await b.meta('form', NAME, caller);
+      expect([view.status, code(view)], JSON.stringify(view.body)).toEqual([404, 'RESOURCE_NOT_FOUND']);
+      expect([form.status, code(form)]).toEqual([view.status, code(view)]);
+      expect(JSON.stringify(view.body)).not.toContain('Contact us');
+      expect(JSON.stringify(form.body)).not.toContain('Contact us');
+    }
   });
 
   it('one definition per address: a package-less stored `form` row over a base that ships the form as an old shape is listed once, at the base\'s address, with the row\'s body (D5 served-row order)', async () => {
@@ -1036,25 +1060,28 @@ describe('[ADR-0159 D5] the old shapes answer what they answered before the type
     for (const engine of engines) await engine.destroy().catch(() => {});
   });
 
-  it('a stack that authors the three old shapes: `GET /api/v1/meta/view` answers exactly the fixture, and each form is also served as a `form` item of the same name', async () => {
+  it('a stack that authors the three old shapes: `GET /api/v1/meta/view` serves the fixture\'s lists only, and no form is served as a `form` item (ADR-0159 D7)', async () => {
     const b = await boot(threeShapes());
     engines.push(b.engine);
-    await b.saveInto('view', undefined, { ...viewItem(true, {}, 'standalone-37086'), name: STANDALONE }, STANDALONE);
+    // [ADR-0159 D7] The standalone item is a stored old-shape row: no door admits the shape on 19.
+    await b.seedRow('view', STANDALONE, null, { ...viewItem(true, {}, 'standalone-37086'), name: STANDALONE });
     const list = await b.metaList('view');
-    expect(JSON.stringify(wire(list))).toBe(JSON.stringify(wire(BEFORE['meta-view-list'])));
-    const forms = ((await b.protocol.getMetaItems({ type: 'form' })).items as any[]).map((f) => [f.name, f._formDefinedIn]).sort();
-    const viewForms = ((list.body?.items ?? list.body?.data?.items ?? list.body) as any[])
-      .filter((v) => v?.viewKind === 'form').map((v) => [v.name, 'view']).sort();
-    expect(viewForms.length).toBeGreaterThanOrEqual(3);
-    expect(forms).toEqual(viewForms);
+    // [ADR-0159 D7] On 19 the served `view` list holds lists only: the
+    // fixture's answer with its form items (all three of them) left out.
+    const fixture = BEFORE['meta-view-list'];
+    const fixtureForms = (fixture.body.items as any[]).filter((v) => v?.viewKind === 'form');
+    expect(fixtureForms.map((v) => v.name).sort()).toEqual([NAME, `${OBJECT}.form`, STANDALONE].sort());
+    expect(wire(list)).toEqual({ status: fixture.status, body: { type: fixture.body.type, items: (fixture.body.items as any[]).filter((v) => v?.viewKind !== 'form') } });
+    // …and the projection serves no content: none of them is a `form` item.
+    expect((await b.protocol.getMetaItems({ type: 'form' })).items).toEqual([]);
   });
 
-  it('an old-shape form whose `data.object` differs from its container\'s object answers both doors as before, byte-equal on the resolve door (ablate: parse projected items with FormSchema)', async () => {
+  it('an old-shape form in the base\'s code whose `data.object` differs from its container\'s object is served on neither door (ADR-0159 D7)', async () => {
     const b = await boot(otherObjectForm());
     engines.push(b.engine);
-    expect(JSON.stringify(wire(await b.get()))).toBe(JSON.stringify(wire(BEFORE['data-object-resolve'])));
-    const submitted = await b.post();
-    expect([submitted.status, submitted.body?.code]).toEqual([BEFORE['data-object-submit'].status, BEFORE['data-object-submit'].body?.code]);
+    // [ADR-0159 D7] On 19 the projection serves no content: the fixture's
+    // 200 resolve is not served, and nothing is written.
+    await closedOnBothDoors(b);
   });
 });
 
@@ -1070,11 +1097,11 @@ describe('[ADR-0159 D5, ADR-0067 D2 and D3] the undo of a `form` publish puts ba
    * stores its own old-shape row of the name with the form switched off.
    */
   const pairWithItsOwnOldShapeRow = async (canRollBack: boolean): Promise<Booted> => {
-    const b = await boot({ views: [container(true)] }, { canRollBack });
+    const b = await boot({ forms: [formItem(true)] }, { canRollBack });
     engines.push(b.engine);
     expect(engineCanRollBackOf(b)).toBe(canRollBack);
     await b.install(PAIR);
-    await b.saveInto('view', PAIR, viewItem(false, overrides));
+    await b.seedSavedRow('view', NAME, PAIR, viewItem(false, overrides));
     await closedOnBothDoors(b);
     return b;
   };
@@ -1149,12 +1176,12 @@ describe('[ADR-0159 D5, ADR-0067 D2 and D3] the undo of a `form` publish puts ba
   ] as const;
   /** The pair over the base's open container, its own old-shape row of `kind` stored, and the form switched off published from a package draft. */
   const publishedOverTheOldShape = async (shape: (typeof OLD_SHAPE_KINDS)[number]) => {
-    const b = await boot({ views: [container(true)] }, { canRollBack: shape.canRollBack });
+    const b = await boot({ forms: [formItem(true)] }, { canRollBack: shape.canRollBack });
     engines.push(b.engine);
     expect(engineCanRollBackOf(b)).toBe(shape.canRollBack);
     await b.install(PAIR);
     if (shape.ownObject) await pairShipsNote(b);
-    await b.saveBeforeTheGate('view', PAIR, shape.item(), shape.row);
+    await b.seedSavedRow('view', shape.row, PAIR, shape.item());
     await closedOnBothDoors(b, shape.slug);
     const before = await rawRows(b, 'view', shape.row, PAIR);
     expect(before.length).toBe(1);
@@ -1220,7 +1247,7 @@ describe('[ADR-0159 D5, ADR-0067 D2 and D3] the undo of a `form` publish puts ba
   }
 
   it('CONTROL: the revert of a `form` publish that removed no old-shape row removes the form and restores nothing else', async () => {
-    const b = await boot({ views: [container(true)] }, { canRollBack: false });
+    const b = await boot({ forms: [formItem(true)] }, { canRollBack: false });
     engines.push(b.engine);
     await b.install(PAIR);
     await b.protocol.saveMetaItem({ type: 'form', name: NAME, packageId: PAIR, mode: 'draft', item: formItem(false, overrides) });
@@ -1253,10 +1280,10 @@ describe('[ADR-0067 D2] a package publish refused part-way on an engine that can
    * the name with the form switched off.
    */
   const pairOverTheBase = async (): Promise<Booted> => {
-    const b = await boot({ views: [container(true)] });
+    const b = await boot({ forms: [formItem(true)] });
     engines.push(b.engine);
     await b.install(PAIR);
-    await b.saveInto('view', PAIR, viewItem(false, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
     await closedOnBothDoors(b);
     return b;
   };
@@ -1395,7 +1422,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   });
 
   for (const listers of [0, 1, 2] as const) {
-    it(`a package-less form at the environment's own address is served today where the read seats it: with ${listers} package(s) shipping a list of the name, both doors serve it before --apply, it moves into the environment, and both doors serve it after (ablate: read the environment's own address only at the environment)`, async () => {
+    it(`a package-less form at the environment's own address: with ${listers} package(s) shipping a list of the name, both doors answer 404 before --apply (the stored old-shape overlay closes its address, ADR-0159 D7), it moves into the environment, and both doors serve it after (ablate: read the environment's own address only at the environment)`, async () => {
       const b = await booted({});
       for (let i = 0; i < listers; i++) {
         b.engine.registerApp({
@@ -1406,16 +1433,18 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
       await b.engine.syncSchemas();
       await b.seedRow('view', NAME, null, viewItem(true));
       const doors = async () => [answered(await b.get()), answered(await b.post())];
-      const answers = await doors();
-      expect(answers[0]![0]).toBe(200);
-      expect(answers[1]![0]).not.toBe(404);
+      // [ADR-0159 D6 rules 10 and 11, D7] On 19 the stored old-shape overlay of
+      // the name serves no content and closes the address.
+      expect(await doors()).toEqual([[404, 'FORM_NOT_FOUND'], [404, 'FORM_NOT_FOUND']]);
       const result = await apply(b);
       expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.destination?.kind])).toEqual([
         [{ kind: 'environment' }, 'move', 'environment_form'],
       ]);
       expect(result).toMatchObject({ applied: true });
       expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId ?? null])).toEqual([[NAME, 'form', null]]);
-      expect(await doors()).toEqual(answers);
+      const after = await doors();
+      expect(after[0]![0]).toBe(200);
+      expect(after[1]![0]).not.toBe(404);
     });
   }
 
@@ -1526,7 +1555,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   it('the switched-off form in a record-form slot, the stored twin: moved with its switch, not listed for removal, closed before and after (ablate: judge "public" by `sharing.enabled === true`)', async () => {
     const b = await booted({ views: [baseDefaultForm(sharing(true))] });
     await b.install(PAIR);
-    await b.saveBeforeTheGate('view', PAIR, slotItem(switchedOff, overrides), DFORM);
+    await b.seedRow('view', DFORM, PAIR, slotItem(switchedOff, overrides));
     await closedOnBothDoors(b);
     const result = await apply(b);
     expect(result.applied).toBe(true);
@@ -1541,7 +1570,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
       const b = await booted({ views: [baseDefaultForm(sharing(true))] });
       if (shape === 'a `.custom` override') {
         await b.install(PAIR);
-        await b.saveBeforeTheGate('view', PAIR, slotItem(null, overrides), DFORM);
+        await b.seedRow('view', DFORM, PAIR, slotItem(null, overrides));
       } else {
         await b.seedRow('view', DFORM, null, slotItem(null));
       }
@@ -1560,7 +1589,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
       const b = await booted({ views: [container(true)] });
       if (shape === 'a `.custom` switch-only override') {
         await b.install(PAIR);
-        await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+        await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
       } else {
         await b.seedRow('view', OBJECT, null, { name: OBJECT, ...container(false) });
       }
@@ -1581,7 +1610,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   it('a `.custom` view override that withdraws a form the base ships as a `form` item: moved into the pair as that form\'s declared override, written as the pair\'s own row and not as an edit of the shipped item, closed before and after (ablate: judge the declared override\'s write as an override of the shipped item)', async () => {
     const b = await booted({ forms: [formItem(true)] });
     await b.install(PAIR);
-    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
     await closedOnBothDoors(b);
     const result = await apply(b);
     expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId, w.destination.kind])).toEqual([[NAME, 'form', PAIR, 'pair_override']]);
@@ -1593,7 +1622,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   it('the fold keeps the served body and only narrows: an open override in the pair beside a package-less row that withdraws the form is closed before and after, and the destination keeps its link with the switch off (ablate: the carry of the folded row\'s switch)', async () => {
     const b = await booted({ views: [container(true)] });
     await b.install(PAIR);
-    await b.saveBeforeTheGate('view', PAIR, viewItem(true, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(true, overrides));
     await b.seedRow('view', NAME, null, viewItem(false));
     await closedOnBothDoors(b);
     const result = await apply(b);
@@ -1615,12 +1644,12 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     await closedOnBothDoors(b);
   });
 
-  it('the fold, the writable-base twin: a writable package\'s own open row beside a package-less row that withdraws the form is open before and closed after, and the report names it newly closed (ablate: the report\'s line for a newly closed form)', async () => {
+  it('the fold, the writable-base twin: a writable package\'s own open row beside a package-less row that withdraws the form is closed before (the stored old-shape overlay of the name closes the address, ADR-0159 D7) and after, and the report names it newly closed (ablate: the report\'s line for a newly closed form)', async () => {
     const b = await booted({});
     await b.install(DEPENDENT);
-    await b.saveInto('view', DEPENDENT, viewItem(true));
+    await b.seedRow('view', NAME, DEPENDENT, viewItem(true));
     await b.seedRow('view', NAME, null, viewItem(false));
-    await openOnBothDoors(b);
+    await closedOnBothDoors(b);
     const result = await apply(b);
     expect(result.census.forms.filter((f: any) => f.form === NAME)).toEqual([expect.objectContaining({
       address: { kind: 'package', packageId: DEPENDENT }, outcome: 'move', newlyClosed: true,
@@ -1658,12 +1687,12 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     await closedOnBothDoors(b);
   });
 
-  it('the retired form and its successor on one address: both rows are moved as written, not through the `form` save door, the successor answers before and after, and the report names the pair (ablate: move the rows through the `form` save door)', async () => {
+  it('the retired form and its successor on one address: both rows are moved as written, not through the `form` save door, the successor answers 404 before (the stored old-shape overlay closes its address, ADR-0159 D7) and is served after, and the report names the pair (ablate: move the rows through the `form` save door)', async () => {
     const b = await booted({});
     const RETIRED = `${OBJECT}.retired`;
     await b.seedRow('view', RETIRED, null, { ...viewItem(false), name: RETIRED, label: 'Retired' });
     await b.seedRow('view', NAME, null, viewItem(true));
-    await openOnBothDoors(b);
+    await closedOnBothDoors(b);
     const result = await apply(b);
     expect(result.census.sharedSlugs).toEqual([{ slug: SLUG, forms: [RETIRED, NAME].sort() }]);
     expect(result.written.map((w: any) => [w.form, w.row.type, w.row.packageId ?? null]).sort()).toEqual([[NAME, 'form', null], [RETIRED, 'form', null]].sort());
@@ -1676,7 +1705,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   it('all or nothing: with a row that holds the upgrade stored beside movable rows, --apply writes nothing, every stored row byte-equal, and both doors answer the same before and after (ablate: move what can be moved and report the rest)', async () => {
     const b = await booted({ views: [container(true)] });
     await b.install(PAIR);
-    await b.saveBeforeTheGate('view', PAIR, viewItem(false, overrides));
+    await b.seedRow('view', NAME, PAIR, viewItem(false, overrides));
     const BROKEN = `${OBJECT}.broken`;
     await b.seedRow('view', BROKEN, null, { name: BROKEN, viewKind: 'form', sharing: sharing(true) });
     const before = await allRows(b);
@@ -1689,7 +1718,8 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   });
 
   it('internal record forms are removed, and only those: an unlinked default form in a stored container with a list goes, the container is re-saved with its list byte-equal, the report carries its body (ablate: the base half of the internal test)', async () => {
-    const b = await booted({ views: [{ object: OBJECT, form: fields, formViews: { contact: { ...body(true), data: { provider: 'object', object: OBJECT } } } }] });
+    // [ADR-0159 D7] The open contact form ships as a `form` item; the base's container keeps its unlinked default `form`.
+    const b = await booted({ forms: [formItem(true)], views: [{ object: OBJECT, form: fields }] });
     const LIST_BODY = { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } };
     await b.seedRow('view', OBJECT, null, { name: OBJECT, object: OBJECT, list: LIST_BODY, form: { ...fields, label: 'Edited' } });
     await openOnBothDoors(b);
@@ -1815,7 +1845,7 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     it(`M3 through both doors: no package ships the name, a row bound to the read-only base beside the pair's declared override of it; ${shape}: one \`form\` row in the pair, the override's body kept, and both doors answer as before (ablate: plan the pair's override at the pair's own address)`, async () => {
       const b = await booted({});
       await b.install(PAIR);
-      await b.saveBeforeTheGate('view', PAIR, viewItem(overrideOpen, overrides));
+      await b.seedRow('view', NAME, PAIR, viewItem(overrideOpen, overrides));
       await b.seedRow('view', NAME, BASE, viewItem(boundOpen));
       await closedOnBothDoors(b);
       const result = await apply(b);
