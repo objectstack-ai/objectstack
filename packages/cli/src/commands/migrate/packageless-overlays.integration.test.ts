@@ -46,6 +46,10 @@ import MigratePackagelessOverlays from './packageless-overlays.js';
 import '@objectstack/runtime';
 import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
@@ -189,9 +193,9 @@ async function storedPackages(dbFile: string): Promise<string[]> {
   }
 }
 
-interface RunResult { payload: any; exitCode: number }
+interface RunResult { payload: any; exitCode: number; printed: string }
 
-/** Run the command through oclif and capture its one JSON document. */
+/** Run the command through oclif and capture its one JSON document (and, without `--json`, the lines it prints). */
 async function runJson(argv: string[]): Promise<RunResult> {
   const savedExit = process.exitCode;
   const swallow = ((_chunk: unknown, ...rest: unknown[]) => {
@@ -201,7 +205,7 @@ async function runJson(argv: string[]): Promise<RunResult> {
   }) as typeof process.stdout.write;
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(swallow);
   vi.spyOn(process.stderr, 'write').mockImplementation(swallow);
-  vi.spyOn(console, 'log').mockImplementation(() => {});
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   let thrownExit: number | undefined;
@@ -215,7 +219,8 @@ async function runJson(argv: string[]): Promise<RunResult> {
     const out = stdout.mock.calls.map((c) => String(c[0])).join('').trim();
     let payload: any;
     try { payload = JSON.parse(out); } catch { payload = { unparsed: out.slice(-400) }; }
-    return { payload, exitCode: thrownExit ?? (process.exitCode as number | undefined) ?? 0 };
+    const printed = log.mock.calls.map((c) => c.map(String).join(' ')).join('\n');
+    return { payload, exitCode: thrownExit ?? (process.exitCode as number | undefined) ?? 0, printed };
   } finally {
     process.exitCode = savedExit;
     vi.restoreAllMocks();
@@ -425,6 +430,15 @@ describe('os migrate packageless-overlays: a package-less view container', () =>
     ]);
     expect(preview.payload.movable).toBe(0);
     expect(preview.payload.left).toBe(1);
+
+    // The printed remedy orders the container row's delete after the protocol-19 switch moves its form members.
+    const text = await runJson(['--database-url', `file:${db}`]);
+    expect(text.exitCode).toBe(0);
+    const line = text.printed.split('\n').find((l) => l.includes(`view "${CONTAINER}"`)) ?? text.printed.slice(-600);
+    expect(line).toContain('it is a view container');
+    expect(line).toContain(
+      'then, only once `os migrate protocol --to 19 --apply` has moved its form members, delete this row with a delete naming no package.',
+    );
 
     const { payload, exitCode } = await runJson(['--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
