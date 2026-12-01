@@ -54,7 +54,8 @@
 - 席只裁路由(拆并延、归区;区边界扩、缩、并、释放,重写租约表为记);改可见行为或解读 ADR 照 SKILL.md〈升级与决策〉呈维护者。
 - 卡碰租约外文件 ⇒ 区交席位,⛔ 不留卡等维护者;席三选一:扩区;该区只认领此卡(文件级 `File surface:`,`check-handover.mjs --inflight` 复查);转他席。⛔ 不呈维护者、不起评审,只留否决窗口。
 - 租约外是共享热文件(如 `packages/core`)⇒ 默认逐卡认领、租约路径不动。
-- 两卡排同一超 2,000 行源文件 ⇒ 席立其纯移动拆分卡(`Blocked-by:` 其上 open PR),排队卡随后;拆分 PR 连上限登记 `facade-delegation-registry.json`。
+- 两卡排同一超 2,000 行源文件 ⇒ 席立其拆分卡(`Blocked-by:` 其上 open PR),排队卡随后;目标为状态归属形:各模块自有状态、构造器只收窄依赖,原文件成组合根、公开方法一行委托,无 host 块,签名与文档注释不写两份。
+- 拆分先出席审过的状态归属图(每字段写者与读者),再一状态簇一 PR、带行为测试;纯移动 facade 形仅凭维护者明令,已成 facade 的文件其 `facade-delegation-registry.json` 行照留。
 - 仅呈维护者选项组过独立评审(档位照 `decision-analysis.md`),多卡一批;席自裁 ⛔ 不起评审,自读码。均带 `Prior rulings read:` 行,开工前呈 ⛔ 不在施工中途。
 - 席信箱只收:待裁、待落地受管 PR、跨区冲突、阻塞、交接完成;安全照 `security-findings.md`。
 - 线程约 150k 即在干净点轮换,⛔ 不在 L1/L2 中途;交接写 `/mnt/project-files/<席>/handover-<区>.md`。
