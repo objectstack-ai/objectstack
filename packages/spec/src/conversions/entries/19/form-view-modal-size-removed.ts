@@ -36,12 +36,14 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  * entry serves stored-row rehydration, assembled artifacts and
  * `os migrate meta --from 18`. Idempotent by construction (`stripKeys`).
  *
- * Applies AFTER `view-forms-to-form-items` (ADR-0159 D7, #37112), which hands
- * every form a source or an artifact authors in `views[]` to `forms[]`, where
+ * Applies AFTER `view-forms-to-form-items` (ADR-0159 D7, #37112), which, over
+ * sources only, hands every form it moves from `views[]` to `forms[]`, where
  * this entry deletes the key. Over sources the result is the one this entry
- * gave alone; the notice names the address the form stands at on 19. A stored
- * `view` row never takes the move (`stored.ts`), so over one this entry still
- * deletes the key from the form where the row holds it.
+ * gave alone; the notice names the address the form stands at on 19. Neither
+ * a stored `view` row (`STORED_ROWS_NOT_REWRITTEN`, `stored.ts`) nor an
+ * artifact (`TYPE_MOVES_NOT_REPLAYED_HERE`, the artifact forward door) takes
+ * the move, so over those this entry still deletes the key from the form
+ * where the view holds it.
  *
  * Its D3 entry is `ui-form-view-modal-size-retired`.
  */

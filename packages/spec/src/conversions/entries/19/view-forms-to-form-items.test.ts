@@ -250,8 +250,12 @@ describe(ID, () => {
     it('a stored translation row keeps the `_views` tail its stored form is read through', () => {
       const row = { locale: 'zh-CN', objects: { fmv_case: { _views: { closed: { title: '已关闭', submitBehavior: { mode: 'message' } } } } } };
       expect(applyConversionsToStoredItem('translation', structuredClone(row))).toEqual(row);
-      // Ablation: the same bundle through the whole table moves the tail to `forms`.
-      const moved = applyConversions({ translations: [{ 'zh-CN': structuredClone(row) }] }, { includeRetired: true }) as Record<string, any>;
+      // Ablation: the same bundle through the whole table, beside the `form`
+      // item of that name, moves the tail to `forms`.
+      const moved = applyConversions(
+        { forms: [{ name: 'fmv_case.closed', object: 'fmv_case', type: 'simple', sections: SECTIONS }], translations: [{ 'zh-CN': structuredClone(row) }] },
+        { includeRetired: true },
+      ) as Record<string, any>;
       expect(JSON.stringify(moved.translations)).toContain('"fmv_case.closed"');
     });
   });
@@ -300,6 +304,38 @@ describe(ID, () => {
       const hop19 = result.hops.find((h) => h.toMajor === 19)!;
       expect(new Set(hop19.applied.map((a) => a.conversionId))).toEqual(new Set([ID, 'translation-view-form-tails-to-forms']));
       expect(hop19.todos.map((t) => t.id)).toEqual(expect.arrayContaining(['view-forms-move-to-form-type', 'translation-form-tails-move-to-forms']));
+    });
+
+    it('the tails of a form the move left in a view, and of a record form it deleted, stay under `_views` with a TODO each', () => {
+      const TAILS_ID = 'translation-view-form-tails-to-forms';
+      const tails = () => ALL_CONVERSIONS.find((c) => c.id === TAILS_ID)!;
+      const stack = {
+        views: [{
+          object: 'fmv_case',
+          // Deleted: an internal record form.
+          form: { type: 'simple', sections: SECTIONS },
+          // Left in place: a `data` binding that is not a plain object provider.
+          formViews: { odd: { type: 'simple', data: { provider: 'api', read: { url: '/x' } }, sections: SECTIONS } },
+        }],
+        translations: [{ 'zh-CN': { objects: { fmv_case: { _views: { odd: { title: '异常' }, form: { title: '新建' } } } } } }],
+      };
+      const moved = move(stack);
+      expect(formsOf(moved.stack)).toEqual([]);
+      const todos: ConversionTodoDetail[] = [];
+      const edits: string[] = [];
+      const out = tails().apply(moved.stack, (d) => edits.push(d.path), { reportTodo: (t) => todos.push(t) }) as Record<string, any>;
+      expect(edits).toEqual([]);
+      expect(out.translations[0]['zh-CN']).toEqual(stack.translations[0]['zh-CN']);
+      expect(todos.map((t) => t.path)).toEqual([
+        'translations[0].zh-CN.objects.fmv_case._views.odd',
+        'translations[0].zh-CN.objects.fmv_case._views.form',
+      ]);
+      expect(todos[0]!.reason).toContain("'fmv_case.odd' still stands in `views[]`");
+      expect(todos[1]!.reason).toContain("No `forms[]` item of this stack is named 'fmv_case.form'");
+      // Ablation: read the stack as if both were `form` items, and both move.
+      const asItems = { ...moved.stack, forms: [{ name: 'fmv_case.odd' }, { name: 'fmv_case.form' }], views: [] };
+      const both = tails().apply(asItems, () => undefined, {}) as Record<string, any>;
+      expect(Object.keys(both.translations[0]['zh-CN'].forms)).toEqual(['fmv_case.odd', 'fmv_case.form']);
     });
 
     it('the migrated stack is accepted at the protocol-19 door', () => {

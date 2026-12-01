@@ -29,7 +29,12 @@
  * ({@link formOverrideBaseRemedy}), worded once: remove the item — a record
  * form's layout belongs to the object's `fieldGroups`, and no address depends
  * on an override of a form the base does not ship — or correct the name.
- * `os validate` prints it beside the gate's refusal of a `form` override.
+ * When the gate refuses a `form` override at
+ * {@link FORM_OVERRIDE_BASE_RULE_GRADE}, the walk's row carries this rule id
+ * and the remedy beside the door's verbatim `message`, and `os validate`'s
+ * text face prints the remedy and `rule: form-override-base-ships-no-form`
+ * (with its `os explain` pointer) in place of the gate's generic exit, which
+ * would keep the override as the pair's own `form` item.
  */
 
 import { projectViewForms } from '@objectstack/spec/ui';

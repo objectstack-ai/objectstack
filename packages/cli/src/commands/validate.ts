@@ -92,7 +92,7 @@ import { findNamespaceObjectNameRefusals } from '../utils/namespace-object-names
 import { findNamespaceAddressLiteralRefusals } from '../utils/namespace-address-literals.js';
 // [ADR-0146 D2, #28410] The override write gate's author-time half: the publish
 // door's own judge, walked over the artifact's packages.
-import { findOverrideDeclarationRefusals } from '../utils/override-declarations.js';
+import { findOverrideDeclarationRefusals, overrideRefusalLine } from '../utils/override-declarations.js';
 import { findExtensionFieldSuffixRefusals } from '../utils/extension-field-suffix.js';
 import { findExtensionArrangementRefusals } from '../utils/extension-arrangement.js';
 // [ADR-0146 D10, second rule] The field-patch target check's walk; the verdict
@@ -854,8 +854,13 @@ export default class Validate extends Command {
         const n = overrideRefusals.length;
         console.log('');
         printError(`The publish door would refuse ${n} item${n > 1 ? 's' : ''} under the override write gate (ADR-0146 D2)`);
+        // [ADR-0159 D7-b] A `form` override whose base ships no form prints
+        // D7-b's remedy (remove the item, or correct the name) and the lint
+        // rule that explains it, in place of the gate's generic exit, which
+        // would keep it as the pair's own `form` item. `--json` carries the
+        // door's `message` verbatim beside `lintRule` and `remedy`.
         printBulletList(
-          overrideRefusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
+          overrideRefusals.map((r) => overrideRefusalLine(r)),
           { noun: 'override refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);

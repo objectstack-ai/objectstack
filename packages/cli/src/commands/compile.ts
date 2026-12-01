@@ -94,7 +94,7 @@ import { findNamespaceAddressLiteralRefusals } from '../utils/namespace-address-
 import { judgePicklistReferences, picklistRefusalHeading, printPicklistReferenceNotices } from '../utils/picklist-references.js';
 // [ADR-0146 D2, #28643] The override write gate — the walk `os validate` step
 // 3a-iii runs, over the publish door's own judge (`judgeOverrideWrite`).
-import { findOverrideDeclarationRefusals } from '../utils/override-declarations.js';
+import { findOverrideDeclarationRefusals, overrideRefusalLine } from '../utils/override-declarations.js';
 // [ADR-0146 D10, #28727] The `__c` extension-field reservation — the walk
 // `os validate` step 3a-iv runs, over the save and install doors' own judge
 // (`judgeExtensionFieldSuffix`).
@@ -905,7 +905,7 @@ export default class Compile extends Command {
         console.log('');
         printError(`The publish door would refuse ${n} item${n > 1 ? 's' : ''} under the override write gate (ADR-0146 D2)`);
         printBulletList(
-          overrideRefusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
+          overrideRefusals.map((r) => overrideRefusalLine(r)),
           { noun: 'override refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);

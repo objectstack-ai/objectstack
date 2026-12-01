@@ -9,15 +9,20 @@
  *    container, read through the projection): both admit the pair's declared
  *    override;
  *  - the base ships no form of that name in either type (a list only): both
- *    refuse it at `declared_package_ships_no_such_item`, in the same words.
+ *    refuse it at `declared_package_ships_no_such_item`, in the same words,
+ *    and validate's row adds D7-b's remedy under the lint rule that explains
+ *    it (`form-override-base-ships-no-form`), which `os validate` prints in
+ *    place of the gate's generic exit.
  *
  * The door half is the real one: `ObjectStackProtocolImplementation#
  * overrideWriteVerdict` over an engine the base is registered on and the
  * pair installed beside, as a publish asks it. The validate half is
  * `findOverrideDeclarationRefusals` over an artifact carrying both packages.
  *
- * Ablation: drop the walk's projection leg (`projectedForms` out of
+ * Ablation: drop the walk's projection leg (`shippedForms` out of
  * `shipped`) → the first case goes red, validate refusing what the door admits.
+ * Drop the remedy branch in `findOverrideDeclarationRefusals` → the second
+ * case goes red on `lintRule` and `remedy`.
  */
 
 import { afterAll, describe, expect, it } from 'vitest';
@@ -30,6 +35,8 @@ import {
   SysMetadataHistoryObject,
   SysMetadataObject,
 } from '@objectstack/metadata-core';
+
+import { FORM_OVERRIDE_BASE_SHIPS_NO_FORM, formOverrideBaseRemedy } from '@objectstack/lint';
 
 import { findOverrideDeclarationRefusals } from './override-declarations.js';
 
@@ -107,5 +114,8 @@ describe('#37112 validate and the publish door agree on a form override over an 
       ['packages[1].manifest.forms[0]', 'declared_package_ships_no_such_item', PAIR],
     ]);
     expect(rows[0]!.message).toBe(door.message);
+    expect(rows[0]!.lintRule).toBe(FORM_OVERRIDE_BASE_SHIPS_NO_FORM);
+    expect(rows[0]!.remedy).toBe(formOverrideBaseRemedy(NAME, BASE));
+    expect(rows[0]!.remedy).toMatch(/^Remove the item: .* Or correct the name/);
   });
 });

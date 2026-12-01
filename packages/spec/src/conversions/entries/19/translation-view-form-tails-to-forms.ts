@@ -2,6 +2,7 @@
 
 import type { ConversionApplication, ConversionContext, MetadataConversion } from '../../types.js';
 import { mapCollection } from '../../walk.js';
+import { projectViewForms } from '../../../ui/view.zod.js';
 import { type Dict, isDict } from '../shared.js';
 
 /**
@@ -15,6 +16,22 @@ import { type Dict, isDict } from '../shared.js';
  * `forms['OBJECT.KEY']`, the address the translator reads first today. `KEY`
  * is the bare key the translator writes (`viewTranslationKey` strips the
  * `OBJECT.` prefix); a key already written with the prefix keeps it.
+ *
+ * **Only the tails of a form that is a `form` item now.** It runs after the
+ * stack move and reads the stack it left: a tail moves when `forms[]` holds an
+ * item of its name and no `views[]` body still projects a form of that name
+ * (`projectViewForms`, D5). A form kept in a view is translated by
+ * `translateView`, which reads `_views` and never `forms`, so moving its tails
+ * would take its title and thank-you panel from `/meta/view` and the public
+ * form door. Two cases are left in place and listed through the TODO channel:
+ *   - the form still stands in `views[]` (the stack move left it there: a
+ *     disagreeing binding, a non-object `data`, a foreign key, a taken name,
+ *     an unreadable body): its tails move with it, by hand;
+ *   - no `forms[]` item of this stack carries the name: the stack move
+ *     deleted it as an internal record form (delete the tail), or the form
+ *     belongs to another package (move the tail when that form moves).
+ * Left in place loses nothing: `translateForm` reads `forms` first and these
+ * `_views` tails after it.
  *
  * ⛔ `label` and `description` under `_views.KEY` are NOT moved: a list
  * carries them too, and the key alone cannot tell the two apart (D8). `os
@@ -31,9 +48,10 @@ import { type Dict, isDict } from '../shared.js';
  *
  * Both authored shapes are walked, as `translation-component-submit-label-removed`
  * does: a bundle entry (locale → data map) and a bare item (groups at the top
- * level, the shape a stored `translation` row replays through). A move inside
- * one row: the seam that replays stored rows replays this entry too, and the
- * translator's answer for every form is the same before and after.
+ * level). ⛔ Not replayed at rest: the stored seam (`STORED_ROWS_NOT_REWRITTEN`)
+ * and the artifact door (`TYPE_MOVES_NOT_REPLAYED_HERE`) both refuse this id by
+ * name, so it runs only in the protocol 19 run of `os migrate meta` over
+ * sources.
  *
  * **Retired from the load path from day one**, as the stack move is. Idempotent
  * by construction: a second run finds no form tail under `_views`.
@@ -49,10 +67,27 @@ function formNameOf(object: string, key: string): string {
   return key.startsWith(`${object}.`) ? key : `${object}.${key}`;
 }
 
+/** Where a form of this name stands in the stack the move left. */
+type FormStanding = 'form-item' | 'in-view' | 'none';
+
+/** The names `forms[]` holds and the names `views[]` bodies still project (D5). */
+function formStandingOf(stack: Dict): (name: string) => FormStanding {
+  const items = new Set<string>();
+  for (const f of Array.isArray(stack.forms) ? stack.forms : []) {
+    if (isDict(f) && typeof f.name === 'string') items.add(f.name);
+  }
+  const inViews = new Set<string>();
+  for (const v of Array.isArray(stack.views) ? stack.views : []) {
+    for (const form of projectViewForms(v).forms) inViews.add(form.name);
+  }
+  return (name) => (inViews.has(name) ? 'in-view' : items.has(name) ? 'form-item' : 'none');
+}
+
 function moveTails(
   data: Dict,
   path: string,
   emit: (detail: ConversionApplication) => void,
+  standing: (name: string) => FormStanding,
   context?: ConversionContext,
 ): Dict {
   if (!isDict(data.objects)) return data;
@@ -71,6 +106,21 @@ function moveTails(
       const name = formNameOf(object, key);
       const at = `${path}.objects.${object}._views.${key}`;
       const to = `${path}.forms['${name}']`;
+      const stands = standing(name);
+      if (stands !== 'form-item') {
+        const tails = Object.fromEntries(FORM_TAILS.filter((t) => entry[t] !== undefined).map((t) => [t, entry[t]]));
+        context?.reportTodo?.({
+          path: at,
+          from: JSON.stringify(tails),
+          reason: stands === 'in-view'
+            ? `The form '${name}' still stands in \`views[]\`, where its title and thank-you panel are read from this `
+              + `\`_views\` entry. Left in place: when you move the form to \`forms[]\`, move these tails to \`forms['${name}']\`.`
+            : `No \`forms[]\` item of this stack is named '${name}'. Left in place: if the form was an internal record `
+              + 'form the move deleted, delete these tails; if it belongs to another package, move them to '
+              + `\`forms['${name}']\` when that form moves.`,
+        });
+        continue;
+      }
       if (forms[name] !== undefined && !isDict(forms[name])) continue;
       const target: Dict = { ...((forms[name] as Dict | undefined) ?? {}) };
       const left: Dict = { ...entry };
@@ -161,17 +211,19 @@ const translationViewFormTailsToForms: MetadataConversion = {
   summary:
     'a form\'s translation tails leave the view group (ADR-0159 D8): `objects.OBJECT._views.KEY.title` and '
     + '`.submitBehavior` move to `forms[\'OBJECT.KEY\'].title` and `.submitBehavior`, the address the translator '
-    + 'reads first; `label` and `description` stay, because a list carries them too; a tail `forms` already '
-    + 'holds with another value is left in place for the author',
+    + 'reads first, for each form that is a `forms[]` item after the stack move; `label` and `description` stay, '
+    + 'because a list carries them too; the tails of a form still in `views[]` or named by no `forms[]` item, and a '
+    + 'tail `forms` already holds with another value, are left in place for the author',
   apply(stack, emit, context) {
+    const standing = formStandingOf(stack);
     return mapCollection(stack, 'translations', (entry, path) => {
       // Bare data/item shape: the groups sit at the entry's top level.
-      let next = moveTails(entry, path, emit, context);
+      let next = moveTails(entry, path, emit, standing, context);
       // Bundle shape: locale code → data, judged structurally (a dict whose
       // `objects` is a dict), as `translation-component-submit-label-removed`.
       for (const [locale, data] of Object.entries(next)) {
         if (!isDict(data) || !isDict(data.objects)) continue;
-        const moved = moveTails(data, `${path}.${locale}`, emit, context);
+        const moved = moveTails(data, `${path}.${locale}`, emit, standing, context);
         if (moved === data) continue;
         next = next === entry ? { ...entry } : next;
         next[locale] = moved;
@@ -181,6 +233,11 @@ const translationViewFormTailsToForms: MetadataConversion = {
   },
   fixture: {
     before: {
+      // The `form` items the stack move left: only their tails move.
+      forms: [
+        { name: 'tvf_case.intake', object: 'tvf_case', type: 'simple', sections: [{ fields: ['subject'] }] },
+        { name: 'tvf_case.web', object: 'tvf_case', type: 'simple', sections: [{ fields: ['subject'] }] },
+      ],
       translations: [
         {
           // The bundle shape `stack.translations` declares.
@@ -198,6 +255,9 @@ const translationViewFormTailsToForms: MetadataConversion = {
                   all: { label: '全部工单' },
                   // Equal to the value `forms` holds: dropped, and the emptied entry with it.
                   web: { title: '网页表单' },
+                  // No `forms[]` item of the name (a deleted record form, or another
+                  // package's form): left in place, listed as a TODO.
+                  create: { title: '新建工单' },
                 },
               },
             },
@@ -208,7 +268,7 @@ const translationViewFormTailsToForms: MetadataConversion = {
           },
         },
         {
-          // The bare item shape stored `translation` rows replay through.
+          // The bare item shape (groups at the top level).
           name: 'ja_jp',
           locale: 'ja-JP',
           objects: {
@@ -222,6 +282,10 @@ const translationViewFormTailsToForms: MetadataConversion = {
       ],
     },
     after: {
+      forms: [
+        { name: 'tvf_case.intake', object: 'tvf_case', type: 'simple', sections: [{ fields: ['subject'] }] },
+        { name: 'tvf_case.web', object: 'tvf_case', type: 'simple', sections: [{ fields: ['subject'] }] },
+      ],
       translations: [
         {
           'zh-CN': {
@@ -230,6 +294,7 @@ const translationViewFormTailsToForms: MetadataConversion = {
                 _views: {
                   intake: { label: '受理' },
                   all: { label: '全部工单' },
+                  create: { title: '新建工单' },
                 },
               },
             },

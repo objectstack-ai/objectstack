@@ -542,6 +542,10 @@ const NOT_A_GATE: Readonly<Record<string, readonly string[]>> = {
   // stack at all. If this ever grows a comparison against something the author
   // wrote, it becomes a gate that day and moves up to
   // SHARED_NON_REGISTRY_GATES, wired into `compile.ts` too.
+  // [ADR-0159 D7-b] The text line of one override-gate refusal both commands
+  // print (D7-b's remedy for a `form` override whose base ships no form); the
+  // gate is `findOverrideDeclarationRefusals` above.
+  'Formats a refusal row the override gate already returned — judges no input': ['overrideRefusalLine'],
   'Reports a property of the installed platform, derived from no part of the stack — judges no input': [
     'readSpecReleaseChanges',
   ],

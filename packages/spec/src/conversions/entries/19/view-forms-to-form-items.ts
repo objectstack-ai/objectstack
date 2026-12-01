@@ -33,7 +33,9 @@ import { type Dict, isDict } from '../shared.js';
  *    container or item binds (the name's prefix would not equal its `object`,
  *    D3); a `data` binding that is not a plain `{ provider: 'object' }`; a key
  *    a `form` item cannot carry (a view item's audience gate among them,
- *    which a move would drop); a name a `forms[]` item already holds.
+ *    which a move would drop); a name a `forms[]` item already holds, judged
+ *    after the delete arm below, so an internal record form of a taken name
+ *    is deleted rather than left.
  * 2. **Deleted and reported per form** when it is an internal record form,
  *    by ADR-0159 D1's three-part test and ⛔ not by
  *    `form-view-internal-not-loaded`'s `sharing.enabled` test: it sits in a
@@ -65,9 +67,11 @@ import { type Dict, isDict } from '../shared.js';
  * through the TODO channel: the author clears the retired form's link (ruled
  * question 3, this record's reading of "holds").
  *
- * **Retired from the load path from day one.** The move is reached by `os
- * migrate meta --from 18` over sources and by the artifact door. ⛔ It is NOT
- * replayed over stored rows: `applyConversionsToStoredItem` wraps one row in
+ * **Retired from the load path from day one.** The move is reached only by
+ * `os migrate meta --from 18` over sources. ⛔ The artifact forward door
+ * refuses it by name (`TYPE_MOVES_NOT_REPLAYED_HERE`, `@objectstack/metadata-core`):
+ * nothing old-shape moves outside the switch before 19. ⛔ It is NOT
+ * replayed over stored rows either: `applyConversionsToStoredItem` wraps one row in
  * its own type's collection and reads that collection back, so this entry there
  * would drop every form, withdrawals included, out of every stored `view` row.
  * It is on `STORED_ROWS_NOT_REWRITTEN` (`stored.ts`); stored rows move through
