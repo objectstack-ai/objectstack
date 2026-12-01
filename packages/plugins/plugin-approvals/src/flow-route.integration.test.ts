@@ -698,6 +698,42 @@ describe('the approval-ended witness is the content of the body the run ran, dur
     expect('outcome' in (await read(runner, manager)).flow_route).toBe(false);
   });
 
+  it('[N2] a node fanning out to two approval steps opens two requests of one run; the sibling is not where the decided one went', async () => {
+    const svc = newService();
+    const fan = {
+      name: 'witness_fan_out', label: 'Fan out', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        step('a_review', 'A', 'u_mgr'),
+        step('b_review', 'B', 'u_dir'),
+        { id: 'ok', type: 'end', label: 'Ok' },
+      ],
+      // Two unconditional edges out of one node: the engine runs both targets together.
+      edges: [
+        { id: 'f1', source: 'start', target: 'a_review' },
+        { id: 'f2', source: 'start', target: 'b_review' },
+        { id: 'f3', source: 'a_review', target: 'ok', label: 'approve' },
+        { id: 'f4', source: 'b_review', target: 'ok', label: 'approve' },
+      ],
+    };
+    const automation = bootEngine(svc, fan);
+    const first = await submit(automation, fan.name);
+    const opened: any[] = await engine.find('sys_approval_request', {
+      where: { flow_run_id: first.flow_run_id }, context: SYSTEM,
+    } satisfies EngineQueryOptions);
+    // Measured, not assumed: the flow parses and both steps open, pending side by side in ONE run.
+    expect(opened.map((r) => [r.flow_node_id, r.status]).sort()).toEqual([['a_review', 'pending'], ['b_review', 'pending']]);
+    const a = opened.find((r) => r.flow_node_id === 'a_review');
+    const b = opened.find((r) => r.flow_node_id === 'b_review');
+    expect(b.created_at > a.created_at, 'b opened after a, while a was pending').toBe(true);
+
+    await decide(svc, a, 'u_mgr', 'approve');
+    const outcome = (await read(svc, a)).flow_route.outcome;
+    // Read from the opening, b (opened after a opened) would be served as where a's approval went.
+    expect(outcome?.step, 'the sibling opened before a was decided is not a later step').toBeUndefined();
+    expect(outcome?.status).toBe('approved');
+  });
+
   it('CONTROL: a run of the edited body itself, read on a replica that holds that body, serves "ended"', async () => {
     const runner = newService();
     const reader = newService();

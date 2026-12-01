@@ -14906,13 +14906,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * known to have run the armed body, or a run that cannot be read is never
    * "ended": `ended: false` means "not known to have stopped".
    *
-   * "Later" is a later `created_at` in the same run, not a later decision.
-   * The two agree because a run opens its requests one at a time: it is
-   * parked at a request until that request is decided, and a step that could
-   * open a second request beside it (an approval in a `parallel` branch, a
-   * `loop` or a `try_catch` body) is refused at parse, while a `subflow` or
-   * `map` child opens its requests under its own run id
-   * (`approval-route.test.ts` pins both).
+   * "Later" is a request of the same run opened after this one was decided
+   * (`routeOutcome`), not merely after it opened: one node fanning out to two
+   * approval steps over unconditional edges opens two requests of one run
+   * side by side, and the sibling is not where the approval went after this
+   * one (`flow-route.integration.test.ts` pins the fan-out).
    */
   private async attachFlowRoute(
     row: ApprovalRequestRow,

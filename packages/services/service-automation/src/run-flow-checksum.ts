@@ -101,40 +101,49 @@ export function resumeRunFlowChecksum<T extends object>(
 
 /**
  * The checksum the record of run `runId` carries: the run's own stamp on
- * `context` (`null` reads as none, on purpose); for a context with no stamp of
- * this run's (a run parked before the stamp), the identity the suspension a
- * resume consumed pinned, when the record carries one; else none.
+ * `context`, `null` reading as none on purpose. None, too, for a record that
+ * carries the suspension a resume consumed before the run failed (a strand):
+ * an operator can restore that pause and the run goes on, so it has not
+ * stopped for good, and the row's `flow_checksum` there is the pause's pin
+ * for that restore, which need not be the body the run ran (a run that lost
+ * its pinned body and parked again on another is pinned to the other).
  */
 export function runRecordFlowChecksum(
     context: unknown,
     runId: string,
     consumedSuspension?: SuspendedRun,
 ): string | undefined {
-    const own = stampOf(context, runId);
-    if (own) return own.checksum ?? undefined;
-    return consumedSuspension?.runId === runId ? consumedSuspension.flowChecksum : undefined;
+    if (consumedSuspension !== undefined) return undefined;
+    return stampOf(context, runId)?.checksum ?? undefined;
 }
 
 /** What {@link getRunFlowChecksum} reads. */
 export interface RunFlowChecksumHost {
     /** The in-memory run ring, newest last. */
     readonly executionLogs: readonly ExecutionLogEntry[];
-    /** The checksum each ring entry's record carried, keyed by the entry object. */
+    /** The checksum each TERMINAL ring entry's record carried, keyed by the entry object. */
     readonly entryFlowChecksums: WeakMap<ExecutionLogEntry, string>;
     /** The durable store, when one is attached. */
     readonly store?: {
         loadTerminal?(runId: string): Promise<RunRecord | null>;
-        load(runId: string): Promise<SuspendedRun | null>;
     };
 }
 
 /**
  * The body of `AutomationEngine.getRunFlowChecksum`: the checksum of the body
- * the run `runId` ran, read in the order `getRun` reads the run itself — the
- * newest ring entry, then the terminal row, then the paused row — so the
- * identity and the status a caller reads beside it describe the same record.
- * `undefined` when the run recorded none (a run that finished before terminal
- * records carried it, a body that could not be hashed) or is not found.
+ * the FINISHED run `runId` ran — the newest ring entry, else the terminal row,
+ * in the order `getRun` reads them — so the identity and the terminal status a
+ * caller reads beside it describe the same record, in this process or after a
+ * restart. `undefined` for a run that has not finished (the newest entry is
+ * not terminal, or there is only a paused row), and for one that recorded
+ * none: it finished before terminal records carried one, its body could not
+ * be hashed, it was parked before the stamp and its suspension pinned none,
+ * it resumed on another body once the one it started on could no longer be
+ * found, or it failed after a resume and can be restored (a strand).
+ *
+ * A paused run is not answered on purpose: its suspension's pin is what its
+ * next resume looks its body up by, not a record of the body it ran, and the
+ * first consumer (the approvals `ended` witness) asks only of a finished run.
  *
  * Throws when the store throws: unlike `getRun`, which degrades an outage to
  * "no such run", this answers a question a caller must not read as "no
@@ -146,10 +155,6 @@ export async function getRunFlowChecksum(this: RunFlowChecksumHost, runId: strin
         const entry = this.executionLogs[i];
         if (entry.id === runId) return this.entryFlowChecksums.get(entry);
     }
-    if (!this.store) return undefined;
-    if (this.store.loadTerminal) {
-        const record = await this.store.loadTerminal(runId);
-        if (record) return record.flowChecksum;
-    }
-    return (await this.store.load(runId))?.flowChecksum;
+    if (!this.store?.loadTerminal) return undefined;
+    return (await this.store.loadTerminal(runId))?.flowChecksum;
 }

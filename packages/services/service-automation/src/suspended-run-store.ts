@@ -812,8 +812,9 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       ...snapshot,
       // The body the run ran, by content (`RunRecord.flowChecksum`), on every
       // terminal row, so a finished run still says which body it ran. A
-      // strand's row keeps its snapshot's pin first: a restore re-arms the
-      // pause pinned to it (#28405).
+      // strand's row carries its snapshot's pin instead, the body a restore
+      // re-arms the pause on (#28405); it is never read back as the run's
+      // identity (`readTerminalFlowChecksum`).
       flow_checksum: snapshot.flow_checksum ?? record.flowChecksum ?? null,
     };
     const existing = await this.engine.find(TABLE, {
@@ -932,9 +933,10 @@ export class ObjectStoreSuspendedRunStore implements SuspendedRunStore {
       // say", which is a different and false statement.
       refusalMessage: row.refusal_message ?? undefined,
       nodeId: row.node_id ?? undefined,
-      // The body the run ran, by content; none on a row written before
-      // terminal rows carried it.
-      flowChecksum: readFlowChecksum(row),
+      // The body the run ran, by content (`RunRecord.flowChecksum`); none on
+      // a row written before terminal rows carried it, and none on a strand's
+      // row, whose column is the consumed pause's pin for a restore.
+      flowChecksum: readTerminalFlowChecksum(row),
       organizationId: row.organization_id ?? null,
       userId: row.user_id ?? undefined,
       // #7533 — read the trigger columns back. `?? undefined` (not `?? ''`):
@@ -1162,6 +1164,21 @@ function readFlowPackage(row: any): { flowPackage?: string } {
  */
 function readFlowChecksum(row: any): string | undefined {
   return typeof row.flow_checksum === 'string' && row.flow_checksum !== '' ? row.flow_checksum : undefined;
+}
+
+/**
+ * A terminal row's `RunRecord.flowChecksum`: its `flow_checksum`, except on a
+ * row that carries a consumed suspension or its drop notice (`variables_json`,
+ * which nothing but that path writes on a terminal row — the discriminator
+ * {@link deserializeConsumedSuspension} keys on). There the column is the
+ * pause's pin, which a restore re-arms, not the body the run ran: a run that
+ * lost its pinned body and parked again on another is pinned to the other.
+ * A strand records no identity, as the engine's record of it carries none
+ * (`runRecordFlowChecksum`), so both stores answer alike.
+ */
+function readTerminalFlowChecksum(row: any): string | undefined {
+  if (row.variables_json != null && row.variables_json !== '') return undefined;
+  return readFlowChecksum(row);
 }
 
 /**

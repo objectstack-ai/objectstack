@@ -2165,9 +2165,12 @@ export interface RunRecord {
      * stamped on the run's context where it starts (`./run-flow-checksum.ts`)
      * and carried here from it, so a finished run still says which body it ran
      * after a restart or a re-registration of its flow. Absent for a run whose
-     * context carries none (its body could not be hashed, or it was parked
-     * before the stamp and its suspension recorded none) and on rows written
-     * before this field existed.
+     * context carries none (its body could not be hashed, it was parked
+     * before the stamp and its suspension pinned none, or it resumed on
+     * another body once the one it started on could no longer be found), for
+     * a record that carries {@link consumedSuspension} (a strand can be
+     * restored, and its row's `flow_checksum` is that pause's pin, not this),
+     * and on rows written before this field existed.
      */
     flowChecksum?: string;
     /**
@@ -7981,12 +7984,13 @@ export class AutomationEngine implements IAutomationService {
     }
 
     /**
-     * The content checksum of the flow body the run `runId` ran
+     * The content checksum of the flow body the FINISHED run `runId` ran
      * ({@link RunRecord.flowChecksum}): durable, so it answers after a
      * restart, on another replica, and after the flow is registered again.
-     * Read as {@link getRun} reads the run (ring, terminal row, paused row).
-     * `undefined` when the run recorded none or is not found; throws when the
-     * store throws. The body lives in `./run-flow-checksum.ts`.
+     * Read as {@link getRun} reads a finished run (ring, then terminal row).
+     * `undefined` for a run not finished, one that recorded none, or one not
+     * found; throws when the store throws. The body lives in
+     * `./run-flow-checksum.ts`.
      */
     getRunFlowChecksum(runId: string): Promise<string | undefined> {
         const readStore = () => this.store;
@@ -10890,9 +10894,9 @@ export class AutomationEngine implements IAutomationService {
             consumedSuspensions: this.consumedSuspensions,
         };
         const logged = recordLog.call(host, entry, context, consumedSuspension);
-        // The body the run ran, beside its ring entry (see {@link getRunFlowChecksum}).
+        // The body a finished run ran, beside its ring entry (see {@link getRunFlowChecksum}).
         const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
-        if (checksum !== undefined) this.entryFlowChecksums.set(logged, checksum);
+        if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);
         return logged;
     }
 
