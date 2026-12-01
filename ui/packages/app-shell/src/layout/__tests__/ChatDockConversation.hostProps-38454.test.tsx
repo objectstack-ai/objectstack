@@ -133,7 +133,7 @@ describe('ChatDockConversation with no host props is the drawer, unchanged (obje
 });
 
 describe('ChatDockConversation pinnedAgent (objectstack#38454)', () => {
-  function renderPinned(target: ChatDockTarget) {
+  function renderPinned(target: ChatDockTarget, pinnedAgent = 'ask') {
     const onTargetChange = vi.fn();
     render(
       <MemoryRouter initialEntries={['/apps/crm_app']}>
@@ -141,7 +141,7 @@ describe('ChatDockConversation pinnedAgent (objectstack#38454)', () => {
           userId="u1"
           apiBase={API}
           presentation="full"
-          pinnedAgent="ask"
+          pinnedAgent={pinnedAgent}
           target={target}
           onTargetChange={onTargetChange}
         />
@@ -157,12 +157,12 @@ describe('ChatDockConversation pinnedAgent (objectstack#38454)', () => {
     expect(pane).toHaveAttribute('data-hide-header', 'true');
   });
 
-  it('never reads a target\'s agent as a bare conversation id', async () => {
-    const { onTargetChange } = renderPinned({ agent: 'conv-legacy' });
+  it('never reads a pin the catalog does not serve as a bare conversation id', async () => {
+    const { onTargetChange } = renderPinned({ fresh: true }, 'unserved_agent');
     expect(await screen.findByTestId('chat-pane')).toHaveAttribute('data-agent', 'ask');
     await waitFor(() => expect(listed().length).toBeGreaterThan(0));
     const reads = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]));
-    expect(reads.filter((url) => url.endsWith('/conversations/conv-legacy'))).toEqual([]);
+    expect(reads.filter((url) => url.endsWith('/conversations/unserved_agent'))).toEqual([]);
     expect(onTargetChange).not.toHaveBeenCalled();
   });
 });
