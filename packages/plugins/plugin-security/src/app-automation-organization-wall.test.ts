@@ -474,6 +474,13 @@ describe('an app-authored elevation is judged by its caller’s organization wal
       await applyAppAutomationOrganizationWall(write, depsFor(ORG_A));
       const e = await refusalOf(async () => write.driverTenantScopeCheck.judge({ tenantIds: iterating }));
       expect([e.code, e.status]).toEqual(['PERMISSION_DENIED', 403]);
+      const bagged = await refusalOf(() =>
+        applyAppAutomationOrganizationWall(
+          { object: 'task', operation: 'update', context: member(), options: { tenantIds: iterating }, ast: {} },
+          depsFor(ORG_A),
+        ),
+      );
+      expect([bagged.code, bagged.status]).toEqual(['PERMISSION_DENIED', 403]);
     });
 
     it('a tenantIds array is read once: what passes on is what was judged, whatever an element answers later', async () => {
