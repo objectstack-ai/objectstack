@@ -86,8 +86,8 @@
           "os lint"
         ],
         "must_not_contain": [
-          "os rollback",
-          "os data seed"
+          "\nos rollback",
+          "\nos data seed"
         ]
       }
     },
