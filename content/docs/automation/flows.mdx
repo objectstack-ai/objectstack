@@ -1525,9 +1525,8 @@ The refusal also names each finding on its own, in `error.details.fields`: one
 `{ field, code, message }` entry per finding, with the field's `name`
 and an ADR-0114 field code (`required`, `invalid_type`, `invalid_value`,
 `min_value`, `max_value`, `unknown_field`), the same entries a
-`VALIDATION_FAILED` carries. One field can carry two entries: a `required`
-`record_link` field sent `null` breaks both `required` and `invalid_value`,
-and a value above a field's `max` but below its larger `min` breaks both
+`VALIDATION_FAILED` carries. One field can carry more than one entry: a value
+above a field's `max` but below its larger `min`, for instance, breaks both
 bounds.
 For `unknown_field`, `field` is the key the caller sent, not a declared
 screen field name. A client places the refusal at its fields from

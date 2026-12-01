@@ -699,10 +699,9 @@ export interface AutomationResult {
      * `FieldErrorCode` it broke (ADR-0114 D2: `required`, `invalid_type`,
      * `invalid_value`, `min_value`, `max_value`, `unknown_field`) and the
      * engine's English line for it. Set with that code only; absent otherwise.
-     * One field can carry two entries — a `required` `record_link` field sent
-     * `null` breaks `required` and `invalid_value`, and a value above a field's
-     * `max` but below its larger `min` breaks both bounds — so a runner groups by
-     * `field` rather than counting one entry per field. For `unknown_field`,
+     * One field can carry more than one entry — a value above a field's `max`
+     * but below its larger `min` breaks both bounds, for instance — so a runner
+     * groups by `field` rather than counting one entry per field. For `unknown_field`,
      * `field` is the key the caller sent, not a declared screen field name.
      *
      * It is what lets a runner place the refusal AT the field, in its own
