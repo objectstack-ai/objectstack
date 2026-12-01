@@ -92,10 +92,16 @@
  *    branch; the same on a `decision` with `mode: 'inclusive'`; a conditioned
  *    branch that pauses beside an unconditional sibling, whichever is declared
  *    first, on any node, an exclusive `decision` included; an `isDefault`
- *    branch that pauses beside an unconditional sibling;
+ *    branch that pauses beside an unconditional sibling, or before a later
+ *    `isDefault` edge; on a `decision` that declares `config.conditions`, a
+ *    run matching none of them: with no edge labelled `default`, every
+ *    `isDefault` edge is claimed whatever its label and taken in turn, so the
+ *    first that parks drops the rest (measured in patch round 1), and with no
+ *    claimant at all every out-edge is taken in this order;
  *  - kept, accepted: the LAST conditioned branch pauses (the earlier ones have
  *    run); an exclusive `decision` (one edge is taken); an `isDefault` edge
- *    beside conditioned ones (it runs only when none held); a `fault` edge.
+ *    beside conditioned ones (it runs only when none held); a `fault` edge;
+ *    one `isDefault` edge, or the parking one claimed last.
  * Conditions are judged as if they may all hold, as above: two conditioned
  * edges whose conditions exclude each other are refused too, and the
  * prescription names the `decision` that makes the choice explicit.
@@ -367,8 +373,12 @@ export function concurrentPauseRefusals(
 /**
  * The out-edge sets of `node` that one traversal may take, as `traverseNext`
  * narrows them: every non-fault out-edge of a node that does not pick a branch
- * by label; for one that does, the edges carrying each label, plus the whole
- * set for a `decision` whose no-match pick no edge claims — the same reading
+ * by label; for one that does, the edges carrying each label, plus — for a
+ * `decision` that declares `config.conditions`, on a run matching none of them
+ * (unreachable when one is the literal `true`) — what claims its `default`
+ * pick: the edges labelled `default` (a label pass already), else EVERY
+ * `isDefault` out-edge whatever its label (`traverseNext`'s own fallback
+ * claim), else nothing, and then the whole set. The same reading
  * {@link concurrentGroups} takes, over every edge rather than the
  * unconditional ones alone.
  */
@@ -383,6 +393,14 @@ function traversalPasses(node: NodeView, outEdges: readonly EdgeView[]): EdgeVie
   }
   const passes = [...byLabel.values()];
   if (decisionDefaultUnclaimed(node, outEdges)) passes.push(taken);
+  else if (
+    node.type === 'decision'
+    && !hasLiteralTrueCondition(node)
+    && !taken.some((e) => e.label === FLOW_DECISION_DEFAULT_BRANCH_LABEL)
+  ) {
+    // No edge is labelled `default`, so the no-match pick claims every `isDefault` edge, and awaits them in turn.
+    passes.push(taken.filter((e) => e.isDefault === true));
+  }
   return passes;
 }
 
@@ -452,8 +470,12 @@ export function sequentialPauseRefusals(
             + (inclusive
               ? "where only one of the branches should run, delete `mode: 'inclusive'`, so the decision takes only "
                 + 'the first edge whose condition holds. '
-              : 'where only one of the branches should run, route them through a `decision`, which takes only the '
-                + 'first edge whose condition holds. ')
+              : node.type === 'decision'
+                ? 'where a sibling is the otherwise-branch, mark it `isDefault: true` instead of leaving it '
+                  + 'unconditional, and keep one `isDefault` edge per node — this `decision` already takes only the '
+                  + 'first edge whose condition holds. '
+                : 'where only one of the branches should run, route them through a `decision`, which takes only the '
+                  + 'first edge whose condition holds. ')
             + 'A `condition` on the edges does not exempt them, because the flow cannot be checked for which '
             + 'conditions may hold together.',
         });

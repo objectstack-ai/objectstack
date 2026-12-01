@@ -261,7 +261,10 @@ describe('controls: shapes that park at one place are accepted', () => {
   it('an `isDefault` edge beside an UNCONDITIONAL sibling is taken on its own, never with it', () => {
     // `traverseNext` awaits the default bucket before the unconditional one, so
     // the two never run together; only the filter on `isDefault` keeps this
-    // node's concurrent set at one edge.
+    // node's concurrent set at one edge. Not THIS rule's — but its sequential
+    // twin refuses the shape at `edges.2` (the default branch parks before the
+    // unconditional sibling is taken): pinned in the describe below as the
+    // `isDefault` case, and the fan-out sentence never fires on it.
     expect(refusalsOf(flowOf([step('x1'), approval('a_review'), approval('b_review'), end('ok')], [
       ['start', 'x1'],
       ['x1', 'a_review'], ['x1', 'b_review', { isDefault: true }],
@@ -304,6 +307,15 @@ describe('the declared boundaries', () => {
   });
 });
 
+/** The sequential refusals of `flow` as `[path, message]`, judged through the real parse. */
+const droppedOf = (flow: Flow): Array<[string, string]> => {
+  const result = FlowSchema.safeParse(flow);
+  if (result.success) return [];
+  return result.error.issues
+    .filter((i) => i.message.includes('a node that parks the run. The engine takes a node\'s conditioned out-edges'))
+    .map((i) => [i.path.join('.'), i.message]);
+};
+
 /**
  * Its sequential twin (#38875): a node takes its conditioned out-edges one
  * after another, then its `isDefault` edge, then its unconditional edges
@@ -317,14 +329,6 @@ describe('the declared boundaries', () => {
  * here parsed green before the rule.
  */
 describe('a branch that parks the run, taken before its siblings, is refused', () => {
-  /** The sequential refusals of `flow` as `[path, message]`, judged through the real parse. */
-  const droppedOf = (flow: Flow): Array<[string, string]> => {
-    const result = FlowSchema.safeParse(flow);
-    if (result.success) return [];
-    return result.error.issues
-      .filter((i) => i.message.includes('a node that parks the run. The engine takes a node\'s conditioned out-edges'))
-      .map((i) => [i.path.join('.'), i.message]);
-  };
   const ROUTED: E[] = [['a_review', 'ok', { label: 'approve' }], ['b_review', 'ok', { label: 'approve' }]];
   const X1: FlowNode = step('x1');
   const decision = (mode?: 'exclusive' | 'inclusive'): FlowNode =>
@@ -406,8 +410,30 @@ describe('a branch that parks the run, taken before its siblings, is refused', (
   });
 
   it('an exclusive `decision` with an unconditional sibling beside its conditioned branch: the sibling is dropped', () => {
-    expect(droppedOf(flowOf([decision(), approval('a_review'), step('s1'), end('ok'), end('ok2')], [
+    const refusals = droppedOf(flowOf([decision(), approval('a_review'), step('s1'), end('ok'), end('ok2')], [
       ['start', 'x1'], ['x1', 'a_review', { condition: 'true' }], ['x1', 's1'],
+      ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
+    ]));
+    expect(refusals.map(([path]) => path)).toEqual(['edges.1']);
+    // Already a first-match `decision`: the rewrite named is the `isDefault` otherwise-branch, not another decision.
+    expect(refusals[0][1]).toContain('where a sibling is the otherwise-branch, mark it `isDefault: true`');
+    expect(refusals[0][1]).not.toContain('route them through a `decision`');
+  });
+
+  it('an `isDefault` edge that parks before a LATER `isDefault` edge of a plain node: the later one is dropped', () => {
+    // Default edges are awaited one after another, like conditioned ones.
+    const refusals = droppedOf(flowOf([X1, approval('a_review'), step('s1'), end('ok'), end('ok2')], [
+      ['start', 'x1'], ['x1', 'a_review', { isDefault: true }], ['x1', 's1', { isDefault: true }],
+      ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
+    ]));
+    expect(refusals.map(([path]) => path)).toEqual(['edges.1']);
+    expect(refusals[0][1]).toContain('before `e2` (`x1` → `s1`)');
+  });
+
+  it('an edge carrying both `condition` and `isDefault` is taken with the conditioned ones, before a later conditioned sibling', () => {
+    // `traverseNext` buckets on `condition` first; read as a default edge, the pair would never meet.
+    expect(droppedOf(flowOf([X1, approval('a_review'), step('s1'), end('ok'), end('ok2')], [
+      ['start', 'x1'], ['x1', 'a_review', { condition: 'true', isDefault: true }], ['x1', 's1', { condition: 'true' }],
       ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
     ])).map(([path]) => path)).toEqual(['edges.1']);
   });
@@ -428,6 +454,74 @@ describe('a branch that parks the run, taken before its siblings, is refused', (
     ]));
     expect(refusals.map(([path]) => path)).toEqual(['edges.2']);
     expect(refusals[0][1]).toContain('before `e3` (`x1` → `b_review`)');
+  });
+});
+
+/**
+ * A `decision` that declares `config.conditions` routes by label (patch round
+ * 1 of #38875). On a run matching none of them it picks `default`: with no
+ * out-edge labelled `default`, `traverseNext` claims EVERY `isDefault` edge,
+ * whatever its label, and awaits them in turn; with no claimant at all, it
+ * takes every out-edge. Measured on the real engine (no condition matching):
+ * the first claimed `isDefault` branch parked, the run completed after its
+ * decision, and the second never ran; with the first one synchronous both ran.
+ */
+describe('a label-routed `decision`: its no-match pick is judged as the engine claims it', () => {
+  const routed = (conditions = [{ label: 'hi', expression: 'record.amount > 1000' }]): FlowNode =>
+    ({ id: 'x1', type: 'decision', label: 'x1', config: { conditions } });
+  const tail: E[] = [['h', 'ok2'], ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }]];
+  const nodes = (): FlowNode[] => [routed(), approval('a_review'), step('s1'), step('h'), end('ok'), end('ok2')];
+
+  it.each([
+    ['one labelled, one not', { label: 'x' }, {}],
+    ['two different labels', { label: 'x' }, { label: 'y' }],
+  ])('two `isDefault` edges (%s), the first parks: the second is dropped', (_, first, second) => {
+    const refusals = droppedOf(flowOf(nodes(), [
+      ['start', 'x1'], ['x1', 'h', { label: 'hi' }],
+      ['x1', 'a_review', { ...first, isDefault: true }], ['x1', 's1', { ...second, isDefault: true }], ...tail,
+    ]));
+    expect(refusals.map(([path]) => path)).toEqual(['edges.2']);
+    expect(refusals[0][1]).toContain('before `e3` (`x1` → `s1`)');
+  });
+
+  it('CONTROL: the claimed `isDefault` edge that parks taken last, or the only one, parses', () => {
+    expect(parses(flowOf(nodes(), [
+      ['start', 'x1'], ['x1', 'h', { label: 'hi' }],
+      ['x1', 's1', { isDefault: true }], ['x1', 'a_review', { label: 'x', isDefault: true }], ...tail,
+    ]))).toBe(true);
+    expect(parses(flowOf(nodes(), [
+      ['start', 'x1'], ['x1', 'h', { label: 'hi' }], ['x1', 's1'], ['s1', 'ok2'],
+      ['x1', 'a_review', { label: 'x', isDefault: true }], ['h', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
+    ]))).toBe(true);
+  });
+
+  it('no fallback edge at all: a no-match run takes every out-edge, so a guarded branch that parks drops its sibling', () => {
+    // The label passes alone never meet `a` and `b`; only the whole-set pass does.
+    const refusals = droppedOf(flowOf([routed([{ label: 'a', expression: 'record.amount > 5' }, { label: 'b', expression: 'record.amount > 1' }]),
+      approval('a_review'), step('s1'), end('ok'), end('ok2')], [
+      ['start', 'x1'], ['x1', 'a_review', { label: 'a', condition: 'true' }], ['x1', 's1', { label: 'b' }],
+      ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
+    ]));
+    expect(refusals.map(([path]) => path)).toEqual(['edges.1']);
+    expect(refusals[0][1]).toContain('before `e2` (`x1` → `s1`)');
+  });
+
+  it('one refusal when the same edge is the first to park in two passes (its label pass and the whole set)', () => {
+    const refusals = droppedOf(flowOf([routed([{ label: 'a', expression: 'record.amount > 5' }]),
+      approval('a_review'), step('s1'), end('ok'), end('ok2')], [
+      ['start', 'x1'], ['x1', 'a_review', { label: 'a', condition: 'true' }], ['x1', 's1', { label: 'a' }],
+      ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
+    ]));
+    expect(refusals.map(([path]) => path)).toEqual(['edges.1']);
+  });
+
+  it('CONTROL: branches under different labels, with a claimed fallback, are never taken together', () => {
+    // Judged as one pass, the guarded `a` edge would sit before the unconditional `b` edge and be refused.
+    expect(parses(flowOf([routed([{ label: 'a', expression: 'record.amount > 5' }, { label: 'b', expression: 'record.amount > 1' }]),
+      approval('a_review'), step('s1'), end('ok'), end('ok2')], [
+      ['start', 'x1'], ['x1', 'a_review', { label: 'a', condition: 'true' }], ['x1', 's1', { label: 'b' }],
+      ['x1', 'ok2', { label: 'default' }], ['s1', 'ok2'], ['a_review', 'ok', { label: 'approve' }],
+    ]))).toBe(true);
   });
 });
 
