@@ -1235,6 +1235,27 @@ function bindingNames(name: ts.BindingName): string[] {
 }
 
 /**
+ * [#38801] Every name an assignment target writes: a name itself, and each name
+ * inside a destructuring pattern (`[a, { b, c: d }, ...e] = …`), defaults and
+ * nesting included. A member expression writes no name.
+ */
+function assignmentTargetNames(target: ts.Node): string[] {
+  if (ts.isIdentifier(target)) return [target.text];
+  if (ts.isParenthesizedExpression(target) || ts.isSpreadElement(target) || ts.isSpreadAssignment(target)) {
+    return assignmentTargetNames(target.expression);
+  }
+  if (ts.isBinaryExpression(target) && target.operatorToken.kind === ts.SyntaxKind.EqualsToken) return assignmentTargetNames(target.left);
+  if (ts.isArrayLiteralExpression(target)) return target.elements.flatMap(assignmentTargetNames);
+  if (ts.isObjectLiteralExpression(target)) {
+    return target.properties.flatMap((p) =>
+      ts.isShorthandPropertyAssignment(p) ? [p.name.text]
+        : ts.isPropertyAssignment(p) || ts.isSpreadAssignment(p) ? assignmentTargetNames(ts.isPropertyAssignment(p) ? p.initializer : p.expression)
+          : []);
+  }
+  return [];
+}
+
+/**
  * The names a handler's body declares where the rebind prologue would meet
  * them: `let` / `const` / `class` and `function` declarations among the body's
  * own statements (a `let`/`const` of `ctx` collides with the wrapper's
@@ -1333,6 +1354,17 @@ const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title'
  * Either counts only when the name is declared once in the handler and never
  * assigned or stepped again, so it stands for the member wherever it is read.
  * Read off the handler's parse, so a string or a comment declares nothing.
+ * [#38801] The publish rule counts the same way (`scanDeclarations`,
+ * `patternAssigned`): a declaration is any declarator of a `const` / `let` /
+ * `var` list, a name or an object or array pattern at any depth; a `catch`
+ * binding is none, being a parameter of its own block like a nested
+ * function's parameter. So `(e) => { const { log } = e; try { … } catch (e) {
+ * log.error('x') } }` aliases `ctx.log`. Its other side: a read of the catch
+ * binding inside its block, `const e = ctx; try {} catch (e) { e.log.info('x')
+ * }`, is read through the outer root and over-infers `log`, which the sandbox
+ * never checks. A destructuring assignment (`[c] = …`) and a `for … of` /
+ * `for … in` head that declares nothing assign each name again, as `c = …`
+ * does.
  * `title` is collected on the hook face alone: the host builds `ctx.title`
  * only for hook bodies.
  *
@@ -1348,7 +1380,9 @@ function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFac
   const rootCandidates: Array<{ local: string; from: string }> = [];
   const candidates: Array<{ member: string; local: string; from: string }> = [];
   const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node)) {
+    // [#38801] A catch binding is no declaration here: like a nested
+    // function's parameter, it is a parameter of its own block.
+    if (ts.isVariableDeclaration(node) && !ts.isCatchClause(node.parent)) {
       for (const n of bindingNames(node.name)) declared.set(n, (declared.get(n) ?? 0) + 1);
       const init = node.initializer;
       if (init && ts.isIdentifier(node.name) && ts.isIdentifier(init)) {
@@ -1369,6 +1403,13 @@ function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFac
     } else if ((ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) && ts.isIdentifier(node.operand)
       && (node.operator === ts.SyntaxKind.PlusPlusToken || node.operator === ts.SyntaxKind.MinusMinusToken)) {
       reassigned.add(node.operand.text);
+    } else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      && (ts.isArrayLiteralExpression(node.left) || ts.isObjectLiteralExpression(node.left))) {
+      // [#38801] A destructuring assignment assigns each name in its pattern again.
+      for (const n of assignmentTargetNames(node.left)) reassigned.add(n);
+    } else if ((ts.isForOfStatement(node) || ts.isForInStatement(node)) && !ts.isVariableDeclarationList(node.initializer)) {
+      // [#38801] So does a `for … of` / `for … in` head that declares nothing.
+      for (const n of assignmentTargetNames(node.initializer)) reassigned.add(n);
     }
     ts.forEachChild(node, visit);
   };
