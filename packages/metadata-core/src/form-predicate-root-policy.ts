@@ -40,7 +40,9 @@
  * ## What this module is, and deliberately is not
  *
  * It is a **detector**: given an artifact's stack definition, report every
- * form-view predicate naming an unbound root. Its caller turns that into one
+ * form predicate naming an unbound root, in its `forms[]` items (the form's
+ * home since @objectstack/spec 19, ADR-0159 D7) and in the shapes a `views[]`
+ * entry carried a form in before that. Its caller turns that into one
  * deduped operator-facing boot line at the artifact door.
  *
  * - **Not a rewriter.** Prefixing a bare root with `record.` is the ADR-0087
@@ -214,9 +216,12 @@ export type FormPredicateSurface = 'field' | 'section';
 
 /** One form-view predicate naming a root that is not bound where it evaluates. */
 export interface UnboundFormPredicateRoot {
-  /** Dotted path into the stack definition, e.g. `views[3].form.sections[0].fields[2].visibleWhen`. */
+  /** Dotted path into the stack definition, e.g. `forms[3].sections[0].fields[2].visibleWhen`. */
   path: string;
-  /** Operator-legible identity of the view carrying it (view name, else its object). */
+  /**
+   * Operator-legible identity of the form carrying it: a `forms[]` item's name
+   * (else its object), or the name of the `views[]` entry an old shape sits in.
+   */
   view: string;
   /** The root identifier that is not bound on this surface. */
   root: string;
@@ -417,6 +422,14 @@ function readArmObject(arm: unknown): string | undefined {
   return typeof object === 'string' && object !== '' ? object : undefined;
 }
 
+/** Operator-legible identity for one `forms[]` item: its name, else the object it submits into. */
+function formLabel(entry: Record<string, unknown>, index: number): string {
+  const name = entry.name;
+  if (typeof name === 'string' && name !== '') return name;
+  const object = entry.object;
+  return typeof object === 'string' && object !== '' ? object : `forms[${index}]`;
+}
+
 /** Operator-legible identity for one `views[]` entry. */
 function viewLabel(entry: Record<string, unknown>, index: number): string {
   const name = entry.name;
@@ -439,15 +452,32 @@ function viewLabel(entry: Record<string, unknown>, index: number): string {
  * means "nothing to say", which is also the answer for a definition this
  * cannot read — silence is the safe direction (see the module doc).
  *
- * Both `views[]` shapes are visited: the aggregated container
- * (`{ list, form, listViews, formViews }`, identified by the ABSENCE of
- * `viewKind`) and the independent ViewItem (`{ name, object, viewKind, config }`).
- * A ViewItem whose `viewKind` is not `'form'` carries no form-view predicate
- * and is skipped.
+ * [ADR-0159 D7] A form is its own metadata type since @objectstack/spec 19, so
+ * the forms a definition serves are its `forms[]` items: the body sits at the
+ * item's top level (`{ name, object, sections, … }`), and each is scanned there.
+ *
+ * The three shapes a `views[]` entry carried a form in before 19 are scanned
+ * as well: the aggregated container (`{ list, form, listViews, formViews }`,
+ * identified by the ABSENCE of `viewKind`) and the independent ViewItem
+ * (`{ name, object, viewKind: 'form', config }`). This scan runs BEFORE the
+ * strict parse, which refuses a definition that still carries one, so on such
+ * an artifact the notice precedes that refusal and names predicates of forms
+ * the artifact will not serve until it is rebuilt from a migrated source. A
+ * ViewItem whose `viewKind` is not `'form'` carries no form predicate and is
+ * skipped.
  */
 export function detectUnboundFormViewPredicateRoots(definition: unknown): UnboundFormPredicateRoot[] {
   const out: UnboundFormPredicateRoot[] = [];
   if (!isPlainObject(definition)) return out;
+
+  const forms = definition.forms;
+  if (Array.isArray(forms)) {
+    forms.forEach((entry, index) => {
+      if (!isPlainObject(entry)) return;
+      scanFormView(entry, `forms[${index}]`, formLabel(entry, index), out);
+    });
+  }
+
   const views = definition.views;
   if (!Array.isArray(views)) return out;
 

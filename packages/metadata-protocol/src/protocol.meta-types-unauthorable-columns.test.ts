@@ -526,7 +526,8 @@ describe('[#35879] the served types offer no key the platform stamps', () => {
             expect(Object.keys(object.properties.fields.additionalProperties.properties)).toContain(key);
         }
         const view = served.get('view') as any;
-        expect((view.anyOf as unknown[]).length).toBe(4);
+        // [ADR-0159 D7] Three arms since @objectstack/spec 19 (the form arm left the union).
+        expect((view.anyOf as unknown[]).length).toBe(3);
     });
 
     it('over-drop guard: every stamped node the strip took is the envelope\'s own node, at a place the whole envelope is spread', () => {

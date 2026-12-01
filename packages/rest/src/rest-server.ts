@@ -85,11 +85,8 @@ import {
     // [ADR-0131 D3 · D12 items 7–8] The walled refusal the same four doors ask
     // next, for every type they write.
     walledCatalogWriteVerdict,
-    // Which form candidates the anonymous form doors serve — the one rule the
-    // metadata protocol also judges organization-scoped `view` writes by.
-    anonymousFormIntakeCandidates,
-    // [ADR-0159 D6 rule 9] …and the slug a `form` item's own `sharing` opens: such
-    // an item is its own one candidate, on the doors, the write gate and the admin read.
+    // [ADR-0159 D6 rule 9] The slug a `form` item's own `sharing` opens: such an
+    // item is its own one candidate, on the doors, the write gate and the admin read.
     anonymousFormIntakeSlug,
     // `anonymousFormIntakeWithdrawnIn` (whether another body of the same view name withdraws a
     // candidate), read only by the anonymous form doors, moved with `registerFormEndpoints`'
@@ -99,8 +96,6 @@ import {
     anonymousFormIntakePosture,
     anonymousFormIntakeUnavailability,
     anonymousFormIntakeUnavailableMessage,
-    anonymousFormObjectName,
-    anonymousFormSharingPath,
     // [#21476] `objectFieldVisibilityFingerprint`, the ADR-0106 fingerprint the admin
     // read folds the reason into — and [#22639] the list views the read gate
     // withheld — read only by the item read and its intake-reason helper, moved with
@@ -6441,18 +6436,18 @@ export class RestServer {
     }
 
     /**
-     * [#21476] The administrator's read of a `view`: one warning per open
-     * public form that cannot take intake on this deployment, located at that
-     * form's `sharing` and naming why. Asked through the SAME predicate, the
-     * same tenancy read and the same object read as both anonymous doors
-     * (`registerFormEndpoints`), so the reason is shown exactly when the doors
-     * answer not-found. A view with no open public form reads nothing.
+     * [#21476, ADR-0159 D6 rule 9] The administrator's read of a `form` item:
+     * a warning when it is an open public form that cannot take intake on this
+     * deployment, located at its `sharing` and naming why. Asked through the
+     * SAME predicate, the same tenancy read and the same object read as both
+     * anonymous doors (`registerFormEndpoints`), so the reason is shown exactly
+     * when the doors answer not-found. Judged as the doors (`openFormAt`) and
+     * the write gate (`findPublicFormIntakeGaps`) judge it: the item itself is
+     * its one candidate, its own `sharing` opens the slug and its own `object`
+     * is what it submits into. A form that is not open reads nothing.
      *
-     * [ADR-0159 D6 rule 9] …and of a `form` item, judged as the doors
-     * (`openFormAt`) and the write gate (`findPublicFormIntakeGaps`) judge it:
-     * the item itself is its one candidate, its own `sharing` opens the slug,
-     * its own `object` is what it submits into, and the warning sits at
-     * `sharing`, item-relative as the view's paths are.
+     * [ADR-0159 D7] A `view` is answered with no warning: it holds lists only
+     * since protocol 19, and the doors offer no form through a `view` body.
      */
     private async anonymousFormIntakeWarnings(
         environmentId: string | undefined,
@@ -6463,18 +6458,14 @@ export class RestServer {
     ): Promise<Array<{ path: string; message: string }>> {
         if (!item || typeof item !== 'object' || typeof (p as any).getMetaItems !== 'function') return [];
         const body = item as Record<string, any>;
-        let candidates: Array<{ object: string | undefined; slug: string; path: string }>;
-        if (type === 'form') {
-            const slug = anonymousFormIntakeSlug(body.sharing);
-            const object = typeof body.object === 'string' && body.object ? body.object : undefined;
-            candidates = slug === null ? [] : [{ object, slug, path: 'sharing' }];
-        } else {
-            candidates = anonymousFormIntakeCandidates(body).map((candidate) => ({
-                object: anonymousFormObjectName(body, candidate.form),
-                slug: candidate.slug,
-                path: anonymousFormSharingPath(body, candidate),
-            }));
-        }
+        // [ADR-0159 D7] A `view` states no reason: since protocol 19 a `view`
+        // read serves lists only and no door offers a form through a `view`
+        // body, so there is no open form of it for the posture to withhold.
+        if (type !== 'form') return [];
+        const slug = anonymousFormIntakeSlug(body.sharing);
+        const object = typeof body.object === 'string' && body.object ? body.object : undefined;
+        const candidates: Array<{ object: string | undefined; slug: string; path: string }> =
+            slug === null ? [] : [{ object, slug, path: 'sharing' }];
         if (candidates.length === 0) return [];
         const tenancy = await this.resolveAnonymousFormTenancy(environmentId, req);
         const posture = anonymousFormIntakePosture(tenancy);
@@ -6500,7 +6491,7 @@ export class RestServer {
      * Public forms are opt-in: a `FormView` becomes accessible to anonymous
      * visitors only when `sharing.enabled === true`, `sharing.allowAnonymous
      * === true` AND a `sharing.publicLink` slug is configured
-     * (`anonymousFormIntakeCandidates`, `@objectstack/metadata-core`). A form
+     * (`anonymousFormIntakeSlug`, `@objectstack/metadata-core`). A form
      * whose bound object cannot take an anonymous submission on this
      * deployment's posture is not offered either
      * ({@link anonymousFormIntakeUnavailability}): both routes answer it exactly
@@ -6532,12 +6523,14 @@ export class RestServer {
      * masker over what the grant hands back (ADR-0138 records the name); the
      * submit answers the created id only (#22437).
      *
-     * The matched FormView's parent ViewSchema is found by scanning
-     * `protocol.getMetaItems({ type: 'view' })`. For each entry we inspect
-     * `form.sharing`, every entry in `formViews` and a flattened form item's
-     * `config.sharing`; the first open FormView whose `sharing.publicLink`
-     * matches `/forms/:slug` (or just `:slug`) wins. The response carries the matched form view under `form` and
-     * the inferred target object, matching what the frontend's
+     * [ADR-0159 D6, D7] The form is found in the effective `form` read
+     * (`protocol.getMetaItems({ type: 'form' })`): the open `form` item whose
+     * `sharing.publicLink` names `/forms/:slug` (or just `:slug`), unless a
+     * body of its name withdraws it. Since protocol 19 no form is answered
+     * through a `view` item; the stored bodies of the shapes a `view` held a
+     * form in before 19 are read for that withdrawal judgement alone
+     * (`form-routes.ts`). The response carries the matched form under `form`
+     * and its target object, matching what the frontend's
      * `mapViewSpecToEmbeddableConfig` expects.
      */
     private registerFormEndpoints(basePath: string): void {

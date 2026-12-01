@@ -125,8 +125,11 @@ function servedViewList<T extends { items: unknown[] }>(answer: T): T {
  * stored forms.
  */
 export async function getServedMetaItem(host: Parameters<typeof getMetaItem>[0], request: Parameters<typeof getMetaItem>[1]) {
-    const answer = await getMetaItem(host, request);
-    return (PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'view' ? servedViewItemAnswer(answer) : answer;
+    // #4432 — CANONICAL TYPE KEY, folded HERE as {@link getMetaItems} folds: the
+    // filter below asks the canonical type, never a spelling of it.
+    const canonical = canonicalizeMetaRequestType(request);
+    const answer = await getMetaItem(host, canonical);
+    return canonical.type === 'view' ? servedViewItemAnswer(answer) : answer;
 }
 
 /**

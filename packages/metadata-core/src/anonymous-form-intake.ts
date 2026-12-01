@@ -26,6 +26,13 @@
  * `false`), matched by slot or by slug, closes it, and layering may only narrow
  * intake, never re-open it ({@link anonymousFormIntakeWithdrawnIn}).
  *
+ * [ADR-0159 D7] Since @objectstack/spec 19 a form is its own metadata type and
+ * a `view` holds lists only: the doors offer `form` items alone, and no door
+ * admits a `view` body that carries a form. The `view`-body half of this rule
+ * is still read, for one purpose: a stored body of the old shapes that
+ * withdraws a form keeps closing it, so the withdrawal layer reads those
+ * bodies as stored (ADR-0159 D6 rule 10).
+ *
  * [#21476] The module also answers the second question an open form raises:
  * can it take an anonymous submission on THIS deployment's posture
  * ({@link anonymousFormIntakeUnavailability})? Three readers ask it — both
@@ -64,9 +71,10 @@ export {
 export type { AnonymousFormIntakeCandidate } from '@objectstack/spec/ui';
 
 /**
- * Where a candidate's `sharing` sits in the `view` body — `form.sharing`,
- * `formViews.KEY.sharing` or `config.sharing`. Item-relative: the admin read
- * states it as is, and the authoring gate prefixes the write's own root.
+ * Where a candidate's `sharing` sits in a `view` body of the shapes that held a
+ * form before @objectstack/spec 19 — `form.sharing`, `formViews.KEY.sharing` or
+ * `config.sharing`. Item-relative: the authoring gate prefixes the write's own
+ * root. A `form` item's own `sharing` is located at `sharing`, with no call here.
  */
 export function anonymousFormSharingPath(view: Record<string, any>, candidate: AnonymousFormIntakeCandidate): string {
     if (candidate.form === view.form) return 'form.sharing';
