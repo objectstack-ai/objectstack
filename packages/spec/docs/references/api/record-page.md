@@ -89,7 +89,14 @@ const result = RecordPageActivityRequestSchema.parse(data);
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **requests** | `Record<string, any>[]` | ✅ | The record's approval requests the caller may see, as `GET /approvals/requests` lists them for the record; empty when the deployment runs no approval service. |
-| **lock** | `{ locked: boolean } \| null` | ✅ | Whether a locking approval holds the record; null when the deployment answers no lock. |
+| **lock** | `{ locked: boolean; lockSource?: Enum<'record' \| 'master'> } \| null` | ✅ | Whether a locking approval holds the record, and which one; null when the deployment answers no lock. |
+
+### Nested Shape: `RecordPageApprovals.lock`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **locked** | `boolean` | ✅ | Whether a locking approval holds the record. |
+| **lockSource** | `Enum<'record' \| 'master'>` | optional | On a locked record only, which approval holds it, as `GET /approvals/records/{object}/{id}/lock` answers it: `record` (its own approval) or `master` (the master of a master-detail line; it wins when both hold). Absent on an unlocked record, and on a locked one whose service names no kind. |
 
 
 ---
@@ -498,7 +505,7 @@ This schema accepts one of the following structures:
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **requests** | `Record<string, any>[]` | ✅ | The record's approval requests the caller may see, as `GET /approvals/requests` lists them for the record; empty when the deployment runs no approval service. |
-| **lock** | `{ locked: boolean } \| null` | ✅ | Whether a locking approval holds the record; null when the deployment answers no lock. |
+| **lock** | `{ locked: boolean; lockSource?: Enum<'record' \| 'master'> } \| null` | ✅ | Whether a locking approval holds the record, and which one; null when the deployment answers no lock. |
 
 ### Nested Shape: `RecordPageResponse.approvals[option 2]`
 
