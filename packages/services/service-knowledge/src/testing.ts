@@ -83,6 +83,13 @@
  * source declares, or its own default, or nothing when it reports no modes;
  * a declared mode it does not list is refused at registration and at every
  * search, and the source still indexes.
+ *
+ * An adapter that declares `embedQuery` (ADR-0161, the dated note of
+ * 2026-12-01 under K8), handed as `queryVector` a function that answers its
+ * own `embedQuery` for the query, answers what it answers without the member
+ * and makes no embedding call of its own, counted by a spy on the instance's
+ * `embedQuery`; handed one that answers a vector of another width, its
+ * search rejects.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -171,6 +178,20 @@ export interface KnowledgeAdapterContractOptions {
      * Absent: `false`.
      */
     retrieval?: boolean;
+    /**
+     * `embedQuery` (ADR-0161, the dated note of 2026-12-01 under K8): the
+     * adapter embeds a question as its `search` does, and its `search` takes
+     * the question's vector from `AdapterSearchOptions.queryVector` when handed
+     * one. Asserted by behaviour, on the adapter alone: handed a function that
+     * answers its own `embedQuery` for the query, a search answers what it
+     * answers without the member and makes no embedding call of its own;
+     * handed one that answers a vector of another width, it rejects. The
+     * suite counts embedding calls by a spy on the instance's `embedQuery`, so
+     * it reads an adapter whose `search` embeds the query through that method,
+     * as `knowledge-turso` and `knowledge-pgvector` do; the case's control
+     * fails for one that embeds by another path. Absent: `false`.
+     */
+    embedQuery?: boolean;
   };
 }
 
@@ -534,6 +555,7 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
       expect(typeof adapter.completeBuild === 'function').toBe(opts.implements.builds);
       expect(typeof adapter.dropSource === 'function').toBe(opts.implements.dropSource);
       expect(adapter.capabilities?.retrieval !== undefined).toBe(opts.implements.retrieval === true);
+      expect(typeof adapter.embedQuery === 'function').toBe(opts.implements.embedQuery === true);
       if (opts.implements.generations) {
         expect(opts.implements.builds && opts.implements.refusesOtherFingerprint).toBe(true);
       }
@@ -663,6 +685,49 @@ export function runKnowledgeAdapterContract(opts: KnowledgeAdapterContractOption
           const { adapter, a, byDefault } = await seeded();
           const explicit = await adapter.search(QUESTION, { source: a, topK: 3, retrieval: { mode: byDefault as 'vector' } });
           expect(explicit).toEqual(await adapter.search(QUESTION, { source: a, topK: 3 }));
+        });
+      });
+    }
+
+    if (opts.implements.embedQuery === true) {
+      describe('embedQuery and queryVector (ADR-0161, the dated note of 2026-12-01 under K8)', () => {
+        it('handed a function answering its own embedQuery, a search answers as without it and makes no embedding call; another width rejects', async () => {
+          const adapter: IKnowledgeAdapter = await make();
+          const a = objectSource('query_vector');
+          await adapter.upsert(
+            [doc(a, '1', 'alpine meadow flowers'), doc(a, '2', 'harbour cranes at night'), doc(a, '3', 'alpine glacier ice')],
+            ctxOf(a),
+          );
+          const QUERY = 'alpine meadow';
+          // The count: a spy on this instance's `embedQuery`.
+          const embedQuery = vi.spyOn(adapter as Required<Pick<IKnowledgeAdapter, 'embedQuery'>>, 'embedQuery');
+          const without = await adapter.search(QUERY, { source: a, topK: 3 });
+          // The control: without the member the search embeds the question
+          // itself, and the spy sees that call.
+          expect(embedQuery).toHaveBeenCalledTimes(1);
+          expect(without.length).toBeGreaterThan(0);
+          const vector: readonly number[] = await adapter.embedQuery!(QUERY);
+          embedQuery.mockClear();
+
+          let asked = 0;
+          const handed = await adapter.search(QUERY, {
+            source: a,
+            topK: 3,
+            queryVector: async () => {
+              asked += 1;
+              return vector;
+            },
+          });
+          expect(handed).toEqual(without);
+          expect(asked).toBeGreaterThan(0);
+          expect(embedQuery).not.toHaveBeenCalled();
+
+          const wider = [...vector, 0];
+          await expect(adapter.search(QUERY, { source: a, topK: 3, queryVector: async () => wider })).rejects.toBeDefined();
+          const narrower = vector.slice(1);
+          await expect(adapter.search(QUERY, { source: a, topK: 3, queryVector: async () => narrower })).rejects.toBeDefined();
+          expect(embedQuery).not.toHaveBeenCalled();
+          embedQuery.mockRestore();
         });
       });
     }

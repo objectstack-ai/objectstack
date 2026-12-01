@@ -1789,3 +1789,112 @@ describe('knowledge-turso approximate vector index: recall and options', () => {
     expect(() => new TursoKnowledgeAdapter({ client, embedder, vectorIndexThreshold: Infinity, vectorIndexOverfetch: 8 })).not.toThrow();
   });
 });
+
+describe('knowledge-turso through KnowledgeService: the question is embedded at most once a search (ADR-0161, the dated note of 2026-12-01 under K8)', () => {
+  const store = storeOf('memory');
+  afterAll(() => store.closeAll());
+
+  /**
+   * `count` built sources of twelve rows each on one adapter instance, all one
+   * `status`, so a `groupBy: 'status'` search of topK 2 refills each of them.
+   */
+  async function built(extra: Record<string, unknown> = {}, count = 1) {
+    const embedder = new FakeEmbedder();
+    const adapter = new TursoKnowledgeAdapter({ id: 'under_test', client: store.client(), embedder, queryPrefix: 'query: ' });
+    const rows: Row[] = Array.from({ length: 12 }, (_, i) => ({ id: `r${String(i).padStart(2, '0')}`, body: `granite quarry ${i}`, status: 'published' }));
+    const svc = new KnowledgeService({ dataEngine: rowsEngine(rows) });
+    svc.registerAdapter('under_test', adapter);
+    const sources = Array.from({ length: count }, () => source(`once_${Math.random().toString(36).slice(2, 8)}`, extra));
+    for (const s of sources) {
+      svc.registerSource(s);
+      expect(await svc.reindexSource(s.name)).toMatchObject({ ok: true, indexed: 12 });
+    }
+    const searches: Array<Parameters<TursoKnowledgeAdapter['search']>[1]> = [];
+    const search = adapter.search.bind(adapter);
+    adapter.search = async (query, opts) => {
+      searches.push(opts);
+      return search(query, opts);
+    };
+    return { svc, embedder, searches, sources };
+  }
+
+  /** From now on every embedding call of `embedder` fails, and is still counted. */
+  function failing(embedder: FakeEmbedder): void {
+    embedder.embed = async () => {
+      embedder.calls += 1;
+      throw new Error('embedder down at http://10.0.0.7:11434');
+    };
+  }
+
+  it('a refilled search calls the adapter twice and the embedder once, with the query prefix', async () => {
+    const { svc, embedder, searches } = await built();
+    const calls = embedder.calls;
+    const texts = embedder.texts.length;
+    const hits = await svc.search('granite', { topK: 2, groupBy: 'status', executionContext: SYSTEM });
+    expect(hits).toHaveLength(1);
+    // The refill ran: two rounds reached the adapter, each handed the one function.
+    expect(searches).toHaveLength(2);
+    expect(typeof searches[0]!.queryVector).toBe('function');
+    expect(searches[1]!.queryVector).toBe(searches[0]!.queryVector);
+    expect(embedder.calls - calls).toBe(1);
+    expect(embedder.texts.slice(texts)).toEqual(['query: granite']);
+  });
+
+  it('a refilled search over two sources of one instance: four adapter calls, one embedding call', async () => {
+    const { svc, embedder, searches, sources } = await built({}, 2);
+    const calls = embedder.calls;
+    await svc.search('granite', { topK: 2, groupBy: 'status', executionContext: SYSTEM });
+    expect(searches.map((o) => o.source.name).sort()).toEqual([...sources, ...sources].map((s) => s.name).sort());
+    expect(embedder.calls - calls).toBe(1);
+  });
+
+  it('a keyword search embeds nothing, on either round', async () => {
+    const { svc, embedder, searches } = await built({ retrieval: { mode: 'keyword' } });
+    const calls = embedder.calls;
+    await svc.search('granite', { topK: 2, groupBy: 'status', executionContext: SYSTEM });
+    expect(searches).toHaveLength(2);
+    expect(embedder.calls).toBe(calls);
+  });
+
+  it('a source that needs a rebuild, behind an embedder that fails, answers KNOWLEDGE_REBUILD_REQUIRED 409 with 0 embedder calls', async () => {
+    const { svc, embedder, searches } = await built();
+    // An embedder setting saved with another model and a key that fails: the
+    // fingerprint moves and every embedding call fails, together.
+    embedder.model = 'another-model';
+    failing(embedder);
+    const calls = embedder.calls;
+    const refused = await svc.searchWithRefusals('granite', { topK: 2, executionContext: SYSTEM }).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: KNOWLEDGE_REBUILD_REQUIRED, status: 409 });
+    expect(searches).toHaveLength(1);
+    expect(embedder.calls - calls).toBe(0);
+  });
+
+  it('the control: the same failing embedder behind a healthy source is called once and refuses it 503', async () => {
+    const { svc, embedder } = await built();
+    failing(embedder);
+    const calls = embedder.calls;
+    const refused = await svc.searchWithRefusals('granite', { topK: 2, executionContext: SYSTEM }).catch((e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+    expect(embedder.calls - calls).toBe(1);
+  });
+
+  it('a handed queryVector is ranked with, and the embedder is not called; a vector of another width is refused', async () => {
+    const embedder = new FakeEmbedder();
+    const adapter = new TursoKnowledgeAdapter({ id: 'under_test', client: store.client(), embedder });
+    const s = source('handed');
+    await adapter.upsert([doc(s, '1', 'granite quarry'), doc(s, '2', 'basalt column')], ctx(s));
+    const basalt: readonly number[] = await adapter.embedQuery('basalt');
+    const calls = embedder.calls;
+    const hits = await adapter.search('granite', { source: s, topK: 1, retrieval: { mode: 'vector' }, queryVector: async () => basalt });
+    expect(hits.map((h) => h.documentId)).toEqual([`${s.name}:2`]);
+    expect(embedder.calls).toBe(calls);
+    // The control: without the member, the query itself is embedded and ranked.
+    const own = await adapter.search('granite', { source: s, topK: 1, retrieval: { mode: 'vector' } });
+    expect(own.map((h) => h.documentId)).toEqual([`${s.name}:1`]);
+    expect(embedder.calls).toBe(calls + 1);
+    const refused = await adapter
+      .search('granite', { source: s, topK: 1, queryVector: async () => basalt.slice(1) })
+      .catch((e: unknown) => e as Error);
+    expect(String((refused as Error).message)).toContain('63-wide query vector');
+  });
+});

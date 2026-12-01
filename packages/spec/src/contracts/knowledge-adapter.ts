@@ -199,6 +199,33 @@ export interface AdapterSearchOptions {
    * a one-leg mode they reflect rank alone.
    */
   retrieval?: { mode: KnowledgeRetrievalMode };
+  /**
+   * The question's vector, as a function the adapter calls at the point where
+   * its `search` embeds the query (ADR-0161, the dated note of 2026-12-01
+   * under K8). The knowledge service hands it on every `search` call it makes
+   * to an adapter instance that has {@link IKnowledgeAdapter.embedQuery}, and
+   * judges nothing about the call: one function per instance per search, whose
+   * first call asks that instance's `embedQuery` for `query`, and whose every
+   * later call in the search (another source of the instance, the refill
+   * round, the adapter's own retry) answers the same promise, a rejected one
+   * too. The service reads no vector.
+   *
+   * - **Present**: call it in place of the query's embedding call, after
+   *   everything the search decides first (whether anything is ranked, the
+   *   store and embedder being present and ready, the active generation, the
+   *   fingerprint and width refusal `KNOWLEDGE_REBUILD_REQUIRED`, the mode), so
+   *   a refusal there is the one answered and costs no embedding call. Under
+   *   `keyword`, which makes no query vector, never call it. Check the answer's
+   *   width as a vector the embedder answered is checked, and never change the
+   *   array: it serves the search's other calls. A rejection fails the
+   *   `search` call that asked, as a failed embedding call does.
+   * - **Absent**: embed the query as before this member.
+   *
+   * A caller that hands it directly answers for the function: that it answers
+   * this instance's own `embedQuery` for this query. The adapter does not
+   * verify it.
+   */
+  queryVector?: () => Promise<readonly number[]>;
   /** Trace id for correlation. */
   traceId?: string;
 }
@@ -374,6 +401,23 @@ export interface IKnowledgeAdapter {
 
   /** Run a search query. Returns hits sorted by descending score. */
   search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]>;
+
+  /**
+   * Embed a search question exactly as this adapter's `search` embeds it:
+   * through its embedder, with its query-side options such as a query prefix
+   * (ADR-0161, the dated note of 2026-12-01 under K8; K8, item 15). It takes
+   * no source and no context, so one vector serves every source of the
+   * instance: an adapter whose query embedding differs from source to source
+   * does not implement it.
+   *
+   * Its presence is the signal. The knowledge service then hands every
+   * `search` call of a search {@link AdapterSearchOptions.queryVector}, a
+   * function that calls this method at most once for this instance in that
+   * search, and only when the adapter's `search` asks for the vector. An
+   * adapter without it is handed nothing and embeds the question on every
+   * `search` call, as before this member.
+   */
+  embedQuery?(query: string): Promise<number[]>;
 
   /** Remove documents by id. */
   delete(documentIds: string[], ctx: AdapterContext): Promise<void>;
