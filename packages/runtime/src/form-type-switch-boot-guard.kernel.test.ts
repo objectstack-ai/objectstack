@@ -23,8 +23,8 @@
  *     writes the marker on a store it created and never refuses;
  *  8. beside the organization-ownership guard: a database that owes both acts
  *     hears of the older one first, and a fresh store carries both markers;
- *  9. the guard is not SQL-only: an in-memory store born here boots, one
- *     restored with rows is refused;
+ *  9. the guard is not limited to a store that names a SQL dialect: one that
+ *     names none boots when born here and is refused when it holds rows;
  * 10. a composition that stores metadata and registers no ledger is refused;
  * 11. a plugin that takes the guard's name replaces it on the kernel, which is
  *     why the host refuses that composition before it starts.
@@ -36,7 +36,6 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
-import { InMemoryDriver } from '@objectstack/driver-memory';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { PlatformObjectsPlugin } from '@objectstack/platform-objects/plugin';
@@ -51,7 +50,6 @@ import {
   assertFormTypeSwitchGuardNotReplaced,
   FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME,
   FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE,
-  FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME,
   FORM_TYPE_SWITCH_PROTOCOL_MAJOR,
   FormTypeSwitchBirthMarkerPlugin,
   FormTypeSwitchBootGuardPlugin,
@@ -85,6 +83,28 @@ function databaseFile(): string {
   const dir = mkdtempSync(join(tmpdir(), 'os-form-switch-guard-'));
   dirs.push(dir);
   return join(dir, 'data.db');
+}
+
+/**
+ * The same file store behind a driver that names no SQL dialect, the way a
+ * document or key-value driver presents itself: no `dialectName`, no knex
+ * `client`. Every call still lands on the real driver, so the schema sync
+ * counts the guard reads are the store's own. The organization-ownership guard
+ * is inert on such a driver by design; this one is not.
+ */
+function dialectLess(file: string): unknown {
+  const real = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
+  return new Proxy(real, {
+    get(target, key) {
+      if (key === 'dialectName') return undefined;
+      if (key === 'config') return {};
+      const value = Reflect.get(target, key, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+    has(target, key) {
+      return key !== 'dialectName' && Reflect.has(target, key);
+    },
+  });
 }
 
 function sql<T = Record<string, unknown>>(file: string, statement: string): T[] {
@@ -190,7 +210,7 @@ describe('the protocol-19 boot refusal on a real kernel (ADR-0159 D7)', () => {
     const file = await earlierReleaseDatabase();
     const { kernel, error } = await boot(file);
     const refusal = refusalIn(error);
-    expect(refusal?.name, String(error)).toBe(FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME);
+    expect(refusal?.name, String(error)).toBe('FormTypeSwitchBootRefusal');
     // The registered machine code, by value: what a host discriminates the refusal by.
     expect(refusal?.code).toBe('FORM_TYPE_SWITCH_REQUIRED');
     expect(FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE).toBe('FORM_TYPE_SWITCH_REQUIRED');
@@ -317,21 +337,24 @@ describe('beside the organization-ownership guard, as os serve composes both', (
   });
 });
 
-describe('not limited to SQL stores: a stored form is a sys_metadata row on whatever driver persists it', () => {
-  it('an in-memory store born at this boot boots, its birth marker written', async () => {
-    const { kernel, error } = await boot(null, { driver: new InMemoryDriver() });
+describe('not limited to stores that name a SQL dialect: a stored form is a sys_metadata row on whatever driver persists it', () => {
+  it('a store that names no dialect, born at this boot, boots with its birth marker written', async () => {
+    const file = databaseFile();
+    const { kernel, error } = await boot(file, { driver: dialectLess(file) });
     expect(error).toBeNull();
     expect(kernel.getState()).toBe('running');
     const engine = kernel.getService<{ findOne: (o: string, q: unknown) => Promise<{ verified_at?: unknown; details?: unknown } | null> }>('objectql');
     const row = await engine.findOne('sys_migration', { where: { id: MARKER }, context: { isSystem: true } });
     expect(row?.verified_at).toBeTruthy();
+    expect(markerRows(file)).toHaveLength(1);
   });
 
-  it('an in-memory store restored with rows was not created here: refused', async () => {
-    const driver = new InMemoryDriver({ initialData: { sys_migration_journal: [{ id: 'j1' }] } });
-    const { kernel, error } = await boot(null, { driver });
+  it('a store that names no dialect and already holds rows was not created here: refused', async () => {
+    const file = await earlierReleaseDatabase();
+    const { kernel, error } = await boot(file, { driver: dialectLess(file) });
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
     expect(kernel.getState()).not.toBe('running');
+    expect(markerRows(file)).toEqual([]);
   });
 });
 

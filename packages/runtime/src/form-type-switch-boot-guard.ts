@@ -93,8 +93,11 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  */
 export const FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE = 'FORM_TYPE_SWITCH_REQUIRED' as const;
 
-/** The `name` every refusal carries: what a log line and a stack trace show. */
-export const FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME = 'FormTypeSwitchBootRefusal' as const;
+/**
+ * The `name` every refusal carries: what a log line and a stack trace show.
+ * Not exported: a host discriminates on the code above, never on this.
+ */
+const FORM_TYPE_SWITCH_BOOT_REFUSAL_NAME = 'FormTypeSwitchBootRefusal' as const;
 
 /**
  * The guard's kernel plugin name: a plugin that writes rows in its `start()`
