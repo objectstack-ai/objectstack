@@ -1926,17 +1926,45 @@ const REACHED_AN_END: ReadonlySet<string> = new Set(['completed', 'refused']);
  * suspension refused inside a region. There the last step logged is the node
  * before it, and the run is placed by that node. `undefined` for a run that
  * reached an `end` ({@link REACHED_AN_END}).
+ *
+ * [#38691] "The last step" is a convention of log order, and a top-level
+ * fan-out breaks it: the engine runs a node's unconditional out-edges
+ * together, and when one branch fails, the others are not stopped and go on
+ * appending their steps to the run's log after the run has ended. So the
+ * steps read here are those the run logged by its end, `endedAt` (its
+ * `completedAt`; {@link loggedAfterEnd}); a step completed after it is
+ * another branch's, and never where the run stood.
  */
-function stopOf(log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown }>, status: string): string | undefined {
+function stopOf(
+  log: ReadonlyArray<{ nodeId?: unknown; parentNodeId?: unknown; completedAt?: unknown }>,
+  status: string,
+  endedAt?: unknown,
+): string | undefined {
   if (REACHED_AN_END.has(status)) return undefined;
-  const last = [...log].reverse().find((s) => !s?.parentNodeId) ?? log[log.length - 1];
+  const ended = instantOf(endedAt);
+  const inRun = log.filter((s) => !loggedAfterEnd(s, ended));
+  const read = inRun.length > 0 ? inRun : log;
+  const last = [...read].reverse().find((s) => !s?.parentNodeId) ?? read[read.length - 1];
   return last && typeof last.nodeId === 'string' ? last.nodeId : undefined;
+}
+
+/**
+ * [#38691] Whether `step` of a terminal run was completed after the run had
+ * ended at `ended` (its `completedAt`, as an instant): a branch of a
+ * top-level fan-out that the engine did not stop when another branch failed
+ * (see {@link stopOf}). Strictly after: a step completed within the same
+ * millisecond as the run is read as the run's, as every step was before, and
+ * a run or step with no readable instant has nothing logged after its end.
+ */
+function loggedAfterEnd(step: { completedAt?: unknown } | null | undefined, ended: number): boolean {
+  const at = instantOf(step?.completedAt);
+  return Number.isFinite(ended) && Number.isFinite(at) && at > ended;
 }
 
 /** [ADR-0162 Execution item 8] One step of a run's log, as the door reads it. */
 type RunStepRead = {
-  nodeId?: unknown; nodeType?: unknown; status?: unknown; parentNodeId?: unknown; startedAt?: unknown; childRunIds?: unknown;
-  childRunIdsTruncated?: unknown;
+  nodeId?: unknown; nodeType?: unknown; status?: unknown; parentNodeId?: unknown; startedAt?: unknown; completedAt?: unknown;
+  childRunIds?: unknown; childRunIdsTruncated?: unknown;
 };
 
 /**
@@ -2105,11 +2133,14 @@ interface ChildRunRef {
  *
  * `passed` (the seat's reading 7257555103 of ruling A3): the run went on
  * past the step that names the child. The step succeeded, and the run
- * reached an end of its flow (`reachedAnEnd`) or logged a later step. The
- * engine logs one step for each visit of a node, a visit that paused and
- * was resumed included, and a run stands at the last step it logged (as
- * {@link stopOf} reads it), so a later step says the visit is over and
- * every child of it has ended. Two things are never passed:
+ * reached an end of its flow (`reachedAnEnd`) or logged a later step by the
+ * time it ended. The engine logs one step for each visit of a node, a visit
+ * that paused and was resumed included, and by convention a run stands at
+ * the last step it logged (as {@link stopOf} reads it), so a later step says
+ * the visit is over and every child of it has ended. The convention is one of
+ * log order: in a top-level fan-out a later step can be another branch's, so
+ * a step a terminal run completed after its end, `endedAt`, is no later step
+ * ({@link loggedAfterEnd}, #38691). Two things are never passed:
  *
  *  - the latest visit of the node a paused run is parked at (`parkedAt`),
  *    whatever was logged after it: a step on another branch of the flow can
@@ -2121,12 +2152,17 @@ interface ChildRunRef {
  * And a log that is cut ({@link stepLogCut}, `speaks` false) passes none:
  * it does not speak for the runs it names.
  */
-function childRunsOf(steps: readonly RunStepRead[], reachedAnEnd: boolean, parkedAt?: string, speaks = true): ChildRunRef[] {
+function childRunsOf(
+  steps: readonly RunStepRead[], reachedAnEnd: boolean, parkedAt?: string, speaks = true, endedAt?: unknown,
+): ChildRunRef[] {
   const out: ChildRunRef[] = [];
   const parkedVisit = parkedAt === undefined ? -1 : steps.map((s) => s?.nodeId).lastIndexOf(parkedAt);
+  const ended = instantOf(endedAt);
+  let lastInRun = steps.length - 1;
+  while (lastInRun >= 0 && loggedAfterEnd(steps[lastInRun], ended)) lastInRun -= 1;
   steps.forEach((s, i) => {
     if (!Array.isArray(s?.childRunIds)) return;
-    const passed = speaks && s.status === 'success' && i !== parkedVisit && (reachedAnEnd || i < steps.length - 1);
+    const passed = speaks && s.status === 'success' && i !== parkedVisit && (reachedAnEnd || i < lastInRun);
     for (const id of s.childRunIds) {
       if (typeof id !== 'string' || !id) continue;
       out.push({ id, item: s.nodeType === 'map', passed });
@@ -6402,7 +6438,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const steps = (Array.isArray(run.steps) ? run.steps : []) as RunStepRead[];
     log.cut = stepLogCut(run, steps, TERMINAL_RUN_STATUSES.has(status));
     const speaks = log.cut === undefined;
-    let children = childRunsOf(steps, REACHED_AN_END.has(status), undefined, speaks);
+    let children = childRunsOf(steps, REACHED_AN_END.has(status), undefined, speaks, run.completedAt);
 
     // A failure the flow routed, at the top level of the run, on a node of
     // the set, after which no request of the approval opened. Read for a
@@ -6471,7 +6507,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return { answer: 'undetermined', why: `the run '${runId}' reports the status '${status}', which the plugin does not place.` };
     }
 
-    const stop = stopOf(steps, status);
+    const stop = stopOf(steps, status, run.completedAt);
     const routed = routedFailure(stop);
     if (routed) {
       return { answer: 'read', over: true, endedWhy: routedWhy(routed), endedAt: typeof routed.startedAt === 'string' ? routed.startedAt : undefined, children };
@@ -6589,7 +6625,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         if (passed) found.passed.add(id);
         if (seen.has(id) || settled.has(id)) continue;
         seen.add(id);
-        let run: { status?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown;
+        let run: { status?: string; completedAt?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown;
           summary?: { nodes?: ReadonlyArray<{ runs?: number; skipped?: number }>; detailOmitted?: boolean };
         } | null;
         try {
@@ -6612,7 +6648,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         const steps = (Array.isArray(run.steps) ? run.steps : []) as RunStepRead[];
         // A cut log names its children in part and speaks for none: its run is not kept as ended.
         const whole = stepLogCut(run, steps, TERMINAL_RUN_STATUSES.has(status)) === undefined;
-        const children = childRunsOf(steps, REACHED_AN_END.has(status), undefined, whole);
+        const children = childRunsOf(steps, REACHED_AN_END.has(status), undefined, whole, run.completedAt);
         if (whole) found.childrenOf.set(id, children.map((c) => c.id));
         if (TERMINAL_RUN_STATUSES.has(status)) found.terminal.add(id);
         queue.push(...children);

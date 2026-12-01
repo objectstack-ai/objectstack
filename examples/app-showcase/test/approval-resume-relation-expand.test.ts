@@ -46,6 +46,7 @@
 
 import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
+import type { Plugin, PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
@@ -66,6 +67,23 @@ const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as any;
 const SYS = { context: SYSTEM_CTX };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A minimal `job` service. The approvals plugin schedules its sweeps on it at
+ * boot; the scheduled work never runs here, and nothing in this file needs it to.
+ */
+class StubJobServicePlugin implements Plugin {
+  name = 'test.stub.job';
+  version = '1.0.0';
+  type = 'standard' as const;
+
+  async init(ctx: PluginContext): Promise<void> {
+    ctx.registerService('job', {
+      schedule: async () => {},
+      cancel: async () => {},
+    });
+  }
+}
 
 const openKernels: Array<{ shutdown?: () => Promise<void> }> = [];
 const openDrivers: Array<{ disconnect?: () => Promise<void> }> = [];
@@ -162,6 +180,8 @@ async function bootShowcaseApprovals(
 ): Promise<Booted> {
   const kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
   await kernel.use(new ObjectQLPlugin());
+  // ADR-0162 Execution item 8: an approval on an object that declares closedStates (the invoice) opens only on a host with a job service.
+  await kernel.use(new StubJobServicePlugin());
   await kernel.use(new AutomationServicePlugin());
   await kernel.use(new ApprovalsServicePlugin());
   await kernel.use(new MessagingServicePlugin());

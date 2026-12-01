@@ -64,10 +64,23 @@ export const Invoice = ObjectSchema.create({
   // record (`showcase_invoice_document` is its print page).
   enable: { files: true },
 
-  // Per-record row-action gating (objectui#2614) — a PAID invoice is frozen:
-  // its fields already lock via `readonlyWhen: record.status == 'paid'` below,
-  // and here the built-in row buttons follow the same truth instead of
-  // advertising an edit the record will refuse. The two flags demonstrate the
+  // A PAID invoice is closed (ADR-0162). The platform refuses a caller's
+  // update or delete of a paid invoice, and any write that adds, changes,
+  // moves or removes one of its lines (`showcase_invoice_line`, its
+  // `master_detail` child), with `409 RECORD_LOCKED`, at every door, whatever
+  // grants the caller holds. Nothing is stored for it: the record is closed
+  // because its stored `status` is `paid`. A system context is not bound — the
+  // seed loads the paid invoices and their lines as system, and the app's own
+  // `runAs: 'system'` automation is how a closed invoice would be reopened.
+  // The approval sign-off (`showcase_invoice_signoff`) mirrors no status onto
+  // this object, so the approvals checks on a closing field concern none of it.
+  closedStates: {
+    status: ['paid'],
+  },
+
+  // Per-record row-action gating (objectui#2614) — the built-in row buttons
+  // follow the same truth as `closedStates` above instead of advertising an
+  // edit the server will refuse. The two flags demonstrate the
   // two semantics: Edit stays visible but DISABLED on paid rows (the user sees
   // the affordance exists and is off), while Delete is HIDDEN outright (a paid
   // invoice is an accounting record; offering delete would be noise). Draft
@@ -165,9 +178,9 @@ export const Invoice = ObjectSchema.create({
       requiredWhen: P`record.status in ['sent', 'paid']`,
     }),
     // Conditional rule (B2): once an invoice is Paid, its tax rate is locked.
-    // `readonlyWhen` makes the client render the field read-only, and the
-    // server's `stripReadonlyWhenFields` drops any incoming change to it (the
-    // persisted value is kept) rather than rejecting the write.
+    // `readonlyWhen` makes the client render the field read-only. On the
+    // server the whole paid invoice is closed (`closedStates` above), so a
+    // caller's write to it is refused rather than stripped field by field.
     // Header tax rate (percent). The line-item entry form reads it live to show
     // a Subtotal / Tax / Total stack under the grid as lines are entered.
     tax_rate: Field.number({
@@ -391,11 +404,10 @@ export const InvoiceLine = ObjectSchema.create({
     // Paid, its lines are frozen. `readonlyWhen` here references the header as
     // `parent`, so the inline grid evaluates it per row against the live invoice
     // record and locks the cell — the "paid invoice → lock lines" case (#1581).
-    // It locks EDITS of a line, on the server too (the write drops the change).
-    // It is insert-exempt by design and judges field values, not whether a line
-    // exists, so adding, removing or moving a line under a paid header is locked
-    // elsewhere: by the `showcase_guard_paid_invoice_line_*` hooks
-    // (`src/data/hooks/index.ts`), which refuse each with a sentence.
+    // That is the client's half. The server's is the invoice's `closedStates`:
+    // a line is a `master_detail` child of the invoice, so adding, editing,
+    // moving or removing a line under a paid invoice is refused whole with
+    // `RECORD_LOCKED`, which no field-level rule could do.
     product: Field.lookup('showcase_product', {
       label: 'Product',
       required: true,
