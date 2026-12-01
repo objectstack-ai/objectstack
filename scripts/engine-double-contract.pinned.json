@@ -317,6 +317,21 @@
       "pinned": 1
     },
     {
+      "file": "packages/metadata-protocol/src/package-namespace-rename-opening-sites-38644.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/package-namespace-rename-opening-sites-38644.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/package-namespace-rename-opening-sites-38644.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
       "file": "packages/metadata-protocol/src/package-unmanaged-install.test.ts",
       "verb": "delete",
       "pinned": 1
@@ -2968,6 +2983,21 @@
     },
     {
       "file": "packages/metadata-protocol/src/sys-metadata-repository-14938-list-drafts-updated-at.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository-38984-event-seq-race.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository-38984-event-seq-race.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
+      "file": "packages/metadata-protocol/src/sys-metadata-repository-38984-event-seq-race.test.ts",
       "verb": "update",
       "pinned": 1
     },

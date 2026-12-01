@@ -416,10 +416,13 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
             refusedNaming(await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }), [B], [A]);
         });
 
-        // [#33385] CONTROL — an enabled package holding the name only through a
-        // stored row the registry has not read: `_env` keeps `main`'s 409, as
-        // its refusal stands whenever the read naming no package serves an item.
-        it(`${type}: only a disabled holder in the registry, and an enabled package's unhydrated stored row — \`_env\` refuses 409, as on main, never that row`, async () => {
+        // [#33385] An enabled package holding the name only through a stored
+        // row the registry has not read: `_env` is refused 409, never serving
+        // that row. [#38753, #32354] FROM (`main` 8338d070) the refusal named
+        // the disabled registry holder B (`candidates: [B]`, the #33385 S4
+        // CONTROL) TO naming the enabled package whose row the read naming no
+        // package serves, C: a disabled package holds no name and is never named.
+        it(`${type}: only a disabled holder in the registry, and an enabled package's unhydrated stored row — \`_env\` refuses 409 naming that package, never the disabled one, never that row`, async () => {
             ship(type, 'solo', B);
             storedRows.push({ id: 'row_gamma', type, name: 'solo', state: 'active', package_id: C,
                 metadata: JSON.stringify({ name: 'solo', label: `gamma row ${type}` }) });
@@ -434,7 +437,8 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
             expect(labelOf(bare) === `gamma row ${type}`, JSON.stringify(bare.body)).toBe(ROW_SERVED_TYPES.includes(type));
             if (ROW_SERVED_TYPES.includes(type)) {
                 expect([env.status, codeOf(env)], JSON.stringify(env.body)).toEqual([409, 'RESOURCE_CONFLICT']);
-                expect(env.body?.details?.candidates, JSON.stringify(env.body)).toEqual([{ kind: 'package', packageId: B }]);
+                expect(env.body?.details?.candidates, JSON.stringify(env.body)).toEqual([{ kind: 'package', packageId: C }]);
+                expect(JSON.stringify(env.body), 'the disabled holder is named nowhere').not.toContain(B);
             } else {
                 expect([bare.status, env.status], JSON.stringify([bare.body, env.body])).toEqual([404, 404]);
             }
@@ -495,10 +499,14 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
                 const bare = await drive(ITEM, { type, name: 'solo' }, query);
                 expect([bare.status, labelOf(bare), query], JSON.stringify(bare.body)).toEqual([200, `gamma draft ${type}`, query]);
             }
+            // [#38753, #32354] FROM naming the disabled registry holder B TO
+            // naming C, the enabled package whose draft the draft read serves.
             for (const query of [{ state: 'draft' }, { preview: 'draft' }]) {
                 const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, query);
                 expect([env.status, codeOf(env), query], JSON.stringify(env.body)).toEqual([409, 'RESOURCE_CONFLICT', query]);
+                expect([env.body?.details?.candidates, query], JSON.stringify(env.body)).toEqual([[{ kind: 'package', packageId: C }], query]);
                 expect(JSON.stringify(env.body ?? null)).not.toContain(`gamma draft ${type}`);
+                expect(JSON.stringify(env.body ?? null)).not.toContain(B);
             }
             for (const [path, params] of [[ITEM, { type, name: 'solo' }], [QUALIFIED, { type, ns: '_env', name: 'solo' }]] as const) {
                 const layered = await drive(path, params, { layers: 'true' });
@@ -512,7 +520,10 @@ describe('#32183 — a disabled package holds no name: the by-name read judges t
             const env = await drive(QUALIFIED, { type, ns: '_env', name: 'solo' }, { layers: 'true' });
             expect([env.status, codeOf(env)], JSON.stringify(env.body))
                 .toEqual(ROW_SERVED_TYPES.includes(type) ? [409, 'RESOURCE_CONFLICT'] : [404, 'RESOURCE_NOT_FOUND']);
+            // [#38753] …naming C, whose row the plain read serves, never the disabled B.
+            if (ROW_SERVED_TYPES.includes(type)) expect(env.body?.details?.candidates, JSON.stringify(env.body)).toEqual([{ kind: 'package', packageId: C }]);
             expect(JSON.stringify(env.body ?? null)).not.toContain(`gamma row ${type}`);
+            expect(JSON.stringify(env.body ?? null)).not.toContain(B);
             // CONTROL — an enabled registry holder's own draft is still served to
             // an admitted builder at the bare read, and `_env` refuses naming it.
             ship(type, 'own', A);

@@ -731,7 +731,7 @@ function declaresClosedStates(engine: Pick<MinimalEngine, 'getSchema'>, objectNa
  * for `null`), where the object declares `closedStates`. A read that fails
  * answers none, like {@link pendingRequestsForRecords}.
  */
-async function passageRequestsFor(
+export async function passageRequestsFor(
   engine: Pick<MinimalEngine, 'find' | 'getSchema'>,
   objectName: string,
   recordIds: ReadonlyArray<string | number> | null,
@@ -789,7 +789,7 @@ function writesAsApprovalRun(marked: any, writer: WriterRuns): boolean {
  * approval was not abandoned. A read that fails holds: a mark is known to
  * stand.
  */
-async function approvalInPassage(engine: Pick<MinimalEngine, 'find'>, marked: any): Promise<boolean> {
+export async function approvalInPassage(engine: Pick<MinimalEngine, 'find'>, marked: any): Promise<boolean> {
   if (!carriesMark(marked) || snapshotAbandoned(marked)) return false;
   if (!marked?.root_run_id) return true;
   let rows: any[];
@@ -1096,7 +1096,7 @@ interface MasterEdge {
  * gives — a raw `registerObject` skips Zod, and an unread spelling here would
  * be a lock that silently does not apply.
  */
-function masterEdgesOf(engine: Pick<MinimalEngine, 'getSchema'>, objectName: string): MasterEdge[] {
+export function masterEdgesOf(engine: Pick<MinimalEngine, 'getSchema'>, objectName: string): MasterEdge[] {
   let schema: any;
   try { schema = engine.getSchema?.(objectName); } catch { return []; }
   const fields = schema?.fields;
@@ -1166,7 +1166,7 @@ function inOpenUnit(engine: Pick<MinimalEngine, 'isClosedUnitHandle'>, handle: u
 }
 
 /** A scalar foreign-key value, or `null` for an empty or non-scalar one. */
-function scalarFk(value: unknown): string | null {
+export function scalarFk(value: unknown): string | null {
   if (typeof value === 'string') return value ? value : null;
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return null;

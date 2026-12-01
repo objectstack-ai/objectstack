@@ -283,6 +283,7 @@ import { validate } from './engine-validate.js';
 // [#32768] The write-free `readonlyWhen` judgement's body; `judgeFieldWriteLock`
 // below hands it the members it reads (`FieldWriteLockHost`).
 import { judgeFieldWriteLock, type FieldWriteLock } from './engine-field-write-lock.js';
+import * as RecordLockRead from './record-lock-read.js';
 // [#25522 cut 20] The `where`-lowering bodies (`QueryLoweringHost`), imported
 // after every module they import, so module evaluation order is unchanged.
 import { lowerRelationConditions, resolveSearchQueryableFields, resolveWhereTokens } from './engine-query-lowering.js';
@@ -4719,6 +4720,8 @@ export class ObjectQL implements IObjectQLEngine {
     return judgeFieldWriteLock.call(host, object, id, field, options);
   }
 
+  getRecordLock(object: string, recordId: string, options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLock(updateHost.of(this), this, object, recordId, options); }
+  getRecordLocks(object: string, recordIds: readonly string[], options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLocks(updateHost.of(this), this, object, recordIds, options); }
   private updateByIdExpecting(
     driver: IDataDriver,
     object: string,

@@ -22,7 +22,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { celEngine } from './cel-engine';
-import { validateExpression, type ExprSchemaHint } from './validate';
+import { validateExpression, type ExprSchemaHint, type ExprValidationError } from './validate';
 
 const RECORD_SCOPE: ExprSchemaHint = {
   scope: 'record',
@@ -565,7 +565,8 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
   const codes = (source: string, hint: ExprSchemaHint = CONDITION) => errorsOf(source, hint).map((e) => e.code);
   /** What the run binds: the row under `record` (and `previous`), and its fields flattened bare. */
   const ROW = { title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z' };
-  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { ...ROW, record: ROW, previous: ROW });
+  // The engine's scope (`celScope`): bare names, `record` and `previous` all under `extra` (#35295).
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
 
   it('refuses timestamp() over a date field through record. and previous. under the same code as the bare name, naming the read', () => {
     expect(codes('timestamp(borrow_date) < now()')).toEqual(['date-text-call-run-fails']);
@@ -585,7 +586,7 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
       // The run faults on the date-only text, exactly as the bare spelling does.
       expect(run(source), source).toMatchObject({ ok: false });
     }
-    expect(run('timestamp(borrow_date) < now()')).toMatchObject({ ok: false });
+    expect(run('timestamp(borrow_date) < now()')).toMatchObject({ ok: false, error: { message: expect.stringContaining('ISO 8601') } });
   });
 
   it('CONTROL: a datetime field under timestamp(), and the prescribed parse, stay clean and evaluate', () => {
@@ -650,5 +651,208 @@ describe('a flow condition\'s record.<field> / previous.<field> read takes the d
     expect(codes('record.due_date + 1 > 5').filter((c) => c.startsWith('date-text-'))).toEqual([]);
     // A flow does not bind `input` to the row the types describe.
     expect(codes('timestamp(input.borrow_date) < now()').filter((c) => c.startsWith('date-text-'))).toEqual([]);
+  });
+});
+
+// [#35295] Two spellings of the date-text mistake the #34662 pass did not reach.
+// (2) Mixed: `due_date - record.borrow_date` subtracts one date text from another
+// on every run, as its all-bare and all-root spellings do, but the bare pass left
+// the root `dyn` and the root pass left the bare name `dyn`, so neither faulted.
+// The bare names and the roots are now typed against the object's field table in
+// one pass. (1) Index: `record['borrow_date']` reached neither pass; the root gate
+// now admits it. A genuinely unproven operand (a flow variable, a node output, a
+// shadowing name) is still `dyn`, and every expression that runs today keeps
+// passing (ADR-0032 §1c). Each run here is the engine's scope (`celScope`): bare
+// names, `record` and `previous` under `extra`.
+describe('a flow condition types bare names and record. / previous. reads in one pass, index reads included (#35295)', () => {
+  const fieldTypes = {
+    title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime', returned_at: 'datetime', status: 'select',
+    active: 'boolean',
+  };
+  const CONDITION: ExprSchemaHint = { fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
+  const ROW = {
+    title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z',
+    returned_at: '2026-11-20T09:30:00.000Z', status: 'open', active: true,
+  };
+  const run = (source: string, extra: Record<string, unknown> = {}) => celEngine.evaluate(
+    { dialect: 'cel', source },
+    { extra: { ...ROW, record: ROW, previous: { ...ROW, due_date: '2026-11-23' }, ...extra } },
+  );
+  const check = (source: string, hint: ExprSchemaHint = CONDITION) => validateExpression('predicate', source, hint);
+  /** The one refusal `source` takes: an error, so the condition does not publish. */
+  const refusalOf = (source: string, hint: ExprSchemaHint = CONDITION) => {
+    const r = check(source, hint);
+    expect(r.ok, source).toBe(false);
+    expect(r.warnings, source).toEqual([]);
+    expect(r.errors, source).toHaveLength(1);
+    return r.errors[0];
+  };
+  /** A refusal's param by name. */
+  const param = (e: ExprValidationError, key: string): unknown => (e.params as Record<string, unknown> | undefined)?.[key];
+  /** The words with the read named as written replaced: the verdict's sentence and prescription. */
+  const words = (e: ExprValidationError) => {
+    const reference = param(e, 'reference');
+    return typeof reference === 'string' ? e.message.split(`\`${reference}\``).join('`READ`') : e.message;
+  };
+  /** The prescription a verdict closes on. */
+  const prescription = (message: string) => message.slice(message.search(/ (?:Use `daysBetween|Parse the text)/));
+
+  // [mixed spelling, the consistent spellings it must agree with, hint]
+  const MIXED: ReadonlyArray<readonly [string, readonly string[], ExprSchemaHint?]> = [
+    ["due_date - record.borrow_date > duration('24h')",
+      ["record.due_date - record.borrow_date > duration('24h')", "due_date - borrow_date > duration('24h')"]],
+    ["record.due_date - borrow_date > duration('24h')",
+      ["record.due_date - record.borrow_date > duration('24h')", "due_date - borrow_date > duration('24h')"]],
+    ["due_date - previous.due_date > duration('24h')", ["record.due_date - previous.due_date > duration('24h')"]],
+    ["previous.due_date - due_date > duration('24h')", ["previous.due_date - record.due_date > duration('24h')"]],
+    ["returned_at - record.picked_up_at > duration('24h')",
+      ["record.returned_at - record.picked_up_at > duration('24h')", "returned_at - picked_up_at > duration('24h')"]],
+    ['due_date - record.borrow_date > 3', ['record.due_date - record.borrow_date > 3', 'due_date - borrow_date > 3']],
+    ["status == 'open' && due_date - record.borrow_date > duration('24h')",
+      ["status == 'open' && record.due_date - record.borrow_date > duration('24h')",
+        "status == 'open' && due_date - borrow_date > duration('24h')"]],
+    // No declared outcome: run-may-fail, as both consistent spellings take.
+    ["due_date - record.borrow_date > duration('24h')",
+      ["record.due_date - record.borrow_date > duration('24h')", "due_date - borrow_date > duration('24h')"],
+      { ...CONDITION, faultOutcome: undefined }],
+    // A node can rebind a bare name: the bare name's weaker run-may-fail arm.
+    ["due_date - record.borrow_date > duration('24h')", ["due_date - borrow_date > duration('24h')"],
+      { ...CONDITION, bareNamesUnproven: true }],
+  ];
+
+  const MIXED_ROWS = MIXED.map(([mixed, consistent, hint]) => ({
+    mixed, consistent, hint: hint ?? CONDITION,
+    arm: !hint ? 'run proven' : hint.bareNamesUnproven ? 'bare names unproven' : 'no declared outcome',
+  }));
+  it.each(MIXED_ROWS)('refuses $mixed ($arm) with the verdict, code and prescription of its consistent spellings', ({ mixed, consistent, hint }) => {
+    const got = refusalOf(mixed, hint);
+    expect(got.code).toMatch(/^date-text-arithmetic-run-(?:fails|may-fail)$/);
+    for (const spelling of consistent) {
+      const want = refusalOf(spelling, hint);
+      expect(got.code, spelling).toBe(want.code);
+      expect(param(got, 'operands'), spelling).toBe(param(want, 'operands'));
+      expect(words(got), spelling).toBe(words(want));
+      expect(prescription(got.message), spelling).toBe(prescription(want.message));
+    }
+    // The run faults on the two date texts, for that reason and no other.
+    const r = run(mixed);
+    expect(r.ok, mixed).toBe(false);
+    expect(r.ok ? '' : r.error.message, mixed).toMatch(/no such overload: dyn<string> - dyn<string>/);
+  });
+
+  it('the arm: run-fails where the run is proven, run-may-fail where a node can rebind the bare name, and the all-root spelling keeps run-fails', () => {
+    const mixed = "due_date - record.borrow_date > duration('24h')";
+    expect(refusalOf(mixed).code).toBe('date-text-arithmetic-run-fails');
+    const unproven: ExprSchemaHint = { ...CONDITION, bareNamesUnproven: true };
+    expect(refusalOf(mixed, unproven).code).toBe('date-text-arithmetic-run-may-fail');
+    expect(refusalOf("record.due_date - record.borrow_date > duration('24h')", unproven).code).toBe('date-text-arithmetic-run-fails');
+  });
+
+  // [index spelling, its member spelling]
+  const INDEX: ReadonlyArray<readonly [string, string]> = [
+    ["timestamp(record['borrow_date']) < now()", 'timestamp(record.borrow_date) < now()'],
+    ["record['due_date'] - record['borrow_date'] > duration('24h')", "record.due_date - record.borrow_date > duration('24h')"],
+    ["isoDate(record['picked_up_at']) == '2026-11-16'", "isoDate(record.picked_up_at) == '2026-11-16'"],
+    ["record['due_date'] - record.borrow_date > duration('24h')", "record.due_date - record.borrow_date > duration('24h')"],
+    ["due_date - record['borrow_date'] > duration('24h')", "due_date - record.borrow_date > duration('24h')"],
+    ['timestamp(previous["borrow_date"]) < now()', 'timestamp(previous.borrow_date) < now()'],
+  ];
+
+  it.each(INDEX)('refuses the index read %s as its member spelling is refused', (index, member) => {
+    const got = refusalOf(index);
+    const want = refusalOf(member);
+    expect(got.code).toBe(want.code);
+    expect(param(got, 'reference')).toBe(param(want, 'reference'));
+    if (got.code.startsWith('date-text-arithmetic-')) {
+      // Arithmetic names the read by its member spelling: the same verdict, byte for byte.
+      expect({ ...got, source: member }).toEqual(want);
+    } else {
+      // A call is named as written, and its prescribed parse is proven: it checks clean and evaluates.
+      expect(words(got).replace(/\[["'](\w+)["']\]/g, '.$1')).toBe(words(want));
+      const fixed = index.replace(/\[\s*'(\w+)'\s*\]/g, '["$1"]').replace(String(param(got, 'call')), String(param(got, 'rewrite')));
+      expect(fixed).not.toBe(index);
+      expect(check(fixed), fixed).toEqual({ ok: true, errors: [], warnings: [] });
+      expect(run(fixed), fixed).toEqual({ ok: true, value: true });
+    }
+    const r = run(index);
+    expect(r.ok, index).toBe(false);
+    expect(r.ok ? '' : r.error.message, index).toMatch(/no such overload|no matching overload|ISO 8601/);
+  });
+
+  it('the index read takes the date-text verdicts and no other: arithmetic against a number is the date-text refusal, a text mismatch is not judged here', () => {
+    const got = refusalOf("record['due_date'] + 1 > 5");
+    expect(got.code).toBe('date-text-arithmetic-run-fails');
+    expect(param(got, 'reference')).toBe('record.due_date');
+    const r = run("record['due_date'] + 1 > 5");
+    expect(r.ok ? '' : r.error.message).toMatch(/no such overload/);
+    // The text/boolean mismatch pass sees an index read as it did before: never opened to it by this spelling.
+    const mismatch = check("previous['title'] > 5");
+    expect([...mismatch.errors, ...mismatch.warnings].map((e) => e.code)).not.toContainEqual(expect.stringMatching(/^type-mismatch/));
+  });
+
+  const NO_OUTCOME: ExprSchemaHint = { ...CONDITION, faultOutcome: undefined };
+
+  it('an index read\'s text mismatch never stands a date-text refusal down to a warning: refused as before, on either arm', () => {
+    for (const [source, family] of [
+      ["due_date - borrow_date > duration('1h') && record['title'] > 5", 'date-text-arithmetic'],
+      ["record['active'] > 5 && isoDate(picked_up_at) == 'x'", 'date-text-call'],
+    ] as const) {
+      for (const [hint, arm] of [[NO_OUTCOME, 'run-may-fail'], [CONDITION, 'run-fails']] as const) {
+        const r = check(source, hint);
+        expect(r.ok, `${source} (${arm})`).toBe(false);
+        expect(r.errors.map((e) => e.code), `${source} (${arm})`).toEqual([`${family}-${arm}`]);
+        expect(r.warnings, `${source} (${arm})`).toEqual([]);
+      }
+      expect(run(source).ok, source).toBe(false);
+    }
+  });
+
+  it('CONTROL: an ordering of a date read against a text field through the index spelling stays clean, as before, and evaluates', () => {
+    for (const source of [
+      "record['due_date'] > record['title']",
+      "due_date > record['title']",
+      "record['due_date'] > title",
+      "record['title'] < record['due_date']",
+    ]) {
+      for (const hint of [CONDITION, NO_OUTCOME]) expect(check(source, hint), source).toEqual({ ok: true, errors: [], warnings: [] });
+      expect(run(source), source).toMatchObject({ ok: true });
+    }
+  });
+
+  it('CONTROL: an index read the runtime answers stays clean and evaluates', () => {
+    for (const source of [
+      "timestamp(record['picked_up_at']) < now()",
+      "record['title'] == 'Dune'",
+      "date(record['borrow_date']) < now()",
+      "daysBetween(record['borrow_date'], due_date) > 3",
+      "record['due_date'] > previous['due_date']",
+    ]) {
+      expect(check(source), source).toEqual({ ok: true, errors: [], warnings: [] });
+      expect(run(source), source).toEqual({ ok: true, value: true });
+    }
+  });
+
+  // [source, hint, what the run binds beyond the row]: an operand that is genuinely
+  // unproven stays `dyn` and passes, as everywhere else in the package.
+  const D = (iso: string) => new Date(iso);
+  const RUNS_TODAY: ReadonlyArray<readonly [string, ExprSchemaHint, Record<string, unknown>]> = [
+    ["cutoff - record.due_date > duration('24h')", { ...CONDITION, flowVariables: ['cutoff'] }, { cutoff: D('2026-12-25T00:00:00Z') }],
+    ["cutoff - due_date > duration('24h')", { ...CONDITION, flowVariables: ['cutoff'] }, { cutoff: D('2026-12-25T00:00:00Z') }],
+    ["vars.cutoff - record.due_date > duration('24h')", CONDITION, { vars: { cutoff: D('2026-12-25T00:00:00Z') } }],
+    ["record.picked_up_at - started > duration('1h')", { ...CONDITION, flowVariables: ['started'] }, { started: D('2026-11-16T00:00:00Z') }],
+    ["get_policy.effective_at - record.due_date > duration('24h')", { ...CONDITION, flowVariables: ['get_policy'] },
+      { get_policy: { effective_at: D('2026-12-25T00:00:00Z') } }],
+    // A flow variable shadowing the bare name holds an instant, not the field.
+    ["due_date - record.borrow_date > duration('24h')", { ...CONDITION, flowVariables: ['due_date'] }, { due_date: D('2026-12-25T00:00:00Z') }],
+    // Concatenation of a date's text: the runtime answers string + string.
+    ["record.due_date + suffix == '2026-11-30Z'", { ...CONDITION, flowVariables: ['suffix'] }, { suffix: 'Z' }],
+    ["prefix + record.due_date == 'due 2026-11-30'", { ...CONDITION, flowVariables: ['prefix'] }, { prefix: 'due ' }],
+    ["due_date + status == '2026-11-30open'", CONDITION, {}],
+    ["record.due_date + record.status == '2026-11-30open'", CONDITION, {}],
+  ];
+
+  it.each(RUNS_TODAY)('CONTROL: %s runs today and still passes', (source, hint, extra) => {
+    expect(check(source, hint), source).toEqual({ ok: true, errors: [], warnings: [] });
+    expect(run(source, extra), source).toEqual({ ok: true, value: true });
   });
 });

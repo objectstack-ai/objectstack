@@ -332,6 +332,9 @@ export function AppAskPage() {
           target={target}
           onTargetChange={onTargetChange}
           activeRecord={requested?.verdict === 'ours' ? requested.record : undefined}
+          // objectstack#38463 — an answer's links open in a new tab, so the
+          // question asked here stays on the page (ruling 7302940124).
+          openLinksInNewTab
           presentation={presentation}
           historyOpen={phone && historyOver}
           onHistoryOpenChange={phone ? setHistoryOver : undefined}

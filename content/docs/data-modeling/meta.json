@@ -12,6 +12,7 @@
     "object-extensions",
     "validation",
     "validation-rules",
+    "closed-states",
     "formulas",
     "queries",
     "indexing",

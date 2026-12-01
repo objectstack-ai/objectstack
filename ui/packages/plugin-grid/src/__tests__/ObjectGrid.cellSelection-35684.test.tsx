@@ -84,6 +84,8 @@ const FIELDS = {
 };
 
 let lockedIds = new Set<string>();
+/** The rows the data lock read answers CLOSED (`lockReason: 'closed_state'`, objectstack#37773). */
+let closedIds = new Set<string>();
 let lockStatus = 200;
 /** The ids of each lock read, one entry per request. */
 let lockReads: string[][] = [];
@@ -96,7 +98,7 @@ let explainReads = 0;
 /** The rows the explain engine refuses `update` on. */
 let refusedIds = new Set<string>();
 
-const LOCKS_URL = '/api/v1/approvals/records/probe/locks';
+const LOCKS_URL = '/api/v1/data/probe/locks';
 const after = <T,>(ms: number, value: T): Promise<T> =>
   ms > 0 ? new Promise((resolve) => setTimeout(() => resolve(value), ms)) : Promise.resolve(value);
 
@@ -104,6 +106,7 @@ beforeEach(() => {
   __clearRecordCrudVerdictCache();
   __resetApprovalsServiceLatch();
   lockedIds = new Set();
+  closedIds = new Set();
   lockStatus = 200;
   lockReads = [];
   lockDelay = 0;
@@ -111,7 +114,7 @@ beforeEach(() => {
   explainDelay = 0;
   explainReads = 0;
   refusedIds = new Set();
-  // The explain engine permits every row; the approvals service answers the locks of a page.
+  // The explain engine permits every row; the data lock read answers the locks of a page.
   vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: { body?: unknown }) => {
     const href = String(url);
     const body = init?.body ? JSON.parse(String(init.body)) : {};
@@ -122,7 +125,16 @@ beforeEach(() => {
       return after(lockDelay, {
         ok: lockStatus < 300,
         status: lockStatus,
-        json: async () => ({ success: true, data: { records: ids.map((id) => ({ recordId: id, locked: lockedIds.has(id) })) } }),
+        json: async () => ({
+          success: true,
+          data: {
+            records: ids.map((id) => (closedIds.has(id)
+              ? { recordId: id, locked: true, lockSource: 'record', lockReason: 'closed_state' }
+              : lockedIds.has(id)
+                ? { recordId: id, locked: true, lockSource: 'record', lockReason: 'approval' }
+                : { recordId: id, locked: false })),
+          },
+        }),
       });
     }
     explainReads += 1;
@@ -235,6 +247,30 @@ describe('ObjectGrid cellSelection — why a cell opens no editor', () => {
     fireEvent.doubleClick(g.cell(1, 0));
     await waitFor(() => expect(g.container.querySelector('td[data-editing-cell]')).not.toBeNull());
     expect(lockReads).toEqual([['3', '1', '2']]);
+  });
+});
+
+describe('ObjectGrid cellSelection — a closed record says it is closed, not in approval (objectstack#37773)', () => {
+  it('a closed row opens no editor and says it is closed; closed and held reads as closed', async () => {
+    // Beta is also held by an approval: the read answers `closed_state` for a
+    // record both hold (ADR-0162 D9), and the cell says closed.
+    closedIds = new Set(['2', '3']);
+    lockedIds = new Set(['2']);
+    const g = await renderGrid();
+    fireEvent.click(g.cell(2, 0));
+    await waitFor(() => expect(lockReads).toEqual([['3', '1', '2']]));
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.doubleClick(g.cell(2, 0));
+    expect((await screen.findByTestId('cell-readonly-reason')).textContent).toBe("This record is closed, so it can't be changed.");
+    expect(g.container.querySelector('td[data-editing-cell]')).toBeNull();
+    fireEvent.click(g.cell(1, 0));
+    fireEvent.doubleClick(g.cell(1, 0));
+    await waitFor(() => expect(screen.getByTestId('cell-readonly-reason').textContent).toBe("This record is closed, so it can't be changed."));
+    expect(g.container.querySelector('td[data-editing-cell]')).toBeNull();
+    // CONTROL: the open row edits, so the pins above observe the lock.
+    fireEvent.click(g.cell(0, 0));
+    fireEvent.doubleClick(g.cell(0, 0));
+    await waitFor(() => expect(g.container.querySelector('td[data-editing-cell]')).not.toBeNull());
   });
 });
 

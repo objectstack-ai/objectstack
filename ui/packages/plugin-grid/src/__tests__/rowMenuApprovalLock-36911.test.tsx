@@ -16,8 +16,8 @@
  * related tab both render, offered Edit on it.
  *
  * The menu now reads the lock the select-first cells read
- * (`useRowApprovalLocks`, the batch door
- * `POST /api/v1/approvals/records/:object/locks`), asked when a row's actions
+ * (`useRowApprovalLocks`, the data layer's batch lock door
+ * `POST /api/v1/data/:object/locks`, ADR-0162 D9), asked when a row's actions
  * are reached for, never on first paint (objectstack#35795). Only an ANSWERED
  * lock hides Edit: a 501, a `null` entry, a failed read or a read not yet
  * asked leaves the menu as it was.
@@ -61,7 +61,7 @@ import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 registerAllFields();
 
 const OBJECT = 'showcase_project';
-const LOCKS_PATH = `/api/v1/approvals/records/${OBJECT}/locks`;
+const LOCKS_PATH = `/api/v1/data/${OBJECT}/locks`;
 /** Under an executive review whose node locks the record. */
 const LOCKED_ROW = { id: 'p_locked', name: 'Data Centre Build' };
 /** Its sibling on the same page, with no approval running. */
@@ -71,10 +71,17 @@ const MASTER_HELD_ROW = { id: 'p_line', name: 'Rack Delivery' };
 
 /**
  * What the lock door answers, per id; `undefined` is the read's `null` entry.
- * `sources` is the `lockSource` a locked entry carries.
+ * `sources` is the `lockSource` a locked entry carries, `reasons` its
+ * `lockReason` (`approval` unless named: the data door names one on every
+ * locked entry).
  */
 type LockDoor =
-  | { kind: 'answers'; locked: Record<string, boolean | null>; sources?: Record<string, 'record' | 'master'> }
+  | {
+      kind: 'answers';
+      locked: Record<string, boolean | null>;
+      sources?: Record<string, 'record' | 'master'>;
+      reasons?: Record<string, 'closed_state' | 'approval'>;
+    }
   | { kind: 'status'; status: number }
   | { kind: 'network' };
 
@@ -130,6 +137,7 @@ const apiFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<R
           recordId,
           locked: door.locked[recordId] ?? null,
           ...(door.sources?.[recordId] ? { lockSource: door.sources[recordId] } : {}),
+          ...(door.locked[recordId] === true ? { lockReason: door.reasons?.[recordId] ?? 'approval' } : {}),
         })),
       },
     });
@@ -379,5 +387,55 @@ describe('objectstack#37231 — a line whose master is held offers no Delete', (
     expect(await selectionBarOffers(MASTER_HELD_ROW.name)).toEqual({ edit: false, delete: false });
     expect(await selectionBarOffers(LOCKED_ROW.name)).toEqual({ edit: false, delete: true });
     expect(server.lockCalls).toHaveLength(1);
+  });
+});
+
+/**
+ * objectstack#37773 (ADR-0162 item 4) — the menu reads the reason first. A
+ * CLOSED row (`lockReason: 'closed_state'`) offers neither Edit nor Delete,
+ * whose lock it is: the server refuses a caller's delete of a closed record
+ * and of a line of a closed master (ADR-0162 D6). Under `approval` the
+ * published rule stays (the describes above).
+ */
+describe('objectstack#37773 — a closed row offers neither Edit nor Delete, for either source', () => {
+  /** Closed on its own state. */
+  const CLOSED_ROW = { id: 'p_closed', name: 'Paid Invoice' };
+  /** A line of a closed master. */
+  const CLOSED_LINE = { id: 'p_closed_line', name: 'Paid Invoice Line' };
+
+  it('a closed record and a line of a closed master offer neither; a record held by its own approval keeps Delete', async () => {
+    server.door = {
+      kind: 'answers',
+      locked: { [CLOSED_ROW.id]: true, [CLOSED_LINE.id]: true, [LOCKED_ROW.id]: true, [OPEN_ROW.id]: false },
+      sources: { [CLOSED_ROW.id]: 'record', [CLOSED_LINE.id]: 'master', [LOCKED_ROW.id]: 'record' },
+      reasons: { [CLOSED_ROW.id]: 'closed_state', [CLOSED_LINE.id]: 'closed_state', [LOCKED_ROW.id]: 'approval' },
+    };
+    renderGrid([CLOSED_ROW, CLOSED_LINE, LOCKED_ROW, OPEN_ROW]);
+    await waitFor(() => expect(screen.getByText(CLOSED_ROW.name)).toBeInTheDocument());
+    await reachRowActions();
+    await waitFor(() => expect(server.lockCalls).toHaveLength(1));
+    await settleReads();
+    // CONTROL: the open sibling keeps both, so the pins below observe the lock.
+    await waitFor(async () => expect(await rowMenu(OPEN_ROW.name)).toEqual({ edit: true, delete: true }));
+    expect(await rowMenu(CLOSED_ROW.name)).toEqual({ edit: false, delete: false });
+    expect(await rowMenu(CLOSED_LINE.name)).toEqual({ edit: false, delete: false });
+    // Held by its own approval: unchanged, Delete stays.
+    expect(await rowMenu(LOCKED_ROW.name)).toEqual({ edit: false, delete: true });
+  });
+
+  it('a grid whose rows offer Delete but no Edit drops Delete on a closed record', async () => {
+    server.door = {
+      kind: 'answers',
+      locked: { [CLOSED_ROW.id]: true, [OPEN_ROW.id]: false },
+      sources: { [CLOSED_ROW.id]: 'record' },
+      reasons: { [CLOSED_ROW.id]: 'closed_state' },
+    };
+    renderGrid([CLOSED_ROW, OPEN_ROW], { edit: false });
+    await waitFor(() => expect(screen.getByText(CLOSED_ROW.name)).toBeInTheDocument());
+    await reachRowActions();
+    await waitFor(() => expect(server.lockCalls).toHaveLength(1));
+    await settleReads();
+    await waitFor(async () => expect(await rowMenu(CLOSED_ROW.name)).toEqual({ edit: false, delete: false }));
+    expect(await rowMenu(OPEN_ROW.name)).toEqual({ edit: false, delete: true });
   });
 });
