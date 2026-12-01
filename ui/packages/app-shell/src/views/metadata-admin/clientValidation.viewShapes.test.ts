@@ -22,6 +22,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// `clientValidation` reaches `celAuthoring`'s dynamic `@objectstack/formula`,
+// `@objectstack/lint` and `@object-ui/core` imports; their first load is paid
+// here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/lint';
+import '@object-ui/core';
 import { validateMetadataDraft } from './clientValidation';
 
 /** What `anchors.ts`'s `createBuildBody` emits for a default list view. */

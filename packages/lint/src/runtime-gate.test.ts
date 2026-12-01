@@ -316,52 +316,67 @@ describe('runtime publish gate (#4463)', () => {
 // unresolvable predicate PATH while a predicate that does not parse at all walks
 // through — is exactly what #7214's implementer built, measured and reverted.
 
-/** A plain runtime view: `record` / `current_user` are the bound roots. */
-const runtimeView = (visibleWhen: string) => ({
-  name: 'account_form',
+//
+// [ADR-0159 D9] From protocol 19 a form is its own metadata type, so the body
+// such an author saves is a `form` item and the family stands on the `form`
+// door. A view holds lists only: a `view` write reaches none of the family.
+
+/** A plain runtime form item: `record` / `current_user` are the bound roots. */
+const runtimeForm = (visibleWhen: string) => ({
+  name: 'account.intake',
   label: 'Account',
   object: 'account',
-  form: { sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }] },
+  sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
 });
 
 /**
- * A schema-bound metadata FORM published as a view — `data` is the bound root.
+ * A schema-bound metadata FORM — `data` is the bound root.
  * `validatePredicatePathRefs` judges only this shape (`#7010`: the `record.*`
  * layer's addressable path set is not closed), so the family's path half needs
  * it to be non-vacuous.
+ *
+ * [ADR-0159 D7] No write carries one from protocol 19. Under 18 it was
+ * published as a view, in the container's `form` slot; that slot is refused by
+ * the parse, and a `form` item binds an object by `object` and declares no
+ * `data`. The shape that still carries one is the entry itself, in a source
+ * the check commands read, so the family's verdicts on it are pinned through
+ * `checkSchemaBound` below, and the door's silence on it is pinned beside them.
  */
 const schemaBoundForm = (visibleWhen: string) => ({
   name: 'field_editor',
   label: 'Field editor',
-  form: {
-    data: { provider: 'schema', schemaId: 'field' },
-    sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
-  },
+  data: { provider: 'schema', schemaId: 'field' },
+  sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
 });
 
 /** A predicate that is flawless CEL and overruns `DEFAULT_LIMITS.maxAstNodes`. */
 const overBudget = Array.from({ length: 120 }, (_, i) => `record.name == 'n${i}'`).join(' || ');
 
+const gateForm = (item: unknown) =>
+  runRuntimeAuthoringRules({ type: 'form', item, context: { objects: [] } });
+
 const gateView = (item: unknown) =>
   runRuntimeAuthoringRules({ type: 'view', item, context: { objects: [] } });
 
+/**
+ * The family's verdict on a schema-bound form: the two rule functions over the
+ * stack that carries it, split the way the gate splits a result. This is the
+ * reading `os validate` / `os build` / `os lint` reach.
+ */
+const checkSchemaBound = (item: unknown) => {
+  const stack = { views: [item] };
+  const findings: AuthoringFinding[] = [...validateVisibilityPredicates(stack), ...validatePredicatePathRefs(stack)];
+  return {
+    errors: findings.filter((f) => f.severity === 'error'),
+    advisories: findings.filter((f) => f.severity !== 'error'),
+  };
+};
+
 describe('the views[] visibility-predicate family at the runtime publish gate (#7220)', () => {
-  it('dispatches `view` writes to both family rules, from the shared table', () => {
-    expect(runtimeGatedTypes()).toContain('view');
-    expect(stackKeyForType('view')).toBe('views');
-    expect(runtimeAuthoringRulesFor('view').map((r) => r.name)).toEqual([
-      // #24798 — the expression rule runs ONE pass on a view write: the bulk
-      // `confirmText` template slots, errors since #25205.
-      'validateStackExpressions',
-      // #8793 — filter comparands, not predicates; registered ahead of the
-      // family and dispatched for `view` because list-view filter rules are
-      // one of the three shapes it judges.
-      'validatePresetComparands',
-      // #9313 — the reference-integrity suite's entry dispatches for `view`;
-      // the suite then runs only its two list-view field members
-      // (`validateSearchableFields` / `validateSortableFields`) on the
-      // per-write snapshot — see `runtime-gate.view-writes.test.ts`.
-      'validateReferenceIntegrity',
+  it('dispatches `form` writes to both family rules, from the shared table', () => {
+    expect(runtimeGatedTypes()).toContain('form');
+    expect(stackKeyForType('form')).toBe('forms');
+    expect(runtimeAuthoringRulesFor('form').map((r) => r.name)).toEqual([
       // #29309 — a form section naming an unknown field or field group;
       // advisory, against the same `objects` context.
       'validateFormLayout',
@@ -374,12 +389,50 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
       'validateVisibilityPredicates',
       'validatePredicatePathRefs',
     ]);
+    // A view holds lists only, so a `view` write keeps the list rules alone.
+    expect(runtimeGatedTypes()).toContain('view');
+    expect(stackKeyForType('view')).toBe('views');
+    expect(runtimeAuthoringRulesFor('view').map((r) => r.name)).toEqual([
+      // #24798 — the expression rule runs ONE pass on a view write: the bulk
+      // `confirmText` template slots, errors since #25205.
+      'validateStackExpressions',
+      // #8793 — filter comparands, not predicates; dispatched for `view`
+      // because list-view filter rules are one of the three shapes it judges.
+      'validatePresetComparands',
+      // #9313 — the reference-integrity suite's entry dispatches for `view`;
+      // the suite then runs only its two list-view field members
+      // (`validateSearchableFields` / `validateSortableFields`) on the
+      // per-write snapshot — see `runtime-gate.view-writes.test.ts`.
+      'validateReferenceIntegrity',
+    ]);
+  });
+
+  it('no write carries a schema-bound form from protocol 19: neither door draws a family verdict for one', () => {
+    // The path half's whole population at the door was the schema-bound form a
+    // `view` write held. Each input below draws a family verdict from the check
+    // commands (the `checkSchemaBound` cases in this file) and none from either
+    // write door: on a `view` write the family does not run, and on a `form`
+    // write the item is a form bound to an object, which names no schema.
+    for (const predicate of ["data.tpye == 'text'", "type == 'text'", 'data.type == data.label', 'data.type == active']) {
+      const family = (fs: readonly AuthoringFinding[]) =>
+        fs.filter((f) => f.rule.startsWith('predicate-'));
+      const asView = gateView(schemaBoundForm(predicate));
+      expect(family([...asView.errors, ...asView.advisories]), predicate).toEqual([]);
+      expect(asView.rulesRun).not.toContain('validatePredicatePathRefs');
+      const { data: _data, ...body } = schemaBoundForm(predicate);
+      const asForm = gateForm({ ...body, name: 'field.editor', object: 'field' });
+      expect(asForm.rulesRun).toContain('validatePredicatePathRefs');
+      expect(family([...asForm.errors, ...asForm.advisories]), predicate).toEqual([]);
+      // Lit control: the same predicate is a family verdict where a source carries the form.
+      const checked = checkSchemaBound(schemaBoundForm(predicate));
+      expect(family([...checked.errors, ...checked.advisories]).length, predicate).toBeGreaterThan(0);
+    }
   });
 
   // ── fires: the four defects the card names, at the door they bypassed ──
 
   it('REFUSES a predicate that does not parse as CEL', () => {
-    const { errors } = gateView(runtimeView("record.status === 'open'"));
+    const { errors } = gateForm(runtimeForm("record.status === 'open'"));
     const f = errors.find((e) => e.rule === 'visibility-predicate-syntax');
     expect(
       f,
@@ -390,23 +443,23 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // `err.issues` verbatim, so a finding without them is a refusal an author
     // cannot act on.
     expect(f!.severity).toBe('error');
-    expect(f!.path).toBe('views[0].form.sections[0].fields[0]');
+    expect(f!.path).toBe('forms[0].sections[0].fields[0]');
     expect(f!.where.length).toBeGreaterThan(0);
     expect(f!.message).toMatch(/not valid CEL/);
     expect(f!.hint).toMatch(/==/);
   });
 
   it('REFUSES a bare identifier no binding root resolves', () => {
-    const { errors } = gateView(runtimeView("status == 'open'"));
+    const { errors } = gateForm(runtimeForm("status == 'open'"));
     const f = errors.find((e) => e.rule === 'visibility-bare-identifier');
     expect(f, '`status` instead of `record.status` resolves nowhere on any layer').toBeDefined();
     expect(f!.severity).toBe('error');
-    expect(f!.path).toBe('views[0].form.sections[0].fields[0]');
+    expect(f!.path).toBe('forms[0].sections[0].fields[0]');
     expect(f!.hint).toMatch(/record\.status/);
   });
 
   it('REFUSES a predicate that overruns the CEL parse budget', () => {
-    const { errors } = gateView(runtimeView(overBudget));
+    const { errors } = gateForm(runtimeForm(overBudget));
     const f = errors.find((e) => e.rule === 'visibility-predicate-over-budget');
     expect(f, 'same refusal as a syntax fault, different edit (#7217)').toBeDefined();
     expect(f!.severity).toBe('error');
@@ -424,11 +477,11 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // registered receiver method now. `canApprove` carries the same shape and is
     // still invented; the case below is the other half, and the two together are
     // what says the gate narrowed by exactly one name.
-    const { errors } = gateView(runtimeView('current_user.canApprove(object, verb)'));
+    const { errors } = gateForm(runtimeForm('current_user.canApprove(object, verb)'));
     const f = errors.find((e) => e.rule === 'visibility-predicate-unknown-function');
     expect(f, 'the publish door must refuse an unresolvable call, not just the validator').toBeDefined();
     expect(f!.severity).toBe('error');
-    expect(f!.path).toBe('views[0].form.sections[0].fields[0]');
+    expect(f!.path).toBe('forms[0].sections[0].fields[0]');
     expect(f!.message).toMatch(/`canApprove`/);
     expect(f!.message).toMatch(/found no matching overload/);
   });
@@ -440,31 +493,31 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // that accepted it while nothing could evaluate it was the defect. Both ends
     // moved together — `@objectstack/formula` registers `can` receiver-only and
     // answers it from `EvalContext.permissions`.
-    const { errors } = gateView(runtimeView('current_user.can(object, verb)'));
+    const { errors } = gateForm(runtimeForm('current_user.can(object, verb)'));
     expect(errors.map((e) => e.rule)).not.toContain('visibility-predicate-unknown-function');
   });
 
   it('ACCEPTS a predicate whose functions all resolve — the control for the arm above', () => {
     // Same door, same shape, a registered function. Without this the test above
     // would still pass if the arm had started refusing every call.
-    const { errors } = gateView(runtimeView("upper(record.name) == 'X'"));
+    const { errors } = gateForm(runtimeForm("upper(record.name) == 'X'"));
     expect(errors.map((e) => e.rule)).not.toContain('visibility-predicate-unknown-function');
   });
 
   it('REFUSES a predicate path the target schema does not declare', () => {
-    const { errors } = gateView(schemaBoundForm("data.tpye == 'text'"));
+    const { errors } = checkSchemaBound(schemaBoundForm("data.tpye == 'text'"));
     const f = errors.find((e) => e.rule === 'predicate-path-unresolved');
     expect(
       f,
       'this is the rule whose SOLO wiring #7214 reverted — it is here because its siblings are',
     ).toBeDefined();
     expect(f!.severity).toBe('error');
-    expect(f!.path).toBe('views[0].form.sections[0].fields[0].visibleWhen');
+    expect(f!.path).toBe('views[0].sections[0].fields[0].visibleWhen');
     expect(f!.message).toMatch(/data\.tpye/);
   });
 
   it('REFUSES a schema key written without its binding root', () => {
-    const { errors } = gateView(schemaBoundForm("type == 'text'"));
+    const { errors } = checkSchemaBound(schemaBoundForm("type == 'text'"));
     expect(errors.map((e) => e.rule)).toContain('predicate-path-unrooted');
   });
 
@@ -474,7 +527,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // silent here BY CONSTRUCTION. The renderer resolves only the left side and
     // parses the right as a literal, so this compares against the string
     // "data.label" and is false on every row.
-    const { errors } = gateView(schemaBoundForm('data.type == data.label'));
+    const { errors } = checkSchemaBound(schemaBoundForm('data.type == data.label'));
     const f = errors.find((e) => e.rule === 'predicate-rhs-path-shaped');
     expect(f, 'the right-hand position never evaluates a path').toBeDefined();
     expect(f!.severity).toBe('error');
@@ -496,7 +549,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // asked for is a path on the RIGHT, which this same gate refuses at `error`
     // (the test below measures it). So the root-prescribing rules stand down
     // for this position and the advisory carries both readings.
-    const result = gateView(schemaBoundForm('data.type == active'));
+    const result = checkSchemaBound(schemaBoundForm('data.type == active'));
     const f = result.advisories.find((a) => a.rule === 'predicate-rhs-path-shaped');
     expect(f, 'the subset boundary must still reach the author').toBeDefined();
     expect(f!.severity).toBe('warning');
@@ -518,7 +571,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // author to root the word in place; both rootings of that exact predicate
     // are a dotted chain on the RIGHT, and the gate refuses them at `error`.
     for (const root of ['data', 'record']) {
-      const { errors } = gateView(schemaBoundForm(`data.type == ${root}.active`));
+      const { errors } = checkSchemaBound(schemaBoundForm(`data.type == ${root}.active`));
       expect(
         errors.map((e) => e.rule),
         `\`== ${root}.active\` is the spelling the old error asked for`,
@@ -531,15 +584,15 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // stand-down is per-IDENTIFIER and per-SURFACE, so three neighbours of the
     // reconciled case keep their refusal unchanged.
     expect(
-      gateView(schemaBoundForm('status == active')).errors.map((e) => e.rule),
+      checkSchemaBound(schemaBoundForm('status == active')).errors.map((e) => e.rule),
       'a bare word on the LEFT is a genuine dropped root, whatever sits on the right',
     ).toContain('visibility-bare-identifier');
     expect(
-      gateView(schemaBoundForm('data.name == active && active')).errors.map((e) => e.rule),
+      checkSchemaBound(schemaBoundForm('data.name == active && active')).errors.map((e) => e.rule),
       'the word also occurs outside a right-hand slot — not a literal position',
     ).toContain('visibility-bare-identifier');
     expect(
-      gateView(runtimeView('record.status == active')).errors.map((e) => e.rule),
+      gateForm(runtimeForm('record.status == active')).errors.map((e) => e.rule),
       'a runtime surface goes to real CEL, where a path on the right is legal and a bare word '
         + 'there really is a dropped root — nothing about it was reconciled',
     ).toContain('visibility-bare-identifier');
@@ -553,7 +606,7 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     // this gate exists for can actually read it. That channel landing is why
     // this move was allowed to happen at all rather than running rules and
     // discarding their verdicts (#4463's own shape, one notch quieter).
-    const result = gateView(runtimeView("data.status == 'open'"));
+    const result = gateForm(runtimeForm("data.status == 'open'"));
     expect(result.errors).toEqual([]);
     const f = result.advisories.find((a) => a.rule === 'visibility-root-mislayered');
     expect(f, 'a wrong-layer paste must still reach the author').toBeDefined();
@@ -562,15 +615,12 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
 
   // ── stays quiet ───────────────────────────────────────────────────────
 
-  it('a valid view still publishes, with the rules having RUN', () => {
-    const result = gateView(runtimeView("record.status == 'open'"));
+  it('a valid form still publishes, with the rules having RUN', () => {
+    const result = gateForm(runtimeForm("record.status == 'open'"));
     expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
     expect(result.advisories, JSON.stringify(result.advisories)).toEqual([]);
     // "clean" and "nothing ran" must stay distinguishable.
     expect(result.rulesRun).toEqual([
-      'validateStackExpressions', // #24798 — its bulk `confirmText` pass alone, clean here
-      'validatePresetComparands', // #8793 — dispatched for `view`, clean here
-      'validateReferenceIntegrity', // #9313 — its two list-view field members, clean here
       'validateFormLayout', // #29309 — a form's field and group references, clean here
       'validatePublicFormFileFields', // #25650 — a public form's file fields, clean here
       'validateThankYouRecordFields', // #28005 — a thank-you panel's named fields, clean here
@@ -579,12 +629,12 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     ]);
   });
 
-  it('does not blame a `view` write for a pre-existing violation elsewhere', () => {
+  it('does not blame a `form` write for a pre-existing violation elsewhere', () => {
     // The D4 subtraction, on the newly gated type: a stored object carrying a
     // broken predicate is not this write's to answer for.
     const result = runRuntimeAuthoringRules({
-      type: 'view',
-      item: runtimeView("record.status == 'open'"),
+      type: 'form',
+      item: runtimeForm("record.status == 'open'"),
       context: {
         objects: [
           { name: 'account', fields: { name: { type: 'text', visibleWhen: 'broken ===' } } },
@@ -606,16 +656,19 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     //
     // Asserted by set equality, not by "both are non-empty": a half-wired wall
     // is precisely the state where both sides are non-empty and disagree.
+    //
+    // [ADR-0159 D9] The corpus is every family input a write can carry: a
+    // form item's predicates. The schema-bound half left the door with the
+    // shape that held it (the case above pins that both doors are silent on
+    // it), so it is no input on which the door and the build can disagree.
     const corpus = [
-      runtimeView("record.status === 'open'"), // syntax
-      runtimeView("status == 'open'"), // bare identifier
-      runtimeView("data.status == 'open'"), // mislayered root
-      runtimeView(overBudget), // over budget
-      runtimeView("record.status == 'open'"), // clean
-      schemaBoundForm("data.tpye == 'text'"), // unresolvable path
-      schemaBoundForm("type == 'text'"), // unrooted schema key
-      schemaBoundForm("data.type == 'text'"), // resolvable path
-      schemaBoundForm('data.type == active'), // bare word on the RIGHT (#7696)
+      runtimeForm("record.status === 'open'"), // syntax
+      runtimeForm("status == 'open'"), // bare identifier
+      runtimeForm("data.status == 'open'"), // mislayered root
+      runtimeForm(overBudget), // over budget
+      runtimeForm("record.status == 'open'"), // clean
+      runtimeForm('current_user.canApprove(object, verb)'), // unregistered function
+      runtimeForm('record.status == active'), // bare word on the RIGHT, runtime surface
     ];
 
     const fingerprints = (fs: readonly AuthoringFinding[]) =>
@@ -625,11 +678,11 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
     let sawAdvisory = false;
 
     for (const item of corpus) {
-      const gate = gateView(item);
+      const gate = gateForm(item);
       sawError ||= gate.errors.length > 0;
       sawAdvisory ||= gate.advisories.length > 0;
 
-      const stack = { views: [item] };
+      const stack = { forms: [item] };
       const cli = [...validateVisibilityPredicates(stack), ...validatePredicatePathRefs(stack)];
 
       expect(
@@ -653,6 +706,10 @@ describe('the views[] visibility-predicate family at the runtime publish gate (#
 // above (#7576 serialization): nothing in that suite is touched.
 // ─────────────────────────────────────────────────────────────────────
 
+// [ADR-0159 D7] The schema-bound form left the publish gate with the view slot
+// that held it; these cases hold the same layer derivation where it is still
+// reached, the check commands' reading of a source that carries the form
+// (`checkSchemaBound`). The runtime control beside them stays on the gate.
 describe('the publish gate judges a schema-bound form at its own layer (#7815)', () => {
   it('a correctly `data.`-rooted form is SILENT — no advisory, no refusal', () => {
     // The finding. `authoring-rules.ts` calls `validateVisibilityPredicates(stack)`
@@ -661,30 +718,25 @@ describe('the publish gate judges a schema-bound form at its own layer (#7815)',
     // its author to write `record.`, on a surface that binds no `record` at all.
     // Nothing went red then and nothing goes red now; the difference is only
     // what the author is told, which is the whole harm of the class.
-    const result = gateView(schemaBoundForm("data.type == 'text'"));
+    const result = checkSchemaBound(schemaBoundForm("data.type == 'text'"));
     expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
     expect(result.advisories, JSON.stringify(result.advisories)).toEqual([]);
-    // "clean" and "nothing ran" must stay distinguishable.
-    expect(result.rulesRun).toEqual([
-      'validateStackExpressions', // #24798 — its bulk `confirmText` pass alone, clean here
-      'validatePresetComparands', // #8793 — dispatched for `view`, clean here
-      'validateReferenceIntegrity', // #9313 — its two list-view field members, clean here
-      'validateFormLayout', // #29309 — a form's field and group references, clean here
-      'validatePublicFormFileFields', // #25650 — a public form's file fields, clean here
-      'validateThankYouRecordFields', // #28005 — a thank-you panel's named fields, clean here
-      'validateVisibilityPredicates',
-      'validatePredicatePathRefs',
-    ]);
+    // "clean" and "nothing ran" must stay distinguishable: the same site, one
+    // letter off, is a verdict of each family member.
+    expect(checkSchemaBound(schemaBoundForm("data.tpye == 'text'")).errors.map((e) => e.rule))
+      .toEqual(['predicate-path-unresolved']);
+    expect(checkSchemaBound(schemaBoundForm("record.type == 'text'")).advisories.map((a) => a.rule))
+      .toEqual(['visibility-root-mislayered']);
   });
 
-  it('the runtime view one fixture-line away still draws it — the rule is live', () => {
+  it('the runtime form one fixture-line away still draws it — the rule is live', () => {
     // The negative control. Standing an advisory down and going blind look
     // identical from the inside, so the case above is only worth its ink beside
     // one that still fires: same predicate root, same gate, opposite verdict,
     // decided by the `data:` source alone.
-    const f = gateView(runtimeView("data.status == 'open'"))
+    const f = gateForm(runtimeForm("data.status == 'open'"))
       .advisories.find((a) => a.rule === 'visibility-root-mislayered');
-    expect(f, 'a wrong-layer paste on a RUNTIME view is still a wrong-layer paste').toBeDefined();
+    expect(f, 'a wrong-layer paste on a RUNTIME form is still a wrong-layer paste').toBeDefined();
     expect(f!.severity).toBe('warning');
   });
 
@@ -693,7 +745,7 @@ describe('the publish gate judges a schema-bound form at its own layer (#7815)',
     // `'runtime'`, the rule forbids `data.` and has nothing to say about
     // `record.`, so a form predicate that can never match published in silence.
     // Not new behaviour — the rule's existing metadata arm, finally addressed.
-    const result = gateView(schemaBoundForm("record.type == 'text'"));
+    const result = checkSchemaBound(schemaBoundForm("record.type == 'text'"));
     expect(result.errors, 'still advisory-only: acceptance is untouched').toEqual([]);
     const f = result.advisories.find((a) => a.rule === 'visibility-root-mislayered');
     expect(f, 'a predicate that never matches must reach the author').toBeDefined();
@@ -707,7 +759,7 @@ describe('the publish gate judges a schema-bound form at its own layer (#7815)',
     // on this surface — the one that BLOCKS the publish — told the author to
     // write `record.status` on a form that binds `data`. Same id, same
     // severity, same input: only the prescription moved.
-    const f = gateView(schemaBoundForm('status == active'))
+    const f = checkSchemaBound(schemaBoundForm('status == active'))
       .errors.find((e) => e.rule === 'visibility-bare-identifier');
     expect(f, 'a bare word on the LEFT is still refused').toBeDefined();
     expect(f!.severity).toBe('error');
@@ -736,7 +788,7 @@ describe('the publish gate judges a schema-bound form at its own layer (#7815)',
     ];
     for (const [predicate, expected] of cases) {
       expect(
-        gateView(schemaBoundForm(predicate)).errors.map((e) => e.rule).sort(),
+        checkSchemaBound(schemaBoundForm(predicate)).errors.map((e) => e.rule).sort(),
         `the refusal set for \`${predicate}\` changed — the #7815 layer derivation is `
           + `advisory-only by construction, so anything moving here is a scope breach`,
       ).toEqual([...expected].sort());
