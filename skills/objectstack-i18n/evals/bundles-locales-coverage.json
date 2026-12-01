@@ -63,12 +63,12 @@
     },
     {
       "id": 7,
-      "prompt": "In zh-CN the `contact` quick-create form still shows its English heading and the placeholder its `contact_details` section sets on `email`; the `crm_home` page's `overview` tab and the `manager_review` step of the `crm_expense_claim` flow are English too.",
-      "expected_output": "Each key spelled as its source: `objects.contact._views.quick_create.title` (a form's own heading), `objects.contact._sections.contact_details.fields.email.placeholder` (that form's override; `helpText` there, `help` at `fields.email`), `pages.crm_home.components.{tabs_id}.items.overview.label` (by the item's `value`), `flows.crm_expense_claim.approvals.manager_review.label` (the node id). Not a view `label`, an object `_tabs` key or a screen `title`.",
+      "prompt": "In zh-CN the `contact.quick_create` form still shows its English heading and the placeholder its `contact_details` section sets on `email`; the `crm_home` page's `overview` tab and the `manager_review` step of the `crm_expense_claim` flow are English too.",
+      "expected_output": "Each key spelled as its source: `forms['contact.quick_create'].title` (a form's heading: the `forms` group, keyed by the form's `name` as one key, dot included), `forms['contact.quick_create'].sections.contact_details.fields.email.placeholder` (the form's own section entry, read before the object-level default `objects.contact._sections.contact_details.fields.email.placeholder`, which resolves too; `helpText` in both, `help` at `objects.contact.fields.email`), `pages.crm_home.components.{tabs_id}.items.overview.label` (by the item's `value`), `flows.crm_expense_claim.approvals.manager_review.label` (the node id). Not a `title` under `objects.contact._views` (refused since protocol 19), a form `label`, an object `_tabs` key or a screen `title`.",
       "files": [],
       "assertions": {
-        "must_contain": ["_views", "title", "_sections", "fields", "items", "approvals"],
-        "must_not_contain": ["stepLabel", "_tabs.overview"]
+        "must_contain": ["forms", "contact.quick_create", "title", "sections", "fields", "items", "approvals"],
+        "must_not_contain": ["stepLabel", "_tabs.overview", "_views: {"]
       }
     },
     {
