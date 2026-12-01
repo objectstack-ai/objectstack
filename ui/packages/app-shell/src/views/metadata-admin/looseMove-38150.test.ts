@@ -125,3 +125,28 @@ describe('the selection (objectstack#38150)', () => {
     expect(withLooseItems(items, items)).toEqual(items);
   });
 });
+
+/**
+ * objectstack#38776 — the list's "Loose" reading and the banner's count are
+ * one predicate (`isLooseRow`), and it reads loose as the move door does
+ * (`protocol-package-move-in.ts`: package-less and not `isPlatformRecordRow`):
+ * a record the platform registered is not loose, so the list offers no move
+ * the door would refuse as `NOT_LOOSE`.
+ */
+describe('a record the platform registered is not loose (objectstack#38776)', () => {
+  it('reads a package-less platform record as not loose', () => {
+    expect(isLooseRow({ _provenance: 'platform' })).toBe(false);
+  });
+
+  it('control: a package-less row with no platform mark is loose; a packaged one is not', () => {
+    expect(isLooseRow({})).toBe(true);
+    expect(isLooseRow({ _provenance: 'org' })).toBe(true);
+    expect(isLooseRow({ _packageId: 'app.alpha', _provenance: 'package' })).toBe(false);
+  });
+
+  it('the Loose list keeps no platform record', () => {
+    const rows: Row[] = [...ROWS, { item: { name: 'p', _provenance: 'platform' } }];
+    const kept = applyListState(rows, { ...DEFAULT_LIST_STATE, source: 'loose' }, { ...base, loose: (r) => isLooseRow(r.item) }, 'en-US');
+    expect(kept.map((r) => r.item.name)).toEqual(['a', 'b']);
+  });
+});

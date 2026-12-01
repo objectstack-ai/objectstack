@@ -69,6 +69,7 @@ import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
+import { stampRunFlowChecksum } from './run-flow-checksum.js';
 import { copyForScopeDescent, copyHeldValue, isSkippedScopeKey, scopeContainer } from './scope-key-segments.js';
 
 /**
@@ -1440,6 +1441,8 @@ export async function executeWithoutRetry(
     // [ADR-0162 item 7] Each attempt is a run of its own, and its own root
     // when it has no parent, as `execute()` stamps it.
     stampRootRun(runContext, { runId, flowName, startedAt });
+    // The body this attempt runs, by content, as `execute()` stamps it.
+    stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
 
     try {
         const startNode = flow.nodes.find(n => n.type === 'start');

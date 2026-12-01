@@ -230,3 +230,96 @@ describe('a suspended run resumes on the flow body it started on (#28405)', () =
         expect(history).toHaveBeenLastCalledWith('expense', hashSpec(v1, 'flow'));
     });
 });
+
+/**
+ * The run's identity outlives the run: the terminal record carries the
+ * checksum of the body the run ran (`run-flow-checksum.ts`), and the engine
+ * answers it (`getRunFlowChecksum`) beside the checksum of a body it holds
+ * (`getFlowBodyChecksum`), so a reader can ask "did this finished run run the
+ * body armed now?" after a restart, on another engine, and after the same
+ * content is registered again.
+ */
+describe('a finished run says which body it ran, by content, after a restart', () => {
+    it('parked, resumed to its end: the terminal record carries the checksum of the body it ran', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine } = engineOver(store);
+        const v1 = taggedFlow('expense', { tag: 'v1' });
+        engine.registerFlow('expense', v1 as never);
+        const runId = await park(engine, 'expense');
+        expect((await engine.resume(runId)).success).toBe(true);
+
+        expect((await store.loadTerminal(runId))?.flowChecksum).toBe(hashSpec(v1, 'flow'));
+        expect(await engine.getRunFlowChecksum(runId), 'from the in-memory entry').toBe(hashSpec(v1, 'flow'));
+        expect(engine.getFlowBodyChecksum(await engine.getFlow('expense'))).toBe(hashSpec(v1, 'flow'));
+    });
+
+    it('a restart, the same content registered again: the new engine reads the run\'s identity off its row, equal to the armed body\'s', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const first = engineOver(store);
+        first.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v1' }) as never);
+        const runId = await park(first.engine, 'expense');
+        expect((await first.engine.resume(runId)).success).toBe(true);
+
+        const second = engineOver(store);
+        second.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v1' }) as never);
+        const armed = second.engine.getFlowBodyChecksum(await second.engine.getFlow('expense'));
+        expect(armed).toMatch(/^sha256:/);
+        expect(await second.engine.getRunFlowChecksum(runId)).toBe(armed);
+
+        // An edit, under the same version number, is another body.
+        second.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v1-edited' }) as never);
+        expect(second.engine.getFlowBodyChecksum(await second.engine.getFlow('expense'))).not.toBe(armed);
+    });
+
+    it('resumed after an edit: the record names the body the run started on and finished on, not the edit', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine, ran } = engineOver(store);
+        const v1 = taggedFlow('expense', { tag: 'v1' });
+        engine.registerFlow('expense', v1 as never);
+        const runId = await park(engine, 'expense');
+        engine.registerFlow('expense', taggedFlow('expense', { tag: 'v2', version: 2 }) as never);
+        expect((await engine.resume(runId)).success).toBe(true);
+        expect(ran).toEqual(['v1']);
+        expect((await store.loadTerminal(runId))?.flowChecksum).toBe(hashSpec(v1, 'flow'));
+    });
+
+    it('a run whose pinned body was lost resumes on another body, and records none: it ran no single body', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const first = engineOver(store);
+        first.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v1' }) as never);
+        const runId = await park(first.engine, 'expense');
+
+        const second = engineOver(store);
+        second.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v2', version: 2 }) as never);
+        expect((await second.engine.resume(runId)).success).toBe(true);
+        expect(second.ran).toEqual(['v2']);
+        expect((await store.loadTerminal(runId))?.flowChecksum).toBeUndefined();
+        expect(await second.engine.getRunFlowChecksum(runId)).toBeUndefined();
+    });
+
+    it('a run parked before its context carried the stamp: the record carries the identity its suspension pinned', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine } = engineOver(store);
+        const v1 = taggedFlow('expense', { tag: 'v1' });
+        engine.registerFlow('expense', v1 as never);
+        const runId = await park(engine, 'expense');
+        const row = (await store.load(runId))!;
+        delete (row.context as Record<string, unknown>).$flowChecksum;
+        await store.save(row);
+        (engine as unknown as { suspendedRuns: Map<string, unknown> }).suspendedRuns.delete(runId);
+
+        expect((await engine.resume(runId)).success).toBe(true);
+        expect((await store.loadTerminal(runId))?.flowChecksum).toBe(hashSpec(v1, 'flow'));
+    });
+
+    it('a context that carries another run\'s stamp (a child\'s copy of its parent\'s) is not this run\'s identity', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine } = engineOver(store);
+        const v1 = taggedFlow('expense', { tag: 'v1' });
+        engine.registerFlow('expense', v1 as never);
+        const parent = { $flowChecksum: { runId: 'run_parent', checksum: 'sha256:parent' } };
+        const parked = await engine.execute('expense', parent as never);
+        expect((await engine.resume(parked.runId!)).success).toBe(true);
+        expect((await store.loadTerminal(parked.runId!))?.flowChecksum).toBe(hashSpec(v1, 'flow'));
+    });
+});
