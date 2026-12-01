@@ -107,13 +107,13 @@ function routeOver(protocol: unknown) {
     (rest as any).resolveExecCtx = async () => ({ userId: 'test-user' });
     rest.registerRoutes();
     const resolve = rest.getRoutes().find((r) => r.method === 'GET' && r.path.endsWith('/forms/:slug'))!;
-    return async (locale: string, slug: string) => {
+    return async (locale: string, slug: string, status = 200) => {
         const res: any = { statusCode: 200, body: undefined, headers: {} as Record<string, string> };
         res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
         res.json = vi.fn((b: any) => { res.body = b; return res; });
         res.header = vi.fn((k: string, v: string) => { res.headers[k] = v; return res; });
         await resolve.handler({ params: { slug }, query: {}, headers: { 'accept-language': locale } } as any, res);
-        expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+        expect(res.statusCode, JSON.stringify(res.body)).toBe(status);
         return res;
     };
 }
@@ -205,7 +205,7 @@ describe('GET /forms/:slug — the form title is localized under Accept-Language
         expect(res.body.form.title).toBe(TITLE_ZH);
     });
 
-    it('zh-CN: an environment overlay that edits the title keeps the edit against the packaged view', async () => {
+    it('a stored old-shape environment overlay of the form\'s name closes its address: no title is served (ADR-0159 D7)', async () => {
         const { rows, get } = realProtocolSession();
         // The overlay row as an 18 environment edit stored it: the old-shape
         // item the boot expanded the shipped container's `formViews.contact` to.
@@ -218,8 +218,12 @@ describe('GET /forms/:slug — the form title is localized under Accept-Language
             id: 'r_1', type: 'view', name: 'ticket.contact', package_id: null, organization_id: null,
             state: 'active', metadata: JSON.stringify({ ...shipped, config: { ...shipped.config, title: edited } }),
         });
-        const res = await get('zh-CN', 'contact-us');
-        expect(res.body.form.title).toBe(edited);
+        // [ADR-0159 D6 rules 10 and 11] On 19 the stored old-shape row is the
+        // served row of the name and serves no content: the address answers
+        // 404, the edit is not served (the kept reader's pins hold the rest).
+        const res = await get('zh-CN', 'contact-us', 404);
+        expect(res.body?.code).toBe('FORM_NOT_FOUND');
+        expect(JSON.stringify(res.body)).not.toContain(edited);
     });
 });
 

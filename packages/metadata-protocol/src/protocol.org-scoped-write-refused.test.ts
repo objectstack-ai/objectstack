@@ -1163,23 +1163,23 @@ describe('each package\'s copy of a view container expands into its own package\
                 });
 
                 if (p.m.isForm) {
-                    // [ADR-0159 D6 rule 11] Where the copy's raw-expanded name is the
-                    // copying package's shipped form, the stored row holds that address:
-                    // withdrawn it closes the doors, and open it opens nothing.
-                    const holdsShipped = p.ships && p.owner !== OTHER;
+                    // [ADR-0159 D6 rule 11] Where the copying package ships the form, the
+                    // copy expands to that form's name (on another package's object too)
+                    // and the stored row holds that address: withdrawn it closes the doors,
+                    // and open it opens nothing.
+                    const holdsShipped = p.ships;
                     const verdict = holdsShipped
-                        ? 'the withdrawal stored in the copy keeps the doors closed, and stored open the copy opens nothing (it holds the shipped form\'s address)'
-                        : p.ships
-                            ? 'the withdrawal stored in the copy closes the anonymous doors, and stored open the doors serve the shipped form'
-                            : 'the copying package ships no form there, and a stored copy opens nothing, open or withdrawn';
+                        ? (p.owner === OTHER
+                            ? 'the withdrawal stored in the copy closes the anonymous doors, and stored open the copy opens nothing (it holds the shipped form\'s address)'
+                            : 'the withdrawal stored in the copy keeps the doors closed, and stored open the copy opens nothing (it holds the shipped form\'s address)')
+                        : 'the copying package ships no form there, and a stored copy opens nothing, open or withdrawn';
                     it(`${kernel}; ${label(p)}: ${verdict}`, async () => {
                         for (const allowAnonymous of [false, true]) {
                             const h = harness(shippedIn(p), environmentId, p.owner);
                             await saveCopyOf(h, p, allowAnonymous);
                             const served = await doorsServe(h.protocol);
                             if (!allowAnonymous) expect(served, 'withdrawn in the stored copy: the doors serve no copy').toEqual([]);
-                            else if (!p.ships || holdsShipped) expect(served, 'a stored copy opens nothing').toEqual([]);
-                            else expect(served.map(titleOf), 'stored open: the doors serve the shipped form').toEqual([SHIPPED_TITLE(COPYING)]);
+                            else expect(served, 'a stored copy opens nothing').toEqual([]);
                             // The stored copy is read where the doors judge withdrawals.
                             const raw = (await itemsOfTheCopy(h.protocol, true)).filter((v) => v.name === servedName(p));
                             expect(raw.map((v) => v.config?.sharing?.allowAnonymous), 'the stored copy, read raw').toEqual([allowAnonymous]);
@@ -1299,7 +1299,7 @@ describe('each package\'s copy of a view container expands into its own package\
                 readonly label: string;
                 readonly named: boolean;
                 readonly type: 'view' | 'form';
-                /** A form cell whose stored copy holds COPYING's address (its raw-expanded name is COPYING's shipped form). */
+                /** A form cell: its stored copy holds COPYING's address (it expands to COPYING's shipped form). */
                 readonly holds: boolean;
                 readonly setUp: (environmentId: string | undefined) => Promise<{ protocol: any; name: string }>;
             }
@@ -1314,7 +1314,7 @@ describe('each package\'s copy of a view container expands into its own package\
                         label: `${m.member}; ${ownership}; ${order[0]} registered first; ${COPYING} stores a copy of the container`,
                         named: true,
                         type: m.isForm ? 'form' : 'view',
-                        holds: m.isForm && owner !== OTHER,
+                        holds: m.isForm,
                         setUp: async (environmentId) => {
                             const h = harness(shippedFor(m, order), environmentId, owner);
                             await saveCopyOf(h, placement, false);
@@ -1359,8 +1359,6 @@ describe('each package\'s copy of a view container expands into its own package\
                                 expect(named.item, `${kernel}: the read naming ${pkg}`).toBeUndefined();
                                 continue;
                             }
-                            // MEASURED on another package's object: the stored form copy expands under
-                            // its own name and holds no address of COPYING's, whose shipped form is served.
                             const own = pkg === COPYING && cell.type === 'view' ? COPY_TITLE : SHIPPED_TITLE(pkg);
                             expect(envelopeOf(named.item), `${kernel}: the read naming ${pkg}`).toEqual([own, pkg, 'package']);
                             expect(named.packageId, `${kernel}: the envelope the read naming ${pkg} reports`).toBe(pkg);
