@@ -542,13 +542,13 @@ describe('AppAskPage full window (objectstack#38454)', () => {
 
 describe('AppAskPage favourite reopens on the page (objectstack#38454)', () => {
   const P1 = { id: 'p1', title: 'Leave policy', agentId: 'ask', createdAt: '2026-11-26T10:00:00Z', updatedAt: '2026-11-26T10:00:00Z', metadata: { activePackageId: PKG } };
-  let favorites: FavoriteItem[] = [];
-  function FavoritesProbe() {
-    favorites = useFavorites().favorites;
+  function FavoritesProbe({ onFavorites }: { onFavorites: (favorites: FavoriteItem[]) => void }) {
+    onFavorites(useFavorites().favorites);
     return null;
   }
 
   it("the page's ☆ stores the page's own ?c= address, which the sidebar follows back here", async () => {
+    let favorites: FavoriteItem[] = [];
     fetchMock.mockImplementation(async (input: unknown) => {
       const url = String(input);
       if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: [P1], hasMore: false });
@@ -561,7 +561,7 @@ describe('AppAskPage favourite reopens on the page (objectstack#38454)', () => {
           <Routes>
             <Route path="/apps/:appName/component/ai/chat" element={<AppAskPage />} />
           </Routes>
-          <FavoritesProbe />
+          <FavoritesProbe onFavorites={(next) => { favorites = next; }} />
         </FavoritesProvider>
       </MemoryRouter>,
     );
