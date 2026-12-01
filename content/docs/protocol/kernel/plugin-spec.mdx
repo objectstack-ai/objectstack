@@ -316,8 +316,8 @@ Define user interfaces using ObjectUI layout DSL:
 // src/views/account_list.view.ts
 import { defineView } from '@objectstack/spec';
 
-// `defineView` takes a view *container* keyed by slot (`list`, `form`,
-// `listViews`, `formViews`). A flat `{ name, object, type, layout }` object is
+// `defineView` takes a view *container* of lists keyed by slot (`list`,
+// `listViews`); a form is its own `defineForm` item. A flat `{ name, object, type, layout }` object is
 // rejected at build time. The target object goes under `data` (provider
 // `object`), and `type` is one of grid | kanban | gallery | calendar |
 // timeline | gantt | map | chart | tree — a data table is `grid` (there is no

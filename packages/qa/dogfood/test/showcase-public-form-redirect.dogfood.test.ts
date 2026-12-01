@@ -48,7 +48,7 @@ import { createConsoleStaticPlugin } from '../../../cli/src/utils/console.js';
 const SLUG = 'contact-us';
 const AUTHORED = `/forms/${SLUG}`;
 const PAGE = `/_console/f/${SLUG}`;
-const VIEW = '/meta/view/showcase_inquiry.contact';
+const FORM = '/meta/form/showcase_inquiry.contact';
 const BASE = 'com.example.showcase';
 const SYS = { isSystem: true } as const;
 const BUNDLE_MARKER = 'console-bundle-22079';
@@ -97,8 +97,8 @@ describe('showcase: the authored public form path redirects to the console form 
   /** Save the form env-wide with these `sharing` keys replaced. */
   const saveSharing = async (patch: Record<string, unknown>) => {
     const body = structuredClone(published);
-    Object.assign(body.config.sharing, patch);
-    const res = await stack.apiAs(admin, 'PUT', inPair(VIEW, BASE), declaredOverride(body, BASE, '0.1.0'));
+    Object.assign(body.sharing, patch);
+    const res = await stack.apiAs(admin, 'PUT', inPair(FORM, BASE), declaredOverride(body, BASE, '0.1.0'));
     expect(res.status, await res.clone().text()).toBe(200);
   };
 
@@ -107,12 +107,12 @@ describe('showcase: the authored public form path redirects to the console form 
     admin = await stack.signIn();
     await ensurePair(stack, admin, BASE);
     ql = await stack.kernel.getServiceAsync('objectql');
-    const res = await stack.apiAs(admin, 'GET', VIEW);
+    const res = await stack.apiAs(admin, 'GET', FORM);
     expect(res.status).toBe(200);
     const json = (await res.json()) as { item?: Record<string, any> };
     const item = (json.item ?? json) as Record<string, any>;
     published = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
-    expect(published.config?.sharing).toMatchObject({ enabled: true, allowAnonymous: true, publicLink: AUTHORED });
+    expect(published.sharing).toMatchObject({ enabled: true, allowAnonymous: true, publicLink: AUTHORED });
     unrouted = await answerOf(await stack.raw('/no-route-mounted-here-22079'));
   }, 120_000);
 

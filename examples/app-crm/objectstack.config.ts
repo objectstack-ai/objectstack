@@ -4,6 +4,7 @@ import { defineStack } from '@objectstack/spec';
 
 import * as objects from './src/objects/index.js';
 import * as views from './src/views/index.js';
+import * as forms from './src/forms/index.js';
 import * as apps from './src/apps/index.js';
 import * as dashboards from './src/dashboards/index.js';
 import * as datasets from './src/datasets/index.js';
@@ -82,6 +83,7 @@ export default defineStack({
   // UI
   apps: Object.values(apps),
   views: Object.values(views),
+  forms: Object.values(forms),
   pages: Object.values(pages),
   dashboards: Object.values(dashboards),
   datasets: Object.values(datasets),

@@ -1041,15 +1041,17 @@ ObjectUI automatically translates labels, placeholders, and error messages, on
 the same positional keys — a view's own label under
 `objects.<object>._views.<view>.label`, keyed by the **bare authoring key**,
 never by the `<object>.<key>` identity the registry assigns the served
-document. Mind which key that is: `listViews` / `formViews` entries keep the
-key their author wrote, while an unnamed default `list` is expanded as
-`default` (and a default `form` as `form`), so the view below is addressed at
-`_views.default` — `_views.list` resolves nothing.
+document. Mind which key that is: `listViews` entries keep the key their
+author wrote, while an unnamed default `list` is expanded as `default`, so the
+view below is addressed at `_views.default` — `_views.list` resolves nothing.
+A form is not a view and has no `_views` key: its own copy (`label`, `title`,
+the `submitBehavior` panel, its sections) lives in the `forms` family, keyed by
+the form's served name (`forms.<object>.<key>`, see the key table below).
 
 ```typescript
-// View definition — `defineView` takes a container of named views
-// ({ list, form, listViews, formViews }); a flat { name, type, ... }
-// object is rejected at build time.
+// View definition — `defineView` takes a container of named lists
+// ({ list, listViews }); a flat { name, type, ... } object is rejected at
+// build time. A form is its own `defineForm` item.
 export default defineView({
   list: {
     type: 'grid',
@@ -1183,8 +1185,9 @@ beneath an action entry are judged the same way under either.
 | `objects.{object}` | an object declared by this stack **or a sibling package of the same artifact** — its keys are then judged row by row below; **or** a platform object, or an object an `objectExtensions[]` entry extends that no package of the artifact declares — both skipped whole, because the owner's fields are not visible from here |
 | `objects.{object}.fields.{field}` | a field that object declares, a field an `objectExtensions[]` entry merges into it, or a system column the registry injects (`id`, `owner_id`, the audit and tenant columns; `_id`, `name` and `space` are accepted too) |
 | `objects.{object}.fields.{field}.options.{key}` | an option's stored **`value`** |
-| `objects.{object}._views.{view}` | the key the view registry assigns a view over that object: a `listViews` / `formViews` map key, or the default `list`'s `name` — `default` when it has none (see [ObjectUI Integration](#objectui-integration)) |
-| `objects.{object}._sections.{section}` | a `fieldGroups[].key`, a named section of a form view over that object (a `formViews` entry or the default `form`), or a named section of a `record:details` component on a page bound to it |
+| `objects.{object}._views.{view}` | the key the view registry assigns a view over that object: a `listViews` map key, or the default `list`'s `name` — `default` when it has none (see [ObjectUI Integration](#objectui-integration)) |
+| `objects.{object}._sections.{section}` | a `fieldGroups[].key`, a named section of a `form` item bound to that object, or a named section of a `record:details` component on a page bound to it — the object-level default a form's own `forms.{form}.sections.{section}` key is read before |
+| `forms.{form}.sections.{section}` / `.fields.{field}` | a named section of the `form` item named `{form}` (its served name, `{object}.{key}`) / an entry `field` that section declares. A form this stack does not author is skipped; the form's `label`, `title` and `submitBehavior` copy beside `sections` are not judged |
 | `objects.{object}._tabs.{tab}` | a filter-preset tab's `name` in `interfaceConfig.userFilters.tabs` on a page over that object (`interfaceConfig.source`, else the page's `object`) — a list view's own `tabs` has no renderer and is not resolvable |
 | `objects.{object}._relatedLists.{list}` | the `list` of an object-form `relatedLists` entry on that object that authors a `label` — a dotted `object.field` is one key; a key over an entry with no `label`, a bare-string entry or a built-in tab is an orphan, because that tab's title is the child lookup field's `relatedListTitle`, translated on the child. The paired `.custom` arrangement's `relatedLists` is applied after the owner's list and every placement: a list it hides, names bare or names without a `label` is an orphan whatever label the owner or a placement gave it, and a list it labels resolves. `os i18n extract` and `os i18n check` expect exactly the keys over the owner's and the arrangement's labelled lists, and the object read translates a title the arrangement sets from the `.custom` package's own translations |
 | `objects.{object}._validations.{rule}` | a validation rule's `name` in that object's `validations[]` or in an `objectExtensions[]` entry aimed at it — a `conditional` rule's `then` / `otherwise` branch included |
