@@ -21,6 +21,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid during collection, not inside a clocked case: `plugin.ts` `import()`s it in a function body (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/metadata-fs';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';

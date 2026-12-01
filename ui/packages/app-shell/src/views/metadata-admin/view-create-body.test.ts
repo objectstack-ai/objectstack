@@ -21,6 +21,10 @@
 // `viewKind: 'form'` item.
 
 import { describe, it, expect } from 'vitest';
+// The anchors reach a dynamic `@object-ui/plugin-detail` import; its first
+// load is paid here, at collection, never inside a case's clock
+// (`check:test-source-alias`).
+import '@object-ui/plugin-detail';
 import { ViewItemSchema } from '@objectstack/spec/ui';
 import { registerBuiltinAnchors } from './anchors';
 import { getMetadataResource } from './registry';
