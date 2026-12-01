@@ -7,26 +7,28 @@
  */
 
 /**
- * objectstack#38849 — a list on a deployment with no approvals service sends
- * no batch lock read.
+ * objectstack#38849 — a list whose deployment does not serve the lock door
+ * sends no batch lock read; objectstack#37773 — the door is the data layer's
+ * (`POST /api/v1/data/:object/locks`, ADR-0162 D9), so it is `routes.data`
+ * that decides, not `routes.approvals`.
  *
- * The browser logs a failed request as an error line no script can silence, so
- * latching the 501 after the first read still left one red line per page load.
- * The server now advertises `routes.approvals` in discovery exactly when it
- * serves the approvals doors (ADR-0076 D12), and the hook reads that answer
- * through `useDiscovery` (`isRouteWithheld`):
+ * The browser logs a failed request as an error line no script can silence.
+ * The server advertises a route key in discovery exactly when it serves its
+ * doors (ADR-0076 D12), and the hook reads that answer through `useDiscovery`
+ * (`isRouteWithheld`):
  *
- *   1. discovery answered without the key → `probe` sends nothing (the fetch
- *      mock is never called);
- *   2. positive control: discovery answered WITH the key → the read is sent,
- *      once, to the locks door;
+ *   1. discovery answered without `routes.data` → `probe` sends nothing (the
+ *      fetch mock is never called);
+ *   2. discovery answered with `routes.data` and WITHOUT `routes.approvals` →
+ *      the read is sent, once, to the data layer's locks door: a deployment
+ *      with no approvals service still has closed states to answer;
  *   3. discovery not answered yet → the read is sent as before (the choice the
  *      hook makes until the document lands), and a data source with no
  *      discovery at all keeps the old behaviour too.
  *
  * The grid-level pins of the read itself (one request per page, the 501
  * latch, the column fallback) stay in
- * `__tests__/ObjectGrid.cellSelection-35684.test.tsx`, unchanged.
+ * `__tests__/ObjectGrid.cellSelection-35684.test.tsx`.
  */
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -34,7 +36,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { SchemaRendererContext } from '@object-ui/react';
 import { useRowApprovalLocks, __resetApprovalsServiceLatch } from './useRowApprovalLocks';
 
-const LOCKS_PATH = '/api/v1/approvals/records/probe/locks';
+const LOCKS_PATH = '/api/v1/data/probe/locks';
 
 function answeringFetch() {
   return vi.fn(async (_url: unknown, init?: { body?: unknown }) => {
@@ -69,11 +71,11 @@ beforeEach(() => {
   __resetApprovalsServiceLatch();
 });
 
-describe('useRowApprovalLocks — discovery says whether approvals is served (objectstack#38849)', () => {
-  it('sends no lock read once discovery answered without routes.approvals', async () => {
+describe('useRowApprovalLocks — discovery says whether the data lock door is served (objectstack#38849, objectstack#37773)', () => {
+  it('sends no lock read once discovery answered without routes.data', async () => {
     const apiFetch = answeringFetch();
     const { result } = await renderAnswered(
-      { routes: { data: '/api/v1/data', metadata: '/api/v1/meta' } },
+      { routes: { metadata: '/api/v1/meta', approvals: '/api/v1/approvals' } },
       apiFetch,
     );
     act(() => result.current.probe(['1', '2', '3']));
@@ -82,10 +84,10 @@ describe('useRowApprovalLocks — discovery says whether approvals is served (ob
     expect(result.current.settling('1')).toBeNull();
   });
 
-  it('control: with routes.approvals advertised the read is sent, once, to the locks door', async () => {
+  it('control: with routes.data advertised, and no approvals service, the read is sent, once, to the data locks door', async () => {
     const apiFetch = answeringFetch();
     const { result } = await renderAnswered(
-      { routes: { data: '/api/v1/data', metadata: '/api/v1/meta', approvals: '/api/v1/approvals' } },
+      { routes: { data: '/api/v1/data', metadata: '/api/v1/meta' } },
       apiFetch,
     );
     act(() => result.current.probe(['1', '2', '3']));
