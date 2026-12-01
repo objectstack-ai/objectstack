@@ -11,12 +11,12 @@ On a database connection that gives no transaction (remote Turso), several metad
 
 Now, where the write runs with no transaction, the history append reads the event number again after a short random wait and inserts again, up to eight attempts. Each save that answers success has its row and its history row, and the number it answers, and broadcasts to `watch()` subscribers, is the one stored. The same holds for the tombstone of an active delete.
 
-When the history row still cannot be written, the save answers `409 CONCURRENT_UPDATE` with a sentence that says what is stored:
+When concurrent writes still keep the history row out, the save answers `409 CONCURRENT_UPDATE` with a sentence that says what is stored:
 
 - the write was undone (a new draft removed, an updated row put back, a deleted row restored), so nothing from it is stored; or
 - another writer had already replaced the row, so this write is not stored; or
 - the row was written without its history row: a concurrent save of the same item recorded the same version first (this case is not retried, because numbering past it could leave the newest history version naming a different body than the live row), or undoing the write failed.
 
-None of these answers says "no record was written" about a row that was written.
+None of these answers says "no record was written" about a row that was written. A history insert that fails for another reason (a dropped connection, say) is answered as before.
 
 Connections that give a transaction (Postgres, MySQL, file SQLite, the in-memory driver) are unchanged: one attempt, and a refused history row rolls the whole save back.

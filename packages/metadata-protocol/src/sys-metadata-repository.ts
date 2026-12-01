@@ -3271,13 +3271,18 @@ export class SysMetadataRepository implements MetadataRepository {
    * retried nor undone: the answer says the row was written and the log does
    * not list it.
    *
-   * Every other way the row cannot land (the cap spent, the seq not
-   * re-readable, any other refusal) runs `undo`, which reverses the parent
-   * write while that row still holds it and answers whether it did. Either
-   * way the caller is told, by a `409 CONCURRENT_UPDATE` whose sentence says
-   * what is stored: nothing (undone, or already replaced by another writer),
-   * or the row without its history row (the lineage case, or an `undo` that
-   * failed). It never says "no record was written" of a row that was.
+   * The cap spent, or the seq not re-readable mid-race, runs `undo`, which
+   * reverses the parent write while that row still holds it and answers
+   * whether it did. Either way the caller is told, by a
+   * `409 CONCURRENT_UPDATE` whose sentence says what is stored: nothing
+   * (undone, or already replaced by another writer), or the row without its
+   * history row (the lineage case, or an `undo` that failed). It never says
+   * "no record was written" of a row that was.
+   *
+   * A failure that is not this race (no `DUPLICATE_RECORD` on this table: a
+   * dropped connection, a missing table) is rethrown unchanged with no undo,
+   * as before: it is a fault, not a conflict, and its own text makes no claim
+   * about the parent row.
    */
   private async appendHistoryRow(
     ctx: any,
@@ -3311,16 +3316,16 @@ export class SysMetadataRepository implements MetadataRepository {
         }
         continue;
       }
-      if (onHistoryKey && refused.field !== 'event_seq') {
+      // Not this race: rethrown unchanged, as before this method existed.
+      if (!onHistoryKey) throw refusal;
+      if (refused.field !== 'event_seq') {
         throw await this.unrecordedHistoryRefusal(ref, verb, refusal, 'lineage', undo);
       }
       throw await this.unrecordedHistoryRefusal(
         ref,
         verb,
         refusal,
-        onHistoryKey
-          ? `the event sequence was still taken by concurrent writes after ${attempt} attempts`
-          : 'the history table refused the row',
+        `the event sequence was still taken by concurrent writes after ${attempt} attempts`,
         undo,
       );
     }
