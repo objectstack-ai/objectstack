@@ -8292,7 +8292,9 @@ export class ObjectStackProtocolImplementation implements
      * under the copy's name ({@link shippedViewContainerOf}), bound to the
      * same object. The loaders registered that container's views under
      * `<object>.<key>` for that package, so the copy's names are that
-     * package's, and the copy expands to them.
+     * package's, and the copy expands to them. [ADR-0159 D7] So is a copy one
+     * of whose form members is a `form` item the package ships under that
+     * name, bound to the same object.
      */
     private copiesOwnShippedViewContainer(
         type: string,
@@ -8302,6 +8304,7 @@ export class ObjectStackProtocolImplementation implements
     ): boolean {
         // [#25467 cut 33] The body moved to `protocol-registry-view-predicates.ts` (see `RegistryViewPredicatesHost`).
         const host: ThisParameterType<typeof copiesOwnShippedViewContainer> = {
+            lookupArtifactItem: (...a) => this.lookupArtifactItem(...a),
             runtimeViewContainerObject: (...a) => this.runtimeViewContainerObject(...a),
             shippedViewContainerOf: (...a) => this.shippedViewContainerOf(...a),
         };
