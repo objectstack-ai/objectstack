@@ -47,9 +47,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 // `@objectstack/objectql`: objectql DEPENDS ON this package, so that import
 // would close a dependency cycle turbo rejects outright.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate, isCodeArtifactBody } from '@objectstack/metadata-core';
-// The anonymous form doors' own verdict (`registerFormEndpoints` in
-// `@objectstack/rest`), applied here to the protocol's real list reads.
-import { anonymousFormIntakeCandidates, anonymousFormIntakeWithdrawnIn } from '@objectstack/metadata-core';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { expandViewContainer, formIntakeLayer, openFormAt } from '@objectstack/spec/ui';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -661,15 +658,21 @@ describe('a publish that states no package, over a store that cannot be read', (
     });
 });
 
-// Each package's copy of a view container expands into that package's own
-// slot. Two packages ship the container `task`, and the source registrars
-// register its form `task.intake_form` once per package. An env-wide copy of
-// the container stored for one package writes that package's item of each
-// name it expands, and a package-less copy stands in for every package with
-// no copy of its own (ADR-0048). So the env-wide view list the anonymous doors
-// judge against holds every package's body of the form, and any package's
-// withdrawal of it, shipped or saved, closes it. The by-name read naming a
-// package serves the item that package's slot in the list serves.
+// Each package's copy of a view container, from protocol 19 (ADR-0159 D7).
+// Before 19 two packages shipped the container `task`, the source registrars
+// registered its form `task.intake_form` once per package, and an env-wide
+// copy of the container stored for one package (or package-less) wrote that
+// package's slot of each name it expanded. From 19 a package ships the form as
+// a `form` item named `OBJECT.KEY` and a `view` holds lists only, so:
+//  - a copy of the container that holds a form is refused at the view door
+//    (422, the `forms:` prescription, no row), and a package-bound `form` save
+//    of a name the package ships is refused by the managed seal (403, no row);
+//  - such a copy exists on 19 only as the row a release before 19 stored, so
+//    every pin below stands on that seeded row;
+//  - the anonymous doors judge the 19 composition (`doorsServeAt`): the
+//    candidates are the `form` items, and a stored copy's withdrawal, read raw
+//    with the stored forms (`getViewItemsWithStoredForms`), closes the form of
+//    its expanded name in every package. A stored copy opens nothing.
 describe('each package\'s copy of a view container expands into its own package\'s slot', () => {
     const NAME = 'task.intake_form';
     const SLUG = 'shared-intake';
@@ -678,61 +681,78 @@ describe('each package\'s copy of a view container expands into its own package\
     const container = (allowAnonymous: boolean, title = 'Intake') => ({
         name: 'task', object: 'task', formViews: { intake_form: { title, sharing: sharing(allowAnonymous) } },
     });
+    /** A flat `viewKind: 'form'` row of the form's own name, as a release before 19 stored it. */
     const formView = (allowAnonymous: boolean, title: string) => ({
         name: NAME, label: title, object: 'task', viewKind: 'form', config: { title, sharing: sharing(allowAnonymous) },
     });
+    const titleOf = (v: any): unknown => v?.config?.title ?? v?.config?.label ?? v?.title;
+
+    /**
+     * What a package ships for a container body on protocol 19: the container
+     * with its lists (`views:`), and each form member as the `form` item of
+     * the name the loaders served it under (`forms:`).
+     */
+    const shippedItems = (body: Record<string, unknown>) => {
+        const { form: _form, formViews: _formViews, ...lists } = body;
+        const forms = expandViewContainer('task', body)
+            .filter((vi) => vi.viewKind === 'form')
+            .map((vi: any) => ({ name: String(vi.name), object: 'task', ...(vi.config ?? {}) }));
+        const views = expandViewContainer('task', lists).map((vi) => ({ ...(vi as any) }));
+        return { container: { ...lists, name: 'task' }, views, forms };
+    };
 
     /**
      * The registry where these pins turn on it, held as the real
-     * `SchemaRegistry` holds it: each package's entries under
-     * `<package>:<name>` (the container and the views the source registrars
-     * expand from it), a row an unscoped kernel hydrates under the bare name,
-     * `getItem` bare slot first, and `getArtifactItem`'s package-scoped
+     * `SchemaRegistry` holds it, per type: each package's entries under
+     * `<package>:<name>`, a row an unscoped kernel hydrates under the bare
+     * name, `getItem` bare slot first, and `getArtifactItem`'s package-scoped
      * code-artifact lookup. `owner` is the code package that owns the object.
      */
     function packagesRegistry(shipped: Array<[string, Record<string, unknown>]>, owner?: string) {
-        const entries = new Map<string, Record<string, any>>();
-        const register = (item: Record<string, any>, packageId?: string) => {
+        const byType = new Map<string, Map<string, Record<string, any>>>();
+        const of = (type: string) => byType.get(type) ?? byType.set(type, new Map()).get(type)!;
+        const register = (type: string, item: Record<string, any>, packageId?: string) => {
             if (packageId) {
                 if (item._packageId === undefined) item._packageId = packageId;
                 if (item._provenance === undefined) item._provenance = 'package';
             }
-            entries.set(packageId ? `${packageId}:${String(item.name)}` : String(item.name), item);
+            of(type).set(packageId ? `${packageId}:${String(item.name)}` : String(item.name), item);
         };
         for (const [packageId, body] of shipped) {
-            register({ ...body, name: 'task' }, packageId);
-            for (const vi of expandViewContainer('task', body)) register({ ...(vi as any) }, packageId);
+            const items = shippedItems(body);
+            register('view', { ...items.container }, packageId);
+            for (const vi of items.views) register('view', vi, packageId);
+            for (const form of items.forms) register('form', form, packageId);
         }
-        const composite = (name: string) => [...entries].filter(([key]) => key.endsWith(`:${name}`)).map(([, it]) => it);
+        const composite = (type: string, name: string) => [...of(type)].filter(([key]) => key.endsWith(`:${name}`)).map(([, it]) => it);
+        const typed = (type: string) => type === 'view' || type === 'form';
         return {
             registerItem: (type: string, item: Record<string, any>, _keyField?: string, packageId?: string) => {
-                if (type === 'view') register(item, packageId);
+                if (typed(type)) register(type, item, packageId);
             },
-            listItems: (type: string, packageId?: string) => (type === 'view'
-                ? [...entries.values()].filter((it) => !packageId || it._packageId === packageId)
+            listItems: (type: string, packageId?: string) => (typed(type)
+                ? [...of(type).values()].filter((it) => !packageId || it._packageId === packageId)
                 // [#26708] The `task` object, owned by `owner` when a code package owns it.
                 : type === 'object' ? [taskObject(owner)] : []),
-            getItem: (type: string, name: string, packageId?: string) => (type !== 'view'
+            getItem: (type: string, name: string, packageId?: string) => (!typed(type)
                 ? undefined
-                : entries.get(name) ?? (packageId ? entries.get(`${packageId}:${name}`) : undefined) ?? composite(name)[0]),
+                : of(type).get(name) ?? (packageId ? of(type).get(`${packageId}:${name}`) : undefined) ?? composite(type, name)[0]),
             getArtifactItem: (type: string, name: string, packageId?: string) => {
-                if (type !== 'view') return undefined;
-                const shippedAs = composite(name).filter((it) => isCodeArtifactBody(it));
+                if (!typed(type)) return undefined;
+                const shippedAs = composite(type, name).filter((it) => isCodeArtifactBody(it));
                 return (packageId ? shippedAs.find((it) => it._packageId === packageId) : undefined) ?? shippedAs[0];
             },
             getPackagedObjectOwner: (name: string) => (owner && name === 'task' ? { packageId: owner, ownership: 'own' } : undefined),
-            // [#22057] The delete's heal, as `SchemaRegistry` holds it: the
-            // bare entry goes when a package's own entry is under it, and an
-            // entry that is no packaged artifact goes when nothing is.
+            // [#22057] The delete's heal, as `SchemaRegistry` holds it.
             removeRuntimeShadow: (type: string, name: string) => {
-                if (type !== 'view' || !entries.has(name)) return false;
-                if (!composite(name).some((it) => it._packageId && it._packageId !== 'sys_metadata')) return false;
-                entries.delete(name);
+                if (!typed(type) || !of(type).has(name)) return false;
+                if (!composite(type, name).some((it) => it._packageId && it._packageId !== 'sys_metadata')) return false;
+                of(type).delete(name);
                 return true;
             },
             removeOverlayEntry: (type: string, name: string) => {
-                if (type !== 'view' || !entries.has(name) || isCodeArtifactBody(entries.get(name))) return false;
-                entries.delete(name);
+                if (!typed(type) || !of(type).has(name) || isCodeArtifactBody(of(type).get(name))) return false;
+                of(type).delete(name);
                 return true;
             },
             getObject: () => undefined,
@@ -762,86 +782,110 @@ describe('each package\'s copy of a view container expands into its own package\
         const protocol = new ObjectStackProtocolImplementation(engine, () => services, environmentId) as any;
         return { protocol, rows, registry: engine.registry };
     }
+    type Harness = ReturnType<typeof harness>;
 
-    /** An env-wide copy of the container, stored for `packageId` (package-less when undefined). */
-    async function saveCopy(protocol: any, packageId: string | undefined, allowAnonymous: boolean, title: string) {
-        expect((await protocol.saveMetaItem({
-            type: 'view', name: 'task', item: container(allowAnonymous, title), ...(packageId ? { packageId } : {}),
-        })).success).toBe(true);
+    /** A row as a release before 19 stored it, written straight to the store. */
+    function seedStored(h: Harness, type: string, name: string, packageId: string | undefined, body: Record<string, unknown>) {
+        h.rows.set(`${type}|${name}|active|${packageId ?? '__nopkg__'}`, {
+            id: `r_stored_${h.rows.size + 1}`, type, name, package_id: packageId ?? null,
+            state: 'active', metadata: JSON.stringify(body),
+        });
+    }
+
+    /** [ADR-0159 D7] The view door refuses a body that holds a form: 422, the `forms:` prescription, no row. */
+    async function expectViewSaveRefused(h: Harness, name: string, body: Record<string, unknown>, packageId: string | undefined) {
+        const before = JSON.stringify([...h.rows.keys()]);
+        const error = await h.protocol.saveMetaItem({
+            type: 'view', name, item: body, ...(packageId ? { packageId } : {}),
+        }).then(() => null, (e: any) => e);
+        expect({ code: error?.code, status: error?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        expect(String(error?.message)).toContain('was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)');
+        expect(JSON.stringify([...h.rows.keys()]), 'a refused save stores nothing').toBe(before);
+    }
+
+    /** The managed seal: a package-bound `form` save of a name the package ships is refused 403, no row. */
+    async function expectFormCopySealed(h: Harness, name: string, packageId: string, body: Record<string, unknown>) {
+        const before = JSON.stringify([...h.rows.keys()]);
+        const error = await h.protocol.saveMetaItem({
+            type: 'form', name, packageId, item: { name, object: 'task', ...body },
+        }).then(() => null, (e: any) => e);
+        expect({ code: error?.code, status: error?.status }).toEqual({ code: 'NOT_OVERRIDABLE', status: 403 });
+        expect(JSON.stringify([...h.rows.keys()]), 'a sealed save stores nothing').toBe(before);
     }
 
     /**
-     * [#23165] A package-less copy stored BESIDE a package's copy. An author
-     * save naming no package now writes the row of the one package the item is
-     * bound to, so after pkg_b's copy it would update that copy instead. The
-     * row this pin reads is the package-less row such a save left before, and
-     * the door still writes it for a server-stated rewrite of that row
-     * (`packageId: null` with `source`, the stored-metadata migration's
-     * spelling), write-through included.
+     * An env-wide copy of the container for `packageId` (package-less when
+     * undefined): the view door refuses it, the package's `form` copy of the
+     * name is sealed where the package ships it, and the copy stands as the
+     * row a release before 19 stored.
      */
-    async function saveUnboundCopyBeside(protocol: any, allowAnonymous: boolean, title: string) {
-        expect((await protocol.saveMetaItem({
-            type: 'view', name: 'task', item: container(allowAnonymous, title), packageId: null,
-            source: 'migrate-stored', force: true,
-        })).success).toBe(true);
+    async function storedCopy(h: Harness, packageId: string | undefined, allowAnonymous: boolean, title: string, ships = true) {
+        const body = container(allowAnonymous, title);
+        await expectViewSaveRefused(h, 'task', body, packageId);
+        if (packageId && ships) await expectFormCopySealed(h, NAME, packageId, { title, sharing: sharing(allowAnonymous) });
+        seedStored(h, 'view', 'task', packageId, body);
     }
 
-    /** Each body of the form in the env-wide view list: [package, allowAnonymous, title]. */
-    async function envWideBodies(protocol: any): Promise<Array<[unknown, unknown, unknown]>> {
-        const envWide: any = await protocol.getMetaItems({ type: 'view' });
-        return (envWide.items as any[]).filter((v) => v?.name === NAME)
+    /** Each body of the form in the layer the doors read for withdrawals, raw: [package, allowAnonymous, title]. */
+    async function storedBodies(protocol: any): Promise<Array<[unknown, unknown, unknown]>> {
+        const raw: any = await protocol.getViewItemsWithStoredForms({});
+        return (raw.items as any[]).filter((v) => v?.name === NAME)
             .map((v): [unknown, unknown, unknown] => [v._packageId ?? null, v.config?.sharing?.allowAnonymous, v.config?.title])
             .sort((x, y) => String(x[0]).localeCompare(String(y[0])));
     }
-
-    /**
-     * What the anonymous doors serve for the slug, by their own composition
-     * (`registerFormEndpoints`): the env-wide read, each open candidate
-     * judged over that same list (the legacy organization read is deleted,
-     * ADR-0131 C7).
-     */
-    async function doorsServe(protocol: any): Promise<unknown[]> {
-        const envWide: any = await protocol.getMetaItems({ type: 'view' });
-        return (envWide.items as any[]).filter((view) => anonymousFormIntakeCandidates(view)
-            .some((c) => c.slug === SLUG && !anonymousFormIntakeWithdrawnIn(envWide.items, view, c)));
+    /** Each package's `form` item of the name, per-package: [package, allowAnonymous, title]. */
+    async function formBodies(protocol: any, name = NAME): Promise<Array<[unknown, unknown, unknown]>> {
+        const layer: any = await protocol.getMetaItemsPerPackage({ type: 'form' });
+        return (layer.items as any[]).filter((f) => f?.name === name)
+            .map((f): [unknown, unknown, unknown] => [f._packageId ?? null, f.sharing?.allowAnonymous, titleOf(f)])
+            .sort((x, y) => String(x[0]).localeCompare(String(y[0])));
     }
+    /** The view doors serve no form: the served list and the by-name read answer nothing of `name`. */
+    async function expectNoViewOf(protocol: any, name: string, packageId?: string) {
+        const served: any = await protocol.getMetaItems({ type: 'view' });
+        expect((served.items as any[]).filter((v) => v?.name === name), `${name}: no view in the served list`).toEqual([]);
+        const read = await protocol.getMetaItem({ type: 'view', name, ...(packageId ? { packageId } : {}) });
+        expect(read?.item, `${name}: no view by name`).toBeUndefined();
+    }
+    const doorsServe = (protocol: any) => doorsServeAt(protocol, SLUG);
 
     describe('(a) one package\'s env-wide copy is saved with the form open, and another package ships it withdrawn', () => {
         for (const [kernel, environmentId] of KERNELS) {
             for (const owner of [undefined, 'pkg_a'] as const) {
                 const where = `${kernel}, ${owner ? 'the copy\'s package owns the object' : 'no code package owns the object'}`;
-                it(`${where}: the env-wide list holds the shipped withdrawal beside the copy, and the doors serve no copy`, async () => {
-                    const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(false)]], environmentId, owner);
-                    await saveCopy(protocol, 'pkg_a', true, 'Intake (pkg_a copy)');
+                it(`${where}: the layer holds the shipped withdrawal beside the stored copy, and the doors serve no copy`, async () => {
+                    const h = harness([['pkg_a', container(true)], ['pkg_b', container(false)]], environmentId, owner);
+                    await storedCopy(h, 'pkg_a', true, 'Intake (pkg_a copy)');
 
-                    expect(await envWideBodies(protocol)).toEqual([
-                        ['pkg_a', true, 'Intake (pkg_a copy)'],
-                        ['pkg_b', false, 'Intake'],
-                    ]);
-                    expect(await doorsServe(protocol)).toEqual([]);
+                    expect(await formBodies(h.protocol)).toEqual([['pkg_a', true, 'Intake'], ['pkg_b', false, 'Intake']]);
+                    expect(await storedBodies(h.protocol)).toContainEqual(['pkg_a', true, 'Intake (pkg_a copy)']);
+                    expect(await doorsServe(h.protocol)).toEqual([]);
                 });
             }
         }
 
-        it('control: with no package withdrawing the form, the doors serve the copy', async () => {
-            const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], 'env_prod');
-            await saveCopy(protocol, 'pkg_a', true, 'Intake (pkg_a copy)');
-            expect((await doorsServe(protocol)).length).toBeGreaterThan(0);
+        it('control: with no package withdrawing the form, the doors serve the shipped form, and the stored copy closes nothing', async () => {
+            const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], 'env_prod');
+            await storedCopy(h, 'pkg_a', true, 'Intake (pkg_a copy)');
+            const served = await doorsServe(h.protocol);
+            expect(served.length).toBeGreaterThan(0);
+            expect(served.map(titleOf), 'the doors serve a shipped form, never the stored copy').not.toContain('Intake (pkg_a copy)');
         });
     });
 
     describe('(b) the same, with the withdrawal saved in the other package\'s own env-wide copy', () => {
         for (const [kernel, environmentId] of KERNELS) {
             for (const order of [['pkg_a', 'pkg_b'], ['pkg_b', 'pkg_a']] as const) {
-                it(`${kernel}, ${order[0]}'s copy saved first: each copy serves its own package's slot, and the doors serve no copy`, async () => {
-                    const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
-                    for (const pkg of order) await saveCopy(protocol, pkg, pkg === 'pkg_a', `Intake (${pkg} copy)`);
+                it(`${kernel}, ${order[0]}'s copy stored first: each stored copy is read in its own package's slot, and the doors serve no copy`, async () => {
+                    const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
+                    for (const pkg of order) await storedCopy(h, pkg, pkg === 'pkg_a', `Intake (${pkg} copy)`);
 
-                    expect(await envWideBodies(protocol)).toEqual([
+                    expect(await storedBodies(h.protocol)).toEqual([
                         ['pkg_a', true, 'Intake (pkg_a copy)'],
                         ['pkg_b', false, 'Intake (pkg_b copy)'],
                     ]);
-                    expect(await doorsServe(protocol)).toEqual([]);
+                    expect(await formBodies(h.protocol), 'the shipped forms are untouched').toEqual([['pkg_a', true, 'Intake'], ['pkg_b', true, 'Intake']]);
+                    expect(await doorsServe(h.protocol)).toEqual([]);
                 });
             }
         }
@@ -849,135 +893,132 @@ describe('each package\'s copy of a view container expands into its own package\
 
     describe('(c) a package-less env-wide copy stands in for every package with no copy of its own', () => {
         for (const [kernel, environmentId] of KERNELS) {
-            it(`${kernel}: the package-less copy serves each package's slot, so the administrator's switch opens the form for every package`, async () => {
-                const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(false)]], environmentId);
-                await saveCopy(protocol, undefined, true, 'Intake (env-wide copy)');
+            // [ADR-0159 D7] Before 19 the administrator's open package-less copy
+            // replaced pkg_b's shipped withdrawal and opened the form. The
+            // withdrawal is now pkg_b's shipped `form` item, which no stored
+            // copy replaces: a stored copy opens nothing.
+            it(`${kernel}: the package-less copy is read in each package's slot, and a stored copy opens nothing: pkg_b's shipped withdrawal keeps the doors closed`, async () => {
+                const h = harness([['pkg_a', container(true)], ['pkg_b', container(false)]], environmentId);
+                await storedCopy(h, undefined, true, 'Intake (env-wide copy)');
 
-                expect(await envWideBodies(protocol)).toEqual([
-                    ['pkg_a', true, 'Intake (env-wide copy)'],
-                    ['pkg_b', true, 'Intake (env-wide copy)'],
-                ]);
-                expect((await doorsServe(protocol)).length).toBeGreaterThan(0);
+                expect((await storedBodies(h.protocol)).map(([, open, title]) => [open, title]))
+                    .toContainEqual([true, 'Intake (env-wide copy)']);
+                expect(await formBodies(h.protocol)).toEqual([['pkg_a', true, 'Intake'], ['pkg_b', false, 'Intake']]);
+                expect(await doorsServe(h.protocol)).toEqual([]);
             });
 
             for (const order of [[undefined, 'pkg_b'], ['pkg_b', undefined]] as const) {
-                it(`${kernel}, ${order[0] ?? 'the package-less'} copy saved first: a package's own copy serves that package's slot ahead of the package-less copy`, async () => {
-                    const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
+                it(`${kernel}, ${order[0] ?? 'the package-less'} copy stored first: a package's own stored copy is read in that package's slot, and its withdrawal closes the doors`, async () => {
+                    const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
                     for (const pkg of order) {
-                        if (pkg === undefined && order[0] === 'pkg_b') {
-                            await saveUnboundCopyBeside(protocol, true, 'Intake (env-wide copy)');
-                            continue;
-                        }
-                        await saveCopy(protocol, pkg, pkg === undefined, pkg ? `Intake (${pkg} copy)` : 'Intake (env-wide copy)');
+                        await storedCopy(h, pkg, pkg === undefined, pkg ? `Intake (${pkg} copy)` : 'Intake (env-wide copy)');
                     }
 
-                    expect(await envWideBodies(protocol)).toEqual([
-                        ['pkg_a', true, 'Intake (env-wide copy)'],
-                        ['pkg_b', false, 'Intake (pkg_b copy)'],
-                    ]);
-                    expect(await doorsServe(protocol)).toEqual([]);
+                    expect(await storedBodies(h.protocol)).toContainEqual(['pkg_b', false, 'Intake (pkg_b copy)']);
+                    expect(await doorsServe(h.protocol)).toEqual([]);
                 });
             }
         }
     });
 
     describe('(d) the list\'s slot for a package and the by-name read naming that package serve the same item', () => {
-        const projection = (v: any) => (v ? { name: v.name, viewKind: v.viewKind, config: v.config, _packageId: v._packageId } : v);
+        const projection = (f: any) => (f ? { name: f.name, title: titleOf(f), sharing: f.sharing, _packageId: f._packageId } : f);
 
-        /** For each package: one item in the env-wide list, and the by-name read and the list scoped to the package serve it. */
-        async function expectAgreement(protocol: any, titles: Record<string, string>) {
-            const envWide: any = await protocol.getMetaItems({ type: 'view' });
-            for (const [pkg, title] of Object.entries(titles)) {
-                const slot = (envWide.items as any[]).filter((v) => v?.name === NAME && v._packageId === pkg);
-                expect(slot.map((v) => v.config?.title), `${pkg}: its one item in the env-wide list`).toEqual([title]);
-                const byName = (await protocol.getMetaItem({ type: 'view', name: NAME, packageId: pkg })).item;
-                expect(projection(byName), `${pkg}: the by-name read naming the package`).toEqual(projection(slot[0]));
-                const scoped: any = await protocol.getMetaItems({ type: 'view', packageId: pkg });
-                expect((scoped.items as any[]).filter((v) => v?.name === NAME).map(projection), `${pkg}: the list scoped to the package`)
-                    .toEqual([projection(slot[0])]);
+        /**
+         * [ADR-0159 D6 rule 11, D7] For each package whose address of the name
+         * a stored copy holds: the stored row replaces the package's shipped
+         * form and the projection serves no content, so the by-name read
+         * naming the package and the list scoped to it agree on serving
+         * nothing. The per-package layer the doors judge withdrawals over
+         * still holds the shipped body. The `view` doors serve no form.
+         */
+        async function expectAgreement(protocol: any) {
+            const layer: any = await protocol.getMetaItemsPerPackage({ type: 'form' });
+            for (const pkg of ['pkg_a', 'pkg_b']) {
+                const slot = (layer.items as any[]).filter((f) => f?.name === NAME && f._packageId === pkg);
+                expect(slot.map(titleOf), `${pkg}: its one item in the per-package layer`).toEqual(['Intake']);
+                const byName = (await protocol.getMetaItem({ type: 'form', name: NAME, packageId: pkg })).item;
+                expect(projection(byName), `${pkg}: the by-name read naming the package serves nothing`).toBeUndefined();
+                const scoped: any = await protocol.getMetaItems({ type: 'form', packageId: pkg });
+                expect((scoped.items as any[]).filter((f) => f?.name === NAME).map(projection), `${pkg}: the list scoped to the package agrees`)
+                    .toEqual([]);
+                await expectNoViewOf(protocol, NAME, pkg);
             }
         }
 
         for (const [kernel, environmentId] of KERNELS) {
-            it(`${kernel}: a name two packages' own copies expand`, async () => {
-                const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
-                await saveCopy(protocol, 'pkg_a', true, 'Intake (pkg_a copy)');
-                await saveCopy(protocol, 'pkg_b', false, 'Intake (pkg_b copy)');
-                await expectAgreement(protocol, { pkg_a: 'Intake (pkg_a copy)', pkg_b: 'Intake (pkg_b copy)' });
+            it(`${kernel}: a name two packages' own stored copies expand`, async () => {
+                const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
+                await storedCopy(h, 'pkg_a', true, 'Intake (pkg_a copy)');
+                await storedCopy(h, 'pkg_b', false, 'Intake (pkg_b copy)');
+                await expectAgreement(h.protocol);
             });
 
-            it(`${kernel}: a name a package-less copy expands, standing in for each package`, async () => {
-                const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
-                await saveCopy(protocol, undefined, true, 'Intake (env-wide copy)');
-                await expectAgreement(protocol, { pkg_a: 'Intake (env-wide copy)', pkg_b: 'Intake (env-wide copy)' });
+            it(`${kernel}: a name a stored package-less copy expands, standing in for each package`, async () => {
+                const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
+                await storedCopy(h, undefined, true, 'Intake (env-wide copy)');
+                await expectAgreement(h.protocol);
             });
         }
     });
 
     // A stored row under exactly the form's name is that name's own row
-    // (ADR-0005), and it is the row of its own package's slot (ADR-0048): it
-    // keeps another package's copy out of that package's slot only when it is
-    // package-less, as the by-name read naming that package decides.
+    // (ADR-0005), and the row of its own package's slot (ADR-0048). From 19
+    // the view door refuses the flat form row; it stands as the row a release
+    // before 19 stored, and its withdrawal and the copy's are both read.
     describe('(e) a stored row of the form\'s own name serves its own package\'s slot, and hides no other package\'s copy', () => {
         for (const [kernel, environmentId] of KERNELS) {
-            it(`${kernel}: one package's row of the name and another package's withdrawing copy are both in the env-wide list, and the doors serve no copy`, async () => {
-                const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
-                expect((await protocol.saveMetaItem({
-                    type: 'view', name: NAME, item: formView(true, 'Intake (pkg_a row)'), packageId: 'pkg_a',
-                })).success).toBe(true);
-                await saveCopy(protocol, 'pkg_b', false, 'Intake (pkg_b copy)');
+            it(`${kernel}: one package's stored row of the name and another package's stored withdrawing copy are both in the layer, and the doors serve no copy`, async () => {
+                const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
+                await expectViewSaveRefused(h, NAME, formView(true, 'Intake (pkg_a row)'), 'pkg_a');
+                seedStored(h, 'view', NAME, 'pkg_a', formView(true, 'Intake (pkg_a row)'));
+                await storedCopy(h, 'pkg_b', false, 'Intake (pkg_b copy)');
 
-                expect(await envWideBodies(protocol)).toEqual([
-                    ['pkg_a', true, 'Intake (pkg_a row)'],
-                    ['pkg_b', false, 'Intake (pkg_b copy)'],
-                ]);
-                expect(await doorsServe(protocol)).toEqual([]);
-                const byName = (await protocol.getMetaItem({ type: 'view', name: NAME, packageId: 'pkg_b' })).item;
-                expect([byName?.config?.title, byName?.config?.sharing?.allowAnonymous]).toEqual(['Intake (pkg_b copy)', false]);
+                const stored = await storedBodies(h.protocol);
+                expect(stored).toContainEqual(['pkg_a', true, 'Intake (pkg_a row)']);
+                expect(stored).toContainEqual(['pkg_b', false, 'Intake (pkg_b copy)']);
+                expect(await doorsServe(h.protocol)).toEqual([]);
+                await expectNoViewOf(h.protocol, NAME, 'pkg_b');
             });
 
-            it(`${kernel}, control: a package-less row of the name serves every package's slot, ahead of any copy`, async () => {
-                const { protocol } = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
-                expect((await protocol.saveMetaItem({
-                    type: 'view', name: NAME, item: formView(true, 'Intake (env-wide row)'),
-                })).success).toBe(true);
-                await saveCopy(protocol, 'pkg_b', false, 'Intake (pkg_b copy)');
+            it(`${kernel}, control: a stored package-less row of the name is read in the layer, and opens nothing over the stored withdrawing copy`, async () => {
+                const h = harness([['pkg_a', container(true)], ['pkg_b', container(true)]], environmentId);
+                await expectViewSaveRefused(h, NAME, formView(true, 'Intake (env-wide row)'), undefined);
+                seedStored(h, 'view', NAME, undefined, formView(true, 'Intake (env-wide row)'));
+                await storedCopy(h, 'pkg_b', false, 'Intake (pkg_b copy)');
 
-                expect(await envWideBodies(protocol)).toEqual([
-                    ['pkg_a', true, 'Intake (env-wide row)'],
-                    ['pkg_b', true, 'Intake (env-wide row)'],
-                ]);
-                const byName = (await protocol.getMetaItem({ type: 'view', name: NAME, packageId: 'pkg_b' })).item;
-                expect(byName?.config?.title).toBe('Intake (env-wide row)');
+                expect((await storedBodies(h.protocol)).map(([, open, title]) => [open, title])).toContainEqual([true, 'Intake (env-wide row)']);
+                expect(await doorsServe(h.protocol)).toEqual([]);
+                // [ADR-0159 D6 rule 11] pkg_b's stored copy holds pkg_b's address: its form read serves nothing.
+                const byName = (await h.protocol.getMetaItem({ type: 'form', name: NAME, packageId: 'pkg_b' })).item;
+                expect(byName, 'pkg_b\'s address, held by its stored copy').toBeUndefined();
             });
         }
     });
 
-    // The family's closing enumeration. The loaders register a container a
-    // package ships as `<object>.<key>` for that package, whichever package
-    // owns the object, so a stored copy of that container overlays those
-    // names, in that package's own slot. Any other container on another
-    // package's object keeps the own-name arm. Every placement a package's
-    // stored copy can take is derived below as a cross product: who owns the
-    // object (the copying package, another package, none), whether the
+    // The family's closing enumeration, on protocol 19. Every placement a
+    // package's stored copy can take is derived as a cross product: who owns
+    // the object (the copying package, another package, none), whether the
     // copying package ships the container, and which member the copy changes
     // (the bare list, a keyed member, the default form). For each one, on
     // both kernels:
-    //  - the copy's member is served under the name its placement gives it,
-    //    in the copying package's slot of the env-wide list and on the
-    //    by-name read naming that package;
-    //  - no name it writes is another package's, and every name the other
-    //    package ships keeps that package's body on both read doors;
-    //  - for a form, the withdrawal saved in the copy closes the anonymous
-    //    doors (their own composition, as above), and the same copy saved
-    //    open leaves them serving. A list carries no anonymous intake
-    //    (`anonymousFormIntakeCandidates` reads forms only), so the bare
-    //    list's reach is pinned on the two read doors alone.
+    //  - the bare list saves through the view door and is served under the
+    //    name its placement gives it, in the copying package's slot of the
+    //    env-wide list and on the by-name read naming that package;
+    //  - a form member is refused by the view door and stands as the stored
+    //    row: the view doors serve none of it, the raw read the doors judge
+    //    withdrawals over reads it under the name its placement gives it, and
+    //    every form the other package ships keeps that package's body on the
+    //    `form` doors;
+    //  - for a form, where the copying package ships the form of that name
+    //    open, the withdrawal stored in the copy closes the anonymous doors,
+    //    and the same copy stored open leaves them serving the shipped form.
+    //    Where it ships none, a stored copy opens nothing, open or withdrawn.
     describe('(f) every placement a package\'s stored copy of a view container can take', () => {
         const COPYING = 'pkg_b';
         const OTHER = 'pkg_a';
         // The other package's own form is its own to serve: it gets a slug of
-        // its own, so the doors' answer at SLUG is the copy's alone.
+        // its own, so the doors' answer at SLUG is the copying package's alone.
         const OTHER_SLUG = 'owner-intake';
         const COPY_TITLE = `Intake (${COPYING} copy)`;
         const SHIPPED_TITLE = (pkg: string) => `Intake (shipped by ${pkg})`;
@@ -1029,41 +1070,55 @@ describe('each package\'s copy of a view container expands into its own package\
             ...(p.ships ? [[COPYING, shippedBy(p, COPYING)] as [string, Record<string, unknown>]] : []),
         ];
         /**
-         * The name the copy's member is served under: the name the loaders
-         * gave the copying package where it ships the container, the own-name
-         * arm on another package's object otherwise, and `<object>.<key>`
-         * on an object of its own or of none.
+         * The name the copy's member is served (a list) or read raw (a form)
+         * under: the name the loaders gave the copying package where it ships
+         * the container, the own-name arm on another package's object
+         * otherwise, and `<object>.<key>` on an object of its own or of none.
          */
         const servedName = (p: Placement) => (p.owner === OTHER && !p.ships
             ? p.m.ownNameAs
             : loaderNames(p.m.body(COPY_TITLE, true, SLUG))[0]);
         const label = (p: Placement) => `${p.ownership}, ${p.shipping}, ${p.m.member}`;
 
-        async function saveCopyOf(protocol: any, p: Placement, allowAnonymous: boolean) {
-            expect((await protocol.saveMetaItem({
-                type: 'view', name: 'task', packageId: COPYING,
-                item: { name: 'task', object: 'task', ...p.m.body(COPY_TITLE, allowAnonymous, SLUG) },
-            })).success).toBe(true);
+        /**
+         * The copying package's env-wide copy of the container. A list saves
+         * through the view door. A form member is refused there, the
+         * package's `form` copy of the name it ships is sealed, and the copy
+         * stands as the row a release before 19 stored.
+         */
+        async function saveCopyOf(h: Harness, p: Placement, allowAnonymous: boolean) {
+            const body = { name: 'task', object: 'task', ...p.m.body(COPY_TITLE, allowAnonymous, SLUG) };
+            if (!p.m.isForm) {
+                expect((await h.protocol.saveMetaItem({ type: 'view', name: 'task', packageId: COPYING, item: body })).success).toBe(true);
+                return;
+            }
+            await expectViewSaveRefused(h, 'task', body, COPYING);
+            if (p.ships) {
+                const [name] = loaderNames(body);
+                await expectFormCopySealed(h, name, COPYING, form(allowAnonymous, COPY_TITLE, SLUG));
+            }
+            seedStored(h, 'view', 'task', COPYING, body);
         }
-        const titleOf = (v: any): unknown => v?.config?.title ?? v?.config?.label;
-        /** The titles a package's slot of `name` serves in the env-wide list. */
-        async function slotTitles(protocol: any, name: string, pkg: string): Promise<unknown[]> {
-            const envWide: any = await protocol.getMetaItems({ type: 'view' });
-            return (envWide.items as any[]).filter((v) => v?.name === name && v._packageId === pkg).map(titleOf);
+        /** The titles a package's slot of `name` serves: the env-wide `view` list, or (a form) the per-package `form` layer. */
+        async function slotTitles(protocol: any, name: string, pkg: string, type: 'view' | 'form' = 'view'): Promise<unknown[]> {
+            const list: any = type === 'view'
+                ? await protocol.getMetaItems({ type: 'view' })
+                : await protocol.getMetaItemsPerPackage({ type: 'form' });
+            return (list.items as any[]).filter((v) => v?.name === name && v._packageId === pkg).map(titleOf);
         }
-        /** Every item through which the env-wide list serves the copy's body for the copying package. */
-        async function itemsOfTheCopy(protocol: any): Promise<any[]> {
-            const envWide: any = await protocol.getMetaItems({ type: 'view' });
-            return (envWide.items as any[]).filter((v) => v?._packageId === COPYING && titleOf(v) === COPY_TITLE);
+        /** Every item through which a read serves the copy's body for the copying package. */
+        async function itemsOfTheCopy(protocol: any, raw = false): Promise<any[]> {
+            const list: any = raw ? await protocol.getViewItemsWithStoredForms({}) : await protocol.getMetaItems({ type: 'view' });
+            return (list.items as any[]).filter((v) => v?._packageId === COPYING && titleOf(v) === COPY_TITLE);
         }
-        async function byNameTitle(protocol: any, name: string, pkg: string): Promise<unknown> {
-            return titleOf((await protocol.getMetaItem({ type: 'view', name, packageId: pkg })).item);
+        async function byNameTitle(protocol: any, name: string, pkg: string | undefined, type: 'view' | 'form' = 'view'): Promise<unknown> {
+            return titleOf((await protocol.getMetaItem({ type, name, ...(pkg ? { packageId: pkg } : {}) })).item);
         }
 
         it('the population is the cross product of the three dimensions, each placement once', () => {
             expect(PLACEMENTS).toHaveLength(OWNERS.length * SHIPPING.length * MEMBERS.length);
             expect(new Set(PLACEMENTS.map(label)).size).toBe(PLACEMENTS.length);
-            // The three members, as the loaders place them: the bare list, a keyed member, the default form.
+            // The three members, as the loaders placed them before 19: the bare list, a keyed member, the default form.
             expect(MEMBERS.map((m) => expandViewContainer('task', m.body('x', true, SLUG))
                 .map((vi) => [vi.name, vi.viewKind, vi.isDefault === true])))
                 .toEqual([[['task.default', 'list', true]], [['task.intake_form', 'form', false]], [['task.form', 'form', true]]]);
@@ -1071,52 +1126,85 @@ describe('each package\'s copy of a view container expands into its own package\
 
         for (const [kernel, environmentId] of KERNELS) {
             for (const p of PLACEMENTS) {
-                it(`${kernel}; ${label(p)}: served as ${servedName(p)} in the copying package's slot on both read doors, writing no other package's name`, async () => {
-                    const { protocol } = harness(shippedIn(p), environmentId, p.owner);
-                    await saveCopyOf(protocol, p, false);
+                const read = p.m.isForm
+                    ? `refused at the view door; stored, it is read raw as ${servedName(p)} in the copying package's slot, the view doors serve none of it`
+                    : `served as ${servedName(p)} in the copying package's slot on both read doors`;
+                it(`${kernel}; ${label(p)}: ${read}, writing no other package's name`, async () => {
+                    const h = harness(shippedIn(p), environmentId, p.owner);
+                    const { protocol } = h;
+                    await saveCopyOf(h, p, false);
                     const name = servedName(p);
 
-                    const copyItems = await itemsOfTheCopy(protocol);
-                    expect(copyItems.map((v) => v.name), 'the names the copy is served under').toEqual([name]);
+                    const copyItems = await itemsOfTheCopy(protocol, p.m.isForm);
+                    expect(copyItems.map((v) => v.name), 'the names the copy is read under').toEqual([name]);
                     // The seat's answer on the own-name arm stands for every container on
                     // another package's object, a copy included: it declares no default.
                     const declaresDefault = expandViewContainer('task', p.m.body(COPY_TITLE, false, SLUG))[0]?.isDefault === true;
                     expect(copyItems.map((v) => v.isDefault === true), 'the default it declares')
                         .toEqual([p.owner !== OTHER && declaresDefault]);
-                    expect(await slotTitles(protocol, name, COPYING), 'the copying package\'s slot').toEqual([COPY_TITLE]);
-                    expect(await byNameTitle(protocol, name, COPYING), 'the by-name read naming the copying package').toBe(COPY_TITLE);
+                    if (p.m.isForm) {
+                        // [ADR-0159 D7] A view holds lists only: no view door serves the stored form member.
+                        expect(await itemsOfTheCopy(protocol), 'the served view list holds none of the copy').toEqual([]);
+                        await expectNoViewOf(protocol, name, COPYING);
+                    } else {
+                        expect(await slotTitles(protocol, name, COPYING), 'the copying package\'s slot').toEqual([COPY_TITLE]);
+                        expect(await byNameTitle(protocol, name, COPYING), 'the by-name read naming the copying package').toBe(COPY_TITLE);
+                    }
 
                     const otherNames = p.owner === OTHER ? loaderNames(shippedBy(p, OTHER)) : [];
                     const ownNames = p.ships ? loaderNames(shippedBy(p, COPYING)) : [];
                     expect(otherNames.includes(name) && !ownNames.includes(name), 'a name only another package ships').toBe(false);
+                    const type = p.m.isForm ? 'form' : 'view';
                     for (const shipped of otherNames) {
-                        expect(await slotTitles(protocol, shipped, OTHER), `${OTHER}'s slot of ${shipped}`).toEqual([SHIPPED_TITLE(OTHER)]);
-                        expect(await byNameTitle(protocol, shipped, OTHER), `the by-name read of ${shipped} naming ${OTHER}`)
+                        expect(await slotTitles(protocol, shipped, OTHER, type), `${OTHER}'s slot of ${shipped}`).toEqual([SHIPPED_TITLE(OTHER)]);
+                        expect(await byNameTitle(protocol, shipped, OTHER, type), `the by-name read of ${shipped} naming ${OTHER}`)
                             .toBe(SHIPPED_TITLE(OTHER));
                     }
                 });
 
                 if (p.m.isForm) {
-                    it(`${kernel}; ${label(p)}: the withdrawal saved in the copy closes the anonymous doors, and saved open the doors serve`, async () => {
+                    // [ADR-0159 D6 rule 11] Where the copy's raw-expanded name is the
+                    // copying package's shipped form, the stored row holds that address:
+                    // withdrawn it closes the doors, and open it opens nothing.
+                    const holdsShipped = p.ships && p.owner !== OTHER;
+                    const verdict = holdsShipped
+                        ? 'the withdrawal stored in the copy keeps the doors closed, and stored open the copy opens nothing (it holds the shipped form\'s address)'
+                        : p.ships
+                            ? 'the withdrawal stored in the copy closes the anonymous doors, and stored open the doors serve the shipped form'
+                            : 'the copying package ships no form there, and a stored copy opens nothing, open or withdrawn';
+                    it(`${kernel}; ${label(p)}: ${verdict}`, async () => {
                         for (const allowAnonymous of [false, true]) {
-                            const { protocol } = harness(shippedIn(p), environmentId, p.owner);
-                            await saveCopyOf(protocol, p, allowAnonymous);
-                            const served = await doorsServe(protocol);
-                            if (allowAnonymous) expect(served.length, 'saved open: the doors serve the copy').toBeGreaterThan(0);
-                            else expect(served, 'withdrawn in the copy: the doors serve no copy').toEqual([]);
+                            const h = harness(shippedIn(p), environmentId, p.owner);
+                            await saveCopyOf(h, p, allowAnonymous);
+                            const served = await doorsServe(h.protocol);
+                            if (!allowAnonymous) expect(served, 'withdrawn in the stored copy: the doors serve no copy').toEqual([]);
+                            else if (!p.ships || holdsShipped) expect(served, 'a stored copy opens nothing').toEqual([]);
+                            else expect(served.map(titleOf), 'stored open: the doors serve the shipped form').toEqual([SHIPPED_TITLE(COPYING)]);
+                            // The stored copy is read where the doors judge withdrawals.
+                            const raw = (await itemsOfTheCopy(h.protocol, true)).filter((v) => v.name === servedName(p));
+                            expect(raw.map((v) => v.config?.sharing?.allowAnonymous), 'the stored copy, read raw').toEqual([allowAnonymous]);
                         }
                     });
                 }
             }
         }
 
+        /** A copy for `copying` of a container both packages ship (shipped open at SLUG): saved (a list), or refused, sealed and stored (a form). */
+        async function copyOfShared(h: Harness, m: Member, copying: string, title: string, allowAnonymous: boolean) {
+            const body = { name: 'task', object: 'task', ...m.body(title, allowAnonymous, SLUG) };
+            if (!m.isForm) {
+                expect((await h.protocol.saveMetaItem({ type: 'view', name: 'task', packageId: copying, item: body })).success).toBe(true);
+                return;
+            }
+            await expectViewSaveRefused(h, 'task', body, copying);
+            await expectFormCopySealed(h, loaderNames(body)[0], copying, form(allowAnonymous, title, SLUG));
+            seedStored(h, 'view', 'task', copying, body);
+        }
+
         // Two packages ship the container on an object no code package owns,
-        // and only one of them stores a copy. On an unscoped kernel the copy's
-        // expansion used to be registered under the bare name, which the
-        // registry answers ahead of either package's own entry, so the by-name
-        // read naming the OTHER package served the copy while the list served
-        // that package's own item. Each package's by-name read answers its own
-        // item, on both kernels, whichever package stores the copy.
+        // and only one of them stores a copy. Each package's by-name read
+        // answers its own item, on both kernels, whichever package stores the
+        // copy: the view doors for the list, the `form` doors for a form.
         describe('(g) two packages ship the container and one stores a copy: the by-name read naming each package answers its own item', () => {
             const PACKAGES = [OTHER, COPYING] as const;
             for (const [kernel, environmentId] of KERNELS) {
@@ -1126,16 +1214,20 @@ describe('each package\'s copy of a view container expands into its own package\
                             const copyTitle = `Intake (${copying} copy)`;
                             const shipped = PACKAGES.map((pkg): [string, Record<string, unknown>] =>
                                 [pkg, { object: 'task', ...m.body(SHIPPED_TITLE(pkg), true, SLUG) }]);
-                            const { protocol } = harness(shipped, environmentId);
-                            expect((await protocol.saveMetaItem({
-                                type: 'view', name: 'task', packageId: copying,
-                                item: { name: 'task', object: 'task', ...m.body(copyTitle, false, SLUG) },
-                            })).success).toBe(true);
+                            const h = harness(shipped, environmentId);
+                            await copyOfShared(h, m, copying, copyTitle, false);
                             const [name] = loaderNames(m.body('x', true, SLUG));
+                            const type = m.isForm ? 'form' : 'view';
                             for (const pkg of PACKAGES) {
-                                const own = pkg === copying ? copyTitle : SHIPPED_TITLE(pkg);
-                                expect(await byNameTitle(protocol, name, pkg), `the by-name read of ${name} naming ${pkg}`).toBe(own);
-                                expect(await slotTitles(protocol, name, pkg), `${pkg}'s slot of ${name}`).toEqual([own]);
+                                // [ADR-0159 D6 rule 11, D7] A stored form copy is served by no door and
+                                // holds its package's address: that package's form read serves nothing,
+                                // the other keeps its shipped form, and the per-package layer the doors
+                                // judge withdrawals over holds each shipped body.
+                                const own = pkg === copying && !m.isForm ? copyTitle : SHIPPED_TITLE(pkg);
+                                const read = pkg === copying && m.isForm ? undefined : own;
+                                expect(await byNameTitle(h.protocol, name, pkg, type), `the by-name read of ${name} naming ${pkg}`).toBe(read);
+                                expect(await slotTitles(h.protocol, name, pkg, type), `${pkg}'s slot of ${name}`).toEqual([own]);
+                                if (m.isForm) await expectNoViewOf(h.protocol, name, pkg);
                             }
                         });
                     }
@@ -1143,14 +1235,10 @@ describe('each package\'s copy of a view container expands into its own package\
             }
         });
 
-        // The condition on the hydration line above: the by-name read that
-        // names NO package is the generic reader of a hydrated bare entry. For
-        // a name two packages ship, after one of them stores a copy, it answers
-        // on both kernels, never an absence; both kernels answer the same body;
-        // and that body is one the env-wide list serves under the name. Which
-        // package's body it is stays ADR-0048's ambiguous case (two packages
-        // ship one name): it is the copy's, the last expansion of the name, as
-        // the read naming no package selects (servedViewExpansion).
+        // The by-name read that names NO package, for a name two packages
+        // ship, after one of them stores a copy: it answers on both kernels,
+        // never an absence; both kernels answer the same body; and that body
+        // is one its type's list serves under the name.
         describe('(h) a name two packages ship: the by-name read naming no package answers on both kernels, with the same body', () => {
             const ORDERS = [[OTHER, COPYING], [COPYING, OTHER]] as const;
             for (const m of MEMBERS) {
@@ -1159,19 +1247,23 @@ describe('each package\'s copy of a view container expands into its own package\
                         const ownership = owner ? 'another package owns the object' : 'no code package owns the object';
                         it(`${m.member}; ${ownership}; ${order[0]} registered first`, async () => {
                             const [name] = loaderNames(m.body('x', true, SLUG));
+                            const type = m.isForm ? 'form' : 'view';
                             const answers: unknown[] = [];
                             for (const [kernel, environmentId] of KERNELS) {
                                 const shipped = order.map((pkg): [string, Record<string, unknown>] =>
                                     [pkg, { object: 'task', ...m.body(SHIPPED_TITLE(pkg), true, pkg === COPYING ? SLUG : OTHER_SLUG) }]);
-                                const { protocol } = harness(shipped, environmentId, owner);
+                                const h = harness(shipped, environmentId, owner);
                                 const placement = PLACEMENTS.find((q) => q.m === m && q.owner === owner && q.ships);
                                 if (!placement) throw new Error(`no placement for ${ownership}, ${m.member}`);
-                                await saveCopyOf(protocol, placement, false);
-                                const item = (await protocol.getMetaItem({ type: 'view', name })).item;
+                                await saveCopyOf(h, placement, false);
+                                const item = (await h.protocol.getMetaItem({ type, name })).item;
                                 expect(item, `${kernel}: the read naming no package answers ${name}`).toBeTruthy();
-                                const envWide: any = await protocol.getMetaItems({ type: 'view' });
-                                const listed = (envWide.items as any[]).filter((v) => v?.name === name).map(titleOf);
-                                expect(listed, `${kernel}: a body the env-wide list serves under ${name}`).toContain(titleOf(item));
+                                const list: any = type === 'view'
+                                    ? await h.protocol.getMetaItems({ type: 'view' })
+                                    : await h.protocol.getMetaItemsPerPackage({ type: 'form' });
+                                const listed = (list.items as any[]).filter((v) => v?.name === name).map(titleOf);
+                                expect(listed, `${kernel}: a body the list serves under ${name}`).toContain(titleOf(item));
+                                if (m.isForm) expect(titleOf(item), `${kernel}: never the stored copy`).not.toBe(COPY_TITLE);
                                 answers.push(titleOf(item));
                             }
                             expect(answers[1], 'the unscoped kernel answers what the environment-scoped kernel answers').toBe(answers[0]);
@@ -1181,32 +1273,34 @@ describe('each package\'s copy of a view container expands into its own package\
             }
         });
 
-        // The body (h) pins is the copy's, and the read wears the envelope of
-        // the package whose copy it serves: the copy's own `_packageId`, as the
-        // env-wide list's slot of that body wears it, never the first-registered
-        // package's. The read naming each package keeps its own body and its
-        // own envelope. A stored row of the name bound to one package is served
-        // the same way. A package-less copy names no package: its read wears
-        // the envelope of a package whose list slot serves that same body.
+        // The read naming no package wears the envelope of the package whose
+        // body it serves, as its type's list wears it for that body; the read
+        // naming each package keeps its own body and its own envelope. For a
+        // list that body is the copy's. [ADR-0159 D7] For a form a stored copy
+        // or a stored flat row serves no body: it is a shipped form's.
         describe('(i) the by-name read naming no package wears the envelope of the package whose body it serves', () => {
             const ORDERS = [[OTHER, COPYING], [COPYING, OTHER]] as const;
             const envelopeOf = (v: any) => [titleOf(v), v?._packageId, v?._provenance];
             const shippedFor = (m: Member, order: readonly string[]) => order.map((pkg): [string, Record<string, unknown>] =>
                 [pkg, { object: 'task', ...m.body(SHIPPED_TITLE(pkg), true, pkg === COPYING ? SLUG : OTHER_SLUG) }]);
-            /** The env-wide list's [title, package, provenance] for every item it serves under `name`. */
-            async function listedEnvelopes(protocol: any, name: string): Promise<unknown[][]> {
-                const envWide: any = await protocol.getMetaItems({ type: 'view' });
-                return (envWide.items as any[]).filter((v) => v?.name === name).map(envelopeOf);
+            /** Its type's list's [title, package, provenance] for every item it serves under `name`. */
+            async function listedEnvelopes(protocol: any, name: string, type: 'view' | 'form'): Promise<unknown[][]> {
+                const list: any = type === 'view'
+                    ? await protocol.getMetaItems({ type: 'view' })
+                    : await protocol.getMetaItemsPerPackage({ type: 'form' });
+                return (list.items as any[]).filter((v) => v?.name === name).map(envelopeOf);
             }
+            /** The envelope the read naming no package must wear: the copy's for a list, a shipped form's (its own package's) for a form. */
+            const expectedEnvelope = (type: 'view' | 'form', read: any) => (type === 'view'
+                ? [COPY_TITLE, COPYING, 'package']
+                : [SHIPPED_TITLE(String(read?._packageId)), read?._packageId, 'package']);
 
-            /**
-             * One store the read naming no package serves COPYING's body from, written on a fresh harness of one
-             * kernel. `named`: the reads naming each package are pinned on it too (the copies of a container,
-             * the measured case).
-             */
             interface Cell {
                 readonly label: string;
                 readonly named: boolean;
+                readonly type: 'view' | 'form';
+                /** A form cell whose stored copy holds COPYING's address (its raw-expanded name is COPYING's shipped form). */
+                readonly holds: boolean;
                 readonly setUp: (environmentId: string | undefined) => Promise<{ protocol: any; name: string }>;
             }
             const KEYED = MEMBERS.find((m) => m.member === 'a keyed member');
@@ -1219,35 +1313,39 @@ describe('each package\'s copy of a view container expands into its own package\
                     return {
                         label: `${m.member}; ${ownership}; ${order[0]} registered first; ${COPYING} stores a copy of the container`,
                         named: true,
+                        type: m.isForm ? 'form' : 'view',
+                        holds: m.isForm && owner !== OTHER,
                         setUp: async (environmentId) => {
-                            const { protocol } = harness(shippedFor(m, order), environmentId, owner);
-                            await saveCopyOf(protocol, placement, false);
-                            return { protocol, name: loaderNames(m.body('x', true, SLUG))[0] };
+                            const h = harness(shippedFor(m, order), environmentId, owner);
+                            await saveCopyOf(h, placement, false);
+                            return { protocol: h.protocol, name: loaderNames(m.body('x', true, SLUG))[0] };
                         },
                     };
                 }))),
                 ...ORDERS.map((order): Cell => ({
                     label: `${KEYED.member}; ${order[0]} registered first; a stored row of the name, bound to ${COPYING}`,
                     named: false,
+                    type: 'form',
+                    holds: true,
                     setUp: async (environmentId) => {
                         const [name] = loaderNames(KEYED.body('x', true, SLUG));
-                        const { protocol } = harness(shippedFor(KEYED, order), environmentId);
-                        expect((await protocol.saveMetaItem({
-                            type: 'view', name, packageId: COPYING,
-                            item: { name, label: COPY_TITLE, object: 'task', viewKind: 'form', config: { title: COPY_TITLE } },
-                        })).success).toBe(true);
-                        return { protocol, name };
+                        const h = harness(shippedFor(KEYED, order), environmentId);
+                        const row = { name, label: COPY_TITLE, object: 'task', viewKind: 'form', config: { title: COPY_TITLE } };
+                        await expectViewSaveRefused(h, name, row, COPYING);
+                        seedStored(h, 'view', name, COPYING, row);
+                        return { protocol: h.protocol, name };
                     },
                 })),
             ];
 
             for (const cell of CELLS) {
-                it(`(a) ${cell.label}: the read naming no package serves that body under ${COPYING}'s envelope, on both kernels`, async () => {
+                it(`(a) ${cell.label}: the read naming no package serves a body under that body's package's envelope, on both kernels`, async () => {
                     for (const [kernel, environmentId] of KERNELS) {
                         const { protocol, name } = await cell.setUp(environmentId);
-                        const read = await protocol.getMetaItem({ type: 'view', name });
-                        expect(envelopeOf(read.item), `${kernel}: the item`).toEqual([COPY_TITLE, COPYING, 'package']);
-                        expect(read.packageId, `${kernel}: the envelope the read reports`).toBe(COPYING);
+                        const read = await protocol.getMetaItem({ type: cell.type, name });
+                        expect(envelopeOf(read.item), `${kernel}: the item`).toEqual(expectedEnvelope(cell.type, read.item));
+                        expect(read.packageId, `${kernel}: the envelope the read reports`).toBe(read.item?._packageId);
+                        if (cell.type === 'form') await expectNoViewOf(protocol, name);
                     }
                 });
 
@@ -1255,54 +1353,63 @@ describe('each package\'s copy of a view container expands into its own package\
                     for (const [kernel, environmentId] of KERNELS) {
                         const { protocol, name } = await cell.setUp(environmentId);
                         for (const pkg of [OTHER, COPYING]) {
-                            const named = await protocol.getMetaItem({ type: 'view', name, packageId: pkg });
-                            const own = pkg === COPYING ? COPY_TITLE : SHIPPED_TITLE(pkg);
+                            const named = await protocol.getMetaItem({ type: cell.type, name, packageId: pkg });
+                            if (pkg === COPYING && cell.holds) {
+                                // [ADR-0159 D6 rule 11] The stored copy holds COPYING's address: nothing is served there.
+                                expect(named.item, `${kernel}: the read naming ${pkg}`).toBeUndefined();
+                                continue;
+                            }
+                            // MEASURED on another package's object: the stored form copy expands under
+                            // its own name and holds no address of COPYING's, whose shipped form is served.
+                            const own = pkg === COPYING && cell.type === 'view' ? COPY_TITLE : SHIPPED_TITLE(pkg);
                             expect(envelopeOf(named.item), `${kernel}: the read naming ${pkg}`).toEqual([own, pkg, 'package']);
                             expect(named.packageId, `${kernel}: the envelope the read naming ${pkg} reports`).toBe(pkg);
                         }
                     }
                 });
 
-                it(`(c) ${cell.label}: the env-wide list wears the same envelope for the body the read naming no package serves, on both kernels`, async () => {
+                it(`(c) ${cell.label}: its type's list wears the same envelope for the body the read naming no package serves, on both kernels`, async () => {
                     for (const [kernel, environmentId] of KERNELS) {
                         const { protocol, name } = await cell.setUp(environmentId);
-                        const read = await protocol.getMetaItem({ type: 'view', name });
-                        expect(await listedEnvelopes(protocol, name), `${kernel}: the list's envelope of that body`)
+                        const read = await protocol.getMetaItem({ type: cell.type, name });
+                        expect(await listedEnvelopes(protocol, name, cell.type), `${kernel}: the list's envelope of that body`)
                             .toContainEqual(envelopeOf(read.item));
                     }
                 });
             }
 
             for (const order of ORDERS) {
-                it(`control: a package-less copy stands in for both packages; ${order[0]} registered first: the read wears a package whose list slot serves it`, async () => {
+                it(`control: a stored package-less copy holds both packages' addresses; ${order[0]} registered first: no form read serves a body there`, async () => {
                     const [name] = loaderNames(KEYED.body('x', true, SLUG));
                     for (const [kernel, environmentId] of KERNELS) {
-                        const { protocol } = harness(shippedFor(KEYED, order), environmentId);
-                        expect((await protocol.saveMetaItem({
-                            type: 'view', name: 'task', item: { name: 'task', object: 'task', ...KEYED.body('Intake (env-wide copy)', true, SLUG) },
-                        })).success).toBe(true);
+                        const h = harness(shippedFor(KEYED, order), environmentId);
+                        const body = { name: 'task', object: 'task', ...KEYED.body('Intake (env-wide copy)', true, SLUG) };
+                        await expectViewSaveRefused(h, 'task', body, undefined);
+                        seedStored(h, 'view', 'task', undefined, body);
 
-                        const read = await protocol.getMetaItem({ type: 'view', name });
-                        expect(titleOf(read.item), `${kernel}: the read naming no package`).toBe('Intake (env-wide copy)');
-                        const listed = await listedEnvelopes(protocol, name);
-                        expect(listed.map(([, pkg]) => pkg).sort(), `${kernel}: the list serves the copy in both packages' slots`).toEqual([OTHER, COPYING]);
-                        expect(listed, `${kernel}: the env-wide list wears the same envelope for the same body`).toContainEqual(envelopeOf(read.item));
+                        // [ADR-0159 D6 rule 11] A package-less stored copy holds every package's
+                        // address: no form read serves its body, or a shipped one in its place.
+                        const read = await h.protocol.getMetaItem({ type: 'form', name });
+                        expect(read.item, `${kernel}: the read naming no package`).toBeUndefined();
+                        for (const pkg of [OTHER, COPYING]) {
+                            expect((await h.protocol.getMetaItem({ type: 'form', name, packageId: pkg })).item, `${kernel}: the read naming ${pkg}`).toBeUndefined();
+                        }
+                        const listed = await listedEnvelopes(h.protocol, name, 'form');
+                        expect(listed.map(([, pkg]) => pkg).sort(), `${kernel}: the per-package layer holds both packages' shipped forms`).toEqual([OTHER, COPYING]);
+                        await expectNoViewOf(h.protocol, name);
                     }
                 });
             }
         });
 
-        // [#22057] A stored row of a view item name two packages ship, bound to
-        // one of them. The hydration used to register it under the bare name,
-        // which the registry answers ahead of either package's own entry, so
-        // the by-name read naming the OTHER package found no row of its own,
-        // expanded nothing, and served this row's body under that package's
-        // envelope, while the list's slot for that package served its own item.
-        // A cold boot hydrates the stored rows through the same door on either
-        // kernel. Such a row is not registered: the reads answer it from its
-        // row, for its own package and for a read naming none, on every kernel.
-        // ⛔ View only: a row of any other type keeps the bare entry (#4624),
-        // pinned as the control (e) below.
+        // [#22057] A stored flat form row of a name two packages ship, bound to
+        // one of them. Before 19 the view door saved it and the reads answered
+        // it from its row. [ADR-0159 D7] The view door refuses a `viewKind:
+        // 'form'` row now; it stands as the row a release before 19 stored. The
+        // `form` read naming each package answers that package's shipped form,
+        // the view doors serve no form, and the raw read the doors judge
+        // withdrawals over still reads the row. A cold boot hydrates it on
+        // either kernel.
         describe('(j) a stored row bound to one package, of a name another package ships: the read naming each package answers its own item', () => {
             const ORDERS = [[OTHER, COPYING], [COPYING, OTHER]] as const;
             const KEYED_MEMBER = MEMBERS.find((m) => m.member === 'a keyed member');
@@ -1313,23 +1420,28 @@ describe('each package\'s copy of a view container expands into its own package\
             const shippedBy = (packages: readonly string[]) => packages.map((pkg): [string, Record<string, unknown>] =>
                 [pkg, { object: 'task', ...KEYED_MEMBER.body(SHIPPED_TITLE(pkg), true, pkg === COPYING ? SLUG : OTHER_SLUG) }]);
             const rowOf = (name: string, title: string) => ({ name, label: title, object: 'task', viewKind: 'form', config: { title } });
-            async function saveRow(protocol: any, name: string, packageId: string | undefined, title: string) {
-                expect((await protocol.saveMetaItem({
-                    type: 'view', name, item: rowOf(name, title), ...(packageId ? { packageId } : {}),
-                })).success).toBe(true);
+            /** The view door refuses the flat form row; it stands as the row a release before 19 stored. */
+            async function saveRow(h: Harness, name: string, packageId: string | undefined, title: string) {
+                await expectViewSaveRefused(h, name, rowOf(name, title), packageId);
+                seedStored(h, 'view', name, packageId, rowOf(name, title));
             }
             /** A cold boot over the stored rows: a fresh registry of the shipped items, then the boot's hydration. */
             async function bootOver(
                 rows: Map<string, Row>,
                 shipped: Array<[string, Record<string, unknown>]>,
                 environmentId: string | undefined,
-            ): Promise<ReturnType<typeof harness>> {
+            ): Promise<Harness> {
                 const booted = harness(shipped, environmentId);
                 for (const [key, row] of rows) booted.rows.set(key, row);
                 expect((await booted.protocol.loadMetaFromDb()).errors, 'the boot hydrates every stored row').toBe(0);
                 return booted;
             }
-            const STARTS = [['saved on the running kernel', false], ['after a cold boot over the stored row', true]] as const;
+            /** The raw read the doors judge withdrawals over: the row's [package, title] under `name`. */
+            async function rawRows(protocol: any, name: string): Promise<unknown[][]> {
+                const raw: any = await protocol.getViewItemsWithStoredForms({});
+                return (raw.items as any[]).filter((v) => v?.name === name && titleOf(v) === ROW_TITLE).map((v) => [v._packageId ?? null, titleOf(v)]);
+            }
+            const STARTS = [['stored on the running kernel', false], ['after a cold boot over the stored row', true]] as const;
 
             for (const [kernel, environmentId] of KERNELS) {
                 for (const order of ORDERS) {
@@ -1337,42 +1449,44 @@ describe('each package\'s copy of a view container expands into its own package\
                         const where = `${kernel}; ${order[0]} registered first; ${start}`;
                         const setUp = async () => {
                             const saved = harness(shippedBy(order), environmentId);
-                            await saveRow(saved.protocol, SHARED, COPYING, ROW_TITLE);
+                            await saveRow(saved, SHARED, COPYING, ROW_TITLE);
                             return boot ? bootOver(saved.rows, shippedBy(order), environmentId) : saved;
                         };
 
-                        it(`(a) ${where}: the read naming ${OTHER} serves ${OTHER}'s own item under ${OTHER}'s envelope`, async () => {
+                        it(`(a) ${where}: the form read naming ${OTHER} serves ${OTHER}'s own form under ${OTHER}'s envelope`, async () => {
                             const { protocol, registry } = await setUp();
-                            const read = await protocol.getMetaItem({ type: 'view', name: SHARED, packageId: OTHER });
+                            const read = await protocol.getMetaItem({ type: 'form', name: SHARED, packageId: OTHER });
                             expect(envelopeOf(read.item), `the read naming ${OTHER}`).toEqual([SHIPPED_TITLE(OTHER), OTHER, 'package']);
                             expect(read.packageId, 'the envelope the read reports').toBe(OTHER);
-                            expect(await slotTitles(protocol, SHARED, OTHER), `${OTHER}'s slot in the env-wide list`).toEqual([SHIPPED_TITLE(OTHER)]);
+                            expect(await slotTitles(protocol, SHARED, OTHER, 'form'), `${OTHER}'s slot in the per-package layer`).toEqual([SHIPPED_TITLE(OTHER)]);
                             // ADR-0048 §3.3: a registry read that carries its package id never mis-resolves.
-                            expect(titleOf(registry.getItem('view', SHARED, OTHER)), `the registry read naming ${OTHER}`).toBe(SHIPPED_TITLE(OTHER));
+                            expect(titleOf(registry.getItem('form', SHARED, OTHER)), `the registry read naming ${OTHER}`).toBe(SHIPPED_TITLE(OTHER));
+                            await expectNoViewOf(protocol, SHARED, OTHER);
                         });
 
-                        it(`(b) ${where}: the read naming ${COPYING}, the read naming no package and the list scoped to ${COPYING} serve the row`, async () => {
+                        it(`(b) ${where}: the form read naming ${COPYING} serves nothing, the view doors serve no form, and the raw read holds the row`, async () => {
                             const { protocol } = await setUp();
-                            for (const packageId of [COPYING, undefined]) {
-                                const named = packageId ?? 'no package';
-                                const read = await protocol.getMetaItem({ type: 'view', name: SHARED, ...(packageId ? { packageId } : {}) });
-                                expect(envelopeOf(read.item), `the read naming ${named}`).toEqual([ROW_TITLE, COPYING, 'package']);
-                                expect(read.packageId, `the envelope the read naming ${named} reports`).toBe(COPYING);
-                            }
+                            // [ADR-0159 D6 rule 11] The stored row holds COPYING's address: nothing is served there.
+                            const named = await protocol.getMetaItem({ type: 'form', name: SHARED, packageId: COPYING });
+                            expect(named.item, `the read naming ${COPYING}`).toBeUndefined();
+                            const read = await protocol.getMetaItem({ type: 'form', name: SHARED });
+                            // MEASURED: the read naming no package answers one of the two shipped forms
+                            // (ADR-0048's ambiguous case, by registry order), under its own envelope.
+                            const pkg = String(read.item?._packageId);
+                            expect([OTHER, COPYING], 'the read naming no package').toContain(pkg);
+                            expect(envelopeOf(read.item), 'its envelope').toEqual([SHIPPED_TITLE(pkg), pkg, 'package']);
+                            for (const packageId of [COPYING, undefined]) await expectNoViewOf(protocol, SHARED, packageId);
                             const scoped: any = await protocol.getMetaItems({ type: 'view', packageId: COPYING });
-                            expect((scoped.items as any[]).filter((v) => v?.name === SHARED).map(envelopeOf), `the list scoped to ${COPYING}`)
-                                .toEqual([[ROW_TITLE, COPYING, 'package']]);
-                            expect(await slotTitles(protocol, SHARED, COPYING), `${COPYING}'s slot in the env-wide list`).toEqual([ROW_TITLE]);
+                            expect((scoped.items as any[]).filter((v) => v?.name === SHARED), `the view list scoped to ${COPYING}`).toEqual([]);
+                            expect(await rawRows(protocol, SHARED), 'the raw read holds the stored row').toEqual([[COPYING, ROW_TITLE]]);
                         });
                     }
                 }
             }
 
-            // What stays registered under the bare name: a package-less row (the
-            // overlay of every package's item of the name, ADR-0005, standing in
-            // for each package, ADR-0048), and a row bound to a package of a name
-            // only that package ships, or no package ships. The unscoped kernel
-            // registers on save; a cold boot registers on either kernel.
+            // Before 19 these rows were served from the row and registered under
+            // the bare name. MEASURED on 19 (seeded, the view door refuses them):
+            // the reads serve no view of the name; the raw read holds the row.
             const STAYS = [
                 { row: 'a package-less row of a name one package ships', shipped: [OTHER], bound: undefined, name: SHARED, reads: [OTHER, undefined] },
                 { row: 'a package-less row of a name two packages ship', shipped: [OTHER, COPYING], bound: undefined, name: SHARED, reads: [OTHER, COPYING, undefined] },
@@ -1382,14 +1496,15 @@ describe('each package\'s copy of a view container expands into its own package\
             for (const [kernel, environmentId] of KERNELS) {
                 for (const [start, boot] of STARTS) {
                     for (const stays of STAYS) {
-                        it(`(c) ${kernel}; ${start}; ${stays.row}: served from the row, and registered under the bare name as before`, async () => {
+                        it(`(c) ${kernel}; ${start}; ${stays.row}: no view door serves it, the raw read holds it, and it is registered under the bare name as before`, async () => {
                             const saved = harness(shippedBy(stays.shipped), environmentId);
-                            await saveRow(saved.protocol, stays.name, stays.bound, ROW_TITLE);
+                            await saveRow(saved, stays.name, stays.bound, ROW_TITLE);
                             const { protocol, registry } = boot ? await bootOver(saved.rows, shippedBy(stays.shipped), environmentId) : saved;
-                            for (const packageId of stays.reads) {
-                                const read = await protocol.getMetaItem({ type: 'view', name: stays.name, ...(packageId ? { packageId } : {}) });
-                                expect(titleOf(read.item), `the read naming ${packageId ?? 'no package'}`).toBe(ROW_TITLE);
-                            }
+                            for (const packageId of stays.reads) await expectNoViewOf(protocol, stays.name, packageId);
+                            expect(await rawRows(protocol, stays.name), 'the raw read holds the stored row').toEqual([[stays.bound ?? null, ROW_TITLE]]);
+                            // MEASURED: the boot hydrates the stored flat form row under the bare view
+                            // name on either kernel, and an unscoped kernel's read registers it too; the
+                            // view doors still serve no form.
                             const registers = environmentId === undefined || boot;
                             expect(titleOf(registry.getItem('view', stays.name)) === ROW_TITLE, 'the bare entry holds the row').toBe(registers);
                         });
@@ -1397,26 +1512,27 @@ describe('each package\'s copy of a view container expands into its own package\
                 }
             }
 
-            // The delete's heal ({@link restoreArtifactRegistryView}): with no
-            // bare entry to drop, it re-registers the metadata service's answer
-            // for the name, read naming no package. Where that is one package's
-            // body under a name another package ships, it is not registered
-            // either. The service here answers that read alone, so the registry
-            // is the only thing the read naming the other package can reach.
+            // The delete's heal ({@link restoreArtifactRegistryView}) after the
+            // stored row is deleted: the registry read naming the other package,
+            // and the `form` read naming it, still answer that package's form.
             for (const order of ORDERS) {
-                it(`(d) an unscoped kernel; ${order[0]} registered first: after the row is deleted, the heal registers no package's body under the name`, async () => {
+                it(`(d) an unscoped kernel; ${order[0]} registered first: after the stored row is deleted, the form read naming the other package keeps its own form`, async () => {
                     const service = {
                         get: async (type: string, name: string, packageId?: string) => (type === 'view' && name === SHARED && packageId === undefined
                             ? { ...rowOf(SHARED, SHIPPED_TITLE(COPYING)), _packageId: COPYING, _provenance: 'package' }
                             : undefined),
                     };
-                    const { protocol, registry } = harness(shippedBy(order), undefined, undefined, service);
-                    await saveRow(protocol, SHARED, COPYING, ROW_TITLE);
-                    expect((await protocol.deleteMetaItem({ type: 'view', name: SHARED })).success).toBe(true);
+                    const h = harness(shippedBy(order), undefined, undefined, service);
+                    await saveRow(h, SHARED, COPYING, ROW_TITLE);
+                    const deleted = await h.protocol.deleteMetaItem({ type: 'view', name: SHARED }).then((r: any) => r, (e: any) => e);
+                    expect(deleted?.success, 'the stored row is deleted').toBe(true);
 
-                    expect(titleOf(registry.getItem('view', SHARED, OTHER)), `the registry read naming ${OTHER}`).toBe(SHIPPED_TITLE(OTHER));
-                    const read = await protocol.getMetaItem({ type: 'view', name: SHARED, packageId: OTHER });
+                    expect(titleOf(h.registry.getItem('form', SHARED, OTHER)), `the registry read naming ${OTHER}`).toBe(SHIPPED_TITLE(OTHER));
+                    const read = await h.protocol.getMetaItem({ type: 'form', name: SHARED, packageId: OTHER });
                     expect(envelopeOf(read.item), `the read naming ${OTHER}`).toEqual([SHIPPED_TITLE(OTHER), OTHER, 'package']);
+                    // MEASURED: the heal re-registers the service's answer under the bare view name
+                    // (no package ships a view of the name now); no view door serves that form.
+                    await expectNoViewOf(h.protocol, SHARED, OTHER);
                 });
             }
 
