@@ -284,6 +284,32 @@ export function organizationOwnershipShapeGenerationOf(details: unknown): number
 export const NOTIFICATION_EVENT_MIGRATION_ID = 'adr-0030-notification-event';
 
 /**
+ * [ADR-0159 D7, #37112] The `sys_migration` row that records a deployment's
+ * switch to protocol 19's `form` type: `view` holds lists only, and every
+ * stored form in an old shape (a container's `form`, a `formViews` entry, a
+ * `viewKind: 'form'` item) has moved to a `form` row or been removed as an
+ * internal record form.
+ *
+ * Written by `os migrate protocol --to 19 --apply` ONLY, and only after the
+ * stored-form ceremony committed (`applyStoredFormsOf`,
+ * `@objectstack/metadata-protocol`) AND a re-run of its census
+ * (`listStoredFormsOf`) found the deployment can switch with nothing left to
+ * move or remove: `verified_at` is then set. ⛔ A run the precheck holds writes
+ * nothing, this row included: the ceremony is all or nothing with the switch
+ * (ruling record 7142585849, item 2), and a row recording a failed attempt is a
+ * write before the switch verdict.
+ *
+ * It is the switch's record, not a gate: no boot reads it in this release (the
+ * boot guard is a separate decision). `details` carries the census counts of
+ * the verifying run and the rows the ceremony wrote.
+ *
+ * ⛔ Not a member of {@link CREATION_ATTESTED_MIGRATION_IDS}: a datastore born
+ * empty holds no old-shape row, but a row claiming the ceremony ran where none
+ * did would read as the switch it records.
+ */
+export const FORM_TYPE_SWITCH_MIGRATION_ID = 'adr-0159-form-type-switch';
+
+/**
  * The migrations a datastore attests at CREATION rather than by scanning.
  *
  * Every fact these ids stand for — no legacy file value here, no malformed

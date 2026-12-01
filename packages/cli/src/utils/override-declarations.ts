@@ -34,13 +34,32 @@
  * Items are named the way the registry names them (`overrideWriteItemsOf`,
  * the walk the marketplace install door asks too): an `action` by
  * `<objectName>:<name>`, a `views:` container by the views it expands into.
+ *
+ * [ADR-0159 D4, D7-b; #37112] A package ships a `form` in either type: as a
+ * `forms:` item, or as an old shape its `views:` carry, read through the
+ * projection (`shippedFormNames`, `@objectstack/lint`, over
+ * `projectViewForms`). The publish door counts the base's `view` artifacts
+ * the same way (`overrideWriteVerdict`), so an override of a form a base still
+ * ships as a view is admitted here as it is there, and one of a form the base
+ * ships in neither type is refused here as it is there. That refusal keeps the
+ * door's `message` verbatim and adds D7-b's remedy (`formOverrideBaseRemedy`)
+ * under the lint rule id that explains it (`form-override-base-ships-no-form`):
+ * the gate's generic exit keeps the override as the pair's own `form` item,
+ * which is what D7-b exists to prevent for a record form's override.
  */
 
+import {
+  FORM_OVERRIDE_BASE_RULE_GRADE,
+  FORM_OVERRIDE_BASE_SHIPS_NO_FORM,
+  formOverrideBaseRemedy,
+  shippedFormNames,
+} from '@objectstack/lint';
 import { judgeOverrideWrite, overrideWriteItemsOf, type OverrideWriteItem } from '@objectstack/metadata-protocol';
 import { OverrideDeclarationSchema } from '@objectstack/spec/kernel';
 import type { InstalledManifestLookup } from '@objectstack/metadata-core';
 
 import { artifactPackages } from './artifact-packages.js';
+import { explainPointer } from './format.js';
 
 /** One refusal, located. `message` is the publish door's, verbatim. */
 export interface OverrideDeclarationRefusalRow {
@@ -53,6 +72,14 @@ export interface OverrideDeclarationRefusalRow {
   /** The package the item is written into. */
   packageId: string;
   message: string;
+  /**
+   * [ADR-0159 D7-b] Set on a `form` override whose base ships no form of its
+   * name: the lint rule whose explanation covers it, and the way out it
+   * prints in place of the gate's generic exit (remove the item, or correct
+   * the name).
+   */
+  lintRule?: typeof FORM_OVERRIDE_BASE_SHIPS_NO_FORM;
+  remedy?: string;
 }
 
 interface WalkedPackage {
@@ -61,6 +88,8 @@ interface WalkedPackage {
   manifest: Record<string, unknown> | undefined;
   dependencies: string[];
   items: OverrideWriteItem[];
+  /** The form names it ships in either type: `forms:` items and the projection of its `views:`. */
+  shippedForms: Set<string>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -81,12 +110,19 @@ function packagesOf(parsed: Record<string, unknown>): WalkedPackage[] {
       manifest: body,
       dependencies: dependencyIds(body),
       items: overrideWriteItemsOf(body, `packages[${index}].manifest.`),
+      shippedForms: shippedFormNames(body),
     }));
   }
   const manifest = isRecord(parsed.manifest) ? parsed.manifest : undefined;
   const id = typeof manifest?.id === 'string' && manifest.id !== '' ? manifest.id : undefined;
   if (id === undefined) return [];
-  return [{ id, manifest, dependencies: dependencyIds(manifest), items: overrideWriteItemsOf(parsed, '') }];
+  return [{
+    id,
+    manifest,
+    dependencies: dependencyIds(manifest),
+    items: overrideWriteItemsOf(parsed, ''),
+    shippedForms: shippedFormNames(parsed),
+  }];
 }
 
 /** `id`'s dependency closure, followed through the packages this artifact carries. */
@@ -110,7 +146,10 @@ function closureOf(id: string, byId: ReadonlyMap<string, WalkedPackage>): string
 export function findOverrideDeclarationRefusals(parsed: Record<string, unknown>): OverrideDeclarationRefusalRow[] {
   const packages = packagesOf(parsed);
   const byId = new Map(packages.map((p) => [p.id, p]));
-  const shipped = new Map(packages.map((p) => [p.id, new Set(p.items.map((i) => `${i.type}\u0000${i.identity}`))]));
+  const shipped = new Map(packages.map((p) => [p.id, new Set([
+    ...p.items.map((i) => `${i.type}\u0000${i.identity}`),
+    ...[...p.shippedForms].map((name) => `form\u0000${name}`),
+  ])]));
   // The manifests this artifact carries, as the pair lookup reads installed
   // ones: who may declare an override of a base is its App's pair.
   const installed: InstalledManifestLookup = (packageId) => byId.get(packageId)?.manifest;
@@ -143,8 +182,26 @@ export function findOverrideDeclarationRefusals(parsed: Record<string, unknown>)
         { dependencies, shippers, baseItemOf, baseItemsOf, installed },
       );
       if (verdict.verdict !== 'refuse') continue;
-      rows.push({ path: walked.path, code: 'NOT_OVERRIDABLE', rule: verdict.rule, packageId: pkg.id, message: verdict.message });
+      const row: OverrideDeclarationRefusalRow = {
+        path: walked.path, code: 'NOT_OVERRIDABLE', rule: verdict.rule, packageId: pkg.id, message: verdict.message,
+      };
+      if (walked.type === 'form' && verdict.rule === FORM_OVERRIDE_BASE_RULE_GRADE && base !== undefined) {
+        row.lintRule = FORM_OVERRIDE_BASE_SHIPS_NO_FORM;
+        row.remedy = formOverrideBaseRemedy(walked.name, base);
+      }
+      rows.push(row);
     }
   }
   return rows;
+}
+
+/**
+ * `os validate`'s text line for one refusal: the door's sentence, or — for a
+ * `form` override whose base ships no form (ADR-0159 D7-b) — D7-b's remedy and
+ * the rule line that points at its explanation, in place of the gate's generic
+ * exit, which would keep the override as the pair's own `form` item.
+ */
+export function overrideRefusalLine(row: OverrideDeclarationRefusalRow): string {
+  if (row.remedy === undefined || row.lintRule === undefined) return `${row.path} [${row.code}] ${row.message}`;
+  return `${row.path} [${row.code}] ${row.remedy}\n      rule: ${row.lintRule}${explainPointer(row.lintRule)}`;
 }

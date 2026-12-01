@@ -340,3 +340,59 @@ describe('[#23027] the conversion reaches every package body — ADR-0130 D4 opt
     }
   });
 });
+
+/**
+ * ⛔ The type moves never replay at this door (`TYPE_MOVES_NOT_REPLAYED_HERE`,
+ * module-local by design; #37112 PR 1, amendment 3). The major-19 form move
+ * and its translation companion move an item between metadata types, which
+ * the switch owns: an installed package keeps its forms in `views[]`, read
+ * through the projection, until the deployment switches — as a stored row
+ * does (`STORED_ROWS_NOT_REWRITTEN`). Each window the door can open is asked:
+ * a range-less body (the full chain), a floor below the label (the full
+ * chain), and a `^19` floor (the major-step half, which opens every other
+ * retired step-19 entry).
+ */
+describe('⛔ the major-19 type moves never replay at the artifact door', () => {
+  const MOVES = ['view-forms-to-form-items', 'translation-view-form-tails-to-forms'] as const;
+  const entry = (id: string) => ALL_CONVERSIONS.find((c) => c.id === id)!;
+  const WINDOWS: { label: string; range: string | undefined; runtime: string; verdict: string }[] = [
+    { label: 'a range-less body', range: undefined, runtime: '19.0.0', verdict: 'converted-undeclared' },
+    { label: 'a ^18 floor below the label', range: '^18.0.0', runtime: '19.0.0', verdict: 'converted-forward' },
+    { label: 'a ^19 floor at the major step', range: '^19.0.0', runtime: '18.9.0', verdict: 'converted-major-step' },
+  ];
+
+  it('both entries are registered, retired from the load path, and in step 19', () => {
+    for (const id of MOVES) {
+      expect(entry(id)).toBeDefined();
+      expect(entry(id).toMajor).toBe(19);
+      expect(entry(id).retiredFromLoadPath).toBe(true);
+    }
+  });
+
+  for (const id of MOVES) {
+    for (const w of WINDOWS) {
+      it(`${id}: ${w.label} keeps its old shape, and no notice names the move`, () => {
+        const before = structuredClone(entry(id).fixture.before) as Body;
+        const def: OptionB = { manifest: { ...CORE, ...engines(w.range) }, packages: [{ manifest: { ...CORE, ...engines(w.range), ...before } }] };
+        const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: w.runtime });
+        expect(result.verdict).toBe(w.verdict);
+        expect(result.notices.map((n) => n.conversionId)).not.toContain(id);
+        const body = (result.definition as OptionB).packages[0]!.manifest;
+        for (const key of Object.keys(before)) {
+          if (key === 'views' || key === 'translations') expect(body[key], key).toEqual(before[key]);
+        }
+      });
+    }
+  }
+
+  it('ablation: the same fixtures through the whole table, moves included, are rewritten', () => {
+    for (const id of MOVES) {
+      const notices: ConversionNotice[] = [];
+      applyConversions(structuredClone(entry(id).fixture.before) as Body, {
+        includeRetired: true,
+        onNotice: (n) => notices.push(n),
+      });
+      expect(notices.map((n) => n.conversionId), id).toContain(id);
+    }
+  });
+});

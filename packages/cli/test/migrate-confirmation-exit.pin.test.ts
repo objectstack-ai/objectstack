@@ -269,6 +269,8 @@ const ROSTER: Record<string, Member> = {
   'multi-value-columns': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'organization-ownership': { argv: ['--apply', '--plan-file', PLAN_FILE], confirm: '--backup-taken', writes: BOOT },
   'packageless-overlays': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
+  // [#37112] The protocol-19 switch: the census, the ceremony and the marker all sit behind the boot.
+  protocol: { argv: ['--to', '19', '--apply'], confirm: '--yes', writes: BOOT },
   // [ADR-0150 D10] The reviewed bind: one row, named in full.
   'stored-references bind': {
     argv: ['--table', 'sys_sharing_rule', '--id', 'r1', '--package', 'com.example.crm'],

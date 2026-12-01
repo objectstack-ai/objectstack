@@ -145,8 +145,10 @@ import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-nam
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
 import { objectGridSingleClickEditRemoved } from './entries/19/object-grid-single-click-edit-removed.js';
 import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
+import { translationViewFormTailsToForms } from './entries/19/translation-view-form-tails-to-forms.js';
 import { viewBulkActionsToActionSelection } from './entries/19/view-bulk-actions-to-action-selection.js';
 import { viewColumnStateRemoved } from './entries/19/view-column-state-removed.js';
+import { viewFormsToFormItems } from './entries/19/view-forms-to-form-items.js';
 
 /**
  * One conversion of an OPEN major, with its place in that major's application
@@ -332,8 +334,10 @@ const MAJOR_18_CONVERSIONS: readonly OrderedConversion[] = [
  * leaves the group at `record_header` as a TODO, the removal deletes the
  * member, and the group is stranded at a word protocol 19 draws nowhere.
  *
- * The form view's `modalSize` delete writes form payloads only, which no
- * other entry of this major writes, and applies last (`order: 4`). One entry
+ * The form view's `modalSize` delete writes form payloads, and applies after
+ * the one other entry of this major that writes them: `view-forms-to-form-items`
+ * (`order: 3.5`, ADR-0159 D7) moves each form a source authors in `views[]` to
+ * `forms[]`, where the delete then reads it. One entry
  * READS them: over sources `action-type-ask-ai-removed` takes every string of
  * the stack as a possible name of a declared `ask_ai` action, a `modalSize`
  * value included. It applies before this delete, so such a value still counts
@@ -361,11 +365,22 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: knowledgeSourceInertKeysRemoved, order: 3 },
   { conversion: objectGridSingleClickEditRemoved, order: 0.1 },
   { conversion: permissionViewAllFieldsBesideRecordBypass, order: 1 },
+  // ADR-0159 D8: the form tails of a translation bundle follow the forms
+  // `viewFormsToFormItems` moves. It touches `translations` only, which no
+  // other entry of this major writes, so the order is for reading.
+  { conversion: translationViewFormTailsToForms, order: 3.6 },
   // AFTER `actionLocationsActedOn`: it appends `selection` to the locations of
   // the actions a view's `bulkActions` names, which that entry never rewrites,
   // so the order is for reading, not for the result.
   { conversion: viewBulkActionsToActionSelection, order: 5 },
   { conversion: viewColumnStateRemoved, order: 0.1 },
+  // BEFORE `formViewModalSizeRemoved` (ADR-0159 D7, #37112): the move hands
+  // every form it moves to `forms[]`, where that delete reads it. In the other
+  // order the delete strips a view form's `modalSize` first and the move then
+  // carries the stripped body, which is the same result over a different path;
+  // ordered first, the delete's notice names the address the form stands at
+  // from protocol 19 on.
+  { conversion: viewFormsToFormItems, order: 3.5 },
 ];
 
 /**

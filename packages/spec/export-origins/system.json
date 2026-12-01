@@ -241,6 +241,7 @@
     "FLOW_SCREEN_COPY_KEYS": "src/system/i18n-resolver.ts#FLOW_SCREEN_COPY_KEYS (const)",
     "FLOW_SCREEN_FIELD_COPY_KEYS": "src/system/i18n-resolver.ts#FLOW_SCREEN_FIELD_COPY_KEYS (const)",
     "FLOW_TERMINAL_MESSAGE_KEYS": "src/system/i18n-resolver.ts#FLOW_TERMINAL_MESSAGE_KEYS (const)",
+    "FORM_TYPE_SWITCH_MIGRATION_ID": "src/system/migration.zod.ts#FORM_TYPE_SWITCH_MIGRATION_ID (const)",
     "FacetConfig": "src/system/search-engine.zod.ts#FacetConfig (type)",
     "FacetConfigParsed": "src/system/search-engine.zod.ts#FacetConfigParsed (type)",
     "FacetConfigSchema": "src/system/search-engine.zod.ts#FacetConfigSchema (const)",
