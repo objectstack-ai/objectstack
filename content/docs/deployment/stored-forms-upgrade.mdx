@@ -14,7 +14,7 @@ switch, and the deployment stays on the release it is running.
 
 `os migrate stored-forms` shows you that outcome before you upgrade. It writes
 nothing, and it has no `--apply`: the move is reached only from the upgrade
-command, `os migrate protocol --to 19 --apply`
+command, `os migrate protocol --to 19 --apply --yes`
 ([below](#what-the-upgrade-command-writes)).
 
 ```bash
@@ -93,13 +93,14 @@ on the release you are running, then run it again.
 
 ```bash
 os migrate protocol --to 19           # preview: writes nothing
-os migrate protocol --to 19 --apply   # move the stored forms, check again, switch
+os migrate protocol --to 19 --apply --yes   # move the stored forms, check again, switch
 os migrate protocol --to 19 --json
 ```
 
 It composes the deployment as `os serve` does, so pass the same `--preset`,
 `--dev` and `--database-url`. `--apply` is refused while another process holds
-a SQLite database file.
+a SQLite database file. It asks for confirmation on a terminal; in a script,
+pass `--yes`, because a run without it writes nothing and exits `1`.
 
 With `--apply`, the command runs the same check first, and writes only when
 no row holds the upgrade. If one row holds it, nothing is written: every

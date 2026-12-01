@@ -224,7 +224,8 @@ describe('form field publicPicker retirement — the D2 conversion', () => {
         form: { sections: [{ fields: ['subject', { field: 'contact', required: true }] }] },
       }],
     };
-    const { stack, notices } = collectConversionNotices(clean, { includeRetired: true });
+    // The protocol-19 form move (#37112) would take the form out of `views`; this case is about the picker key.
+    const { stack, notices } = collectConversionNotices(clean, { includeRetired: true, excludeConversionIds: ['view-forms-to-form-items'] });
     expect(notices.filter((n) => n.conversionId === 'form-field-public-picker-removed')).toEqual([]);
     expect(stack).toBe(clean);
   });

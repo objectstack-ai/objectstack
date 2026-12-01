@@ -18,8 +18,8 @@ export const entry: SemanticMigration = {
     + '`isDefault` or named `OBJECT.create`, with no public link, no `type: \'form\'` action that opens it and '
     + 'no `overrides`) is deleted: New and Edit lay a record out by the object\'s `fieldGroups`',
   reason:
-    'The conversion `view-forms-to-form-items` moves every form it can move without loss, and leaves the '
-    + 'rest in place with a line of its own in `os migrate meta`: a form whose `data.object` disagrees with '
+    'From protocol 19 `view` holds lists only. The conversion `view-forms-to-form-items` moves every form it '
+    + 'can move without loss, and leaves the rest in place with a line of its own in `os migrate meta`: a form whose `data.object` disagrees with '
     + 'the object its container binds, a `data` binding that is not a plain object binding, a key a `form` '
     + 'item does not carry (an audience gate among them, which a move would drop), a name `forms:` already '
     + 'holds, and a body that cannot be read. Each is a decision about the form, not a rewrite. Two moved '
@@ -31,8 +31,8 @@ export const entry: SemanticMigration = {
     + 'is the withdrawal that keeps its address closed. Stored `view` rows are not rewritten by this '
     + 'conversion: `os migrate protocol --to 19 --apply` moves them, and switches only when nothing is left',
   acceptanceCriteria:
-    'No `views[]` entry carries `form`, `formViews` or `viewKind: \'form\'`; `os migrate meta --from 18` lists '
-    + 'no form left in place; `os validate` passes, with no `declared_package_ships_no_such_item` error on a '
+    'No `views[]` entry carries `form`, `formViews` or `viewKind: \'form\'`; the protocol 19 run of `os migrate '
+    + 'meta` lists no form left in place; `os validate` passes, with no `declared_package_ships_no_such_item` error on a '
     + 'moved override; every public address answers as it did before the upgrade (a switched-off form still '
     + 'refuses); and `os migrate protocol --to 19` previews a deployment that can switch.',
   conversionIds: ['view-forms-to-form-items'],

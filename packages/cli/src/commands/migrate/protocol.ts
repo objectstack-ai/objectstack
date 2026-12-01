@@ -1,5 +1,6 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { createInterface } from 'node:readline';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { STACK_TIER_PRESETS } from '@objectstack/core';
@@ -64,6 +65,18 @@ export function protocolRefusalText(to: number, holds: readonly StoredFormHold[]
     + 'Nothing was written.';
 }
 
+/** The `--apply` confirmation on a terminal; a non-interactive run requires `--yes` (#24949's family). */
+async function confirm(question: string): Promise<boolean> {
+  if (!process.stdin.isTTY) return false;
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    const answer: string = await new Promise((resolve) => rl.question(question, resolve));
+    return /^y(es)?$/i.test(answer.trim());
+  } finally {
+    rl.close();
+  }
+}
+
 /**
  * `os migrate protocol --to 19` — the protocol-19 switch of one deployment
  * (ADR-0159 D7, card ⑤b; the sequencing ruling, record `7142585849` item 2
@@ -114,7 +127,7 @@ export default class MigrateProtocol extends Command {
 
   static override examples = [
     '$ os migrate protocol --to 19',
-    '$ os migrate protocol --to 19 --apply',
+    '$ os migrate protocol --to 19 --apply --yes',
     '$ os migrate protocol --to 19 --json',
   ];
 
@@ -128,6 +141,7 @@ export default class MigrateProtocol extends Command {
       description: 'Run the switch: move the stored forms (all or nothing), check again, and record the switch. '
         + 'Without it the command previews and writes nothing.',
     }),
+    yes: Flags.boolean({ char: 'y', description: 'Skip the --apply confirmation prompt', default: false }),
     'database-url': Flags.string({
       description: 'Database to switch (defaults to $OS_DATABASE_URL / the project DB)',
       env: 'OS_DATABASE_URL',
@@ -167,6 +181,22 @@ export default class MigrateProtocol extends Command {
     }
     if (occupancy.status === 'unknown' && !json) {
       printWarning(`Could not check whether the database is in use — ${occupancy.detail}`);
+    }
+
+    // The confirmation, before the boot: a run that did not give it writes
+    // nothing and exits 1 (a terminal's own "no" is a choice, and exits 0).
+    if (apply && !flags.yes) {
+      if (json || !process.stdin.isTTY) {
+        if (json) await emitJson({ error: 'confirmation_required', hint: 'pass --yes' }, 0, { compact: true });
+        else printWarning('--apply moves every stored form in an old shape and records the switch. Re-run with --yes to confirm, or run without --apply to preview.');
+        this.exit(1);
+        return;
+      }
+      const ok = await confirm(chalk.bold(`\nMove the stored forms and switch this deployment to protocol ${to}? [y/N] `));
+      if (!ok) {
+        printInfo('Aborted — no changes made.');
+        return;
+      }
     }
     if (!json) printStep(apply ? 'Composing the deployment…' : 'Composing the deployment (read-only)…');
 

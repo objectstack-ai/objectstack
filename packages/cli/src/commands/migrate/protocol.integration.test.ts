@@ -234,7 +234,7 @@ describe('os migrate protocol --to 19', () => {
     const preview = await runJson(['--to', '19', '--database-url', `file:${db}`, '--json']);
     expect(preview.exitCode).toBe(1);
     expect(preview.payload.canSwitch).toBe(false);
-    const applied = await runJson(['--to', '19', '--apply', '--database-url', `file:${db}`, '--json']);
+    const applied = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(applied.payload.error, JSON.stringify(applied.payload).slice(0, 600)).toBeUndefined();
     expect(applied.exitCode).toBe(1);
     expect(applied.payload).toMatchObject({ switched: false, canSwitch: false });
@@ -251,7 +251,7 @@ describe('os migrate protocol --to 19', () => {
 
   it('--apply on a deployment that can switch moves the row, checks again, and records the verified switch marker', async () => {
     const db = caseDb(templateDb);
-    const { payload, exitCode } = await runJson(['--to', '19', '--apply', '--database-url', `file:${db}`, '--json']);
+    const { payload, exitCode } = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
     expect(exitCode).toBe(0);
     expect(payload).toMatchObject({ switched: true, canSwitch: true });
@@ -261,7 +261,7 @@ describe('os migrate protocol --to 19', () => {
     expect(marker?.verified_at).toBeTruthy();
     expect(marker?.blocking).toBe(0);
     // A second run finds nothing to move, and re-verifies.
-    const again = await runJson(['--to', '19', '--apply', '--database-url', `file:${db}`, '--json']);
+    const again = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(again.exitCode).toBe(0);
     expect(again.payload.ceremony.written).toBe(0);
   }, CASE_TIMEOUT_MS);

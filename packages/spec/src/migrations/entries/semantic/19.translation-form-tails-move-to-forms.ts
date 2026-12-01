@@ -19,11 +19,11 @@ export const entry: SemanticMigration = {
     + '`forms` already holds with a different value is left in place and listed: decide which wording '
     + 'stands. And `label` and `description` under `_views.KEY` are not moved, because a list carries them '
     + 'too and the key alone cannot tell the two apart: where `KEY` names a form the stack conversion '
-    + 'moved, `os migrate meta --from 18` lists the key, and you re-author it as `forms[\'OBJECT.KEY\'].label` '
+    + 'moved, the protocol 19 run of `os migrate meta` lists the key, and you re-author it as `forms[\'OBJECT.KEY\'].label` '
     + '/ `.description`',
   acceptanceCriteria:
-    'No translation bundle carries `title` or `submitBehavior` under `objects.OBJECT._views`; `os migrate '
-    + 'meta --from 18` lists no form-tail conflict and no `_views` label or description of a moved form; '
+    'No translation bundle carries `title` or `submitBehavior` under `objects.OBJECT._views`; the protocol '
+    + '19 run of `os migrate meta` lists no form-tail conflict and no `_views` label or description of a moved form; '
     + '`os i18n check` passes; and each moved form shows its translated title and submit message in every '
     + 'locale you ship.',
   conversionIds: ['translation-view-form-tails-to-forms'],

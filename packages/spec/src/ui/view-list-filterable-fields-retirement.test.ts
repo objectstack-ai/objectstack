@@ -264,7 +264,8 @@ describe('list-view filterableFields retirement — the D2 conversion DROPS the 
           { name: 'crm_ticket.intake', object: 'crm_ticket', viewKind: 'form', config: { type: 'simple' } },
         ],
       },
-      { includeRetired: true },
+      // The protocol-19 form move (#37112) would take the form item out of `views`; this case is about the list key.
+      { includeRetired: true, excludeConversionIds: ['view-forms-to-form-items'] },
     );
     const own = notices.filter((n) => n.conversionId === CONVERSION_ID);
     expect(own.map((n) => n.path)).toEqual(['views[0].config.filterableFields', 'views[1].filterableFields']);
