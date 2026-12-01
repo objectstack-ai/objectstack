@@ -94,7 +94,7 @@ type SchemaLoader = (mode: DraftMode) => Promise<ZodLikeSchema | undefined>;
  *    "object has-many view"). This is what this admin AUTHORS: see `anchors.ts`
  *    `createBuildBody` and the `view-create-body.test.ts` guard.
  *  - **Container** (`ViewSchema`) — the aggregated
- *    `{ name, label, object, list, form, listViews, formViews }`, still served
+ *    `{ name, label, object, list, listViews }`, still served
  *    for records that were never expanded into ViewItems.
  *
  * This validator used to name only the container. That looked harmless because
@@ -180,18 +180,21 @@ function viewSchemaForDraft(item: ZodLikeSchema, container: ZodLikeSchema): ZodL
  * issues / deepest path" was measured and picks wrong: for a container carrying
  * an unknown key, the ViewItem group reports a deeper `viewKind` discriminator
  * error that is the wrong message entirely. We show ONLY the selected member's
- * issues; showing all four would put "this is not a container" in front of
- * someone editing a ViewItem.
+ * issues; showing every member's would put "this is not a container" in front
+ * of someone editing a ViewItem.
  *
- * Measured member layout of `ViewMetadataSchema`'s union (@objectstack/spec
- * 17.0.0-rc.5):
+ * Member layout of `ViewMetadataSchema`'s union, as `@objectstack/spec`'s
+ * `VIEW_METADATA_BRANCHES` declares it:
  *
  *   [0] `ViewItemWireSchema`  — the stored ViewItem record (itself a
  *       discriminated union on `viewKind`; a valid discriminator resolves
  *       straight through, so its issues arrive flat and field-addressed).
  *   [1] the aggregated container — same shape as the exported `ViewSchema`.
  *   [2] flattened list-view overlay.
- *   [3] flattened form-view overlay.
+ *
+ * The flattened form-view overlay left the union with the form family in
+ * `@objectstack/spec` 19 (ADR-0159 D7): a body that names `viewKind: 'form'`
+ * is refused at `viewKind`, on both gates.
  *
  * This indexes members POSITIONALLY, which couples to a spec-internal detail.
  * That coupling is deliberate and it is guarded, not hoped for: reading the
