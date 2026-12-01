@@ -1688,14 +1688,18 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
   });
 
   it('the fold, a no-form row ahead of a form row: a list bound to the base, over its open form, beside an open package-less form row, is closed before and after, the pair holds no row of the name (ablate: find the served row among form rows only)', async () => {
-    const b = await booted({ views: [container(true)] });
+    // [ADR-0159 D7] The base's open form is the `form` item its code ships on 19:
+    // open until the stored rows are written beside it.
+    const b = await booted({ forms: [formItem(true)] });
+    await openOnBothDoors(b);
     await b.seedRow('view', NAME, BASE, LIST);
     await b.seedRow('view', NAME, null, viewItem(true));
     const before = await allRows(b);
     await closedOnBothDoors(b);
     const result = await apply(b);
     expect(result.census.precheck.canSwitch).toBe(true);
-    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => f.outcome)).toEqual(['left_in_place']);
+    // Left in place because the served row is the list, not because no door serves the form.
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.outcome, f.reason])).toEqual([['left_in_place', 'served_no_form']]);
     expect(await rawRows(b, 'form', NAME, PAIR)).toEqual([]);
     expect(await allRows(b)).toBe(before);
     await closedOnBothDoors(b);
