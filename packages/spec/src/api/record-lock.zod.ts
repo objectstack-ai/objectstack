@@ -46,6 +46,7 @@ export const RecordLockSourceSchema = z.enum(['record', 'master']).describe(
   + 'master_detail line). Under `approval`, a record held on its own may still be deleted (the delete cancels the '
   + 'request) and a line of a held master may not. Under `closed_state`, a caller\'s delete is refused for either source.',
 );
+export type RecordLockSource = z.infer<typeof RecordLockSourceSchema>;
 
 /** Which producer holds a locked record. */
 export const RecordLockReasonSchema = z.enum(['closed_state', 'approval']).describe(
@@ -53,6 +54,7 @@ export const RecordLockReasonSchema = z.enum(['closed_state', 'approval']).descr
   + 'under a node that locks, or a passage of an approval on an object that declares closedStates). When both '
   + 'hold, `closed_state` is answered.',
 );
+export type RecordLockReason = z.infer<typeof RecordLockReasonSchema>;
 
 /**
  * The answer for one readable record (ADR-0162 D9):
