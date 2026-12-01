@@ -1448,6 +1448,7 @@ export class SysMetadataRepository implements MetadataRepository {
         });
         if (draftChanges !== undefined) parentRowData.draft_changes = draftChanges;
       }
+      let createdRowId: string | undefined;
       if (existing) {
         const existingId = (existing as { id?: string }).id;
         if (existingId === undefined) {
@@ -1464,11 +1465,19 @@ export class SysMetadataRepository implements MetadataRepository {
         // [#23033] Who created the row: the first write's actor, set on the
         // insert only — an update never names `created_by`, so it keeps it.
         parentRowData.created_by = opts.actor ?? null;
-        await this.engine.insert('sys_metadata', parentRowData, { context: writeContext });
+        // [#38984] The new row's id, which undoing this write on a connection
+        // with no transaction addresses (see the history append below).
+        createdRowId = (await this.engine.insert('sys_metadata', parentRowData, { context: writeContext }))?.id;
       }
 
       // Durable history append — same transaction, so the parent write
       // and the audit row commit together or roll back together.
+      //
+      // [#38984] Where `withTxn` gave no transaction (remote Turso), there is
+      // no rollback: the append re-derives a taken `event_seq` and, when it
+      // cannot land, undoes the parent write above while that row still holds
+      // this write ({@link appendHistoryRow}). The seq it returns is the one
+      // stored, which the item, the result and the broadcast carry.
       //
       // [ruling 6677709817 (c)] The snapshot withholds every position the
       // type's redactor marks withheld AND not carried forward (a connector's
@@ -1476,11 +1485,13 @@ export class SysMetadataRepository implements MetadataRepository {
       // publish, a revert to an older snapshot — so no new history row keeps
       // what the save drains from the live row. Every other body is stored as
       // written; `checksum` keeps naming the live row's stamp.
-      await this.engine.insert(
-        this.historyTable,
+      const storedSeq = await this.appendHistoryRow(
+        ctx,
+        ref,
+        'save',
+        eventSeq,
         {
           id: this.uuid(),
-          event_seq: eventSeq,
           type: ref.type,
           name: ref.name,
           version,
@@ -1498,7 +1509,29 @@ export class SysMetadataRepository implements MetadataRepository {
           recorded_by: opts.actor ?? null,
           recorded_at: now,
         },
-        { context: writeContext },
+        writeContext,
+        // Undo, only while the row still holds this write: a row another
+        // writer replaced (or removed) since is theirs, and this write is
+        // already not stored there.
+        async () => {
+          const rowId = existing ? (existing as { id?: string }).id : createdRowId;
+          if (rowId === undefined) throw new Error(`the ${ref.type}/${ref.name} row this save wrote has no id to address`);
+          const current = await this.engine.findOne('sys_metadata', {
+            where: { id: rowId },
+            context: { ...ctx, isSystem: true },
+          });
+          if (!current || (current as { checksum?: unknown }).checksum !== hash) return false;
+          if (existing) {
+            const restored: Record<string, unknown> = {};
+            for (const key of Object.keys(parentRowData)) {
+              restored[key] = (existing as Record<string, unknown>)[key] ?? null;
+            }
+            await this.engine.update('sys_metadata', restored, { where: { id: rowId }, context: writeContext });
+          } else {
+            await this.engine.delete('sys_metadata', { where: { id: rowId }, context: writeContext });
+          }
+          return true;
+        },
       );
 
       const item: MetadataItem = {
@@ -1509,13 +1542,13 @@ export class SysMetadataRepository implements MetadataRepository {
         authoredBy: opts.actor,
         authoredAt: now,
         message: opts.message,
-        seq: eventSeq,
+        seq: storedSeq,
       };
 
       return {
         skipped: false as const,
         version: hash,
-        seq: eventSeq,
+        seq: storedSeq,
         item,
         op,
         existingHash,
@@ -1614,6 +1647,7 @@ export class SysMetadataRepository implements MetadataRepository {
       // active-row deletes write a tombstone.
       let version = 0;
       let eventSeq = 0;
+      let storedSeq = 0;
       if (state === 'active') {
         version = await this.nextItemVersion(ref, ctx);
         eventSeq = await this.nextEventSeq(ctx);
@@ -1635,11 +1669,17 @@ export class SysMetadataRepository implements MetadataRepository {
         // Tombstone row — metadata/checksum are intentionally null.
         // Identity is preserved via (type, name, version);
         // the parent row's id is not retained.
-        await this.engine.insert(
-          this.historyTable,
+        //
+        // [#38984] The same append as `put`'s ({@link appendHistoryRow}): with
+        // no transaction, a taken `event_seq` is re-derived, and a tombstone
+        // that cannot land puts the removed row back.
+        storedSeq = await this.appendHistoryRow(
+          ctx,
+          ref,
+          'delete',
+          eventSeq,
           {
             id: this.uuid(),
-            event_seq: eventSeq,
             type: ref.type,
             name: ref.name,
             version,
@@ -1655,12 +1695,16 @@ export class SysMetadataRepository implements MetadataRepository {
             recorded_by: opts.actor ?? null,
             recorded_at: now,
           },
-          { context: writeContext },
+          writeContext,
+          async () => {
+            await this.engine.insert('sys_metadata', { ...(existing as Record<string, unknown>) }, { context: writeContext });
+            return true;
+          },
         );
       }
 
       return {
-        eventSeq,
+        eventSeq: storedSeq,
         existingHash,
         now,
         source: opts.source ?? 'sys-metadata-repo',
@@ -3141,9 +3185,14 @@ export class SysMetadataRepository implements MetadataRepository {
 
   /**
    * The environment's monotonic event sequence. Reads `MAX(event_seq) + 1`
-   * from `sys_metadata_history`. MUST be called inside a transaction (the
-   * only caller is the put/delete txn body) — concurrent writers race
-   * otherwise.
+   * from `sys_metadata_history`. Its callers are the put/delete bodies run
+   * through {@link withTxn}, and a transaction does NOT always surround them:
+   * on a connection that gives none (remote Turso declares
+   * `supports.transactionsUnsupported`, ADR-0119 D1) two concurrent writers
+   * read the same MAX and derive the same number. The unique `(event_seq)`
+   * index refuses the second insert, and {@link appendHistoryRow} answers that
+   * refusal by calling this again (#38984). Inside a real transaction the
+   * same race ends with the refused transaction rolled back whole.
    *
    * #4867 (same shape as #4825 on the legacy `DatabaseLoader` path; rule from
    * #4632) — discriminate by error TYPE. This used to `catch { return 1 }`
@@ -3187,6 +3236,144 @@ export class SysMetadataRepository implements MetadataRepository {
         'the history cursor that history ordering and rollback targeting both stand on',
       );
     }
+  }
+
+  /**
+   * [#38984] Insert one history row of a put or delete whose parent
+   * `sys_metadata` write has already run, and answer the `event_seq` stored.
+   *
+   * ## Inside a transaction: one attempt, as before
+   *
+   * When {@link withTxn} gave a transaction (the context carries
+   * `transaction`: a driver that rolls back, or an outer unit this write
+   * joined), a refused insert is rethrown unchanged and the transaction rolls
+   * the parent write back with it. A retry there would be wrong: Postgres
+   * aborts the whole transaction on the refusal, so a second statement in it
+   * only fails again. The in-memory and file-SQLite engines take this branch.
+   *
+   * ## With no transaction: re-derive a taken `event_seq`, or undo
+   *
+   * `MAX(event_seq) + 1` races between concurrent writers when nothing
+   * serialises them (see {@link nextEventSeq}). The engine's refusal of the
+   * second insert is the `DUPLICATE_RECORD` envelope (ADR-0112) naming this
+   * table as `object` and `event_seq` as `field`; on exactly that refusal the
+   * seq is read again after a short random wait and the row inserted again,
+   * at most `attempts` times in all. Each round lands at least one of the
+   * contending writers, so the cap bounds the wait, not the outcome of
+   * ordinary contention.
+   *
+   * Only `event_seq` is re-derived. A refusal on the lineage key
+   * `(type, name, version)` means a concurrent write of the SAME item already
+   * recorded this version. Numbering this write past it would make the
+   * history log's newest version name one body while the live row, written by
+   * whichever of the two updated it last, may hold the other; and undoing
+   * this write would erase that other write's change too. So it is neither
+   * retried nor undone: the answer says the row was written and the log does
+   * not list it.
+   *
+   * Every other way the row cannot land (the cap spent, the seq not
+   * re-readable, any other refusal) runs `undo`, which reverses the parent
+   * write while that row still holds it and answers whether it did. Either
+   * way the caller is told, by a `409 CONCURRENT_UPDATE` whose sentence says
+   * what is stored: nothing (undone, or already replaced by another writer),
+   * or the row without its history row (the lineage case, or an `undo` that
+   * failed). It never says "no record was written" of a row that was.
+   */
+  private async appendHistoryRow(
+    ctx: any,
+    ref: Pick<MetaRef, 'type' | 'name'>,
+    verb: 'save' | 'delete',
+    firstSeq: number,
+    row: Record<string, unknown>,
+    writeContext: Record<string, unknown>,
+    undo: () => Promise<boolean>,
+  ): Promise<number> {
+    const attempts = 8;
+    const transactional = (ctx as { transaction?: unknown } | undefined)?.transaction != null;
+    let seq = firstSeq;
+    for (let attempt = 1; ; attempt++) {
+      let refusal: unknown;
+      try {
+        await this.engine.insert(this.historyTable, { ...row, event_seq: seq }, { context: writeContext });
+        return seq;
+      } catch (error) {
+        if (transactional) throw error;
+        refusal = error;
+      }
+      const refused = refusal as { code?: unknown; object?: unknown; field?: unknown } | null | undefined;
+      const onHistoryKey = refused?.code === 'DUPLICATE_RECORD' && refused.object === this.historyTable;
+      if (onHistoryKey && refused.field === 'event_seq' && attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, Math.random() * Math.min(250, 4 * 2 ** attempt)));
+        try {
+          seq = await this.nextEventSeq(ctx);
+        } catch (readError) {
+          throw await this.unrecordedHistoryRefusal(ref, verb, readError, 'the event sequence could not be read again', undo);
+        }
+        continue;
+      }
+      if (onHistoryKey && refused.field !== 'event_seq') {
+        throw await this.unrecordedHistoryRefusal(ref, verb, refusal, 'lineage', undo);
+      }
+      throw await this.unrecordedHistoryRefusal(
+        ref,
+        verb,
+        refusal,
+        onHistoryKey
+          ? `the event sequence was still taken by concurrent writes after ${attempt} attempts`
+          : 'the history table refused the row',
+        undo,
+      );
+    }
+  }
+
+  /**
+   * [#38984] The answer {@link appendHistoryRow} throws when a history row did
+   * not land on a connection with no transaction: undoes the parent write
+   * first unless `reason` is `'lineage'`, then says what is stored. `cause`
+   * keeps the refusal; a failed undo rides as `undoError`. Neither error's
+   * text is quoted, since a driver's message can carry its statement.
+   */
+  private async unrecordedHistoryRefusal(
+    ref: Pick<MetaRef, 'type' | 'name'>,
+    verb: 'save' | 'delete',
+    cause: unknown,
+    reason: string,
+    undo: () => Promise<boolean>,
+  ): Promise<Error> {
+    const item = `${ref.type}/${ref.name}`;
+    const done = verb === 'save' ? 'saved' : 'deleted';
+    let message: string;
+    let undoError: unknown;
+    if (reason === 'lineage') {
+      message =
+        `${item} was ${done}, but its history row was refused: a concurrent write of the same item recorded ` +
+        `the same version first. The stored row may hold either write, and the history log does not list this one. ` +
+        `Read the item back before you ${verb} it again.`;
+    } else {
+      let undone: boolean | undefined;
+      try {
+        undone = await undo();
+      } catch (error) {
+        undoError = error;
+      }
+      message =
+        undone === true
+          ? `The ${verb} of ${item} was undone: its history row could not be recorded (${reason}), and this ` +
+            `connection has no transaction to roll the write back, so the row was put back as it was. Nothing ` +
+            `from this ${verb} is stored; ${verb} it again.`
+          : undone === false
+            ? `The ${verb} of ${item} is not stored: its history row could not be recorded (${reason}), and a ` +
+              `concurrent write had already replaced the row it wrote. Read the item back before you ${verb} it again.`
+            : `${item} was ${done} without its history row: it could not be recorded (${reason}), and undoing ` +
+              `the write on this connection, which has no transaction, failed too. The stored row holds this ` +
+              `${verb} and the history log does not list it. Read the item back before you ${verb} it again.`;
+    }
+    return Object.assign(new Error(message), {
+      code: 'CONCURRENT_UPDATE' as const,
+      status: 409 as const,
+      cause,
+      ...(undoError !== undefined ? { undoError } : {}),
+    });
   }
 
   /**
