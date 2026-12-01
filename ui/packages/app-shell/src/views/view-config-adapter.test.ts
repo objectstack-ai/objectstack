@@ -30,13 +30,21 @@ describe('view-config-adapter', () => {
       expect(draft.config.showSearch).toBe(true);
     });
 
-    it('classifies form/detail types as the form family', () => {
-      expect(
-        runtimeViewToInspectorDraft({ id: 'f', type: 'form' }, 'o').viewKind,
-      ).toBe('form');
-      expect(
-        runtimeViewToInspectorDraft({ id: 'd', type: 'detail' }, 'o').viewKind,
-      ).toBe('form');
+    // ADR-0159 D7: `@objectstack/spec` 19 retired the `form` member of
+    // `viewKind` and the view door refuses it, so the adapter produces a list
+    // draft for every type, the two that used to name the form family included.
+    it('produces no form view kind: a form or detail type yields a list draft', () => {
+      for (const type of ['form', 'detail', 'grid', 'kanban', undefined]) {
+        const draft = runtimeViewToInspectorDraft({ id: 'v', type }, 'o');
+        expect(draft.viewKind, String(type)).toBe('list');
+        expect(JSON.stringify(draft), String(type)).not.toContain('"viewKind":"form"');
+      }
+      // A stored envelope that still says `viewKind: 'form'` resumes as a list draft too.
+      const resumed = runtimeViewToInspectorDraft(
+        storedViewToRuntimeView({ name: 'o.edit', object: 'o', viewKind: 'form', config: { type: 'simple' } }),
+        'o',
+      );
+      expect(resumed.viewKind).toBe('list');
     });
 
     it('defaults a missing type to grid and columns to []', () => {
