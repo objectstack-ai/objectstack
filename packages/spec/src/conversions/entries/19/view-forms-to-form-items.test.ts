@@ -246,6 +246,14 @@ describe(ID, () => {
       expect(out.form).not.toHaveProperty('modalSize');
       expect(notices.filter((n) => n.conversionId === MODAL_ID).map((n) => n.path)).toEqual(['views[0].form.modalSize']);
     });
+
+    it('a stored translation row keeps the `_views` tail its stored form is read through', () => {
+      const row = { locale: 'zh-CN', objects: { fmv_case: { _views: { closed: { title: '已关闭', submitBehavior: { mode: 'message' } } } } } };
+      expect(applyConversionsToStoredItem('translation', structuredClone(row))).toEqual(row);
+      // Ablation: the same bundle through the whole table moves the tail to `forms`.
+      const moved = applyConversions({ translations: [{ 'zh-CN': structuredClone(row) }] }, { includeRetired: true }) as Record<string, any>;
+      expect(JSON.stringify(moved.translations)).toContain('"fmv_case.closed"');
+    });
   });
 
   describe('modal-size behaves as before over sources: same result, notice at the address the form moved to', () => {

@@ -120,10 +120,18 @@ const STORED_ONLY_COLLECTIONS: Readonly<Record<string, string>> = {
  *   through the ceremony `os migrate protocol --to 19 --apply` runs
  *   (`applyStoredFormsOf`, card ⑤a), which writes each `form` row and takes
  *   the old-shape member away in one transaction.
+ * - `translation-view-form-tails-to-forms` (protocol 19, ADR-0159 D8,
+ *   #37112): moves a bundle's `objects.O._views.K.title` / `.submitBehavior`
+ *   to `forms['O.K']`. It is the move's companion: a stored `view` row keeps
+ *   its form (above), so a stored translation row keeps the `_views` tail that
+ *   form is read through. Replayed here, a stored pair's `_views` title would
+ *   leave the key the served view reads, and `/meta` and the public form door
+ *   would fall back to the override's own text over the pair's translation.
  */
 const STORED_ROWS_NOT_REWRITTEN: readonly string[] = [
   'permission-view-all-fields-beside-record-bypass',
   'view-forms-to-form-items',
+  'translation-view-form-tails-to-forms',
 ];
 
 /**
