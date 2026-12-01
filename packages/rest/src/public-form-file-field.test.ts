@@ -28,7 +28,6 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { projectedFormsOf } from '@objectstack/spec/ui';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
@@ -51,6 +50,16 @@ const SUPPLIER = {
     // Declared on the object, NOT on the form.
     internal_scan: { name: 'internal_scan', type: 'file' as const, label: 'Internal Scan' },
   },
+};
+
+/**
+ * [ADR-0159 D7] The injected form as protocol 19 serves it: a `form` item, the
+ * `config` body at the top level and bound by `object`. A `view` read serves
+ * lists only, so the injected lists hold the form under `form` alone.
+ */
+const asFormItem = ({ viewKind: _viewKind, config, ...identity }: any): any => {
+  const { data: _data, ...body } = config;
+  return { ...identity, ...body };
 };
 
 const FORM = {
@@ -113,17 +122,19 @@ describe('[#25572] POST /forms/:slug/submit: an anonymous submission carries no 
     const protocol: any = new ObjectStackProtocolImplementation(engine as any);
     const realGetMetaItems = protocol.getMetaItems.bind(protocol);
     protocol.getMetaItems = async (request: any) => {
-      // [ADR-0159 D5] The `form` read, as the protocol serves it for the injected old shape: its projection.
-      if (request?.type === 'form') return projectedFormsOf([FORM]);
-      if (request?.type === 'view') return [FORM];
+      // [ADR-0159 D7] The `form` read serves the injected form; the `view` read holds no list here.
+      if (request?.type === 'form') return [FORM].map(asFormItem);
+      if (request?.type === 'view') return [];
       if (request?.type === 'object') return [SUPPLIER];
       return realGetMetaItems(request);
     };
     // [#28409] The doors judge withdrawal against the effective list beside
     // the per-package layer: the injected list is that whole layer here.
-    protocol.getMetaItemsPerPackage = async (request: any) => (request?.type === 'view' ? [FORM] : []);
+    protocol.getMetaItemsPerPackage = async (request: any) => (request?.type === 'form' ? [FORM].map(asFormItem) : []);
     // [ADR-0159 D6 rule 7] No stored body here: the store is not provisioned, the injected lists are the layer.
     protocol.getUnreadableFormBodies = async () => [];
+    // [ADR-0159 D7, D6 rule 10] …and no stored old-shape row for the withdrawal layer to read.
+    protocol.getViewItemsWithStoredForms = async () => [];
     const realCreateData = protocol.createData.bind(protocol);
     createData = vi.fn(realCreateData);
     protocol.createData = createData;

@@ -131,6 +131,7 @@
     "STACK_DEFINITION_KEYS (const)",
     "STACK_KEY_GUIDANCE (const)",
     "STACK_RUNTIME_MEMBERS (const)",
+    "ServedViewItem (type)",
     "Skill (type)",
     "StackDefinitionKey (type)",
     "StoredConversionOptions (type)",

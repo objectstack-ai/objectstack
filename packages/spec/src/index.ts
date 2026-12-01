@@ -126,7 +126,7 @@ export {
   partitionAssembledViewArtifacts,
 } from './ui/assembled-views.zod';
 export type { AssembledViewArtifact, AssembledViewArtifactParsed, AssembledViewPartition } from './ui/assembled-views.zod';
-export type { ExpandedViewItem, ViewKeyCollision, ExpandViewResult } from './ui/view.zod';
+export type { ExpandedViewItem, ServedViewItem, ViewKeyCollision, ExpandViewResult } from './ui/view.zod';
 export { defineApp } from './ui/app.zod';
 export { defineFlow } from './automation/flow.zod';
 export { defineJob } from './system/job.zod';

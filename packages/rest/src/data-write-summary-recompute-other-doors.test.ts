@@ -47,7 +47,6 @@ import { RestServer } from './rest-server';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
 // [#10126] Pay the first transform of this dist-resolved workspace dep at module load.
-import { projectedFormsOf } from '@objectstack/spec/ui';
 
 const PARENT = 'qsf_parent';
 const CHILD = 'qsf_child';
@@ -75,15 +74,12 @@ const CHILD_OBJECT = {
   },
 };
 
-const FORM_VIEW = {
+/** [ADR-0159 D7] The public form as protocol 19 holds it: a `form` item, bound by `object`. */
+const FORM_ITEM = {
   name: 'qsf_child_form',
   object: CHILD,
-  viewKind: 'form',
-  config: {
-    data: { object: CHILD },
-    sections: [{ fields: ['name', 'amount', 'parent'] }],
-    sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/qsf' },
-  },
+  sections: [{ fields: ['name', 'amount', 'parent'] }],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: '/forms/qsf' },
 };
 
 function createMockServer() {
@@ -134,15 +130,17 @@ beforeAll(async () => {
   });
 
   const real = new ObjectStackProtocolImplementation(engine as any);
-  // The form door finds its form among the `view` items; everything else is the real protocol.
+  // The form door finds its form among the `form` items; everything else is the real protocol.
   const protocol = new Proxy(real as any, {
     get(target, prop, receiver) {
       if (prop === 'getMetaItemsPerPackage') return async () => [];
-      // [ADR-0159] No stored body and no `form` item: the door reads FORM_VIEW through the projection.
+      // [ADR-0159 D7] No stored body: the store is not provisioned, so the
+      // withdrawal layer's stored-row read answers none, like the other two.
       if (prop === 'getUnreadableFormBodies') return async () => [];
+      if (prop === 'getViewItemsWithStoredForms') return async () => [];
       if (prop === 'getMetaItems') {
         // The engine holds the objects; this harness registers no metadata service.
-        return async (req: any) => (req?.type === 'view' ? [FORM_VIEW] : req?.type === 'form' ? projectedFormsOf([FORM_VIEW]) : req?.type === 'object' ? [CHILD_OBJECT, PARENT_OBJECT] : target.getMetaItems(req));
+        return async (req: any) => (req?.type === 'view' ? [] : req?.type === 'form' ? [FORM_ITEM] : req?.type === 'object' ? [CHILD_OBJECT, PARENT_OBJECT] : target.getMetaItems(req));
       }
       const v = Reflect.get(target, prop, receiver);
       return typeof v === 'function' ? v.bind(target) : v;
