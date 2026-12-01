@@ -179,6 +179,7 @@ export const supportKb: KnowledgeSource = KnowledgeSourceSchema.parse({
   `@objectstack/spec/contracts`.
 - https://objectstack.ai/docs/ai/ pages: `actions-as-tools` (dispatch,
   approval ☁️), `connect-mcp` (clients, stdio, scopes, prompts),
-  `knowledge-rag` (stores, embedder, retrieval, rebuilds), `agents`.
-- The action itself, `app.defaultAgent`: objectstack-ui. Answering as the
-  connected agent: objectstack-ask.
+  `knowledge-rag` (stores, embedder, retrieval, rebuilds), `agents` (`ask`,
+  `build`).
+- The action itself: objectstack-ui. Answering as the connected agent:
+  objectstack-ask.

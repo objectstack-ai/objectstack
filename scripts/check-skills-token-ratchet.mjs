@@ -570,7 +570,26 @@ export const CEILINGS = new Map([
   // (the registry's 409 names both doors), and "Rerank and hybrid weighting"
   // became one clause. Banked at the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(28987 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7247],
+  // 7247 -> 2243 (#34770): the entry becomes a router. It keeps four first checks, one
+  // type-checked skill and one type-checked knowledge source, the traps that parse and then do
+  // nothing or the wrong thing (a tool record that runs nothing, an opted-in action that is no
+  // tool, `confirm` sent to `run_action`, a pending answer retried, a script deciding a pending
+  // item, a `file` field indexed for its text, a gate on the action with no lock on the state)
+  // and a routing list. The headings three other bundle files point at by name stay: Actions as
+  // AI Tools, MCP (the elicitation outcomes), Common Pitfalls. Nothing MOVED:
+  // `references/context-packs.md` takes context-pack text only and already held all of it (row
+  // below, untouched), so the rest is CUT behind what already says it: the contract
+  // (`ai/skill.zod.ts`, `ai/tool.zod.ts`, `ai/knowledge-source.zod.ts`, `ai/agent.zod.ts`, whose
+  // strict shapes refuse a wrong or retired key with the key to write, and the confirmation
+  // contract in `contracts/ai-service.ts`), `os validate` (`ai-skill-tool-unresolved`,
+  // `agent-authoring-withdrawn`, the `knowledge-source-*` rules), the MCP door's own tool
+  // descriptions, or the published AI pages. No row rises and no row is added. The file is
+  // 29014 bytes (28987 priced) -> 8998 (8971 priced) -> 2243 tokens, pinned AT the
+  // measurement; the sum of all ceilings falls by the same 5004.
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8971 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2243],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
