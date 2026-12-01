@@ -14,17 +14,17 @@ a row or a number here — fix the code, or the census, and regenerate.
 
 | Measure | Value |
 |---|---:|
-| Write call sites | 40 |
+| Write call sites | 42 |
 | Object name statically decidable | 34 |
-| Object name chosen at run time | 6 |
+| Object name chosen at run time | 8 |
 | Object name spelled inline | 0 |
 | Object name spelled through a `const` | 34 |
-| Object name is an `object: string` parameter | 1 |
+| Object name is an `object: string` parameter | 3 |
 | Object name is some other run-time expression | 5 |
 | Against a tenancy-enabled object | 34 |
 | Against an object declaring tenancy off | 0 |
 | Threading a tenant context | 40 |
-| Provably carrying none (options read, no context key) | 0 |
+| Provably carrying none (options read, no context key) | 2 |
 | …and decidably tenancy-enabled | 0 |
 | Options argument unreadable | 0 |
 | …and decidably tenancy-enabled | 0 |
@@ -33,7 +33,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | Threading a context of undecidable elevation | 9 |
 | Receiver carried a readable engine type | 30 |
 | Receiver erased, placed by the object NAME | 10 |
-| Receiver erased, placed by an `object: string` PARAMETER | 0 |
+| Receiver erased, placed by an `object: string` PARAMETER | 2 |
 | Receiver erased, placed by an `UNTYPED_RECEIVERS` row | 0 |
 
 ## Subtractions the census could NOT defend — enforced
@@ -58,6 +58,7 @@ a row or a number here — fix the code, or the census, and regenerate.
 | `packages/services/service-automation/src/connector-credentials.ts` | `insert` | `sys_connector_credential` | enabled | context, elevation undecidable | 1 |
 | `packages/services/service-automation/src/connector-credentials.ts` | `update` | `sys_connector_credential` | enabled | context, elevation undecidable | 1 |
 | `packages/services/service-automation/src/connector-credentials.ts` | `update` | `sys_connector_credential` | enabled | elevated | 3 |
+| `packages/services/service-automation/src/engine-registration-facet.ts` | `delete` | `name` | undecidable | PROVABLY NONE | 2 |
 | `packages/services/service-automation/src/flow-credential-channel.ts` | `delete` | `sys_flow_credential` | enabled | elevated | 5 |
 | `packages/services/service-automation/src/flow-credential-channel.ts` | `insert` | `sys_flow_credential` | enabled | elevated | 1 |
 | `packages/services/service-automation/src/flow-credential-channel.ts` | `update` | `sys_flow_credential` | enabled | elevated | 2 |
