@@ -60,6 +60,17 @@ import { mergeHostFateSupplement, type InventoryEntry } from './organization-own
 // Loaded at module top: the plugin's first load is paid here, not inside a clocked test.
 import { translateDeclaredSharingRule } from '@objectstack/plugin-sharing';
 
+// Pay the first load of what the source under test reaches through dynamic
+// `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+
 /**
  * The seeding-release case answers as a release whose boot still seeds them
  * (`runs: true`); every other case reads the shipped constant, through the
@@ -176,7 +187,7 @@ async function apply(
       },
     },
     templates: { async find() { return undefined; } },
-    views: { async list() { return []; } },
+    forms: { async list() { return []; } },
     lock: { async verdict() { return { editable: true }; } },
     columnDrops,
     ledger: l,
