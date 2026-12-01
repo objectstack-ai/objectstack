@@ -1419,6 +1419,74 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     });
   }
 
+  it('③ a pair held as booted code: its own old-shape row moves into the pair\'s own `form` row, the pair door is not asked, and both doors answer the same before and after (ablate: read the pair from the address kind)', async () => {
+    const b = await booted({});
+    b.engine.registerApp({ id: PAIR, name: 'forms37086custom', version: '1.0.0', namespace: 'ftt_custom', dependencies: { [BASE]: '^1.0.0' } } as any);
+    await b.engine.syncSchemas();
+    await b.seedRow('view', NAME, PAIR, viewItem(true));
+    const doors = async () => [answered(await b.get()), answered(await b.post())];
+    const answers = await doors();
+    expect(answers[0]![0]).toBe(200);
+    const result = await apply(b);
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.destination])).toEqual([
+      [{ kind: 'base', packageId: PAIR }, 'move', { kind: 'pair_form', base: BASE, pair: PAIR }],
+    ]);
+    expect(result).toMatchObject({ applied: true, pairsEnsured: [] });
+    expect(result.written.map((w: any) => [w.row.type, w.row.packageId])).toEqual([['form', PAIR]]);
+    expect(await activeBodies(b, 'form', NAME, PAIR)).toEqual([expect.not.objectContaining({ overrides: expect.anything() })]);
+    expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
+    expect(await doors()).toEqual(answers);
+  });
+
+  it('③ a pair held as booted code that ships the name itself: its own old-shape row over the pair\'s own form moves into the pair\'s own `form` row, the pair door is not asked, and both doors answer the same before and after (ablate: the pair read from the address kind where the pair ships the name)', async () => {
+    const b = await booted({});
+    b.engine.registerApp({ id: PAIR, name: 'forms37086custom', version: '1.0.0', namespace: 'ftt_custom', dependencies: { [BASE]: '^1.0.0' }, views: [container(true)] } as any);
+    await b.engine.syncSchemas();
+    // The pair's stored row withdraws the form its own code ships open.
+    await b.seedRow('view', NAME, PAIR, viewItem(false));
+    const doors = async () => [answered(await b.get()), answered(await b.post())];
+    const answers = await doors();
+    expect(answers[0]![0]).not.toBe(200);
+    const result = await apply(b);
+    expect(result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.destination])).toEqual([
+      [{ kind: 'base', packageId: PAIR }, 'move', { kind: 'pair_form', base: BASE, pair: PAIR }],
+    ]);
+    expect(result).toMatchObject({ applied: true, pairsEnsured: [] });
+    expect(result.written.map((w: any) => [w.row.type, w.row.packageId])).toEqual([['form', PAIR]]);
+    expect(await activeBodies(b, 'form', NAME, PAIR)).toEqual([expect.not.objectContaining({ overrides: expect.anything() })]);
+    expect(await rawRows(b, 'view', NAME, PAIR)).toEqual([]);
+    expect(await doors()).toEqual(answers);
+  });
+
+  it('step 7 of ruling record 7265816895, one slot, one row, on a store that enforces it: the store refuses a second active row in a pair\'s slot; with the pair\'s own `form` row beside a row planned into that pair, the census holds both, --apply writes nothing, and the slot keeps its one row byte-equal (ablate: the hold of a pair slot two plans claim)', async () => {
+    const b = await booted({});
+    await (b.protocol as any).ensureOverlayIndex();
+    await b.install(PAIR);
+    await b.seedRow('form', NAME, PAIR, formItem(true));
+    const now = new Date().toISOString();
+    await expect(b.engine.insert('sys_metadata', {
+      id: 'second_in_slot', type: 'form', name: NAME, package_id: PAIR, state: 'active', metadata: JSON.stringify(formItem(false)),
+      checksum: hashSpec(formItem(false), 'form'), version: 1, created_at: now, updated_at: now,
+    }, { context: { isSystem: true } })).rejects.toThrow(/unique/i);
+    await b.seedRow('view', NAME, BASE, viewItem(false));
+    const slot = await rawRows(b, 'form', NAME, PAIR);
+    expect(slot).toHaveLength(1);
+    const before = await allRows(b);
+    const doors = async () => [answered(await b.get()), answered(await b.post())];
+    const answers = await doors();
+    const result = await apply(b);
+    const plans = result.census.forms.filter((f: any) => f.form === NAME).map((f: any) => [f.address, f.outcome, f.cause ?? null]);
+    expect(plans).toHaveLength(2);
+    expect(plans).toEqual(expect.arrayContaining([
+      [{ kind: 'base', packageId: BASE }, 'hold', 'app_author'],
+      [{ kind: 'package', packageId: PAIR }, 'hold', 'app_author'],
+    ]));
+    expect(result).toMatchObject({ applied: false, written: [], removed: [], rowsChanged: [], pairsEnsured: [] });
+    expect(await rawRows(b, 'form', NAME, PAIR)).toEqual(slot);
+    expect(await allRows(b)).toBe(before);
+    expect(await doors()).toEqual(answers);
+  });
+
   describe('on a database that cannot roll back a transaction, --apply is refused before anything is written', () => {
     const bootedNoRollBack = async (ships: { forms?: unknown[]; views?: unknown[] }): Promise<Booted> => {
       const b = await boot(ships, { canRollBack: false });

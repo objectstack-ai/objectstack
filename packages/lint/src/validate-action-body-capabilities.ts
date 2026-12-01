@@ -45,10 +45,16 @@
  *     `const repo = ctx.api.object('x')` then `repo.update(…)` — declared once
  *     and never reassigned.
  *
- * Anything else is not judged (a dynamic method, `ctx.api['object']`, an alias
- * of an alias): a missed finding, never a false one. A regular-expression
- * literal is not blanked; one that spells a whole write call is the accepted
- * remainder.
+ * [#38733] `ctx` in each shape is a context root: `ctx` itself, or a local
+ * bound once to it (`const c = ctx`, then `c.api.object(…)`, `const api =
+ * c.api` or `const { api } = c`), declared once and never reassigned. A hook
+ * body `os build` lowered from a handler whose parameter is not named `ctx`
+ * opens with `var NAME = ctx;`, so its parameter is such a local.
+ *
+ * Anything else is not judged (a dynamic method, `ctx.api['object']`, a local
+ * bound to such a local, an alias of a member alias): a missed finding, never a
+ * false one. A regular-expression literal is not blanked; one that spells a
+ * whole write call is the accepted remainder.
  *
  * ## Severity
  *
@@ -94,10 +100,11 @@
  * rule reads it: every gate of {@link SANDBOX_CAPABILITY_GATES}, through each
  * receiver (`ctx.MEMBER`, a local bound once to it, a destructure off `ctx`, a
  * handle bound once to `.object(…)`, a hook handler's destructured context,
- * which the build rebinds to a destructure off `ctx`), with `?.` or whitespace
- * on either side of a step, the optional call `LEAF?.(…)`, and a comment
- * between steps; it reads more besides (a renamed context root, a spelling
- * inside a string). Its parity pin in
+ * which the build rebinds to a destructure off `ctx`, and [#38733] each of
+ * those off a local bound once to `ctx` or off a hook handler's renamed
+ * parameter), with `?.` or whitespace on either side of a step, the optional
+ * call `LEAF?.(…)`, and a comment between steps; it reads more besides (a local
+ * bound to such a local, a spelling inside a string). Its parity pin in
  * `@objectstack/cli` judges each of those spellings through this rule twice,
  * ungranted (a finding) and lowered (none). So a fresh build of an inline
  * handler draws no finding here, and a lowered body this rule refuses is one
@@ -261,21 +268,50 @@ function boundOnce(masked: string, name: string, declarations: number): boolean 
 }
 
 /**
- * The receivers that are `ctx.MEMBER`: the expression itself (`?.` allowed),
- * a local bound once to it (`const api = ctx.api`) and a local destructured
- * once from `ctx` (`const { api } = ctx`, `const { api: a } = ctx`).
+ * [#38733] The names a body reaches the whole context through: `ctx`, and a
+ * local bound once to it (`const c = ctx`, a plain name with nothing after it).
+ * A hook body `os build` lowered from a handler whose parameter is not named
+ * `ctx` opens with `var NAME = ctx;`, which is that local. One level: a local
+ * bound to such a local is no root.
+ *
+ * "Nothing after it" is `;`, `,`, `}` or the end of the source, or a line
+ * break followed by a token that cannot continue the expression, so a body
+ * written without semicolons is read too: an identifier that is not `in` /
+ * `instanceof`, `;`, `}` or the end. A next line opening with `.`, `?`, `[`,
+ * `(`, a template, an operator or `in` / `instanceof` continues the
+ * initializer, and the local is no root.
  */
-function memberReceivers(masked: string, member: string): string[] {
-  const receivers: string[] = [String.raw`(?<![\w$.])ctx\s*\??\.\s*${member}(?![\w$])`];
-  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx\s*\.\s*${member}(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
-    if (boundOnce(masked, m[1], 1)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(m[1])}(?![\w$])`);
+const ROOT_INITIALIZER_END = String.raw`(?=\s*(?:[;,}]|$)|[ \t]*\r?\n\s*(?:[;}]|$|(?!(?:in|instanceof)(?![\w$]))[A-Za-z_$]))`;
+
+function contextRoots(masked: string): string[] {
+  const roots = ['ctx'];
+  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*ctx(?![\w$])${ROOT_INITIALIZER_END}`, 'g'))) {
+    if (m[1] !== 'ctx' && !roots.includes(m[1]) && boundOnce(masked, m[1], 1)) roots.push(m[1]);
   }
-  for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*ctx(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
-    for (const part of m[1].split(',')) {
-      const bound = new RegExp(String.raw`^\s*${member}\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?$`).exec(part);
-      if (!bound) continue;
-      const local = bound[1] ?? member;
-      if (boundOnce(masked, local, 0)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(local)}(?![\w$])`);
+  return roots;
+}
+
+/**
+ * The receivers that are `ctx.MEMBER`, for each context root ROOT
+ * ({@link contextRoots}): the expression `ROOT.MEMBER` itself (`?.` allowed),
+ * a local bound once to it (`const api = ctx.api`) and a local destructured
+ * once from ROOT (`const { api } = ctx`, `const { api: a } = ctx`).
+ */
+function memberReceivers(masked: string, member: string, roots: readonly string[] = contextRoots(masked)): string[] {
+  const receivers: string[] = [];
+  for (const root of roots) {
+    const r = escapeIdentifier(root);
+    receivers.push(String.raw`(?<![\w$.])${r}\s*\??\.\s*${member}(?![\w$])`);
+    for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+(${IDENT})\s*=\s*${r}\s*\.\s*${member}(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
+      if (boundOnce(masked, m[1], 1)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(m[1])}(?![\w$])`);
+    }
+    for (const m of masked.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s*\{([^}]*)\}\s*=\s*${r}(?![\w$])(?!\s*(?:\?|\.|\[|\())`, 'g'))) {
+      for (const part of m[1].split(',')) {
+        const bound = new RegExp(String.raw`^\s*${member}\s*(?::\s*([A-Za-z_$][\w$]*)\s*)?$`).exec(part);
+        if (!bound) continue;
+        const local = bound[1] ?? member;
+        if (boundOnce(masked, local, 0)) receivers.push(String.raw`(?<![\w$.])${escapeIdentifier(local)}(?![\w$])`);
+      }
     }
   }
   return receivers;
@@ -354,10 +390,11 @@ export function bodyGatedCalls(source: string, kind: BodyKind): GatedCalls[] {
   const masked = maskBodySource(source);
   const byToken = new Map<string, string[]>();
   const receiversOf = new Map<string, string[]>();
+  const roots = contextRoots(masked);
   for (const gate of gates) {
     let receivers = receiversOf.get(gate.member);
     if (!receivers) {
-      receivers = memberReceivers(masked, gate.member);
+      receivers = memberReceivers(masked, gate.member, roots);
       receiversOf.set(gate.member, receivers);
     }
     let calls: string[];

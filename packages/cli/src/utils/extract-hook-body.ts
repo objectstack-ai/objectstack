@@ -816,7 +816,7 @@ export function extractLoweredBody(
   // Infer capabilities from API surface usage, [#38690] over the source and
   // over its comment-blanked copy (see blankComments).
   const inferred = new Set<ExtractedBody['capabilities'][number]>();
-  const aliases = bodyMemberAliases(parsed, face);
+  const aliases = bodyMemberAliases(parsed, face, rebind);
   for (const scanned of new Set([source, blankComments(source)])) {
     for (const { rx, cap } of CAPABILITY_PATTERNS) {
       if (rx.test(scanned)) inferred.add(cap);
@@ -825,8 +825,9 @@ export function extractLoweredBody(
     if (callsObjectWriteThroughHandle(scanned)) inferred.add('api.write');
     if (callsObjectReadThroughHandle(scanned)) inferred.add('api.read');
     // [#22837] The ctx-anchored patterns above spell `ctx.`; a rebound body
-    // reaches the same members through the handler's own names, and [#38690]
-    // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`.
+    // reaches the same members through the handler's own names, [#38690]
+    // any body through a local bound to `ctx.MEMBER` or destructured off `ctx`,
+    // and [#38733] through a local bound once to the context itself.
     for (const cap of reboundCapabilities(scanned, rebind, aliases)) inferred.add(cap);
   }
 
@@ -1136,6 +1137,21 @@ type MemberLocals = Readonly<Record<'log' | 'crypto' | 'title' | 'email' | 'acti
 
 const NO_MEMBER_LOCALS: MemberLocals = { log: [], crypto: [], title: [], email: [], activity: [] };
 
+/** What {@link bodyMemberAliases} reads off a handler's body. */
+interface BodyAliases {
+  /**
+   * [#38733] Body-local names bound once to the WHOLE context (`const c = ctx`,
+   * or on the hook face `const c = hookCtx` off a renamed parameter). `ctx`
+   * itself and the hook face's own parameter names are not listed: the
+   * `ctx`-anchored patterns and {@link ParameterRebind.contextRoots} read them.
+   */
+  roots: readonly string[];
+  /** Body-local names bound once to ONE member of a context root. */
+  members: MemberLocals;
+}
+
+const NO_BODY_ALIASES: BodyAliases = { roots: [], members: NO_MEMBER_LOCALS };
+
 /** The gated leaves of each member-leaf gate, as one alternation, and the token the call needs. */
 const MEMBER_LEAVES: Readonly<Record<'log' | 'crypto' | 'email' | 'activity', { leaves: string; cap: ExtractedBody['capabilities'][number] }>> = {
   log: { leaves: 'info|warn|error|debug', cap: 'log' },
@@ -1156,6 +1172,23 @@ const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title'
  * - a plain element destructured off `ctx`: `const { log } = ctx`,
  *   `const { log: l } = ctx` (no default, no rest, no nesting).
  *
+ * [#38733] `ctx` there stands for any CONTEXT ROOT, a name the body reaches the
+ * whole context through:
+ *
+ * - `ctx`, the one name the sandbox binds;
+ * - on the hook face, the handler's own parameter names the build rebinds to
+ *   `ctx` ({@link ParameterRebind.contextRoots}: `(c) => …`, an object-rest
+ *   element), when the body neither re-declares nor assigns them. The action
+ *   face rebinds no parameter (its wrapper is `(input, ctx)`), so it has none;
+ * - a local bound once to one of those two: `const c = ctx`, `const c = hookCtx`
+ *   (a plain name, not `ctx?.x`, not a chain). One level: a local bound to such
+ *   a local is no root.
+ *
+ * So `(c) => { const l = c.log }`, `(c) => { const { log } = c }` and
+ * `(ctx) => { const c = ctx; const l = c.log }` alias `ctx.log` as
+ * `const l = ctx.log` does. A root that is assigned again reaches no member
+ * through an alias.
+ *
  * Either counts only when the name is declared once in the handler and never
  * assigned or stepped again, so it stands for the member wherever it is read.
  * Read off the handler's parse, so a string or a comment declares nothing.
@@ -1166,25 +1199,27 @@ const ALIASABLE_MEMBERS: ReadonlySet<string> = new Set(['log', 'crypto', 'title'
  * more: the token is inferred only for a CALL of the gated leaf off the alias,
  * which is the call the sandbox gates.
  */
-function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFace): MemberLocals {
+function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFace, rebind: ParameterRebind = NO_REBIND): BodyAliases {
   const body = fn.body;
-  if (!body) return NO_MEMBER_LOCALS;
+  if (!body) return NO_BODY_ALIASES;
   const declared = new Map<string, number>();
   const reassigned = new Set<string>();
-  const candidates: Array<{ member: string; local: string }> = [];
-  const isCtx = (e: ts.Node): boolean => ts.isIdentifier(e) && e.text === 'ctx';
+  const rootCandidates: Array<{ local: string; from: string }> = [];
+  const candidates: Array<{ member: string; local: string; from: string }> = [];
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node)) {
       for (const n of bindingNames(node.name)) declared.set(n, (declared.get(n) ?? 0) + 1);
       const init = node.initializer;
-      if (init && ts.isIdentifier(node.name) && ts.isPropertyAccessExpression(init)
-        && !init.questionDotToken && isCtx(init.expression) && ALIASABLE_MEMBERS.has(init.name.text)) {
-        candidates.push({ member: init.name.text, local: node.name.text });
-      } else if (init && isCtx(init) && ts.isObjectBindingPattern(node.name)) {
+      if (init && ts.isIdentifier(node.name) && ts.isIdentifier(init)) {
+        rootCandidates.push({ local: node.name.text, from: init.text });
+      } else if (init && ts.isIdentifier(node.name) && ts.isPropertyAccessExpression(init)
+        && !init.questionDotToken && ts.isIdentifier(init.expression) && ALIASABLE_MEMBERS.has(init.name.text)) {
+        candidates.push({ member: init.name.text, local: node.name.text, from: init.expression.text });
+      } else if (init && ts.isIdentifier(init) && ts.isObjectBindingPattern(node.name)) {
         for (const el of node.name.elements) {
           if (el.dotDotDotToken || el.initializer || !ts.isIdentifier(el.name)) continue;
           const key = el.propertyName === undefined ? el.name.text : ts.isIdentifier(el.propertyName) ? el.propertyName.text : undefined;
-          if (key !== undefined && ALIASABLE_MEMBERS.has(key)) candidates.push({ member: key, local: el.name.text });
+          if (key !== undefined && ALIASABLE_MEMBERS.has(key)) candidates.push({ member: key, local: el.name.text, from: init.text });
         }
       }
     } else if (ts.isBinaryExpression(node) && ts.isIdentifier(node.left)
@@ -1197,13 +1232,22 @@ function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFac
     ts.forEachChild(node, visit);
   };
   visit(body);
+  const boundOnce = (n: string): boolean => declared.get(n) === 1 && !reassigned.has(n);
+  // [#38733] The context roots: `ctx`, the hook face's rebound parameter names
+  // the body leaves alone, and a local bound once to one of those.
+  const seeds = new Set(['ctx', ...rebind.contextRoots.filter((n) => !declared.has(n) && !reassigned.has(n))]);
+  const roots: string[] = [];
+  for (const { local, from } of rootCandidates) {
+    if (seeds.has(from) && !seeds.has(local) && boundOnce(local)) roots.push(local);
+  }
+  const isRoot = (n: string): boolean => seeds.has(n) || roots.includes(n);
   const out: Record<'log' | 'crypto' | 'title' | 'email' | 'activity', string[]> = { log: [], crypto: [], title: [], email: [], activity: [] };
-  for (const { member, local } of candidates) {
+  for (const { member, local, from } of candidates) {
     if (member === 'title' && face !== 'hook') continue;
-    if (declared.get(local) !== 1 || reassigned.has(local)) continue;
+    if (!isRoot(from) || !boundOnce(local)) continue;
     out[member as keyof typeof out].push(local);
   }
-  return out;
+  return { roots, members: out };
 }
 
 /**
@@ -1220,12 +1264,13 @@ function bodyMemberAliases(fn: ts.FunctionLikeDeclarationBase, face: LoweringFac
  * [#38690] `aliases` are the body-local names {@link bodyMemberAliases} binds
  * to one member; each is read for a call of that member's gated leaf, so a
  * handler that aliases `ctx.log` infers what the same handler calling
- * `ctx.log.info(…)` infers.
+ * `ctx.log.info(…)` infers. [#38733] Its `roots` are the locals bound once to
+ * the whole context, each read like the handler's own context names above.
  */
 function reboundCapabilities(
   source: string,
   rebind: ParameterRebind,
-  aliases: MemberLocals = NO_MEMBER_LOCALS,
+  aliases: BodyAliases = NO_BODY_ALIASES,
 ): Array<ExtractedBody['capabilities'][number]> {
   const out: Array<ExtractedBody['capabilities'][number]> = [];
   const root = (n: string): string => String.raw`(?<![\w$])${escapeRx(n)}`;
@@ -1235,11 +1280,16 @@ function reboundCapabilities(
   const aliasRoot = (n: string): string => String.raw`(?<![\w$.])${escapeRx(n)}`;
   for (const member of ['log', 'crypto', 'email', 'activity'] as const) {
     const { leaves, cap } = MEMBER_LEAVES[member];
-    for (const l of aliases[member]) {
+    for (const l of aliases.members[member]) {
       if (new RegExp(String.raw`${aliasRoot(l)}\s*\??\.\s*(?:${leaves})(?![\w$])\s*(?:\?\.\s*)?\(`).test(source)) out.push(cap);
     }
+    // [#38733] A local bound once to the whole context reaches the member the
+    // way `ctx` does, so its sibling of the `ctx`-anchored pattern is read.
+    for (const r of aliases.roots) {
+      if (memberLeafRx(aliasRoot(r), member, leaves).test(source)) out.push(cap);
+    }
   }
-  for (const l of aliases.title) {
+  for (const l of aliases.members.title) {
     if (new RegExp(String.raw`${aliasRoot(l)}\s*(?:\?\.\s*)?\(\s*[^)\s]`).test(source)) out.push('api.read');
   }
   // [#38690] Each step through MEMBER_STEP, like the ctx-anchored patterns.

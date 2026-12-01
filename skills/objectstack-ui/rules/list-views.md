@@ -5,14 +5,14 @@
 - [End-User Quick Filters](#end-user-quick-filters-userfilters-adr-0047) · [Toolbar Search](#toolbar-search-searchablefields-adr-0061)
 - [Configuring Kanban Views](#configuring-kanban-views)
 - [Configuring Gantt Views](#configuring-gantt-views)
-- [Form Views](#form-views) · [Master-Detail Forms](#master-detail-forms-parent--child-line-items)
+- [Forms](#forms) · [Master-Detail Forms](#master-detail-forms-parent--child-line-items)
 
 ## Configuring a List View
 
 ### The `defineView` container (`*.view.ts` file shape)
 
 Views ship **inside a `defineView` container** — one per object, aggregating
-the default `list`, named `listViews` and named `formViews`. The loader
+the default `list` and named `listViews`. The loader
 expands it into `<object>.<key>` view items that power the view switcher.
 
 <!-- os:check -->
@@ -26,9 +26,6 @@ export const CaseViews = defineView({
   listViews: {
     open: { label: 'Open', type: 'grid', data, columns: ['subject', 'status'],
             filter: [{ field: 'status', operator: 'equals', value: 'open' }] },
-  },
-  formViews: {  // named: a `form` action targets `support_case.triage`
-    triage: { type: 'simple', data, sections: [{ group: 'case_detail' }] },
   },
 });
 ```
@@ -203,22 +200,7 @@ ingress gate refuses any entry outside the allowed set before the engine runs.
 
 Both diagnostics are **errors**: `os validate` fails the build.
 
-To remove the search box, toggle the affordance instead:
-
-<!-- os:check -->
-```typescript
-import { defineView } from '@objectstack/spec';
-
-const data = { provider: 'object' as const, object: 'support_case' };
-
-export const AuditViews = defineView({
-  list: {
-    label: 'Audit Log', type: 'grid', data,
-    columns: ['case_number', 'status'],
-    userActions: { search: false },
-  },
-});
-```
+To remove the search box instead: `userActions: { search: false }` on the list.
 
 **Searching by a related record's title:** mirror it into a **stored** field
 and narrow to that (objectstack-data → Search Fields).
@@ -346,35 +328,54 @@ group, **no resize handles**. Leaf tasks resize unless `locked: true`.
 
 ---
 
-## Form Views
+## Forms
 
-**An object's New and Edit forms are not form views.** The dialogs, the
-full-page form (`editMode: 'page'`) and a create or edit an action opens are
-built from the object: its fields, sectioned by `fieldGroups` in array order,
-following each field's own rules. Authored there:
+**An object's New and Edit forms are not `form` items.** The dialogs, the
+full-page form (`editMode: 'page'`) and an action's create or edit are
+built from the object's fields, sectioned by `fieldGroups` in array order,
+following each field's rules (`visibleWhen`, `readonlyWhen`,
+`requiredWhen`: objectstack-data → Conditional Field Rules). Authored there:
 
-- `collapse: 'collapsed'` on a `fieldGroups` entry folds a rarely filled
-  section.
-- `showOnCreate: false` on a field leaves it off every create surface; edit,
+- `collapse: 'collapsed'` on a `fieldGroups` entry folds a rarely filled section.
+- `showOnCreate: false` leaves a field off every create surface; edit,
   the record page and lists keep it. Beside `required: true` it is refused,
   whatever its `defaultValue`: keep it on create, or make it `requiredWhen`.
-- Dialog size and column count are derived, never authored:
+- Dialog size and columns are derived, never authored:
   [Record Presentation](./navigation.md#record-presentation--surface-width--columns-are-auto-derived).
 
-A container's `form`, `formViews.default` and `formViews.create` still parse
-and steer no create or edit form; `os validate` warns
-`form-view-internal-not-loaded` unless a `type: 'form'` action's literal
-`target` names it: it loads as a named form. These load:
+**A form is a `form` item in the stack's `forms:`** (`defineForm`,
+`*.form.ts`); `views:` holds lists only. Something opens it: a
+`sharing.publicLink` (a public form), or an action of `type: 'form'` whose
+`target` is its name. With neither, `os validate` warns `form-consumer-less`.
 
-**A named form** is a `formViews` entry under any other key, registered as
-`OBJECT.key`; an action of `type: 'form'` whose `target` is that name opens it
-on its own page (`/forms/:name`). Its `type` is `simple` (stacked sections, the
-default), `tabbed` (a tab per section) or `wizard` (a step per section, each
-listing `fields`, never `{ group }`). It draws no child line items.
+<!-- os:check -->
+```typescript
+import { defineForm } from '@objectstack/spec';
 
-**A public form** is a form view with
-`sharing: { enabled: true, allowAnonymous: true, publicLink: 'slug' }`:
-Web-to-Lead at `GET/POST /api/v1/forms/:slug`.
+export const WebToLead = defineForm({
+  name: 'crm_lead.web_to_lead',  // OBJECT.KEY: the prefix equals `object`
+  object: 'crm_lead',
+  sections: [{ group: 'contact_info', columns: 2 }],
+  // public: GET /api/v1/forms/contact-us, POST …/submit
+  sharing: { enabled: true, allowAnonymous: true, publicLink: 'contact-us' },
+});
+```
+
+- The body is at the top level. `viewKind`, `config` and `data` are refused:
+  a form is bound with `object`.
+- `type`: `simple` (stacked, the default), `tabbed` (a tab per
+  section) or `wizard` (a step per section, each listing `fields`, never
+  `{ group }`). A form draws no child lines.
+- A form left open on a public address another form holds is refused, naming
+  both (`form-public-address-taken`; a save answers `409 FORM_ADDRESS_TAKEN`).
+  A form holds its address while `publicLink` names it, switched on or off:
+  clear the retired form's link.
+- Translate under `forms.NAME`: `.label`, `.title`, `.description`,
+  `.submitBehavior.*`, `.sections.SECTION.*`; a section with no key there
+  reads `objects.OBJECT._sections.SECTION`.
+- ⛔ Never author a form inside a view (a container's `form:` or `formViews`,
+  a `viewKind: 'form'` item). Move one an action opens, or with a `publicLink`
+  or `overrides`, to `forms:`; delete only the rest: New and Edit never loaded it.
 
 ## Master-Detail Forms (parent + child line items)
 
@@ -386,8 +387,7 @@ custom page. Prefer, in order:
    MODEL, the parent declares `fieldGroups: [{ key: 'lines', label: 'Lines',
    relatedList: 'invoice_line' }]`. Its standard New/Edit forms (modal,
    drawer, full-page) then draw the children there and save parent + children
-   in one atomic `/api/v1/batch`. Without the group nothing changes: the child
-   is a tab and the form has no lines. A parent or child
+   in one atomic `/api/v1/batch`. A parent or child
    declaring `enable.apiMethods` must list `'bulk'`, or that save is refused
    `405 OBJECT_API_METHOD_NOT_ALLOWED`. `inlineEdit` only picks how rows are
    edited, `'grid'` / `'form'` or left out:
@@ -405,10 +405,3 @@ authored on this side: a trailing **ghost** row always exists, so never add an
 untouched one is never persisted; a record-header action that inserts a priced
 line is [Actions](./actions.md)); `autofill: false` opts one column out of the typeahead copy;
 and that page block's `taxRateField` overrides which parent field drives the totals.
-
-## Field Conditional Rules in Forms
-
-Conditions that belong to a field's lifecycle — `visibleWhen`, `readonlyWhen`,
-`requiredWhen` — are declared on the **DATA MODEL field**, not in the form view;
-ObjectUI forms consume them. Their semantics and server behaviour:
-[objectstack-data → Conditional Field Rules](../../objectstack-data/SKILL.md#conditional-field-rules).
