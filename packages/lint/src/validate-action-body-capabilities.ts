@@ -377,11 +377,11 @@ const OPERATOR_KEYWORDS = new Set(['return', 'typeof', 'void', 'delete', 'await'
 
 /**
  * Whether an operand ends just before `index` on the same line (a name that is
- * no operator keyword, a `)` or a `]`), so a `[` there indexes it and a `++`
+ * no operator keyword, non-ASCII included, a `)` or a `]`), so a `[` there indexes it and a `++`
  * there steps it.
  */
 function operandBefore(masked: string, index: number): boolean {
-  const before = new RegExp(String.raw`([\w$)\]])${LINE_SPACE}*$`).exec(masked.slice(0, index));
+  const before = new RegExp(String.raw`([\w$)\]]|[^\s\x00-\x7F])${LINE_SPACE}*$`).exec(masked.slice(0, index));
   if (!before) return false;
   const word = /[A-Za-z_$][\w$]*$/.exec(masked.slice(0, (before.index ?? 0) + 1));
   return !word || !OPERATOR_KEYWORDS.has(word[0]);
