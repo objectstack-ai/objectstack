@@ -12,7 +12,7 @@
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createMemoryQueue } from '@objectstack/core';
-import { assertEngineDeleteDispatch } from '@objectstack/objectql';
+import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { DbQueueAdapter } from '@objectstack/service-queue';
 import { EmailServicePlugin, resolveDurableQueue } from './email-plugin.js';
 import { EmailService, EMAIL_SEND_QUEUE, LogTransport } from './email-service.js';
@@ -72,6 +72,8 @@ function fakeEngine() {
         return Object.entries(v).every(([op, target]) => {
           // NULL-safe like SQL: a row with no value never satisfies `$lte`.
           if (op === '$lte') return row[k] != null && row[k] <= (target as any);
+          // [#38578] `$in` — the claim write's id set (`id: { $in: ids }`).
+          if (op === '$in') return (target as unknown[]).includes(row[k]);
           throw new Error(`fakeEngine: unsupported operator ${op}`);
         });
       }
@@ -105,7 +107,17 @@ function fakeEngine() {
       tables.set(table, t);
       return { id: data.id };
     },
-    async update(table: string, patch: any) {
+    async update(table: string, patch: any, options?: any) {
+      // [#38578] Opened with ObjectQL.update's OWN dispatch predicate: the
+      // queue's claim, settle and lease writes are predicate writes
+      // (`multi: true`) that rewrite the rows their `where` matches and report
+      // how many — a by-id-only double turns them unconditional or refuses them.
+      const dispatch = assertEngineUpdateDispatch(patch, options);
+      if (dispatch.kind === 'multi') {
+        const hit = rowsOf(table).filter((x) => matches(x, options?.where ?? {}));
+        for (const x of hit) Object.assign(x, patch);
+        return hit.length;
+      }
       const r = rowsOf(table).find((x) => x.id === patch.id);
       if (!r) throw new Error(`row ${patch.id} not found in ${table}`);
       Object.assign(r, patch);
