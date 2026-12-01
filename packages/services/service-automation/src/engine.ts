@@ -65,6 +65,7 @@ export const DEFAULT_BRANCH_LABEL = 'default';
 
 import { runTriggerUserId, type SeededRunContext } from './runtime-identity.js';
 import { flowContentChecksum } from './flow-identity.js';
+import { getRunFlowChecksum, runRecordFlowChecksum, stampRunFlowChecksum } from './run-flow-checksum.js';
 import { HeldValueCycleError, hasReservedVariableKeySegment } from './scope-key-segments.js';
 import { carriedRefusalOfResult, readCarriedRefusal, type CarriedRefusal } from './inner-refusal.js';
 import { summarizeRun } from './run-summary.js';
@@ -2160,6 +2161,19 @@ export interface RunRecord {
      */
     consumedSuspension?: SuspendedRun;
     /**
+     * The checksum of the flow body the run ran ({@link SuspendedRun.flowChecksum}),
+     * stamped on the run's context where it starts (`./run-flow-checksum.ts`)
+     * and carried here from it, so a finished run still says which body it ran
+     * after a restart or a re-registration of its flow. Absent for a run whose
+     * context carries none (its body could not be hashed, it was parked
+     * before the stamp and its suspension pinned none, or it resumed on
+     * another body once the one it started on could no longer be found), for
+     * a record that carries {@link consumedSuspension} (a strand can be
+     * restored, and its row's `flow_checksum` is that pause's pin, not this),
+     * and on rows written before this field existed.
+     */
+    flowChecksum?: string;
+    /**
      * [#13937] The store could not persist the snapshot this run had — the
      * object store DROPS one over its row byte budget rather than truncating
      * it — and says so, with the pause it belonged to. Present exactly when a
@@ -3320,6 +3334,12 @@ export class AutomationEngine implements IAutomationService {
      * {@link flowVersionHistory}, or a pinned body read back on resume.
      */
     private readonly flowChecksums = new WeakMap<FlowParsed, string>();
+    /**
+     * The body checksum each in-memory run entry's record carried — see
+     * {@link getRunFlowChecksum}. Beside the entry, never on it: the entry is
+     * served verbatim by the run-detail route.
+     */
+    private readonly entryFlowChecksums = new WeakMap<ExecutionLogEntry, string>();
     /** [#28405] Where a pinned body is read back by its identity — see {@link setFlowHistorySource}. */
     private flowHistorySource?: FlowHistorySource;
     private nodeExecutors = new Map<string, NodeExecutor>();
@@ -7963,6 +7983,37 @@ export class AutomationEngine implements IAutomationService {
         return key === undefined ? [] : this.flowVersionHistory.get(key) ?? [];
     }
 
+    /**
+     * The content checksum of the flow body the FINISHED run `runId` ran
+     * ({@link RunRecord.flowChecksum}): durable, so it answers after a
+     * restart, on another replica, and after the flow is registered again.
+     * Read as {@link getRun} reads a finished run (ring, then terminal row).
+     * `undefined` for a run not finished, one that recorded none, or one not
+     * found; throws when the store throws. The body lives in
+     * `./run-flow-checksum.ts`.
+     */
+    getRunFlowChecksum(runId: string): Promise<string | undefined> {
+        const readStore = () => this.store;
+        const host: ThisParameterType<typeof getRunFlowChecksum> = {
+            executionLogs: this.executionLogs,
+            entryFlowChecksums: this.entryFlowChecksums,
+            get store() { return readStore(); },
+        };
+        return getRunFlowChecksum.call(host, runId);
+    }
+
+    /**
+     * The content checksum of `flow`, a body this engine holds (the object
+     * {@link getFlow}, {@link getRunFlow} or {@link getFlowSlot} answered):
+     * the identity a run of it records ({@link getRunFlowChecksum}), equal for
+     * two registrations of the same content, a restart's included.
+     * `undefined` for an object this engine did not register, or a body that
+     * could not be hashed.
+     */
+    getFlowBodyChecksum(flow: unknown): string | undefined {
+        return flow !== null && typeof flow === 'object' ? this.flowChecksumOf(flow as FlowParsed) : undefined;
+    }
+
     /** Rollback flow to a specific version */
     rollbackFlow(name: string, version: number): void {
         // The body lives in ./flow-definitions.ts (#25222).
@@ -8483,6 +8534,8 @@ export class AutomationEngine implements IAutomationService {
         stampFlowRunSlot(runContext, flowName, runPackage);
         // [ADR-0162 item 7] The run's root run: itself, or its parent's.
         stampRootRun(runContext, { runId, flowName, startedAt });
+        // The body this run runs, by content: its own, never its parent's.
+        stampRunFlowChecksum(runContext, runId, this.flowChecksumOf(flow));
 
         try {
             // Find the start node
@@ -10840,7 +10893,11 @@ export class AutomationEngine implements IAutomationService {
             compactStepsForHistory: (...a) => this.compactStepsForHistory(...a),
             consumedSuspensions: this.consumedSuspensions,
         };
-        return recordLog.call(host, entry, context, consumedSuspension);
+        const logged = recordLog.call(host, entry, context, consumedSuspension);
+        // The body a finished run ran, beside its ring entry (see {@link getRunFlowChecksum}).
+        const checksum = runRecordFlowChecksum(context, logged.id, consumedSuspension);
+        if (checksum !== undefined && isTerminalRunStatus(logged.status)) this.entryFlowChecksums.set(logged, checksum);
+        return logged;
     }
 
     /**

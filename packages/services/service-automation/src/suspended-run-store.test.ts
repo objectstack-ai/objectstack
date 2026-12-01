@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AutomationEngine } from './engine.js';
-import { ObjectStoreSuspendedRunStore, type SuspendedRunStoreEngine } from './suspended-run-store.js';
+import { InMemorySuspendedRunStore, ObjectStoreSuspendedRunStore, type SuspendedRunStoreEngine } from './suspended-run-store.js';
 import type { RunRecord, SuspendedRun } from './engine.js';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
@@ -1774,5 +1774,91 @@ describe('ObjectStoreSuspendedRunStore — the terminal write runs outside the o
         const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
         await store.recordTerminal(terminalRecord(1));
         expect(engine.rows.has('run_r1')).toBe(true);
+    });
+});
+
+describe('ObjectStoreSuspendedRunStore — a terminal row carries the body the run ran', () => {
+    const snapshot = (flowChecksum?: string): SuspendedRun => ({
+        runId: 'r1', flowName: 'busy_flow', nodeId: 'hold', variables: {}, steps: [], context: {},
+        startedAt: '2026-01-01T00:00:01.000Z', startTime: 0, ...(flowChecksum ? { flowChecksum } : {}),
+    });
+
+    it('writes `flow_checksum` on a completed run\'s row and reads it back', async () => {
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        await store.recordTerminal(terminalRecord(1, { flowChecksum: 'sha256:ran' }));
+        expect(engine.rows.get('run_r1').flow_checksum).toBe('sha256:ran');
+        expect((await store.loadTerminal('r1'))!.flowChecksum).toBe('sha256:ran');
+    });
+
+    it('a record that carries none writes NULL, so an upsert clears an identity the run no longer has', async () => {
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        await store.recordTerminal(terminalRecord(1, { flowChecksum: 'sha256:ran' }));
+        await store.recordTerminal(terminalRecord(1));
+        expect(engine.rows.get('run_r1').flow_checksum).toBeNull();
+        expect((await store.loadTerminal('r1'))!.flowChecksum).toBeUndefined();
+    });
+
+    it('a strand\'s row keeps its snapshot\'s pin for a restore, and never answers it as the run\'s identity', async () => {
+        // The engine's record of a strand carries no identity (`runRecordFlowChecksum`); the column holds the pause's pin.
+        const record = terminalRecord(1, { status: 'failed', consumedSuspension: snapshot('sha256:pinned') });
+        const engine = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(engine, createTestLogger());
+        await store.recordTerminal(record);
+        expect(engine.rows.get('run_r1').flow_checksum).toBe('sha256:pinned');
+        const loaded = (await store.loadTerminal('r1'))!;
+        expect(loaded.consumedSuspension!.flowChecksum, 'a restore re-arms the pause on its pin').toBe('sha256:pinned');
+        expect(loaded.flowChecksum, 'the pin is not the body the run ran').toBeUndefined();
+
+        // The in-memory store answers the same.
+        const memory = new InMemorySuspendedRunStore();
+        await memory.recordTerminal(record);
+        expect((await memory.loadTerminal('r1'))!.flowChecksum).toBeUndefined();
+    });
+
+    it('a run that lost its pinned body, parked again on another and then failed: after a restart it names no body', async () => {
+        // Over the persistent store: what a second process reads goes through the `flow_checksum` column.
+        const rows = createFakeEngine();
+        const store = new ObjectStoreSuspendedRunStore(rows, createTestLogger());
+        const engineOn = (flow: Record<string, unknown>) => {
+            const e = new AutomationEngine(createTestLogger(), store);
+            e.registerNodeExecutor({
+                type: 'pause_node', descriptor: PAUSE_NODE_DESCRIPTOR,
+                async execute() { return { success: true, suspend: true, correlation: 'areq_1' }; },
+            });
+            e.registerNodeExecutor({ type: 'boom', async execute() { throw new Error('tail exploded'); } } as never);
+            e.registerFlow('lost_body', flow as never);
+            e.sealNodeTypeVocabulary();
+            return e;
+        };
+        const node = (id: string, type: string) => ({ id, type, label: id });
+        const edge = (source: string, target: string) => ({ id: `${source}_${target}`, source, target });
+        // A: start -> first -> end. B (another body, the pin A is lost under): start -> first -> second -> boom -> end.
+        const A = { name: 'lost_body', label: 'A', type: 'autolaunched',
+            nodes: [node('start', 'start'), node('first', 'pause_node'), node('end', 'end')],
+            edges: [edge('start', 'first'), edge('first', 'end')] };
+        const B = { name: 'lost_body', label: 'B', type: 'autolaunched',
+            nodes: [node('start', 'start'), node('first', 'pause_node'), node('second', 'pause_node'), node('boom', 'boom'), node('end', 'end')],
+            edges: [edge('start', 'first'), edge('first', 'second'), edge('second', 'boom'), edge('boom', 'end')] };
+
+        const first = engineOn(A);
+        const parked = await first.execute('lost_body', {} as never);
+        expect(parked.status).toBe('paused');
+        const runId = parked.runId!;
+
+        // A restart that holds only B: the resume cannot recover A, runs B, and parks again, pinned to B.
+        const second = engineOn(B);
+        expect((await second.resume(runId)).status).toBe('paused');
+        const bChecksum = second.getFlowBodyChecksum(await second.getFlow('lost_body'));
+        expect((await store.load(runId))?.flowChecksum, 'the second pause is pinned to B').toBe(bChecksum);
+        const failed = await second.resume(runId);
+        expect(failed.success, 'the node after the second pause threw: a strand').toBe(false);
+        expect(rows.rows.get(`run_${runId}`).flow_checksum, 'the strand row keeps its pin for a restore').toBe(bChecksum);
+
+        // Another restart, B armed: the run ran A, then B, so it names no body.
+        const third = engineOn(B);
+        expect(third.getFlowBodyChecksum(await third.getFlow('lost_body'))).toBe(bChecksum);
+        expect(await third.getRunFlowChecksum(runId)).toBeUndefined();
     });
 });

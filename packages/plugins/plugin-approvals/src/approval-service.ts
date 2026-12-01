@@ -124,6 +124,7 @@ import {
 } from './approver-address.js';
 import { labelOrMachineName, requestDisplayLabels, slateLabelOf } from './display-labels.js';
 import { flowHostsChildRuns, flowRoute, type RouteFlowGraph } from './approval-route.js';
+import { ranArmedBody as runRanArmedBody } from './run-body-witness.js';
 import {
   ADMIN_RESCUE_NOTE_SNAPSHOT_KEY,
   adminRescueNoteOf,
@@ -341,14 +342,14 @@ export interface ApprovalResumeSurface {
    */
   getActionDescriptor?(type: string): { supportsPause?: unknown; aliasOf?: unknown } | undefined;
   /**
-   * [#35863] A flow name's registrations, oldest first: each body and when it
-   * was registered. Read by {@link ApprovalService.attachFlowRoute} to tell
-   * whether a run ran the body armed now (`ranArmedBody`). ⚠️ Declares a
-   * method `AutomationEngine` ALREADY implements publicly
-   * (`getFlowVersionHistory`); it widens no engine surface. Optional: absent,
-   * no request is served "ended".
+   * The content checksum of the body a run ran, off its durable row, and of
+   * a body the engine holds now. Read by {@link ApprovalService.attachFlowRoute}
+   * to tell whether a run ran the body armed now (`ranArmedBody`,
+   * `./run-body-witness.ts`). Methods `AutomationEngine` implements publicly.
+   * Optional: absent, no request is served "ended".
    */
-  getFlowVersionHistory?(name: string): ReadonlyArray<{ version?: number; definition: unknown; createdAt: string }>;
+  getRunFlowChecksum?(runId: string): Promise<string | undefined>;
+  getFlowBodyChecksum?(flow: unknown): string | undefined;
   /**
    * Terminally cancel a suspended run (ADR-0044). Used when a recall lands
    * during a revision window — the run is paused at the revise-window node,
@@ -14896,11 +14897,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * run id and is not among the rows read here, so neither "ended here" nor
    * "the last decision" can be known. "Its flow" is the body the run ran,
    * and the read holds only the body armed NOW, so "ended" is also refused
-   * unless the run provably ran that body ({@link ranArmedBody}): a flow
-   * edited after the run, to drop its `subflow` say, is not judged by the
-   * edit. A request opened before the stamp, a child run's, a run of such a
-   * flow, a run not known to have run the armed body, or a run that cannot be
-   * read is never "ended": `ended: false` means "not known to have stopped".
+   * unless the run provably ran that body (`ranArmedBody`,
+   * `./run-body-witness.ts`): the content checksum the run's durable row
+   * recorded equals the armed body's, so a restart or a re-registration of
+   * the same content keeps the answer, and a flow edited or rolled back after
+   * the run, to drop its `subflow` say, is not judged by the edit. A request
+   * opened before the stamp, a child run's, a run of such a flow, a run not
+   * known to have run the armed body, or a run that cannot be read is never
+   * "ended": `ended: false` means "not known to have stopped".
+   *
+   * "Later" is a request of the same run opened after this one was decided
+   * (`routeOutcome`), not merely after it opened: one node fanning out to two
+   * approval steps over unconditional edges opens two requests of one run
+   * side by side, and the sibling is not where the approval went after this
+   * one (`flow-route.integration.test.ts` pins the fan-out).
    */
   private async attachFlowRoute(
     row: ApprovalRequestRow,
@@ -14929,7 +14939,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         labels?.stepLabel(flowName, nodeId) ?? (nodesById.get(nodeId)?.label || stored.get(nodeId) || nodeId);
       const runRoot = parseJson<any>(raw?.node_config_json, undefined)?.__runRoot === true;
       const ended = row.status !== 'pending' && runRoot && !flowHostsChildRuns(flow)
-        && await this.runHasEnded(row.flow_run_id, flowName, flow);
+        && await this.runHasEnded(row.flow_run_id, flow);
       const route = flowRoute(row, flow, rows, label, ended);
       if (route) (row as any).flow_route = route;
     } catch { /* display-only — never fail the read */ }
@@ -14937,45 +14947,32 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * [#35863] Whether the flow run `runId` has stopped for good, having run
-   * `flow`: its status is one of {@link TERMINAL_RUN_STATUSES} and
-   * {@link ranArmedBody} holds for it. `false` when there is no `getRun`, no
-   * such run, or a read throws: display-only, so an unreadable run is only
-   * ever "not known to have ended", never a failed read.
+   * `flow`: its status is one of {@link TERMINAL_RUN_STATUSES} and the run's
+   * durable body checksum equals `flow`'s (`ranArmedBody`,
+   * `./run-body-witness.ts`). `false` when there is no `getRun`, no such run,
+   * or a read throws: display-only, so an unreadable run is only ever "not
+   * known to have ended", never a failed read.
    */
-  private async runHasEnded(runId: string, flowName: string, flow: unknown): Promise<boolean> {
+  private async runHasEnded(runId: string, flow: unknown): Promise<boolean> {
     if (typeof this.automation?.getRun !== 'function') return false;
     try {
       const run = await this.automation.getRun(runId);
       const status = run?.status;
-      return !!status && TERMINAL_RUN_STATUSES.has(status) && this.ranArmedBody(run?.startedAt, flowName, flow);
+      return !!status && TERMINAL_RUN_STATUSES.has(status) && await this.ranArmedBody(runId, flow);
     } catch {
       return false;
     }
   }
 
   /**
-   * [#35863] Whether a run that started at `startedAt` provably ran `flow`,
-   * the body of `flowName` armed now: `flow` is the engine's NEWEST
-   * registration of the name (`getFlowVersionHistory`, the very object), and
-   * was registered strictly before the run started. A run starts on the body
-   * armed at its start and resumes pinned to it, so with nothing registered
-   * since, that body is `flow`.
-   *
-   * Every other case is "not known", never a guess: a body registered after
-   * the run started (an edit, or the registration a restart makes), a body
-   * armed without being the newest registration (a rollback re-arms an older
-   * one), no history for the name, or no start time. The run's `flowVersion`
-   * is not the witness: it is the author's number and an edit need not change
-   * it.
+   * [#35863] Whether run `runId` provably ran `flow`, the body armed now: the
+   * content checksum its durable row records equals `flow`'s. The witness and
+   * its fail-closed cases live in `./run-body-witness.ts`; "not known" (a run
+   * that recorded no checksum, a reader without the two engine reads) is
+   * never a guess.
    */
-  private ranArmedBody(startedAt: unknown, flowName: string, flow: unknown): boolean {
-    if (typeof startedAt !== 'string' || typeof this.automation?.getFlowVersionHistory !== 'function') return false;
-    const history = this.automation.getFlowVersionHistory(flowName);
-    const newest = Array.isArray(history) && history.length > 0 ? history[history.length - 1] : undefined;
-    if (!newest || newest.definition !== flow) return false;
-    const registered = Date.parse(newest.createdAt);
-    const started = Date.parse(startedAt);
-    return Number.isFinite(registered) && Number.isFinite(started) && registered < started;
+  private ranArmedBody(runId: string, flow: unknown): Promise<boolean> {
+    return runRanArmedBody(this.automation, runId, flow);
   }
 
   async listActions(requestId: string, context: ExecutionContext): Promise<ApprovalActionRow[]> {

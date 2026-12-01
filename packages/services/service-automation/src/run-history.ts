@@ -17,6 +17,7 @@ import type { ExecutionStatus, FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult, RunListResult } from '@objectstack/spec/contracts';
 import { summarizeRun, formatRunSummaryLine } from './run-summary.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
+import { runRecordFlowChecksum } from './run-flow-checksum.js';
 // The values below (`buildRunTrigger` and `isTerminalRunStatus`) are read only
 // inside the function bodies, at call time, never while a module is evaluating,
 // so the import cycle with ./engine.js is safe under ESM live bindings; the
@@ -674,6 +675,8 @@ export function recordLog(
             // restored and then finishes CLEARS its own snapshot instead of
             // leaving a stale one an operator could restore a second time.
             consumedSuspension,
+            // The body the run ran, by content (`./run-flow-checksum.ts`).
+            flowChecksum: runRecordFlowChecksum(context, entry.id, consumedSuspension),
         };
         // [#13937] The journal entry this record describes, when it is a
         // strand's: `journalConsumedSuspension` ran just above in the
