@@ -29,13 +29,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { declaredOverride, ensurePair, inPair } from './customization-pair.js';
-import { defineStack, defineView } from '@objectstack/spec';
+import { defineForm, defineStack, defineView } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 
 const LEAD = 'walled_lead';
 const SLUG = 'walled-lead-intake';
-const VIEW = `/meta/view/${LEAD}.intake`;
+const FORM = `/meta/form/${LEAD}.intake`;
 const BASE = 'com.dogfood.walled-public-form';
 
 const WalledLead = ObjectSchema.create({
@@ -52,14 +52,14 @@ const WalledLead = ObjectSchema.create({
 const data = { provider: 'object' as const, object: LEAD };
 const WalledLeadViews = defineView({
   list: { label: 'Leads', type: 'grid', data, columns: [{ field: 'name' }] },
-  formViews: {
-    intake: {
-      type: 'simple',
-      data,
-      sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
-      sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
-    },
-  },
+});
+/** The public form, a `form` item (ADR-0159): `OBJECT.KEY`, bound by `object`, the body at its root. */
+const WalledLeadIntakeForm = defineForm({
+  name: `${LEAD}.intake`,
+  object: LEAD,
+  type: 'simple',
+  sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
 });
 
 const walledFormStack = defineStack({
@@ -73,6 +73,7 @@ const walledFormStack = defineStack({
   },
   objects: [WalledLead],
   views: [WalledLeadViews],
+  forms: [WalledLeadIntakeForm],
 });
 const SYS = { isSystem: true } as const;
 
@@ -114,20 +115,20 @@ describe('walled posture: withdrawing a public form from anonymous intake', () =
 
   /** PUT the form at the admin's current session scope. */
   const put = async (body: Record<string, any>) => {
-    const res = await stack.apiAs(admin, 'PUT', inPair(VIEW, BASE), declaredOverride(body, BASE, '0.0.0'));
+    const res = await stack.apiAs(admin, 'PUT', inPair(FORM, BASE), declaredOverride(body, BASE, '0.0.0'));
     const json = (await res.json()) as Record<string, any>;
     return { status: res.status, json };
   };
 
   const withAnonymous = (allowAnonymous: boolean): Record<string, any> => {
     const body = structuredClone(published);
-    body.config.sharing.allowAnonymous = allowAnonymous;
+    body.sharing.allowAnonymous = allowAnonymous;
     return body;
   };
 
   /** The effective form as the admin's current scope reads it. */
   const read = async (): Promise<Record<string, any>> => {
-    const res = await stack.apiAs(admin, 'GET', VIEW);
+    const res = await stack.apiAs(admin, 'GET', FORM);
     expect(res.status).toBe(200);
     const json = (await res.json()) as { item?: Record<string, any> };
     return (json.item ?? json) as Record<string, any>;
@@ -144,7 +145,7 @@ describe('walled posture: withdrawing a public form from anonymous intake', () =
     const item = await read();
     // The editor's PUT body: the effective item without its read decorations.
     published = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith('_')));
-    expect(published.config?.sharing?.allowAnonymous).toBe(true);
+    expect(published.sharing?.allowAnonymous).toBe(true);
 
     const created = await stack.apiAs(admin, 'POST', '/auth/organization/create', {
       name: 'Walled Tenant', slug: 'walled-tenant-form',
@@ -221,7 +222,7 @@ describe('walled posture: withdrawing a public form from anonymous intake', () =
   it('withdrawn through `sharing.enabled: false` alone, by an org-active admin and env-wide: both doors 404 and nothing lands', async () => {
     const withEnabled = (enabled: boolean): Record<string, any> => {
       const body = withAnonymous(true);
-      body.config.sharing.enabled = enabled;
+      body.sharing.enabled = enabled;
       return body;
     };
     // [ADR-0131 D6] An org-active admin's withdrawal is environment-wide too.
