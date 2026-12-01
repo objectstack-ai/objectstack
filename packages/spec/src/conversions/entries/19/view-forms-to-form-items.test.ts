@@ -314,8 +314,8 @@ describe(ID, () => {
           object: 'fmv_case',
           // Deleted: an internal record form.
           form: { type: 'simple', sections: SECTIONS },
-          // Left in place: a `data` binding that is not a plain object provider.
-          formViews: { odd: { type: 'simple', data: { provider: 'api', read: { url: '/x' } }, sections: SECTIONS } },
+          // Left in place: a `data.object` that disagrees with the container's object.
+          formViews: { odd: { type: 'simple', data: { provider: 'object', object: 'fmv_other' }, sections: SECTIONS } },
         }],
         translations: [{ 'zh-CN': { objects: { fmv_case: { _views: { odd: { title: '异常' }, form: { title: '新建' } } } } } }],
       };
