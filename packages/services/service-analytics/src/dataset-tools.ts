@@ -33,7 +33,14 @@ import {
   undeclaredSelectionMembers,
   usableDeclaredMembers,
 } from './dataset-declared-members.js';
-import { findDatasetTermCandidates, matchDatasetTerms, type CandidateDataset } from './dataset-term-matcher.js';
+import {
+  isNearDatasetTerm,
+  matchDatasetTerms,
+  readDatasetTerms,
+  type AggregatedField,
+  type CandidateDataset,
+  type CandidateMeasure,
+} from './dataset-term-matcher.js';
 import { DATASET_NEXT_STEP_PRECEDENCE, composeDatasetNextStep, composeDatasetSourceLine } from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
 
@@ -99,6 +106,17 @@ export const DATASET_TOOL_DEFAULT_MAX_ROWS = 50;
  */
 const ROW_ALIGNED_ANSWER_MEMBERS = ['drillRawRows', 'drillRanges'] as const satisfies readonly (keyof AnalyticsResult)[];
 
+/**
+ * [ADR-0149 D3, amendment note of 2026-12-01] The rule for a word that names
+ * the field a filtered measure candidate aggregates, in the words both doors
+ * carry: `list_datasets`' description and the MCP `initialize` rule
+ * (`DATASET_SELECTION_RULE`, `@objectstack/mcp`), pinned equal there.
+ */
+const DATASET_FIELD_TERM_SENTENCE =
+  'A word that names the field a filtered candidate measure aggregates (it equals or is inside that field\'s '
+  + 'label or name) is not asked about for that measure: the field answers it through the object query tools, '
+  + 'labelled as not from a governed metric, and the measure is mentioned as a narrower declared metric.';
+
 const LIST_DATASETS_DESCRIPTION =
   'List the governed business datasets this caller may query: each dataset\'s dimensions (what an answer can be '
   + 'grouped by) and measures (the numbers it can answer), with their business definitions and synonyms. Pass '
@@ -114,6 +132,8 @@ const LIST_DATASETS_DESCRIPTION =
   + 'word is asked about: one you cut out of a longer phrase of the question, or reworded, is sent to '
   + '`list_datasets` once more as the user wrote it instead, never the whole question. A word whose candidates '
   + 'are all dimensions is at most a possible grouping: never ask about it, and it never stops a matched measure. '
+  + DATASET_FIELD_TERM_SENTENCE + ' The field\'s label is tested in the answer\'s locale where the host reads '
+  + 'field labels, and only its name where it does not. '
   + 'No match and no candidates: fall back to the object query tools and '
   + 'say in the answer that no governed metric was used (非指标口径); when the object you fall back to is a listed '
   + 'dataset\'s `object`, add one line naming that dataset and its measures. A dimension match picks a '
@@ -227,6 +247,20 @@ export interface DatasetToolsDeps {
    * throwing, the caller's locale ladder alone (`userTextLocalesOf`).
    */
   readonly translationLocale?: (context: ExecutionContext | undefined) => Promise<string | undefined>;
+  /**
+   * [ADR-0149 D3, amendment note of 2026-12-01] The label of `field` on
+   * `object`, read where `describe_object` reads it for this caller: the
+   * authored label (`authored`) and the translation-bundle label resolved for
+   * the answer's locale ({@link translationLocale}, `translated`). The
+   * term-names-field test reads both. Optional: absent, answering `undefined`
+   * or throwing, the field's NAME alone is tested, and the tool description
+   * says so. Asked only for a base field a measure near a sent term aggregates.
+   */
+  readonly readFieldLabel?: (
+    object: string,
+    field: string,
+    context: ExecutionContext | undefined,
+  ) => Promise<{ readonly authored?: unknown; readonly translated?: unknown } | undefined>;
   /** `query_dataset`'s row cap — the bridge's `maxQueryLimit`. Default {@link DATASET_TOOL_DEFAULT_MAX_ROWS}. */
   readonly maxQueryLimit?: number;
   /**
@@ -463,6 +497,41 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     };
   }
 
+  /**
+   * [ADR-0149 D3, amendment note of 2026-12-01] A listed measure as the
+   * candidate finder reads it: with the BASE field it aggregates and that
+   * field's labels ({@link DatasetToolsDeps.readFieldLabel}), only when it is
+   * near a sent term (a measure near none is never a candidate, so its field
+   * is never tested). A relationship path, `*` or no field: no field, never
+   * taken out. A read that fails tests the field's name alone.
+   */
+  async function candidateMeasure(
+    measure: Dataset['measures'][number],
+    object: string,
+    terms: readonly string[],
+    locale: string | undefined,
+    context: ExecutionContext | undefined,
+  ): Promise<CandidateMeasure> {
+    const field = measure.field;
+    if (typeof field !== 'string' || field === '*' || field.includes('.')) return measure;
+    if (!terms.some((t) => isNearDatasetTerm(t, measure))) return measure;
+    let read: { readonly authored?: unknown; readonly translated?: unknown } | undefined;
+    try {
+      read = await deps.readFieldLabel?.(object, field, context);
+    } catch (e) {
+      deps.logger?.warn(`[Analytics] list_datasets: the label of ${object}.${field} could not be read; its name alone is tested: ${e instanceof Error ? e.message : String(e)}`);
+      read = undefined;
+    }
+    const labels = [read?.authored, read?.translated].filter((l) => l != null);
+    const aggregatedField: AggregatedField = {
+      object,
+      name: field,
+      labels,
+      displayLabel: text(read?.translated ?? read?.authored, locale, field),
+    };
+    return { ...measure, aggregatedField };
+  }
+
   async function listDatasets(input: unknown, context?: ExecutionContext): Promise<ListDatasetsOutput> {
     const service = wiredService(deps.analytics);
     const parsed = ListDatasetsInputSchema.safeParse(input ?? {});
@@ -525,11 +594,21 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       };
       if (terms !== undefined) entry.matches = matchDatasetTerms(terms, { dimensions, measures });
       entries.push(entry);
-      listed.push({ name: dataset.name, dimensions, measures });
+      listed.push({
+        name: dataset.name,
+        dimensions,
+        measures: terms !== undefined
+          ? await Promise.all(measures.map((m) => candidateMeasure(m, dataset.object, terms, locale, context)))
+          : measures,
+      });
     }
     // Terms with no hit in any listed entry get the near members, or nothing:
-    // the key is absent rather than an empty list.
-    const candidates = terms !== undefined ? findDatasetTermCandidates(terms, listed) : [];
+    // the key is absent rather than an empty list. [ADR-0149 D3, note of
+    // 2026-12-01] A filtered measure whose field the term names is taken out,
+    // and the field is handed to the sentence instead.
+    const { candidates, namedFields } = terms !== undefined
+      ? readDatasetTerms(terms, listed)
+      : { candidates: [], namedFields: [] };
 
     const warnings: string[] = [];
     if (loaded.warning) warnings.push(loaded.warning);
@@ -540,7 +619,7 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // [ADR-0149 M1 note] Composed last, from this answer alone: the entries
     // and candidates above are the admitted members, and nothing else is read.
     const nextStep = terms !== undefined
-      ? composeDatasetNextStep({ terms, datasets: entries, candidates, partial: warnings.length > 0, locales: sentence })
+      ? composeDatasetNextStep({ terms, datasets: entries, candidates, namedFields, partial: warnings.length > 0, locales: sentence })
       : undefined;
     return {
       datasets: entries,

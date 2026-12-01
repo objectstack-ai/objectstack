@@ -9,6 +9,7 @@ import type {
 } from '@objectstack/spec/ai';
 import { pickSentenceLocale } from '@objectstack/core';
 import type { PlatformLocaleTag } from '@objectstack/spec/system';
+import type { DatasetTermNamedField } from './dataset-term-matcher.js';
 
 /**
  * [ADR-0149 M1, the amendment note under it; ruling #34894 = A] The two
@@ -145,6 +146,29 @@ import type { PlatformLocaleTag } from '@objectstack/spec/system';
  * they were, and a measure candidate for the user's own word is still asked,
  * never selected (D3).
  *
+ * ## A word that names the field a filtered measure candidate aggregates
+ *
+ * [ADR-0149 D3, amendment note of 2026-12-01; ruling 7301332152] The
+ * candidate finder takes out a measure candidate that carries a `filter` and
+ * whose aggregated base field the term names, and reports that field
+ * (`namedFields`, {@link DatasetNextStepSource}). The measure has no entry in
+ * `candidates` for that term, so each decision value is read off the answer
+ * as the spec declares it, and none is added:
+ *
+ * - nothing left ⇒ `no_measure`; the note names the field, says to answer from
+ *   it with the object query tools, labelled, and mentions the measure as a
+ *   narrower declared metric (`fieldHit`, then the fallback tail);
+ * - only dimension candidates left ⇒ `candidates_only`, with the same field
+ *   sentence and no question: the dimensions are offered as a possible
+ *   grouping, and the field is the term's number, so neither "which reading"
+ *   nor "which number" is owed on its account;
+ * - another measure candidate left ⇒ `candidates_only`, asked about what is
+ *   left as before, and the field answers only when that question settles
+ *   nothing (`fieldAfterQuestion`).
+ *
+ * The field is one the caller may read: only a listed measure is tested, and
+ * a measure is listed only to a caller who may read the fields it reads (D2).
+ *
  * ## An incomplete catalogue
  *
  * A `partial: true` answer still carries `nextStep`, computed from what it
@@ -179,6 +203,15 @@ interface NamedMember {
   readonly name: string;
 }
 
+/** The field a word names, as a sentence names it. */
+interface NamedField {
+  readonly label: string;
+  readonly object: string;
+  readonly name: string;
+  /** The filtered measures over it taken out of the word's candidates, as the answer lists them. */
+  readonly measures: readonly NamedMember[];
+}
+
 interface DatasetToolCopy {
   /** Joins the sentences of one note. */
   readonly sentenceGap: string;
@@ -203,6 +236,10 @@ interface DatasetToolCopy {
   /** After the possible groupings: not a question, and no stop for a matched measure. */
   readonly groupingCandidateTail: string;
   readonly groupingHit: (term: string, members: string) => string;
+  /** A word that names the field filtered measures aggregate: answered from the field, the measures mentioned. */
+  readonly fieldHit: (term: string, field: NamedField, members: string) => string;
+  /** After the question about the measures left for such a word: the field answers when it settles nothing. */
+  readonly fieldAfterQuestion: (term: string, field: NamedField, members: string) => string;
   readonly unknownHit: (term: string) => string;
   readonly fallbackTail: string;
   readonly groupingTail: string;
@@ -237,6 +274,8 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingCandidateHit: (t, ms) => `"${t}" matches no member exactly; it may name a grouping: ${ms}.`,
     groupingCandidateTail: 'A possible grouping is not a question: do not ask the user about it, and it does not stop a matched measure; group the answer only as the question asks.',
     groupingHit: (t, ms) => `"${t}" equals a grouping, not a number: ${ms}.`,
+    fieldHit: (t, f, ms) => `"${t}" names the field ${f.label} (object "${f.object}", field "${f.name}"): answer it from that field, not by asking. Mention ${ms} as a narrower declared metric over that field; do not compute it.`,
+    fieldAfterQuestion: (t, f, ms) => `If the user's answer settles nothing for "${t}", answer it from the field ${f.label} (object "${f.object}", field "${f.name}") with the object query tools, say that no governed metric was used, and mention ${ms} as a narrower declared metric over that field.`,
     unknownHit: (t) => `"${t}" equals no measure and has no possible reading.`,
     fallbackTail: 'Answer with the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used.',
     groupingTail: 'A grouping alone is no answer: ask the user which number they mean.',
@@ -262,6 +301,8 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingCandidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指分组维度：${ms}。`,
     groupingCandidateTail: '可能的分组维度不需要追问：不要就它问用户，它也不妨碍计算已匹配的指标；只按问题本身的要求分组。',
     groupingHit: (t, ms) => `「${t}」是分组维度，不是数字：${ms}。`,
+    fieldHit: (t, f, ms) => `「${t}」指的是字段 ${f.label}（对象 "${f.object}"、字段 "${f.name}"）：按这个字段回答，不要反问。在回答中提一句 ${ms} 是基于该字段、口径更窄的已声明指标；不要计算它。`,
+    fieldAfterQuestion: (t, f, ms) => `如果用户的回答没能确定「${t}」，就用对象查询工具按字段 ${f.label}（对象 "${f.object}"、字段 "${f.name}"）回答，注明未使用治理指标（非指标口径），并提一句 ${ms} 是基于该字段、口径更窄的已声明指标。`,
     unknownHit: (t) => `「${t}」没有匹配任何指标，也没有可能的候选。`,
     fallbackTail: '改用对象查询工具（query_records、aggregate_records）回答，并在回答中注明未使用治理指标（非指标口径）。',
     groupingTail: '只有分组维度还不能回答：问用户想看哪个数字。',
@@ -287,6 +328,8 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingCandidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指分組維度：${ms}。`,
     groupingCandidateTail: '可能的分組維度不需要追問：不要就它問使用者，它也不妨礙計算已符合的指標；只按問題本身的要求分組。',
     groupingHit: (t, ms) => `「${t}」是分組維度，不是數字：${ms}。`,
+    fieldHit: (t, f, ms) => `「${t}」指的是欄位 ${f.label}（物件 "${f.object}"、欄位 "${f.name}"）：按這個欄位回答，不要反問。在回答中提一句 ${ms} 是基於該欄位、口徑更窄的已宣告指標；不要計算它。`,
+    fieldAfterQuestion: (t, f, ms) => `如果使用者的回答沒能確定「${t}」，就用物件查詢工具按欄位 ${f.label}（物件 "${f.object}"、欄位 "${f.name}"）回答，註明未使用治理指標（非指標口徑），並提一句 ${ms} 是基於該欄位、口徑更窄的已宣告指標。`,
     unknownHit: (t) => `「${t}」沒有符合任何指標，也沒有可能的候選。`,
     fallbackTail: '改用物件查詢工具（query_records、aggregate_records）回答，並在回答中註明未使用治理指標（非指標口徑）。',
     groupingTail: '只有分組維度還不能回答：問使用者想看哪個數字。',
@@ -312,6 +355,8 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     groupingCandidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。グループ分けの候補：${ms}。`,
     groupingCandidateTail: 'グループ分けの候補は確認の対象ではありません。ユーザーに確認せず、一致した指標の計算も止めないでください。グループ分けは質問が求めるとおりにしてください。',
     groupingHit: (t, ms) => `「${t}」は数値ではなくグループ分けです：${ms}。`,
+    fieldHit: (t, f, ms) => `「${t}」はフィールド ${f.label}（オブジェクト "${f.object}"、フィールド "${f.name}"）を指しています：確認せず、このフィールドで回答してください。${ms} はこのフィールドに対するより狭い定義の指標として回答で触れ、計算はしないでください。`,
+    fieldAfterQuestion: (t, f, ms) => `ユーザーの回答で「${t}」が決まらない場合は、オブジェクトのクエリツールでフィールド ${f.label}（オブジェクト "${f.object}"、フィールド "${f.name}"）から回答し、管理された指標を使っていないことを明記し、${ms} をこのフィールドに対するより狭い定義の指標として触れてください。`,
     unknownHit: (t) => `「${t}」はどの指標にも一致せず、候補もありません。`,
     fallbackTail: 'オブジェクトのクエリツール（query_records、aggregate_records）で回答し、管理された指標を使っていないことを回答に明記してください。',
     groupingTail: 'グループ分けだけでは回答になりません：どの数値を知りたいかユーザーに確認してください。',
@@ -362,13 +407,30 @@ interface TermReading {
    * decision, and for a term with a measure among its candidates.
    */
   readonly groupingOnly: boolean;
+  /** A `candidates_only` reading with a measure among its candidates: the word is asked about. */
+  readonly asks: boolean;
+  /**
+   * [ADR-0149 D3, note of 2026-12-01] The field the word names, through the
+   * filtered measures taken out of its candidates; `undefined` for any other
+   * word.
+   */
+  readonly field?: NamedField;
 }
 
 /**
  * An unknown word: it equals no measure and no dimension and has no candidate,
- * so it takes the labelled fallback to the object query tools (D3 rule 4).
+ * so it takes the labelled fallback to the object query tools (D3 rule 4). A
+ * word left with no candidate by the field take-out is one, its fallback
+ * reading the field it names.
  */
 const fallsBack = (r: TermReading): boolean => r.decision === 'no_measure' && r.dimensions.length === 0;
+
+/**
+ * [note of 2026-12-01] A `candidates_only` word whose field answers it and
+ * whose candidates left are all dimensions: answered from the field, its
+ * dimensions offered as a possible grouping, nothing asked.
+ */
+const fieldWithGroupings = (r: TermReading): boolean => r.decision === 'candidates_only' && !r.asks && r.field !== undefined;
 
 /** The member a `kind.name` pointer names in `entry`, as the entry lists it, or `undefined`. */
 function memberOf(entry: DatasetToolCatalogEntry, pointer: string): (NamedMember & { kind: string }) | undefined {
@@ -386,6 +448,7 @@ function readTerm(
   term: string,
   datasets: readonly DatasetToolCatalogEntry[],
   candidates: readonly DatasetTermCandidate[],
+  namedFields: readonly DatasetTermNamedField[],
 ): TermReading {
   const measures: NamedMember[] = [];
   const dimensions: NamedMember[] = [];
@@ -420,8 +483,28 @@ function readTerm(
       : offered.length > 0
         ? 'candidates_only'
         : 'no_measure';
-  const groupingOnly = decision === 'candidates_only' && offered.every((m) => m.kind === 'dimensions');
-  return { term, decision, measures, dimensions, candidates: offered, groupingOnly };
+  const named = namedFields.find((f) => f.term === term);
+  const field = named === undefined ? undefined : namedFieldOf(named, datasets);
+  const allDimensions = offered.every((m) => m.kind === 'dimensions');
+  const groupingOnly = decision === 'candidates_only' && allDimensions && field === undefined;
+  const asks = decision === 'candidates_only' && !allDimensions;
+  return { term, decision, measures, dimensions, candidates: offered, groupingOnly, asks, ...(field ? { field } : {}) };
+}
+
+/**
+ * The field a word names, with the measures taken out as the answer lists
+ * them; `undefined` when none of them is listed (the finder only takes out a
+ * listed measure, so that is never the case on a served answer).
+ */
+function namedFieldOf(named: DatasetTermNamedField, datasets: readonly DatasetToolCatalogEntry[]): NamedField | undefined {
+  const measures: NamedMember[] = [];
+  for (const pointer of named.measures) {
+    const entry = datasets.find((d) => d.name === pointer.dataset);
+    const member = entry ? memberOf(entry, pointer.member) : undefined;
+    if (member) measures.push(member);
+  }
+  if (measures.length === 0) return undefined;
+  return { label: named.label ?? named.field, object: named.object, name: named.field, measures };
 }
 
 /**
@@ -434,7 +517,8 @@ function groupingCandidateSentences(
   copy: DatasetToolCopy,
   members: (ms: readonly NamedMember[]) => string,
 ): string[] {
-  const groupings = readings.filter((r) => r.groupingOnly);
+  // [note of 2026-12-01] A word answered by its field offers its dimensions the same way.
+  const groupings = readings.filter((r) => r.groupingOnly || fieldWithGroupings(r));
   if (groupings.length === 0) return [];
   return [...groupings.map((r) => copy.groupingCandidateHit(r.term, members(r.candidates))), copy.groupingCandidateTail];
 }
@@ -457,12 +541,14 @@ function leftOutSentences(
 ): string[] {
   const sentences: string[] = [];
   const leftOut = readings.filter((r) => r.decision === 'candidates_only' && r.decision !== decision);
-  const asked = leftOut.filter((r) => !r.groupingOnly);
+  const asked = leftOut.filter((r) => r.asks);
   for (const r of asked) sentences.push(copy.candidateHit(r.term, members(r.candidates)));
   if (asked.length > 0) sentences.push(copy.ownPhraseFirst, copy.leftCandidateTail);
+  for (const r of asked) if (r.field) sentences.push(copy.fieldAfterQuestion(r.term, r.field, members(r.field.measures)));
   sentences.push(...groupingCandidateSentences(leftOut, copy, members));
-  const unknown = readings.filter(fallsBack);
-  for (const r of unknown) sentences.push(copy.unknownHit(r.term));
+  // An unknown word, and [note of 2026-12-01] a word its field answers: the labelled fallback.
+  const unknown = readings.filter((r) => fallsBack(r) || (leftOut.includes(r) && fieldWithGroupings(r)));
+  for (const r of unknown) sentences.push(r.field ? copy.fieldHit(r.term, r.field, members(r.field.measures)) : copy.unknownHit(r.term));
   if (unknown.length > 0) sentences.push(copy.leftFallbackTail);
   for (const r of readings) {
     if (r.decision === 'no_measure' && r.dimensions.length > 0) sentences.push(copy.groupingHit(r.term, members(r.dimensions)));
@@ -478,6 +564,12 @@ export interface DatasetNextStepSource {
   readonly datasets: readonly DatasetToolCatalogEntry[];
   /** The answer's `candidates`. */
   readonly candidates: readonly DatasetTermCandidate[];
+  /**
+   * [ADR-0149 D3, note of 2026-12-01] The terms answered by the field the
+   * filtered measures taken out of their candidates aggregate, as the
+   * candidate finder reported them. Absent: none.
+   */
+  readonly namedFields?: readonly DatasetTermNamedField[];
   /** The answer is `partial: true`. */
   readonly partial: boolean;
   /** The request's locale, then the workspace default. */
@@ -493,7 +585,10 @@ export interface DatasetNextStepSource {
 export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNextStep | undefined {
   const unique = [...new Set(source.terms)];
   if (unique.length === 0) return undefined;
-  const readings = unique.map((term) => readTerm(term, source.datasets, source.candidates));
+  const readings = unique.map((term) => readTerm(term, source.datasets, source.candidates, source.namedFields ?? []));
+  // [note of 2026-12-01] A word answered by its field is a word for the thing
+  // measured: "which number is meant" (rule 5) is not owed beside it.
+  const numberNamed = readings.some((r) => r.field !== undefined && !r.asks);
   const decision = DATASET_NEXT_STEP_PRECEDENCE.find((d) => readings.some((r) => r.decision === d))!;
   const reported = readings.filter((r) => r.decision === decision);
   const copy = COPY[datasetToolSentenceLocale(source.locales)];
@@ -520,19 +615,27 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       // meant, as a grouping word does (D3 rule 5). An unknown word beside
       // it falls back instead (rule 4), and the question is left to the one
       // case the client can see: a question that names no number.
-      const asked = reported.filter((r) => !r.groupingOnly);
+      const asked = reported.filter((r) => r.asks);
       const beside = readings.some(fallsBack);
       for (const r of asked) sentences.push(copy.candidateHit(r.term, members(r.candidates)));
       if (asked.length > 0) sentences.push(copy.ownPhraseFirst, copy.candidateTail);
+      for (const r of asked) if (r.field) sentences.push(copy.fieldAfterQuestion(r.term, r.field, members(r.field.measures)));
+      // [note of 2026-12-01] A word its field answers, its dimensions left: the field, labelled, then the groupings.
+      const fielded = reported.filter(fieldWithGroupings);
+      for (const r of fielded) sentences.push(copy.fieldHit(r.term, r.field!, members(r.field!.measures)));
+      if (fielded.length > 0) sentences.push(copy.fallbackTail);
       sentences.push(...groupingCandidateSentences(reported, copy, members));
-      if (asked.length === 0 && !beside) sentences.push(copy.groupingTail);
+      if (asked.length === 0 && !beside && !numberNamed) sentences.push(copy.groupingTail);
       sentences.push(...leftOutSentences(decision, readings, copy, members));
-      if (asked.length === 0 && beside) sentences.push(copy.noNumberTail);
+      if (asked.length === 0 && beside && !numberNamed) sentences.push(copy.noNumberTail);
       break;
     }
     case 'no_measure': {
       for (const r of reported) {
-        sentences.push(r.dimensions.length > 0 ? copy.groupingHit(r.term, members(r.dimensions)) : copy.unknownHit(r.term));
+        sentences.push(r.dimensions.length > 0
+          ? copy.groupingHit(r.term, members(r.dimensions))
+          // [note of 2026-12-01] The field the word names, and the measures mentioned.
+          : r.field ? copy.fieldHit(r.term, r.field, members(r.field.measures)) : copy.unknownHit(r.term));
       }
       // An unknown word falls back (D3 rule 4), grouping word beside it or
       // not; only when every word is a grouping does the note ask outright
@@ -541,7 +644,7 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
       if (!reported.some(fallsBack)) sentences.push(copy.groupingTail);
       else {
         sentences.push(copy.fallbackTail);
-        if (reported.some((r) => r.dimensions.length > 0)) sentences.push(copy.noNumberTail);
+        if (reported.some((r) => r.dimensions.length > 0) && !numberNamed) sentences.push(copy.noNumberTail);
       }
       break;
     }
