@@ -74,8 +74,8 @@ function placeInlineEdited(stack: AnyRec): AnyRec {
  * `formViews`) at parse: a form is its own `form` item under `forms:`, bound
  * by `object`. The suites below keep the form bodies they always judged and
  * lay each out as that item, the way the 19 conversion moves it: named
- * `OBJECT.KEY` after the slot that held it (the default `form` slot is
- * `default`), its `data` binding lifted to `object`.
+ * `OBJECT.KEY` after the slot that held it (the default slot is `form`, as
+ * the parse's prescription names it), its `data` binding lifted to `object`.
  */
 function formItems(object: string, slots: { form?: AnyRec; formViews?: Record<string, AnyRec> } = {}): AnyRec {
   const item = (key: string, body: AnyRec): AnyRec => {
@@ -83,7 +83,7 @@ function formItems(object: string, slots: { form?: AnyRec; formViews?: Record<st
     return { name: `${object}.${key}`, object, ...rest };
   };
   const forms = [
-    ...(slots.form ? [item('default', slots.form)] : []),
+    ...(slots.form ? [item('form', slots.form)] : []),
     ...Object.entries(slots.formViews ?? {}).map(([key, body]) => item(key, body)),
   ];
   return forms.length > 0 ? { forms } : {};
