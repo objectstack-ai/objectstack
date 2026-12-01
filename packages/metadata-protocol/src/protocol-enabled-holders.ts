@@ -76,10 +76,11 @@ export type EnvironmentReadOutcome =
  * door). A disabled package holds no name, so the holders are the enabled
  * packages that read answers with:
  *
- *  - it serves an item bound to an enabled package (its `packageId`: a
- *    package that holds the name through a stored row the registry has not
- *    read): `_env` is refused `not-held-by-qualifier` naming that package,
- *    as for any name a package holds and the environment does not;
+ *  - it serves an item bound to an enabled package (its `packageId`, or the
+ *    item's `_packageId` a draft read stamps: a package that holds the name
+ *    through a stored row or draft the registry has not read): `_env` is
+ *    refused `not-held-by-qualifier` naming that package, as for any name a
+ *    package holds and the environment does not;
  *  - it refuses naming packages (its own package-scoped refusal): `_env` is
  *    refused naming the enabled ones among them;
  *  - `undefined` otherwise (an item no enabled package holds, or a failure
@@ -103,8 +104,11 @@ export function environmentReadRefusalOf(
             const refusal = packageScopedRefusalOf(outcome.error);
             named = (refusal?.candidates ?? []).flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : []));
         } else {
-            const served = outcome.answer as { item?: unknown; packageId?: unknown } | null | undefined;
-            named = served?.item != null && typeof served.packageId === 'string' && served.packageId !== '' ? [served.packageId] : [];
+            // The plain read states its holder as `packageId`; the draft reads
+            // stamp it on the item only (`_packageId`).
+            const served = outcome.answer as { item?: { _packageId?: unknown } | null; packageId?: unknown } | null | undefined;
+            const holder = served?.item == null ? undefined : served.packageId ?? served.item._packageId;
+            named = typeof holder === 'string' && holder !== '' ? [holder] : [];
         }
         const enabled = [...new Set(named)].filter((id) => !countsNothing(id)).sort();
         if (enabled.length === 0) return undefined;

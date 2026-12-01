@@ -2059,14 +2059,45 @@ describe('[#32183] a name only a disabled package holds, at an address that neit
     expect(JSON.stringify(answer ?? null)).not.toContain('pair fr-FR');
   });
 
-  it('[#33385, row 17 / R4-B2] X disabled: `_env` at that member refuses naming X, MARKED as a name only disabled packages hold, and the read naming no package withholds it, so each door answers 404', async () => {
+  // [#38753, #32354] FROM (`main` 8338d070) the marked refusal named X
+  // (`candidates: [X]`) TO naming no package: a disabled package holds no
+  // name and is never named. The doors answer the read naming no package's
+  // 404 here, as before.
+  it('[#33385, row 17 / R4-B2; #38753] X disabled: `_env` at that member is refused MARKED as a name only disabled packages hold, naming no package, and the read naming no package withholds it, so each door answers 404', async () => {
     registry.disablePackage(X);
     const err = await refusalOf(() => served.admitEnvironmentQualifier({ type: 'email_template', name: 'welcome', member: 'fr-FR' }));
-    expect([err.status, err.refusal.reason, err.refusal.candidates]).toEqual([409, 'not-held-by-qualifier', [{ kind: 'package', packageId: X }]]);
+    expect([err.status, err.refusal.reason, err.refusal.candidates]).toEqual([409, 'not-held-by-qualifier', []]);
+    expect(JSON.stringify({ message: err.message, refusal: err.refusal })).not.toContain(X);
     expect((err as unknown as Record<symbol, unknown>)[Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal')]).toBe(true);
     const bare = await served.getMetaItem({ type: 'email_template', name: 'welcome', member: 'fr-FR' } as never);
     expect(bare?.item).toBeUndefined();
     expect(JSON.stringify(bare ?? null)).not.toContain('pair fr-FR');
+  });
+
+  // [#38753, #32354] What the doors answer when the read naming no package
+  // does NOT withhold the name: the marked refusal's judgment restates that
+  // read's answer naming the ENABLED packages it answers with, never X. FROM
+  // (`main` 8338d070) the doors rethrew the refusal naming X.
+  it('[#38753] X disabled: the marked refusal\'s judgment names the enabled package the read naming no package answers with, never X; naming none, it admits', async () => {
+    registry.disablePackage(X);
+    const err = await refusalOf(() => served.admitEnvironmentQualifier({ type: 'email_template', name: 'welcome', member: 'fr-FR' }));
+    const judge = (err as unknown as Record<symbol, unknown>)[Symbol.for('objectstack.metadata-protocol.environmentReadRefusal')] as
+      (outcome: { answer?: unknown; error?: unknown }) => { status: number; refusal: { reason: string; candidates: unknown[] }; message: string } | undefined;
+    expect(typeof judge).toBe('function');
+    const namesY = (restated: ReturnType<typeof judge>, label: string) => {
+      expect([label, restated?.status, restated?.refusal.reason, restated?.refusal.candidates]).toEqual([label, 409, 'not-held-by-qualifier', [{ kind: 'package', packageId: Y }]]);
+      expect(restated?.message, label).not.toContain(X);
+    };
+    // The plain read states its holder as `packageId`; a draft read stamps the item only.
+    namesY(judge({ answer: { item: { name: 'welcome' }, packageId: Y } }), 'plain read');
+    namesY(judge({ answer: { item: { name: 'welcome', _packageId: Y } } }), 'draft read');
+    // The read's own refusal naming X and Y: Y alone.
+    const both = await refusalOf(() => { throw new PackageScopedNameRefusedError({ status: 'refused', reason: 'ambiguous-in-environment', type: 'email_template', name: 'welcome', callerPackageId: null, candidates: [{ kind: 'package', packageId: X }, { kind: 'package', packageId: Y }], message: 'm' }); });
+    namesY(judge({ error: both }), 'refusal');
+    // Naming no enabled package (an item of none, X's own, a failure that is no refusal): admitted.
+    expect(judge({ answer: { item: { name: 'welcome' } } })).toBeUndefined();
+    expect(judge({ answer: { item: { name: 'welcome' }, packageId: X } })).toBeUndefined();
+    expect(judge({ error: new Error('store down') })).toBeUndefined();
   });
 
   it('CONTROL — X enabled: `_env` refuses naming X, unmarked', async () => {
