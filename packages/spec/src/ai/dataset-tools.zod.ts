@@ -233,8 +233,8 @@ export const DatasetNextStepSchema = lazySchema(() => z.object({
   ),
   note: z.string().min(1).describe(
     'The decision in words: finished text in the caller\'s locale, composed by the tool from this answer and never '
-    + 'typed by the model. Besides this answer\'s members it may name one field: the field a term names that a '
-    + 'filtered measure listed here aggregates, which answers that term (ADR-0149 D3, the note of 2026-12-01). The '
+    + 'typed by the model. Besides this answer\'s members it may name, for a term, the field that term names '
+    + 'which a filtered measure listed here aggregates and which answers it (ADR-0149 D3, the note of 2026-12-01). The '
     + 'wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1)',
   ),
 }));
