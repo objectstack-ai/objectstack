@@ -21,7 +21,7 @@
  *
  *   locateReviewOfRecord     the record on this head, on the PR thread or its card
  *   deliveredCardNumber      which card thread a pull request's record may sit on — and `deliveredCardsAtStrongest` every card a tie holds, for a reader that reads them all
- *   readServedTier           the `Served-tier:` line, and `servedTierStands` on it — at the tier its face maps to
+ *   readServedTier           the `Served-tier:` line, and `servedTierStands` on it — at the tier its face maps to; `readDecisionAnalysisTier` the same line on a DECISION ANALYSIS, beside its `Analysed-by:` line (`readAnalysedBy`) — at tier, below it, unreadable or missing
  *   reviewFace / REVIEW_FACES which face made the review owed, and the ONE tier NAME it stands at
  *   reviewScopeHits          the at-tier review's scope floor — `reviewFace`'s `hits`, the record's `Scope:` line
  *   recordCarriesDesignJudgment  whether a face's record carries item ④, the full review's design judgment
@@ -95,6 +95,8 @@ import {
   contractReviewHeadMatch,
   contractReviewRecordReading,
   contractReviewVerdictLines,
+  DECISION_FACET_MARKER,
+  hasDecisionFacetMarker,
   deliveryEvidence,
   deliveryEvidenceNote,
   latestMarkedComment,
@@ -110,6 +112,7 @@ import {
   releaseAnswersClaim,
   SEAT_SIGNATURE_SESSION_SOURCE,
   seatOnDuty,
+  stripMarkdownCode,
   stripSignatureLine,
   yieldedClaimIndexes,
 } from './check-half-states.mjs';
@@ -805,6 +808,70 @@ export function readServedTier(text) {
       : { state: 'unreadable', line: quoteLine(line), stamps };
   }
   return { state: 'missing', stamps: null };
+}
+
+/**
+ * The `Analysed-by:` key line -- the decision analysis's twin of `Reviewed-by:`: WHO wrote the analysis, the second
+ * of the two lines `references/decision-analysis.md` 〈落卡分析模板〉 opens the English analysis with, under its
+ * `Served-tier:` line. Read in this file's one key convention (`keyLineRegex`), never a second.
+ */
+export const ANALYSED_BY_LINE = keyLineRegex('Analysed-by');
+
+/** The value token of an `Analysed-by:` line: a session id or another opaque name, closed on an alphanumeric. */
+const ANALYSED_BY_TOKEN = /^([A-Za-z0-9](?:[A-Za-z0-9_.:@#/-]*[A-Za-z0-9])?)/;
+
+/**
+ * What one text declares about who analysed it. ⛔ A model identifier is the one value the template forbids (「⛔ 不写模型
+ * id」): it reads `unreadable` with NO line quoted, because quoting it back would land the identifier in whatever
+ * prints the reading (`isModelIdentifierToken`). Its value is not otherwise judged: who that is stays human.
+ *
+ * @returns {{ state: 'missing' } | { state: 'unreadable', line: string|null } | { state: 'read', value: string }}
+ */
+export function readAnalysedBy(text) {
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const m = ANALYSED_BY_LINE.exec(line);
+    if (!m) continue;
+    const token = ANALYSED_BY_TOKEN.exec(stripValueDecoration(m[1]));
+    if (token && isModelIdentifierToken(token[1])) return { state: 'unreadable', line: null };
+    return token ? { state: 'read', value: token[1] } : { state: 'unreadable', line: quoteLine(line) };
+  }
+  return { state: 'missing' };
+}
+
+/**
+ * The tier a DECISION ANALYSIS was written at, read off one text (a card body or one comment): the pair
+ * `references/decision-analysis.md` 〈落卡分析模板〉 asks the English analysis to open with.
+ *
+ * ⭐ ONE parser: the `Served-tier:` line is `readServedTier`'s and its verdict `servedTierStands`', at
+ * `CONTRACT_REVIEW_TIER_NAME` -- an analysis has no face, and the template names that one tier as the one an analysis
+ * may be presented at without a re-run. So `at-tier` is exactly what stands a contract review record's line, the
+ * `N/M` stamp control included; `below-tier` is every other readable value (`TIER_DEFAULT` and a broken stamp control
+ * among them); `unreadable` a line no token can be read off; `missing` no line.
+ *
+ * ⭐ What makes a text an ANALYSIS (`analysis`): the four-facet block's marker outside code (the reading the handover
+ * check and `post-stamped.mjs` give it) or an `Analysed-by:` line -- the line no other record carries. A `## Contract
+ * review` record is never one: its `Served-tier:` line is the record's, read by the readers above. The heading is read
+ * outside fences, so an analysis that QUOTES a record in a fence is still an analysis. `carriesLine` is an
+ * analysis that carries either line of the pair: the text a card-level reader takes the line from.
+ *
+ * ⛔ Fenced code is blanked before either line is read (`stripMarkdownCode`, inline spans KEPT, since the template's
+ * own spelling backticks the value): a fence quoting another analysis is citing it, not carrying it.
+ *
+ * @returns {{ state: 'at-tier'|'below-tier'|'unreadable'|'missing', served: object, analysedBy: object,
+ *            analysis: boolean, carriesLine: boolean }}
+ */
+export function readDecisionAnalysisTier(text) {
+  const raw = String(text ?? '');
+  const prose = stripMarkdownCode(raw, { inline: false });
+  const served = readServedTier(prose);
+  const analysedBy = readAnalysedBy(prose);
+  const record = CONTRACT_REVIEW_HEADING_MARKER.test(prose);
+  const analysis = !record && (hasDecisionFacetMarker(stripMarkdownCode(raw)) || analysedBy.state !== 'missing');
+  const state =
+    served.state === 'missing' ? 'missing'
+      : served.state === 'unreadable' ? 'unreadable'
+        : servedTierStands(served, CONTRACT_REVIEW_TIER_NAME) ? 'at-tier' : 'below-tier';
+  return { state, served, analysedBy, analysis, carriesLine: analysis && (served.state !== 'missing' || analysedBy.state !== 'missing') };
 }
 
 /**
@@ -2901,6 +2968,9 @@ const SELF_TEST_BATTERIES = Object.freeze({
   // Raised 22 → 23 with the unedited-paste pin: the shipped `Rule-change-verified: yes` lands nothing.
   '#18701: ONE thread set -- what the template STATES is what the queue guard READS': 23,
   'the `Local-runs:` reading — `none` or ONE named probe, judged when present; an absent line is not re-judged': 12,
+  // The decision analysis's pair: at tier, below it, unreadable, missing (the card's Done-when: present, missing and below-tier).
+  // 18 → 19: an analysis quoting a record in a fence stays an analysis (the record heading read outside fences).
+  '⭐ a decision analysis\'s `Served-tier:` / `Analysed-by:` pair — at tier, below it, unreadable or missing, read with the record\'s own parser; never off a contract review record or out of a fence': 19,
   // Raised 23 → 24 with ③'s SQL push-down check on every face's brief: one pin.
   'the reviewer BRIEF template — the read-only shape a hand-written brief dropped, built in and printed': 24,
   '⭐ B′ with C: the review tier FOLLOWS THE FACE that made it owed — exact, never a floor': 23,
@@ -3405,6 +3475,44 @@ export async function selfTest() {
   t('the unreadable line is quoted back through the shared quoting helper, key included', readLocalRuns(LR('maybe')).line.includes('Local-runs') && readLocalRuns(LR('maybe')).line.includes('maybe'));
   t('the key is ONE regex, built by the one key-line convention — never a second spelling', LOCAL_RUNS_LINE.source === keyLineRegex('Local-runs').source);
   t('prose naming the key mid-sentence is not the line — the declaration is line-initial', readLocalRuns('the Local-runs: line goes here').state === 'missing');
+
+  // -- a decision analysis's tier pair -------------------------------------------
+  //
+  // `references/decision-analysis.md` 〈落卡分析模板〉: the English analysis opens with `Served-tier:` and
+  // `Analysed-by:`. The presenting seat reads the pair before presenting; this is the reading it gets.
+  battery('⭐ a decision analysis\'s `Served-tier:` / `Analysed-by:` pair — at tier, below it, unreadable or missing, read with the record\'s own parser; never off a contract review record or out of a fence');
+  const DA_SESSION = 'session_01AnalysisFixture9Qx';
+  const DA = (served, by = `\`${DA_SESSION}\``, marker = DECISION_FACET_MARKER) => [
+    'repo:objectstack@os-example · os-example · session_01AnalysisFixture9Qx',
+    '## 维护者速读',
+    '- 问题:一句话。',
+    '',
+    ...(served === null ? [] : [`Served-tier: ${served}`]),
+    ...(by === null ? [] : [`Analysed-by: ${by}`]),
+    '',
+    'Background prose.',
+    ...(marker === null ? [] : ['', marker, '- ① 项目长远合理性:不扩大特例。']),
+  ].join('\n');
+  const da = (text) => readDecisionAnalysisTier(text);
+  t('⭐ PRESENT at tier — the pair reads, the line stands, and the text is an analysis that carries it', (() => { const r = da(DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)); return r.state === 'at-tier' && r.analysedBy.state === 'read' && r.analysedBy.value === DA_SESSION && r.analysis && r.carriesLine; })());
+  t('…with the stamp control the records carry, read and judged the same way', da(DA(`12/12 \`${CONTRACT_REVIEW_TIER_NAME}\``)).state === 'at-tier');
+  t('⭐ BELOW TIER — `TIER_DEFAULT` reads, and is not at tier', (() => { const r = da(DA(`\`${TIER_DEFAULT_NAME}\``)); return r.state === 'below-tier' && r.served.value === TIER_DEFAULT_NAME && r.carriesLine; })());
+  t('⛔ BELOW TIER — the tier name over a control that is not total is 回退证据, not at tier', da(DA(`3/9 \`${CONTRACT_REVIEW_TIER_NAME}\``)).state === 'below-tier');
+  t('⛔ BELOW TIER — a prefix of the name, or the name with a suffix, is not the name: EXACT, as on a record', da(DA(CONTRACT_REVIEW_TIER_NAME.split('_')[0])).state === 'below-tier' && da(DA(`${CONTRACT_REVIEW_TIER_NAME}_X`)).state === 'below-tier');
+  t('⭐ MISSING — an analysis (the facet marker) with no `Served-tier:` line reads `missing`, and carries no line', (() => { const r = da(DA(null, null)); return r.state === 'missing' && r.analysis && !r.carriesLine; })());
+  t('…while one with its `Analysed-by:` line alone carries half the pair: `missing`, but the line is THERE to name', (() => { const r = da(DA(null)); return r.state === 'missing' && r.carriesLine && r.analysedBy.state === 'read'; })());
+  t('⛔ UNREADABLE — a count with no tier after it declares no tier, never a reading', da(DA('75/75')).state === 'unreadable' && da(DA('')).state === 'unreadable');
+  t('⭐ ONE parser: the `Served-tier:` reading IS `readServedTier`\'s on the same text, and its verdict `servedTierStands`\'', (() => { const text = DA(`7/7 \`${CONTRACT_REVIEW_TIER_NAME}\``); return JSON.stringify(da(text).served) === JSON.stringify(readServedTier(text)) && servedTierStands(readServedTier(text)); })());
+  t('…and the `Analysed-by:` key is built by the one key-line convention, never a second spelling', ANALYSED_BY_LINE.source === keyLineRegex('Analysed-by').source);
+  t('⛔ NOT AN ANALYSIS — a `Served-tier:` line with neither the facet marker nor an `Analysed-by:` line carries nothing', (() => { const r = da(DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``, null, null)); return r.state === 'at-tier' && !r.analysis && !r.carriesLine; })());
+  t('⛔ a `## Contract review` record is never an analysis, whatever it carries — its line is the record\'s', (() => { const r = da(`## Contract review\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\`\nAnalysed-by: x\n${DECISION_FACET_MARKER}\n\n**VERDICT: PASS**`); return !r.analysis && !r.carriesLine; })());
+  t('⭐ …while an analysis QUOTING a record in a fence stays an analysis, its own line read — the heading is read outside fences', (() => { const r = da(`${DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)}\n\n\`\`\`\n## Contract review\nServed-tier: \`${TIER_DEFAULT_NAME}\`\n\`\`\``); return r.analysis && r.state === 'at-tier'; })());
+  t('⛔ a FENCE quoting another analysis\'s pair and block is a citation: nothing read, no analysis', (() => { const r = da(`A note.\n\n\`\`\`\n${DA(`\`${CONTRACT_REVIEW_TIER_NAME}\``)}\n\`\`\`\n`); return r.state === 'missing' && r.analysedBy.state === 'missing' && !r.analysis; })());
+  t('⛔ …and the marker inside an inline span is a quotation too, the reading the handover check gives it', da(`See the \`${DECISION_FACET_MARKER}\` block.\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``).analysis === false);
+  t('decoration reads on `Analysed-by:` as on `Reviewed-by:` — a bulleted, bolded key and a backticked value', readAnalysedBy(`- **Analysed-by:** \`${DA_SESSION}\`, the decision thread`).value === DA_SESSION && readAnalysedBy(`> Analysed-by: ${DA_SESSION}.`).value === DA_SESSION);
+  t('⛔ a model identifier on `Analysed-by:` reads `unreadable` and is NEVER quoted back — the template forbids it', (() => { const r = readAnalysedBy(`Analysed-by: \`${CONTRACT_REVIEW_TIER}\``); return r.state === 'unreadable' && r.line === null && !JSON.stringify(r).includes(CONTRACT_REVIEW_TIER) && readAnalysedBy('Analysed-by: claude-example-9-9').state === 'unreadable'; })());
+  t('an empty `Analysed-by:` is started-and-unreadable and quoted through the shared helper; no line is `missing`', readAnalysedBy('Analysed-by:').state === 'unreadable' && readAnalysedBy('Analysed-by:').line.includes('Analysed-by') && readAnalysedBy('no line').state === 'missing');
+  t('the line is read anywhere in the text, as on a record — the template asks the AUTHOR for the top', da(`${DA(null, null)}\n\nServed-tier: \`${CONTRACT_REVIEW_TIER_NAME}\``).state === 'at-tier');
 
   // -- the `Contract-review-handoff:` line --------------------------------------
   //
@@ -4198,7 +4306,8 @@ export async function selfTest() {
       + 'floor read off `hits` onto the `Scope:` line and into the brief, `--paths` included; the pure-regeneration carry and the prose-only carry decided on committed trees in '
       + 'every direction; the copyable template, per face, driven back through the '
       + 'locator and printed by `--template`; the `Local-runs:` reading — none, one named probe, absent not re-judged, '
-      + 'unreadable refused; the reviewer brief printed by `--brief-template` with its read-only shape; the mailbox '
+      + 'unreadable refused; a decision analysis\'s `Served-tier:` / `Analysed-by:` pair — at tier, below it, unreadable, missing, '
+      + 'with the record\'s own parser, never off a contract review record or out of a fence; the reviewer brief printed by `--brief-template` with its read-only shape; the mailbox '
       + 'doorbell — `To: <seat>` then each of the table\'s keys read, the table named both ways in the protocol text and printed by `--mailbox-keys`, and a key with no `To:`, a `To:` naming a login, free text, an acknowledgement, '
       + 'a key outside the table, a second line and an over-long line refused; the knock signature listing — `listed` only for a session the seat it names lists on its held post (`Successor-of:` included), its open mailbox opening or its open newest claim\'s `Thread session:` line (one spelling; released, superseded and closed claims drop), a copied signature line `listed` too (consistency, never proof), a maintainer\'s knock exempt, everything else `unverified seat signature` and failing closed; the review claim line — read signed and unsigned, '
       + 'spelled verbatim in the rule text, lapsing on a moved head or after two hours, the earliest live claim holding; the review hold '

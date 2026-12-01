@@ -167,7 +167,9 @@ describe('ObjectHooksPanel — the AI assistant\'s pending draft of a hook (obje
     // The published row is what the list and the open hook hold now.
     expect(await screen.findAllByText('Guard', undefined, { timeout: 8000 })).not.toHaveLength(0);
     await waitFor(() => expect(screen.queryByTestId('studio-ai-draft-notice')).toBeNull());
-    expect(screen.queryByText('Guard (AI)')).toBeNull();
+    // objectstack#38877 — the list row turns "Guard" one commit before the open
+    // hook is re-buffered by its install effect, so the AI label is waited out.
+    await waitFor(() => expect(screen.queryAllByText('Guard (AI)')).toHaveLength(0), { timeout: 8000 });
   });
 
   it('discard over an unsaved edit asks first; declined, the draft and the edit stay', async () => {
