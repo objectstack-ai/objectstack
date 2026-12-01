@@ -31,6 +31,8 @@ import React from 'react';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { registerAllFields } from '@object-ui/fields';
+// The console chain reaches `@objectstack/lint` behind a dynamic import; pay its first load at collection.
+import '@objectstack/lint';
 
 registerAllFields();
 
