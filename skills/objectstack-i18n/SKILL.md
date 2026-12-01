@@ -77,7 +77,7 @@ bundles; delete it and the shipped value returns.
 objects.{object}: label, pluralLabel, description
   fields.{field}: label, help, placeholder, options.{value}, inlineTitle, relatedListTitle
   _views.{view}: label, description, title, emptyState.{title,message},
-    submitBehavior.{title,message}, bulkActions.{def}
+    submitBehavior.{title,message}, bulkActions.{bulkActionDefs_name}
   _actions.{action}: label, description, confirmText, submitText, cancelText,
     successMessage, disabledReason, params.{param}(.options.{value}),
     outcomeMessages.{outcome}, resultDialog.{title,description,acknowledge},
@@ -118,8 +118,8 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   (`reports.showcase_task_overview.blocks.open_block.label`); a `books` group by its stable
   `key`, never its position (`books.crm_manual.groups.getting_started.label`); its pages
   localize through `doc.translations`.
-- A flow step is keyed under `approvals` (approval), `screens` (screen) or `nodes` (any
-  other). `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
+- A flow step is keyed under `approvals`, `screens` or `nodes` (any other kind).
+  `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
 
 ## Traps
