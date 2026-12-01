@@ -307,7 +307,12 @@ jobs:
               npx --yes "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt --prod --token="$VERCEL_TOKEN" \
               2>&1 >"$url_file" | tee "$err_file" >&2 || status=${PIPESTATUS[0]}
             elapsed=$(( $(date +%s) - started ))
-            url=$(grep -E '^https://' "$url_file" | tail -n 1 || true)
+            # Anything on stdout means the CLI reached `created` (it prints
+            # nothing else there); `url` is the address it printed, for the
+            # messages and the step output.
+            created=""
+            if grep -q '[^[:space:]]' "$url_file"; then created=yes; fi
+            url=$(grep -oE 'https://[^[:space:]]+' "$url_file" | tail -n 1 || true)
             # The CLI's fatal error lines; warnings it carries on past are not
             # among them.
             fatal=$(grep -E '^(Error|TypeError): ' "$err_file" || true)
@@ -320,8 +325,9 @@ jobs:
               fi
               exit 0
             fi
-            if [ -n "$url" ]; then
+            if [ -n "$created" ]; then
               # A deployment exists: see the header. Never retried.
+              url=${url:-$(grep -m1 '[^[:space:]]' "$url_file")}
               reason=${first_fatal:-no error line}
               if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then reason="stopped by the ${ATTEMPT_LIMIT} attempt cap"; fi
               echo "url=${url}" >> "$GITHUB_OUTPUT"
@@ -334,10 +340,10 @@ jobs:
             fi
             if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
               cause="stopped by the ${ATTEMPT_LIMIT} attempt cap, exit ${status}"
-            elif line=$(printf '%s\n' "$fatal" | grep -m1 -E "$transient"); then
+            elif line=$(grep -m1 -E "$transient" <<<"$fatal"); then
               cause="${line}"
             else
-              first=$(printf '%s\n' "$fatal" | grep -m1 . || tail -n 1 "$err_file" || true)
+              first=$(grep -m1 . <<<"$fatal" || tail -n 1 "$err_file" || true)
               echo "::error::vercel deploy failed (exit ${status}) before printing a deployment URL, with an error that is not a connection failure, so it is not retried: ${first:-no stderr}"
               exit 1
             fi
