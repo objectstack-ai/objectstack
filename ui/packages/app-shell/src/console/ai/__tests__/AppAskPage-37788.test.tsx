@@ -71,6 +71,8 @@ vi.mock('../AiChatPage', () => ({
 
 import { AppAskPage } from '../AppAskPage';
 import { getAppComponent } from '../../../services/componentRegistry';
+import { FavoritesProvider, useFavorites, type FavoriteItem } from '../../../context/FavoritesProvider';
+import { conversationFavoritePage } from '../../../layout/conversationFavorites';
 
 function appWith(params?: Record<string, unknown>) {
   return {
@@ -535,5 +537,43 @@ describe('AppAskPage full window (objectstack#38454)', () => {
     expect(await screen.findByTestId('app-ask-page-restore-failed')).toBeInTheDocument();
     expect(screen.queryByTestId('app-ask-page-actions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('chat-dock-body')).not.toBeInTheDocument();
+  });
+});
+
+describe('AppAskPage favourite reopens on the page (objectstack#38454)', () => {
+  const P1 = { id: 'p1', title: 'Leave policy', agentId: 'ask', createdAt: '2026-11-26T10:00:00Z', updatedAt: '2026-11-26T10:00:00Z', metadata: { activePackageId: PKG } };
+  let favorites: FavoriteItem[] = [];
+  function FavoritesProbe() {
+    favorites = useFavorites().favorites;
+    return null;
+  }
+
+  it("the page's ☆ stores the page's own ?c= address, which the sidebar follows back here", async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: [P1], hasMore: false });
+      if (url.endsWith('/conversations/p1')) return jsonResponse({ messages: [{ id: 'm1', role: 'user', content: 'hi' }], ...P1 });
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+    render(
+      <MemoryRouter initialEntries={['/apps/brightrule/component/ai/chat?c=p1']}>
+        <FavoritesProvider>
+          <Routes>
+            <Route path="/apps/:appName/component/ai/chat" element={<AppAskPage />} />
+          </Routes>
+          <FavoritesProbe />
+        </FavoritesProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTestId('chat-dock-favorite'));
+    await waitFor(() => expect(favorites).toHaveLength(1));
+    expect(favorites[0]).toMatchObject({
+      id: 'conversation:p1',
+      type: 'conversation',
+      conversationId: 'p1',
+      agent: 'ask',
+      href: '/apps/brightrule/component/ai/chat?c=p1',
+    });
+    expect(conversationFavoritePage(favorites[0])).toBe('/apps/brightrule/component/ai/chat?c=p1');
   });
 });
