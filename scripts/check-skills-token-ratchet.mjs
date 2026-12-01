@@ -620,7 +620,31 @@ export const CEILINGS = new Map([
   // 30020 bytes, so the LANDED priced text is 29993 -> ceil(29993 / 4) = 7499;
   // the row moves +10, the measured remainder only. Pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(29993 / 4)
-  ['skills/objectstack-ai/SKILL.md', 7499],
+  // 7499 -> 2242 (#34770): the entry becomes a router. It keeps four first checks, one
+  // type-checked skill and one type-checked knowledge source, the traps that parse and then do
+  // nothing or the wrong thing (a tool record that runs nothing, an opted-in action that is no
+  // tool, `confirmText` taken for a gate, `confirm` sent to `run_action`, a pending answer retried, a script deciding a pending
+  // item, a `file` field indexed for its text, a gate on the action with no lock on the state)
+  // and a routing list. The headings three other bundle files point at by name stay: Actions as
+  // AI Tools, MCP (the elicitation outcomes), Common Pitfalls. Nothing MOVED:
+  // `references/context-packs.md` takes context-pack text only and already held all of it (row
+  // below, untouched), so the rest is CUT behind what already says it: the contract
+  // (`ai/skill.zod.ts`, `ai/tool.zod.ts`, `ai/knowledge-source.zod.ts`, `ai/agent.zod.ts`, whose
+  // strict shapes refuse a wrong or retired key with the key to write, and the confirmation
+  // contract in `contracts/ai-service.ts`), `os validate` (`ai-skill-tool-unresolved`,
+  // `agent-authoring-withdrawn`, the `knowledge-source-*` rules), the MCP door's own tool
+  // descriptions, or the published AI pages. The two additions of 2026-12-01 above stay as one
+  // clause each: mounted is not enabled (held sources, `os knowledge status`), and an app that
+  // cuts its own passages indexes the child records with `documentBy`; the `documentBy` row and
+  // the rest of the held paragraph are the contract's docblock and the published knowledge
+  // page's. No row rises and no row is added. The file is 30020 bytes (29993 priced) -> 8995
+  // (8968 priced) -> 2242 tokens, pinned AT the measurement; the sum of all ceilings falls by
+  // the same 5257. (The review round put back that `confirmText` gates no AI call and that the
+  // pending answer is every AI door's, paid by wording cuts: 8997 -> 8995.)
+  // Authority: the ruling of record that orders the entry file down to router size, decision
+  // record #34691 S3 = A.
+  //   ceil(($(wc -c < skills/objectstack-ai/SKILL.md) - 27) / 4) == ceil(8968 / 4)
+  ['skills/objectstack-ai/SKILL.md', 2242],
   // -12 (was 6331): the `http.server` decision-table row dropped a trailing
   // clause that taught `contributes.routes` as a key that "parses but serves
   // nothing". The key is retired — an authored entry is now REFUSED, carrying
