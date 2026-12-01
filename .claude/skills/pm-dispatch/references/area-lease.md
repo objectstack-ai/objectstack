@@ -32,7 +32,7 @@
   - `Pre-claim lane:` 所改路径的 `domain:*`(只记文件归属),点名依据路径;交出只照留道行闭集。
   - `Pre-claim deps:` 卡点名的 `Blocked-by:`、「after #N」逐个已合;热文件照下文重叠检查。
   - `Prior rulings read:` 照 `decision-analysis.md`;grep `docs/adr/**`、链卡(⛔ 行在内)与反向 pin 测试;记录冲突,或路线改门的可见行为超出本卡裁决,同作不过。
-- 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后,3 补前提重跑。
+- 重叠检查:认领前与每次推前跑 `overlap-check.mjs`;exit 1 排所列 PR 后(拆分 PR 除外),3 补前提重跑。
 - 认领加宽:补 `Claim amendment` 前重跑 `check-handover.mjs --inflight --paths=PATH[,PATH…] --card=N`(只填新增文件与本卡号);无交即补;撞他人认领 ⇒ 该部分排其后(`Notify: serial`)或拆成带 `Blocked-by:` 的卡,⛔ 不越过;拆分认领 ⛔ 不挡 p1/p2 卡,拆分让行。
 - 认领照 `execution-duties.md` 派发原子对与〈定档〉,`Claim:` 带 `Area: <区>` 行。
 - 认领后回读(SKILL.md 标签写四步)只查 `pm:dispatched` 与 assignee,缺即重挂;首推即开 draft PR。
@@ -55,7 +55,7 @@
 - 卡碰租约外文件 ⇒ 区交席位;席三选一:扩区;该区只认领此卡(文件级 `File surface:`,`check-handover.mjs --inflight` 复查);转他席。⛔ 不呈维护者、不起评审,只留否决窗口。
 - 租约外是共享热文件(如 `packages/core`)⇒ 默认逐卡认领、租约路径不动。
 - 两卡排同一超 2,000 行源文件 ⇒ 席立其纯移动拆分卡,`Blocked-by:` 同文件 p1/p2 卡与其上 open PR,余卡排其后;严重拖累车队效率须即拆者,席写实测代价呈维护者;拆分 PR 连上限登记 `facade-delegation-registry.json`。
-- 仅呈维护者选项组过独立评审(档位照 `decision-analysis.md`),多卡一批;席自裁 ⛔ 不起评审、自读码;均带 `Prior rulings read:` 行,开工前呈 ⛔ 不在施工中途。
+- 仅呈维护者选项组过独立评审(档位照 `decision-analysis.md`),多卡一批;席自裁 ⛔ 不起评审,自读码。均带 `Prior rulings read:` 行,开工前呈 ⛔ 不在施工中途。
 - 席信箱只收:待裁、待落地受管 PR、跨区冲突、阻塞、交接完成;安全照 `security-findings.md`。
 - 线程约 150k 即在干净点轮换,⛔ 不在 L1/L2 中途;交接写 `/mnt/project-files/<席>/handover-<区>.md`。
 - 省耗:跨线程只传指针;⛔ 不减 dev。
