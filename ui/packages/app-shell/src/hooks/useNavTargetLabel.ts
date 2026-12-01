@@ -51,6 +51,24 @@
  * A target with no label answers `undefined` — the renderer then falls through
  * the spec's ladder and, at the bottom, to the target's machine name.
  *
+ * ## One resolver answers as of the render that made it (objectstack#38835)
+ *
+ * The sidebar's rows are memoised (`@object-ui/layout`'s `sameRowAnswers`,
+ * objectstack#37575) and compare a new resolver with the previous one by what
+ * each answers for the row, asked when the comparison runs. The reads above
+ * are live: the provider's object scopes are refs, so the previous resolver,
+ * asked after a by-name read landed, answered the label that read just brought
+ * — the same as the new resolver. The comparison then found nothing changed,
+ * and a row first drawn while the read was on the wire kept the object's
+ * machine name until something else re-rendered it. Deep links into an app's
+ * object page met it most of the time.
+ *
+ * So each resolver keeps the first answer it gives for a target and gives it
+ * again: the previous resolver answers what its render drew, and a landing
+ * (which bumps the metadata value, and with it makes a new resolver) is a
+ * change the comparison sees. Nothing outlives the resolver, so nothing is
+ * kept across metadata versions.
+ *
  * The app's report index (`reportIndex`, a `report` entry with no
  * `reportName`, objectstack#27525) is named by no metadata record: it answers
  * the console's own wording for that page, `sidebar.allReports`, the text the
@@ -203,8 +221,10 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   const { language, t } = useObjectTranslation();
   const drafts = useContext(DraftTargetLabels);
 
-  return useMemo<NavTargetLabelResolver>(
-    () => (target: NavLabelTarget) => {
+  return useMemo<NavTargetLabelResolver>(() => {
+    // objectstack#38835 — this resolver's answers, by target: see the module comment.
+    const answered = new Map<string, string | undefined>();
+    const answer = (target: NavLabelTarget): string | undefined => {
       switch (target.kind) {
         case 'object': {
           const objects = byName ? readObjectsByName(metadata, [target.objectName]) : metadata.objects;
@@ -249,7 +269,27 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
         default:
           return undefined;
       }
-    },
-    [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, language, t, drafts],
-  );
+    };
+    return (target: NavLabelTarget) => {
+      const key = targetKey(target);
+      if (answered.has(key)) return answered.get(key);
+      const text = answer(target);
+      answered.set(key, text);
+      return text;
+    };
+  }, [metadata, byName, readItemsByName, bundledReads, objectLabel, viewLabel, dashboardLabel, language, t, drafts]);
+}
+
+/** One key per target a resolver is asked about. */
+function targetKey(target: NavLabelTarget): string {
+  switch (target.kind) {
+    case 'object':
+      return `object/${target.objectName}`;
+    case 'view':
+      return `view/${target.objectName}/${target.viewName}`;
+    case 'dashboard':
+      return `dashboard/${target.dashboardName}`;
+    default:
+      return target.kind;
+  }
 }
