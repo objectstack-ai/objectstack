@@ -353,6 +353,17 @@ export const UNPROVEN_OPERATOR_TEXT: Readonly<Record<UnprovenEnd, string>> = {
  */
 export const INDEX_NOT_PROVEN_CODE = 'KNOWLEDGE_REBUILD_REQUIRED';
 
+/**
+ * What one search hands one adapter instance that has `embedQuery`
+ * (ADR-0161, the dated note of 2026-12-01 under K8): `queryVector` is the
+ * function handed as `AdapterSearchOptions.queryVector` on every `search`
+ * call to that instance in the search, made by the round's first call to it
+ * ({@link KnowledgeService.searchRound}).
+ */
+export interface SearchQuestion {
+  queryVector?: () => Promise<readonly number[]>;
+}
+
 export interface SearchTarget {
   source: KnowledgeSource;
   /**
@@ -365,13 +376,11 @@ export interface SearchTarget {
         adapterId: string;
         adapter: IKnowledgeAdapter;
         /**
-         * The question's vector for this search, shared by every source the
-         * search binds to this adapter: filled by the first round that needs it
-         * (`IKnowledgeAdapter.embedQuery`) and handed to every later call as
-         * `AdapterSearchOptions.queryVector`. Absent: the adapter has no
-         * `embedQuery`, or the source's mode embeds nothing (`keyword`).
+         * The slot of this adapter instance for this search, shared by every
+         * source the search binds to the instance and by both rounds.
+         * Absent: the adapter has no `embedQuery`.
          */
-        question?: { vector?: Promise<number[]> };
+        question?: SearchQuestion;
       }
     | { refusal: Omit<KnowledgeSearchRefusal, 'sourceId'> | undefined };
   organizationIds?: string[];

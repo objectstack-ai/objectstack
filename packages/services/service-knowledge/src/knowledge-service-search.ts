@@ -62,6 +62,7 @@ import {
   SEARCH_FIRST_ROUND_FACTOR,
   SEARCH_FRESHNESS_ROUNDS,
   SEARCH_REFILL_FACTOR,
+  type SearchQuestion,
   type SearchTarget,
   UNMOUNTED_ADAPTER_CODE,
   UNPROVEN_CALLER_TEXT,
@@ -764,11 +765,12 @@ export async function planSearches(
   // The settings page's chunk target, read at most once for the whole search.
   let target: Promise<number | undefined> | undefined;
   const chunkTarget = (): Promise<number | undefined> => (target ??= this.readChunkTarget());
-  // The question is embedded once a search per adapter that can embed it for
-  // the service (`embedQuery`): one slot per adapter, shared by its sources and
-  // by both rounds, filled by the first call that needs it ({@link searchRound}).
-  const questions = new Map<IKnowledgeAdapter, { vector?: Promise<number[]> }>();
-  const questionFor = (adapter: IKnowledgeAdapter): { vector?: Promise<number[]> } => {
+  // One slot per adapter instance that has `embedQuery`, shared by every
+  // source the search binds to it and by both rounds: it holds the one
+  // function the search hands that instance as `queryVector`
+  // ({@link searchRound}; ADR-0161, the dated note of 2026-12-01 under K8).
+  const questions = new Map<IKnowledgeAdapter, SearchQuestion>();
+  const questionFor = (adapter: IKnowledgeAdapter): SearchQuestion => {
     let slot = questions.get(adapter);
     if (slot === undefined) questions.set(adapter, (slot = {}));
     return slot;
@@ -841,8 +843,8 @@ export async function planSearches(
       binding: {
         adapterId,
         adapter,
-        // A `keyword` search makes no query vector, so nothing is embedded for it.
-        ...(typeof adapter.embedQuery === 'function' && retrieval.mode !== 'keyword' ? { question: questionFor(adapter) } : {}),
+        // Whether a call embeds is the adapter's to decide, never judged here.
+        ...(typeof adapter.embedQuery === 'function' ? { question: questionFor(adapter) } : {}),
       },
       fingerprint: plan.index.fingerprint,
       ...(proveIndex === true ? { verifyHits: true as const } : {}),
@@ -927,6 +929,20 @@ export async function unprovenIndex(plan: IndexPlan): Promise<{ why: string; end
 }
 
 /**
+ * The function one search hands one adapter instance as
+ * `AdapterSearchOptions.queryVector` (ADR-0161, the dated note of 2026-12-01
+ * under K8): its first call runs `embed`, the instance's `embedQuery` for the
+ * search's query; every later call answers the same promise, a rejected one
+ * too. A rejection is `embedQuery`'s own error, never wrapped, and reaches the
+ * adapter that asked; nothing here reads the vector.
+ */
+function memoisedQuestion(embed: () => Promise<readonly number[]>): () => Promise<readonly number[]> {
+  let vector: Promise<readonly number[]> | undefined;
+  // `async` turns a synchronous throw of `embed` into the same rejected promise.
+  return () => (vector ??= (async () => embed())());
+}
+
+/**
  * One round of {@link search}: ask each source's adapter for `ask(source)`
  * hits. Answers, per source that answered, the hits it serves and how many
  * the adapter returned (`answered`, before a hit naming another source or
@@ -967,18 +983,17 @@ export async function searchRound(
       continue;
     }
     const { adapterId, adapter, question } = binding;
-    try {
-      // The question's vector, embedded by the first call of this search that
-      // needs it and handed to every later one, the refill included. Not for a
-      // search that ranks nothing (an empty organization set, a scope with no
-      // ids), which the adapter answers without embedding. A throw here is
-      // refused below exactly as a throw from `search` is.
-      const ranksNothing =
-        organizationIds?.length === 0 || (scope !== undefined && !scope.some((term) => term.ids.length > 0));
-      const embedQuery = adapter.embedQuery;
-      const queryVector = question === undefined || embedQuery === undefined || ranksNothing
+    // The one function this search hands this instance, made by its first
+    // call: the adapter calls it where it embeds the query, after its own
+    // refusals, so a failed embed is the adapter's throw and is refused below
+    // as any throw from `search` is (ADR-0161, the dated note of 2026-12-01
+    // under K8).
+    const embedQuery = adapter.embedQuery;
+    const queryVector =
+      question === undefined || embedQuery === undefined
         ? undefined
-        : await (question.vector ??= embedQuery.call(adapter, query));
+        : (question.queryVector ??= memoisedQuestion(() => embedQuery.call(adapter, query)));
+    try {
       const hits = await adapter.search(query, {
         source,
         topK: ask(source),
