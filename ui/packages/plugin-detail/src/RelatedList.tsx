@@ -3986,6 +3986,24 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     },
     [tabSummaries, patchTabConditions],
   );
+  /**
+   * objectstack#38895 — the fields the enlarged grid's phone card reads
+   * (`cardFields`): the list this relationship declares, as this list draws
+   * it — its `relatedListColumns`, else the child's `highlightFields`
+   * (ADR-0035 §3/§4) — through the same gates as the columns, so never the
+   * key back to the page's own record. Without either declaration the card
+   * keeps the grid's shown columns, which are this list's columns already.
+   */
+  const declaresCardList = (Array.isArray(columns) && columns.length > 0)
+    || (Array.isArray((objectSchema as { highlightFields?: unknown } | undefined)?.highlightFields)
+      && ((objectSchema as { highlightFields: unknown[] }).highlightFields.length > 0));
+  const cardFieldsKey = declaresCardList
+    ? effectiveColumns.map((c: any) => c.accessorKey || columnIdentity(c)).filter(Boolean).join(',')
+    : '';
+  const cardFields = React.useMemo(
+    () => (cardFieldsKey === '' ? undefined : cardFieldsKey.split(',')),
+    [cardFieldsKey],
+  );
   const enlargedGridHost = React.useMemo(() => {
     if (!enlargedGrid) return undefined;
     const heldBefore = currentPage * (effectivePageSize || 0);
@@ -3998,10 +4016,13 @@ export const RelatedList: React.FC<RelatedListProps> = ({
     // tab's own query), and selection with the floating bar (bulk delete).
     // One growing window, no pager: `data` is every row loaded so far and
     // `rowCount` the match total, which the footer leads with.
-    const cardFace = previewFace ? { cardFace: true } : {};
+    const cardHost = {
+      ...(previewFace ? { cardFace: true } : {}),
+      ...(cardFields ? { cardFields } : {}),
+    };
     if (tabList) {
       return {
-        ...cardFace,
+        ...cardHost,
         manualPagination: true,
         rowCount: total ?? sortedData.length,
         page: 1,
@@ -4023,7 +4044,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       };
     }
     return {
-      ...cardFace,
+      ...cardHost,
       manualPagination: true,
       rowCount,
       page: currentPage + 1,
@@ -4036,7 +4057,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
       ...(onRowDelete ? { onDelete: handleDeleteRow } : {}),
       ...(writeTabColumnState ? { onColumnStateChange: writeTabColumnState } : {}),
     };
-  }, [writeTabColumnState, enlargedGrid, windowed, total, currentPage, effectivePageSize, relatedData.length, hasMore, sortedData.length, paginatedData.length, activeSort, handleTableSort, objectSchema, onRowEdit, onRowDelete, handleDeleteRow, tabList, tabRecordCountLead, pickTabSummary, tabFindParams, handleBulkDeleteRows, tabBulkDelete, previewFace]);
+  }, [writeTabColumnState, enlargedGrid, windowed, total, currentPage, effectivePageSize, relatedData.length, hasMore, sortedData.length, paginatedData.length, activeSort, handleTableSort, objectSchema, onRowEdit, onRowDelete, handleDeleteRow, tabList, tabRecordCountLead, pickTabSummary, tabFindParams, handleBulkDeleteRows, tabBulkDelete, previewFace, cardFields]);
 
   // objectstack#35601 — a stateful child (tasks) is grouped by its status on
   // the related tab: open groups first, completed last (`statusGroupsOf`).

@@ -54,5 +54,6 @@ stay there).
 - [Package Lifecycle](package-lifecycle.md) — `packages/spec/src/api/package-lifecycle.zod.ts`
 - [Push Delivery](push-delivery.md) — `packages/spec/src/api/push-delivery.zod.ts`
 - [Push Relay](push-relay.md) — `packages/spec/src/api/push-relay.zod.ts`
+- [Record Lock](record-lock.md) — `packages/spec/src/api/record-lock.zod.ts`
 - [Record Page](record-page.md) — `packages/spec/src/api/record-page.zod.ts`
 - [Sortability](sortability.md) — `packages/spec/src/api/sortability.zod.ts`

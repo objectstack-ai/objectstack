@@ -362,3 +362,56 @@ describe('conversation favourites count against the content cap (objectstack#378
     expect(api!.favorites.some((f) => f.id === 'conversation:c-acme')).toBe(false);
   });
 });
+
+describe('a conversation starred on the ai:chat page reopens on that page (objectstack#38454)', () => {
+  const PAGE_HREF = '/apps/crm/component/ai/chat?c=c-acme';
+  const PAGE_ACME: FavoriteItem = {
+    ...conversationFavoriteItem({ conversationId: 'c-acme', agent: 'ask', label: 'Analyse Acme', href: PAGE_HREF }),
+    favoritedAt: '2026-12-01T00:00:00.000Z',
+  };
+
+  it('a click follows the page address, and the drawer does not open', async () => {
+    seed([PAGE_ACME]);
+    const dock = makeDock();
+    renderSidebar(dock);
+    await tick();
+    expect(row('Analyse Acme')).toHaveAttribute('href', PAGE_HREF);
+    fireEvent.click(row('Analyse Acme'));
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(where()).toBe(PAGE_HREF);
+  });
+
+  it('on the ai:chat page itself, it follows the page address too', async () => {
+    seed([PAGE_ACME]);
+    const dock = makeDock({ askPageActive: true });
+    renderSidebar(dock);
+    await tick();
+    fireEvent.click(row('Analyse Acme'));
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(where()).toBe(PAGE_HREF);
+  });
+
+  it('an unavailable page conversation opens nothing', async () => {
+    seed([PAGE_ACME]);
+    conversations['c-acme'] = { status: 404 };
+    const dock = makeDock();
+    renderSidebar(dock);
+    await waitFor(() => expect(row(/Analyse Acme/)).toHaveAttribute('data-unavailable', 'true'));
+    fireEvent.click(row(/Analyse Acme/));
+    expect(dock.open).not.toHaveBeenCalled();
+    expect(where()).toBe('/apps/crm');
+  });
+
+  it('a favourite stored before pages could star one keeps opening in the drawer', async () => {
+    // The stored shape as the drawer wrote it before this change: no page address.
+    seed([
+      { id: 'conversation:c-acme', label: 'Analyse Acme', href: '/ai/ask/c-acme', type: 'conversation', conversationId: 'c-acme', agent: 'ask', favoritedAt: '2026-11-27T00:00:00.000Z' },
+    ]);
+    const dock = makeDock();
+    renderSidebar(dock);
+    await tick();
+    fireEvent.click(row('Analyse Acme'));
+    expect(dock.open).toHaveBeenCalledWith({ agent: 'ask', conversationId: 'c-acme' });
+    expect(where()).toBe('/apps/crm');
+  });
+});

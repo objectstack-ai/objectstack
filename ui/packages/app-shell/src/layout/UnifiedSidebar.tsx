@@ -99,7 +99,11 @@ import { SidebarItemMenu, sidebarItemDesignPath, favoriteDesignPath } from './Si
 import { SortableFavoriteRows, type FavoriteRowDragProps } from './SortableFavoriteRows.js';
 import { favoriteAppSegment } from './listViewFavorites.js';
 import { useChatDockControl } from './chatDockControl.js';
-import { conversationFavoriteTarget, useUnavailableConversationFavorites } from './conversationFavorites.js';
+import {
+  conversationFavoritePage,
+  conversationFavoriteTarget,
+  useUnavailableConversationFavorites,
+} from './conversationFavorites.js';
 import { resolveAiApiBase } from '../hooks/aiApiBase.js';
 import { useDesignModeActive } from './designMode.js';
 import { electSidebarArea, type SidebarAreaRoute } from './sidebarAreaElection.js';
@@ -699,6 +703,8 @@ export function UnifiedSidebar({
   // no drawer takes it: no host, the app's AI inquiry page (A4), or a click
   // that asks for a new tab. A conversation the server answers is gone or not
   // this user's is drawn unavailable and opens nothing; its ⋯ still removes it.
+  // objectstack#38454 — a conversation starred on an app's `ai:chat` page
+  // reopens on that page: its row follows the page's address, never the drawer.
   const unavailableConversations = useUnavailableConversationFavorites(
     contentFavorites,
     resolveAiApiBase(),
@@ -711,6 +717,7 @@ export function UnifiedSidebar({
       event.preventDefault();
       return;
     }
+    if (conversationFavoritePage(item)) return;
     if (!chatDock || chatDock.askPageActive) return;
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();

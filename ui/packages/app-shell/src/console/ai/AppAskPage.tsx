@@ -38,7 +38,9 @@
  * chat, listing only this app's page conversations (the same rule as `?c=`,
  * `conversationBelongsToAskPage`), and the drawer's title-bar set in the page
  * header (`ChatTitleBarActions`: ☆, ＋, the history button, 「···」 with usage
- * and Share), less expand and ×, which are the drawer's. The home state above
+ * and Share), less expand and ×, which are the drawer's. Its ☆ stores the
+ * page's own `?c=` address, so the sidebar's favourite reopens the
+ * conversation here, never in the drawer. The home state above
  * is the body's start for a fresh question; the `?c=` verdicts stay the
  * page's. On a phone the history covers the chat while open, as in the
  * drawer's sheet.
@@ -53,7 +55,7 @@
  */
 
 import * as React from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowUp, Sparkles } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
 import { Badge, Button, Empty, EmptyDescription, EmptyTitle, Textarea } from '@object-ui/components';
@@ -267,6 +269,13 @@ export function AppAskPage() {
   const [historyBeside, setHistoryBeside] = React.useState(true);
   const [historyOver, setHistoryOver] = React.useState(false);
   const presentation: ChatDockPresentation = phone ? 'sheet' : historyBeside ? 'full' : 'rail';
+  // The ☆ stores this page's address for the thread, which the sidebar's
+  // favourite row follows back here (objectstack#38454).
+  const { pathname } = useLocation();
+  const favoriteHref = React.useCallback(
+    (id: string) => `${pathname}?${new URLSearchParams({ [ASK_CONVERSATION_PARAM]: id })}`,
+    [pathname],
+  );
 
   // ── What the page draws ─────────────────────────────────────────────────
   let body: React.ReactNode;
@@ -323,6 +332,9 @@ export function AppAskPage() {
           target={target}
           onTargetChange={onTargetChange}
           activeRecord={requested?.verdict === 'ours' ? requested.record : undefined}
+          // objectstack#38463 — an answer's links open in a new tab, so the
+          // question asked here stays on the page (ruling 7302940124).
+          openLinksInNewTab
           presentation={presentation}
           historyOpen={phone && historyOver}
           onHistoryOpenChange={phone ? setHistoryOver : undefined}
@@ -370,6 +382,7 @@ export function AppAskPage() {
                 }
                 onStartNew={() => setHistoryOver(false)}
                 onShare={() => setShareOpen(true)}
+                favoriteHref={favoriteHref}
               />
             </span>
           ) : undefined

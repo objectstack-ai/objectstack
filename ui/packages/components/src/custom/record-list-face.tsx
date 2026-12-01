@@ -28,18 +28,30 @@ interface ActiveListRecordStore {
   get(): string | null;
   set(recordId: string | null): void;
   subscribe(listener: () => void): () => void;
+  /**
+   * Whether `recordId` is the first record this drawer opened over the list
+   * and no other record has been opened since (objectstack#37029).
+   */
+  isOnlyRecordOpened(recordId: string): boolean;
 }
 
 function createActiveListRecordStore(initial: string | null): ActiveListRecordStore {
   let current = initial;
+  let first = initial;
+  let movedOn = false;
   const listeners = new Set<() => void>();
   return {
     get: () => current,
     set: (recordId) => {
       if (recordId === current) return;
+      if (recordId !== null) {
+        if (first === null) first = recordId;
+        else if (recordId !== first) movedOn = true;
+      }
       current = recordId;
       listeners.forEach((listener) => listener());
     },
+    isOnlyRecordOpened: (recordId) => !movedOn && first === recordId,
     subscribe: (listener) => {
       listeners.add(listener);
       return () => {
@@ -92,16 +104,33 @@ export function useIsActiveListRecord(recordId: string | null): boolean {
 }
 
 /**
+ * Marks a list that is returning to a scroll position it kept
+ * (objectstack#37029). Written by `ListView` in @object-ui/plugin-list on its
+ * root, spelled the same there; read here, so the two packages share no
+ * import.
+ */
+const KEPT_POSITION_SELECTOR = '[data-list-kept-position]';
+
+/**
  * The open row's DOM side: once its row becomes the open record — a row click,
  * a step, a deep link — it is scrolled into view, by the least distance.
+ *
+ * objectstack#37029 — except on a return to a list that kept its scroll
+ * position (browser Back to an entry whose drawer was open): there the list
+ * restores the position the reader left, and the drawer's record — the only
+ * one opened since the list came back — is not scrolled over it. The first
+ * row click or step to another record scrolls as before.
  */
-export function useScrollActiveListRecordIntoView<T extends HTMLElement>(active: boolean) {
+export function useScrollActiveListRecordIntoView<T extends HTMLElement>(active: boolean, recordId?: string | null) {
   const ref = React.useRef<T | null>(null);
+  const store = React.useContext(ActiveListRecordContext);
   React.useLayoutEffect(() => {
     if (!active) return;
     const el = ref.current;
-    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
-  }, [active]);
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    if (store && recordId != null && store.isOnlyRecordOpened(recordId) && el.closest(KEPT_POSITION_SELECTOR)) return;
+    el.scrollIntoView({ block: 'nearest' });
+  }, [active, recordId, store]);
   return ref;
 }
 
@@ -118,6 +147,6 @@ export function ActiveListRow<T extends HTMLElement = HTMLTableRowElement>({
   children: (active: boolean, ref: React.RefObject<T | null>) => React.ReactNode;
 }) {
   const active = useIsActiveListRecord(recordId);
-  const ref = useScrollActiveListRecordIntoView<T>(active);
+  const ref = useScrollActiveListRecordIntoView<T>(active, recordId);
   return <>{children(active, ref)}</>;
 }

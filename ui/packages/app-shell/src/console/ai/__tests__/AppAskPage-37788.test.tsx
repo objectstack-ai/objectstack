@@ -48,6 +48,7 @@ vi.mock('../AiChatPage', () => ({
     activeAppPackageId?: string;
     conversationId?: string;
     hideHeader?: boolean;
+    openLinksInNewTab?: boolean;
     pendingFirstMessageRef: { current: { content: string } | null };
     ensureConversation?: () => unknown;
   }) => {
@@ -63,6 +64,7 @@ vi.mock('../AiChatPage', () => ({
         data-package={props.activeAppPackageId ?? ''}
         data-conversation={props.conversationId ?? ''}
         data-hide-header={String(Boolean(props.hideHeader))}
+        data-new-tab={String(props.openLinksInNewTab)}
         data-held={held.current}
       />
     );
@@ -71,6 +73,8 @@ vi.mock('../AiChatPage', () => ({
 
 import { AppAskPage } from '../AppAskPage';
 import { getAppComponent } from '../../../services/componentRegistry';
+import { FavoritesProvider, useFavorites, type FavoriteItem } from '../../../context/FavoritesProvider';
+import { conversationFavoritePage } from '../../../layout/conversationFavorites';
 
 function appWith(params?: Record<string, unknown>) {
   return {
@@ -535,5 +539,59 @@ describe('AppAskPage full window (objectstack#38454)', () => {
     expect(await screen.findByTestId('app-ask-page-restore-failed')).toBeInTheDocument();
     expect(screen.queryByTestId('app-ask-page-actions')).not.toBeInTheDocument();
     expect(screen.queryByTestId('chat-dock-body')).not.toBeInTheDocument();
+  });
+});
+
+describe('AppAskPage favourite reopens on the page (objectstack#38454)', () => {
+  const P1 = { id: 'p1', title: 'Leave policy', agentId: 'ask', createdAt: '2026-11-26T10:00:00Z', updatedAt: '2026-11-26T10:00:00Z', metadata: { activePackageId: PKG } };
+  function FavoritesProbe({ onFavorites }: { onFavorites: (favorites: FavoriteItem[]) => void }) {
+    onFavorites(useFavorites().favorites);
+    return null;
+  }
+
+  it("the page's ☆ stores the page's own ?c= address, which the sidebar follows back here", async () => {
+    let favorites: FavoriteItem[] = [];
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: [P1], hasMore: false });
+      if (url.endsWith('/conversations/p1')) return jsonResponse({ messages: [{ id: 'm1', role: 'user', content: 'hi' }], ...P1 });
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+    render(
+      <MemoryRouter initialEntries={['/apps/brightrule/component/ai/chat?c=p1']}>
+        <FavoritesProvider>
+          <Routes>
+            <Route path="/apps/:appName/component/ai/chat" element={<AppAskPage />} />
+          </Routes>
+          <FavoritesProbe onFavorites={(next) => { favorites = next; }} />
+        </FavoritesProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByTestId('chat-dock-favorite'));
+    await waitFor(() => expect(favorites).toHaveLength(1));
+    expect(favorites[0]).toMatchObject({
+      id: 'conversation:p1',
+      type: 'conversation',
+      conversationId: 'p1',
+      agent: 'ask',
+      href: '/apps/brightrule/component/ai/chat?c=p1',
+    });
+    expect(conversationFavoritePage(favorites[0])).toBe('/apps/brightrule/component/ai/chat?c=p1');
+  });
+});
+
+describe('AppAskPage opens an answer\'s links in a new tab (objectstack#38463)', () => {
+  it('the page mounts the pane with openLinksInNewTab, so the conversation stays on the page', async () => {
+    fetchMock.mockImplementation(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes('/conversations?limit=')) return jsonResponse({ conversations: [], hasMore: false });
+      if (url.endsWith('/conversations/p1')) {
+        return jsonResponse({ id: 'p1', agentId: 'ask', messages: [{ id: 'm1', role: 'user', content: 'hi' }], metadata: { activePackageId: PKG } });
+      }
+      return jsonResponse({ error: 'not found' }, 404);
+    });
+    mount('/apps/brightrule/component/ai/chat?c=p1');
+    await waitFor(() => expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-conversation', 'p1'));
+    expect(screen.getByTestId('chat-pane')).toHaveAttribute('data-new-tab', 'true');
   });
 });
