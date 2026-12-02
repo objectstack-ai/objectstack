@@ -328,6 +328,50 @@ function owdForPrincipal(
 }
 
 /**
+ * [Ruling of record 7288570890, option C: 「删除统一跟着负责人走」] Does the
+ * record's OWNERSHIP answer DELETE on this object although its declared model
+ * opens writes? True for an object that DECLARES `sharingModel:
+ * 'public_read_write'` and carries the owner column — and for nothing else.
+ *
+ * `public_read_write` is "everyone sees and edits": it opens the UPDATE verb
+ * org-wide and says nothing about delete. Delete on an owned object belongs to
+ * ownership, write DEPTH and Modify All on every owned model (ADR-0111 D3), so
+ * on this one too: the owner, someone above the owner by depth and a Modify
+ * All holder delete, and the platform's `created_by` floor (who typed the row
+ * in) stops deciding it — {@link checkDelete}'s `allow` replaces that floor
+ * and its `deny` refuses, exactly as on `private` / `public_read`.
+ *
+ * The DECLARATION is read, never the effective bucket: an unset model on a
+ * platform table (effective `public`) and a `controlled_by_parent` detail
+ * (effective `public`, written through its master, ADR-0055) keep today's
+ * answer, and so does every object with no owner column, whose only row-level
+ * delete gate stays the platform floor.
+ */
+export function ownershipDecidesDeleteOnOpenWrites(schema: any): boolean {
+  const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
+  return declared === 'public_read_write' && hasOwnerField(schema);
+}
+
+/**
+ * The org-wide default a WRITE of `verb` meets on `object` for this principal:
+ * {@link owdForPrincipal} for the write class, except that a DELETE on an
+ * object {@link ownershipDecidesDeleteOnOpenWrites} answers for meets the
+ * owner-writes baseline (`'read'`) instead of the open one. An external
+ * principal follows the same rule as a member (ruling of record 6355206139):
+ * one the write floor already narrows to owner_only keeps `'private'`.
+ */
+function writeOwdForVerb(
+  schema: any,
+  context: ExecutionContext,
+  object: string,
+  verb: 'update' | 'delete',
+): 'private' | 'read' | 'public' {
+  const owd = owdForPrincipal(schema, context, object, 'write');
+  if (owd === 'public' && verb === 'delete' && ownershipDecidesDeleteOnOpenWrites(schema)) return 'read';
+  return owd;
+}
+
+/**
  * [ADR-0138 D1/D3] The anonymous principal the guest entry assembles —
  * `principalKind: 'guest'` with no user id. A system context is never one: the
  * bypass is asked first wherever this is.
@@ -939,7 +983,9 @@ export class SharingService implements ISharingService {
     // [Ruling of record 6355206139] The write half of the EXTERNAL OWD floor
     // (see buildReadFilter): a `public_read_write` object is not write-open to
     // an external unless a held grant's RLS speaks for it.
-    if (owdForPrincipal(schema, context, object, 'write') === 'public') return null;
+    // [Ruling of record 7288570890] Per verb: a bulk DELETE on an owned
+    // `public_read_write` object is scoped to the owner/DEPTH set below.
+    if (writeOwdForVerb(schema, context, object, verb) === 'public') return null;
     if (!hasOwnerField(schema)) return null;
     if (!context.userId) {
       // Authenticated but principal-less → edit nothing (fail closed),
@@ -1397,7 +1443,7 @@ export class SharingService implements ISharingService {
         queues = this.ownershipQueues?.() ?? undefined;
       }
       try {
-        if (owdForPrincipal(schema, context, object, 'write') === 'public') objectLevel = 'abstain';
+        if (writeOwdForVerb(schema, context, object, verb) === 'public') objectLevel = 'abstain';
         else if (!hasOwnerField(schema)) objectLevel = 'abstain';
         else if (!context.userId) objectLevel = 'deny';
       } catch (error) {
