@@ -34,6 +34,21 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 import MigrateMeta from './meta.js';
+// The packages the command reaches through dynamic imports, loaded at module top so the
+// first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
 const RUN_TIMEOUT = 120_000;
