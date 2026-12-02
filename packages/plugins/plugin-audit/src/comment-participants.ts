@@ -83,11 +83,15 @@
  * thread; `null` on a top-level comment. The comment threads read groups a
  * page's replies by it (`comment-threads-query.ts`). It rides every step
  * above: the create stamps a reply from its parent (one read of the parents,
- * as the platform), and the reconcile brings every row of the discussion to
- * the rule, in the same single-id write that carries the list. A reply that
- * still carries `null` has not been stamped (written before the column, or
- * its parent was itself unstamped at create); the next reconcile of its
- * discussion, or `os migrate comment-participants --apply`, stamps it.
+ * as the platform), and the reconcile corrects every stamped root of the
+ * discussion the rule moved (a re-point, a delete), in the same single-id
+ * write that carries the list. A reply that still carries `null` has not been
+ * stamped (written before the column, or its parent was itself unstamped at
+ * create). After a write, the reconcile stamps only the rows that write wrote,
+ * so the first reply on a discussion with a thousand old replies writes one
+ * root, not a thousand system updates with their audit and activity rows;
+ * `os migrate comment-participants --apply` stamps the rest, and the threads
+ * read counts unstamped replies by their chain until it has.
  *
  * ## The reply notice is a separate audience
  *
@@ -327,7 +331,19 @@ export interface ThreadParticipantsReconciliation {
 export async function reconcileCommentThreadParticipants(
   engine: Pick<CommentParticipantsEngine, 'find' | 'update'>,
   threadId: string,
-  options: { apply: boolean; roots?: boolean; onRewriteFailure?: (commentId: string, error: unknown) => void },
+  options: {
+    apply: boolean;
+    roots?: boolean;
+    /**
+     * The unstamped replies this call may stamp. Absent: every one (the
+     * backfill). A set: only those ids (the keeper after a write names the
+     * rows it wrote), so a user's write never stamps a discussion's backlog —
+     * the backfill does that, and the threads read counts unstamped replies
+     * until then. A root already stamped is corrected either way.
+     */
+    stampOnly?: ReadonlySet<string>;
+    onRewriteFailure?: (commentId: string, error: unknown) => void;
+  },
 ): Promise<ThreadParticipantsReconciliation> {
   const rows = await readDiscussion(engine, threadId);
   const derived = participantsByThread(rows);
@@ -343,7 +359,11 @@ export async function reconcileCommentThreadParticipants(
       : storedList(row[COMMENT_PARTICIPANTS_COLUMN]);
     const listDiffers = !sameList(want, have);
     const wantRoot = roots ? roots.get(id) ?? null : null;
-    const rootDiffers = roots !== undefined && wantRoot !== idOf(row[COMMENT_THREAD_ROOT_COLUMN]);
+    const haveRoot = idOf(row[COMMENT_THREAD_ROOT_COLUMN]);
+    const rootDiffers =
+      roots !== undefined &&
+      wantRoot !== haveRoot &&
+      (haveRoot !== null || options.stampOnly === undefined || options.stampOnly.has(id));
     if (!listDiffers && !rootDiffers) continue;
     result.changed += 1;
     if (rootDiffers) result.roots += 1;
@@ -454,6 +474,24 @@ function touchedThreads(ctx: any): string[] {
   return out;
 }
 
+/** The rows a write wrote (its result and its target id): the only unstamped replies its reconcile stamps. */
+function writtenIds(ctx: any): Set<string> {
+  const out = new Set<string>();
+  const result = ctx?.result;
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    const id = idOf((result as Row).id);
+    if (id) out.add(id);
+  }
+  const previous = ctx?.previous;
+  if (previous && typeof previous === 'object' && !Array.isArray(previous)) {
+    const id = idOf((previous as Row).id);
+    if (id) out.add(id);
+  }
+  const target = typeof ctx?.input?.id === 'string' ? idOf(ctx.input.id) : null;
+  if (target) out.add(target);
+  return out;
+}
+
 /**
  * Install the participant list's writers on `sys_comment`, for every caller
  * (see "Kept by the platform" in the module header). An engine whose
@@ -482,6 +520,7 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
           const done = await reconcileCommentThreadParticipants(engine, threadId, {
             apply: true,
             roots,
+            stampOnly: writtenIds(ctx),
             onRewriteFailure: (commentId, e) => reportFailure(threadId, commentId, e),
           });
           if (done.changed === 0 || done.failures > 0) break;

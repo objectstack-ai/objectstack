@@ -2531,7 +2531,8 @@ repliers with one grouped read by that column. Replies written before the
 upgrade carry no root. The read still counts them, by following each one up
 its chain, so no count drops before this command runs, but that read grows
 with the number of such replies on the page's records. This command stamps
-them, and so does the next comment written on the same record.
+them. Nothing else does: a later reply or a re-point stamps only the rows it
+wrote, so a user's request never pays for a record's backlog of old replies.
 
 ```bash
 os migrate comment-participants                    # Dry run: counts, writes no rows

@@ -334,6 +334,30 @@ describe('the thread root — reconcile and create stamp', () => {
     expect(rows.find((r) => r.id === 'a.1.1')!.thread_root_id).toBe('a.1.1');
   });
 
+  it('a user\'s reply stamps only itself: the discussion\'s unstamped backlog waits for the backfill, a stamped root is still corrected', async () => {
+    const backlog = Array.from({ length: 50 }, (_, i): Row => ({
+      id: `old.${i}`, thread_id: T, parent_id: 'a', author_id: 'u_b', mentions: null, participants: null, created_at: `0${i}`,
+    }));
+    const rows: Row[] = [
+      { id: 'a', thread_id: T, parent_id: null, author_id: 'u_a', mentions: null, participants: ['u_a', 'u_b'], created_at: '00' },
+      ...backlog,
+      // stamped, but wrong: corrected by any reconcile
+      { id: 'moved', thread_id: T, parent_id: 'a', thread_root_id: 'elsewhere', author_id: 'u_b', mentions: null, participants: null, created_at: '1' },
+      // the new reply, under an unstamped parent: the create could not stamp it
+      { id: 'new', thread_id: T, parent_id: 'old.3', thread_root_id: null, author_id: 'u_c', mentions: null, participants: null, created_at: '2' },
+    ];
+    const engine = discussionEngine(rows);
+    installCommentParticipants(engine, { warn: vi.fn() });
+    await handler(engine, 'afterInsert')({ result: rows[rows.length - 1], input: { data: {} } });
+    const rootWrites = engine.updates.filter((u) => 'thread_root_id' in u.data).map((u) => [u.data.id, u.data.thread_root_id]);
+    expect(rootWrites).toEqual([['moved', 'a'], ['new', 'a']]);
+    expect(backlog.every((r) => r.thread_root_id === undefined)).toBe(true);
+    // The backfill (no stampOnly) stamps the backlog.
+    const backfill = await reconcileCommentThreadParticipants(engine, T, { apply: true });
+    expect(backfill.roots).toBe(50);
+    expect(backlog.every((r) => r.thread_root_id === 'a')).toBe(true);
+  });
+
   it('a create stamps a reply from its parent and a top-level comment with null, over a client value', async () => {
     const parents: Row[] = [
       { id: 'top', thread_id: T, parent_id: null },

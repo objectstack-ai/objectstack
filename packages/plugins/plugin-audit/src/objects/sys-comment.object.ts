@@ -235,15 +235,16 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * - **The stamp.** On create, for every caller and over any value sent, a
  *   reply is stamped from its parent (the parent's id when the parent is
  *   top-level, else the parent's own root) and a top-level comment with
- *   `null`. The keeper that maintains `participants` brings every reply of the
- *   discussion to the rule in the same reconcile and the same system write, so
- *   a re-point or a delete moves the roots under it too.
+ *   `null`. The keeper that maintains `participants` corrects every stamped
+ *   root of the discussion in the same reconcile and the same system write, so
+ *   a re-point or a delete moves the stamped roots under it too, and it stamps
+ *   the rows the write itself wrote (a reply whose parent was unstamped).
  * - **Read-only.** `readonly: true`: on update a non-system caller's value is
  *   stripped and reported (`droppedFields`), and dropped under `preserveAudit`
  *   too; on create the stamp is assigned over it.
  * - **Stored rows.** Replies written before the column existed carry `null`
- *   until `os migrate comment-participants --apply` stamps them, or until the
- *   next write to their record's discussion reconciles it. Until then the
+ *   until `os migrate comment-participants --apply` stamps them: a later
+ *   write to their discussion stamps only the rows it wrote. Until then the
  *   threads read still counts them, by following `parent_id` for those rows
  *   only, so no reply count drops on a deployment that has not run the
  *   backfill.
