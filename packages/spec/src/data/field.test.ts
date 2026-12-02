@@ -326,18 +326,24 @@ describe('FieldSchema', () => {
             const issue = result.error.issues.find((i) => i.path[0] === key);
             expect(issue?.code).toBe(code);
             // Message substance, not just a throw: the refusal names what a
-            // legal value looks like (int / >=0), so an AI author can fix it.
-            expect(issue?.message).toMatch(code === 'invalid_type' ? /expected int/ : />=0/);
+            // legal value looks like (int / >=0 for `scale`; a positive
+            // integer for `precision`, whose lower bound is 1 since #39173),
+            // so an AI author can fix it.
+            const legalShape = code === 'invalid_type' ? /expected int/ : key === 'precision' ? /positive integer/ : />=0/;
+            expect(issue?.message).toMatch(legalShape);
           }
         });
       }
 
-      it('every legal declaration still parses byte-identically (0, positive integers, absent)', () => {
+      it('every legal declaration still parses byte-identically (`scale: 0`, positive integers, absent)', () => {
+        // `precision: 0` left this list with #39173: a total digit count of 0
+        // admits only the value 0, so it is refused (pinned in the #39173
+        // describe at the end of this file).
         for (const legal of [
           { scale: 0 },
           { scale: 2 },
           { precision: 18, scale: 2 },
-          { precision: 0 },
+          { precision: 1 },
           {}, // neither declared — no new default appears
         ]) {
           const input = { name: 'amount', label: 'Amount', type: 'number' as const, ...legal };
