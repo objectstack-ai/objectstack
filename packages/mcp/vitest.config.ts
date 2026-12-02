@@ -79,6 +79,12 @@ export default defineConfig({
       { find: /^@objectstack\/objectql\/core$/, replacement: path.resolve(__dirname, '../objectql/src/core.ts') },
       { find: /^@objectstack\/rest$/, replacement: path.resolve(__dirname, '../rest/src/index.ts') },
       { find: /^@objectstack\/service-analytics$/, replacement: path.resolve(__dirname, '../services/service-analytics/src/index.ts') },
+      // The shared document extractor `read_file` reads through: its pins here
+      // (the caps, the budget, the cap on reads in flight) judge the extractor
+      // in the checkout, never a build of it. Under the source the pool finds
+      // no built worker beside it, so every read here runs in-process; the
+      // worker pins live beside the pool in `packages/core`.
+      { find: /^@objectstack\/core\/document-text$/, replacement: path.resolve(__dirname, '../core/src/document-text.ts') },
       // [ADR-0160 D4] The protocol, so `get_record_context`'s pack
       // listing is read off the real `ObjectStackProtocolImplementation` in the
       // checkout, decorations included, never a build of it.

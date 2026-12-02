@@ -35,7 +35,6 @@
     "@objectstack/rest": "workspace:*",
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*",
-    "unpdf": "1.9.1",
     "zod": "^4.6.6"
   },
   "devDependencies": {
@@ -47,6 +46,7 @@
     "@objectstack/service-record-context": "workspace:*",
     "@types/node": "^26.6.5",
     "typescript": "^6.0.3",
+    "unpdf": "1.9.1",
     "vitest": "^4.1.11"
   },
   "keywords": [

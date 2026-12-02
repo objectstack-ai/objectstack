@@ -37,6 +37,16 @@
         "types": "./dist/logger.d.cts",
         "default": "./dist/logger.cjs"
       }
+    },
+    "./document-text": {
+      "import": {
+        "types": "./dist/document-text.d.ts",
+        "default": "./dist/document-text.js"
+      },
+      "require": {
+        "types": "./dist/document-text.d.cts",
+        "default": "./dist/document-text.cjs"
+      }
     }
   },
   "scripts": {
@@ -60,6 +70,7 @@
     "@objectstack/spec": "workspace:*",
     "@objectstack/types": "workspace:*",
     "undici": "^7.30.1",
+    "unpdf": "1.9.1",
     "zod": "^4.6.6"
   },
   "keywords": [
