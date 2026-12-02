@@ -595,6 +595,7 @@
     "GetTranslationsRequestSchema (const)",
     "GetTranslationsResponse (type)",
     "GetTranslationsResponseSchema (const)",
+    "GetUiViewFormScaffold (type)",
     "GetUiViewRequest (type)",
     "GetUiViewRequestSchema (const)",
     "GetUiViewResponse (type)",

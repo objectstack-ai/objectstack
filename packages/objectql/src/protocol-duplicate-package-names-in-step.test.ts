@@ -144,9 +144,7 @@ const NOTE_PROSE = 'Attached to dupsrc_note; see x_dupsrc_note.';
 const RULE = { readable: true, editable: false };
 
 const grid = (object: string, columns: string[]) => ({ type: 'grid', data: { provider: 'object', object }, columns });
-const form = (object: string, fields: string[]) => ({
-    type: 'simple', data: { provider: 'object', object }, sections: [{ label: 'Main', fields }],
-});
+const form = (fields: string[]) => ({ type: 'simple', sections: [{ label: 'Main', fields }] });
 
 /**
  * A prefixed object with a field named after it, and one whose name merely
@@ -186,8 +184,12 @@ const extBody = {
     fields: { name: { name: 'name', type: 'text', label: 'Name' } },
 };
 
-const viewItem = (object: string, key: string, viewKind: 'list' | 'form', config: unknown) => ({
+const viewItem = (object: string, key: string, viewKind: 'list', config: unknown) => ({
     name: `${object}.${key}`, object, viewKind, label: key, config,
+});
+/** A form as major 19 stores it (ADR-0159 D7): a `form` item, its body at the top level, named `OBJECT.KEY`. */
+const formItem = (object: string, key: string, body: Record<string, unknown>) => ({
+    name: `${object}.${key}`, object, label: key, ...body,
 });
 const formAction = (name: string, objectName: string, target: string) => ({
     name, label: name, type: 'form', objectName, target,
@@ -272,8 +274,8 @@ describe('ADR-0070 D4 — duplicatePackage keeps a copied name in step with what
         await save(P, 'view', viewItem('dupsrc_customer', 'board', 'list', grid('dupsrc_customer', ['full_name', 'dupsrc_customer', 'x_dupsrc_customer'])));
         await save(P, 'view', viewItem('dupext_account', 'board', 'list', grid('dupext_account', ['name'])));
         await save(P, 'view', viewItem('dupsrc_ext', 'board', 'list', grid('dupsrc_ext', ['name'])));
-        await save(P, 'view', viewItem('ticket', 'entry', 'form', form('ticket', ['title'])));
-        await save(P, 'view', viewItem('dupsrc_customer', 'entry', 'form', form('dupsrc_customer', ['full_name', 'dupsrc_customer'])));
+        await save(P, 'form', formItem('ticket', 'entry', form(['title'])));
+        await save(P, 'form', formItem('dupsrc_customer', 'entry', form(['full_name', 'dupsrc_customer'])));
         await save(P, 'action', formAction('dupsrc_new_ticket', 'ticket', 'ticket.entry'));
         await save(P, 'action', formAction('dupsrc_new_customer', 'dupsrc_customer', 'dupsrc_customer.entry'));
         await save(P, 'action', formAction('dupsrc_new_account', 'dupext_account', 'dupext_account.entry'));
@@ -327,17 +329,17 @@ describe('ADR-0070 D4 — duplicatePackage keeps a copied name in step with what
         expect(res.failed).toEqual([]);
         expect(res.copied).toEqual(expect.arrayContaining([
             { type: 'view', name: 'dupdst_customer.board' },
-            { type: 'view', name: 'dupdst_customer.entry' },
+            { type: 'form', name: 'dupdst_customer.entry' },
         ]));
         // A value naming the FIELD keeps naming it: list-view columns and form fields.
         const board = storedBody('view', 'dupdst_customer.board', Q);
         expect(board.config.columns).toEqual(['full_name', 'dupsrc_customer', 'x_dupsrc_customer']);
-        const entry = storedBody('view', 'dupdst_customer.entry', Q);
-        expect(entry.config.sections[0].fields).toEqual(['full_name', 'dupsrc_customer']);
+        const entry = storedBody('form', 'dupdst_customer.entry', Q);
+        expect(entry.sections[0].fields).toEqual(['full_name', 'dupsrc_customer']);
         expect(Object.keys(storedBody('object', 'dupdst_customer', Q).fields)).toContain('dupsrc_customer');
         // A value naming the OBJECT at a reference property follows the copy.
         expect(board).toMatchObject({ object: 'dupdst_customer', config: { data: { object: 'dupdst_customer' } } });
-        expect(entry).toMatchObject({ object: 'dupdst_customer', config: { data: { object: 'dupdst_customer' } } });
+        expect(entry).toMatchObject({ name: 'dupdst_customer.entry', object: 'dupdst_customer' });
         expect(storedBody('object', 'dupdst_ticket', Q).fields.customer.reference).toBe('dupdst_customer');
         expect(storedBody('object', 'dupdst_note', Q).fields.customer.reference).toBe('dupdst_customer');
         expect(storedBody('action', 'dupdst_new_customer', Q).objectName).toBe('dupdst_customer');
@@ -378,21 +380,21 @@ describe('ADR-0070 D4 — duplicatePackage keeps a copied name in step with what
         expect(storedBody('view', 'dupsrc_ext.board', Q)).toMatchObject({ object: 'dupsrc_ext' });
         expect(storedNames('view', Q)).toEqual([
             'dupdst_customer.board',
-            'dupdst_customer.entry',
             'dupdst_ticket.board',
-            'dupdst_ticket.entry',
             'dupext_account.board',
             'dupsrc_ext.board',
         ]);
+        // A form is its own type on major 19 (ADR-0159 D7): its `OBJECT.KEY` name follows the object the same way.
+        expect(storedNames('form', Q)).toEqual(['dupdst_customer.entry', 'dupdst_ticket.entry']);
+        expect(storedBody('form', 'dupdst_ticket.entry', Q)).toMatchObject({ name: 'dupdst_ticket.entry', object: 'dupdst_ticket' });
         // The source keeps every item under its own name.
         expect(storedNames('view', P)).toEqual([
             'dupext_account.board',
             'dupsrc_customer.board',
-            'dupsrc_customer.entry',
             'dupsrc_ext.board',
             'ticket.board',
-            'ticket.entry',
         ]);
+        expect(storedNames('form', P)).toEqual(['dupsrc_customer.entry', 'ticket.entry']);
     });
 
     it('a form action\'s view-item target follows the copied view item', async () => {

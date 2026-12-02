@@ -51,26 +51,13 @@ export interface PackageSurface {
   label: string;
   /**
    * objectstack#30046 — a `view` row's bound object and family (`viewKind`,
-   * `list` | `form`), as the published item declares them (ADR-0017's
+   * which is `list`: a view item is a list since `@objectstack/spec` 19,
+   * ADR-0159 D7), as the published item declares them (ADR-0017's
    * `{ name, object, viewKind }`). Absent on every other type, and on a
    * draft-only view: its `_drafts` header carries no body.
    */
   object?: string;
   viewKind?: string;
-  /**
-   * objectstack-ai/objectstack#36425 — a `form` view row that is an internal
-   * create / edit form, which the console no longer loads: the object's
-   * default form (`isDefault`) or its `OBJECT.create` form, unless its body
-   * turns on public sharing (`sharing.enabled === true`, a public form, which
-   * keeps loading at its own link). A form under any other name is a named
-   * form an action of type `form` opens: not internal. The
-   * `form-view-internal-not-loaded` lint rule applies this test and, since
-   * objectstack-ai/objectstack#36545, also leaves out a default or create form
-   * that a `form`-type action opens by its served name (seat ruling 5 on
-   * #36425). This row reads no actions, so it does not yet make that
-   * exemption: which read it should take is open on #36545.
-   */
-  internalForm?: boolean;
 }
 
 /**
@@ -171,34 +158,11 @@ function mergeSurfaces(
  * declares them as strings: the members {@link PackageSurface} carries for a
  * `view` row. Used for a published row and for a draft-overlaid one alike.
  */
-export function viewBindingOf(item: Record<string, unknown>): Pick<PackageSurface, 'object' | 'viewKind' | 'internalForm'> {
+export function viewBindingOf(item: Record<string, unknown>): Pick<PackageSurface, 'object' | 'viewKind'> {
   return {
     ...(typeof item.object === 'string' && item.object ? { object: item.object } : {}),
     ...(typeof item.viewKind === 'string' && item.viewKind ? { viewKind: item.viewKind } : {}),
-    ...(isInternalFormItem(item) ? { internalForm: true } : {}),
   };
-}
-
-/**
- * objectstack-ai/objectstack#36425 — whether a view item is an internal create
- * / edit form (see {@link PackageSurface.internalForm}).
- */
-function isInternalFormItem(item: Record<string, unknown>): boolean {
-  if (item.viewKind !== 'form' || isPublicFormBody(item)) return false;
-  const object = typeof item.object === 'string' ? item.object : '';
-  return item.isDefault === true || (!!object && item.name === `${object}.create`);
-}
-
-/**
- * objectstack-ai/objectstack#36425 — whether a form view item is a public
- * form. The one test is the card's: `sharing.enabled === true`, on the item's
- * `config` (a stored view item) or on the item itself (a flat overlay).
- */
-function isPublicFormBody(item: Record<string, unknown>): boolean {
-  const config = item.config;
-  const body = config && typeof config === 'object' && !Array.isArray(config) ? (config as Record<string, unknown>) : item;
-  const sharing = body.sharing;
-  return !!sharing && typeof sharing === 'object' && (sharing as Record<string, unknown>).enabled === true;
 }
 
 /** The draft-overlaid read {@link withDraftViewBindings} asks: the metadata client's preview door. */

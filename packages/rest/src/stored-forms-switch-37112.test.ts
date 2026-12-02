@@ -222,7 +222,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
     // Ablation: count an unreadable body as nothing to move → the switch is
     // recorded over a row whose links are closed only by its unreadability.
     it('a stored body the projection cannot read', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, { name: NAME, object: OBJECT, viewKind: 'form', config: 'not-a-form', sharing: sharing(false) });
       const rows = await allRows(b);
       const before = await doors(b);
@@ -240,7 +240,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
   describe('a kind the rulings do not count does not stop the switch', () => {
     // Ablation: count a draft as a hold → the switch is refused.
     it('an old-shape draft row: neither moved nor deleted, and the switch is recorded', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, viewItem(false), 'draft');
       const before = await doors(b);
       expect(before.get[0]).toBe(200);
@@ -255,8 +255,8 @@ describe('#37112 the protocol-19 switch through both doors', () => {
   describe('a deployment that can switch is switched, and both doors answer as before', () => {
     // Ablation: skip the ceremony and record the switch → the re-run census
     // still plans the move, and the verdict is false.
-    it('⛔ a stored withdrawal over a base\'s open old-shape form moves, and the form stays closed', async () => {
-      const b = await boot({ views: [container(true)] });
+    it('⛔ a stored withdrawal over a base\'s open form moves, and the form stays closed', async () => {
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, viewItem(false));
       const before = await doors(b);
       // The "before" reading: the stored switch-off closes the base's form.
@@ -270,7 +270,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
     });
 
     it('an internal record form is removed, and nothing a door answers changes', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', DFORM, BASE, { name: DFORM, object: OBJECT, viewKind: 'form', isDefault: true, config: { ...body(null), data: { provider: 'object', object: OBJECT } } });
       const before = await doors(b);
       expect(before.get[0]).toBe(200);
@@ -282,7 +282,7 @@ describe('#37112 the protocol-19 switch through both doors', () => {
     });
 
     it('a second run finds nothing to move: the switch is idempotent', async () => {
-      const b = await boot({ views: [container(true)] });
+      const b = await boot({ forms: [formItem(true)] });
       await b.seedRow('view', NAME, BASE, viewItem(false));
       expect((await runSwitch(b)).switched).toBe(true);
       const rows = await allRows(b);
@@ -290,6 +290,131 @@ describe('#37112 the protocol-19 switch through both doors', () => {
       expect(again.switched).toBe(true);
       expect(again.ceremony?.written).toEqual([]);
       expect(await allRows(b)).toBe(rows);
+    });
+  });
+
+  // [ADR-0159 D5, D6 rule 11, D7; rulings of record 7136809727 and 7142585849]
+  // The card's pin, verbatim: "the precheck does not hold the two ruled kinds,
+  // and their addresses stay closed". A row that carries no form, and a form
+  // row left behind such a row, are left as stored: the precheck counts
+  // neither, the switch is recorded with every stored row byte-equal, and both
+  // doors answer 404 at the address before it and after it.
+  describe('the precheck does not hold the two ruled kinds, and their addresses stay closed', () => {
+    const WRITABLE = 'com.default.acme-forms37112';
+    const LIST = { name: NAME, object: OBJECT, viewKind: 'list', label: 'A list', config: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } };
+    /** A package the environment writes, which depends on {@link BASE} and takes a namespace of its own. */
+    const installWritable = (b: Booted) => b.protocol.installPackage({
+      manifest: { id: WRITABLE, name: 'acme-forms37112', version: '0.1.0', type: 'app', namespace: 'fsw_acme', dependencies: { [BASE]: '^1' } },
+    });
+    /** Another package holds the namespace {@link BASE}'s pair would take: the pair cannot be ensured. */
+    const squatPairNamespace = async (b: Booted) => {
+      await b.protocol.installPackage({ manifest: { id: 'com.default.squatter37112', name: 'squatter', version: '0.1.0', type: 'app', namespace: 'fsw_custom' } });
+      const ensured = await b.protocol.ensureCustomizationPackage({ basePackageId: BASE }).then(() => 'ensured', (e: any) => e?.status ?? 'refused');
+      expect(ensured).not.toBe('ensured');
+    };
+
+    const KINDS = [
+      {
+        kind: 'a row that carries no form over a linked base, bound to the read-only base',
+        ships: { forms: [formItem(true)] },
+        seed: async (b: Booted) => { await b.seedRow('view', NAME, BASE, LIST); },
+      },
+      {
+        kind: 'a row that carries no form over a linked base, bound to no package',
+        ships: { forms: [formItem(true)] },
+        seed: async (b: Booted) => { await b.seedRow('view', NAME, null, LIST); },
+      },
+      {
+        kind: 'a row that carries no form over a linked base, in the base\'s declared override',
+        ships: { forms: [formItem(true)] },
+        seed: async (b: Booted) => {
+          await b.install(PAIR);
+          await b.seedRow('view', NAME, PAIR, { ...LIST, overrides: { package: BASE, basedOn: '1.0.0' } });
+        },
+      },
+      {
+        kind: 'a package-less form row behind a writable package\'s list',
+        ships: {},
+        seed: async (b: Booted) => {
+          await installWritable(b);
+          await b.seedRow('view', NAME, WRITABLE, LIST);
+          await b.seedRow('view', NAME, null, viewItem(true));
+        },
+      },
+      {
+        kind: 'a form row left behind a no-form row bound to a read-only base',
+        ships: { forms: [formItem(true)] },
+        seed: async (b: Booted) => {
+          await b.seedRow('view', NAME, BASE, LIST);
+          await b.seedRow('view', NAME, null, viewItem(true));
+        },
+      },
+    ] as const;
+
+    // Ablation: the kept replacement check serves the package's source item
+    // under a stored row that carries no form → the base's address answers 200.
+    it.each(KINDS)('$kind: not counted, the switch is recorded with every stored row byte-equal, and both doors answer 404 before and after', async ({ ships, seed }) => {
+      const b = await boot(ships as { forms?: unknown[] });
+      await seed(b);
+      const rows = await allRows(b);
+      // The "before" reading: the address is closed.
+      expect(await doors(b)).toEqual(CLOSED);
+      const run = await runSwitch(b);
+      expect(run.before.precheck.canSwitch).toBe(true);
+      expect(run.before.precheck.holds).toEqual([]);
+      expect(run.before.precheck.counts).toMatchObject({ move: 0, remove: 0, hold: 0 });
+      expect(run.switched).toBe(true);
+      expect(run.ceremony?.written).toEqual([]);
+      expect(await allRows(b)).toBe(rows);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+
+    // The fourth fixture, for the address: "not counted" is asked per package
+    // address. Ablation: ask it by name → the row passed over at the writable
+    // package's address is passed over at the base's too, and the switch is
+    // recorded over a row the read-only base's address is closed by.
+    it('⛔ a package-less row passed over at a writable package\'s address and served at a read-only base\'s address whose pair cannot be ensured still stops the switch', async () => {
+      const b = await boot({ forms: [formItem(true)] });
+      await installWritable(b);
+      await squatPairNamespace(b);
+      await b.seedRow('view', NAME, WRITABLE, LIST);
+      await b.seedRow('view', NAME, null, viewItem(false));
+      const rows = await allRows(b);
+      const before = await doors(b);
+      // The "before" reading: the package-less switch-off closes the base's form.
+      expect(before).toEqual(CLOSED);
+      const run = await runSwitch(b);
+      expect(run.switched).toBe(false);
+      expect(run.before.precheck.canSwitch).toBe(false);
+      expect(run.before.precheck.holds.map((h) => h.base)).toEqual([BASE]);
+      const plans = run.before.forms.filter((f) => f.form === NAME).map((f) => [(f.address as { packageId?: string }).packageId ?? null, f.outcome]);
+      expect(plans).toEqual(expect.arrayContaining([[WRITABLE, 'left_in_place'], [BASE, 'hold']]));
+      expect(run.ceremony).toBeUndefined();
+      expect(await allRows(b)).toBe(rows);
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+  });
+
+  // [ADR-0159 D6 rules 10 and 11, D7] A stored old-shape container is a stored
+  // old-shape row like any other: its form members are read wherever a stored
+  // form is read, before the switch and after it.
+  describe('a stored container\'s form members are read as stored forms', () => {
+    it('⛔ a switched-off form member of a stored container keeps the base\'s open `form` item closed on both doors', async () => {
+      const b = await boot({ forms: [formItem(true)] });
+      expect((await doors(b)).get[0]).toBe(200);
+      await b.seedRow('view', OBJECT, BASE, { name: OBJECT, ...container(false) });
+      expect(await doors(b)).toEqual(CLOSED);
+    });
+
+    it('the census counts an open form member of a package-less stored container, and the switch moves it', async () => {
+      const MEMBER = `${OBJECT}.intake.contact`;
+      const b = await boot({});
+      await b.seedRow('view', 'intake', null, { name: 'intake', ...container(true) });
+      const run = await runSwitch(b);
+      expect(run.before.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['move']);
+      expect(run.before.precheck.counts.move).toBe(1);
+      expect(run.switched).toBe(true);
+      expect(run.after?.forms.filter((f) => f.form === MEMBER).map((f) => f.outcome)).toEqual(['keep']);
     });
   });
 });

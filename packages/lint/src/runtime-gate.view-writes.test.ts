@@ -26,6 +26,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
+import { ViewItemWireSchema } from '@objectstack/spec/ui';
 import { REFERENCE_INTEGRITY_RULES } from './reference-integrity-suite.js';
 import { SORT_FIELD_UNKNOWN, SORT_FIELD_UNSORTABLE } from './validate-sortable-fields.js';
 import { SEARCHABLE_FIELD_UNKNOWN } from './validate-searchable-fields.js';
@@ -361,12 +362,34 @@ describe('a flattened list overlay at the runtime publish gate (#9313)', () => {
     // wire union's own arms: a `form` record carries `FormViewSchema` config,
     // which has no `sort` / `searchableFields` — a stray one riding in the
     // stored body must not be judged by a list-view rule.
-    const { errors } = gate({
+    //
+    // [ADR-0159 D7] Protocol 19 refuses `viewKind: 'form'` on a `view` write
+    // at parse, the prescription naming `forms:`: the form is written as a
+    // `form` item, which no list-view rule judges. The 18 record, refused at
+    // the door, is still not judged when a stored row hands it over unparsed.
+    const form = runRuntimeAuthoringRules({
+      type: 'form',
+      item: {
+        name: 'crm_case.edit',
+        object: 'crm_case',
+        type: 'simple',
+        sections: [{ name: 'main', label: 'Main', fields: ['name'] }],
+        sort: [{ field: 'amout', order: 'desc' }],
+      },
+      context: { objects },
+    });
+    expect(form.errors, JSON.stringify(form.errors)).toEqual([]);
+
+    const record = {
       name: 'crm_case.edit',
       object: 'crm_case',
       viewKind: 'form',
       config: { type: 'simple', fields: ['name'], sort: [{ field: 'amout', order: 'desc' }] },
-    });
+    };
+    const parsed = ViewItemWireSchema.safeParse(record);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.message).join('\n')).toContain('forms:');
+    const { errors } = gate(record);
     expect(errors, JSON.stringify(errors)).toEqual([]);
   });
 

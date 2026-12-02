@@ -513,6 +513,21 @@ export const ERROR_CODE_LEDGER = {
     // WALLED_MEMBERSHIP_POLICY_UNDECLARED precedent); the `code` lets a host
     // discriminate the refusal structurally. No escape hatch exists (D10).
     'ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED',
+    // [ADR-0159 D7, ruling 7303149461] The protocol-19 boot refusal
+    // (`FormTypeSwitchBootGuardPlugin`, `form-type-switch-boot-guard.ts`):
+    // `os serve` refuses to start against a database whose protocol-19 switch
+    // is not recorded: the `sys_migration` row `adr-0159-form-type-switch` is
+    // absent, unverified or unreadable, and the boot did not create the
+    // database from empty. Thrown from the plugin's `start()`, or by `os serve`
+    // before the kernel starts when another plugin took the guard's name, so
+    // no request is ever served (`door: 'none'`, the
+    // ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED precedent one row up); the
+    // `code` lets a host discriminate the refusal structurally. No switch
+    // skips it. The remedy is the command the message names:
+    // `os migrate protocol --to 19`. FORM, TYPE and SWITCH are tokens no
+    // standard member carries, and it is not a synonym of the row above: that
+    // one is the v18 organization-ownership ceremony, this one the v19 switch.
+    'FORM_TYPE_SWITCH_REQUIRED',
     // [#7557] `DELETE /packages/:id` on the DISPATCHER door — per-item failures
     // used to ride inside a 200 with a hardcoded `success: true`. Second
     // EMITTER of the code `@objectstack/rest` already registers for the

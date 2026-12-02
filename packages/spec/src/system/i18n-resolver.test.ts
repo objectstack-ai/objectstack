@@ -245,11 +245,12 @@ describe('resolveViewLabel — served view-document shape', () => {
         columns: [{ field: 'name' }],
       },
     },
-    // A default form carries no `data` at all, so top-level `object` is the
-    // ONLY field that can identify its object.
-    form: {
-      type: 'simple' as const,
-      sections: [{ label: 'Details', fields: [{ field: 'name' }] }],
+    // A default list that carries no `data` at all, so top-level `object` is
+    // the ONLY field that can identify its object. [ADR-0159 D7] This was a
+    // default FORM until protocol 19; a view holds lists only now.
+    list: {
+      type: 'grid' as const,
+      columns: [{ field: 'name' }],
     },
   };
 
@@ -296,13 +297,13 @@ describe('resolveViewLabel — served view-document shape', () => {
       .toBe('Recent Accounts');
   });
 
-  it('resolves an object whose config carries no `data` (default form)', () => {
-    const form = served.find((v) => v.viewKind === 'form')!;
-    expect((form.config as any).data).toBeUndefined();
+  it('resolves an object whose config carries no `data` (default list)', () => {
+    const list = served.find((v) => !v.name.endsWith('_accounts'))!;
+    expect((list.config as any).data).toBeUndefined();
     // No `_views` entry for it — but it must reach the lookup on top-level
     // `object` instead of bailing at the `!objectName` guard, i.e. fall back to
     // the literal name rather than to `undefined`.
-    expect(resolveViewLabel(bundle, form as any, { locale: 'zh-CN' })).toBe(form.name);
+    expect(resolveViewLabel(bundle, list as any, { locale: 'zh-CN' })).toBe(list.name);
   });
 
   it('translates through the REST boundary entry point', () => {

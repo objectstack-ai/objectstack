@@ -254,6 +254,12 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       // per-extension rule, so it is the second witness on every row, and
       // src/conversions/conversion-conflict-channel-retirement.test.ts (the
       // conversion-conflict channel's retirement) the third, for the same reason.
+      // src/ui/view-form-slots-retirement.test.ts (the view container's form
+      // slots and the form view item, ADR-0159 D7) walks the same five roots
+      // and judges a narrower population, so it is a further witness on the
+      // rows of the extensions it reads and on no other: under `packages/`
+      // what a package teaches (Markdown and YAML), under `examples/` every
+      // non-code extension.
       'packages/**/*.mts': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
@@ -291,26 +297,31 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'packages/**/*.mdx': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'packages/**/*.yaml': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'packages/**/*.yml': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'examples/**/*.json': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
         // The template-manifest retirement's absence walk: every
         // `objectstack.manifest.json` under `packages/` and `examples/`.
         'packages/spec/src/marketplace/template-manifest-inert-keys-retirement.test.ts',
@@ -319,21 +330,25 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'examples/**/*.mdx': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'examples/**/*.yaml': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
       'examples/**/*.yml': [
         'packages/spec/src/system/compliance-families-retirement.test.ts',
         'packages/spec/src/ui/view-data-api-provider-retirement.test.ts',
         'packages/spec/src/conversions/conversion-conflict-channel-retirement.test.ts',
+        'packages/spec/src/ui/view-form-slots-retirement.test.ts',
       ],
     },
   },

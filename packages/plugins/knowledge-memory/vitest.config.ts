@@ -24,6 +24,7 @@ export default defineConfig({
       // which derives the population from `@objectstack/core`'s own `exports` map.
       { find: /^@objectstack\/core\/logger$/, replacement: path.resolve(__dirname, '../../core/src/logger.ts') },
       { find: '@objectstack/core/egress', replacement: path.resolve(__dirname, '../../core/src/egress.ts') },
+      { find: /^@objectstack\/core\/document-text$/, replacement: path.resolve(__dirname, '../../core/src/document-text.ts') },
       { find: '@objectstack/core', replacement: path.resolve(__dirname, '../../core/src/index.ts') },
       // `./testing` (the adapter contract suite) BEFORE the bare package, and both
       // anchored: a string `find` matches by PREFIX, so the bare entry would

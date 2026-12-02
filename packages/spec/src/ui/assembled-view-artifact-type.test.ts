@@ -39,14 +39,12 @@ const viewItem: AssembledViewArtifact = {
   config: { type: 'grid', data: { provider: 'object', object: 'crm_lead' }, columns: ['name'] },
 };
 const listOverlay: AssembledViewArtifact = { type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'list' };
-const formOverlay: AssembledViewArtifact = {
-  type: 'simple',
-  sections: [{ label: 'Main', fields: ['name'] }],
-  object: 'crm_lead',
-  viewKind: 'form',
-};
+// [ADR-0159 D7] The form overlay member was retired in protocol 19 (a view is a list): its body no
+// longer type-checks as an artifact, and the schema refuses it (pinned below).
+// @ts-expect-error -- a flattened form overlay is no view artifact since protocol 19.
+const formOverlay: AssembledViewArtifact = { type: 'simple', sections: [{ label: 'Main', fields: ['name'] }], object: 'crm_lead', viewKind: 'form' };
 
-const BODY_OF_EACH_MEMBER: Record<ArtifactBranch, AssembledViewArtifact> = { viewItem, listOverlay, formOverlay };
+const BODY_OF_EACH_MEMBER: Record<ArtifactBranch, AssembledViewArtifact> = { viewItem, listOverlay };
 
 // ── What the two types refuse at compile time ────────────────────────────────────────────────
 
@@ -63,6 +61,10 @@ const parsedFromUnknown: AssembledViewArtifactParsed = someValue;
 void [fromUnknown, container, undeclaredKey, parsedFromUnknown];
 
 describe('AssembledViewArtifact is a non-container view artifact, not unknown', () => {
+  it('[ADR-0159 D7] the retired form overlay body is refused by the artifact schema', () => {
+    expect(AssembledViewArtifactSchema.safeParse(formOverlay).success).toBe(false);
+  });
+
   it('has a typed body for every non-container member', () => {
     expect(Object.keys(BODY_OF_EACH_MEMBER).sort()).toEqual(
       VIEW_METADATA_BRANCHES.filter((branch) => branch !== 'container').sort(),

@@ -4496,6 +4496,32 @@ export default class Serve extends Command {
         trackPlugin('OrganizationOwnershipBootGuard');
       }
 
+      // 5c-quater. [ADR-0159 D7; ruling record 7303149461] The protocol-19
+      // boot refusal, beside the ownership one and judged after it: it
+      // refuses to start a database whose switch (`os migrate protocol --to
+      // 19`) is not recorded, naming the command, and writes the switch
+      // record as a birth marker on a store this boot creates from empty
+      // (ruling record 7308112533). Composed HERE, ahead of the auth family
+      // and the stack's own plugins, on served kernels only:
+      // ⛔ never in `createStandaloneStack`, which the switch command's own
+      // boot shares. ⛔ Always this command's own instance, and nothing skips
+      // it: a stack plugin that carries its name would replace it, and is
+      // refused before `runtime.start()` below.
+      const { FormTypeSwitchBootGuardPlugin, assertFormTypeSwitchGuardNotReplaced } = await import('@objectstack/runtime');
+      // The refusal names the command as this boot was started (`--dev`,
+      // `--preset`, the database and the connection its parent's flags chose),
+      // so run verbatim it switches the database that was refused.
+      const switchDatabase = readCeremonyDatabaseChannel(process.env);
+      const formTypeSwitchGuard = new FormTypeSwitchBootGuardPlugin({
+        dev: isDev,
+        ...(flags.preset ? { preset: flags.preset } : {}),
+        authSecretFile: readAuthSecretFileChannel(process.env),
+        ...(switchDatabase ? { databaseUrl: switchDatabase } : {}),
+        ...readCeremonyConnectionChannel(process.env),
+      });
+      await kernel.use(formTypeSwitchGuard);
+      trackPlugin('FormTypeSwitchBootGuard');
+
       // The ONE secret crypto provider, built below (`createHostCryptoProvider`,
       // after the stack's plugins are checked) and declared here, because the
       // AuditPlugin of 5d is composed before it exists and reads it when its
@@ -6073,6 +6099,10 @@ export default class Serve extends Command {
       // refused by the kernel itself when it happens.
       refuseTwoCryptoProviderPlugins([...stackMountedPlugins, ...resolverMounted]);
 
+      // [ADR-0159 D7] The protocol-19 boot guard stays this command's own
+      // instance: see `assertFormTypeSwitchGuardNotReplaced`.
+      assertFormTypeSwitchGuardNotReplaced(formTypeSwitchGuard, [...stackMountedPlugins, ...resolverMounted]);
+
       // Boot the runtime
       await runtime.start();
 
@@ -6511,17 +6541,23 @@ export default class Serve extends Command {
       // so the kernel hands it on as the `cause` of its own start-failure
       // error: the refusal is looked for down the chain, and its own text is
       // what this boot prints.
-      const { isOrganizationOwnershipBootRefusal } = await import('@objectstack/runtime');
+      //
+      // [ADR-0159 D7] The protocol-19 guard refuses the same way, and its own
+      // text is printed the same way. It has no development exception: a
+      // development database an earlier release created runs the command once.
+      const { isOrganizationOwnershipBootRefusal, isFormTypeSwitchBootRefusal } = await import('@objectstack/runtime');
       let ownershipRefusal: { tables: readonly string[]; message: string } | undefined;
-      for (let cause: unknown = error, depth = 0; !ownershipRefusal && cause && typeof cause === 'object' && depth < 8; depth++) {
+      let switchRefusal: { message: string } | undefined;
+      for (let cause: unknown = error, depth = 0; !ownershipRefusal && !switchRefusal && cause && typeof cause === 'object' && depth < 8; depth++) {
         if (isOrganizationOwnershipBootRefusal(cause)) ownershipRefusal = cause;
+        else if (isFormTypeSwitchBootRefusal(cause)) switchRefusal = cause;
         cause = (cause as { cause?: unknown }).cause;
       }
       if (ownershipRefusal && isDev && typeof process.send === 'function') {
         const sent = await announceOrganizationOwnershipRequired([...ownershipRefusal.tables]);
         if (sent) this.exit(1);
       }
-      printError(ownershipRefusal?.message || error.message || String(error));
+      printError(ownershipRefusal?.message || switchRefusal?.message || error.message || String(error));
       // A boot that died is when its warnings matter most, and the banner that
       // would normally carry them never printed (#4012).
       const diagnostics = collectBootDiagnostics();

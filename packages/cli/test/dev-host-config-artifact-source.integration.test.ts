@@ -97,7 +97,7 @@ function configSource(copy: Copy, host: boolean): string {
   const c = copyOf(copy);
   return `import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineStack } from '@objectstack/spec';
+import { defineStack, defineForm } from '@objectstack/spec';
 
 export const onEnable = async (): Promise<void> => {
   writeFileSync(join(process.cwd(), '${ON_ENABLE_MARKER}'), 'ran');
@@ -122,13 +122,15 @@ export default defineStack({
       data: { provider: 'object', object: '${OBJECT}' },
       columns: [{ field: 'name' }, { field: 'score' }],
     },
-    form: {
-      type: 'simple',
-      data: { provider: 'object', object: '${OBJECT}' },
-      sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
-      sharing: { enabled: ${c.formOpen}, allowAnonymous: true, publicLink: '/forms/${SLUG}' },
-    },
   }],
+  // [ADR-0159] The public form is a \`forms:\` item from protocol 19, bound by \`object\`.
+  forms: [defineForm({
+    name: '${OBJECT}.form',
+    object: '${OBJECT}',
+    type: 'simple',
+    sections: [{ name: 'intake', label: 'Intake', columns: 1, fields: [{ field: 'name', required: true }] }],
+    sharing: { enabled: ${c.formOpen}, allowAnonymous: true, publicLink: '/forms/${SLUG}' },
+  })],
   hooks: [{
     name: 'hx_lead_score',
     object: '${OBJECT}',

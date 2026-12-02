@@ -40,7 +40,9 @@ import type { ClosedFormAffordance } from './fieldWriteGate';
  * sentence names the record, not the object: the caller may edit other
  * records of it. `record` is the server's row verdict (sharing, ownership,
  * row-level security); `approval` a pending approval that locks the record,
- * said with the record page's own lock sentence.
+ * said with the record page's own lock sentence; `closed` a record in one of
+ * its object's closed states (ADR-0162), said with the record page's own
+ * closed sentence.
  *
  * `role="status"`, the package's pattern for a form state (`UploadInFlightNotice`):
  * nothing has failed, and an assertive live region would interrupt a
@@ -54,6 +56,7 @@ const useClosedAffordanceTranslation = createSafeTranslation(
     'form.noPermissionToEdit': "You don't have permission to edit {{object}} records. The fields are read-only.",
     'form.noPermissionToEditRecord': "You don't have permission to edit this record. The fields are read-only.",
     'detail.lockedTooltip': 'This record has a pending approval request; editing is locked',
+    'detail.lockedClosedTooltip': "This record is closed, so it can't be changed.",
   },
   'form.noPermissionToCreate',
 );
@@ -87,9 +90,11 @@ export function ClosedAffordanceNotice({
       ? t('form.noPermissionToEditRecord')
       : affordance === 'approval'
         ? t('detail.lockedTooltip')
-        : affordance === 'edit'
-          ? t('form.noPermissionToEdit', { object })
-          : t('form.noPermissionToCreate', { object });
+        : affordance === 'closed'
+          ? t('detail.lockedClosedTooltip')
+          : affordance === 'edit'
+            ? t('form.noPermissionToEdit', { object })
+            : t('form.noPermissionToCreate', { object });
 
   return (
     <p

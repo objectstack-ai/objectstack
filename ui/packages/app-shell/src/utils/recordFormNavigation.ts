@@ -139,21 +139,17 @@ export function resolveRecordFormTarget(opts: {
 }
 
 /**
- * The form-view body a NAMED form carries (ADR-0017's `viewKind: 'form'`
- * item, flattened): what {@link resolveFormViewChrome} reads for a form that
- * is opened by its own name — a public form, a form an action of type `form`
- * opens, the Setup preview of a form view.
+ * The form body a NAMED form carries (a `form` item's body, at the top level:
+ * ADR-0159): what {@link resolveFormViewChrome} reads for a form that is opened
+ * by its own name — a public form, a form an action of type `form` opens.
  *
- * ⛔ No record create or edit reads one (objectstack-ai/objectstack#36425): an
- * object's internal form views are not loaded by the console's create dialog,
- * full-page create, action-opened create or edit. Those lay out by the object's
- * `fieldGroups` and follow the rules on its fields.
+ * ⛔ No record create or edit reads one (objectstack-ai/objectstack#36425): the
+ * console's create dialog, full-page create, action-opened create and edit
+ * load no form. Those lay out by the object's `fieldGroups` and follow the
+ * rules on its fields.
  */
 export interface FormViewDefinition {
-  /**
-   * The served view item's id (`OBJECT.KEY`), which `MetadataProvider`
-   * stamps on every form view it merges (objectstack#30057).
-   */
+  /** The served `form` item's name (`OBJECT.KEY`). */
   name?: string;
   /** Layout family declared by the form view (`simple` | `tabbed` | `wizard` | `split`). */
   type?: string;
@@ -287,8 +283,7 @@ function createSeed(
 }
 
 /**
- * Resolve the {@link FormViewChrome} of a named form view (the Setup preview
- * of a form view reads it this way, so the canvas and a named form agree).
+ * Resolve the {@link FormViewChrome} of a named form.
  *
  * Every console form host used to hard-set these props — `showSubmit: true`,
  * its own submit label, `layout: 'vertical'` — over the keys the form view

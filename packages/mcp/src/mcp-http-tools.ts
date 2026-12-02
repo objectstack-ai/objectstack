@@ -138,7 +138,8 @@ import {
   type DiagnosedObjectListing,
 } from './metadata-completeness.js';
 // [#30892] The file seam and what `read_file` renders from it.
-import { READ_FILE_MAX_BYTES, ReadFileExtractionBusyError, renderReadFile, type McpFileBridge } from './file-content.js';
+import { READ_FILE_MAX_BYTES, renderReadFile, type McpFileBridge } from './file-content.js';
+import { ReadFileExtractionBusyError } from '@objectstack/core/document-text';
 import { actionCallDoorFor, type McpActionCallDoor, type McpActionCallDoorFacts } from './action-confirmation-elicitation.js';
 import type { McpLatestPer } from './types.js';
 // [#35145] `expand` and `related`: the relation reads, judged before any read.

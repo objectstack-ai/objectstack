@@ -38,12 +38,23 @@
  * pins that asserted the verbatim save were re-judged where they stand. The
  * stage's own pins are the last three blocks, riding this file's pinned engine
  * double for the reason the #20051 door-half block below gives.
+ *
+ * ## Protocol 19 (ADR-0159): the fold lives on `form` items
+ *
+ * A form is a `form` item and a `view` holds lists only, so the form fixtures
+ * below are `form` items saved through the `form` door. That door is one of
+ * "the other types": it stores the body as authored with this graft applied,
+ * so the fold reaches the row and nothing else moves (no default, no
+ * normalised predicate). The three shapes a `view` held a form in (the
+ * flattened `viewKind: 'form'` overlay, the ViewItem record, the container's
+ * `form` / `formViews`) are refused by the `view` door with the `forms:`
+ * prescription and no row; each case that authored one pins that refusal.
  */
 import { describe, expect, it, vi } from 'vitest';
 // `./protocol.js` reaches `import('@objectstack/lint')` (the diagnostics and
 // build probes); pay its first load at collection, never inside a clocked case.
 import '@objectstack/lint';
-import { ViewMetadataSchema, VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/ui';
+import { FormSchema, ViewMetadataSchema, VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/ui';
 import { getMetadataTypeSchema, registerMetadataTypeSchema } from '@objectstack/spec/kernel';
 import { z } from 'zod';
 import {
@@ -151,11 +162,25 @@ async function storedViewBody(name: string, item: unknown): Promise<any> {
     return JSON.parse(row!.metadata);
 }
 
+/** Save a `form` item through the real write path and return the body the ROW holds. */
+async function storedFormBody(name: string, item: unknown): Promise<any> {
+    const { protocol, rows } = makeProtocol();
+    const result: any = await (protocol as any).saveMetaItem({ type: 'form', name, item });
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    const row = Array.from(rows.values()).find((r) => r.type === 'form');
+    expect(row, 'the save persisted no form row at all').toBeDefined();
+    return JSON.parse(row!.metadata);
+}
+
 /**
- * [#26711] Save a view the door refuses: the 422 envelope, NO row written, and
- * the `unrecognized_keys` issue the claimed member raised for the undeclared keys.
+ * [ADR-0159 D7] Save a body that holds a form in a `view` through the `view`
+ * door: the 422 envelope, NO row written, and the issues, each of which is
+ * the tombstone's refusal carrying the `forms:` prescription at `path`.
  */
-async function refusedUndeclared(item: Record<string, unknown>): Promise<{ message: string }> {
+async function refusedFormInView(
+    item: Record<string, unknown>,
+    paths: readonly string[],
+): Promise<Array<{ path: string; code?: string; message: string }>> {
     const { protocol, rows } = makeProtocol();
     let err: any;
     try {
@@ -163,7 +188,30 @@ async function refusedUndeclared(item: Record<string, unknown>): Promise<{ messa
     } catch (e) { err = e; }
     expect(err?.code).toBe('INVALID_METADATA');
     expect(err?.status).toBe(422);
-    expect(Array.from(rows.values()).filter((r) => r.type === 'view')).toHaveLength(0);
+    expect(rows.size, 'a refused save writes no row of any type').toBe(0);
+    const issues = err.issues as Array<{ path: string; code?: string; message: string }>;
+    for (const path of paths) {
+        const hit = issues.find((i) => i.path === path);
+        expect(hit, `no issue at \`${path}\` in ${JSON.stringify(issues)}`).toBeDefined();
+        expect(hit!.message).toContain('was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)');
+        expect(hit!.message).toContain('`forms:`');
+    }
+    return issues;
+}
+
+/**
+ * [#26711] Save an item the door refuses: the 422 envelope, NO row written, and
+ * the `unrecognized_keys` issue the claimed member raised for the undeclared keys.
+ */
+async function refusedUndeclared(item: Record<string, unknown>, type: 'view' | 'form' = 'view'): Promise<{ message: string }> {
+    const { protocol, rows } = makeProtocol();
+    let err: any;
+    try {
+        await (protocol as any).saveMetaItem({ type, name: item.name as string, item });
+    } catch (e) { err = e; }
+    expect(err?.code).toBe('INVALID_METADATA');
+    expect(err?.status).toBe(422);
+    expect(Array.from(rows.values()).filter((r) => r.type === type)).toHaveLength(0);
     const issue = (err.issues as Array<{ code?: string; message: string }>)
         .find((i) => i.code === 'unrecognized_keys');
     expect(issue, JSON.stringify(err.issues)).toBeDefined();
@@ -175,7 +223,17 @@ const SECTION = { label: 'About you', fields: ['name', 'email'] };
 const SHARING = { allowAnonymous: true, publicLink: '/forms/contact-us' };
 const DATA = { provider: 'object', object: 'lead' };
 
-/** A flattened runtime FORM overlay — the shape a Studio form save sends. */
+/** A `form` item — the shape a Studio form save sends from protocol 19 (ADR-0159). */
+const formItem = (extra: Record<string, unknown> = {}) => ({
+    name: 'lead.contact_us',
+    object: 'lead',
+    label: 'Contact us',
+    type: 'simple',
+    sharing: SHARING,
+    ...extra,
+});
+
+/** The flattened `viewKind: 'form'` overlay a Studio form save sent before 19; the `view` door refuses it. */
 const flatForm = (extra: Record<string, unknown> = {}) => ({
     name: 'contact_us',
     object: 'lead',
@@ -186,73 +244,90 @@ const flatForm = (extra: Record<string, unknown> = {}) => ({
     ...extra,
 });
 
+/** The ViewItem record that held a form before 19. */
+const formRecord = (extra: Record<string, unknown> = {}) => ({
+    name: 'lead.contact_us',
+    object: 'lead',
+    viewKind: 'form',
+    label: 'Contact us',
+    config: { type: 'simple', data: DATA, sharing: SHARING, groups: [SECTION] },
+    ...extra,
+});
+
 describe('#7134 the save path persists the folded `sections`, at every depth a form lives', () => {
-    it('flattened form overlay: an authored `groups` reaches the row as `sections`', async () => {
-        const body = await storedViewBody('contact_us', flatForm({ groups: [SECTION] }));
+    it('form item: an authored `groups` reaches the row as `sections`', async () => {
+        const body = await storedFormBody('lead.contact_us', formItem({ groups: [SECTION] }));
         expect(body.sections).toEqual([SECTION]);
         expect(body, 'the authored alias must not survive into the row').not.toHaveProperty('groups');
     });
 
-    it('ViewItem `config.groups` reaches the row as `config.sections`', async () => {
-        const body = await storedViewBody('lead.contact_us', {
-            name: 'lead.contact_us',
-            object: 'lead',
-            viewKind: 'form',
-            label: 'Contact us',
-            config: { type: 'simple', data: DATA, sharing: SHARING, groups: [SECTION] },
-        });
-        expect(body.config.sections).toEqual([SECTION]);
-        expect(body.config).not.toHaveProperty('groups');
+    it('the flattened `viewKind: \'form\'` overlay is refused at the view door with the `forms:` prescription; nothing is stored', async () => {
+        await refusedFormInView(flatForm({ groups: [SECTION] }), ['viewKind']);
     });
 
-    it('container `form.groups` and `formViews.*.groups` both reach the row as `sections`', async () => {
-        // One save covering both container slots: a form slot the walk finds by
-        // structure, not by a maintained list of places a form can live.
-        const body = await storedViewBody('lead_views', {
+    it('ViewItem `config.groups`: the form record is refused at the view door; the same body as a form item reaches the row as `sections`', async () => {
+        const record = formRecord();
+        await refusedFormInView(record, ['viewKind']);
+        // The prescription followed: the `config` body at the top level, bound with `object`.
+        const { data: _data, ...config } = record.config;
+        const body = await storedFormBody(record.name, { name: record.name, object: record.object, label: record.label, ...config });
+        expect(body.sections).toEqual([SECTION]);
+        expect(body).not.toHaveProperty('groups');
+    });
+
+    it('container `form.groups` and `formViews.*.groups` are refused at the view door, each slot by name; each as a form item reaches the row as `sections`', async () => {
+        // One save covering both container slots: each is refused at its own key.
+        const slot = { type: 'simple', sharing: SHARING, groups: [SECTION] };
+        await refusedFormInView({
             name: 'lead_views',
-            form: { type: 'simple', data: DATA, sharing: SHARING, groups: [SECTION] },
-            formViews: {
-                intake: { type: 'simple', data: DATA, sharing: SHARING, groups: [SECTION] },
-            },
-        });
-        expect(body.form.sections).toEqual([SECTION]);
-        expect(body.form).not.toHaveProperty('groups');
-        expect(body.formViews.intake.sections).toEqual([SECTION]);
-        expect(body.formViews.intake).not.toHaveProperty('groups');
+            form: { ...slot, data: DATA },
+            formViews: { intake: { ...slot, data: DATA } },
+        }, ['form', 'formViews']);
+        // The names the prescriptions give: `OBJECT.form` and `OBJECT.KEY`.
+        for (const name of ['lead.form', 'lead.intake']) {
+            const body = await storedFormBody(name, { name, object: 'lead', ...slot });
+            expect(body.sections).toEqual([SECTION]);
+            expect(body).not.toHaveProperty('groups');
+        }
     });
 
     it('the row carries the AUTHORED array, not `parsed.data`\'s defaulted one', async () => {
-        // `parsed.data` would have stamped `collapsible`, `collapsed` and
-        // `columns` onto the section. Persisting those is the wholesale swap
-        // this whole design avoids — the graft moves the key, nothing else.
-        const body = await storedViewBody('contact_us', flatForm({ groups: [SECTION] }));
+        // `parsed.data` stamps `collapsible` and `collapsed` onto the section.
+        // Persisting those is the wholesale swap this whole design avoids —
+        // the graft moves the key, nothing else.
+        const authored = formItem({ groups: [SECTION] });
+        expect(Object.keys((FormSchema as any).parse(authored).sections[0]).sort())
+            .toEqual(['collapsed', 'collapsible', 'fields', 'label']);
+        const body = await storedFormBody(authored.name, authored);
         expect(Object.keys(body.sections[0]).sort()).toEqual(['fields', 'label']);
     });
 
     it('`sections` wins when the author wrote both — `groups` is dropped, empty array included', async () => {
         // The producer's own precedence rule (`spec.sections ?? spec.groups`).
-        const body = await storedViewBody('contact_us', flatForm({ sections: [], groups: [SECTION] }));
+        const body = await storedFormBody('lead.contact_us', formItem({ sections: [], groups: [SECTION] }));
         expect(body.sections).toEqual([]);
         expect(body).not.toHaveProperty('groups');
     });
 
-    it('[#26711] the fold and the form overlay\'s declared keys coexist on one save; its undeclared ones are refused by name', async () => {
-        // Re-judged twice. At stage (iv) of #20051, which stores a view's parsed
-        // body, the undeclared keys were dropped from the row on a `200`. Since
-        // #26711 the form member is closed, so they are refused. The fold is
-        // stored, and so is `isDefault`, which the flattened FORM overlay
-        // declares. `isPinned` and `sortOrder` are the list switcher's row
-        // state: the form member declares neither and the console writes
-        // neither on a form row (`VIEW_CONSOLE_ROUND_TRIP_KEYS` maps no key to
-        // `formOverlay`).
-        const body = await storedViewBody('contact_us', flatForm({ groups: [SECTION], isDefault: false }));
+    it('[#26711] the fold and the form\'s declared keys coexist on one save; its undeclared ones are refused by name', async () => {
+        // Re-judged three times. At stage (iv) of #20051, which stores a view's
+        // parsed body, the undeclared keys were dropped from the row on a `200`.
+        // Since #26711 the form member is closed, so they are refused. From
+        // protocol 19 the form is a `form` item: the fold is stored beside the
+        // keys the item declares (`title` here). `isPinned` and `sortOrder` are
+        // the list switcher's row state, and `isDefault` is not carried over
+        // from the view item (ADR-0159 D1: a record form is the object's
+        // `fieldGroups`): the item declares none of the three.
+        const body = await storedFormBody('lead.contact_us', formItem({ groups: [SECTION], title: 'Contact us' }));
         expect(body.sections).toEqual([SECTION]);
         expect(body).not.toHaveProperty('groups');
-        expect(body.isDefault).toBe(false);
+        expect(body.title).toBe('Contact us');
         const refusal = await refusedUndeclared(
-            flatForm({ groups: [SECTION], isPinned: true, isDefault: false, sortOrder: 3 }),
+            formItem({ groups: [SECTION], isPinned: true, sortOrder: 3 }), 'form',
         );
-        expect(refusal.message).toMatch(/^Unrecognized key\(s\) on this inline form view: `isPinned`, `sortOrder`\./);
+        expect(refusal.message).toMatch(/^Unrecognized key\(s\) on this form: `isPinned`, `sortOrder`\./);
+        const notCarried = await refusedUndeclared(formItem({ groups: [SECTION], isDefault: false }), 'form');
+        expect(notCarried.message).toMatch(/^Unrecognized key\(s\) on this form: `isDefault`\./);
     });
 });
 
@@ -291,13 +366,14 @@ describe('#7134 what the save path must NOT change', () => {
         // default: undeclared, the parse adds no key (the renderer picks the
         // density by available width). [#26711] The undeclared `isPinned` is
         // now refused by name (the test above), so the fixture no longer
-        // carries it and the row is the body as authored.
-        const authored = flatForm({ sections: [SECTION] });
-        const parsed = (ViewMetadataSchema as any).parse(authored);
+        // carries it and the row is the body as authored. From protocol 19 the
+        // form is a `form` item, stored as authored by the `form` door.
+        const authored = formItem({ sections: [SECTION] });
+        const parsed = (FormSchema as any).parse(authored);
         expect(parsed.sections[0]).toMatchObject({ collapsible: false, collapsed: false });
         expect('columns' in parsed.sections[0]).toBe(false);
         expect(parsed.sharing.enabled).toBe(false);
-        expect(await storedViewBody('contact_us', authored)).toEqual(authored);
+        expect(await storedFormBody(authored.name, authored)).toEqual(authored);
     });
 
     it('GUARD: a LIST overlay is untouched — this walk is form-shaped only', async () => {
@@ -375,14 +451,15 @@ describe('graftFoldedFormSections — structural safety, no save involved', () =
     });
 
     it('the fold it replays is the schema\'s own, not a second opinion', () => {
-        // Ties the helper to the producer: whatever `ViewMetadataSchema` decides
-        // about `groups`, the grafted body agrees with — key for key.
-        const authored = flatForm({ groups: [SECTION] });
-        const parsed = (ViewMetadataSchema as any).safeParse(authored);
+        // Ties the helper to the producer: whatever `FormSchema` decides about
+        // `groups`, the grafted body agrees with — key for key.
+        const authored = formItem({ groups: [SECTION] });
+        const parsed = (FormSchema as any).safeParse(authored);
         expect(parsed.success).toBe(true);
         const grafted = graftFoldedFormSections(authored, parsed.data) as Record<string, unknown>;
         expect('groups' in grafted).toBe('groups' in parsed.data);
         expect('sections' in grafted).toBe('sections' in parsed.data);
+        expect('sections' in grafted).toBe(true);
     });
 });
 
@@ -518,10 +595,21 @@ describe('#20186 the save door judges a flattened overlay by the member its view
         expect(issue.message).toMatch(/^This list view overlay sets `type` but lists no `columns`\./);
     });
 
-    it('the mirror — list `columns` on a `viewKind: form` body: 422 at `columns`, with the count prescription', async () => {
-        const issue = at(await refused({ ...FORM, columns: ['name'] }), 'columns');
-        expect(issue.code).toBe('invalid_type');
-        expect(issue.message).toMatch(/^On a form view `columns` is the NUMBER of body columns/);
+    it('the mirror — a `viewKind: form` body is refused at `viewKind` with the `forms:` prescription, and list `columns` on a form item: 422 at `columns`', async () => {
+        // Protocol 19: no member of the `view` union is a form, so the body is
+        // refused at the discriminator before any form key is judged.
+        const moved = at(await refused({ ...FORM, columns: ['name'] }), 'viewKind');
+        expect(moved.message).toContain('was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)');
+        expect(moved.message).toContain('`forms:`');
+        // The mirror itself, on the door a form is judged at: `columns` is the
+        // form's column count, so a list's column array is refused there.
+        const { protocol, rows } = makeProtocol();
+        const err: any = await (protocol as any)
+            .saveMetaItem({ type: 'form', name: ID.name, item: { ...ID, type: 'simple', columns: ['name'] } })
+            .catch((e: unknown) => e);
+        expect([err?.code, err?.status]).toEqual(['INVALID_METADATA', 422]);
+        expect(rows.size).toBe(0);
+        expect(at(err.issues, 'columns').code).toBe('invalid_type');
     });
 
     // W2 — declared widening (`Clause-②: yes (narrowing)`): a list-legal value
@@ -536,9 +624,9 @@ describe('#20186 the save door judges a flattened overlay by the member its view
         expect(await storedViewBody(body.name, body)).toEqual(body);
     });
 
-    it('controls: a real form overlay and a list overlay with `columns` save verbatim', async () => {
-        const form = { ...FORM, type: 'simple', sections: [{ label: 'Main', fields: ['name'] }] };
-        expect(await storedViewBody(form.name, form)).toEqual(form);
+    it('controls: a real form item and a list overlay with `columns` save verbatim', async () => {
+        const form = { ...ID, type: 'simple', sections: [{ label: 'Main', fields: ['name'] }] };
+        expect(await storedFormBody(form.name, form)).toEqual(form);
         const list = { ...LIST, columns: ['name'], sort: [{ field: 'name', order: 'asc' }] };
         expect(await storedViewBody(list.name, list)).toEqual(list);
     });
@@ -626,47 +714,58 @@ describe('[#20051] stage (iv): a saved view stores the parsed value of every key
         expect(stored.filter).toEqual([{ field: 'status', operator: 'not_equals', value: 'done' }]);
     });
 
-    it('a key normalised inside a moved key is stored with its parsed value, with no default beside it', async () => {
-        // `groups` → `sections` moves the bucket, and inside it each section and
-        // field predicate normalises to its envelope. (Until 18 the inner level
-        // was a key move too — `visibleOn` → `visibleWhen` — which retired with
-        // the key, #23543 F4.) The stored row keeps the parsed predicates and
-        // drops the section / field defaults.
-        const stored = await storedViewBody('contact_us', flatForm({
-            groups: [{
-                label: 'About you',
-                visibleWhen: 'record.stage == "open"',
-                fields: ['name', { field: 'email', visibleWhen: 'record.opted_in == true' }],
-            }],
-        }));
-        expect(stored).not.toHaveProperty('groups');
-        expect(stored.sections).toEqual([{
+    it('a moved key on a form item is stored as authored inside: the bucket moves, no predicate is normalised, no default is added', async () => {
+        // Re-judged at protocol 19. While a `view` held the form, stage (iv)
+        // stored the parsed value of each key, so the predicates inside the
+        // moved bucket were stored as their envelopes. The form is a `form`
+        // item now, and stage (iv) is gated on the `view` type (the block
+        // below): the `form` door stores the request body with the graft, so
+        // `groups` → `sections` moves the bucket and everything inside it is
+        // the authored value. The parse still normalises both predicates,
+        // which is what the row does NOT take.
+        const section = {
             label: 'About you',
-            visibleWhen: { dialect: 'cel', source: 'record.stage == "open"' },
-            fields: ['name', { field: 'email', visibleWhen: { dialect: 'cel', source: 'record.opted_in == true' } }],
-        }]);
+            visibleWhen: 'record.stage == "open"',
+            fields: ['name', { field: 'email', visibleWhen: 'record.opted_in == true' }],
+        };
+        const authored = formItem({ groups: [section] });
+        const parsed = (FormSchema as any).parse(authored);
+        expect(parsed.sections[0].visibleWhen).toEqual({ dialect: 'cel', source: 'record.stage == "open"' });
+        expect(parsed.sections[0].fields[1].visibleWhen).toEqual({ dialect: 'cel', source: 'record.opted_in == true' });
+        const stored = await storedFormBody(authored.name, authored);
+        expect(stored).not.toHaveProperty('groups');
+        expect(stored.sections).toEqual([section]);
         expect(stored.sharing).toEqual(SHARING);
     });
 
     it('the persisted body parses to exactly what the save parsed', async () => {
         const bodies: Array<Record<string, unknown>> = [
             ...TOOLBAR_SAVES.map(([, patch]) => ({ ...patch, ...OVERLAY_ID })),
-            flatForm({ groups: [SECTION], isDefault: true }),
-            {
-                name: 'lead.contact_us', object: 'lead', viewKind: 'form', label: 'Contact us',
-                config: { type: 'simple', data: DATA, sharing: SHARING, groups: [SECTION] },
-            },
-            {
-                name: 'lead_views',
-                list: { type: 'grid', data: DATA, columns: ['name'] },
-                formViews: { intake: { type: 'simple', data: DATA, groups: [SECTION] } },
-            },
+            { name: 'lead_views', list: { type: 'grid', data: DATA, columns: ['name'] } },
         ];
         for (const body of bodies) {
             const stored = await storedViewBody(body.name as string, body);
             expect((ViewMetadataSchema as any).parse(stored), JSON.stringify(body))
                 .toEqual((ViewMetadataSchema as any).parse(body));
         }
+        // Protocol 19: the forms a view held are `form` items, and the same
+        // holds on their door against their own schema.
+        const forms: Array<Record<string, unknown>> = [
+            formItem({ groups: [SECTION] }),
+            { name: 'lead.intake', object: 'lead', type: 'simple', groups: [SECTION] },
+        ];
+        for (const form of forms) {
+            const stored = await storedFormBody(form.name as string, form);
+            expect((FormSchema as any).parse(stored), JSON.stringify(form)).toEqual((FormSchema as any).parse(form));
+        }
+        // And the three shapes that held them are refused, with nothing stored.
+        await refusedFormInView(flatForm({ groups: [SECTION], isDefault: true }), ['viewKind']);
+        await refusedFormInView(formRecord(), ['viewKind']);
+        await refusedFormInView({
+            name: 'lead_views',
+            list: { type: 'grid', data: DATA, columns: ['name'] },
+            formViews: { intake: { type: 'simple', data: DATA, groups: [SECTION] } },
+        }, ['formViews']);
     });
 });
 
@@ -711,13 +810,19 @@ describe('[#20051] stage (iv): a ViewItem record\'s top-level `options` bag is r
         expect(issue.message).toContain('Move each `options.KIND` block to `config.KIND`');
     });
 
-    it('on the form arm too', async () => {
-        const issue = await refusedRecord({
+    it('the record\'s form arm is gone: a form record is refused at `viewKind`, and a form item refuses the bag by name', async () => {
+        // Protocol 19: a view item record is a list, so the form record is
+        // refused at the discriminator with the `forms:` prescription.
+        await refusedFormInView({
             name: 'lead.contact_us', object: 'lead', viewKind: 'form', label: 'Contact us',
             config: { type: 'simple', data: DATA, sections: [SECTION] },
             options: { timeline: { titleField: 'name' } },
-        });
-        expect(issue.message).toMatch(/^A view item record carries no top-level `options` bag/);
+        }, ['viewKind']);
+        // On the door the form moved to, the bag is still refused by name.
+        const refusal = await refusedUndeclared(
+            formItem({ sections: [SECTION], options: { timeline: { titleField: 'name' } } }), 'form',
+        );
+        expect(refusal.message).toMatch(/^Unrecognized key\(s\) on this form: `options`\./);
     });
 
     it('control: the same record without the bag saves, and the row is the record', async () => {

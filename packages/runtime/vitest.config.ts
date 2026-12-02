@@ -113,6 +113,7 @@ export default defineConfig({
       // path `…/core/src/index.ts/logger`.
       { find: '@objectstack/core/logger', replacement: path.resolve(__dirname, '../core/src/logger.ts') },
       { find: '@objectstack/core/egress', replacement: path.resolve(__dirname, '../core/src/egress.ts') },
+      { find: /^@objectstack\/core\/document-text$/, replacement: path.resolve(__dirname, '../core/src/document-text.ts') },
       { find: '@objectstack/core', replacement: path.resolve(__dirname, '../core/src/index.ts') },
       // #7828 / PR #8128: action-execution-destructive.test.ts reads the REAL
       // `sys_*` identity declarations to prove that today's platform objects

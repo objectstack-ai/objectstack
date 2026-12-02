@@ -35,9 +35,12 @@ export interface RecordFieldAccessAnswer {
  *
  *  - `record-not-writable` — the projection answered `writable: false`;
  *  - `record-locked-by-approval` — the host reported a pending approval that
- *    locks the record (`lockedBy: 'approval'`).
+ *    locks the record (`lockedBy: 'approval'`);
+ *  - `record-closed` — the host reported the record closed: one of its
+ *    object's closed states holds, its own or its master's (`lockedBy:
+ *    'closed'`, ADR-0162).
  */
-type RecordWriteRefusal = 'record-not-writable' | 'record-locked-by-approval';
+type RecordWriteRefusal = 'record-not-writable' | 'record-locked-by-approval' | 'record-closed';
 
 export interface RecordFieldAccessScopeProps {
   /** The object the record belongs to. Matched case-insensitively, as `MePermissionsProvider` matches object names. */
@@ -62,11 +65,14 @@ export interface RecordFieldAccessScopeProps {
    * A lock on the record that the projection does not judge and the host
    * reads from its own door: `'approval'` while a pending approval locks the
    * record (the approvals service's record lock, answered to every reader).
-   * The row then answers as not writable, exactly as `writable: false` does,
-   * without waiting for the projection. The host passes the verdict it already
-   * draws its own lock from; the scope never re-derives it.
+   * `'closed'` while the record is closed (ADR-0162: a closed state of its
+   * object holds, its own or its master's, as the data layer's lock read
+   * answers it). The row then answers as not writable, exactly as
+   * `writable: false` does, without waiting for the projection. The host
+   * passes the verdict it already draws its own lock from, and decides which
+   * one when both hold; the scope never re-derives it.
    */
-  lockedBy?: 'approval';
+  lockedBy?: 'approval' | 'closed';
   children: ReactNode;
 }
 
@@ -168,7 +174,8 @@ function scoped(
   const refusal: RecordWriteRefusal | undefined =
     answer?.writable === false ? 'record-not-writable'
       : lockedBy === 'approval' ? 'record-locked-by-approval'
-        : undefined;
+        : lockedBy === 'closed' ? 'record-closed'
+          : undefined;
   const result = refusal ? refusedRow(value, objKey, recordId, refusal) : value;
   SCOPE_OF.set(result, key);
   byAnswer.set(answerKey, result);
@@ -238,7 +245,8 @@ function refusedRow(
  * why. `lockedBy: 'approval'` answers the same way with the reason
  * `record-locked-by-approval`: the approvals record lock is judged on the
  * values a save sends, so the projection leaves it out, and the host passes
- * the lock it already reads. `writable: true` or an absent `writable` changes
+ * the lock it already reads. `lockedBy: 'closed'` does too, with the reason
+ * `record-closed` (ADR-0162's closed-state lock, also outside the projection). `writable: true` or an absent `writable` changes
  * nothing. Until the answer arrives the row-blind answer stands for the row,
  * as it does for the fields.
  *

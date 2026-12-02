@@ -20,7 +20,7 @@ import {
   indexObjectSortability,
 } from './validate-sortable-fields.js';
 import { resolveObjectSortability } from '@objectstack/spec/api';
-import { COLUMN_SUMMARY_AGGREGATION, ComponentPropsMap } from '@objectstack/spec/ui';
+import { COLUMN_SUMMARY_AGGREGATION, ComponentPropsMap, ViewItemSchema } from '@objectstack/spec/ui';
 import { LIST_VIEW_SUMMARY_FIELD_TYPE_REFUSED, validateListViewFieldRefs } from './validate-list-view-field-refs.js';
 import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { indexObjectSearchTargets } from './validate-searchable-fields.js';
@@ -435,18 +435,27 @@ describe('validateSortableFields — the surfaces it walks', () => {
   it('a FORM record\'s config is not judged — the rung keys on viewKind \'list\' (#10001)', () => {
     // `FormViewSchema` declares no `sort`; a stray one riding in the stored
     // body (the store keeps the original) must not be judged by a list rule.
+    //
+    // [ADR-0159 D7] Protocol 19 refuses `viewKind: 'form'` at parse, the
+    // prescription naming `forms:`; the record is authored as the `form` item
+    // it became, and the 18 record, refused, is still not judged when a stored
+    // row hands it over unparsed.
     const findings = validateSortableFields({
       objects: [{ name: 'crm_lead', fields }],
-      views: [
-        {
-          name: 'crm_lead.edit',
-          object: 'crm_lead',
-          viewKind: 'form',
-          config: { type: 'simple', sort: [{ field: 'score', order: 'desc' }] },
-        },
-      ],
+      forms: [{ name: 'crm_lead.edit', object: 'crm_lead', type: 'simple', sort: [{ field: 'score', order: 'desc' }] }],
     });
     expect(findings).toEqual([]);
+
+    const record = {
+      name: 'crm_lead.edit',
+      object: 'crm_lead',
+      viewKind: 'form',
+      config: { type: 'simple', sort: [{ field: 'score', order: 'desc' }] },
+    };
+    const parsed = ViewItemSchema.safeParse(record);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.message).join('\n')).toContain('forms:');
+    expect(validateSortableFields({ objects: [{ name: 'crm_lead', fields }], views: [record] })).toEqual([]);
   });
 
   it('each list-view rung is judged exactly once — no rung double-judges another\'s shape (#10001)', () => {
@@ -493,13 +502,21 @@ describe('validateSortableFields — the surfaces it walks', () => {
   it('a form overlay has no sort surface and is not judged (#9313)', () => {
     // `FormViewSchema` tombstones `sort` — a related list sorts by its own
     // list view's sort — so the rung keys on `viewKind: 'list'` alone.
+    //
+    // [ADR-0159 D7] Protocol 19 refuses the form overlay at parse, the
+    // prescription naming `forms:`; the form is authored as a `form` item, and
+    // the 18 overlay, refused, is still not judged when handed over unparsed.
     const findings = validateSortableFields({
       objects: [{ name: 'crm_lead', fields }],
-      views: [
-        { name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form', sort: 'score desc' },
-      ],
+      forms: [{ name: 'crm_lead.edit', object: 'crm_lead', sort: 'score desc' }],
     });
     expect(findings).toEqual([]);
+
+    const overlay = { name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form', sort: 'score desc' };
+    const parsed = ViewItemSchema.safeParse(overlay);
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map((issue) => issue.message).join('\n')).toContain('forms:');
+    expect(validateSortableFields({ objects: [{ name: 'crm_lead', fields }], views: [overlay] })).toEqual([]);
   });
 });
 

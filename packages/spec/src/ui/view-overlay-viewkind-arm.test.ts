@@ -45,6 +45,14 @@
  *   list overlay WITH `columns`. ⛔ Deliberately NOT pinned here as desired
  *   behaviour: it is a named same-family residual (the PR's acceptance notes),
  *   not a contract.
+ *
+ * ## [ADR-0159 D7] Since protocol 19: one flattened member
+ *
+ * A view holds lists only, so the flattened FORM overlay member was retired
+ * with the rest of the view-held forms. A `viewKind: 'form'` body is claimed
+ * by the list member, which refuses it with the retired value's prescription
+ * (it names the `form` item). The rows below that pinned the form member's
+ * verdicts are kept and re-measured to that answer.
  */
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -165,21 +173,24 @@ describe('a column-less list overlay that NAMES a `type` stays refused — at `c
   });
 });
 
-describe('the mirror: a `viewKind: form` body is judged by the form member', () => {
-  it('list `columns` on a form overlay is REFUSED under formOverlay, at `columns`, with the count prescription', () => {
+describe('the mirror: a `viewKind: form` body is claimed by the list member, and refused (ADR-0159 D7)', () => {
+  // Before protocol 19 the form member judged these bodies; it is retired, and
+  // a form's body-column count is a `form` item's `columns` now.
+  it('list `columns` on a form-bound body is REFUSED under listOverlay, at `viewKind`, with the D7 prescription', () => {
     const r = refusal({ ...FORM, columns: ['name'] });
     expect(r.topCodes).toEqual(['invalid_union']);
-    expect(r.branch).toBe('formOverlay');
+    expect(r.branch).toBe('listOverlay');
     expect(r.issues).toHaveLength(1);
-    expect(r.issues[0]).toMatchObject({ code: 'invalid_type', path: ['columns'] });
-    expect(r.issues[0]!.message).toMatch(/^On a form view `columns` is the NUMBER of body columns/);
-    expect(r.issues[0]!.message).toContain('set `viewKind: "list"`');
+    expect(r.issues[0]).toMatchObject({ path: ['viewKind'] });
+    expect(r.issues[0]!.message).toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0/);
   });
 
-  it('…while a form body-column COUNT is still accepted (the form schema\'s own constraints, unchanged)', () => {
-    expect(acceptance({ ...FORM, columns: 2 }).branch).toBe('formOverlay');
-    const r = refusal({ ...FORM, columns: 0 });
-    expect(r.issues[0]).toMatchObject({ code: 'too_small', path: ['columns'] });
+  it('…and so is a form body-column COUNT, which only a `form` item carries now', () => {
+    for (const columns of [2, 0]) {
+      const r = refusal({ ...FORM, columns });
+      expect(r.branch).toBe('listOverlay');
+      expect(r.issues.some((i) => i.path[0] === 'viewKind' && /removed in @objectstack\/spec 19\.0\.0/.test(i.message))).toBe(true);
+    }
   });
 });
 
@@ -197,16 +208,12 @@ describe('W2 — a list-legal value under a key both arms declare differently is
 });
 
 describe('controls — byte-identical parse output (measured on origin/main ce70876e)', () => {
-  it('a real form overlay', () => {
-    const { data, branch } = acceptance({
+  it('a real form overlay — accepted until protocol 19, refused since (ADR-0159 D7)', () => {
+    const r = refusal({
       name: 'acct.f', object: 'account', viewKind: 'form', type: 'simple', sections: [{ label: 'Main', fields: ['name'] }],
     });
-    expect(branch).toBe('formOverlay');
-    expect(JSON.stringify(data)).toBe(
-      // No `columns`: a section's undeclared density is the renderer's, and the parse adds no default.
-      '{"type":"simple","sections":[{"label":"Main","collapsible":false,"collapsed":false,"fields":["name"]}],'
-      + '"name":"acct.f","object":"account","viewKind":"form"}',
-    );
+    expect(r.branch).toBe('listOverlay');
+    expect(r.issues.some((i) => i.path[0] === 'viewKind' && /removed in @objectstack\/spec 19\.0\.0/.test(i.message))).toBe(true);
   });
 
   it('a list overlay WITH `columns` (and no `type` — the default still lands in its own key position)', () => {
@@ -221,23 +228,21 @@ describe('controls — byte-identical parse output (measured on origin/main ce70
 });
 
 describe('each member judges ONE viewKind — read off the members themselves', () => {
-  it('a direct parse of the form member names where a list body is judged', () => {
-    const r = VIEW_METADATA_MEMBERS.formOverlay.safeParse({ ...LIST, sort: [{ field: 'name', order: 'asc' }] });
-    expect(r.success).toBe(false);
-    const issue = r.error!.issues.find((i) => i.path[0] === 'viewKind');
-    expect(issue?.message).toMatch(/^This is the flattened FORM overlay member, which judges `viewKind: "form"` only\./);
-    expect(issue?.message).toContain('`VIEW_METADATA_MEMBERS.listOverlay`');
+  it('[ADR-0159 D7] there is no form member any more; the list member is the one flattened member', () => {
+    expect(Object.keys(VIEW_METADATA_MEMBERS)).not.toContain('formOverlay');
+    expect(VIEW_METADATA_MEMBERS.listOverlay.safeParse({ ...LIST, sort: [{ field: 'name', order: 'asc' }] }).success).toBe(true);
   });
 
-  it('…and the list member refuses a form body the same way', () => {
+  it('…and the list member refuses a form body with the retired value\'s prescription', () => {
     const r = VIEW_METADATA_MEMBERS.listOverlay.safeParse({ ...FORM, columns: ['name'] });
     expect(r.success).toBe(false);
     const issue = r.error!.issues.find((i) => i.path[0] === 'viewKind');
-    expect(issue?.message).toMatch(/^This is the flattened LIST overlay member, which judges `viewKind: "list"` only\./);
+    expect(issue?.message).toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/);
+    expect(issue?.message).toContain('`form` item');
   });
 
-  it('an ABSENT viewKind keeps the binding prescription, on both members', () => {
-    for (const member of [VIEW_METADATA_MEMBERS.listOverlay, VIEW_METADATA_MEMBERS.formOverlay]) {
+  it('an ABSENT viewKind keeps the binding prescription', () => {
+    for (const member of [VIEW_METADATA_MEMBERS.listOverlay]) {
       const r = member.safeParse({ object: 'crm_lead', hidden: true });
       const issue = r.error!.issues.find((i) => i.path[0] === 'viewKind');
       expect(issue?.message).toContain('This inline view config names no `viewKind`');
@@ -246,22 +251,20 @@ describe('each member judges ONE viewKind — read off the members themselves', 
 });
 
 describe('the premise: no pipe, and the served JSON Schema moves only by the contract', () => {
-  it('both overlay members are still plain object schemas', () => {
+  it('the overlay member is still a plain object schema', () => {
     // A pipe serves its INPUT side to `/api/v1/meta/types/view`, and for a
     // transform that is `{}` (the `assertViewIdentity` docblock). The input-side
     // refusal and the default are both CHECKS on the object instead.
     expect((VIEW_METADATA_MEMBERS.listOverlay as unknown as { _zod: { def: { type: string } } })._zod.def.type).toBe('object');
-    expect((VIEW_METADATA_MEMBERS.formOverlay as unknown as { _zod: { def: { type: string } } })._zod.def.type).toBe('object');
   });
 
-  it.each(['input', 'output'] as const)('the %s JSON Schema: four members, one viewKind per overlay arm, list `type` default kept', (io) => {
+  it.each(['input', 'output'] as const)('the %s JSON Schema: three members (the form overlay retired), viewKind `list` on the overlay, list `type` default kept', (io) => {
     const json = z.toJSONSchema(ViewMetadataSchema, { unrepresentable: 'any', io }) as {
       anyOf: Array<{ properties: Record<string, { enum?: unknown[]; default?: unknown }>; required?: string[] }>;
     };
-    expect(json.anyOf).toHaveLength(4);
-    const [, , list, form] = json.anyOf;
+    expect(json.anyOf).toHaveLength(3);
+    const [, , list] = json.anyOf;
     expect(list!.properties.viewKind!.enum).toEqual(['list']);
-    expect(form!.properties.viewKind!.enum).toEqual(['form']);
     expect(list!.properties.type!.default).toBe('grid');
     expect(list!.required).not.toContain('columns');
     expect(list!.required).toEqual(expect.arrayContaining(['object', 'viewKind']));

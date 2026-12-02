@@ -17,7 +17,8 @@
  *
  * Ruling of record 6161173492 on #23388 (letter B) moved the two page component
  * rules to this door on one principle: a page with a finding is fixed, then
- * saved. The family follows it, so both entries declare `['view', 'page']`.
+ * saved. The family follows it, so both entries declare `page` beside the
+ * type a form is written as (`view` then; `form` from protocol 19, ADR-0159 D9).
  * No gate change: `page` already maps to `pages`, and the page snapshot holds
  * the item as `pages: [item]`.
  *
@@ -204,38 +205,55 @@ describe('#24491 — the page door gives the build\'s visibility-predicate verdi
     expect(family(result.advisories)).toEqual(buildFindings(body));
   });
 
-  it('the `view` control: a view write is judged exactly as before', () => {
-    // `validateStackExpressions` joined for its bulk `confirmText` pass alone
-    // (#24798) — no visibility predicate is judged by it on a view write.
+  it('the `form` control: a form write is judged as a view write was before protocol 19', () => {
+    // [ADR-0159 D9] A view holds lists only, so the family left the `view`
+    // door with the forms it judged there and stands on the `form` door.
+    // `validateStackExpressions` joined the view door for its bulk
+    // `confirmText` pass alone (#24798) — no visibility predicate is judged by
+    // it on a view write.
     expect(runtimeAuthoringRulesFor('view').map((r) => r.name)).toEqual([
       'validateStackExpressions',
       'validatePresetComparands',
       'validateReferenceIntegrity',
+    ]);
+    const onForm = runtimeAuthoringRulesFor('form').map((r) => r.name);
+    expect(onForm).toEqual(expect.arrayContaining([
       'validateFormLayout',
       'validatePublicFormFileFields',
       'validateThankYouRecordFields',
       ...FAMILY,
-    ]);
-    const view = (visibleWhen: string, data?: unknown) => ({
-      name: 'field_editor',
+    ]));
+    const form = (visibleWhen: string) => ({
+      name: 'field.editor',
+      object: 'field',
       label: 'Field editor',
-      form: {
-        ...(data ? { data } : {}),
-        sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
-      },
+      sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
     });
-    const gateView = (item: unknown) => runRuntimeAuthoringRules({ type: 'view', item, context: { objects: [] } });
+    const gateForm = (item: unknown) => runRuntimeAuthoringRules({ type: 'form', item, context: { objects: [] } });
 
-    const fn = family(gateView(view('totallyBogusFn(1)')).errors);
+    const fn = family(gateForm(form('totallyBogusFn(1)')).errors);
     expect(fn.map((f) => [f.rule, f.path])).toEqual([
-      [VISIBILITY_PREDICATE_UNKNOWN_FUNCTION, 'views[0].form.sections[0].fields[0]'],
+      [VISIBILITY_PREDICATE_UNKNOWN_FUNCTION, 'forms[0].sections[0].fields[0]'],
     ]);
-    // [#25281] The `has()` argument arm reaches the view door the same way.
-    expect(family(gateView(view('has(status)')).errors).map((f) => [f.rule, f.path])).toEqual([
-      [VISIBILITY_PREDICATE_HAS_ARGUMENT, 'views[0].form.sections[0].fields[0]'],
+    // [#25281] The `has()` argument arm reaches the form door the same way.
+    expect(family(gateForm(form('has(status)')).errors).map((f) => [f.rule, f.path])).toEqual([
+      [VISIBILITY_PREDICATE_HAS_ARGUMENT, 'forms[0].sections[0].fields[0]'],
     ]);
-    // The path half is live on the view surface it was built for.
-    const path = family(gateView(view("data.tpye == 'text'", { provider: 'schema', schemaId: 'field' })).errors);
-    expect(path.map((f) => f.rule)).toContain(PREDICATE_PATH_UNRESOLVED);
+    // The path half is declared on the form door with its sibling and judges
+    // nothing there: its oracle is a schema-bound form's `schemaId`, and a
+    // form item binds an object, never a schema. The same wrong path on a form
+    // is the visibility rule's verdict, as it is on a page.
+    const wrongPath = gateForm(form("data.tpye == 'text'"));
+    expect(wrongPath.rulesRun).toContain('validatePredicatePathRefs');
+    expect(family(wrongPath.errors).map((f) => f.rule)).not.toContain(PREDICATE_PATH_UNRESOLVED);
+    expect(family(wrongPath.advisories).map((f) => f.rule)).toEqual([VISIBILITY_ROOT_MISLAYERED]);
+    // A view write carrying the same predicate where protocol 18 held a form
+    // draws nothing from the family: the parse refuses the slot at its own key.
+    const onView = runRuntimeAuthoringRules({
+      type: 'view',
+      item: { name: 'field_editor', form: { sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen: 'totallyBogusFn(1)' }] }] } },
+      context: { objects: [] },
+    });
+    expect(family([...onView.errors, ...onView.advisories])).toEqual([]);
   });
 });

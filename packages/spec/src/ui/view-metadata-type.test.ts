@@ -22,6 +22,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
+  ViewMetadataSchema,
   VIEW_METADATA_BRANCHES,
   VIEW_METADATA_MEMBERS,
   diagnoseViewMetadata,
@@ -43,18 +44,14 @@ const container: ViewMetadata = {
   list: { type: 'grid', data: { provider: 'object', object: 'crm_lead' }, columns: ['name'] },
 };
 const listOverlay: ViewMetadata = { type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'list' };
-const formOverlay: ViewMetadata = {
-  type: 'simple',
-  sections: [{ label: 'Main', fields: ['name'] }],
-  object: 'crm_lead',
-  viewKind: 'form',
-};
+// [ADR-0159 D7] The form overlay member was retired in protocol 19 (a view is a list).
+// @ts-expect-error -- a flattened form overlay is no view body since protocol 19.
+const formOverlay: ViewMetadata = { type: 'simple', sections: [{ label: 'Main', fields: ['name'] }], object: 'crm_lead', viewKind: 'form' };
 
 const BODY_OF_EACH_MEMBER: Record<ViewMetadataBranch, ViewMetadata> = {
   viewItem,
   container,
   listOverlay,
-  formOverlay,
 };
 
 // ── What `ViewMetadata` refuses at compile time ──────────────────────────────────────────────
@@ -81,6 +78,8 @@ void [parsedFromUnknown, parsedUndeclaredKey, parsedScalar];
 describe('ViewMetadata is a view body, not unknown', () => {
   it('has a typed body for every member of the union', () => {
     expect(Object.keys(BODY_OF_EACH_MEMBER).sort()).toEqual([...VIEW_METADATA_BRANCHES].sort());
+    // [ADR-0159 D7] The retired form overlay body is refused by the door.
+    expect(ViewMetadataSchema.safeParse(formOverlay).success).toBe(false);
   });
 
   for (const branch of VIEW_METADATA_BRANCHES) {

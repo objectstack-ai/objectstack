@@ -1263,7 +1263,7 @@
       "title": "read_file answers the text of a PDF and a Word document with its facts, stops a long extraction at the CPU-time budget with a note, refuses past the concurrent-reading cap with a retryable 503, and a malformed budget variable fails the boot naming it",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1295,7 +1295,7 @@
         {
           "clause": "a Word document answers its paragraphs as text",
           "oracle": "network",
-          "verify": "facts carry content 'text' and the .docx mime type as format; the text block holds the document's paragraphs (packages/mcp/src/file-content.ts#extractFileContent)",
+          "verify": "facts carry content 'text' and the .docx mime type as format; the text block holds the document's paragraphs (packages/core/src/document-text-extract.ts#extractFileContent)",
           "evidence": "both content blocks"
         },
         {
@@ -1307,13 +1307,13 @@
         {
           "clause": "an extraction over the CPU-time budget answers the text read so far, truncated, with the budget note",
           "oracle": "network",
-          "verify": "facts carry content 'text', truncated true and a note opening 'Reading stopped at the CPU-time budget for one file (60 ms) after page', the budget the boot carries (packages/mcp/src/file-content.ts#pdfAnswer, #stoppedExtractionAnswer, #READ_FILE_CPU_BUDGET_MS_ENV). A budget spent before the first page's text answers the zero-page shape instead: content 'none', no truncated, and the budget sentence as the note (pdfAnswer's empty arm hands the budget note over as its reason). That shape is a fixture budget too low for the host, not this clause's verdict: record it and read again at a higher budget. Whether a stopped read must always carry truncated true is open for the maintainer (#32945); until it is ruled, the zero-page shape is no FAIL",
+          "verify": "facts carry content 'text', truncated true and a note opening 'Reading stopped at the CPU-time budget for one file (60 ms) after page', the budget the boot carries (packages/core/src/document-text-extract.ts#pdfAnswer, #stoppedExtractionAnswer, #READ_FILE_CPU_BUDGET_MS_ENV). A budget spent before the first page's text answers the zero-page shape instead: content 'none', no truncated, and the budget sentence as the note (pdfAnswer's empty arm hands the budget note over as its reason). That shape is a fixture budget too low for the host, not this clause's verdict: record it and read again at a higher budget. Whether a stopped read must always carry truncated true is open for the maintainer (#32945); until it is ruled, the zero-page shape is no FAIL",
           "evidence": "the facts block"
         },
         {
           "clause": "a malformed budget variable fails the boot naming the variable",
           "oracle": "log",
-          "verify": "the boot fails with 'OS_MCP_READ_FILE_CPU_BUDGET_MS must be a positive integer; got \"abc\"' (packages/mcp/src/file-content.ts#configureReadFileExtraction, called from the MCP plugin's init)",
+          "verify": "the boot fails with 'OS_MCP_READ_FILE_CPU_BUDGET_MS must be a positive integer; got \"abc\"' (packages/core/src/document-text-extract.ts#configureReadFileExtraction, called from the MCP plugin's init)",
           "evidence": "the exit code and the log line"
         },
         {
@@ -1336,10 +1336,10 @@
       },
       "source": [
         "packages/mcp/src/file-content.ts#renderReadFile",
-        "packages/mcp/src/file-content.ts#extractFileContent",
-        "packages/mcp/src/file-content.ts#stoppedExtractionAnswer",
-        "packages/mcp/src/file-content.ts#configureReadFileExtraction",
-        "packages/mcp/src/file-content.ts#ReadFileExtractionBusyError",
+        "packages/core/src/document-text-extract.ts#extractFileContent",
+        "packages/core/src/document-text-extract.ts#stoppedExtractionAnswer",
+        "packages/core/src/document-text-extract.ts#configureReadFileExtraction",
+        "packages/core/src/document-text-extract.ts#ReadFileExtractionBusyError",
         "packages/mcp/src/mcp-http-tools.ts#registerFileTools"
       ],
       "history": [
@@ -1352,7 +1352,7 @@
         {
           "revision": 2,
           "date": "2026-11-13",
-          "change": "assertion-defect correction of acceptance[3] (with fixtures.requires[2] and [3], steps[0] and steps[2]). At OS_MCP_READ_FILE_CPU_BUDGET_MS=1 the budget is spent before the first page, so pdfAnswer's empty arm answers content 'none' with the budget note and no truncated (packages/mcp/src/file-content.ts#pdfAnswer); at 60 the clause's shape appears. The fixture budget is raised to 60, the clause names the zero-page shape as a fixture signal to re-read at a higher budget, and leaves open whether a stopped read must always carry truncated true (if ruled so, that is a product defect in pdfAnswer's empty arm, not this item's). The receipt field is on showcase_invoice_line, not showcase_invoice (examples/app-showcase/src/data/objects/invoice.object.ts), so the fixture and steps name the invoice line. Found by the 18.4.0 acceptance run #32940 (F-4 to F-8 and its R4/R5 comments; wave anchor #32908). Re-read at main cf1b55c0. Card #32945",
+          "change": "assertion-defect correction of acceptance[3] (with fixtures.requires[2] and [3], steps[0] and steps[2]). At OS_MCP_READ_FILE_CPU_BUDGET_MS=1 the budget is spent before the first page, so pdfAnswer's empty arm answers content 'none' with the budget note and no truncated (packages/core/src/document-text-extract.ts#pdfAnswer, where the extractor moved in revision 4); at 60 the clause's shape appears. The fixture budget is raised to 60, the clause names the zero-page shape as a fixture signal to re-read at a higher budget, and leaves open whether a stopped read must always carry truncated true (if ruled so, that is a product defect in pdfAnswer's empty arm, not this item's). The receipt field is on showcase_invoice_line, not showcase_invoice (examples/app-showcase/src/data/objects/invoice.object.ts), so the fixture and steps name the invoice line. Found by the 18.4.0 acceptance run #32940 (F-4 to F-8 and its R4/R5 comments; wave anchor #32908). Re-read at main cf1b55c0. Card #32945",
           "ref": "#32945"
         },
         {
@@ -1360,6 +1360,12 @@
           "date": "2026-11-15",
           "change": "acceptance[5].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-02",
+          "change": "anchor repoint, no clause, step, fixture or threshold changed: the extractor read_file reads through (its caps, the CPU budget, the worker pool, the cap on reads in flight and the busy refusal) moved from packages/mcp/src/file-content.ts to the shared packages/core/src/document-text-extract.ts (published through the curated entry packages/core/src/document-text.ts, export @objectstack/core/document-text), so acceptance[1], [3] and [4], source and revision 2's citation name it there; renderReadFile and READ_FILE_MAX_BYTES stay in the MCP file. The worker-pool pins moved beside the pool (packages/core/src/document-text.worker-pool.test.ts); the pins acceptance[5] scores stay in automated.ref. Card #39008",
+          "ref": "#39008"
         }
       ]
     },

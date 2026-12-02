@@ -148,44 +148,72 @@ describe('field-group sections', () => {
 // ── (b) authored sections on form views and record pages ───────────────
 
 describe('authored form-view sections', () => {
+  // [ADR-0159 D8/D9] A form is a `forms[]` item from protocol 19. Its named
+  // sections are keyed at the form's own node,
+  // `forms.<form name>.sections.<section>`, with the object-level
+  // `objects.<object>._sections.<section>` slot as the fallback the translator
+  // reads for each key that node lacks. Under protocol 18 the forms were held
+  // in the view container below and the walker emitted the object-level slot.
+  const formSections = {
+    form: [
+      { name: 'contact', label: 'Contact', fields: ['name'] },
+      { name: 'work', label: 'Work', fields: ['company'] },
+    ],
+    create: [
+      { name: 'who', label: 'Who is this?', fields: ['name'] },
+      // No `name` → `ObjectForm`'s `tSec` falls straight through to
+      // `s.label`; the lookup can never fire, so no expected key.
+      { label: 'Anything else?', fields: ['notes'] },
+    ],
+  };
   const config = {
     views: [
       {
         list: { type: 'grid', data: { object: 'crm_contact' } },
-        form: {
-          type: 'simple',
-          data: { object: 'crm_contact' },
-          sections: [
-            { name: 'contact', label: 'Contact', fields: ['name'] },
-            { name: 'work', label: 'Work', fields: ['company'] },
-          ],
-        },
-        formViews: {
-          create: {
-            type: 'simple',
-            data: { object: 'crm_contact' },
-            sections: [
-              { name: 'who', label: 'Who is this?', fields: ['name'] },
-              // No `name` → `ObjectForm`'s `tSec` falls straight through to
-              // `s.label`; the lookup can never fire, so no expected key.
-              { label: 'Anything else?', fields: ['notes'] },
-            ],
-          },
-        },
       },
     ],
+    forms: [
+      { name: 'crm_contact.form', object: 'crm_contact', type: 'simple', sections: formSections.form },
+      { name: 'crm_contact.create', object: 'crm_contact', type: 'simple', sections: formSections.create },
+    ],
   };
+  const formSectionEntries = (c: any) =>
+    // The heading slot: a section also has an optional `description` slot beside it.
+    collectExpectedEntries(c).filter((e) => e.path[0] === 'forms' && e.path[2] === 'sections' && e.path[4] === 'label');
 
-  it('covers the container default form AND its named overrides', () => {
-    expect(sectionKeys(config).sort()).toEqual([
+  it('covers each form item\'s named sections, with the object-level slot as the fallback', () => {
+    expect(formSectionEntries(config).map((e) => e.path.join('.')).sort()).toEqual([
+      'forms.crm_contact.create.sections.who.label',
+      'forms.crm_contact.form.sections.contact.label',
+      'forms.crm_contact.form.sections.work.label',
+    ]);
+    expect(formSectionEntries(config).map((e) => e.fallbackPath?.join('.')).sort()).toEqual([
       'objects.crm_contact._sections.contact.label',
       'objects.crm_contact._sections.who.label',
       'objects.crm_contact._sections.work.label',
     ]);
   });
 
+  it('a form held in the view container (the protocol-18 shape) emits no section slot', () => {
+    // The parse refuses the container's `form` / `formViews` slots at their
+    // own keys; the walker reads no form out of them.
+    const held = {
+      views: [
+        {
+          list: { type: 'grid', data: { object: 'crm_contact' } },
+          form: { type: 'simple', data: { object: 'crm_contact' }, sections: formSections.form },
+          formViews: { create: { type: 'simple', data: { object: 'crm_contact' }, sections: formSections.create } },
+        },
+      ],
+    };
+    expect(sectionKeys(held)).toEqual([]);
+    expect(collectExpectedEntries(held).filter((e) => e.path[0] === 'forms')).toEqual([]);
+  });
+
   it('skips a section with no `name` — every renderer guards the lookup on it', () => {
-    expect(sectionKeys(config)).not.toContain('objects.crm_contact._sections.anything_else.label');
+    const keys = collectExpectedEntries(config).map((e) => e.path.join('.'));
+    expect(keys).not.toContain('objects.crm_contact._sections.anything_else.label');
+    expect(keys.filter((k) => k.includes('anything_else'))).toEqual([]);
   });
 });
 

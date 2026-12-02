@@ -161,11 +161,7 @@ describe('validateTranslationReferences — orphan keys', () => {
           },
         },
       ]),
-      views: [{
-        name: 'lead_forms',
-        objectName: 'crm_lead',
-        formViews: { web: { type: 'simple', data: { provider: 'object', object: 'crm_lead' }, sections } },
-      }],
+      forms: [{ name: 'crm_lead.web', object: 'crm_lead', type: 'simple', sections }],
     });
     const findings = validateTranslationReferences(stack([
       { name: 'contact', label: 'Contact', fields: [{ field: 'name', label: 'Your name', placeholder: 'Jane', helpText: 'Full' }, 'status'] },
@@ -3050,16 +3046,36 @@ describe('validateTranslationReferences — the canonical view-record shape', ()
           my_leads: { name: 'my_leads', type: 'grid', data: { provider: 'object', object: 'crm_lead' } },
           kanban_by_status: { name: 'kanban_by_status', type: 'kanban' },
         },
-        formViews: {
-          default: {
-            type: 'simple',
-            data: { provider: 'object', object: 'crm_lead' },
-            sections: [{ name: 'contact_info', label: 'Contact Info' }],
-          },
-        },
+      },
+    ],
+    // [ADR-0159 D9] The form is a `forms[]` item from protocol 19; the
+    // container above holds its lists alone.
+    forms: [
+      {
+        name: 'crm_lead.default',
+        object: 'crm_lead',
+        type: 'simple',
+        sections: [{ name: 'contact_info', label: 'Contact Info' }],
       },
     ],
   };
+
+  it('a form item is no `_views` name: its label is keyed at `forms.<name>`, and the key it had under a view is reported', () => {
+    const bundle = (views: Record<string, unknown>) => ({
+      ...leadViews,
+      translations: [
+        {
+          en: {
+            objects: { crm_lead: { label: 'Lead', _views: views } },
+            forms: { 'crm_lead.default': { label: 'Default Form' } },
+          },
+        },
+      ],
+    });
+    expect(validateTranslationReferences(bundle({ all_leads: { label: 'All Leads' } }))).toEqual([]);
+    const findings = validateTranslationReferences(bundle({ all_leads: { label: 'All Leads' }, default: { label: 'Default Form' } }));
+    expect(findings.map((f) => f.path)).toEqual(['translations[0].en.objects.crm_lead._views.default']);
+  });
 
   it('resolves the default list, every named tab, and a form section', () => {
     const findings = validateTranslationReferences({
@@ -3074,7 +3090,6 @@ describe('validateTranslationReferences — the canonical view-record shape', ()
                   all_leads: { label: 'All Leads' },
                   my_leads: { label: 'My Leads' },
                   kanban_by_status: { label: 'By Status' },
-                  default: { label: 'Default Form' },
                 },
                 _sections: { contact_info: { label: 'Contact' } },
               },
@@ -3217,20 +3232,22 @@ describe('validateTranslationReferences — the canonical view-record shape', ()
       expect(findings[0].path).toBe('translations[0].en.objects.crm_lead._views.default_3');
     });
 
-    it('the default FORM contributes sections but no `_views` name — `_views.*` is a list convention', () => {
-      // The composer does name the default form `crm_lead.form`, but the i18n
-      // walker emits no `_views` entry for any form view, so a `_views.form`
+    it('a form item contributes sections but no `_views` name — `_views.*` is a list convention', () => {
+      // A form is its own item, served under its own `name`; a `_views.form`
       // key would be one nothing reads. Its `_sections` still resolve (#5415).
       const withForm = {
         objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
         views: [
           {
             list: { type: 'grid', label: 'All', data: { provider: 'object', object: 'crm_lead' } },
-            form: {
-              type: 'simple',
-              data: { provider: 'object', object: 'crm_lead' },
-              sections: [{ name: 'contact_info', label: 'Contact Info' }],
-            },
+          },
+        ],
+        forms: [
+          {
+            name: 'crm_lead.form',
+            object: 'crm_lead',
+            type: 'simple',
+            sections: [{ name: 'contact_info', label: 'Contact Info' }],
           },
         ],
       };
@@ -3298,63 +3315,72 @@ describe('validateTranslationReferences — the canonical view-record shape', ()
       expect(findings[0].path).toBe('translations[0].en.objects.crm_lead._views.open_leads');
     });
 
-    it('the same narrowing holds on the formViews branch', () => {
+    it('a form item is a `_views` name under NEITHER spelling — the branch the narrowing held on is retired', () => {
+      // Under protocol 18 a `formViews.<key>` entry was keyed by its map key,
+      // like a `listViews.<key>` entry. A form is its own item from protocol
+      // 19, so neither its key nor any inner name is a view name; its copy is
+      // keyed at `forms.<name>`.
       const stack = {
         objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
         views: [
           {
-            formViews: {
-              quick: {
-                name: 'quick_form',
-                type: 'simple',
-                data: { provider: 'object', object: 'crm_lead' },
-              },
+            listViews: {
+              open: { name: 'open_leads', type: 'grid', data: { provider: 'object', object: 'crm_lead' } },
             },
           },
         ],
+        forms: [{ name: 'crm_lead.quick', object: 'crm_lead', type: 'simple' }],
       };
+      // Lit control on the same fixture: the list entry's map key resolves.
       expect(
-        validateTranslationReferences({ ...stack, ...bundle({ quick: { label: 'Quick' } }) }),
+        validateTranslationReferences({ ...stack, ...bundle({ open: { label: 'Open' } }) }),
       ).toEqual([]);
-      const findings = validateTranslationReferences({
-        ...stack,
-        ...bundle({ quick_form: { label: 'Quick Form' } }),
-      });
-      expect(findings).toHaveLength(1);
-      expect(findings[0].path).toBe('translations[0].en.objects.crm_lead._views.quick_form');
+      for (const spelling of ['quick', 'quick_form']) {
+        const findings = validateTranslationReferences({
+          ...stack,
+          ...bundle({ open: { label: 'Open' }, [spelling]: { label: 'Quick' } }),
+        });
+        expect(findings.map((f) => f.path), spelling).toEqual([
+          `translations[0].en.objects.crm_lead._views.${spelling}`,
+        ]);
+      }
+      expect(
+        validateTranslationReferences({
+          ...stack,
+          translations: [{ en: { objects: { crm_lead: { label: 'Lead' } }, forms: { 'crm_lead.quick': { label: 'Quick' } } } }],
+        }),
+      ).toEqual([]);
     });
 
-    it('a collision-renamed formViews entry is legal under the renamed key — the author who wrote the registry key is not an orphan', () => {
-      // The #6422 sharp case. The nameless default `list` claims
-      // `crm_lead.default` first, so `formViews.default` is renamed
-      // `crm_lead.default_2` — and the rename IS the registry key. Before this
-      // rule asked the composer, it accepted `default` for the form (a key
-      // that resolves to the LIST) and reported `default_2` — the one spelling
-      // that actually resolves the form — as an orphan.
-      //
-      // The shape is dormant in shipped configs only because the view-ref lint
-      // (`lint-view-refs.ts`) makes every view-key collision a hard error.
-      // That dormancy depends on ANOTHER rule staying strict, which is exactly
-      // why it is pinned here instead of trusted silently.
+    it('a form named like the default list does not rename either — the collision the registry key answered is retired', () => {
+      // The #6422 sharp case, at protocol 19. Under protocol 18 the nameless
+      // default `list` claimed `crm_lead.default` first, so a
+      // `formViews.default` beside it was renamed `crm_lead.default_2`, and
+      // the rename WAS the registry key a bundle had to spell. A form is its
+      // own item now and never enters the view names this rule asks the
+      // composer for: `default` resolves the list, and nothing resolves
+      // `default_2`.
       const collided = {
         objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
         views: [
           {
             list: { type: 'grid', data: { provider: 'object', object: 'crm_lead' } },
-            formViews: {
-              default: { type: 'simple', data: { provider: 'object', object: 'crm_lead' } },
-            },
           },
         ],
+        forms: [{ name: 'crm_lead.default', object: 'crm_lead', type: 'simple' }],
       };
-      // `default` resolves the list, `default_2` resolves the form: both are
-      // registry keys, so both are legal bundle spellings.
       expect(
         validateTranslationReferences({
           ...collided,
-          ...bundle({ default: { label: 'All' }, default_2: { label: 'Form' } }),
+          ...bundle({ default: { label: 'All' } }),
         }),
       ).toEqual([]);
+      // The key the renamed form used to resolve under is an orphan now.
+      const renamed = validateTranslationReferences({
+        ...collided,
+        ...bundle({ default: { label: 'All' }, default_2: { label: 'Form' } }),
+      });
+      expect(renamed.map((f) => f.path)).toEqual(['translations[0].en.objects.crm_lead._views.default_2']);
       // Planted bad key on the SAME fixture: the green above is not an empty run.
       const findings = validateTranslationReferences({
         ...collided,
@@ -3406,48 +3432,64 @@ describe('validateTranslationReferences — the canonical view-record shape', ()
 });
 
 /**
- * `_views.<view>.title` — a FORM view's heading. `translateView` overlays it
- * onto the served form item's `config.title`, keyed by the item's runtime
- * identity: a `formViews.<key>` entry, the default `form` (`form`, or its
- * `name`), or a `viewKind: 'form'` item. A list view has no title, so the key
- * over one resolves nothing — refused, pointing at the tab's `label`.
+ * A form's heading. Under protocol 18 it was keyed `_views.<view>.title`, by
+ * the runtime identity of a form held in a view. [ADR-0159 D8] A view holds
+ * lists only from protocol 19 and a form is its own item, so the heading is
+ * keyed at the form's own node, `forms.<form name>.title`, and the `_views`
+ * tail resolves nothing — refused, on a list view and on the key a form in a
+ * view used to be translated under alike.
  */
 describe('validateTranslationReferences — a form view\'s title (`_views.<view>.title`)', () => {
-  const stack = (views: Record<string, unknown>) => ({
+  const stack = (views: Record<string, unknown>, forms: Record<string, unknown> = {}) => ({
     objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
     views: [
       {
         list: { type: 'grid', name: 'all_leads', label: 'All Leads', data: { provider: 'object', object: 'crm_lead' } },
-        form: { type: 'simple', title: 'New lead', data: { provider: 'object', object: 'crm_lead' } },
-        formViews: {
-          web_to_lead: { type: 'simple', title: 'Contact us', data: { provider: 'object', object: 'crm_lead' } },
-        },
-      },
-      {
-        name: 'quick_lead',
-        object: 'crm_lead',
-        viewKind: 'form',
-        config: { type: 'simple', title: 'Quick lead', data: { provider: 'object', object: 'crm_lead' } },
       },
     ],
-    translations: [{ 'zh-CN': { objects: { crm_lead: { label: '线索', _views: views } } } }],
+    forms: [
+      { name: 'crm_lead.form', object: 'crm_lead', type: 'simple', title: 'New lead' },
+      { name: 'crm_lead.web_to_lead', object: 'crm_lead', type: 'simple', title: 'Contact us', sections: [{ name: 'contact', fields: ['name'] }] },
+      { name: 'crm_lead.quick_lead', object: 'crm_lead', type: 'simple', title: 'Quick lead' },
+    ],
+    translations: [{ 'zh-CN': { objects: { crm_lead: { label: '线索', _views: views } }, forms } }],
+  });
+  const HEADING = 'No view of object "crm_lead" carries a heading, so no title resolves this key: a view holds lists only, and a form is its own item.';
+
+  it('accepts a title at each form item\'s own `forms.<name>` node', () => {
+    const findings = validateTranslationReferences(stack({}, {
+      'crm_lead.web_to_lead': { title: '联系我们' },
+      'crm_lead.form': { title: '新建线索' },
+      'crm_lead.quick_lead': { title: '快速线索' },
+    }));
+    expect(findings).toEqual([]);
   });
 
-  it('accepts a title over a named form view, the default form and a form item', () => {
+  it('refuses the same titles under `_views`, the key a form held in a view was translated under', () => {
     const findings = validateTranslationReferences(stack({
       web_to_lead: { title: '联系我们' },
       form: { title: '新建线索' },
       quick_lead: { title: '快速线索' },
     }));
-    expect(findings).toEqual([]);
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.web_to_lead.title'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.form.title'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.quick_lead.title'],
+    ]);
+    expect(findings.map((f) => f.message)).toEqual([HEADING, HEADING, HEADING]);
+    expect(findings[0].hint).toContain('`forms.<form name>.title`');
+    expect(findings[0].hint).toContain('"crm_lead.web_to_lead"');
   });
 
   it('the same fixture still reports a key nothing declares (the green above is not an empty run)', () => {
-    const findings = validateTranslationReferences(stack({
-      web_to_lead: { title: '联系我们' },
-      ghost_form: { title: 'x' },
-    }));
-    expect(findings.map((f) => f.path)).toEqual(['translations[0]["zh-CN"].objects.crm_lead._views.ghost_form']);
+    const findings = validateTranslationReferences(stack(
+      { ghost_view: { label: 'x' } },
+      { 'crm_lead.web_to_lead': { title: '联系我们', sections: { ghost_section: { label: 'x' } } } },
+    ));
+    expect(findings.map((f) => f.path).sort()).toEqual([
+      'translations[0]["zh-CN"].forms["crm_lead.web_to_lead"].sections.ghost_section',
+      'translations[0]["zh-CN"].objects.crm_lead._views.ghost_view',
+    ]);
   });
 
   it('refuses a title over a LIST view by name, pointing at its `label`', () => {
@@ -3455,7 +3497,7 @@ describe('validateTranslationReferences — a form view\'s title (`_views.<view>
     expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
       [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.all_leads.title'],
     ]);
-    expect(findings[0].message).toBe('View "all_leads" of object "crm_lead" is not a form view, so no title resolves this key.');
+    expect(findings[0].message).toBe(HEADING);
     expect(findings[0].hint).toContain('`_views.all_leads.label`');
   });
 
@@ -3463,43 +3505,60 @@ describe('validateTranslationReferences — a form view\'s title (`_views.<view>
     expect(validateTranslationReferences(stack({ all_leads: { label: '全部线索' } }))).toEqual([]);
   });
 
-  it('the default form\'s key stays a non-key for every tail but `title`', () => {
-    const findings = validateTranslationReferences(stack({ form: { label: '表单' } }));
-    expect(findings.map((f) => f.path)).toEqual(['translations[0]["zh-CN"].objects.crm_lead._views.form']);
+  it('the key a form in a view was translated under is a non-key for every tail, `title` included', () => {
+    const label = validateTranslationReferences(stack({ form: { label: '表单' } }));
+    expect(label.map((f) => f.path)).toEqual(['translations[0]["zh-CN"].objects.crm_lead._views.form']);
+    const title = validateTranslationReferences(stack({ form: { title: '新建线索' } }));
+    expect(title.map((f) => f.path)).toEqual(['translations[0]["zh-CN"].objects.crm_lead._views.form.title']);
   });
 });
 
 /**
- * A form view's thank-you panel (`_views.<view>.submitBehavior`) is legal on
- * exactly the views a `title` is — a named form view, the default form, a
- * `viewKind: 'form'` item — because `translateView` overlays both onto the
- * served form's `config`. A list view submits nothing, so the key over one
- * resolves nothing.
+ * A form's thank-you panel is keyed where its heading is: at the form's own
+ * node, `forms.<form name>.submitBehavior` (ADR-0159 D8). The
+ * `_views.<view>.submitBehavior` tail it had under protocol 18 resolves
+ * nothing: a view holds lists only and a list submits nothing.
  */
 describe('validateTranslationReferences — a form view\'s thank-you panel (`_views.<view>.submitBehavior`)', () => {
   const data = { provider: 'object', object: 'crm_lead' };
   const panel = { kind: 'thank-you', title: 'Thanks!', message: 'We will reach out.' };
-  const stack = (views: Record<string, unknown>) => ({
+  const stack = (views: Record<string, unknown>, forms: Record<string, unknown> = {}) => ({
     objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
     views: [
       {
         list: { type: 'grid', name: 'all_leads', label: 'All Leads', data },
-        form: { type: 'simple', data, submitBehavior: panel },
-        formViews: { web_to_lead: { type: 'simple', data, submitBehavior: panel } },
       },
-      { name: 'quick_lead', object: 'crm_lead', viewKind: 'form', config: { type: 'simple', data, submitBehavior: panel } },
     ],
-    translations: [{ 'zh-CN': { objects: { crm_lead: { label: '线索', _views: views } } } }],
+    forms: [
+      { name: 'crm_lead.form', object: 'crm_lead', type: 'simple', submitBehavior: panel },
+      { name: 'crm_lead.web_to_lead', object: 'crm_lead', type: 'simple', submitBehavior: panel },
+      { name: 'crm_lead.quick_lead', object: 'crm_lead', type: 'simple', submitBehavior: panel },
+    ],
+    translations: [{ 'zh-CN': { objects: { crm_lead: { label: '线索', _views: views } }, forms } }],
   });
   const zh = { title: '感谢您！', message: '我们会联系您。' };
+  const PANEL = 'No view of object "crm_lead" submits anything, so no thank-you panel resolves this key: a view holds lists only, and a form is its own item.';
 
-  it('accepts a panel over a named form view, the default form and a form item', () => {
-    const findings = validateTranslationReferences(stack({
-      web_to_lead: { submitBehavior: zh },
-      form: { title: '新建线索', submitBehavior: zh },
-      quick_lead: { submitBehavior: zh },
+  it('accepts a panel at each form item\'s own `forms.<name>` node', () => {
+    const findings = validateTranslationReferences(stack({}, {
+      'crm_lead.web_to_lead': { submitBehavior: zh },
+      'crm_lead.form': { title: '新建线索', submitBehavior: zh },
+      'crm_lead.quick_lead': { submitBehavior: zh },
     }));
     expect(findings).toEqual([]);
+  });
+
+  it('refuses the same panels under `_views`, the key a form held in a view was translated under', () => {
+    const findings = validateTranslationReferences(stack({
+      web_to_lead: { submitBehavior: zh },
+      quick_lead: { submitBehavior: zh },
+    }));
+    expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.web_to_lead.submitBehavior'],
+      [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.quick_lead.submitBehavior'],
+    ]);
+    expect(findings.map((f) => f.message)).toEqual([PANEL, PANEL]);
+    expect(findings[0].hint).toContain('`forms.<form name>.submitBehavior`');
   });
 
   it('refuses a panel over a LIST view by name', () => {
@@ -3507,7 +3566,7 @@ describe('validateTranslationReferences — a form view\'s thank-you panel (`_vi
     expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
       [TRANSLATION_TARGET_UNKNOWN, 'error', 'translations[0]["zh-CN"].objects.crm_lead._views.all_leads.submitBehavior'],
     ]);
-    expect(findings[0].message).toBe('View "all_leads" of object "crm_lead" is not a form view, so no thank-you panel resolves this key.');
+    expect(findings[0].message).toBe(PANEL);
   });
 
   it('CONTROL: the default form\'s key stays a non-key for a tail beside the panel', () => {
@@ -3517,15 +3576,14 @@ describe('validateTranslationReferences — a form view\'s thank-you panel (`_vi
 });
 
 describe('validateTranslationReferences — section anchors', () => {
-  it('resolves a section named on a form view or a record:details page', () => {
+  it('resolves a section named on a form or a record:details page', () => {
     const stack = {
       objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
       views: [
-        {
-          name: 'lead_form',
-          objectName: 'crm_lead',
-          formViews: { default: { sections: [{ name: 'contact_info', label: 'Contact Info' }] } },
-        },
+        { name: 'lead_lists', objectName: 'crm_lead', list: { type: 'grid' } },
+      ],
+      forms: [
+        { name: 'crm_lead.intake', object: 'crm_lead', sections: [{ name: 'contact_info', label: 'Contact Info' }] },
       ],
       pages: [
         {
@@ -3559,7 +3617,7 @@ describe('validateTranslationReferences — section anchors', () => {
   it('explains that an unnamed section cannot be translated at all', () => {
     const findings = validateTranslationReferences({
       objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
-      views: [{ name: 'lead_form', objectName: 'crm_lead', formViews: { default: { sections: [{ label: 'Deal' }] } } }],
+      forms: [{ name: 'crm_lead.intake', object: 'crm_lead', sections: [{ label: 'Deal' }] }],
       translations: [{ en: { objects: { crm_lead: { label: 'Lead', _sections: { deal_info: { label: 'Deal' } } } } } }],
     });
     expect(findings).toHaveLength(1);
@@ -3570,23 +3628,25 @@ describe('validateTranslationReferences — section anchors', () => {
     );
   });
 
-  // #5415. `collectViewRecord` walked `['listViews', 'formViews']` and the
-  // record's own `sections`; the CONTAINER's default form — `defineView({ form:
-  // … })`, the one `ObjectForm` renders when no named form view is asked for —
-  // was in neither, so its named sections contributed nothing and a correct
-  // translation of a heading that DOES render was reported as an unknown
-  // target.
-  it('resolves a section named on the container default `form`', () => {
+  // #5415. A form's named sections are `_sections` anchors of the object it
+  // binds to, wherever the list of that object sits: a correct translation of
+  // a heading that DOES render must not be reported as an unknown target.
+  // [ADR-0159 D9] The form is a `forms[]` item from protocol 19; under 18 it
+  // was the container's default `form`, which this rule had once missed.
+  it('resolves a section named on a form beside the container of its object', () => {
     const stack = {
       objects: [{ name: 'crm_lead', fields: { name: { type: 'text' } } }],
       views: [
         {
           list: { type: 'grid', name: 'all_leads', data: { provider: 'object', object: 'crm_lead' } },
-          form: {
-            type: 'simple',
-            data: { provider: 'object', object: 'crm_lead' },
-            sections: [{ name: 'contact_info', label: 'Contact Info' }],
-          },
+        },
+      ],
+      forms: [
+        {
+          name: 'crm_lead.intake',
+          object: 'crm_lead',
+          type: 'simple',
+          sections: [{ name: 'contact_info', label: 'Contact Info' }],
         },
       ],
       translations: [
@@ -3594,18 +3654,27 @@ describe('validateTranslationReferences — section anchors', () => {
       ],
     };
     expect(validateTranslationReferences(stack)).toEqual([]);
+    // The retired slot is no anchor: the same section held in the container's
+    // `form` resolves nothing, so the key over it is reported.
+    const held = {
+      ...stack,
+      forms: [],
+      views: [{ ...stack.views[0], form: { type: 'simple', sections: stack.forms[0].sections } }],
+    };
+    expect(validateTranslationReferences(held).map((f) => f.path)).toEqual([
+      'translations[0].en.objects.crm_lead._sections.contact_info',
+    ]);
   });
 
-  it('binds the default `form` by its OWN data, not by the list beside it', () => {
-    // Two objects in one record: the list shows leads, the form edits contacts.
-    // The section belongs to whatever `form.data.object` says — the same
-    // resolution the CLI i18n walker's `viewObjectName` performs.
+  it('binds a form by its OWN `object`, not by the list beside it', () => {
+    // Two objects in one stack: the list shows leads, the form edits contacts.
+    // The section belongs to whatever the form's `object` says.
     //
     // Both directions are asserted in ONE stack on purpose. "crm_lead is still
-    // reported" alone would pass just as well if the default form contributed
-    // NOTHING (the pre-#5415 behaviour) — it is the `crm_contact` half, which
-    // resolves only once the form is collected under its own binding, that
-    // makes the pair falsifiable.
+    // reported" alone would pass just as well if the form contributed NOTHING
+    // (the pre-#5415 behaviour) — it is the `crm_contact` half, which resolves
+    // only once the form is collected under its own binding, that makes the
+    // pair falsifiable.
     const stack = (objectName: string) => ({
       objects: [
         { name: 'crm_lead', fields: { name: { type: 'text' } } },
@@ -3614,11 +3683,14 @@ describe('validateTranslationReferences — section anchors', () => {
       views: [
         {
           list: { type: 'grid', name: 'all_leads', data: { provider: 'object', object: 'crm_lead' } },
-          form: {
-            type: 'simple',
-            data: { provider: 'object', object: 'crm_contact' },
-            sections: [{ name: 'contact_info', label: 'Contact Info' }],
-          },
+        },
+      ],
+      forms: [
+        {
+          name: 'crm_contact.intake',
+          object: 'crm_contact',
+          type: 'simple',
+          sections: [{ name: 'contact_info', label: 'Contact Info' }],
         },
       ],
       translations: [
@@ -4969,7 +5041,8 @@ describe('[#22161] one-line verdicts — translation-target-unknown, translation
     'not an `approval`; its label is keyed',
     'so its drawn step keeps its authored label',
     '`screen` node; its heading is keyed `screens.collect.title`',
-    'is not a form view, so no title resolves this key',
+    'carries a heading, so no title resolves this key',
+    'submits anything, so no thank-you panel resolves this key',
     'Translations are keyed to parameter "',
     'does not declare in `outcomeMessages`',
     'declares no `outcomeMessages` at all',

@@ -66,7 +66,7 @@ const PROJECTION = { editable: ['title', 'summary'] };
 function mount(
   load: (o: string, id: string) => Promise<any>,
   { lockedBy, principal = ANSWER, nestedLock = false }: {
-    lockedBy?: 'approval';
+    lockedBy?: 'approval' | 'closed';
     principal?: MePermissionsResponse;
     nestedLock?: boolean;
   } = {},
@@ -135,6 +135,20 @@ describe('[#27138] RecordFieldAccessScope — the row verdict', () => {
     const writable = mount(async () => ({ ...PROJECTION, writable: true }), { lockedBy: 'approval' });
     await new Promise((r) => setTimeout(r, 0));
     expect(writable.last().check('rfa_contract', 'update').reason).toBe('record-locked-by-approval');
+  });
+
+  // objectstack#38997 — ADR-0162: the host's closed lock answers the same way, with its own reason.
+  it("a host's closed lock refuses the row with record-closed, before any answer and over a writable one", async () => {
+    let resolve: ((v: any) => void) | undefined;
+    const pending = mount(() => new Promise((r) => { resolve = r; }), { lockedBy: 'closed' });
+    await waitFor(() => expect(resolve).toBeTypeOf('function'));
+    expect(pending.last().check('rfa_contract', 'update')).toEqual({ allowed: false, reason: 'record-closed' });
+    expect(pending.last().checkField('rfa_contract', 'title', 'write')).toBe(false);
+    expect(pending.last().checkField('rfa_contract', 'title', 'read')).toBe(true);
+
+    const writable = mount(async () => ({ ...PROJECTION, writable: true }), { lockedBy: 'closed' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(writable.last().check('rfa_contract', 'update').reason).toBe('record-closed');
   });
 
   it('an object grant the enclosing provider refuses keeps its own reason', async () => {

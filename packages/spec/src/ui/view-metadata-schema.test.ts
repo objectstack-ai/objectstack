@@ -47,14 +47,18 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
       expect(r.success).toBe(false);
     });
 
-    it('accepts a well-formed form ViewItem', () => {
+    // [ADR-0159 D7] A view holds lists only since protocol 19: the
+    // well-formed form ViewItem this case accepted is refused whole, at
+    // `viewKind`, with the D7 prescription naming `forms:`.
+    it('REFUSES a well-formed form ViewItem at `viewKind` since protocol 19', () => {
       const r = ViewMetadataSchema.safeParse({
         name: 'crm_lead.edit',
         object: 'crm_lead',
         viewKind: 'form',
         config: { type: 'simple', sections: [{ label: 'Details', fields: ['name'] }] },
       });
-      expect(r.success).toBe(true);
+      expect(r.success).toBe(false);
+      expect(JSON.stringify(r.error?.issues)).toContain("`view.viewKind: 'form'` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)");
     });
 
     it('REJECTS a form ViewItem carrying an invalid form `type` (config validated, not stripped)', () => {
@@ -148,7 +152,8 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
       expect(text).toContain('Wrap it: `defineView({ list: { type, data, columns, … } })`');
     });
 
-    it('accepts a raw form config overlay', () => {
+    // [ADR-0159 D7] The form overlay member is gone with the form arm.
+    it('REFUSES a raw form config overlay since protocol 19', () => {
       const r = ViewMetadataSchema.safeParse({
         type: 'simple',
         sections: [{ label: 'Details', fields: ['name'] }],
@@ -156,7 +161,7 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
         viewKind: 'form',
         object: 'crm_lead',
       });
-      expect(r.success).toBe(true);
+      expect(r.success).toBe(false);
     });
 
     it('REJECTS a flattened list overlay whose kanban binding is broken (genuine, not stripped)', () => {
@@ -252,7 +257,10 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
       // Guards against the mirror-image defect: a precondition that rejects the
       // platform's own writes is strictly worse than the hole it closed.
       // [#7741] The minimal accepted overlay now carries its binding pair.
-      expect(ViewMetadataSchema.safeParse({ type: 'simple', object: 'crm_lead', viewKind: 'form' }).success).toBe(true);
+      // [ADR-0159 D7] It was a form-bound `{ type: 'simple' }`; a view holds
+      // lists only since protocol 19, so the minimal overlay is list-bound.
+      expect(ViewMetadataSchema.safeParse({ type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'list' }).success).toBe(true);
+      expect(ViewMetadataSchema.safeParse({ type: 'simple', object: 'crm_lead', viewKind: 'form' }).success).toBe(false);
     });
 
     // Every shape the platform itself writes carries a declared key, so the
@@ -277,7 +285,8 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
       ['a switcher-reorder PUT', { sortOrder: 3, object: 'crm_lead', viewKind: 'list' }],
       ['a column-only overlay', { columns: ['name'], object: 'crm_lead', viewKind: 'list' }],
       ['a filter-only overlay', { filter: [{ field: 'name', operator: 'contains', value: 'x' }], object: 'crm_lead', viewKind: 'list' }],
-      ['an order-only overlay', { order: 2, object: 'crm_lead', viewKind: 'form' }],
+      // [ADR-0159 D7] form-bound until protocol 19; `order` is a list key too.
+      ['an order-only overlay', { order: 2, object: 'crm_lead', viewKind: 'list' }],
       ['a renamed view that still carries its config', { label: 'New name', columns: ['name'], object: 'crm_lead', viewKind: 'list' }],
     ])('leaves %s alone', (_label, body) => {
       expect(ViewMetadataSchema.safeParse(body).success).toBe(true);
@@ -289,7 +298,8 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
     // inert on it, and the refusal belongs to the overlay member, carrying the
     // retirement prescription at the key.
     it('REFUSES a hide PUT on a real view at the member, with the retirement prescription', () => {
-      const bound = { object: 'crm_lead', viewKind: 'form' } as const;
+      // [ADR-0159 D7] form-bound until protocol 19; a real view is a list now.
+      const bound = { object: 'crm_lead', viewKind: 'list' } as const;
       const r = ViewMetadataSchema.safeParse({ ...bound, hidden: true });
       expect(r.success).toBe(false);
       if (r.success) return;
@@ -361,11 +371,12 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
     it('…but identity PLUS any real view key is fine — leanness is not the bar', () => {
       // [#7741] "identity" here means the FULL binding pair: `object` alone or
       // `viewKind` alone is half a binding and the members refuse it now.
-      expect(ViewMetadataSchema.safeParse({ name: 'v', object: 'o', viewKind: 'form', order: 2 }).success).toBe(true);
+      // [ADR-0159 D7] The first line was form-bound until protocol 19.
+      expect(ViewMetadataSchema.safeParse({ name: 'v', object: 'o', viewKind: 'list', order: 2 }).success).toBe(true);
       expect(ViewMetadataSchema.safeParse({ name: 'v', object: 'o', viewKind: 'list', isPinned: true }).success).toBe(true);
       // [#20230] …a RETIRED key is not a real view key: `hidden` used to stand
       // in the first line above, and the same identity plus it is refused now.
-      const identity = { name: 'v', object: 'o', viewKind: 'form' } as const;
+      const identity = { name: 'v', object: 'o', viewKind: 'list' } as const;
       expect(ViewMetadataSchema.safeParse({ ...identity, hidden: true }).success).toBe(false);
     });
 
@@ -384,7 +395,13 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
       // by hand. ([#7741] full acceptance additionally needs the binding pair;
       // the vocabulary question this test asks is unchanged. [#29012] It was
       // `drawerSide` until that key became a tombstone.)
-      expect(ViewMetadataSchema.safeParse({ showStepIndicator: true, object: 'crm_lead', viewKind: 'form' }).success).toBe(true);
+      // [ADR-0159 D7] The form member left the union in protocol 19, so its
+      // keys left the vocabulary with it: `showStepIndicator` is now refused
+      // by the precondition, and the example is a list key nobody would
+      // allow-list by hand.
+      expect(ViewMetadataSchema.safeParse({ showRecordCount: true, object: 'crm_lead', viewKind: 'list' }).success).toBe(true);
+      const formKey = ViewMetadataSchema.safeParse({ showStepIndicator: true, object: 'crm_lead', viewKind: 'list' });
+      expect(formKey.success).toBe(false);
       // …and a key that exists only NESTED (inside `config`) is not top-level
       // vocabulary, so it cannot smuggle a garbage body through.
       expect(ViewMetadataSchema.safeParse({ groupByField: 'stage' }).success).toBe(false);
@@ -440,6 +457,7 @@ describe('ViewMetadataSchema — genuine validation across the three runtime sha
   it('converts to a JSON Schema anyOf (union → anyOf) without throwing', () => {
     const json = z.toJSONSchema(ViewMetadataSchema, { unrepresentable: 'any' }) as Record<string, unknown>;
     expect(Array.isArray(json.anyOf)).toBe(true);
-    expect((json.anyOf as unknown[]).length).toBe(4);
+    // [ADR-0159 D7] Four members until protocol 19; the form overlay left.
+    expect((json.anyOf as unknown[]).length).toBe(3);
   });
 });

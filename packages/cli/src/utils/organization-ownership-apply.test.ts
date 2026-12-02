@@ -23,7 +23,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { permissionSetDefinitionFromRow, readDefaultOrganizationId } from '@objectstack/core';
-import { anonymousFormIntakeCandidates, anonymousFormIntakeWithdrawnIn, hashSpec } from '@objectstack/metadata-core';
+import { hashSpec } from '@objectstack/metadata-core';
+import { formIntakeLayer, openFormAt } from '@objectstack/spec/ui';
 import { buildOrganizationOwnershipPlan, inventoryDigest } from './organization-ownership-plan.js';
 import {
   applyOrganizationOwnership,
@@ -46,13 +47,23 @@ import {
   type OrganizationOwnershipApplyReport,
   type ReviewedConflict,
   type ReviewedPlan,
-  type ServedViewsPort,
+  type ServedFormsPort,
   type TemplatePort,
 } from './organization-ownership-apply.js';
 import { backfillOrgAdminGrants } from '@objectstack/plugin-security';
 import { ensureDefaultOrganizationExists } from '@objectstack/plugin-auth';
 import { assertEngineDeleteDispatch } from '@objectstack/metadata-core';
 import { describeSecurityPluginComposition, type SchemaMigrationComposition } from './schema-migration-plugins.js';
+
+// Pay the first load of what the source under test reaches through dynamic
+// `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
 
 let dir: string;
 let file: string;
@@ -89,6 +100,8 @@ function catalog(opts: { adminSetDeclared?: boolean } = {}): CatalogPort & Metad
   templates: Map<string, Record<string, unknown>>;
   /** Environment `view` saves, in order, with the package each was saved into. */
   viewSaves: Array<{ name: string; body: Record<string, unknown>; packageId: string | null }>;
+  /** Environment `form` saves (the withdrawal carry), in order, with the package each was saved into. */
+  formSaves: Array<{ name: string; body: Record<string, unknown>; packageId: string | null }>;
   boot(): void;
 } {
   const declared = new Map<string, Record<string, unknown>>([
@@ -108,10 +121,12 @@ function catalog(opts: { adminSetDeclared?: boolean } = {}): CatalogPort & Metad
   ]);
   let hydrated = new Map<string, Record<string, unknown>>();
   const viewSaves: Array<{ name: string; body: Record<string, unknown>; packageId: string | null }> = [];
+  const formSaves: Array<{ name: string; body: Record<string, unknown>; packageId: string | null }> = [];
   return {
     saved,
     templates,
     viewSaves,
+    formSaves,
     async find(name, locale) {
       const own = templates.get(`${name}|${locale}`);
       if (own) return { definition: own, environment: true };
@@ -130,6 +145,10 @@ function catalog(opts: { adminSetDeclared?: boolean } = {}): CatalogPort & Metad
         viewSaves.push({ name, body, packageId: target?.packageId ?? null });
         return;
       }
+      if (type === 'form') {
+        formSaves.push({ name, body, packageId: target?.packageId ?? null });
+        return;
+      }
       if (type === 'email_template') {
         if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$/.test(name)) throw new Error(`VALIDATION_ERROR: ${name} is not dotted snake_case`);
         templates.set(`${name}|${String(body.locale)}`, body);
@@ -141,7 +160,10 @@ function catalog(opts: { adminSetDeclared?: boolean } = {}): CatalogPort & Metad
   };
 }
 
-/** A form view the code package `pkg_a` ships, open to anonymous intake at `/forms/lead-intake`. */
+/**
+ * A stored 17.x form view, open to anonymous intake at `/forms/lead-intake`:
+ * the old-shape body an organization's row (and an environment row) holds.
+ */
 const formView = (open: boolean, label = 'Lead intake'): Record<string, unknown> => ({
   name: 'crm_lead.intake',
   label,
@@ -151,11 +173,40 @@ const formView = (open: boolean, label = 'Lead intake'): Record<string, unknown>
 });
 
 /**
- * The env-wide view list as the anonymous doors read it: the code package's
- * items, replaced per (name, package) by the active environment rows of
- * `sys_metadata` and then by the door's saves this run.
+ * [ADR-0159 D7] The `form` item the code package `pkg_a` ships since protocol
+ * 19, open to anonymous intake at the same link: a form is its own item, its
+ * `sharing` at the top level.
  */
-function servedViews(c: ReturnType<typeof catalog>, code: Array<Record<string, unknown>> = [{ ...formView(true), _packageId: 'pkg_a' }]): ServedViewsPort {
+const formItem = (open: boolean, label = 'Lead intake'): Record<string, unknown> => ({
+  name: 'crm_lead.intake',
+  label,
+  object: 'crm_lead',
+  sharing: { enabled: open, allowAnonymous: true, publicLink: '/forms/lead-intake' },
+});
+
+/** Whether `sys_metadata` still carries the organization column (column-drops has not run). */
+const metadataScoped = (): boolean => rows(`SELECT name FROM pragma_table_info('sys_metadata') WHERE name = 'organization_id'`).length > 0;
+const hasMetadataTable = (): boolean => rows(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sys_metadata'`).length > 0;
+
+/** The active environment rows of `type`, as stored; once column-drops has run, every row left is the environment's. */
+function environmentBodies(type: 'view' | 'form'): Array<{ body: Record<string, unknown>; pkg: string | null }> {
+  if (!hasMetadataTable()) return [];
+  return rows(`SELECT * FROM sys_metadata WHERE type = '${type}' AND state = 'active'${metadataScoped() ? ' AND organization_id IS NULL' : ''}`)
+    .map((row) => ({ body: JSON.parse(String(row.metadata)) as Record<string, unknown>, pkg: (row.package_id as string | null) ?? null }));
+}
+
+/**
+ * The env-wide `form` list the anonymous doors offer their candidates from:
+ * the code package's `form` items, replaced per (name, package) by the active
+ * environment `form` rows of `sys_metadata` and then by the door's `form`
+ * saves this run. `saves: false` leaves the door's saves out, to read what the
+ * stored rows alone serve.
+ */
+function servedForms(
+  c: ReturnType<typeof catalog>,
+  code: Array<Record<string, unknown>> = [{ ...formItem(true), _packageId: 'pkg_a' }],
+  opts: { saves?: boolean } = {},
+): ServedFormsPort {
   return {
     async list() {
       const slots = new Map<string, Record<string, unknown>>();
@@ -163,15 +214,8 @@ function servedViews(c: ReturnType<typeof catalog>, code: Array<Record<string, u
         slots.set(`${String(item.name)}|${pkg ?? ''}`, { ...item, ...(pkg ? { _packageId: pkg } : {}) });
       };
       for (const item of code) put(item, (item._packageId as string | undefined) ?? null);
-      const hasTable = rows(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sys_metadata'`).length > 0;
-      if (hasTable) {
-        // Once column-drops has run, every row left is the environment's.
-        const scoped = rows(`SELECT name FROM pragma_table_info('sys_metadata') WHERE name = 'organization_id'`).length > 0;
-        for (const row of rows(`SELECT * FROM sys_metadata WHERE type = 'view' AND state = 'active'${scoped ? ' AND organization_id IS NULL' : ''}`)) {
-          put(JSON.parse(String(row.metadata)) as Record<string, unknown>, (row.package_id as string | null) ?? null);
-        }
-      }
-      for (const save of c.viewSaves) put(save.body, save.packageId);
+      for (const { body, pkg } of environmentBodies('form')) put(body, pkg);
+      if (opts.saves !== false) for (const save of c.formSaves) put(save.body, save.packageId);
       return [...slots.values()];
     },
   };
@@ -196,7 +240,7 @@ function storingDoor(c: ReturnType<typeof catalog>): ReturnType<typeof catalog> 
     async save(type, name, body, target) {
       await c.save(type, name, body, target);
       // The catalog conversion and the template promotion keep the catalog double's own store.
-      if (!['view', 'dashboard', 'report', 'translation'].includes(type)) return;
+      if (!['view', 'form', 'dashboard', 'report', 'translation'].includes(type)) return;
       const pkg = target?.packageId ?? null;
       let version = 1;
       if (has('sys_metadata_history')) {
@@ -240,14 +284,28 @@ function storingDoor(c: ReturnType<typeof catalog>): ReturnType<typeof catalog> 
   };
 }
 
-/** What the anonymous doors serve for a slug, by their own judgement over the env-wide list. */
-async function doorsServe(views: ServedViewsPort, slug: string): Promise<string[]> {
-  const list = await views.list();
+/**
+ * The anonymous doors' withdrawal layer over what they read (ADR-0159 D6):
+ * the served `form` items and the stored environment `view` rows, raw (a
+ * 17.x old-shape row's withdrawal closes the form of its name).
+ */
+async function doorsLayer(forms: ServedFormsPort) {
+  return formIntakeLayer({ forms: await forms.list(), views: environmentBodies('view').map((v) => v.body) });
+}
+
+/** What the anonymous doors serve for a slug, by their own judgement: each served form the layer leaves open there. */
+async function doorsServe(forms: ServedFormsPort, slug: string): Promise<string[]> {
+  const list = await forms.list();
+  const layer = await doorsLayer(forms);
   return list
-    .filter((v) => anonymousFormIntakeCandidates(v).some((cand) => cand.slug === slug && !anonymousFormIntakeWithdrawnIn(list, v, cand)))
-    .map((v) => `${String(v.name)}|${String(v._packageId ?? '')}`)
+    .filter((f) => openFormAt([f], layer, slug) !== null)
+    .map((f) => `${String(f.name)}|${String(f._packageId ?? '')}`)
     .sort();
 }
+
+/** Whether the stored environment `view` rows alone withdraw the form `name` at the doors. */
+const storedRowsWithdraw = (name: string): boolean =>
+  formIntakeLayer({ forms: [], views: environmentBodies('view').map((v) => v.body) }).withdrawn.has(name);
 
 function ledger(): CeremonyLedgerPort & { checkpoint: CeremonyCheckpoint | null; verdicts: Array<{ complete: boolean; blocking: number; advisory: number }> } {
   const state = {
@@ -459,7 +517,7 @@ const apply = (
     executor?: ApplyExecutor;
     templateChoices?: string[];
     metadataChoices?: string[];
-    views?: ServedViewsPort;
+    forms?: ServedFormsPort;
     columnDrops?: ColumnDropPort;
     reviewed?: Partial<ReviewedPlan>;
     lock?: MetadataLockPort;
@@ -472,7 +530,7 @@ const apply = (
 ): Promise<OrganizationOwnershipApplyReport> => {
   c.boot();
   return reviewedConflictsNow(opts.posture ?? 'single').then((conflicts) => applyOrganizationOwnership({
-    views: opts.views ?? servedViews(c),
+    forms: opts.forms ?? servedForms(c),
     lock: opts.lock ?? { verdict: async () => ({ editable: true }) },
     // The plan the operator reviewed: by default, the one a plan run computes
     // over the database as it stands, conflict groups included.
@@ -1219,47 +1277,58 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
       // The organization withdrew the package-less copy; package pkg_a serves its own copy, open.
       metadataTable(md('md_org', 'org_default', 'view', 'crm_lead.intake', formView(false, 'Org copy')));
       const c = catalog();
-      const views = servedViews(c);
-      expect(await doorsServe(views, 'lead-intake')).toEqual(['crm_lead.intake|pkg_a']);
+      const forms = servedForms(c);
+      expect(await doorsServe(forms, 'lead-intake')).toEqual(['crm_lead.intake|pkg_a']);
 
-      const report = await apply(c, ledger(), { posture, views });
+      const report = await apply(c, ledger(), { posture, forms });
 
       expect(step(report).status).toBe('done');
       expect(step(report).summary.withdrawalsCarried).toBe(1);
-      // Carried onto pkg_a's own copy, through the door, into its own package.
-      expect(c.viewSaves.map((v) => [v.name, v.packageId, (v.body.config as any).sharing.enabled])).toEqual([
+      // Carried onto pkg_a's own `form`, through the door, into its own package.
+      expect(c.formSaves.map((v) => [v.name, v.packageId, (v.body.sharing as any).enabled])).toEqual([
         ['crm_lead.intake', 'pkg_a', false],
       ]);
-      expect(await doorsServe(views, 'lead-intake')).toEqual([]);
+      expect(c.viewSaves).toEqual([]);
+      expect(await doorsServe(forms, 'lead-intake')).toEqual([]);
 
       // Idempotent: a second run (no checkpoint) carries nothing more.
-      const again = await apply(c, ledger(), { posture, views });
+      const again = await apply(c, ledger(), { posture, forms });
       expect(step(again).summary.withdrawalsCarried).toBe(0);
-      expect(c.viewSaves).toHaveLength(1);
+      expect(c.formSaves).toHaveLength(1);
     });
   }
 
   it('⭐ under single, a withdrawal the organization holds on the key it alone holds travels with the promoted row', async () => {
     metadataTable(md('md_org', 'org_default', 'view', 'crm_lead.intake', formView(false, 'Org copy'), 'pkg_a'));
     const c = catalog();
-    const views = servedViews(c);
+    const forms = servedForms(c);
+    expect(storedRowsWithdraw('crm_lead.intake')).toBe(false);
 
-    const report = await apply(c, ledger(), { views });
+    const report = await apply(c, ledger(), { forms });
 
-    expect(step(report).summary).toMatchObject({ promoted: 1, withdrawalsCarried: 0 });
+    // The promoted row is the environment's, its body as stored: no view is
+    // saved over it, and on its own it withdraws the form at the doors (the
+    // stored old-shape row is in their layer). The served `form` is a
+    // different key, so the carry closes it too, fail-closed.
+    expect(step(report).summary).toMatchObject({ promoted: 1, withdrawalsCarried: 1 });
     expect(c.viewSaves).toEqual([]);
     expect(owners()).toEqual([['md_org', null]]);
-    expect(await doorsServe(views, 'lead-intake')).toEqual([]);
+    expect(storedRowsWithdraw('crm_lead.intake')).toBe(true);
+    expect(await doorsServe(servedForms(c, undefined, { saves: false }), 'lead-intake')).toEqual([]);
+    expect(await doorsServe(forms, 'lead-intake')).toEqual([]);
   });
 
   it('control: an organization row that withdraws nothing carries nothing, and the form stays served', async () => {
     metadataTable(md('md_org', 'org_default', 'view', 'crm_lead.intake', formView(true, 'Org copy')));
     const c = catalog();
-    const views = servedViews(c);
-    const report = await apply(c, ledger(), { views });
+    const forms = servedForms(c);
+    const report = await apply(c, ledger(), { forms });
     expect(step(report).summary.withdrawalsCarried).toBe(0);
     expect(c.viewSaves).toEqual([]);
-    expect(await doorsServe(views, 'lead-intake')).toEqual(['crm_lead.intake|', 'crm_lead.intake|pkg_a']);
+    expect(c.formSaves).toEqual([]);
+    // The promoted row withdraws nothing; the served `form` stays open.
+    expect(storedRowsWithdraw('crm_lead.intake')).toBe(false);
+    expect(await doorsServe(forms, 'lead-intake')).toEqual(['crm_lead.intake|pkg_a']);
   });
 
   it('a door that refuses the carry blocks the step, naming the form and the remedy', async () => {
@@ -1268,16 +1337,16 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
     const refusing: ReturnType<typeof catalog> = {
       ...c,
       async save(type, name, body, target) {
-        if (type === 'view') throw new Error('NOT_OVERRIDABLE: the view is sealed');
+        if (type === 'form') throw new Error('NOT_OVERRIDABLE: the form is sealed');
         return c.save(type, name, body, target);
       },
     };
-    const report = await apply(refusing, ledger(), { views: servedViews(c) });
+    const report = await apply(refusing, ledger(), { forms: servedForms(c) });
     expect(step(report).status).toBe('blocked');
-    expect(step(report).blockers.join('\n')).toMatch(/lead-intake of the view crm_lead\.intake \(package pkg_a\).*NOT_OVERRIDABLE.*sharing\.enabled false/);
+    expect(step(report).blockers.join('\n')).toMatch(/lead-intake of the form crm_lead\.intake \(package pkg_a\).*NOT_OVERRIDABLE.*sharing\.enabled false/);
   });
 
-  describe('[ADR-0146 D1, D2, D3] a read-only package\'s view takes the withdrawal in its .custom pair', () => {
+  describe('[ADR-0146 D1, D2, D3] a read-only package\'s form takes the withdrawal in its .custom pair', () => {
     /** The pair doors: `readOnly` names the read-only packages; the ensure door answers `<base>.custom` at version 2.1.0. */
     const pairsOf = (readOnly: readonly string[], refuseEnsure?: string): CustomizationPairPort & { ensured: string[] } => {
       const ensured: string[] = [];
@@ -1296,8 +1365,8 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
      * save declaring the override of its base is served at the base's slot,
      * over the base's own document.
      */
-    const servedOverPairs = (c: ReturnType<typeof catalog>): ServedViewsPort => {
-      const plain = servedViews(c);
+    const servedOverPairs = (c: ReturnType<typeof catalog>): ServedFormsPort => {
+      const plain = servedForms(c);
       return {
         async list() {
           const slots = new Map((await plain.list()).map((v) => [`${String(v.name)}|${String(v._packageId ?? '')}`, v]));
@@ -1312,35 +1381,35 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
       };
     };
     const saved = (c: ReturnType<typeof catalog>) =>
-      c.viewSaves.map((v) => [v.name, v.packageId, (v.body.config as any).sharing.enabled, v.body.overrides]);
+      c.formSaves.map((v) => [v.name, v.packageId, (v.body.sharing as any).enabled, v.body.overrides]);
 
     it('⭐ carried into the pair, declared at the base\'s version; the doors serve it withdrawn; a re-run carries nothing', async () => {
       metadataTable(md('md_org', 'org_default', 'view', 'crm_lead.intake', formView(false, 'Org copy')));
       const c = catalog();
-      const views = servedOverPairs(c);
+      const forms = servedOverPairs(c);
       const pairs = pairsOf(['pkg_a']);
       const progress: string[] = [];
-      expect(await doorsServe(views, 'lead-intake')).toEqual(['crm_lead.intake|pkg_a']);
+      expect(await doorsServe(forms, 'lead-intake')).toEqual(['crm_lead.intake|pkg_a']);
 
-      const report = await apply(c, ledger(), { views, pairs, onProgress: (m) => progress.push(m) });
+      const report = await apply(c, ledger(), { posture: 'isolated', forms, pairs, onProgress: (m) => progress.push(m) });
 
       expect(step(report)).toMatchObject({ status: 'done', summary: { withdrawalsCarried: 1 } });
       expect(pairs.ensured).toEqual(['pkg_a']);
       // ⛔ Nothing saved naming the read-only base itself.
       expect(saved(c)).toEqual([['crm_lead.intake', 'pkg_a.custom', false, { package: 'pkg_a', basedOn: '2.1.0' }]]);
       expect(progress.filter((m) => m.includes('pkg_a.custom'))).toHaveLength(1);
-      expect(await doorsServe(views, 'lead-intake')).toEqual([]);
+      expect(await doorsServe(forms, 'lead-intake')).toEqual([]);
 
-      const again = await apply(c, ledger(), { views, pairs });
+      const again = await apply(c, ledger(), { posture: 'isolated', forms, pairs });
       expect(step(again).summary.withdrawalsCarried).toBe(0);
-      expect(c.viewSaves).toHaveLength(1);
+      expect(c.formSaves).toHaveLength(1);
     });
 
-    it('a writable package\'s view is saved in place, as before; no pair is ensured', async () => {
+    it('a writable package\'s form is saved in place, as before; no pair is ensured', async () => {
       metadataTable(md('md_org', 'org_default', 'view', 'crm_lead.intake', formView(false, 'Org copy')));
       const c = catalog();
       const pairs = pairsOf([]);
-      const report = await apply(c, ledger(), { views: servedViews(c), pairs });
+      const report = await apply(c, ledger(), { forms: servedForms(c), pairs });
       expect(step(report)).toMatchObject({ status: 'done', summary: { withdrawalsCarried: 1 } });
       expect(saved(c)).toEqual([['crm_lead.intake', 'pkg_a', false, undefined]]);
       expect(pairs.ensured).toEqual([]);
@@ -1352,16 +1421,16 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
       const refusing: ReturnType<typeof catalog> = {
         ...c,
         async save(type, name, body, target) {
-          if (type === 'view') throw new Error('NOT_OVERRIDABLE: the read-only base takes no customization');
+          if (type === 'form') throw new Error('NOT_OVERRIDABLE: the read-only base takes no customization');
           return c.save(type, name, body, target);
         },
       };
-      const report = await apply(refusing, ledger(), { views: servedViews(c), pairs: pairsOf(['pkg_a'], 'NAMESPACE_CONFLICT: the pair namespace is held') });
+      const report = await apply(refusing, ledger(), { forms: servedForms(c), pairs: pairsOf(['pkg_a'], 'NAMESPACE_CONFLICT: the pair namespace is held') });
       expect(step(report).status).toBe('blocked');
       const blocker = step(report).blockers.join('\n');
-      expect(blocker).toMatch(/lead-intake of the view crm_lead\.intake \(package pkg_a\).*NOT_OVERRIDABLE/);
+      expect(blocker).toMatch(/lead-intake of the form crm_lead\.intake \(package pkg_a\).*NOT_OVERRIDABLE/);
       expect(blocker).toMatch(/customization package of pkg_a could not be ensured: NAMESPACE_CONFLICT/);
-      expect(c.viewSaves).toEqual([]);
+      expect(c.formSaves).toEqual([]);
     });
 
     it('a door that refuses the declared save into the pair keeps the blocker too, naming that refusal', async () => {
@@ -1370,20 +1439,20 @@ describe('ADR-0131 D10 --apply — organization customizations and form withdraw
       const refusing: ReturnType<typeof catalog> = {
         ...c,
         async save(type, name, body, target) {
-          if (type === 'view') throw new Error(`NOT_OVERRIDABLE: refused in ${String(target?.packageId)}`);
+          if (type === 'form') throw new Error(`NOT_OVERRIDABLE: refused in ${String(target?.packageId)}`);
           return c.save(type, name, body, target);
         },
       };
-      const report = await apply(refusing, ledger(), { views: servedViews(c), pairs: pairsOf(['pkg_a']) });
+      const report = await apply(refusing, ledger(), { forms: servedForms(c), pairs: pairsOf(['pkg_a']) });
       expect(step(report).status).toBe('blocked');
       expect(step(report).blockers.join('\n')).toMatch(/refused in pkg_a\. Nor could its customization package take it: the metadata door refused the save into pkg_a\.custom: NOT_OVERRIDABLE: refused in pkg_a\.custom/);
-      expect(c.viewSaves).toEqual([]);
+      expect(c.formSaves).toEqual([]);
     });
 
     it('control: where the pair cannot take it and the door admits the save naming the package, that save carries it, as before', async () => {
       metadataTable(md('md_org', 'org_default', 'view', 'crm_lead.intake', formView(false)));
       const c = catalog();
-      const report = await apply(c, ledger(), { views: servedViews(c), pairs: pairsOf(['pkg_a'], 'the base declares no namespace') });
+      const report = await apply(c, ledger(), { forms: servedForms(c), pairs: pairsOf(['pkg_a'], 'the base declares no namespace') });
       expect(step(report)).toMatchObject({ status: 'done', summary: { withdrawalsCarried: 1 } });
       expect(saved(c)).toEqual([['crm_lead.intake', 'pkg_a', false, undefined]]);
     });
@@ -1450,7 +1519,7 @@ describe('ADR-0131 D10 --apply — a customization conflict resolved by --metada
         return base.save(type, name, body, { packageId: 'pkg_a' });
       },
     };
-    const report = await apply(packaged, ledger(), { views: servedViews(base, []), metadataChoices: ['md_org'] });
+    const report = await apply(packaged, ledger(), { forms: servedForms(base, []), metadataChoices: ['md_org'] });
     expect(step(report)).toMatchObject({ status: 'done', summary: { chosen: 1, organizationRowsDeleted: 1 } });
     // The key's own environment row holds the chosen body, with the environment row's withdrawal kept.
     expect(labelOf('md_env')).toBe('Org copy');
@@ -1524,12 +1593,13 @@ describe('ADR-0131 D10 --apply — a customization conflict resolved by --metada
       md('md_env', null, 'view', 'crm_lead.intake', formView(true, 'Env copy')),
     ].join(', '));
     const c = storingDoor(catalog());
-    const views = servedViews(c, []);
-    const report = await apply(c, ledger(), { views, metadataChoices: ['md_env'] });
+    // The environment row serves the form open at the doors before the run.
+    expect(storedRowsWithdraw('crm_lead.intake')).toBe(false);
+    const report = await apply(c, ledger(), { forms: servedForms(c, []), metadataChoices: ['md_env'] });
     expect(step(report).status).toBe('done');
     expect(owners()).toEqual([['md_env', null]]);
     expect((JSON.parse(String(rows(`SELECT metadata FROM sys_metadata WHERE id = 'md_env'`)[0]!.metadata)) as any).config.sharing.enabled).toBe(false);
-    expect(await doorsServe(views, 'lead-intake')).toEqual([]);
+    expect(storedRowsWithdraw('crm_lead.intake')).toBe(true);
   });
 
   it('a door that refuses the chosen body blocks the conflict, and no organization row is deleted', async () => {
@@ -1545,7 +1615,7 @@ describe('ADR-0131 D10 --apply — a customization conflict resolved by --metada
         return c.save(type, name, body, target);
       },
     };
-    const report = await apply(refusing, ledger(), { views: servedViews(c, []), metadataChoices: ['md_env'] });
+    const report = await apply(refusing, ledger(), { forms: servedForms(c, []), metadataChoices: ['md_env'] });
     expect(step(report).status).toBe('blocked');
     expect(step(report).blockers.join('\n')).toMatch(/Nothing was deleted; fix the cause, then re-run/);
     expect(deletes()).toEqual([]);
@@ -1632,7 +1702,7 @@ describe('ADR-0131 D10 --apply — a customization conflict resolved by --metada
       md('md_env', null, 'view', 'crm_lead.intake', { ...formView(true, 'Env copy'), _lock: 'customize' }),
     ].join(', '));
     const c = storingDoor(catalog());
-    const report = await apply(c, ledger(), { views: servedViews(c, []), metadataChoices: ['md_org'] });
+    const report = await apply(c, ledger(), { forms: servedForms(c, []), metadataChoices: ['md_org'] });
     expect(step(report).status).toBe('done');
     expect(c.viewSaves.at(-1)!.body).toMatchObject({ label: 'Org copy', _lock: 'customize' });
     expect((c.viewSaves.at(-1)!.body.config as any).sharing.enabled).toBe(false);
@@ -1949,10 +2019,10 @@ describe('ADR-0131 D10 --apply — history renumbering (seat answers 6162538253,
     );
     const c = storingDoor(catalog());
 
-    const report = await apply(c, ledger(), { views: servedViews(c), columnDrops: keepColumn });
+    const report = await apply(c, ledger(), { forms: servedForms(c), columnDrops: keepColumn });
 
     expect(report.steps.find((s) => s.step === 'metadata-promotion')!.summary).toMatchObject({ withdrawalsCarried: 1, promoted: 1 });
-    expect(rows(`SELECT COUNT(*) AS n FROM sys_metadata_history WHERE id LIKE 'h_save_%' AND type = 'view'`)).toEqual([{ n: 1 }]);
+    expect(rows(`SELECT COUNT(*) AS n FROM sys_metadata_history WHERE id LIKE 'h_save_%' AND type = 'form'`)).toEqual([{ n: 1 }]);
     expect(duplicates()).toEqual([]);
     // The promoted row took its history with it, and still names its own snapshot.
     expect(rows(`SELECT organization_id FROM sys_metadata_history WHERE id IN ('h_org1', 'h_org2')`)).toEqual([{ organization_id: null }, { organization_id: null }]);
@@ -1961,7 +2031,7 @@ describe('ADR-0131 D10 --apply — history renumbering (seat answers 6162538253,
   });
 
   it('⭐ an item with only an organization history: no environment save, during the run or after it, lands on its numbers', async () => {
-    // F2: no environment lineage at all. The package's code view is carried
+    // F2: no environment lineage at all. The package's code form is carried
     // onto (another key), the package-less organization row is promoted.
     viewWithHistory(
       `('md_org', 'org_default', 'view', 'crm_lead.intake', 'active', NULL, NULL, 2, '${withdrawn}')`,
@@ -1969,7 +2039,7 @@ describe('ADR-0131 D10 --apply — history renumbering (seat answers 6162538253,
     );
     const c = storingDoor(catalog());
 
-    await apply(c, ledger(), { views: servedViews(c), columnDrops: keepColumn });
+    await apply(c, ledger(), { forms: servedForms(c), columnDrops: keepColumn });
     expect(duplicates()).toEqual([]);
     expect(snapshotOf('md_org')).toEqual(['o2']);
 
@@ -1986,7 +2056,7 @@ describe('ADR-0131 D10 --apply — history renumbering (seat answers 6162538253,
     );
     const c = storingDoor(catalog());
 
-    const report = await apply(c, ledger(), { posture: 'isolated', views: servedViews(c), columnDrops: keepColumn });
+    const report = await apply(c, ledger(), { posture: 'isolated', forms: servedForms(c), columnDrops: keepColumn });
 
     expect(report.steps.find((s) => s.step === 'metadata-promotion')!.summary).toMatchObject({ withdrawalsCarried: 1, promoted: 0 });
     expect(duplicates()).toEqual([]);
@@ -2004,7 +2074,7 @@ describe('ADR-0131 D10 --apply — history renumbering (seat answers 6162538253,
     );
     const c = storingDoor(catalog());
 
-    const report = await apply(c, ledger(), { views: servedViews(c, []), metadataChoices: ['md_b'], columnDrops: keepColumn });
+    const report = await apply(c, ledger(), { forms: servedForms(c, []), metadataChoices: ['md_b'], columnDrops: keepColumn });
 
     expect(report.steps.find((s) => s.step === 'metadata-promotion')!.summary).toMatchObject({ chosen: 1, organizationRowsDeleted: 1 });
     expect(duplicates()).toEqual([]);
@@ -2026,9 +2096,9 @@ describe('ADR-0131 D10 --apply — history renumbering (seat answers 6162538253,
     );
     const c = storingDoor(catalog());
     // A crash right after the first fold's event move, then the rerun.
-    await expect(apply(c, ledger(), { views: servedViews(c, []), columnDrops: keepColumn, executor: executor({ failOnceOn: /^UPDATE "sys_metadata_history" SET "organization_id" = NULL/ }) }))
+    await expect(apply(c, ledger(), { forms: servedForms(c, []), columnDrops: keepColumn, executor: executor({ failOnceOn: /^UPDATE "sys_metadata_history" SET "organization_id" = NULL/ }) }))
       .rejects.toThrow(/killed mid-step/);
-    const report = await apply(c, ledger(), { views: servedViews(c, []), columnDrops: keepColumn });
+    const report = await apply(c, ledger(), { forms: servedForms(c, []), columnDrops: keepColumn });
     expect(report.steps.find((s) => s.step === 'metadata-promotion')!.summary).toMatchObject({ promoted: 2 });
     expect(duplicates()).toEqual([]);
     expect(snapshotOf('md_a')).toEqual(['a2']);

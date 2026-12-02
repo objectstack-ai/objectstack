@@ -8,8 +8,9 @@
  * ## The fixture
  *
  * A compiled artifact (`dist/objectstack.json`) whose package ships an object
- * and a linked public form in an old shape (`formViews.contact`), over a
- * database an older release left behind with, bound to no package:
+ * and a linked public form as a `form` item (the only shape a protocol-19
+ * artifact loads: the stack is refused at boot with `view.formViews` in it),
+ * over a database an older release left behind with, bound to no package:
  *
  *  - a `viewKind: 'form'` row of the package's form that switches it off
  *    (moves into the package's pair as a declared override);
@@ -20,6 +21,14 @@
  * preview writes nothing; `--apply` over a held deployment writes nothing
  * either (no row, no pair, no marker); `--apply` over a deployment that can
  * switch moves the row and records the verified `sys_migration` marker.
+ *
+ * ## The marker is what the served boot reads
+ *
+ * `os serve`'s protocol-19 guard (`assertFormTypeSwitched`,
+ * `@objectstack/runtime`) is asked here on a boot that creates nothing, so its
+ * verdict is the marker's alone: it refuses the database before the switch,
+ * still refuses it after a held `--apply`, and admits it once the command has
+ * recorded the switch.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
@@ -28,6 +37,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SqlDriver } from '@objectstack/driver-sql';
+import { assertFormTypeSwitched, isFormTypeSwitchBootRefusal } from '@objectstack/runtime';
 import { isExitSignal } from '../../utils/format.js';
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import MigrateProtocol from './protocol.js';
@@ -56,11 +66,16 @@ const FORM = `${OBJECT}.contact`;
 const BROKEN = `${OBJECT}.broken`;
 const CREATE = `${OBJECT}.create`;
 const SLUG = 'contact-m37111';
-const formBody = (enabled: boolean) => ({
+/** A form's own content: what a `form` item carries at its top level. */
+const formContent = (enabled: boolean) => ({
   type: 'simple',
   sections: [{ fields: ['name'] }],
-  data: { provider: 'object', object: OBJECT },
   sharing: { publicLink: `/forms/${SLUG}`, enabled, allowAnonymous: true },
+});
+/** The same content as an older release stored it, under a `viewKind: 'form'` row's `config`. */
+const formBody = (enabled: boolean) => ({
+  ...formContent(enabled),
+  data: { provider: 'object', object: OBJECT },
 });
 const ARTIFACT = {
   manifest: { id: PKG, name: 'm37111', version: '2.3.0', type: 'app', namespace: 'm37111' },
@@ -70,7 +85,8 @@ const ARTIFACT = {
     sharingModel: 'private',
     fields: { name: { name: 'name', label: 'Name', type: 'text' } },
   }],
-  views: [{ object: OBJECT, list: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } }, formViews: { contact: formBody(true) } }],
+  views: [{ object: OBJECT, list: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } }],
+  forms: [{ name: FORM, object: OBJECT, label: 'Contact us', ...formContent(true) }],
 };
 
 interface SeedRow { type: string; name: string; state: string; body: Record<string, unknown>; packageId?: string }
@@ -218,6 +234,29 @@ async function switchMarker(dbFile: string): Promise<any> {
   }
 }
 
+/**
+ * The served boot's verdict on `dbFile`, as `os serve`'s guard reaches it, from
+ * a boot that holds its DDL back: it creates nothing, so the guard cannot read
+ * the store as created from empty and decides on the marker alone. `null` when
+ * the database would be served, the refusal when it would not.
+ */
+async function guardRefusal(dbFile: string): Promise<unknown> {
+  const stack = await bootSchemaStack({
+    jsonOutput: false,
+    databaseUrl: `file:${dbFile}`,
+    deferSchemaDdl: true,
+    readOnlyProbe: true,
+    composeHostStack: true,
+    projectRoot: dir,
+  });
+  try {
+    const engine = (stack.kernel as { getService: (name: string) => unknown }).getService('objectql');
+    return await assertFormTypeSwitched(engine as never).then(() => null, (error: unknown) => error);
+  } finally {
+    await stack.shutdown();
+  }
+}
+
 describe('os migrate protocol --to 19', () => {
   it('previews by default: lists the move, says it can switch, writes nothing, exits 0', async () => {
     const db = caseDb(templateDb);
@@ -250,10 +289,17 @@ describe('os migrate protocol --to 19', () => {
     expect(applied.payload.refusal).toContain('Nothing was written');
     expect(await storeSnapshot(db)).toBe(before);
     expect(await switchMarker(db)).toBeUndefined();
+    // A held switch records nothing, so the served boot still refuses this database.
+    const refusal = await guardRefusal(db);
+    expect(isFormTypeSwitchBootRefusal(refusal), String(refusal)).toBe(true);
   }, CASE_TIMEOUT_MS);
 
   it('--apply on a deployment that can switch moves the row, checks again, and records the verified switch marker', async () => {
     const db = caseDb(templateDb);
+    // Before the switch the served boot refuses this database, naming this command.
+    const before = await guardRefusal(db);
+    expect(isFormTypeSwitchBootRefusal(before), String(before)).toBe(true);
+    expect((before as Error).message).toContain("'os migrate protocol --to 19 --apply --yes'");
     const { payload, exitCode } = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
     expect(exitCode).toBe(0);
@@ -270,12 +316,34 @@ describe('os migrate protocol --to 19', () => {
     const marker = await switchMarker(db);
     expect(marker?.verified_at).toBeTruthy();
     expect(marker?.blocking).toBe(0);
+    // The ceremony ran here: the record says so.
+    expect(marker?.applied_at).toBeTruthy();
     expect(JSON.parse(marker.details).ceremony.removed[0].form).toBe(CREATE);
+    // The record is what the served boot reads: it admits the database now.
+    expect(await guardRefusal(db)).toBeNull();
     // A second run finds nothing to move, and re-verifies.
     const again = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
     expect(again.exitCode).toBe(0);
     expect(again.payload.ceremony.written).toEqual([]);
     expect(again.payload.ceremony.removed).toEqual([]);
+  }, CASE_TIMEOUT_MS);
+
+  it('a database with no sys_metadata table stores no form: --apply records the switch on the census alone, and claims no ceremony', async () => {
+    // A file that does not exist yet: no table at all, the marker's included.
+    const db = join(dir, 'cases', 'no-tables.db');
+    mkdirSync(dirname(db), { recursive: true });
+    const { payload, exitCode } = await runJson(['--to', '19', '--apply', '--yes', '--database-url', `file:${db}`, '--json']);
+    expect(payload.error, JSON.stringify(payload).slice(0, 600)).toBeUndefined();
+    expect(exitCode).toBe(0);
+    expect(payload).toMatchObject({ switched: true, canSwitch: true });
+    expect(payload.counts).toMatchObject({ keep: 0, move: 0, remove: 0, hold: 0 });
+    expect(payload.ceremony).toMatchObject({ written: [], removed: [], rowsChanged: [] });
+    const marker = await switchMarker(db);
+    expect(marker?.verified_at).toBeTruthy();
+    expect(marker?.blocking).toBe(0);
+    // `applied_at` says the ceremony ran, and here it was never asked.
+    expect(marker?.applied_at).toBeNull();
+    expect(await guardRefusal(db)).toBeNull();
   }, CASE_TIMEOUT_MS);
 
   it('refuses a major it does not switch to', async () => {

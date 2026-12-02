@@ -4,12 +4,14 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
-import type { DocumentKind, ExtractedContent, ExtractionProgress } from './file-content.js';
+import type { DocumentKind, ExtractedContent, ExtractionProgress } from './document-text-extract.js';
+import { documentTextState as pool } from './document-text-state.js';
 
 /**
- * [#31828] The bounded `worker_threads` pool `read_file` extracts PDF and Word
- * text on, so the request thread keeps serving while a file is read (the
- * #31100 ruling, phase 2; ADR-0102 D1).
+ * [#31828] The bounded `worker_threads` pool PDF and Word text is extracted on
+ * (`@objectstack/core/document-text`, the extractor `read_file` and every
+ * other caller share), so the request thread keeps serving while a file is
+ * read (the #31100 ruling, phase 2; ADR-0102 D1).
  *
  *  - **Size.** At most `poolSize` workers, which is the host's cap on
  *    extractions in flight (`OS_MCP_READ_FILE_MAX_CONCURRENT`): one knob. The
@@ -25,7 +27,7 @@ import type { DocumentKind, ExtractedContent, ExtractionProgress } from './file-
  *  - **Replacement.** A worker that overran, crashed or exited is never handed
  *    another job; the next job starts a fresh one. A crash fails only its own
  *    job (the promise rejects; `read_file` answers its could-not-read
- *    sentence).
+ *    sentence, another caller decides its own answer).
  *  - **Unavailable.** When the worker entry cannot start (it is not beside
  *    this module, as in a host that bundled the package into one file, or it
  *    fails before it says it is ready), every job answers `unavailable` and
@@ -70,8 +72,8 @@ export type ExtractionWorkerMessage =
 export type ExtractionWorkerRequest = ExtractionJob;
 
 /**
- * The built worker entry beside this module: `file-extraction-worker.js`
- * beside `index.js`, `.cjs` beside `index.cjs` (the CJS build's
+ * The built worker entry beside this module: `document-text-worker.js`
+ * beside `document-text.js`, `.cjs` beside `document-text.cjs` (the CJS build's
  * `import.meta.url` is tsup's `shims` rewrite). Anything else (the TypeScript
  * source under a test runner, a bundle with no `import.meta`) names why
  * there is none.
@@ -86,9 +88,9 @@ function builtWorkerEntry(): ExtractionWorkerEntry | string {
   if (typeof here !== 'string' || here === '') return 'this module has no import.meta.url to find the worker entry from';
   const ext = /\.(c?js|mjs)$/.exec(new URL(here).pathname)?.[0];
   if (!ext) return `this module runs from ${new URL(here).pathname}, not a built .js or .cjs file, so there is no built worker entry beside it`;
-  const url = new URL(`./file-extraction-worker${ext}`, here);
+  const url = new URL(`./document-text-worker${ext}`, here);
   if (url.protocol === 'file:' && !existsSync(fileURLToPath(url))) {
-    return `the worker entry ${fileURLToPath(url)} is not there (was @objectstack/mcp bundled into one file?)`;
+    return `the worker entry ${fileURLToPath(url)} is not there (was @objectstack/core bundled into one file? Point the pool at the entry with configureExtractionWorkerEntry)`;
   }
   return { url };
 }
@@ -100,38 +102,45 @@ function builtWorkerEntry(): ExtractionWorkerEntry | string {
  */
 const WORKER_START_TIMEOUT_MS = 10_000;
 
-let entryOverride: ExtractionWorkerEntry | undefined;
+/**
+ * Why no worker can start from THIS copy of the module, once recorded (and
+ * warned) the first time. Per copy, never in the shared state: the built
+ * entry is found beside this copy's own `import.meta.url`, so one copy that
+ * cannot find it (a host that bundled core into one file) says nothing about
+ * another copy in the same process that can (core loaded from
+ * `node_modules`), whose extractions stay off the request thread.
+ */
 let unavailableReason: string | undefined;
-const idle: Worker[] = [];
-let started = 0;
 
 /**
  * Point the pool at another worker entry (or back at the built one), and
  * start it over: idle workers are terminated and a recorded "cannot start" is
- * forgotten. For tests, which run the TypeScript source through a loader.
+ * forgotten. For a host that ships the worker entry somewhere other than
+ * beside this module (a bundled deployment), and for tests, which run the
+ * TypeScript source through a loader.
  */
 export function configureExtractionWorkerEntry(entry: ExtractionWorkerEntry | undefined): void {
-  entryOverride = entry;
+  pool.entryOverride = entry;
   resetExtractionWorkerPool();
 }
 
 /** Terminate the idle workers, forget a recorded "cannot start", and count started workers from zero. */
 export function resetExtractionWorkerPool(): void {
-  for (const worker of idle.splice(0)) void worker.terminate();
+  for (const worker of pool.idle.splice(0)) void worker.terminate();
   unavailableReason = undefined;
-  started = 0;
+  pool.started = 0;
 }
 
 /** How many workers the pool has started, and how many sit idle. */
 export function extractionWorkerPoolStats(): { started: number; idle: number } {
-  return { started, idle: idle.length };
+  return { started: pool.started, idle: pool.idle.length };
 }
 
 function markUnavailable(reason: string): ExtractionOutcome {
   if (unavailableReason === undefined) {
     unavailableReason = reason;
     console.warn(
-      `[MCP] read_file extracts PDF and Word text on the request thread, not on a worker: ${reason}. `
+      `[document-text] PDF and Word text (read_file and every other caller) is extracted on the request thread, not on a worker: ${reason}. `
       + 'The CPU budget and the cap on extractions in flight still apply.',
     );
   }
@@ -140,7 +149,7 @@ function markUnavailable(reason: string): ExtractionOutcome {
 
 /** A worker started and ready for a job, or the reason it could not start. */
 function startWorker(): Promise<Worker | string> {
-  const entry = entryOverride ?? builtWorkerEntry();
+  const entry = pool.entryOverride ?? builtWorkerEntry();
   if (typeof entry === 'string') return Promise.resolve(entry);
   let worker: Worker;
   try {
@@ -150,14 +159,14 @@ function startWorker(): Promise<Worker | string> {
   } catch (err) {
     return Promise.resolve(`the worker entry could not start: ${(err as Error)?.message ?? String(err)}`);
   }
-  started++;
+  pool.started++;
   worker.stdout.pipe(process.stderr, { end: false });
   // Between jobs nobody else listens: an idle worker's failure must not be an
   // unhandled 'error' event, and a worker that ended leaves the idle list.
   worker.on('error', () => {});
   worker.on('exit', () => {
-    const at = idle.indexOf(worker);
-    if (at >= 0) idle.splice(at, 1);
+    const at = pool.idle.indexOf(worker);
+    if (at >= 0) pool.idle.splice(at, 1);
   });
   return new Promise((resolve) => {
     const timer = setTimeout(
@@ -185,9 +194,9 @@ function startWorker(): Promise<Worker | string> {
 
 /** Hand a worker back to the pool, or end it when the pool is already full. */
 function release(worker: Worker, poolSize: number): void {
-  if (idle.length < poolSize) {
+  if (pool.idle.length < poolSize) {
     worker.unref();
-    idle.push(worker);
+    pool.idle.push(worker);
   } else {
     void worker.terminate();
   }
@@ -205,9 +214,12 @@ function discard(worker: Worker): void {
  * worker crashed or its extractor threw.
  */
 export async function runExtractionInWorker(job: ExtractionJob, bounds: ExtractionPoolBounds): Promise<ExtractionOutcome> {
-  if (unavailableReason !== undefined) return { status: 'unavailable', reason: unavailableReason };
-  let worker = idle.pop();
+  // An idle worker first, whichever copy started it: it runs the same protocol
+  // (the state key's suffix guards that), so a copy that cannot start one of
+  // its own still reads on a worker while one is idle.
+  let worker = pool.idle.pop();
   if (!worker) {
+    if (unavailableReason !== undefined) return { status: 'unavailable', reason: unavailableReason };
     const startedWorker = await startWorker();
     if (typeof startedWorker === 'string') return markUnavailable(startedWorker);
     worker = startedWorker;
@@ -234,16 +246,20 @@ function runOn(worker: Worker, job: ExtractionJob, bounds: ExtractionPoolBounds)
     const onMessage = (message: ExtractionWorkerMessage) => {
       if (message?.type === 'progress') progress.push(message.progress);
       else if (message?.type === 'done') settle(true, () => resolve({ status: 'done', result: message.result }));
-      else if (message?.type === 'failed') settle(true, () => reject(new Error(`read_file extraction failed: ${message.message}`)));
+      else if (message?.type === 'failed') settle(true, () => reject(new Error(`document extraction failed: ${message.message}`)));
     };
     const onError = (err: Error) => settle(false, () => reject(err));
-    const onExit = (code: number) => settle(false, () => reject(new Error(`read_file extraction worker exited (code ${code})`)));
+    const onExit = (code: number) => settle(false, () => reject(new Error(`document extraction worker exited (code ${code})`)));
     worker.on('message', onMessage);
     worker.once('error', onError);
     worker.once('exit', onExit);
     // The worker gets its own copy: the caller's bytes stay usable, and the
-    // copy's buffer moves to the worker instead of being cloned again.
-    const bytes = job.bytes.slice();
+    // copy's buffer moves to the worker instead of being cloned again. A
+    // fresh `Uint8Array`, never `job.bytes.slice()`: a Node `Buffer` is a
+    // `Uint8Array` whose `slice` is a view over the same memory (often Node's
+    // shared, untransferable pool), so moving its buffer would fail to clone
+    // or detach the caller's bytes.
+    const bytes = new Uint8Array(job.bytes);
     const request: ExtractionWorkerRequest = { kind: job.kind, bytes, cpuBudgetMs: job.cpuBudgetMs };
     worker.postMessage(request, [bytes.buffer]);
   });
