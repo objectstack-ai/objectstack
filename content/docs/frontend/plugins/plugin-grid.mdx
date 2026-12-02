@@ -316,6 +316,18 @@ export const UserList = ({ needsAccess }: { needsAccess: (id: string) => boolean
 The console's Setup → Users list on a cloud-managed environment uses it to mark
 a user who holds no permission set beyond the baseline (objectui#13330).
 
+The console's object list also uses it to draw a small dot after the name of a
+record with at least one open comment thread (a top-level thread that is not
+resolved; objectstack#39082). The console asks for the counts of the rows on
+the page in one grouped read (`useRecordCounts` from
+`@object-ui/plugin-detail`, comments only), never one read per row. It asks
+again when the page changes, when the list re-reads, and when a comment write
+is announced on the data-invalidation bus. An object with
+`enable.feeds: false` reads nothing and draws no dot. A refused read draws no
+dot and no error. The dot is a marker only, with an accessible name that says
+how many threads are open. Where the Users marker applies too, the console
+passes one `rowAdornment` that draws both.
+
 ### Rows that open nothing
 
 A host that owns the row click (`onRowClick`) and knows that it opens nothing
