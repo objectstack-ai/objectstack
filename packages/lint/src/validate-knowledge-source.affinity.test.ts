@@ -179,6 +179,7 @@ describe('validateKnowledgeSource: source.affinity field target (os validate)', 
           name: 'policy',
           fields: [
             { name: 'title', type: 'text' },
+            { name: 'body', type: 'markdown' },
             { name: 'owner', type: 'user' },
             { name: 'account', type: 'lookup', reference: 'account' },
           ],
