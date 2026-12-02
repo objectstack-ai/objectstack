@@ -46,6 +46,7 @@ import {
 import { useViewTabsFit } from './objectViewChrome.js';
 import { ListRecordCountContext } from './objectViewTitleSwitcher.js';
 import { OpenInSidePanelButton } from './objectViewOpenAsPage.js';
+import { RowCommentDots, type RowCommentDotHandoff } from './objectViewRowCommentDot.js';
 import type { useObjectViewIdentity } from './objectViewIdentity.js';
 import type { useObjectViewRecordNavigation } from './objectViewRecordNavigation.js';
 import type { useObjectViewToolbarAffordances } from './objectViewToolbarAffordances.js';
@@ -1113,7 +1114,7 @@ export function useObjectViewListRenderer({
 
         };
 
-        return (
+        const drawList = (dots: RowCommentDotHandoff) => (
             <ListView
                 key={identityKey}
                 schema={fullSchema}
@@ -1184,7 +1185,7 @@ export function useObjectViewListRenderer({
                 onRowClick={(record: any, event?: any) => {
                     handleRowClick(record, event);
                 }}
-                onRowsChange={handleListRowsChange}
+                onRowsChange={dots.onRowsChange}
                 onTotalChange={handleListTotalChange}
                 // objectstack#30850 — the page lives in the address (`uf__page`,
                 // replace): the list reads it and reports every move back.
@@ -1232,8 +1233,9 @@ export function useObjectViewListRenderer({
                 initialSearchTerm={listSeed?.search}
                 // objectui#13330 — on a managed environment, the Users list
                 // marks a user who holds nothing beyond the baseline. A host
-                // prop the grid draws beside the row's title.
-                rowAdornment={managedUsers ? managedUserMarker : undefined}
+                // prop the grid draws beside the row's title; objectstack#39082
+                // composes the open-comment dot with it (`RowCommentDots`).
+                rowAdornment={dots.rowAdornment}
                 // objectstack#35854 — the name opens the full page; the icon
                 // beside it, on hover, opens the record in the side drawer.
                 recordLinkAdornment={openInPanel
@@ -1266,6 +1268,25 @@ export function useObjectViewListRenderer({
                 conditionRowEnd={hasPhoneTitle ? <ViewBarLead store={rowEndStore} /> : undefined}
                 dataSource={ds}
             />
+        );
+        // objectstack#39082 — a record with an open comment thread shows a dot
+        // after its name in the grid (`./objectViewRowCommentDot.tsx`): one
+        // grouped read per page of rows, only where the object's discussion
+        // is on, never for a board's cards.
+        return (
+            <RowCommentDots
+                key={identityKey}
+                dataSource={ds}
+                objectName={objectName}
+                feedsOn={objectDef?.enable?.feeds !== false}
+                drawsBoard={fullSchema.viewType === 'kanban'}
+                reloadKey={combinedRefreshKey}
+                hostAdornment={managedUsers ? managedUserMarker : undefined}
+                onRowsChange={handleListRowsChange}
+                label={(count: number) => t('kanban.cardFooter.comments', { count })}
+            >
+                {drawList}
+            </RowCommentDots>
         );
     }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, previewDrafts, previewDataSource, unpublishedObjects]);
 

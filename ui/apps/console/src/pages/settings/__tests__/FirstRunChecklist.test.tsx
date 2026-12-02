@@ -67,7 +67,8 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 
 import { useHomeItemClaimed, type HomeItem } from '@object-ui/app-shell';
 import { FirstRunChecklist, type FirstRunChecklistPlacement } from '../FirstRunChecklist';
-import { FirstRunChecklistPill } from '../FirstRunChecklistPill';
+import { FirstRunChecklistLookBack, FirstRunChecklistMenuItem, FirstRunChecklistPill } from '../FirstRunChecklistPill';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@object-ui/components';
 import { FirstRunChecklistProvider } from '../firstRunChecklistState';
 import { __resetBootPainted } from '../../../loadLocales';
 import type { Specifier } from '../types';
@@ -255,6 +256,40 @@ function renderPill(systemPermissions: string[] | undefined, language = 'en') {
       </I18nProvider>
     </MemoryRouter>,
   );
+}
+
+/**
+ * The pill and the account menu's 「Initial setup」 item, as the console draws
+ * them, under the one provider and the look-back dialog's holder. The account
+ * menu is a bare dropdown here: its place for the item is pinned in
+ * app-shell's AccountMenu tests.
+ */
+function renderAccountMenu(systemPermissions: string[] | undefined, language = 'en') {
+  return render(
+    <MemoryRouter initialEntries={['/apps/sales']}>
+      <BackButton />
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <MePermissionsProvider initialPermissions={permissionsPayload(systemPermissions)}>
+          <FirstRunChecklistProvider>
+            <FirstRunChecklistLookBack>
+              <FirstRunChecklistPill where="sidebar" />
+              <DropdownMenu>
+                <DropdownMenuTrigger data-testid="test-account-menu">Account</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <FirstRunChecklistMenuItem />
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </FirstRunChecklistLookBack>
+          </FirstRunChecklistProvider>
+        </MePermissionsProvider>
+      </I18nProvider>
+    </MemoryRouter>,
+  );
+}
+
+function openAccountMenu() {
+  fireEvent.keyDown(screen.getByTestId('test-account-menu'), { key: 'Enter' });
+  return screen.getByRole('menu');
 }
 
 async function settle() {
@@ -513,7 +548,7 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
   });
 
   it('one Save writes the name and all four keys, once each, and the row is done', async () => {
-    renderChecklist(ADMIN, 'en', 'setupPage');
+    renderChecklist(ADMIN, 'en', 'popover');
     fireEvent.click(await screen.findByTestId('first-run-checklist-set-organization_basics'));
     fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: '  Acme  ' } });
     fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
@@ -522,9 +557,11 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
     expect(AUTH.updateOrganization).toHaveBeenCalledWith('org_1', { name: 'Acme' });
     expect(putBody()).toEqual({ locale: 'zh-CN', default_country: 'CN', timezone: 'Asia/Shanghai', currency: 'CNY' });
     expect(toastSuccess).toHaveBeenCalledTimes(1);
-    // Finished: the Setup page's list folds to its one line, and still says how far it is.
-    await waitFor(() => expect(screen.getByTestId('first-run-checklist').getAttribute('data-folded')).toBe('true'));
-    expect(progressText()).toBe('1 of 3 done');
+    // Done: the row folds away with the done ones, and the progress says how far it is.
+    await waitFor(() => expect(progressText()).toBe('1 of 3 done'));
+    expect(screen.queryByTestId('first-run-checklist-row-organization_basics')).toBeNull();
+    await showDone();
+    expect(row('organization_basics').getAttribute('data-done')).toBe('true');
   });
 
   it('without a name of its own the form refuses to save, says why, and writes nothing', async () => {
@@ -624,8 +661,8 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
   it('zh: once done the row names the language and country in Chinese, not by their English labels (objectstack#32021)', async () => {
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
     localizationValues = ALL_KEYS_SET();
-    renderChecklist(ADMIN, 'zh', 'setupPage');
-    fireEvent.click(await screen.findByTestId('first-run-checklist-continue'));
+    renderChecklist(ADMIN, 'zh', 'popover');
+    await showDone();
     const r = await screen.findByTestId('first-run-checklist-row-organization_basics');
     expect(r.textContent).toContain('Acme');
     expect(r.textContent).toContain('美国');
@@ -636,43 +673,11 @@ describe('the basics: one form, pre-filled from the browser, written by one Save
   it('CONTROL en: the same row names them in English', async () => {
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
     localizationValues = ALL_KEYS_SET();
-    renderChecklist(ADMIN, 'en', 'setupPage');
-    fireEvent.click(await screen.findByTestId('first-run-checklist-continue'));
+    renderChecklist(ADMIN, 'en', 'popover');
+    await showDone();
     const r = await screen.findByTestId('first-run-checklist-row-organization_basics');
     expect(r.textContent).toContain('United States');
     expect(r.textContent).toContain('English');
-  });
-});
-
-describe('the Setup app\'s first page keeps the full list (objectstack#36739)', () => {
-  it('every row, done ones included, with no close button; drawn even when hidden on this device', async () => {
-    localStorage.setItem('os:first-run-checklist:org_1:u_admin', '2026-11-23T00:00:00.000Z');
-    mailValues = DELIVERING_MAIL();
-    renderChecklist(ADMIN, 'en', 'setupPage');
-    await screen.findByTestId('first-run-checklist-row-invite');
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
-    expect(row('mail').getAttribute('data-done')).toBe('true');
-    expect(screen.queryByTestId('first-run-checklist-dismiss')).toBeNull();
-    expect(screen.getByTestId('first-run-checklist-toggle-done').textContent).toBe('Hide completed');
-  });
-
-  it('once the required rows are done it folds to one line, and the line opens the list again', async () => {
-    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
-    localizationValues = ALL_KEYS_SET();
-    renderChecklist(ADMIN, 'en', 'setupPage');
-    const go = await screen.findByTestId('first-run-checklist-continue');
-    expect(screen.getByTestId('first-run-checklist').getAttribute('data-folded')).toBe('true');
-    expect(go.textContent).toBe('Show list');
-    await waitFor(() => expect(progressText()).toBe('1 of 3 done'));
-    fireEvent.click(go);
-    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
-    expect(row('organization_basics').getAttribute('data-done')).toBe('true');
-  });
-
-  it('CONTROL: a member gets nothing there either', async () => {
-    renderChecklist(MEMBER, 'en', 'setupPage');
-    await settle();
-    expect(screen.queryByTestId('first-run-checklist')).toBeNull();
   });
 });
 
@@ -698,25 +703,47 @@ describe('the sidebar pill: 「Get started n/m」 for an administrator, in every
     expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
   });
 
-  it('it stands aside once the required rows are done, with every optional row still left', async () => {
+  it('the required rows done, the optional rows left: it stays, and opens on the rows left (objectstack#39042)', async () => {
     AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
     localizationValues = ALL_KEYS_SET();
     renderPill(ADMIN);
-    await settle();
-    await waitFor(() => expect(AUTH.getMembers).toHaveBeenCalled());
-    await settle();
-    expect(calls('GET', '/api/settings/localization')).toHaveLength(1);
-    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    const pill = await screen.findByTestId('first-run-checklist-pill');
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('1/3'));
+    fireEvent.click(pill);
+    const card = await screen.findByTestId('first-run-checklist');
+    expect(drawnRowIds()).toEqual(['mail', 'invite']);
+    expect(within(card).getByTestId('first-run-checklist-link-mail')).toBeTruthy();
   });
 
-  it('saving the basics from the popover is what makes it disappear', async () => {
+  it('saving the basics from the popover leaves it in place while optional rows are left (objectstack#39042)', async () => {
     renderPill(ADMIN);
     fireEvent.click(await screen.findByTestId('first-run-checklist-pill'));
     fireEvent.click(await screen.findByTestId('first-run-checklist-set-organization_basics'));
     fireEvent.change(screen.getByLabelText('Organization name'), { target: { value: 'Acme' } });
     fireEvent.click(screen.getByTestId('first-run-checklist-save-organization_basics'));
     await waitFor(() => expect(puts()).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('1/3'));
+    expect(screen.getByTestId('first-run-checklist-pill')).toBeTruthy();
+  });
+
+  it('it stands aside once every row, optional ones included, is done (objectstack#39042)', async () => {
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    localizationValues = ALL_KEYS_SET();
+    mailValues = DELIVERING_MAIL();
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    renderPill(ADMIN);
+    await waitFor(() => expect(AUTH.getMembers).toHaveBeenCalled());
+    await settle();
+    expect(calls('GET', '/api/settings/localization')).toHaveLength(1);
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+  });
+
+  it('CONTROL: one optional row left keeps it, counting that row', async () => {
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    localizationValues = ALL_KEYS_SET();
+    mailValues = DELIVERING_MAIL();
+    renderPill(ADMIN);
+    await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('2/3'));
   });
 
   it("the popover's X only closes it: the pill stays, and nothing is hidden on this device", async () => {
@@ -765,6 +792,79 @@ describe('the sidebar pill: 「Get started n/m」 for an administrator, in every
     const pill = await screen.findByTestId('first-run-checklist-pill');
     await waitFor(() => expect(screen.getByTestId('first-run-checklist-pill-count').textContent).toBe('0/3'));
     expect(pill.textContent).toContain('开始使用');
+  });
+});
+
+describe('the way back: 「Initial setup」 in the account menu once the pill has stood aside (objectstack#39042)', () => {
+  const allDone = () => {
+    AUTH.activeOrganization = { id: 'org_1', name: 'Acme' };
+    localizationValues = ALL_KEYS_SET();
+    mailValues = DELIVERING_MAIL();
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+  };
+
+  it('while the pill is shown the menu carries nothing: the pill is the way in', async () => {
+    renderAccountMenu(ADMIN);
+    expect(await screen.findByTestId('first-run-checklist-pill')).toBeTruthy();
+    const menu = openAccountMenu();
+    expect(within(menu).queryByTestId('first-run-checklist-menu-item')).toBeNull();
+  });
+
+  it('every row done: no pill, and the item reopens the full list, done rows shown, with no hide action', async () => {
+    allDone();
+    renderAccountMenu(ADMIN);
+    await waitFor(() => expect(AUTH.getMembers).toHaveBeenCalled());
+    await settle();
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    const item = within(openAccountMenu()).getByTestId('first-run-checklist-menu-item');
+    expect(item.textContent).toBe('Initial setup');
+    fireEvent.click(item);
+    const dialog = await screen.findByTestId('first-run-checklist-dialog');
+    const card = within(dialog).getByTestId('first-run-checklist');
+    expect(card.getAttribute('data-placement')).toBe('dialog');
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(row('invite').getAttribute('data-done')).toBe('true');
+    expect(progressText()).toBe('3 of 3 done');
+    expect(within(dialog).queryByTestId('first-run-checklist-dismiss')).toBeNull();
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('hidden on this device with rows left: the item reopens the list, and nothing is written or un-hidden', async () => {
+    localStorage.setItem('os:first-run-checklist:org_1:u_admin', '2026-12-01T00:00:00.000Z');
+    renderAccountMenu(ADMIN);
+    fireEvent.click(await within(openAccountMenu()).findByTestId('first-run-checklist-menu-item'));
+    const dialog = await screen.findByTestId('first-run-checklist-dialog');
+    expect(within(dialog).getByTestId('first-run-checklist-row-organization_basics').getAttribute('data-done')).toBe('false');
+    expect(screen.queryByTestId('first-run-checklist-pill')).toBeNull();
+    expect(localStorage.getItem('os:first-run-checklist:org_1:u_admin')).toBe('2026-12-01T00:00:00.000Z');
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("a row's link closes the dialog, and going Back does not open it again", async () => {
+    localStorage.setItem('os:first-run-checklist:org_1:u_admin', '2026-12-01T00:00:00.000Z');
+    renderAccountMenu(ADMIN);
+    fireEvent.click(await within(openAccountMenu()).findByTestId('first-run-checklist-menu-item'));
+    const dialog = await screen.findByTestId('first-run-checklist-dialog');
+    fireEvent.click(within(dialog).getByTestId('first-run-checklist-link-mail'));
+    await waitFor(() => expect(screen.queryByTestId('first-run-checklist-dialog')).toBeNull());
+    fireEvent.click(screen.getByTestId('test-history-back'));
+    await settle();
+    expect(screen.queryByTestId('first-run-checklist-dialog')).toBeNull();
+  });
+
+  it('CONTROL: a member gets no item, whatever the device remembers', async () => {
+    localStorage.setItem('os:first-run-checklist:org_1:u_admin', '2026-12-01T00:00:00.000Z');
+    renderAccountMenu(MEMBER);
+    await settle();
+    expect(within(openAccountMenu()).queryByTestId('first-run-checklist-menu-item')).toBeNull();
+  });
+
+  it('zh: the item reads 初始设置', async () => {
+    allDone();
+    renderAccountMenu(ADMIN, 'zh');
+    await waitFor(() => expect(AUTH.getMembers).toHaveBeenCalled());
+    await settle();
+    expect(within(openAccountMenu()).getByTestId('first-run-checklist-menu-item').textContent).toBe('初始设置');
   });
 });
 

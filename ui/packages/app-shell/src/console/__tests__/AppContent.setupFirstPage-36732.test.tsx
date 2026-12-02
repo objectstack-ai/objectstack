@@ -1,19 +1,18 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#36732, item 5 (option A, the maintainer's pick): the host's
- * first-run checklist sits at the top of the Setup app's FIRST page, from
- * 768 px up, now that the desktop's platform home page retired.
+ * objectstack#39042 (epic objectstack#39050, row 0b): the Setup app's first
+ * page draws its page alone. objectstack#36732 (item 5, option A) had put the
+ * host's first-run checklist above that page through a slot; the product
+ * owner asked for the checklist to live at the bottom of the sidebar only, so
+ * the slot is gone and the page Setup's root lands on is drawn with nothing
+ * above it, on any width.
  *
- * "First page" is the page Setup's root lands on for this member, asked the
- * way the root asks it, so the slot follows Setup's navigation instead of a
- * spelled route. These cases drive the real `AppContent` over a served Setup
- * app whose first entry is `sys_user` and whose second is `sys_team`:
- *   - the root lands on `sys_user` and the slot is drawn above it;
- *   - Setup's other pages, another app's same route, a phone, and a host that
- *     provides no slot draw none.
- * Who sees the checklist and when it hides are the checklist's own rules,
- * pinned in the console's FirstRunChecklist tests.
+ * These cases drive the real `AppContent` over a served Setup app whose first
+ * entry is `sys_user`: the root lands there and the route's page is the first
+ * thing drawn in the content column. The sidebar entry that now carries the
+ * checklist, and when it stays, are pinned in the console's
+ * FirstRunChecklist tests.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -22,8 +21,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import React from 'react';
-import { render, screen, act } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { MePermissionsProvider, type MePermissionsResponse } from '@object-ui/permissions';
 import { SchemaRendererContext } from '@object-ui/react';
 
@@ -118,8 +117,6 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { AppContent } from '../AppContent';
-import { SetupFirstPageSlotProvider } from '../setupFirstPageSlot';
-import { isLandingPath } from '../setupFirstPageSlot';
 
 function LocationProbe() {
   const location = useLocation();
@@ -138,37 +135,34 @@ const EVERYTHING_READABLE = {
   fields: {},
 } as MePermissionsResponse;
 
-
-const navigator: { current: NavigateFunction | null } = { current: null };
-function NavigatorProbe() {
-  const navigate = useNavigate();
-  React.useEffect(() => {
-    navigator.current = navigate;
-  }, [navigate]);
-  return null;
-}
-
-function renderConsoleAt(initialUrl: string, withSlot = true) {
-  const routes = (
-    <MemoryRouter initialEntries={[initialUrl]}>
-      <LocationProbe />
-      <NavigatorProbe />
-      <Routes>
-        <Route path="/apps/:appName/*" element={<AppContent />} />
-      </Routes>
-    </MemoryRouter>
-  );
+function renderConsoleAt(initialUrl: string) {
   return render(
     <SchemaRendererContext.Provider value={{ dataSource: null, apiFetch: vi.fn() } as never}>
       <MePermissionsProvider initialPermissions={EVERYTHING_READABLE}>
-        {withSlot ? (
-          <SetupFirstPageSlotProvider value={() => <div data-testid="host-checklist">checklist</div>}>{routes}</SetupFirstPageSlotProvider>
-        ) : (
-          routes
-        )}
+        <MemoryRouter initialEntries={[initialUrl]}>
+          <LocationProbe />
+          <Routes>
+            <Route path="/apps/:appName/*" element={<AppContent />} />
+          </Routes>
+        </MemoryRouter>
       </MePermissionsProvider>
     </SchemaRendererContext.Provider>,
   );
+}
+
+/**
+ * What the content column draws before `page` in document order, the page's
+ * own ancestors aside: every element that carries text or a test id.
+ */
+function drawnBefore(page: HTMLElement, column: HTMLElement): string[] {
+  const drawn: string[] = [];
+  for (const el of Array.from(column.querySelectorAll<HTMLElement>('*'))) {
+    if (el === page) break;
+    if (el.contains(page)) continue;
+    const label = el.getAttribute('data-testid') ?? (el.textContent?.trim() || null);
+    if (label) drawn.push(label);
+  }
+  return drawn;
 }
 
 const pathname = () => screen.getByTestId('pathname').textContent;
@@ -179,12 +173,6 @@ const SETUP = {
   label: 'Setup',
   _packageId: 'com.objectstack.setup',
   navigation: [entry('nav_users', 'sys_user'), entry('nav_teams', 'sys_team')],
-};
-const CRM = {
-  name: 'crm',
-  label: 'CRM',
-  _packageId: 'com.acme.crm',
-  navigation: [entry('nav_users', 'sys_user')],
 };
 
 let restoreWidth: (() => void) | null = null;
@@ -198,76 +186,34 @@ function atWidth(width: number) {
   };
 }
 
-describe('objectstack#36732 — the checklist sits on the Setup app\'s first page', () => {
+describe('objectstack#39042 — the Setup app\'s first page draws its page alone', () => {
   beforeEach(() => {
-    metadataApps = [SETUP, CRM];
-    atWidth(1280);
+    metadataApps = [SETUP];
   });
   afterEach(() => {
     restoreWidth?.();
     restoreWidth = null;
   });
 
-  it('draws the host\'s element above the page Setup\'s root lands on', async () => {
+  it('the root lands on Setup\'s first page, and nothing is drawn above that page', async () => {
+    atWidth(1280);
     renderConsoleAt('/apps/com.objectstack.setup');
-    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
-    expect(pathname()).toBe('/apps/com.objectstack.setup/sys_user');
-    const top = screen.getByTestId('setup-first-page');
-    expect(top).toContainElement(screen.getByTestId('host-checklist'));
-    // Above the page, in the one scrolling column.
-    expect(top.compareDocumentPosition(screen.getByTestId('object-view')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('moving off the first page keeps the routes mounted: only the slot goes', async () => {
-    renderConsoleAt('/apps/com.objectstack.setup/sys_user');
     const page = await screen.findByTestId('object-view');
-    expect(screen.getByTestId('host-checklist')).toBeInTheDocument();
-    act(() => navigator.current!('/apps/com.objectstack.setup/sys_team'));
-    expect(pathname()).toBe('/apps/com.objectstack.setup/sys_team');
-    expect(screen.queryByTestId('host-checklist')).not.toBeInTheDocument();
-    // The same element: the route below the slot was not unmounted and mounted again.
-    expect(screen.getByTestId('object-view')).toBe(page);
+    expect(pathname()).toBe('/apps/com.objectstack.setup/sys_user');
+    expect(drawnBefore(page, screen.getByTestId('console-layout'))).toEqual([]);
   });
 
-  it('draws it on a direct visit to that page too', async () => {
+  it('a direct visit to that page draws nothing above it either', async () => {
+    atWidth(1280);
     renderConsoleAt('/apps/com.objectstack.setup/sys_user?palette=1');
-    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
-    expect(screen.getByTestId('host-checklist')).toBeInTheDocument();
+    const page = await screen.findByTestId('object-view');
+    expect(drawnBefore(page, screen.getByTestId('console-layout'))).toEqual([]);
   });
 
-  it('draws nothing on Setup\'s other pages', async () => {
-    renderConsoleAt('/apps/com.objectstack.setup/sys_team');
-    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
-    expect(screen.queryByTestId('host-checklist')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('setup-first-page')).not.toBeInTheDocument();
-  });
-
-  it('draws nothing on another app\'s first page', async () => {
-    renderConsoleAt('/apps/com.acme.crm/sys_user');
-    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
-    expect(screen.queryByTestId('host-checklist')).not.toBeInTheDocument();
-  });
-
-  it('draws nothing on a phone, which is unchanged', async () => {
-    restoreWidth?.();
+  it('on a phone the first page is drawn alone too', async () => {
     atWidth(375);
     renderConsoleAt('/apps/com.objectstack.setup/sys_user');
-    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
-    expect(screen.queryByTestId('host-checklist')).not.toBeInTheDocument();
-  });
-
-  it('draws nothing where the host provides no element', async () => {
-    renderConsoleAt('/apps/com.objectstack.setup/sys_user', false);
-    expect(await screen.findByTestId('object-view')).toBeInTheDocument();
-    expect(screen.queryByTestId('setup-first-page')).not.toBeInTheDocument();
-  });
-});
-
-describe('isLandingPath', () => {
-  it('compares paths without the query, hash or edge slashes', () => {
-    expect(isLandingPath('dashboard/system_overview', 'dashboard/system_overview')).toBe(true);
-    expect(isLandingPath('/dashboard/system_overview/', 'dashboard/system_overview?range=7d')).toBe(true);
-    expect(isLandingPath('dashboard/other', 'dashboard/system_overview')).toBe(false);
-    expect(isLandingPath('', '')).toBe(false);
+    const page = await screen.findByTestId('object-view');
+    expect(drawnBefore(page, screen.getByTestId('console-layout'))).toEqual([]);
   });
 });

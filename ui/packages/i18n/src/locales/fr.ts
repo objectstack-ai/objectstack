@@ -2624,6 +2624,7 @@ const fr = {
       cancel: "Annuler",
       continue: "Continuer",
       showList: "Afficher la liste",
+      accountMenuItem: "Configuration initiale",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "Informations de base de l’organisation",

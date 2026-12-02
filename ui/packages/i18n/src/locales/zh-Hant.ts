@@ -2462,6 +2462,7 @@ const zhHant = {
       cancel: '取消',
       continue: '繼續',
       showList: '檢視清單',
+      accountMenuItem: '初始設定',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: '組織基本資訊',

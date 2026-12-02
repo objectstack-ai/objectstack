@@ -1,0 +1,85 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * The account menu's place for a host's entries (objectstack#39042): the
+ * console fills it with the administrator's 「Initial setup」 item, which
+ * reopens the first-run checklist once its sidebar entry has stood aside.
+ * Who sees that item and what it opens are the console's own rules, pinned in
+ * its FirstRunChecklist tests; here the menu gives a host's entry its place,
+ * after Profile, and draws nothing where no host provides one.
+ */
+
+import '@testing-library/jest-dom/vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import React from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { I18nProvider } from '@object-ui/i18n';
+import { DropdownMenuItem, SidebarProvider } from '@object-ui/components';
+
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({
+    user: { id: 'u1', name: 'Lin Yue', email: 'linyue@example.com' },
+    signOut: vi.fn(),
+    isAuthEnabled: true,
+    organizations: [],
+    activeOrganization: null,
+    isOrganizationsLoading: false,
+    getAuthConfig: undefined,
+  }),
+  getUserInitials: () => 'LY',
+}));
+
+vi.mock('../../providers/MetadataProvider', () => ({
+  useMetadata: () => ({ apps: [] }),
+}));
+
+import { AccountMenu, AccountMenuSlotProvider, type AccountMenuSlot } from '../AccountMenu';
+
+function mount(trigger: 'avatar' | 'sidebar', slot: AccountMenuSlot | null) {
+  const menu = <AccountMenu trigger={trigger} />;
+  const tree = trigger === 'sidebar' ? <SidebarProvider>{menu}</SidebarProvider> : menu;
+  return render(
+    <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+      <MemoryRouter>{slot === null ? tree : <AccountMenuSlotProvider value={slot}>{tree}</AccountMenuSlotProvider>}</MemoryRouter>
+    </I18nProvider>,
+  );
+}
+
+function openAccountMenu(): HTMLElement {
+  const trigger = screen.getAllByRole('button', { name: 'Account menu' })[0];
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  return screen.getAllByRole('menu')[0];
+}
+
+describe("the account menu draws a host's entries (objectstack#39042)", () => {
+  it.each(['avatar', 'sidebar'] as const)('%s: the entry sits after Profile, and choosing it runs the host and closes the menu', async (trigger) => {
+    const chosen = vi.fn();
+    mount(trigger, () => (
+      <DropdownMenuItem onSelect={chosen} data-testid="host-entry">
+        Initial setup
+      </DropdownMenuItem>
+    ));
+    const menu = openAccountMenu();
+    const items = within(menu).getAllByRole('menuitem');
+    const names = items.map((item) => item.textContent?.trim());
+    expect(names.indexOf('Initial setup')).toBe(names.indexOf('Profile') + 1);
+    fireEvent.click(within(menu).getByTestId('host-entry'));
+    expect(chosen).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+  });
+
+  it('a host that has nothing to add draws nothing', () => {
+    mount('avatar', () => null);
+    const menu = openAccountMenu();
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).not.toContain('Initial setup');
+  });
+
+  it('CONTROL: with no host the menu carries no host entry', () => {
+    mount('avatar', null);
+    const menu = openAccountMenu();
+    expect(within(menu).queryByTestId('host-entry')).toBeNull();
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.trim())).toContain('Profile');
+  });
+});
