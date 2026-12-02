@@ -573,6 +573,14 @@ export interface ExplainEngineDeps {
    */
   canDeleteRecord?: (object: string, recordId: string, context: any) => Promise<boolean>;
   /**
+   * [Ruling of record 7288570890, option C] Whether the sharing service is
+   * installed, record id or not. Delete on an object that declares
+   * `public_read_write` with an owner column follows the record's owner only
+   * where it is, so the `owd_baseline` layer reads that delete as
+   * owner-scoped only then (`describeOwdFor`). Absent reads as not installed.
+   */
+  sharingServiceWired?: boolean;
+  /**
    * [#5493 / ADR-0105 D3] The by-id write gate's DEFERRAL: whether an
    * APP-AUTHORED row-level policy admits the row for the refusing gate's verb
    * (`ISecurityService.checkAuthoredRowWrite`, reached through the sharing
@@ -1343,9 +1351,15 @@ function describeOwd(schema: any): { model: string; declared: boolean; effect: '
  * owner-writes baseline — plugin-sharing answers that delete by ownership,
  * write depth and Modify All, exactly as on `public_read` (its
  * `ownershipDecidesDeleteOnOpenWrites`). Edit on the same object stays open.
+ *
+ * Only where that answer exists: `sharingDecidesDelete` is whether the
+ * sharing service is installed. Without plugin-sharing no door reads
+ * the owner for that delete, so the report keeps the declared baseline and
+ * cannot claim a refusal the request would not meet.
  */
-function describeOwdFor(schema: any, rlsOp: string): ReturnType<typeof describeOwd> {
+function describeOwdFor(schema: any, rlsOp: string, sharingDecidesDelete: boolean): ReturnType<typeof describeOwd> {
   const owd = describeOwd(schema);
+  if (!sharingDecidesDelete) return owd;
   const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
   const owned = Boolean(schema?.fields && 'owner_id' in schema.fields);
   if (rlsOp !== 'delete' || declared !== 'public_read_write' || !owned) return owd;
@@ -3521,7 +3535,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // stamps for plugin-sharing, so the report and the query cannot disagree.
   const owdOpClass: 'read' | 'write' = dataOp === 'find' ? 'read' : 'write';
   const owd = owdForPrincipal(
-    describeOwdFor(schema, rlsOp),
+    describeOwdFor(schema, rlsOp, deps.sharingServiceWired === true),
     context,
     isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(sets, object, owdOpClass, dataOp, context) === true,
   );

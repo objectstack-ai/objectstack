@@ -419,6 +419,11 @@ export async function explainAccessForCaller(
     const { sharing, ownershipQueues } = recordServices(rid);
     return {
       ql: this.ql,
+      // [Ruling of record 7288570890, option C] Whether plugin-sharing answers
+      // delete at all: the owd_baseline layer reads an owned public_read_write
+      // object's delete as owner-scoped only where it does, with or without a
+      // record id.
+      sharingServiceWired: this.resolveKernelService?.('sharing') != null,
       resolveSets: (c: any) => this.resolvePermissionSetsForContext(c),
       evaluator: this.permissionEvaluator,
       getObjectSecurityMeta: (o: string) => this.getObjectSecurityMeta(o),
