@@ -103,6 +103,16 @@ function builtWorkerEntry(): ExtractionWorkerEntry | string {
 const WORKER_START_TIMEOUT_MS = 10_000;
 
 /**
+ * Why no worker can start from THIS copy of the module, once recorded (and
+ * warned) the first time. Per copy, never in the shared state: the built
+ * entry is found beside this copy's own `import.meta.url`, so one copy that
+ * cannot find it (a host that bundled core into one file) says nothing about
+ * another copy in the same process that can (core loaded from
+ * `node_modules`), whose extractions stay off the request thread.
+ */
+let unavailableReason: string | undefined;
+
+/**
  * Point the pool at another worker entry (or back at the built one), and
  * start it over: idle workers are terminated and a recorded "cannot start" is
  * forgotten. For a host that ships the worker entry somewhere other than
@@ -117,7 +127,7 @@ export function configureExtractionWorkerEntry(entry: ExtractionWorkerEntry | un
 /** Terminate the idle workers, forget a recorded "cannot start", and count started workers from zero. */
 export function resetExtractionWorkerPool(): void {
   for (const worker of pool.idle.splice(0)) void worker.terminate();
-  pool.unavailableReason = undefined;
+  unavailableReason = undefined;
   pool.started = 0;
 }
 
@@ -127,14 +137,14 @@ export function extractionWorkerPoolStats(): { started: number; idle: number } {
 }
 
 function markUnavailable(reason: string): ExtractionOutcome {
-  if (pool.unavailableReason === undefined) {
-    pool.unavailableReason = reason;
+  if (unavailableReason === undefined) {
+    unavailableReason = reason;
     console.warn(
       `[document-text] PDF and Word text (read_file and every other caller) is extracted on the request thread, not on a worker: ${reason}. `
       + 'The CPU budget and the cap on extractions in flight still apply.',
     );
   }
-  return { status: 'unavailable', reason: pool.unavailableReason };
+  return { status: 'unavailable', reason: unavailableReason };
 }
 
 /** A worker started and ready for a job, or the reason it could not start. */
@@ -204,9 +214,12 @@ function discard(worker: Worker): void {
  * worker crashed or its extractor threw.
  */
 export async function runExtractionInWorker(job: ExtractionJob, bounds: ExtractionPoolBounds): Promise<ExtractionOutcome> {
-  if (pool.unavailableReason !== undefined) return { status: 'unavailable', reason: pool.unavailableReason };
+  // An idle worker first, whichever copy started it: it runs the same protocol
+  // (the state key's suffix guards that), so a copy that cannot start one of
+  // its own still reads on a worker while one is idle.
   let worker = pool.idle.pop();
   if (!worker) {
+    if (unavailableReason !== undefined) return { status: 'unavailable', reason: unavailableReason };
     const startedWorker = await startWorker();
     if (typeof startedWorker === 'string') return markUnavailable(startedWorker);
     worker = startedWorker;

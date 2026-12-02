@@ -25,6 +25,9 @@ import type { ExtractionWorkerEntry } from './document-text-pool.js';
  * copies on different suffixes then keep separate state, as before this
  * module.
  *
+ * What is true of one copy only stays in that copy: whether a worker entry
+ * can be found beside it (`document-text-pool.ts`'s `unavailableReason`).
+ *
  * A worker thread has its own `globalThis`, so a pool worker never shares
  * (or counts against) the request threads' state.
  */
@@ -35,8 +38,6 @@ export interface DocumentTextState {
   inFlight: number;
   /** The worker entry a host pointed the pool at, if any. */
   entryOverride: ExtractionWorkerEntry | undefined;
-  /** Why no worker can start here, once recorded (and warned) the first time. */
-  unavailableReason: string | undefined;
   /** Started workers waiting for the next job. */
   idle: Worker[];
   /** Workers started since the pool was last reset. */
@@ -52,7 +53,6 @@ export const documentTextState: DocumentTextState = ((globalThis as Record<symbo
   limits: undefined,
   inFlight: 0,
   entryOverride: undefined,
-  unavailableReason: undefined,
   idle: [],
   started: 0,
 } satisfies DocumentTextState) as DocumentTextState;

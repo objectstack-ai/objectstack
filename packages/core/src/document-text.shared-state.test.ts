@@ -1,6 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+
+import { extractionWorkerPoolStats } from './document-text-pool.js';
 
 type DocumentText = typeof import('./document-text.js');
 
@@ -29,6 +33,7 @@ describe('every copy of @objectstack/core/document-text in one process shares on
       cpuBudgetMs: copy.READ_FILE_CPU_BUDGET_MS_DEFAULT,
       maxConcurrent: copy.READ_FILE_MAX_CONCURRENT_DEFAULT,
     });
+    copy.configureExtractionWorkerEntry(undefined);
     vi.restoreAllMocks();
   });
 
@@ -71,5 +76,34 @@ describe('every copy of @objectstack/core/document-text in one process shares on
     expect(new Error('busy')).not.toBeInstanceOf(second.ReadFileExtractionBusyError);
     expect(Object.assign(new Error('x'), { code: 'SERVICE_UNAVAILABLE' })).not.toBeInstanceOf(second.ReadFileExtractionBusyError);
     expect(null).not.toBeInstanceOf(second.ReadFileExtractionBusyError);
+  });
+
+  it('a copy that cannot find its worker decides that for itself only, and still reads on an idle worker', { timeout: 60_000 }, async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [first, second] = await twoCopies();
+    first.configureExtractionWorkerEntry(undefined);
+
+    // Under vitest neither copy has a built worker beside it. The first copy
+    // finds none and says so; that is its own verdict, so the second copy
+    // looks for its own entry and says so too, instead of inheriting it.
+    await expect(first.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'a.docx')).resolves.toMatchObject({ kind: 'none' });
+    await expect(second.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'b.docx')).resolves.toMatchObject({ kind: 'none' });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(extractionWorkerPoolStats().started).toBe(0);
+
+    // The second copy gets an entry (the worker's source through tsx) and
+    // reads on a worker, which goes back to the shared idle list.
+    second.configureExtractionWorkerEntry({
+      url: new URL('./document-text-worker.ts', import.meta.url),
+      execArgv: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],
+    });
+    await expect(second.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'c.docx')).resolves.toMatchObject({ kind: 'none' });
+    expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 1 });
+
+    // The first copy still holds its own "cannot start", yet takes the idle
+    // worker rather than reading on the request thread, and says nothing more.
+    await expect(first.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'd.docx')).resolves.toMatchObject({ kind: 'none' });
+    expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 1 });
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 });
