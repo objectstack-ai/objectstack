@@ -12,6 +12,7 @@ import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { requiredOneOf } from '../shared/refinement-projection';
 import { checkAiChatNavParams, checkAppSingleAiChatEntry } from './ai-chat-nav-params.zod';
+import { checkAppNavGroupRenamedFrom, refuseSelfGroupRenamedFrom } from './app-nav-group-renamed-from';
 
 /*
  * ── Unknown-key strictness (#4001 app step, PR B) ───────────────────────────
@@ -834,6 +835,27 @@ export const GroupNavItemSchema = lazySchema(() => strictObject(navItemSurface('
     'Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed '
     + 'until the user opens it. A group holding the current route opens whatever it declares.',
   ),
+  /**
+   * [#39053] The group ids THIS group replaced. A `navigationContributions[]`
+   * entry whose `group` names one of them lands in this group, and the
+   * contributing package gets a `nav_contribution_group_renamed` warning — at
+   * runtime from the registry's fold and at compile time from `os build` /
+   * `os validate`, both through `@objectstack/objectql`'s `resolveNavGroup`,
+   * which tries every group's own id before any `renamedFrom`. Follows the
+   * field and position `renamedFrom` precedents. The honesty rules (own id,
+   * repeats, a live id, an old id two groups claim, a group in `areas`) live in
+   * `app-nav-group-renamed-from.ts`.
+   */
+  renamedFrom: z.array(SnakeCaseIdentifierSchema).optional().describe(
+    'Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. '
+    + "`renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution "
+    + '(`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing '
+    + 'package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by '
+    + '`os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several '
+    + 'retired groups merged into this one are all listed. Each entry once; never this group\'s own id; never an id '
+    + 'another entry of the app still declares; never an old id another group also claims; only on groups in the '
+    + "app's `navigation` (contributions never fold into `areas`).",
+  ),
   // children property is added in the recursive definition below
 }));
 
@@ -1162,7 +1184,7 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
     SeparatorNavItemSchema,
     GroupNavItemSchema.extend({
       children: z.array(NavigationItemSchema).describe('Child navigation items'),
-    }).strict(),
+    }).strict().superRefine(refuseSelfGroupRenamedFrom),
     // The members are lazySchema Proxies and a superRefine-wrapped variant, so
     // the array is widened for the discriminator-typed overload; runtime
     // discrimination works on all of them (asserted in app.test.ts).
@@ -1184,7 +1206,10 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
  * The runtime merges all contributions into the owning app's `navigation`
  * tree by **target group id + priority** (lower priority applied first,
  * mirroring object extender ordering). When `group` is omitted the items are
- * appended at the app's top level. Naming a group the target app does not
+ * appended at the app's top level. A `group` that names a retired id lands in
+ * the group listing that id in its `renamedFrom` (#39053), with a
+ * `nav_contribution_group_renamed` warning telling the package to name the
+ * new id. Naming a group the target app does not
  * declare is not refused either: the items are appended at the app top level
  * anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the
  * runtime at `warn`, and by `os build` and `os validate` at compile time. That
@@ -1214,7 +1239,7 @@ export const NavigationContributionSchema = lazySchema(() => strictObject(
   },
   {
   app: SnakeCaseIdentifierSchema.describe('Target app name to contribute navigation into (e.g. "setup")'),
-  group: SnakeCaseIdentifierSchema.optional().describe('Target group nav-item id to append into (e.g. "group_integrations"); omit to append at the app top level. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time.'),
+  group: SnakeCaseIdentifierSchema.optional().describe('Target group nav-item id to append into (e.g. "group_integrations"); omit to append at the app top level. A retired id that a group of the target app lists in its `renamedFrom` lands in that group, with a `nav_contribution_group_renamed` warning naming the new id. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time.'),
   priority: z.number().int().min(0).default(200).describe('Merge priority within the target group — lower applied first (matches object extender priority)'),
   items: z.array(NavigationItemSchema).describe('Navigation items contributed into the target app/group'),
 }).describe('A navigation contribution: a package injecting nav items into an app it does not own (ADR-0029 D7)'));
@@ -2125,7 +2150,7 @@ export const AppSchema = lazySchema(() => strictObject(
   ...MetadataProtectionFields,
   // ADR-0146 D2 — the override declaration (authored; travels with the item).
   ...OverrideDeclarationFields,
-}).superRefine(checkAppLandingItems).superRefine(checkAppSingleAiChatEntry));
+}).superRefine(checkAppLandingItems).superRefine(checkAppSingleAiChatEntry).superRefine(checkAppNavGroupRenamedFrom));
 
 /**
  * App Factory Helper

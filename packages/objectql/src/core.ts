@@ -39,13 +39,19 @@ export { PackageScopedNameRefusedError } from './package-scoped-read.js';
 // reads two arrays.
 export {
   NAV_CONTRIBUTION_GROUP_MISSING,
+  NAV_CONTRIBUTION_GROUP_RENAMED,
   findNavGroup,
+  resolveNavGroup,
   navContributionGroupDiagnostic,
+  navContributionGroupRenamedDiagnostic,
   formatNavContributionGroupDiagnostic,
   checkNavContributionGroups,
 } from './nav-contribution-diagnostics.js';
 export type {
   NavContributionGroupDiagnostic,
+  NavContributionGroupMissingDiagnostic,
+  NavContributionGroupRenamedDiagnostic,
+  NavGroupResolution,
   NavGroupHostApp,
   NavGroupContribution,
 } from './nav-contribution-diagnostics.js';
