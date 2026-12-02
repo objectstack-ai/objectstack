@@ -37,7 +37,8 @@ export function storedOwnFieldRows(body: unknown, object: string): { ownFieldRow
 const PROTOCOL_19: Record<StoredOwnFieldRow['protocol19'], string> = {
   hidden: 'hidden, no read and no edit',
   'read-only': 'read only',
-  'edit-only-where-when-matches': 'read, and edit only on the rows its `when` matches',
+  'read-only-where-when-matches': 'read, and locked on the rows its `when` matches',
+  'edit-only-where-when-matches': 'read, and this set votes the edit only on the rows its `when` matches',
 };
 
 /** The lines naming one review entry's narrowed own field rows, nested under the entry's line. */

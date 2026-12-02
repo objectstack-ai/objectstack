@@ -45,6 +45,48 @@ describe('ownFieldRowsBesideModifyAll', () => {
     ]);
   });
 
+  it('names a row-conditioned lock (a `when`, no editable: true) as a lock on the matching rows only, not read-only', () => {
+    const rows = ownFieldRowsBesideModifyAll({
+      name: 'deal_desk',
+      objects: { deal: { allowRead: true, allowEdit: true, modifyAllRecords: true } },
+      fields: { 'deal.amount': { readable: true, when: 'stage in ["approved"]' } },
+    });
+    expect(rows.map((r) => [r.field, r.protocol19])).toEqual([['deal.amount', 'read-only-where-when-matches']]);
+  });
+
+  it('each choice leads to a row the list no longer names, so the next run is quiet', () => {
+    // The row each choice spells, by outcome: the one shape 19 answers as 18 did.
+    const followed: Record<string, Record<string, unknown>> = {
+      hidden: { readable: true, editable: true },
+      'read-only': { readable: true, editable: true },
+      'read-only-where-when-matches': { readable: true, editable: true },
+      'edit-only-where-when-matches': { readable: true, editable: true },
+    };
+    const before = {
+      'contact.a': { readable: false },
+      'contact.b': { readable: true },
+      'contact.c': { readable: true, when: 'status == "open"' },
+      'contact.d': { readable: true, editable: true, when: 'status == "open"' },
+    };
+    const listed = ownFieldRowsBesideModifyAll({ name: 'x', objects: { contact: MODIFY_ALL }, fields: before });
+    expect(listed.map((r) => r.protocol19)).toEqual([
+      'hidden', 'read-only', 'read-only-where-when-matches', 'edit-only-where-when-matches',
+    ]);
+    for (const row of listed) {
+      expect(row.choice).toMatch(/`readable: true, editable: true`|add `editable: true`|remove the row's `when`/);
+    }
+    const after = Object.fromEntries(listed.map((r) => [r.field, followed[r.protocol19]]));
+    expect(ownFieldRowsBesideModifyAll({ name: 'x', objects: { contact: MODIFY_ALL }, fields: after })).toEqual([]);
+  });
+
+  it('never lists a `*.FIELD` row: no merge reads a wildcard field key', () => {
+    expect(ownFieldRowsBesideModifyAll({
+      name: 'ops_admin',
+      objects: { '*': MODIFY_ALL },
+      fields: { '*.salary': { readable: false } },
+    })).toEqual([]);
+  });
+
   it('reads a row of an object the set does not name against its `*` entry', () => {
     const rows = ownFieldRowsBesideModifyAll({
       name: 'ops_admin',

@@ -88,7 +88,12 @@ const PROTOCOL_18: Record<OwnFieldRowProtocol18Outcome, string> = {
 const PROTOCOL_19: Record<OwnFieldRowProtocol19Outcome, string> = {
   hidden: 'hidden, no read and no edit (the set\'s own `readable: false` row binds)',
   'read-only': 'read only (the set\'s own row binds, and it grants no edit)',
-  'edit-only-where-when-matches': 'read, and edit only on the rows the row\'s `when` matches',
+  'read-only-where-when-matches':
+    'read, and locked on the rows the row\'s `when` matches (elsewhere the row votes nothing and the field '
+    + 'follows the other sets and the object grant)',
+  'edit-only-where-when-matches':
+    'read, and this set votes the edit only on the rows the row\'s `when` matches (elsewhere the field follows '
+    + 'the other sets and the object grant, and another set\'s lock is no longer out-voted)',
 };
 
 /**

@@ -55,9 +55,12 @@ export const entry: SemanticMigration = {
     + 'such bit (the D2 conversion `permission-view-all-fields-beside-record-bypass`), which keeps the field '
     + 'reads the bits cast, except a field the set\'s own `readable: false` row hides beside its Modify All: that '
     + 'row now binds. It keeps no edit Modify All cast. The same command, with or without `--write`, names each '
-    + 'own field row beside Modify All that now hides its field, makes it read-only or limits its edit to the '
+    + 'own field row beside a Modify All bit it writes `viewAllFields: true` beside in that run, where the row '
+    + 'now hides its field, locks it (on every row or on the rows its `when` matches) or limits its edit to the '
     + 'rows its `when` matches, with its protocol-18 and protocol-19 answer and the choice: change the row to '
-    + 'keep the protocol-18 answer, or accept the narrowing. The conversion replays only there: it is a default flip, '
+    + 'keep the protocol-18 answer, or accept the narrowing. It names no row beside an entry that already '
+    + 'carries `viewAllFields` (a source the edit was applied to, by `--write` or by hand): review those rows '
+    + 'against the criteria below. The conversion replays only there: it is a default flip, '
     + 'retired from the load path, so the authoring funnel skips it, and the artifact-ingestion door and every '
     + 'stored-row read (`applyConversionsToStoredItem`) refuse it by id.\n\n'
     + 'STORED permission sets (Studio-saved, in `sys_metadata`): they are NOT rewritten on upgrade and are '
@@ -88,6 +91,7 @@ export const entry: SemanticMigration = {
     + '`security-cross-set-field-reopen` on a field one set hides that another set\'s `viewAllFields` '
     + 're-opens, so a bit added where the hide was meant is visible there.',
   // The edits this entry judges: every `viewAllFields: true` that conversion
-  // writes keeps a read; the criteria above say when to delete it instead.
+  // writes keeps the reads the bit cast but a field the set's own row hides
+  // beside Modify All; the criteria above say when to delete it instead.
   conversionIds: ['permission-view-all-fields-beside-record-bypass'],
 };

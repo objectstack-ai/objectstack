@@ -28,7 +28,8 @@ import { isDict } from '../shared.js';
  * Every `objects` entry of every permission set, the `'*'` entry included,
  * that carries `viewAllRecords: true` or `modifyAllRecords: true` and has no
  * `viewAllFields` key gets `viewAllFields: true`, so a source written while the
- * bits read every field keeps every read they cast. An entry whose author
+ * bits read every field keeps the reads they cast, except the two losses
+ * listed below. An entry whose author
  * already wrote `viewAllFields` — either value — has spoken and is left alone,
  * which is also what makes a second replay a no-op.
  *

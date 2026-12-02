@@ -19,11 +19,26 @@
  * field, and its holders get, through this set:
  *
  * - `readable: false`: no read and no edit (`hidden`);
- * - `readable` true, no `editable: true` (an omitted `editable` is `false`):
- *   the read only (`read-only`);
- * - `editable: true` beside a `when`: the edit on the rows the condition
- *   matches only (`edit-only-where-when-matches`);
+ * - `readable` true, no `editable: true` (an omitted `editable` is `false`)
+ *   and no `when`: the read only, on every row (`read-only`);
+ * - `readable` true, no `editable: true`, beside a `when`: a lock on the
+ *   rows the condition matches only (`read-only-where-when-matches`). The
+ *   read vote is row-blind, but the entry votes nothing on a row its `when`
+ *   does not match (`fieldPermissionVote` answers `null`), so there the field
+ *   answers as it did on 18 when no other set names it;
+ * - `editable: true` beside a `when`: this set's edit vote on the rows the
+ *   condition matches only (`edit-only-where-when-matches`). On the other rows
+ *   the entry is absent and the field follows the other sets and the object
+ *   grant; what changes is the row-blind reading of the set's lock and the
+ *   answer beside another set's lock, which Modify All out-voted on 18;
  * - `editable: true` and no `when`: what protocol 18 gave — not listed.
+ *
+ * Each `choice` names the row that answers as protocol 18 did, which this
+ * list never names, so following the choice takes the row off the list.
+ *
+ * A row keyed `'*.FIELD'` is never listed: no merge reads a wildcard field
+ * key (field rows have no wildcard, ruling of record 6912661484), so it is
+ * inert on both sides of the split.
  *
  * View All (`viewAllRecords`) alone is not this shape: up to 18 the set's own
  * row already beat its own View All (ADR-0066 D2 ⑧, note of 2026-11-15), and
@@ -56,7 +71,11 @@ import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permissi
 export type OwnFieldRowProtocol18Outcome = 'read-and-edit';
 
 /** What a holder of the set reads and edits on the field through this set on protocol 19. */
-export type OwnFieldRowProtocol19Outcome = 'hidden' | 'read-only' | 'edit-only-where-when-matches';
+export type OwnFieldRowProtocol19Outcome =
+  | 'hidden'
+  | 'read-only'
+  | 'read-only-where-when-matches'
+  | 'edit-only-where-when-matches';
 
 /** One own field row beside Modify All whose answer protocol 19 narrows. */
 export interface OwnFieldRowBesideModifyAll {
@@ -70,13 +89,17 @@ export interface OwnFieldRowBesideModifyAll {
   choice: string;
 }
 
+// Every choice leads to `readable: true, editable: true` with no `when`, the
+// one row shape this list never names, so a run after following it is quiet.
 const CHOICE: Record<OwnFieldRowProtocol19Outcome, string> = {
   hidden:
-    'to keep the protocol-18 read and edit, change the row to `readable: true, editable: true` (deleting it '
-    + 'restores the read through `viewAllFields`, and the edit only where no set names the field); '
+    'to keep the protocol-18 read and edit, change the row to `readable: true, editable: true`; '
     + 'otherwise accept the narrowing.',
   'read-only':
     'to keep the protocol-18 edit, add `editable: true` to the row; otherwise accept the narrowing.',
+  'read-only-where-when-matches':
+    'to keep the protocol-18 edit on every row, change the row to `readable: true, editable: true` with no '
+    + '`when`; otherwise accept the narrowing.',
   'edit-only-where-when-matches':
     'to keep the protocol-18 edit on every row, remove the row\'s `when`; otherwise accept the narrowing.',
 };
@@ -88,8 +111,9 @@ function isDict(value: unknown): value is Record<string, unknown> {
 /** The narrowed outcome of one own row beside Modify All, or `undefined` when 19 answers as 18 did. */
 function narrowedOutcome(row: Record<string, unknown>): OwnFieldRowProtocol19Outcome | undefined {
   if (row.readable === false) return 'hidden';
-  if (row.editable !== true) return 'read-only';
-  if (typeof row.when === 'string' && row.when.trim() !== '') return 'edit-only-where-when-matches';
+  const conditioned = typeof row.when === 'string' && row.when.trim() !== '';
+  if (row.editable !== true) return conditioned ? 'read-only-where-when-matches' : 'read-only';
+  if (conditioned) return 'edit-only-where-when-matches';
   return undefined;
 }
 
@@ -125,6 +149,7 @@ export function ownFieldRowsBesideModifyAll(set: unknown): OwnFieldRowBesideModi
     const dot = field.indexOf('.');
     if (dot <= 0 || !isDict(row)) continue;
     const objectName = field.slice(0, dot);
+    if (objectName === '*') continue; // no merge reads a wildcard field key
     const covering = objects[objectName] ? objectName : '*';
     const entry = objects[covering];
     if (!rewritten.has(covering) || !isDict(entry) || entry.modifyAllRecords !== true) continue;
