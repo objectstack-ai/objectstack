@@ -10,6 +10,21 @@
  * the same host shape (`packageId: null`, the leg's), rooted at this page, so
  * the reads, the activation switches and every server refusal are theirs.
  *
+ * The directory is this page's own, so it is named and drawn for an
+ * administrator (ADR-0146 D1, as amended 2026-11-26: Setup administers, and
+ * this directory is the one catalog it holds; objectstack#39046):
+ *
+ *  - its heading is the label of the navigation entry that opens exactly this
+ *    page, read as the sidebar reads it (`navEntryTitle`: the entry
+ *    `resolveActiveNavItem` elects, labelled by `resolveNavItemLabel`), so it
+ *    is the served, translated label in every locale the app carries and
+ *    follows a stack's own relabel. Only when no entry opens this page does it
+ *    fall back to the string Studio's switcher gives the same catalog;
+ *  - it is drawn on its administrator's face: tiles name each type by its
+ *    label, with no machine name, lock count or state chip, and no Quick Find.
+ *
+ * Studio's directory keeps its own title and face.
+ *
  * Gated by {@link ACCESS_DIRECTORY_CAPABILITY}, read exactly as Studio's entry
  * gate reads it (`holdsAccessDirectoryCapability`): opening the directory from
  * Setup must not widen who sees it (objectstack#37565). Without it the page
@@ -19,7 +34,10 @@
 import * as React from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { Alert, AlertDescription } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
+import { useExpressionContext } from '../../providers/ExpressionProvider.js';
+import { navEntryTitle } from '../metadata-admin/navEntryTitle.js';
 import { MetadataAreaHostContext, type MetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import {
@@ -49,8 +67,11 @@ function Loading({ locale }: { locale: string }): React.ReactElement {
 
 export function AccessDirectoryPage(): React.ReactElement {
   const { pathname, search } = useLocation();
-  const { '*': splat } = useParams();
+  const { '*': splat, appName } = useParams();
   const locale = useMetadataLocale();
+  // The app as the shell serves it, the one the sidebar draws its entries from.
+  const { app } = useExpressionContext();
+  const { t: navT, language } = useObjectTranslation();
   const { systemPermissions } = usePermissions();
   const allowed = holdsAccessDirectoryCapability(systemPermissions);
 
@@ -78,12 +99,21 @@ export function AccessDirectoryPage(): React.ReactElement {
   const redirect = accessDirectoryLocation(rest, search);
   if (redirect) return <Navigate to={redirect} replace />;
 
+  // The entry's address is spelled under the app segment this page is served
+  // at (the `setup` alias or the package id), so the election is made there.
+  const title =
+    (appName && navEntryTitle(app, `/apps/${appName}`, pathname, search, navT, language)) ||
+    t('engine.studio.menu.environment', locale);
+
   return (
     <MetadataAreaHostContext.Provider value={HOST}>
       <div className="h-full overflow-hidden" data-testid="access-directory-page">
         <React.Suspense fallback={<Loading locale={locale} />}>
           <Routes>
-            <Route index element={<MetadataDirectoryPage />} />
+            <Route
+              index
+              element={<MetadataDirectoryPage title={title} setupFace />}
+            />
             <Route path=":type" element={<MetadataResourceListPage />} />
           </Routes>
         </React.Suspense>

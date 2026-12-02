@@ -2623,6 +2623,7 @@ const pt = {
       cancel: "Cancelar",
       continue: "Continuar",
       showList: "Mostrar lista",
+      accountMenuItem: "Configuração inicial",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "Dados básicos da organização",
@@ -4704,6 +4705,14 @@ const pt = {
       downloadTable: "Baixar tabela",
       downloadTableAsCsv: "Baixar tabela como CSV",
       downloadTableAsMarkdown: "Baixar tabela como Markdown",
+      diagram: "Diagrama",
+      diagramEnlarge: "Ampliar",
+      diagramEnlargeHint: "Clique para ver o diagrama completo",
+      diagramDownload: "Baixar imagem",
+      diagramFailed: "Não foi possível exibir este diagrama.",
+      diagramFileName: "diagrama",
+      diagramHorizontal: "Exibir da esquerda para a direita",
+      diagramVertical: "Exibir de cima para baixo",
     },
     answerSource: {
       title: 'Como isto foi calculado',

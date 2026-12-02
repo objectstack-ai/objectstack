@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 284,
-    "droppedRefinementSites": 1242,
+    "droppedRefinementSites": 1239,
     "refinementSitesThatDidProject": 728,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -470,7 +470,6 @@
         "entries.element.actions.element.in.texts.valueType",
         "entries.element.form",
         "entries.element.form.sections.element",
-        "entries.element.form.subforms.element.columns.element",
         "entries.element.form.submitBehavior.options[1].url"
       ]
     },
@@ -2021,7 +2020,6 @@
       "sites": [
         "",
         "sections.element",
-        "subforms.element.columns.element",
         "submitBehavior.options[1].url"
       ]
     },
@@ -2034,7 +2032,6 @@
       "sites": [
         "",
         "sections.element",
-        "subforms.element.columns.element",
         "submitBehavior.options[1].url"
       ]
     },

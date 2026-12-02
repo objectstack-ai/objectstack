@@ -473,6 +473,22 @@ const assistantMessage: ChatMessage = {
 };
 ```
 
+#### Diagrams in answers
+
+A fenced `mermaid` block in an assistant answer is drawn as a diagram instead of a code box. A flowchart reads left to right in a wide answer column and top to bottom in a narrow one (a phone), and the reader can switch it by hand. The inline diagram stays short — a taller one fades out — and a click opens it full size. The wheel and a drag still scroll the conversation. A download control saves a PNG, named after the diagram's `accTitle`:
+
+````md
+```mermaid
+flowchart TD
+  accTitle: Expense approval
+  A[Submit claim] --> B{Amount over 5,000?}
+  B -- No --> C[Manager approves]
+  B -- Yes --> D[Manager and finance approve]
+```
+````
+
+A block mermaid cannot parse shows its source with a short notice; a block still streaming shows a placeholder.
+
 ### System Messages
 
 System messages appear centered with muted styling:

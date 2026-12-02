@@ -2462,6 +2462,7 @@ const zhHant = {
       cancel: '取消',
       continue: '繼續',
       showList: '檢視清單',
+      accountMenuItem: '初始設定',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: '組織基本資訊',
@@ -4869,6 +4870,14 @@ const zhHant = {
       downloadTable: '下載表格',
       downloadTableAsCsv: '下載為 CSV',
       downloadTableAsMarkdown: '下載為 Markdown',
+      diagram: '流程圖',
+      diagramEnlarge: '放大檢視',
+      diagramEnlargeHint: '點選檢視完整流程圖',
+      diagramDownload: '下載圖片',
+      diagramFailed: '流程圖無法顯示。',
+      diagramFileName: '流程圖',
+      diagramHorizontal: '橫向顯示',
+      diagramVertical: '豎向顯示',
     },
     answerSource: {
       title: '計算方式',

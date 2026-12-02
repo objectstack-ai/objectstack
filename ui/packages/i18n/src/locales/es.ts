@@ -2628,6 +2628,7 @@ const es = {
       cancel: "Cancelar",
       continue: "Continuar",
       showList: "Ver lista",
+      accountMenuItem: "Configuración inicial",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "Datos básicos de la organización",
@@ -4709,6 +4710,14 @@ const es = {
       downloadTable: "Descargar tabla",
       downloadTableAsCsv: "Descargar tabla como CSV",
       downloadTableAsMarkdown: "Descargar tabla como Markdown",
+      diagram: "Diagrama",
+      diagramEnlarge: "Ver ampliado",
+      diagramEnlargeHint: "Haz clic para ver el diagrama completo",
+      diagramDownload: "Descargar imagen",
+      diagramFailed: "No se puede mostrar este diagrama.",
+      diagramFileName: "diagrama",
+      diagramHorizontal: "Mostrar de izquierda a derecha",
+      diagramVertical: "Mostrar de arriba abajo",
     },
     answerSource: {
       title: 'Cómo se calculó',

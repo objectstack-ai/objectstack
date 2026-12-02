@@ -2836,6 +2836,7 @@ const ar = {
       cancel: "إلغاء",
       continue: "متابعة",
       showList: "عرض القائمة",
+      accountMenuItem: "الإعداد الأولي",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "البيانات الأساسية للمؤسسة",
@@ -4989,6 +4990,14 @@ const ar = {
       downloadTable: "تنزيل الجدول",
       downloadTableAsCsv: "تنزيل الجدول بتنسيق CSV",
       downloadTableAsMarkdown: "تنزيل الجدول بتنسيق Markdown",
+      diagram: "مخطط",
+      diagramEnlarge: "عرض بالحجم الكامل",
+      diagramEnlargeHint: "انقر لعرض المخطط كاملًا",
+      diagramDownload: "تنزيل الصورة",
+      diagramFailed: "تعذّر عرض هذا المخطط.",
+      diagramFileName: "مخطط",
+      diagramHorizontal: "عرض أفقي",
+      diagramVertical: "عرض عمودي",
     },
     answerSource: {
       title: 'كيف تم حساب ذلك',

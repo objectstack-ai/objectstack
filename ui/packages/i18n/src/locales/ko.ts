@@ -2556,6 +2556,7 @@ const ko = {
       cancel: "취소",
       continue: "계속",
       showList: "목록 보기",
+      accountMenuItem: "초기 설정",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "조직 기본 정보",
@@ -4614,6 +4615,14 @@ const ko = {
       downloadTable: "표 다운로드",
       downloadTableAsCsv: "CSV로 다운로드",
       downloadTableAsMarkdown: "Markdown으로 다운로드",
+      diagram: "다이어그램",
+      diagramEnlarge: "크게 보기",
+      diagramEnlargeHint: "클릭하여 전체 다이어그램 보기",
+      diagramDownload: "이미지 다운로드",
+      diagramFailed: "이 다이어그램을 표시할 수 없습니다.",
+      diagramFileName: "다이어그램",
+      diagramHorizontal: "가로로 보기",
+      diagramVertical: "세로로 보기",
     },
     answerSource: {
       title: '계산 방법',

@@ -2558,6 +2558,7 @@ const ja = {
       cancel: "キャンセル",
       continue: "続ける",
       showList: "リストを表示",
+      accountMenuItem: "初期設定",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "組織の基本情報",
@@ -4617,6 +4618,14 @@ const ja = {
       downloadTable: "表をダウンロード",
       downloadTableAsCsv: "CSV 形式でダウンロード",
       downloadTableAsMarkdown: "Markdown 形式でダウンロード",
+      diagram: "図",
+      diagramEnlarge: "拡大表示",
+      diagramEnlargeHint: "クリックで図全体を表示",
+      diagramDownload: "画像をダウンロード",
+      diagramFailed: "この図は表示できません。",
+      diagramFileName: "図",
+      diagramHorizontal: "横向きに表示",
+      diagramVertical: "縦向きに表示",
     },
     answerSource: {
       title: '計算方法',

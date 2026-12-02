@@ -100,10 +100,43 @@ describe('every copy of @objectstack/core/document-text in one process shares on
     await expect(second.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'c.docx')).resolves.toMatchObject({ kind: 'none' });
     expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 1 });
 
-    // The first copy still holds its own "cannot start", yet takes the idle
-    // worker rather than reading on the request thread, and says nothing more.
+    // The first copy takes the idle worker rather than reading on the request
+    // thread, and says nothing more.
     await expect(first.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'd.docx')).resolves.toMatchObject({ kind: 'none' });
     expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 1 });
     expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+/**
+ * [#39023] A copy's "cannot start" is its own, but the entry it was reached on
+ * is shared: a reset through any copy (pointing the pool at an entry) makes
+ * every copy look for a worker again, rather than one copy reading on the
+ * request thread although the entry set through another would start for it.
+ */
+describe('pointing the pool at an entry through one copy forgets the "cannot start" of every copy', () => {
+  afterEach(async () => {
+    const [copy] = await twoCopies();
+    copy.configureExtractionWorkerEntry(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it('a copy that found no worker starts one from the entry set through another copy', { timeout: 60_000 }, async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [first, second] = await twoCopies();
+    first.configureExtractionWorkerEntry(undefined);
+    await expect(first.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'a.docx')).resolves.toMatchObject({ kind: 'none' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(extractionWorkerPoolStats()).toEqual({ started: 0, idle: 0 });
+
+    // No idle worker to borrow: the first copy reads on a worker only if its
+    // own verdict was forgotten by the reset made through the second copy.
+    second.configureExtractionWorkerEntry({
+      url: new URL('./document-text-worker.ts', import.meta.url),
+      execArgv: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],
+    });
+    await expect(first.extractFileContent(new Uint8Array([1, 2, 3]), DOCX, 'b.docx')).resolves.toMatchObject({ kind: 'none' });
+    expect(extractionWorkerPoolStats()).toEqual({ started: 1, idle: 1 });
+    expect(warn).toHaveBeenCalledTimes(1);
   });
 });

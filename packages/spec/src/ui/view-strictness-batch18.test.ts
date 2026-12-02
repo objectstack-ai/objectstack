@@ -177,10 +177,18 @@ describe('批 18 — closed sites reject unknown keys where they live', () => {
       .toContain('notAKeyFieldKey');
   });
 
-  it('FormViewSchema.subforms rejects an undeclared key', () => {
-    accept(FormViewSchema, { ...FORM_BASE, subforms: [{ childObject: 'crm_line' }] });
-    expect(reject(FormViewSchema, { ...FORM_BASE, subforms: [{ childObject: 'crm_line', notASubformKey: 1 }] }))
-      .toContain('notASubformKey');
+  // [#38140] `FormViewSchema.subforms` was one of this batch's closed sites.
+  // The key left the form at protocol 19 (ADR-0049: no form surface drew it),
+  // so the site is a `retiredKey()` tombstone now and its entry shape is gone:
+  // the key is refused whole with its prescription, and an undeclared key
+  // inside an entry is never reached. Kept as this site's row rather than
+  // deleted, so the batch's list still accounts for all of its sites.
+  it('FormViewSchema.subforms — the closed entry left with the key: refused whole, by its tombstone', () => {
+    const refused = reject(FormViewSchema, { ...FORM_BASE, subforms: [{ childObject: 'crm_line' }] });
+    expect(refused).toContain('`form.subforms` was removed in @objectstack/spec 19.0.0 (ADR-0049)');
+    const withUndeclared = reject(FormViewSchema, { ...FORM_BASE, subforms: [{ childObject: 'crm_line', notASubformKey: 1 }] });
+    expect(withUndeclared).toContain('`form.subforms` was removed');
+    expect(withUndeclared).not.toContain('notASubformKey');
   });
 
   it.each([
@@ -199,10 +207,11 @@ describe('批 18 — closed sites reject unknown keys where they live', () => {
 // 3. Curation — the entries that make a rejection fixable
 // ===========================================================================
 describe('批 18 — the rejection carries a usable prescription', () => {
-  it('`object` → `childObject` on a subform — the word every neighbouring block uses', () => {
-    expect(reject(FormViewSchema, { ...FORM_BASE, subforms: [{ childObject: 'x', object: 'crm_line' }] }))
-      .toContain('`object` → `childObject`');
-  });
+  // [#38140] The subform entry's alias table (`object` → `childObject`, …) left
+  // with the entry shape when `subforms` was tombstoned at protocol 19, and
+  // the tombstone's own prescription answers instead (pinned above). The same
+  // alias on the surviving child-collection surface, an
+  // `object-master-detail-form` block's `details[]` entry, is that block's.
 
   it('`objectName` → `object` on the `object` data source — the query surface spelling', () => {
     expect(reject(ViewDataSchema, { provider: 'object', object: 'x', objectName: 'crm_lead' }))

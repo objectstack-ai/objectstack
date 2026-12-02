@@ -57,7 +57,7 @@ import {
   errorCodeFields,
   isReportedError,
 } from '../utils/format.js';
-import { checkProtocolVersionGap } from '../utils/protocol-version-gap.js';
+import { checkProtocolVersionGap, findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
 import {
   checkDependencyRanges,
   formatDependencyRangeDiagnostic,
@@ -346,6 +346,43 @@ export default class Validate extends Command {
       if (!flags.json) {
         printKV('Config', absolutePath);
         printKV('Load time', `${duration}ms`);
+      }
+
+      // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
+      //     of the stack's content: the boot refuses a range that excludes its
+      //     protocol (`'^18'` on 19) before any metadata loads, so nothing
+      //     below is worth reading about a stack it will not load. Ruling
+      //     record 7337736429: validate exits non-zero with the boot's code
+      //     (`OS_PROTOCOL_INCOMPATIBLE`), its `migrate meta --from` step and
+      //     the registered entry that command lists. ⛔ One judge, not a second
+      //     rule: the verdict and the words are the boot's own
+      //     (`findProtocolRangeRefusal`'s header). An error whatever `--strict`
+      //     says. A range the boot admits passes here, and the non-blocking
+      //     drift advisory further down still reads it as before.
+      const protocolRefusal = await findProtocolRangeRefusal(config);
+      if (protocolRefusal) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: [protocolRefusal],
+            // [#12047] Every exit carries the lists the run has computed so
+            // far — here none but the conversions step 1b folded.
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`The protocol handshake refuses this stack (${protocolRefusal.code})`);
+        console.log(`  • ${protocolRefusal.path}: ${protocolRefusal.message}`);
+        if (protocolRefusal.migrationEntries.length > 0) {
+          console.log(chalk.dim(
+            `    registered: ${protocolRefusal.migrationEntries.join(', ')}`
+            + ` — listed with its replacement by ${protocolRefusal.details.migrateCommand}`,
+          ));
+        }
+        this.exit(1);
       }
 
       // 1c. `--target`: the version drift between this project and the target.

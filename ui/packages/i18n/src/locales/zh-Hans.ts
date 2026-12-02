@@ -2462,6 +2462,7 @@ const zh = {
       cancel: '取消',
       continue: '继续',
       showList: '查看清单',
+      accountMenuItem: '初始设置',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: '组织基本信息',
@@ -4869,6 +4870,14 @@ const zh = {
       downloadTable: '下载表格',
       downloadTableAsCsv: '下载为 CSV',
       downloadTableAsMarkdown: '下载为 Markdown',
+      diagram: '流程图',
+      diagramEnlarge: '放大查看',
+      diagramEnlargeHint: '点击查看完整流程图',
+      diagramDownload: '下载图片',
+      diagramFailed: '流程图无法显示。',
+      diagramFileName: '流程图',
+      diagramHorizontal: '横向显示',
+      diagramVertical: '竖向显示',
     },
     answerSource: {
       title: '计算方式',
