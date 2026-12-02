@@ -1347,9 +1347,26 @@ const appTranslationDataShape = () => ({
     navigation: z.record(z.string(), strictObject({
       surface: 'this navigation group translation',
       history: TRANSLATION_HISTORY,
-      aliases: { name: 'label', title: 'label', text: 'label' },
+      aliases: {
+        name: 'label', title: 'label', text: 'label',
+        // The nav item's own spellings for `keywords` (ui/app.zod.ts NAV_ITEM_ALIASES).
+        aliases: 'keywords', synonyms: 'keywords', searchterms: 'keywords', searchkeywords: 'keywords',
+      },
     }, {
       label: z.string().describe('Translated navigation group label'),
+      /**
+       * This locale's search aliases for the entry (#39052) — the per-locale
+       * half of the nav item's `keywords`, keyed by the same entry id as
+       * `label`. They replace the item's source-language `keywords` for this
+       * locale rather than adding to them, the way `label` replaces the
+       * authored label. Planned: the command palette card (#39055) is the
+       * reader; nothing reads it yet.
+       */
+      keywords: z.array(z.string().min(1)).optional().describe(
+        '[PLANNED — not yet read] Search aliases for this navigation entry in this locale: the words a person may '
+        + "type to find it, such as its old name after a rename. Replaces the entry's source-language `keywords` "
+        + 'for this locale. Read by the command palette (#39055) once it ships.',
+      ),
     })).optional().describe('Navigation group translations keyed by group ID'),
   })).optional().describe('App translations keyed by app name'),
 

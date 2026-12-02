@@ -69,6 +69,12 @@ const NAV_ITEM_ALIASES: Readonly<Record<string, string>> = {
   requiresobjects: 'requiresObject',
   badgecolor: 'badgeVariant',
   badgestyle: 'badgeVariant',
+  // `aliases` is the card's own word for the key, and `synonyms` is the
+  // dataset member's (ADR-0149 D1); both mean `keywords` here (#39052).
+  aliases: 'keywords',
+  synonyms: 'keywords',
+  searchterms: 'keywords',
+  searchkeywords: 'keywords',
 };
 
 /**
@@ -161,7 +167,7 @@ const SEPARATOR_NAV_ITEM_ALIASES: Readonly<Record<string, string>> = {
  * of answering with one).
  */
 const SEPARATOR_NAV_ITEM_GUIDANCE: Readonly<Record<string, string>> = Object.fromEntries(
-  ['label', 'title', 'icon', 'badge', 'badgeVariant', 'visible', 'dataSource', 'requiredPermissions', 'requiresObject', 'requiresService']
+  ['label', 'title', 'keywords', 'icon', 'badge', 'badgeVariant', 'visible', 'dataSource', 'requiredPermissions', 'requiresObject', 'requiresService']
     .map((key) => [
       key,
       `\`${key}\` is not a separator key — a separator is a divider and declares only `
@@ -346,6 +352,38 @@ const BaseNavItemSchema = z.object({
     + 'materialised for the absent case.',
   ),
   
+  /**
+   * Search aliases — other words a person may type to find this entry (#39052).
+   *
+   * A renamed page is still found by its old name, and a page is found by the
+   * words its users say for it (部门 / 组织架构 for 业务单元). Source-language
+   * strings, as authored; another locale's aliases come from the translation
+   * bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's
+   * `id` like the label. Search only: never shown as the entry's text, never a
+   * route, never a gate.
+   *
+   * Named `keywords` and NOT `aliases`: across `packages/spec/src/ai/*.zod.ts`
+   * `aliases` is the retired-key rename map, so a nav key of that name would
+   * read as one. An author who reaches for `aliases` / `synonyms` is pointed
+   * here by {@link NAV_ITEM_ALIASES}.
+   *
+   * ## Planned, not yet read
+   *
+   * No console reads it yet. Its reader is the command palette card (#39055),
+   * which matches a query against these words, resolved for the current
+   * locale, and shows 「原名 X」 when the match came through one. The liveness
+   * row is `liveness/app.json` → `navigation.children.keywords` (`planned`).
+   * When the palette ships, the `[PLANNED — not yet read]` marker leaves this
+   * describe and the row flips to `live`.
+   */
+  keywords: z.array(z.string().min(1)).optional().describe(
+    '[PLANNED — not yet read] Search aliases: other words a person may type to find this entry, such as its old '
+    + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
+    + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
+    + 'never shown as the entry\'s text, never a route, never a gate. The command palette (#39055) is its '
+    + 'reader; until it ships, nothing reads the key.',
+  ),
+
   /** Icon name (Lucide) */
   icon: z.string().optional().describe('Icon name'),
 
@@ -1222,7 +1260,7 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
  * @example
  * {
  *   app: 'setup',
- *   group: 'group_integrations',
+ *   group: 'group_integrations_dev',
  *   priority: 100,
  *   items: [
  *     { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', requiresObject: 'sys_webhook' },
@@ -1239,7 +1277,7 @@ export const NavigationContributionSchema = lazySchema(() => strictObject(
   },
   {
   app: SnakeCaseIdentifierSchema.describe('Target app name to contribute navigation into (e.g. "setup")'),
-  group: SnakeCaseIdentifierSchema.optional().describe('Target group nav-item id to append into (e.g. "group_integrations"); omit to append at the app top level. A retired id that a group of the target app lists in its `renamedFrom` lands in that group, with a `nav_contribution_group_renamed` warning naming the new id. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time.'),
+  group: SnakeCaseIdentifierSchema.optional().describe('Target group nav-item id to append into (e.g. "group_integrations_dev"); omit to append at the app top level. A retired id that a group of the target app lists in its `renamedFrom` lands in that group, with a `nav_contribution_group_renamed` warning naming the new id. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time.'),
   priority: z.number().int().min(0).default(200).describe('Merge priority within the target group — lower applied first (matches object extender priority)'),
   items: z.array(NavigationItemSchema).describe('Navigation items contributed into the target app/group'),
 }).describe('A navigation contribution: a package injecting nav items into an app it does not own (ADR-0029 D7)'));
