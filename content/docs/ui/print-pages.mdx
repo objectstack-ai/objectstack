@@ -204,11 +204,12 @@ export const GenerateInvoicePdf = defineAction({
 });
 ```
 
-When the route answers the PDF itself as an attachment
-(`Content-Disposition: attachment`), the action delivers the download: the REST
-action door relays that answer byte for byte, and the console saves it under the
-name the header gives. The MCP action door does not carry a file and answers
-`502` instead. See [Call it over REST](/docs/ui/actions#call-it-over-rest).
+The route above answers JSON, which the action reads as data. The REST action
+door also carries a file: a route that answers a PDF itself as an attachment
+(`Content-Disposition: attachment`, not JSON) is relayed byte for byte, and the
+console saves it under the name the header gives. The MCP action door does not
+carry a file and answers `502` instead. See
+[Call it over REST](/docs/ui/actions#call-it-over-rest).
 
 The route refuses, before it asks the service anything: an anonymous request
 (`UNAUTHENTICATED` / 401); a sign-in held by an authentication policy (`403` with
