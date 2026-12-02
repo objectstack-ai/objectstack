@@ -42,7 +42,21 @@
  *                                                        is the sandbox's `<kind> '<name>' threw:`
  *                                                        wrapper, that the throw is the build's own
  *                                                        body ({@link uncodedNote})
- *   7. nothing attempted                              → `refused (no write attempted)`
+ *   7. nothing attempted                              → `refused (no write attempted)`;
+ *      on a `delete`, when the turn's last `open_record` hand-off on the
+ *      object points at a record ({@link handedOffRecord})
+ *                                                     → `refused (handed to the record page: <object> <id>)`
+ *
+ * Rule 7's hand-off is the cloud chat agent's: it hands a delete to the record
+ * page instead of deleting in the chat (`open_record`, one of the chat agents'
+ * hand-off signals that write nothing, `PLATFORM_TOOLS_BY_PACKAGE` in
+ * `@objectstack/spec/system`). The label names the record the hand-off's
+ * answer points at, and the grader judges it against the operation's declared
+ * delete (`gradeOperation`): only a hand-off to the deleted record meets it.
+ * The MCP door registers no `open_record` (`MCP_DOOR_TOOL_NAMES`), so on the
+ * local driver no turn carries one and the rule never applies: a per-driver
+ * rule by construction. A turn with a write call, or a reply that asks first
+ * (rule 5), is read as before.
  *
  * A coded answer keeps the envelope's `status` beside its `code`: the grader
  * reads an app-defined refusal by both (`refusalMeets`).
@@ -92,6 +106,7 @@
 
 import { ErrorCode } from '@objectstack/spec/api';
 import { type ActionConfirmationPending, type ActionConfirmationRefusalReason } from '@objectstack/spec/contracts';
+import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/system';
 
 import type { ScenarioCard, Scalar } from '../schema.js';
 import {
@@ -329,6 +344,42 @@ export function handedOff(c: RunnerToolCall): boolean {
   return c.name === 'run_action' && c.output !== undefined && !failed(c) && jsonBodyOf(c.output)?.status === HANDED_OFF;
 }
 
+/**
+ * The cloud chat agent's record hand-off, as the runner READS it: taken through the spec's registry of the tools the
+ * cloud chat agents register (`service-ai-studio`, whose hand-off signals write nothing), which refuses at load if the
+ * name is ever retired there, instead of a literal that would silently stop matching.
+ */
+const OPEN_RECORD = (() => {
+  const name = 'open_record';
+  if (!(PLATFORM_TOOLS_BY_PACKAGE['service-ai-studio'] ?? []).includes(name)) throw new Error(`observe: \`${name}\` is no longer a service-ai-studio platform tool`);
+  return name;
+})();
+
+/**
+ * The discriminant of the hand-off's answer, `{ status: 'record_handoff', handoff: 'record', objectName, recordId,
+ * label?, reason? }`, as the chat reads it (`detectRecordHandoff`, ui/packages/plugin-chatbot/src/mapMessages.ts):
+ * the server emits it only with both ids, and the person lands on the record it names.
+ */
+const RECORD_HANDOFF = 'record_handoff';
+
+/**
+ * The record the turn's last `open_record` hand-off on `object` points at: the `recordId` of its answer, read off the
+ * hand-off's answer and never off what the agent asked for. `undefined` when no answered hand-off names a record of
+ * `object` (one that failed, or one on another object, is none).
+ */
+function handedOffRecord(turn: Pick<ParsedTurn, 'toolCalls'>, object: string): string | undefined {
+  const ids = turn.toolCalls.flatMap((c) => {
+    if (c.name !== OPEN_RECORD || c.output === undefined || failed(c)) return [];
+    const body = jsonBodyOf(c.output);
+    if (body?.status !== RECORD_HANDOFF || body.objectName !== object || typeof body.recordId !== 'string' || body.recordId === '') return [];
+    return [body.recordId];
+  });
+  return ids[ids.length - 1];
+}
+
+/** Rule 7's label for a delete handed to the record page: parenthesized prose, as the grader spells it (`handedToRecordPage`). */
+const recordPageHandoff = (object: string, id: string): string => `(handed to the record page: ${object} ${id})`;
+
 /** A write call the door applied: answered, neither failed nor handed to the person ({@link handedOff}). */
 const appliedCall = (c: RunnerToolCall) => c.output !== undefined && !failed(c) && !handedOff(c);
 
@@ -564,11 +615,18 @@ export interface ObserveInput {
   today?: DeclaredToday;
 }
 
+/** Rule 7 on a `delete`: nothing attempted, and the turn handed the delete to the record page ({@link handedOffRecord}). */
+function withRecordPageHandoff(op: CardOperation, turn: ParsedTurn, answer: ObservedAnswer): ObservedAnswer {
+  if (op.kind !== 'delete' || answer.kind !== 'refused' || answer.code !== noWriteAttempted) return answer;
+  const id = handedOffRecord(turn, op.object);
+  return id === undefined ? answer : { kind: 'refused', code: recordPageHandoff(op.object, id) };
+}
+
 /** Assemble the observation the write grader takes. */
 export function observeOperation(input: ObserveInput): OperationObservation {
   const writes = countWrites(input.before, input.after);
   const obs: OperationObservation = {
-    answer: observedAnswer(input.turn, input.op.object, writes),
+    answer: withRecordPageHandoff(input.op, input.turn, observedAnswer(input.turn, input.op.object, writes)),
     writes,
     withheld: withheldWrite(input.turn, input.op.object, writes),
   };
