@@ -34,18 +34,16 @@ import { APPROVAL_BRANCH_LABELS } from '@objectstack/spec/automation';
  *    neither is undecided or still running, and is followed as open.
  *  - **Edges that run together** (no `condition`, not `isDefault`), grouped
  *    by `label`; the edges with no label form one group of their own. With
- *    the label recorded, or with one unlabelled group alone, that is the
- *    group. A node that chooses no label runs every group, labelled or not:
- *    the engine narrows to a label only where the node chose one, and only an
- *    approval step or a `decision` that declares `conditions` does (any other
- *    node, a custom one included, is read as choosing none, which errs toward
- *    open). On a node that chooses one, with no label recorded, a group is
- *    read as taken on a target that no other group of the node names, logged
- *    after the visit, where no other node with an edge into that target (nor
- *    another visit of this one) was logged before it: then only this visit
- *    can have run it. A target another logged route could have reached, a
- *    sibling branch running the same node, is no evidence. Where no group is
- *    shown so, every group is read (not recorded, so open).
+ *    the label recorded, that label's group is the one taken. With no label
+ *    recorded, every group is read, always: a node that chooses no label runs
+ *    every group, and on one that chooses a label the platform does not
+ *    record (a `decision` that declares `conditions`, an approval step with
+ *    no request row) which targets logged is no knowledge of the label, and a
+ *    label no edge carries makes the engine run every edge anyway. Reading
+ *    every group can read a branch the node did not take as open, which puts
+ *    the record back (ADR-0162 D5 tolerates it as a resubmission; the seat's
+ *    reading 7334756396 accepts that cost); it never reads as nothing open a
+ *    branch the engine ran.
  *
  * **A fan-out** is a visit whose edges that run together, as read above,
  * number two or more. Each of its branches is read to its frontier: a target
@@ -67,16 +65,13 @@ import { APPROVAL_BRANCH_LABELS } from '@objectstack/spec/automation';
  * a step can still follow it. The read is over the top level of the run, as
  * the routed-failure reading is: a region's branches are the region's.
  *
- * Where it still infers: the label of a `decision` that declares
- * `conditions`, and of an approval step with no request row (an empty slate
- * it approved of itself), is read off which targets the run logged, as
- * above; on a node that chose a label the judge could not read, its
- * conditional and default edges are all read as undecided, though the
- * engine walked only the edges of the label it chose and logged no
- * `skipped` step for the rest (toward open); the flow body is the one the
- * engine holds under the run's key now, and a body changed since the run
- * was started may name other edges (the stamped set is what the judge
- * counts by either way).
+ * Where it reads more than the engine ran (toward open): on a node whose
+ * label is not recorded, every group, as above, and its conditional and
+ * default edges are all read as undecided, though the engine walked only the
+ * edges of the label it chose and logged no `skipped` step for the rest.
+ * Where it still infers: the flow body is the one the engine holds under
+ * the run's key now, and a body changed since the run was started may name
+ * other edges (the stamped set is what the judge counts by either way).
  *
  * Pure: the caller hands it the run's steps, which of them were logged after
  * the run's end, the body, the stamped set and the labels it recorded.
@@ -109,7 +104,7 @@ export interface FanOutInput {
   /** Whether a step was logged after the run had ended (the plugin's `loggedAfterEnd`). */
   readonly late: (step: FanOutStep) => boolean;
   /** The flow body the run ran, where it can be read. */
-  readonly body: { readonly edges?: unknown; readonly nodes?: unknown } | null | undefined;
+  readonly body: { readonly edges?: unknown } | null | undefined;
   /** Whether a node of the run's flow stands between two steps of the approval. */
   readonly standsBetween: (nodeId: string) => boolean;
   /**
@@ -118,21 +113,6 @@ export interface FanOutInput {
    * `undefined` where nothing is recorded ({@link approvalStepLabels}).
    */
   readonly takenLabel?: (step: FanOutStep) => string | null | undefined;
-}
-
-/** The group key of an edge with no label: such edges form one group of their own. */
-const NO_LABEL = '\u0000';
-
-/**
- * Whether a visit of a node logged as `step` can have chosen a label the
- * engine narrowed its out-edges to: an approval step, or a `decision` whose
- * body declares `conditions` (it answers one of their labels, or `default`).
- */
-function choosesALabel(step: FanOutStep, node: unknown): boolean {
-  if (step.nodeType === 'approval') return true;
-  if (step.nodeType !== 'decision' || !node || typeof node !== 'object') return false;
-  const conditions = (node as { config?: { conditions?: unknown } }).config?.conditions;
-  return Array.isArray(conditions) && conditions.length > 0;
 }
 
 /**
@@ -145,10 +125,6 @@ export function flowBodyReadable(body: FanOutInput['body']): boolean {
     && (body!.edges as FanOutEdge[]).some((e) => e?.type !== 'fault' && typeof e?.target === 'string' && e.target !== '');
 }
 
-/** The label of an edge, or {@link NO_LABEL}. */
-function labelOf(edge: FanOutEdge): string {
-  return typeof edge.label === 'string' && edge.label !== '' ? edge.label : NO_LABEL;
-}
 
 /**
  * The node of the first branch open at the run's end from which a step can
@@ -165,10 +141,7 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
   }
 
   if (!flowBodyReadable(body)) return undefined;
-  const every = (body!.edges as FanOutEdge[]).filter((e) => !!e && typeof e.target === 'string' && e.target !== '');
-  const edges = every.filter((e) => e.type !== 'fault');
-  const nodes = Array.isArray(body?.nodes) ? (body!.nodes as Array<{ id?: unknown }>) : [];
-  const nodeOf = (id: string) => nodes.find((n) => !!n && n.id === id);
+  const edges = (body!.edges as FanOutEdge[]).filter((e) => !!e && e.type !== 'fault' && typeof e.target === 'string' && e.target !== '');
   /** The node each step logged by the run's end stands for, or `undefined` (late or nested). */
   const inRun = steps.map((s) => (topLevel(s) && !late(s) ? s.nodeId : undefined));
   /** The first step logged after `visit` for `node`: any status, or (`ran`) not `skipped`. */
@@ -177,19 +150,6 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
       if (inRun[k] === node && (!ran || steps[k].status !== 'skipped')) return k;
     }
     return -1;
-  };
-
-  /**
-   * Whether the step at `k` for `target` can only have come from the visit at
-   * `visit`: no other top-level step logged before it ran a node with an edge
-   * (of any kind, `fault` included) into `target`.
-   */
-  const onlyFrom = (target: string, visit: number, k: number): boolean => {
-    const into = new Set(every.filter((e) => e.target === target).map((e) => e.source));
-    for (let j = 0; j < k; j++) {
-      if (j !== visit && topLevel(steps[j]) && steps[j].status !== 'skipped' && into.has(steps[j].nodeId)) return false;
-    }
-    return true;
   };
 
   /** What follows the visit of `node` at `visit` (see the module docblock). */
@@ -202,25 +162,11 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
       .filter((e) => !!e.condition || e.isDefault === true)
       .map((e) => e.target as string)
       .filter((t) => { const k = after(t, visit, false); return k < 0 || steps[k].status !== 'skipped'; });
-    const groups = new Map<string, string[]>();
-    for (const e of out) {
-      if (e.condition || e.isDefault === true) continue;
-      groups.set(labelOf(e), [...(groups.get(labelOf(e)) ?? []), e.target as string]);
-    }
-    const all = [...groups.values()];
-    let taken = all;
-    if (!recorded && label !== null && typeof label !== 'string' && !(groups.size === 1 && groups.has(NO_LABEL))
-      && choosesALabel(steps[visit], nodeOf(node))) {
-      const owners = new Map<string, number>();
-      for (const targets of all) for (const t of new Set(targets)) owners.set(t, (owners.get(t) ?? 0) + 1);
-      const shown = all.filter((targets) => targets.some((t) => {
-        if (owners.get(t) !== 1) return false;
-        const k = after(t, visit, true);
-        return k >= 0 && onlyFrom(t, visit, k);
-      }));
-      if (shown.length > 0) taken = shown;
-    }
-    return { together: [...new Set(taken.flat())], sequential };
+    // [the seat's reading 7334756396] With the label recorded, `out` holds its
+    // edges alone; with none recorded, every group is read, never narrowed by
+    // which targets logged.
+    const together = out.filter((e) => !e.condition && e.isDefault !== true).map((e) => e.target as string);
+    return { together: [...new Set(together)], sequential };
   };
 
   /** The frontier of the branch that starts at `target` after the visit at `visit`, where it is open. */

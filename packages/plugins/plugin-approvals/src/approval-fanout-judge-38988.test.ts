@@ -60,14 +60,12 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
     expect(openBranchAtEnd({ steps: LOG, late: isLate, body: null, standsBetween: between('late') })).toBeUndefined();
   });
 
-  it('a node that routes by its decision takes one label: the label it did not take is no open branch', () => {
-    const conditions = [{ label: 'approve', expression: 'true' }];
-    const body = {
-      nodes: [{ id: 'first', type: 'decision', config: { conditions } }],
-      edges: [e('first', 'note', { label: 'approve' }), e('first', 'late', { label: 'reject' }), e('late', 'second')],
-    };
+  it('a node that routes by its decision: the label recorded decides; a decision\'s label is not recorded, so every group is read (toward open)', () => {
+    const body = { edges: [e('first', 'note', { label: 'approve' }), e('first', 'late', { label: 'reject' }), e('late', 'second')] };
     const steps = [ok('start'), ok('first', { nodeType: 'decision' }), failed('note')];
-    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'late') })).toBeUndefined();
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'late'), takenLabel: () => 'approve' }), 'recorded').toBeUndefined();
+    // [the seat's reading 7334756396] A logged `note` is no knowledge of the label: `late` is read as open.
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'late') }), 'not recorded').toBe('late');
   });
 
   it('labels on the out-edges of a node that chooses none: the engine runs every group, so the one not logged is open', () => {
@@ -130,20 +128,21 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
     }
   });
 
-  it('a target only one label names is evidence only where no other logged node could have run it', () => {
+  it('a target only one label names is no evidence of an unrecorded label: every group is read', () => {
     const conditions = [{ label: 'high', expression: 'true' }, { label: 'low', expression: 'false' }];
     const nodes = [{ id: 'dec', type: 'decision', config: { conditions } }];
     const decEdges = [e('dec', 'prep', { label: 'high' }), e('dec', 'audit', { label: 'low' }), e('prep', 'second')];
     const steps = [ok('fork'), ok('dec', { nodeType: 'decision' }), failed('audit')];
-    // `fork` runs `audit` beside `dec`: the logged `audit` may be the sibling's, so both labels are read.
+    // `fork` runs `audit` beside `dec`: the logged `audit` may be the sibling's.
     const sibling = { nodes, edges: [e('fork', 'audit'), e('fork', 'dec'), ...decEdges] };
     expect(openBranchAtEnd({ steps, late: isLate, body: sibling, standsBetween: between('prep') })).toBe('prep');
-    // A fault edge into it counts as another route as well.
+    // A fault edge into it is another route as well.
     const faulted = { nodes, edges: [e('fork', 'dec'), e('fork', 'x'), e('x', 'audit', { type: 'fault' }), ...decEdges] };
     expect(openBranchAtEnd({ steps: [ok('fork'), failed('x'), ok('dec', { nodeType: 'decision' }), failed('audit')], late: isLate, body: faulted, standsBetween: between('prep') })).toBe('prep');
-    // Only `dec` leads to `audit`: the logged `audit` shows `low`, and `high` is not read.
+    // Only `dec` leads to `audit`: still no knowledge of the label, since a label no
+    // edge carries runs every edge ([the seat's reading 7334756396]); `high` is read too.
     const alone = { nodes, edges: [e('fork', 'note'), e('fork', 'dec'), ...decEdges] };
-    expect(openBranchAtEnd({ steps: [ok('fork'), ok('note'), ok('dec', { nodeType: 'decision' }), failed('audit')], late: isLate, body: alone, standsBetween: between('prep') })).toBeUndefined();
+    expect(openBranchAtEnd({ steps: [ok('fork'), ok('note'), ok('dec', { nodeType: 'decision' }), failed('audit')], late: isLate, body: alone, standsBetween: between('prep') })).toBe('prep');
   });
 
   it('flowBodyReadable: a body with an edge to follow, and nothing else', () => {
@@ -154,11 +153,12 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
     expect(flowBodyReadable(null)).toBe(false);
   });
 
-  it('a group of which no target was logged was not taken', () => {
-    // An approval step with no label recorded (an empty slate it approved of itself).
+  it('a group of which no target was logged: not taken where the label is recorded, read where it is not', () => {
     const body = { edges: [e('first', 'a', { label: 'reject' }), e('first', 'b', { label: 'reject' }), e('first', 'note', { label: 'approve' })] };
     const steps = [ok('start'), ok('first', { nodeType: 'approval' }), failed('note')];
-    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('a', 'b') })).toBeUndefined();
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('a', 'b'), takenLabel: () => 'approve' }), 'recorded').toBeUndefined();
+    // An approval step with no request row (an empty slate it approved of itself): every group.
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('a', 'b') }), 'not recorded').toBe('a');
   });
 
   it('conditional, default and fault edges are not run together', () => {
