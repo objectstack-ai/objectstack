@@ -4944,6 +4944,18 @@ const zh = {
       more: '还有 {{count}} 个',
       more_one: '还有 {{count}} 个',
       more_other: '还有 {{count}} 个',
+      hintPublish: '还没有发布。可以在这里发布草稿，或在应用搭建中审阅。',
+      publish: '发布',
+      publishing: '正在发布…',
+      publishAria: '发布草稿 {{name}}',
+      published: '已发布',
+      publishConflict: '本轮之后草稿有改动，未发布。请在应用搭建中审阅。',
+      publishInStudio: '请在应用搭建中发布这个草稿。',
+      publishNeedsVerdict: '这个草稿没有读到判定，不能在这里发布。',
+      publishBlocked: '请先解决问题再发布。',
+      publishRefusedCode: '未发布（{{code}}）：{{message}}',
+      publishRefused: '未发布：{{message}}',
+      publishRefusedBare: '未发布。',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

@@ -4944,6 +4944,18 @@ const zhHant = {
       more: '還有 {{count}} 個',
       more_one: '還有 {{count}} 個',
       more_other: '還有 {{count}} 個',
+      hintPublish: '還沒有釋出。可以在這裡釋出草稿，或在應用搭建中審閱。',
+      publish: '釋出',
+      publishing: '正在釋出…',
+      publishAria: '釋出草稿 {{name}}',
+      published: '已釋出',
+      publishConflict: '本輪之後草稿有改動，未釋出。請在應用搭建中審閱。',
+      publishInStudio: '請在應用搭建中釋出這個草稿。',
+      publishNeedsVerdict: '這個草稿沒有讀到判定，不能在這裡釋出。',
+      publishBlocked: '請先解決問題再發布。',
+      publishRefusedCode: '未釋出（{{code}}）：{{message}}',
+      publishRefused: '未釋出：{{message}}',
+      publishRefusedBare: '未釋出。',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

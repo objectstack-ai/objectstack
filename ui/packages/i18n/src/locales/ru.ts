@@ -4891,6 +4891,18 @@ const ru = {
       more_few: 'ещё {{count}}',
       more_many: 'ещё {{count}}',
       more_other: 'ещё {{count}}',
+      hintPublish: 'Пока ничего не опубликовано. Опубликуйте черновик здесь или проверьте черновики в App Studio.',
+      publish: 'Опубликовать',
+      publishing: 'Публикация…',
+      publishAria: 'Опубликовать черновик {{name}}',
+      published: 'Опубликован',
+      publishConflict: 'Изменён после этого шага, не опубликован. Проверьте его в App Studio.',
+      publishInStudio: 'Опубликуйте этот черновик в App Studio.',
+      publishNeedsVerdict: 'Для этого черновика не получен вердикт, поэтому его нельзя опубликовать здесь.',
+      publishBlocked: 'Исправьте проблемы перед публикацией.',
+      publishRefusedCode: 'Не опубликован ({{code}}): {{message}}',
+      publishRefused: 'Не опубликован: {{message}}',
+      publishRefusedBare: 'Не опубликован.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

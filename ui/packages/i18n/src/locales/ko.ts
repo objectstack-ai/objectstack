@@ -4689,6 +4689,18 @@ const ko = {
       more: '외 {{count}}개',
       more_one: '외 {{count}}개',
       more_other: '외 {{count}}개',
+      hintPublish: '아직 게시된 것은 없습니다. 여기서 초안을 게시하거나 App Studio에서 검토하세요.',
+      publish: '게시',
+      publishing: '게시 중…',
+      publishAria: '초안 {{name}} 게시',
+      published: '게시됨',
+      publishConflict: '이 턴 이후 변경되어 게시하지 않았습니다. App Studio에서 검토하세요.',
+      publishInStudio: '이 초안은 App Studio에서 게시하세요.',
+      publishNeedsVerdict: '이 초안의 판정을 읽지 못해 여기서 게시할 수 없습니다.',
+      publishBlocked: '게시하기 전에 문제를 해결하세요.',
+      publishRefusedCode: '게시되지 않음 ({{code}}): {{message}}',
+      publishRefused: '게시되지 않음: {{message}}',
+      publishRefusedBare: '게시되지 않았습니다.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

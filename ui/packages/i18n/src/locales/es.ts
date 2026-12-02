@@ -4786,6 +4786,18 @@ const es = {
       more_one: '+{{count}} más',
       more_many: '+{{count}} más',
       more_other: '+{{count}} más',
+      hintPublish: 'Todavía no se ha publicado nada. Publique un borrador aquí o revise los borradores en App Studio.',
+      publish: 'Publicar',
+      publishing: 'Publicando…',
+      publishAria: 'Publicar el borrador {{name}}',
+      published: 'Publicado',
+      publishConflict: 'Cambió después de este turno; no se publicó. Revíselo en App Studio.',
+      publishInStudio: 'Publique este borrador en App Studio.',
+      publishNeedsVerdict: 'No se leyó ningún veredicto para este borrador, así que no se puede publicar aquí.',
+      publishBlocked: 'Corrija los problemas antes de publicar.',
+      publishRefusedCode: 'No publicado ({{code}}): {{message}}',
+      publishRefused: 'No publicado: {{message}}',
+      publishRefusedBare: 'No publicado.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {
