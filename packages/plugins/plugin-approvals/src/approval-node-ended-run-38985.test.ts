@@ -235,6 +235,22 @@ describe('[#38985] an approval step opens no request on a run that has already e
     }
   }
 
+  it('a put-back that fails is said, on the refused step\'s own log line: the record keeps the last decision\'s value', async () => {
+    (svc as any).abandonAtRefusedStep = async () => { throw new Error('store down'); };
+    await start('fork_fail_side', 'm_fail', 'crm_memo');
+    failNote();
+    await decideFirst('m_fail');
+    await loggedTo('m_fail', 'second');
+    await sleep(50);
+    const runId = String((await requestsOn('m_fail'))[0].record_run_id);
+    const second = (await automation.getRun(runId) as any).steps.find((x: any) => x.nodeId === 'second');
+
+    expect(second.status).toBe('failure');
+    expect(JSON.stringify(second.error)).toContain('The approval could not be put back: store down');
+    expect(await steps('m_fail')).toEqual(['first:approved']);
+    expect(await field('m_fail')).toBe('approved');
+  });
+
   it('control: a fan-out run still running opens `second` as before', async () => {
     await start('fork_fail_side', 'i_live');
     during.set('note', () => sleep(30));

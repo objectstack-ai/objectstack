@@ -81,7 +81,8 @@ export interface ApprovalAutomationSurface {
 
 interface MinimalLogger {
   info?: (msg: any, ...rest: any[]) => void;
-  warn?: (msg: any, ...rest: any[]) => void;
+  /** Required: where a report goes on a sink with no `error` (`check:optional-error-sink`). */
+  warn: (msg: any, ...rest: any[]) => void;
   error?: (msg: any, ...rest: any[]) => void;
 }
 
@@ -228,7 +229,9 @@ export function registerApprovalNode(
             runId: String(runId), nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
           });
         } catch (err: any) {
-          logger?.error?.(
+          // A sink with no `error` reports at `warn`, its declared alternative.
+          (logger?.error ?? logger?.warn)?.call(
+            logger,
             `[approvals] the approval of ${object}/${String(recordId)} was not put back after step '${node.id}' refused `
               + `to open on its ended run '${String(runId)}': the record keeps the status its last decision wrote and `
               + 'looks decided, and no sweep revisits it. Recall or resubmit the approval on the record.',
