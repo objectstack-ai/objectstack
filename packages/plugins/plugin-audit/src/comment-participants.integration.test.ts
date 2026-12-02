@@ -10,7 +10,10 @@
  * read (each reader under their own context, through the comment read gate),
  * the after-write keeper's rewrite on a reply, a mention edit and a delete,
  * the client's value never landing (and the update-side strip reporting it),
- * and the stored-row backfill making pre-existing threads findable, once.
+ * and the stored-row backfill making pre-existing threads findable, once; and
+ * the thread root the same keeper stores on each reply (stamped at create,
+ * moved by a re-point, never a client's value, and backfilled, including on a
+ * discussion with no top-level comment left).
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -225,5 +228,57 @@ describe('sys_comment — a thread stores its participants, and "involving me" i
     const again = await backfillCommentParticipants(engine as any, silentLogger, { apply: true });
     expect(again.changed).toBe(0);
     expect(again.failures).toBe(0);
+  });
+
+  it('a reply is stored with its thread root at any depth, a top-level comment with none, and a client\'s value never lands', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A, { thread_root_id: 'forged' });
+    const r1 = await post(thread, B, { parent_id: root, thread_root_id: 'forged' });
+    const r2 = await post(thread, C, { parent_id: r1 });
+    const r3 = await post(thread, D, { parent_id: r2 });
+    expect((await read(root)).thread_root_id ?? null).toBeNull();
+    expect([(await read(r1)).thread_root_id, (await read(r2)).thread_root_id, (await read(r3)).thread_root_id]).toEqual([root, root, root]);
+
+    const update = await engine.update(COMMENT, { id: r1, thread_root_id: 'forged' }, { context: B });
+    expect((await read(r1)).thread_root_id).toBe(root);
+    expect(JSON.stringify(update ?? null)).not.toContain('"thread_root_id":"forged"');
+  });
+
+  it('a reply moved under another thread of the record takes its replies\' roots with it', async () => {
+    const thread = await newThread();
+    const x = await post(thread, A);
+    const y = await post(thread, A);
+    const r1 = await post(thread, B, { parent_id: x });
+    const r2 = await post(thread, C, { parent_id: r1 });
+    await engine.update(COMMENT, { id: r1, parent_id: y }, { context: B });
+    expect([(await read(r1)).thread_root_id, (await read(r2)).thread_root_id]).toEqual([y, y]);
+  });
+
+  it('the backfill stamps replies written before the column, on a discussion with no top-level comment left too', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    const r1 = await post(thread, B, { parent_id: root });
+    const r2 = await post(thread, C, { parent_id: r1 });
+    // A discussion whose only comment is a reply to a comment of another discussion: in no thread.
+    const lonely = await newThread();
+    const stray = String((await engine.insert(COMMENT, { thread_id: lonely, body: 'stray', parent_id: root }, { context: SYS })).id);
+    expect((await read(stray)).thread_root_id).toBe(stray);
+    const driver = engine.getDriverForObject(COMMENT) as any;
+    for (const id of [r1, r2, stray]) await driver.update(COMMENT, id, { thread_root_id: null });
+
+    const dry = await backfillCommentParticipants(engine as any, silentLogger);
+    expect(dry.roots).toBeGreaterThanOrEqual(3);
+    expect((await read(r2)).thread_root_id ?? null).toBeNull();
+
+    const applied = await backfillCommentParticipants(engine as any, silentLogger, { apply: true, pageSize: 1 });
+    expect(applied.failures).toBe(0);
+    expect(applied.roots).toBe(dry.roots);
+    expect([(await read(r1)).thread_root_id, (await read(r2)).thread_root_id, (await read(stray)).thread_root_id]).toEqual([root, root, stray]);
+    // Keeping the root is not an edit of the reply.
+    expect((await read(r2)).is_edited ?? false).toBe(false);
+
+    const again = await backfillCommentParticipants(engine as any, silentLogger, { apply: true });
+    expect(again.changed).toBe(0);
+    expect(again.roots).toBe(0);
   });
 });

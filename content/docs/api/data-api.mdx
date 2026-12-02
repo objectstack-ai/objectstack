@@ -722,8 +722,15 @@ next page (`null` on the last):
 } }
 ```
 
-`replyCount` counts the replies under the thread at any depth; `repliers` are
-the latest distinct ones, newest first, at most three. `record.name` is the
+`replyCount` counts the replies under the thread up to 15 levels below it: a
+reply 16 or more levels deep belongs to no thread, by the rule the thread's
+participants are kept by. `repliers` are the latest distinct ones, newest first, at most
+three, ordered by id when two replied in the same millisecond. Both come from
+one grouped read of the page's replies by the thread each reply stores
+(`thread_root_id`), plus one read of the candidate repliers' newest replies,
+so a page costs the same however many replies its threads hold. Replies written before that column existed are still
+counted, by following each up its chain, until `os migrate comment-participants
+--apply` stamps them. `record.name` is the
 record's title field read as the caller (`Record #` and the id when it is
 empty or not served).
 
@@ -733,8 +740,10 @@ as one subquery, so a view of any size is answered in full; where the engine
 cannot prove that read it reads the ids as the caller and refuses past its cap
 (`400 INVALID_FILTER`), never a part of the view. The comment read is an
 ordinary read of `sys_comment`, so the comment read gate decides as on
-`GET /data/sys_comment`. The cursor is a keyset over creation time and id: a
-comment posted while you page does not repeat or skip a thread.
+`GET /data/sys_comment`. The cursor is a keyset over the millisecond a thread
+was created in and its id, compared at the millisecond on both sides, so a
+comment posted while you page does not repeat or skip a thread, and neither do
+threads a database default stamped microseconds apart on PostgreSQL.
 
 Refusals:
 

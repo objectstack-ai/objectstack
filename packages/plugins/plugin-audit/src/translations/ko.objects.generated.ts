@@ -282,6 +282,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "참여자",
         help: "이 댓글로 시작된 스레드의 참여자(작성자, 답글 작성자, 멘션된 사람). 플랫폼이 기록하며 작성자는 입력할 수 없습니다"
       },
+      thread_root_id: {
+        label: "스레드 루트",
+        help: "이 답글이 속한 최상위 댓글(어느 스레드에도 속하지 않으면 자신의 ID, 최상위 댓글에서는 비어 있음) — 플랫폼이 기록하며 작성자는 쓸 수 없습니다"
+      },
       created_at: {
         label: "생성 일시"
       },

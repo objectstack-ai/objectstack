@@ -7,7 +7,8 @@
  * it forwards.
  *
  * `POST /print/records` prints a record's print page to a PDF as the caller
- * and archives it on the record; a console `type: 'api'` action targets it. A
+ * and answers the PDF as a download; this domain returns that binary
+ * `Response` unread, as it returns every answer of the door. A
  * self-hosted kernel serves it already: service-print mounts it on the
  * kernel's `http.server` (`registerPrintRoutes`). A hosted tenant kernel owns
  * no `http.server`, so the host's `createHonoApp` catch-all — and the

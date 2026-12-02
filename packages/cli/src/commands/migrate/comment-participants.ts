@@ -35,14 +35,19 @@ async function confirm(question: string): Promise<boolean> {
 
 /**
  * `os migrate comment-participants` — the stored-row backfill of `sys_comment`'s
- * platform-written participant list.
+ * platform-written participant list and thread root.
  *
  * A thread's top-level comment stores who took part in it (its author, every
  * replier at any depth, everyone any of its comments mentions), so "the
- * threads involving me" is one filter, `participants: { $contains: USER }`.
- * New threads are kept by the platform at write time; threads written before
- * the upgrade carry no list, and that filter does not find them until this
- * runs. Operators run it after upgrading, dry run first.
+ * threads involving me" is one filter, `participants: { $contains: USER }`;
+ * and each reply stores the top-level comment it belongs to
+ * (`thread_root_id`), so the comment threads read counts a thread's replies
+ * with one grouped read. New comments are kept by the platform at write time.
+ * Threads written before the upgrade carry no list, and that filter does not
+ * find them until this runs; replies written before it carry no root, and the
+ * threads read counts them by following `parent_id` for those rows, a read
+ * that grows with them, until this runs. Operators run it after upgrading,
+ * dry run first.
  *
  * Each record's discussion is brought to the rule by the step the platform's
  * own after-write keeper runs (`@objectstack/plugin-audit`'s
@@ -57,8 +62,9 @@ async function confirm(question: string): Promise<boolean> {
  */
 export default class MigrateCommentParticipants extends Command {
   static override description =
-    'Write the participant list on the sys_comment threads written before it existed: until it runs, a ' +
-    '"threads involving me" filter does not find them. Dry run by default; --apply writes. Run it after upgrading.';
+    'Write the participant list on the sys_comment threads, and the thread root on the replies, written before ' +
+    'they existed: until it runs, a "threads involving me" filter does not find those threads, and the comment ' +
+    'threads read counts those replies the slow way. Dry run by default; --apply writes. Run it after upgrading.';
 
   static override examples = [
     '$ os migrate comment-participants',
@@ -72,7 +78,7 @@ export default class MigrateCommentParticipants extends Command {
       env: 'OS_DATABASE_URL',
     }),
     apply: Flags.boolean({
-      description: 'Write the participant lists (default is a read-only dry run)',
+      description: 'Write the participant lists and thread roots (default is a read-only dry run)',
       default: false,
     }),
     yes: Flags.boolean({ char: 'y', description: 'Skip the --apply confirmation prompt', default: false }),
@@ -127,7 +133,7 @@ export default class MigrateCommentParticipants extends Command {
         return;
       }
       const ok = await confirm(
-        chalk.bold('\nWrite the participant list of every sys_comment thread on this database? [y/N] '),
+        chalk.bold('\nWrite the participant list of every sys_comment thread, and the thread root of every reply, on this database? [y/N] '),
       );
       if (!ok) {
         printInfo('Aborted — no changes made.');
@@ -179,7 +185,7 @@ export default class MigrateCommentParticipants extends Command {
       // of a table that is not there (a database no process has opened) reads
       // as no rows (`absentTableReads`). ⛔ Any other refused read — a
       // `sys_comment` the upgraded schema sync has not yet given its
-      // `participants` column, included — is still counted in `failures` and
+      // `participants` or `thread_root_id` column, included — is still counted in `failures` and
       // still exits non-zero. `--apply` booted plain; its writes go to the
       // engine itself.
       const reads = absentTableReads(stack, (object) => engine.getObject(object));
@@ -202,7 +208,7 @@ export default class MigrateCommentParticipants extends Command {
       console.log('');
       console.log(
         `  ${chalk.white('sys_comment')}: ${report.threads} thread(s) in ${report.discussions} record discussion(s), ` +
-          `${report.changed} list(s) ${apply ? 'written' : 'to write'}`,
+          `${report.changed} row(s) ${apply ? 'written' : 'to write'} (${report.roots} reply thread root(s) among them)`,
       );
       console.log('');
 
@@ -210,12 +216,12 @@ export default class MigrateCommentParticipants extends Command {
         printError(`${report.failures} read(s) or row(s) failed — re-run to finish them.`);
       } else if (apply && report.changed > 0) {
         printSuccess(
-          `Wrote ${report.changed} participant list(s). Re-run any time — it only writes lists that differ.`,
+          `Wrote ${report.changed} row(s). Re-run any time — it only writes lists and roots that differ.`,
         );
       } else if (!apply && report.changed > 0) {
-        printInfo(`Dry run only — ${report.changed} list(s) would be written. Re-run with --apply.`);
+        printInfo(`Dry run only — ${report.changed} row(s) would be written. Re-run with --apply.`);
       } else {
-        printSuccess('Nothing to write — every sys_comment thread carries its participant list.');
+        printSuccess('Nothing to write — every sys_comment thread carries its participant list, and every reply its thread root.');
       }
       console.log(chalk.dim(`  ${timer.display()}`));
       console.log('');

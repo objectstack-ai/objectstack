@@ -37,7 +37,7 @@ import {
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@objectstack/types';
 
-import { COMMENT_PARTICIPANTS_COLUMN } from './comment-participants.js';
+import { COMMENT_PARTICIPANTS_COLUMN, COMMENT_THREAD_ROOT_COLUMN } from './comment-participants.js';
 import { COMMENT_RESOLVED_FIELD, isReplyRow } from './comment-resolution.js';
 
 /**
@@ -83,13 +83,20 @@ import { COMMENT_RESOLVED_FIELD, isReplyRow } from './comment-resolution.js';
  *  5. **The threads**: ONE `find` on `sys_comment` — the object, the scope,
  *     top-level only, unresolved unless asked, "involving me"
  *     (`participants` contains the caller) when asked, after the cursor —
- *     newest first by `(created_at, id)`, one row past the page to learn
- *     whether another page follows. The comment read gate ANDs its own
- *     condition in, as on `GET /data/sys_comment`.
- *  6. **The page's extras**: the replies on the page's records (author
- *     columns and the parent pointer only), from which each thread's reply
- *     count at any depth and its latest distinct repliers are taken; and the
- *     page's records' display names, one read of the object for their ids.
+ *     newest first, one row past the page to learn whether another page
+ *     follows; and, when one does, one bounded read of the millisecond the
+ *     page ends in (see "The keyset" below). The comment read gate ANDs its
+ *     own condition in, as on `GET /data/sys_comment`.
+ *  6. **The page's extras**: ONE grouped read of the replies to the page's
+ *     threads, by their stored thread root and author (a count and the newest
+ *     creation time per pair), and one read of the newest reply of each
+ *     candidate replier, from which each thread's reply count at any depth
+ *     and its latest distinct repliers are taken; the replies on the page's
+ *     records that carry no stored root yet, placed by following `parent_id`
+ *     (see "Replies not stamped yet" below); and the page's records' display
+ *     names, one read of the object for their ids. However many replies a
+ *     page's threads hold, a page on a backfilled table costs the same
+ *     statements.
  *
  * ## The planned scope is planned per request, never kept
  *
@@ -100,12 +107,39 @@ import { COMMENT_RESOLVED_FIELD, isReplyRow } from './comment-resolution.js';
  *
  * ## Threads, replies, and the record page's rule
  *
- * A thread is a top-level comment and every reply under it at any depth: a
- * reply is placed in a thread by following `parent_id` up to its top-level
- * comment, at most 16 hops, the rule a thread's participants are kept by
+ * A thread is a top-level comment and every reply under it: a reply is placed
+ * in a thread by following `parent_id` up to its top-level comment within the
+ * record's discussion, at most 16 hops (so a reply up to 15 levels below it
+ * is in the thread, and one 16 or more levels deep is in none), the rule a thread's participants are kept by
  * (`comment-participants.ts`) and the one the console groups a record's
- * comments by. A reply whose chain leaves the record's discussion counts in
- * no thread.
+ * comments by. The platform stores that answer on each reply as
+ * `thread_root_id` (the top-level comment's id, or the reply's own id when it
+ * is in no thread), and step 6 groups by it. A reply whose chain leaves the
+ * record's discussion counts in no thread.
+ *
+ * ## Replies not stamped yet
+ *
+ * A reply written before `thread_root_id` existed carries `null` there until
+ * `os migrate comment-participants --apply` stamps it, or until the next write
+ * to its record's discussion reconciles it. Its thread's count must not drop
+ * meanwhile, so step 6 reads the replies on the page's records that carry no
+ * root (keyset-paged by `id`; on a backfilled table, one read that answers
+ * nothing) and places each by following `parent_id`, reading the missing
+ * ancestors a level at a time (at most 16 levels), as the caller. That is the
+ * old walk, kept for those rows only.
+ *
+ * ## The keyset
+ *
+ * Threads are paged newest first by the millisecond they were created in,
+ * then by `id`. A creation time is read back at milliseconds on every dialect
+ * (the read door folds PostgreSQL's microsecond `timestamptz` to the canonical
+ * millisecond text), while PostgreSQL compares the stored microseconds. So the
+ * cursor names a millisecond `c` and an id, and the next page is the threads
+ * created before `c`, or in `c` (from `c` to just before `c` plus 1 ms) with a
+ * smaller id: the comparison truncates on both sides. A page whose last
+ * millisecond may hold more threads than the page shows ends with the threads
+ * of that millisecond read again ordered by `id`, so the page and the cursor
+ * agree on which of them were answered, at any precision the column keeps.
  *
  * ## What is not served here
  *
@@ -125,11 +159,14 @@ const COMMENT_OBJECT = 'sys_comment';
 /** How many `parent_id` hops a reply is followed to its thread's top-level comment — the participants rule's bound. */
 const THREAD_ROOT_MAX_HOPS = 16;
 
-/** Reply rows read per page in step 6; a page of threads whose records hold more is read in further pages. */
-const REPLY_PAGE_SIZE = 1_000;
+/** Unstamped reply rows read per page in step 6; more are read in further pages. */
+const UNSTAMPED_PAGE_SIZE = 1_000;
 
-/** The reply columns step 6 reads: the pointer it follows and the author it shows. */
-const REPLY_FIELDS = ['id', 'parent_id', 'author_id', 'author_name', 'author_avatar_url', 'created_at'];
+/** The reply columns step 6 reads: the author it shows, the time it orders by, and the pointers it places a reply with. */
+const REPLY_FIELDS = ['id', 'parent_id', 'thread_id', COMMENT_THREAD_ROOT_COLUMN, 'author_id', 'author_name', 'author_avatar_url', 'created_at'];
+
+/** The columns of an ancestor the unstamped walk reads. */
+const ANCESTOR_FIELDS = ['id', 'parent_id', 'thread_id'];
 
 /** Newest first, `id` breaking ties: the order the threads are paged in. */
 const NEWEST_FIRST = [
@@ -142,6 +179,7 @@ type Row = Record<string, unknown>;
 /** The slice of the data engine the read uses — `ObjectQL`'s own members. */
 export interface CommentThreadsEngine {
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
+  aggregate(object: string, query: Record<string, unknown>, options?: Record<string, unknown>): Promise<unknown>;
   planReadScope(object: string, target: string, options?: PlanReadScopeOptions): Promise<ReadScopeComparand>;
   /** The registered object definition, or `undefined` for a name the registry does not hold. */
   getSchema(object: string): unknown;
@@ -180,18 +218,47 @@ function asRows(result: unknown): Row[] {
   return [];
 }
 
-/** A stored instant as the text the keyset compares: an ISO string for a `Date`, the stored text otherwise. */
-function instantText(value: unknown): string | null {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  if (typeof value === 'string' && value !== '') return value;
-  if (typeof value === 'number' && Number.isFinite(value)) return new Date(value).toISOString();
-  return null;
+/**
+ * A stored instant as epoch milliseconds (the millisecond it falls in), or
+ * `null` for a value that is not one: a `Date`, epoch milliseconds, or text
+ * the SQL drivers write (`T` or a space between day and time, a zone as `Z`,
+ * `+HH`, `+HHMM` or `+HH:MM`, any fraction).
+ */
+export function instantMs(value: unknown): number | null {
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
+  if (typeof value === 'number') return Number.isFinite(value) ? Math.floor(value) : null;
+  if (typeof value !== 'string' || value === '') return null;
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)?$/.exec(value.trim());
+  if (!m) return null;
+  const fraction = (m[3] ?? '').slice(0, 3).padEnd(3, '0');
+  let zone = m[4] ?? 'Z';
+  if (zone !== 'Z') zone = zone.length === 3 ? `${zone}:00` : zone.includes(':') ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`;
+  const time = m[2].length === 5 ? `${m[2]}:00` : m[2];
+  const ms = Date.parse(`${m[1]}T${time}.${fraction}${zone}`);
+  return Number.isNaN(ms) ? null : ms;
 }
 
-/** The keyset position a cursor carries: the last thread's creation time and id. */
+const isoOf = (ms: number): string => new Date(ms).toISOString();
+
+/** The keyset position a cursor carries: the millisecond the last thread was created in (canonical text), and its id. */
 interface CursorPosition {
   createdAt: string;
   id: string;
+}
+
+/**
+ * The keyset condition "after `position`" (see "The keyset"): created before
+ * its millisecond, or in it with a smaller id. Both sides compare at the
+ * millisecond whatever precision the column keeps.
+ */
+function afterPosition(position: CursorPosition): Row {
+  const start = instantMs(position.createdAt) as number;
+  return {
+    $or: [
+      { created_at: { $lt: isoOf(start) } },
+      { $and: [{ created_at: { $gte: isoOf(start) } }, { created_at: { $lt: isoOf(start + 1) } }, { id: { $lt: position.id } }] },
+    ],
+  };
 }
 
 /** Encode a position as an opaque, URL-safe cursor. */
@@ -221,8 +288,11 @@ export function decodeThreadsCursor(cursor: string): CursorPosition | null {
     // the engine (its temporal door, its filter-token resolver) about a
     // condition the client never wrote.
     if (!CURSOR_INSTANT_RE.test(createdAt) || isUninterpretableTemporalComparand('datetime', createdAt)) return null;
+    const at = instantMs(createdAt);
+    if (at === null) return null;
     if (id === '' || id.trim() !== id || classifyFilterToken(id) !== null) return null;
-    return { createdAt, id };
+    // Normalised to the millisecond it names, the keyset's unit.
+    return { createdAt: isoOf(at), id };
   } catch {
     return null;
   }
@@ -341,35 +411,18 @@ export async function queryCommentThreads(
     parent_id: { $null: true },
     ...(request.showResolved === true ? {} : { [COMMENT_RESOLVED_FIELD]: { $ne: true } }),
     ...(request.onlyMine === true ? { [COMMENT_PARTICIPANTS_COLUMN]: { $contains: callerId } } : {}),
-    ...(position
-      ? {
-          $or: [
-            { created_at: { $lt: position.createdAt } },
-            { $and: [{ created_at: position.createdAt }, { id: { $lt: position.id } }] },
-          ],
-        }
-      : {}),
+    ...(position ? afterPosition(position) : {}),
   };
-  const found = asRows(
-    await engine.find(COMMENT_OBJECT, { where: threadWhere, orderBy: NEWEST_FIRST, limit: limit + 1, context }),
-  );
-  const page = found.slice(0, limit);
-  const last = page[page.length - 1];
-  let nextCursor: string | null = null;
-  if (found.length > limit && last) {
-    const createdAt = instantText(last.created_at);
-    const id = idOf(last.id);
-    if (createdAt && id) nextCursor = encodeThreadsCursor({ createdAt, id });
-  }
+  const { page, nextCursor } = await readThreadsPage(engine, threadWhere, limit, context);
   if (page.length === 0) return { threads: [], nextCursor };
 
   // Step 6: the replies and the record names, for this page only.
   const recordIds = [...new Set(page.map((row) => idOf(row.record_id)).filter((id): id is string => id !== null))];
-  const [replies, names] = await Promise.all([
-    readReplies(engine, object, recordIds, context),
+  const threadIds = page.map((row) => idOf(row.id)).filter((id): id is string => id !== null);
+  const [extras, names] = await Promise.all([
+    readThreadExtras(engine, object, recordIds, threadIds, context),
     readRecordNames(engine, object, def, recordIds, context),
   ]);
-  const extras = threadExtras(page, replies);
 
   const threads: CommentThread[] = page.map((row) => {
     const id = String(row.id);
@@ -385,40 +438,45 @@ export async function queryCommentThreads(
   return { threads, nextCursor };
 }
 
-/** Every reply on `recordIds` the caller may read, newest first, keyset-paged. */
-async function readReplies(
+/**
+ * Step 5's page: the threads `threadWhere` selects, newest first, at most
+ * `limit`, and the cursor after the last one (`null` on the last page). One
+ * read of `limit + 1` rows; when another page follows, one more read of the
+ * millisecond the page ends in, ordered by `id` and bounded to the rows the
+ * page still has room for plus one, so the page's last millisecond holds
+ * exactly the rows of it with the largest ids and the cursor resumes after
+ * them (see "The keyset").
+ */
+async function readThreadsPage(
   engine: CommentThreadsEngine,
-  object: string,
-  recordIds: readonly string[],
+  threadWhere: Row,
+  limit: number,
   context: ExecutionContext,
-): Promise<Row[]> {
-  const rows: Row[] = [];
-  let after: CursorPosition | null = null;
-  for (;;) {
-    const where: Row = {
-      object_name: object,
-      record_id: { $in: [...recordIds] },
-      parent_id: { $null: false },
-      ...(after
-        ? {
-            $or: [
-              { created_at: { $lt: after.createdAt } },
-              { $and: [{ created_at: after.createdAt }, { id: { $lt: after.id } }] },
-            ],
-          }
-        : {}),
-    };
-    const batch = asRows(
-      await engine.find(COMMENT_OBJECT, { where, fields: REPLY_FIELDS, orderBy: NEWEST_FIRST, limit: REPLY_PAGE_SIZE, context }),
-    );
-    rows.push(...batch);
-    const tail = batch[batch.length - 1];
-    const createdAt = tail ? instantText(tail.created_at) : null;
-    const id = tail ? idOf(tail.id) : null;
-    if (batch.length < REPLY_PAGE_SIZE || !createdAt || !id) break;
-    after = { createdAt, id };
-  }
-  return rows;
+): Promise<{ page: Row[]; nextCursor: string | null }> {
+  const found = asRows(await engine.find(COMMENT_OBJECT, { where: threadWhere, orderBy: NEWEST_FIRST, limit: limit + 1, context }));
+  if (found.length <= limit) return { page: found, nextCursor: null };
+  const edge = instantMs(found[limit - 1]?.created_at);
+  if (edge === null) return { page: found.slice(0, limit), nextCursor: null };
+  // Every millisecond above the edge is whole in `found` (the rows come newest
+  // first, so a millisecond's rows are contiguous); the edge's own may not be.
+  const above = found.slice(0, limit).filter((row) => {
+    const at = instantMs(row.created_at);
+    return at !== null && at > edge;
+  });
+  const room = limit - above.length;
+  const inEdge = asRows(
+    await engine.find(COMMENT_OBJECT, {
+      where: { $and: [threadWhere, { created_at: { $gte: isoOf(edge) } }, { created_at: { $lt: isoOf(edge + 1) } }] },
+      orderBy: [{ field: 'id', order: 'desc' as const }],
+      limit: room + 1,
+      context,
+    }),
+  );
+  const page = [...above, ...inEdge.slice(0, room)];
+  const last = page[page.length - 1];
+  const id = last ? idOf(last.id) : null;
+  // `found` held a row past the page, so another page follows.
+  return { page, nextCursor: id ? encodeThreadsCursor({ createdAt: isoOf(edge), id }) : null };
 }
 
 /** The display name of each of `recordIds` the caller reads, by the object's title field (ADR-0079). */
@@ -446,53 +504,237 @@ async function readRecordNames(
   return names;
 }
 
+/** One thread's reply count and latest distinct repliers. */
+interface ThreadExtra {
+  count: number;
+  repliers: CommentThreadReplier[];
+}
+
+/** One group of step 6's grouped read: the replies one author wrote in one thread, how many, and the newest's time. */
+export interface StampedReplyGroup {
+  rootId: string;
+  authorId: string;
+  count: number;
+  latestMs: number;
+}
+
 /**
- * Each thread's reply count and latest distinct repliers, from the page's
- * threads and the replies on their records (newest first). A reply joins the
- * thread of its top-level ancestor, followed at most
- * {@link THREAD_ROOT_MAX_HOPS} hops; one whose chain leaves the rows read is
- * in no thread.
+ * Step 6: each page thread's reply count and latest distinct repliers, as the
+ * caller. One grouped read of the stamped replies to `threadIds` by root and
+ * author; one read of the newest reply of each author who can be among a
+ * thread's latest repliers; and the unstamped replies on `recordIds`, placed by
+ * following `parent_id` ({@link readUnstampedPlaced}).
  */
-export function threadExtras(
-  threads: ReadonlyArray<Row>,
-  replies: ReadonlyArray<Row>,
-): Map<string, { count: number; repliers: CommentThreadReplier[] }> {
-  const byId = new Map<string, Row>();
-  for (const row of [...threads, ...replies]) {
-    const id = idOf(row.id);
-    if (id) byId.set(id, row);
+async function readThreadExtras(
+  engine: CommentThreadsEngine,
+  object: string,
+  recordIds: readonly string[],
+  threadIds: readonly string[],
+  context: ExecutionContext,
+): Promise<Map<string, ThreadExtra>> {
+  const onPage: Row = { object_name: object, record_id: { $in: [...recordIds] } };
+  const [groups, unstamped] = await Promise.all([
+    (async () =>
+      asRows(
+        await engine.aggregate(
+          COMMENT_OBJECT,
+          {
+            where: { ...onPage, [COMMENT_THREAD_ROOT_COLUMN]: { $in: [...threadIds] } },
+            groupBy: [COMMENT_THREAD_ROOT_COLUMN, 'author_id'],
+            aggregations: [
+              { function: 'count', field: 'id', alias: 'replies' },
+              { function: 'max', field: 'created_at', alias: 'latest' },
+            ],
+          },
+          { context },
+        ),
+      ).flatMap((row): StampedReplyGroup[] => {
+        const rootId = idOf(row[COMMENT_THREAD_ROOT_COLUMN]);
+        const authorId = idOf(row.author_id);
+        const count = Number(row.replies);
+        const latestMs = instantMs(row.latest);
+        if (rootId === null || authorId === null || !Number.isFinite(count) || latestMs === null) return [];
+        return [{ rootId, authorId, count, latestMs }];
+      }))(),
+    readUnstampedPlaced(engine, onPage, new Set(threadIds), context),
+  ]);
+
+  // The newest reply of each author who can still be among a thread's latest
+  // repliers: per thread, the authors whose newest reply is at or after the
+  // third-newest author's millisecond. An author below that is pushed further
+  // down by anything the unstamped rows add, never up.
+  const candidates: StampedReplyGroup[] = [];
+  const byRoot = new Map<string, StampedReplyGroup[]>();
+  for (const g of groups) byRoot.set(g.rootId, [...(byRoot.get(g.rootId) ?? []), g]);
+  for (const list of byRoot.values()) {
+    list.sort((a, b) => b.latestMs - a.latestMs);
+    const floor = list[Math.min(list.length, COMMENT_THREADS_MAX_REPLIERS) - 1]?.latestMs ?? Infinity;
+    candidates.push(...list.filter((g) => g.latestMs >= floor));
   }
-  const out = new Map<string, { count: number; repliers: CommentThreadReplier[] }>();
-  for (const row of threads) {
-    const id = idOf(row.id);
-    if (id) out.set(id, { count: 0, repliers: [] });
+  const newest =
+    candidates.length === 0
+      ? []
+      : asRows(
+          await engine.find(COMMENT_OBJECT, {
+            where: {
+              ...onPage,
+              $or: candidates.map((g) => ({
+                $and: [
+                  { [COMMENT_THREAD_ROOT_COLUMN]: g.rootId },
+                  { author_id: g.authorId },
+                  { created_at: { $gte: isoOf(g.latestMs) } },
+                  { created_at: { $lt: isoOf(g.latestMs + 1) } },
+                ],
+              })),
+            },
+            fields: REPLY_FIELDS,
+            orderBy: NEWEST_FIRST,
+            // One row per candidate in practice (an author's newest reply in a
+            // thread); the bound only keeps a degenerate millisecond finite.
+            limit: candidates.length * 10,
+            context,
+          }),
+        );
+  const newestPlaced = newest.flatMap((row) => {
+    const rootId = idOf(row[COMMENT_THREAD_ROOT_COLUMN]);
+    return rootId === null ? [] : [{ rootId, row }];
+  });
+  return assembleThreadExtras(threadIds, groups, newestPlaced, unstamped);
+}
+
+/** A reply row and the page thread it is placed in. */
+export interface PlacedReply {
+  rootId: string;
+  row: Row;
+}
+
+/**
+ * Each thread's reply count and latest distinct repliers, from the grouped
+ * read's `groups` (the stamped replies, counted), `newest` (the newest reply
+ * of each candidate author, which name repliers and count nothing) and
+ * `unstamped` (each unstamped reply placed in a page thread: counted, and a
+ * replier candidate). Repliers are newest first by the millisecond of their
+ * newest reply, `id` breaking a tie, distinct by author, at most
+ * {@link COMMENT_THREADS_MAX_REPLIERS}.
+ */
+export function assembleThreadExtras(
+  threadIds: readonly string[],
+  groups: readonly StampedReplyGroup[],
+  newest: readonly PlacedReply[],
+  unstamped: readonly PlacedReply[],
+): Map<string, ThreadExtra> {
+  const out = new Map<string, ThreadExtra>();
+  for (const id of threadIds) out.set(id, { count: 0, repliers: [] });
+  for (const g of groups) {
+    const entry = out.get(g.rootId);
+    if (entry) entry.count += g.count;
   }
-  const rootIdOf = (row: Row): string | null => {
-    let current = row;
-    for (let hop = 0; hop <= THREAD_ROOT_MAX_HOPS; hop++) {
-      if (!isReplyRow(current)) return idOf(current.id);
-      const parent = byId.get(String(current.parent_id));
-      if (!parent) return null;
-      current = parent;
-    }
-    return null;
-  };
-  for (const reply of replies) {
-    if (!isReplyRow(reply)) continue;
-    const rootId = rootIdOf(reply);
-    const entry = rootId === null ? undefined : out.get(rootId);
-    if (!entry) continue;
-    entry.count += 1;
-    const author = idOf(reply.author_id);
-    if (!author || entry.repliers.length >= COMMENT_THREADS_MAX_REPLIERS) continue;
-    if (entry.repliers.some((r) => r.id === author)) continue;
+  for (const { rootId } of unstamped) {
+    const entry = out.get(rootId);
+    if (entry) entry.count += 1;
+  }
+  const rows = [...newest, ...unstamped].filter(({ rootId, row }) => out.has(rootId) && idOf(row.author_id) !== null);
+  const at = (row: Row) => instantMs(row.created_at) ?? -Infinity;
+  rows.sort((a, b) => at(b.row) - at(a.row) || (String(a.row.id) < String(b.row.id) ? 1 : String(a.row.id) > String(b.row.id) ? -1 : 0));
+  for (const { rootId, row } of rows) {
+    const entry = out.get(rootId) as ThreadExtra;
+    const author = idOf(row.author_id) as string;
+    if (entry.repliers.length >= COMMENT_THREADS_MAX_REPLIERS || entry.repliers.some((r) => r.id === author)) continue;
     entry.repliers.push({
       id: author,
-      name: typeof reply.author_name === 'string' && reply.author_name !== '' ? reply.author_name : null,
-      avatarUrl: typeof reply.author_avatar_url === 'string' && reply.author_avatar_url !== '' ? reply.author_avatar_url : null,
+      name: typeof row.author_name === 'string' && row.author_name !== '' ? row.author_name : null,
+      avatarUrl: typeof row.author_avatar_url === 'string' && row.author_avatar_url !== '' ? row.author_avatar_url : null,
     });
   }
   return out;
+}
+
+/**
+ * The replies on the page's records that carry no stored thread root, each
+ * with the page thread it belongs to (see "Replies not stamped yet"): read
+ * keyset-paged by `id`, then placed by following `parent_id` within the
+ * reply's discussion, the ancestors not yet read fetched a level at a time,
+ * at most {@link THREAD_ROOT_MAX_HOPS} levels, all as the caller. A reply the
+ * rule places in no thread, or in a thread not on the page, is left out. On a
+ * backfilled table this is one read that answers nothing.
+ */
+async function readUnstampedPlaced(
+  engine: CommentThreadsEngine,
+  onPage: Row,
+  pageThreads: ReadonlySet<string>,
+  context: ExecutionContext,
+): Promise<PlacedReply[]> {
+  const unstamped: Row[] = [];
+  let after: string | null = null;
+  for (;;) {
+    const where: Row = {
+      ...onPage,
+      parent_id: { $null: false },
+      [COMMENT_THREAD_ROOT_COLUMN]: { $null: true },
+      ...(after !== null ? { id: { $gt: after } } : {}),
+    };
+    const batch = asRows(
+      await engine.find(COMMENT_OBJECT, {
+        where,
+        fields: REPLY_FIELDS,
+        orderBy: [{ field: 'id', order: 'asc' as const }],
+        limit: UNSTAMPED_PAGE_SIZE,
+        context,
+      }),
+    );
+    unstamped.push(...batch);
+    const tail = idOf(batch[batch.length - 1]?.id);
+    if (batch.length < UNSTAMPED_PAGE_SIZE || tail === null) break;
+    after = tail;
+  }
+  if (unstamped.length === 0) return [];
+
+  const byId = new Map<string, Row>();
+  for (const row of unstamped) {
+    const id = idOf(row.id);
+    if (id) byId.set(id, row);
+  }
+  // Read the ancestors a level at a time: each round fetches the parents no
+  // row read so far names, until none is missing or the hop bound is spent.
+  for (let level = 0; level < THREAD_ROOT_MAX_HOPS; level++) {
+    const missing = new Set<string>();
+    for (const row of byId.values()) {
+      if (!isReplyRow(row)) continue;
+      const parentId = idOf(row.parent_id);
+      if (parentId !== null && !byId.has(parentId)) missing.add(parentId);
+    }
+    if (missing.size === 0) break;
+    const ids = [...missing];
+    const parents = asRows(
+      await engine.find(COMMENT_OBJECT, { where: { id: { $in: ids } }, fields: ANCESTOR_FIELDS, limit: ids.length, context }),
+    );
+    for (const parent of parents) {
+      const id = idOf(parent.id);
+      if (id) byId.set(id, parent);
+    }
+    // An id asked for and not answered is gone (or not the caller's to read):
+    // a chain through it is in no thread. Recorded so it is not asked again.
+    for (const id of ids) if (!byId.has(id)) byId.set(id, { id, parent_id: null, thread_id: null, missing: true });
+  }
+
+  const placed: PlacedReply[] = [];
+  for (const reply of unstamped) {
+    const discussion = idOf(reply.thread_id);
+    let current = reply;
+    let rootId: string | null = null;
+    for (let hop = 0; hop < THREAD_ROOT_MAX_HOPS; hop++) {
+      if (current.missing === true || idOf(current.thread_id) !== discussion) break;
+      if (!isReplyRow(current)) {
+        rootId = idOf(current.id);
+        break;
+      }
+      const parent = byId.get(String(current.parent_id));
+      if (!parent) break;
+      current = parent;
+    }
+    if (rootId !== null && pageThreads.has(rootId)) placed.push({ rootId, row: reply });
+  }
+  return placed;
 }
 
 async function handleCommentThreadsQuery(req: IHttpRequest, res: IHttpResponse, deps: CommentThreadsQueryDeps): Promise<void> {
@@ -543,8 +785,13 @@ async function handleCommentThreadsQuery(req: IHttpRequest, res: IHttpResponse, 
   }
 
   const engine = deps.getEngine();
-  if (!engine || typeof engine.planReadScope !== 'function' || typeof engine.getSchema !== 'function') {
-    sendError(res, 503, 'SERVICE_UNAVAILABLE', 'Comment threads cannot be read right now: no data engine that plans a read scope is registered.');
+  if (!engine || typeof engine.planReadScope !== 'function' || typeof engine.getSchema !== 'function' || typeof engine.aggregate !== 'function') {
+    sendError(
+      res,
+      503,
+      'SERVICE_UNAVAILABLE',
+      'Comment threads cannot be read right now: no data engine that plans a read scope and serves a grouped read is registered.',
+    );
     return;
   }
 

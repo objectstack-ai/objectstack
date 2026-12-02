@@ -37,6 +37,7 @@
  */
 
 import { ALL_CONVERSIONS } from '@objectstack/spec';
+import { formatStoredOwnFieldRows, storedOwnFieldRows, type StoredOwnFieldRow } from './stored-own-field-rows.js';
 
 /**
  * What a caller with a live automation engine hands back for a stored `flow`
@@ -317,6 +318,8 @@ export interface StoredViewAllFieldsReview {
   object: string;
   /** The record-bypass bits the entry carries, in this order: `viewAllRecords`, then `modifyAllRecords`. */
   bits: Array<'viewAllRecords' | 'modifyAllRecords'>;
+  /** Beside Modify All, the set's own field rows protocol 19 narrows ({@link storedOwnFieldRows}); absent when none. */
+  ownFieldRows?: StoredOwnFieldRow[];
 }
 
 /**
@@ -465,7 +468,7 @@ export const VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID = 'permission-view-all-fields-
  */
 export function collectViewAllFieldsReview(
   body: unknown,
-): Array<{ object: string; bits: Array<'viewAllRecords' | 'modifyAllRecords'> }> {
+): Array<Pick<StoredViewAllFieldsReview, 'object' | 'bits' | 'ownFieldRows'>> {
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return [];
   const entry = ALL_CONVERSIONS.find((c) => c.id === VIEW_ALL_FIELDS_REVIEW_CONVERSION_ID);
   if (!entry) {
@@ -500,7 +503,7 @@ export function collectViewAllFieldsReview(
     const bits: Array<'viewAllRecords' | 'modifyAllRecords'> = [];
     if (objectEntry.viewAllRecords === true) bits.push('viewAllRecords');
     if (objectEntry.modifyAllRecords === true) bits.push('modifyAllRecords');
-    return { object, bits };
+    return { object, bits, ...storedOwnFieldRows(body, object) };
   });
 }
 
@@ -633,6 +636,7 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
     );
     for (const r of viewAll) {
       lines.push(`  • permission/${r.name} ${describeScope(r)} — objects entry '${r.object}' (${r.bits.join(', ')})`);
+      lines.push(...formatStoredOwnFieldRows(r));
     }
     lines.push(
       '  Before protocol 19 View All and Modify All also opened every field of the object; they now widen ' +

@@ -282,6 +282,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Participants",
         help: "Who took part in the thread this top-level comment starts (its author, every replier, everyone mentioned) — stamped by the platform, never written by authors"
       },
+      thread_root_id: {
+        label: "Thread Root",
+        help: "The top-level comment this reply belongs to (its own id when it is in no thread; empty on a top-level comment) — stamped by the platform, never written by authors"
+      },
       created_at: {
         label: "Created At"
       },

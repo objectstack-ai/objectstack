@@ -1486,7 +1486,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // The object's colour tile, as the desktop page bar draws it (objectstack#35985).
         icon: <ObjectIconTile icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />,
         title: listTitleOf(objectDef),
+        // objectstack#39086 — the comments icon, before ⋮, opens the view's
+        // threads as a page over the list (`./objectViewComments.tsx`).
         end: (
+            <>
+            {viewComments.phoneButton}
             <ObjectViewMoreMenu
                 description={phoneDescription}
                 importShown={importShown}
@@ -1502,6 +1506,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 ) : undefined}
                 t={t}
             />
+            </>
         ),
     } : null);
 
@@ -1721,6 +1726,8 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 </div>
                 {/* objectstack#39085 — the comments column narrows the list. */}
                 {viewComments.column}
+                {/* objectstack#39086 — the phone's comments page, over the list. */}
+                {viewComments.page}
                 {/* Metadata panel only shows for admin users */}
                 <MetadataPanel
                     open={showDebug && isAdmin}

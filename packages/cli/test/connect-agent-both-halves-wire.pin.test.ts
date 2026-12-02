@@ -275,8 +275,9 @@ describe('#17647 — Connect-an-Agent visibility: BOTH halves, over the wire', (
         // `branding` namespace, offered only where no organization wall stands,
         // and this harness composes platform-objects and the MCP bundle alone.
         expect(allowedIds).toContain('nav_packages');
-        // `group_apps` retired into `group_apps_ai` through `renamedFrom` (#39053).
-        expect(groupChildren(setupAllowed.body?.item, 'group_apps_ai')).toEqual(['nav_packages']);
+        // Apps & AI as this composition serves it: Installed Apps, then AI
+        // Model Service (#39057).
+        expect(groupChildren(setupAllowed.body?.item, 'group_apps_ai')).toEqual(['nav_packages', 'nav_settings_ai']);
         expect(allowedIds).toContain('nav_public_forms');
         // #37087 — the id is Setup's alone now: Studio's entry of the same id
         // is retired with the console page it opened (`developer:public-forms`).

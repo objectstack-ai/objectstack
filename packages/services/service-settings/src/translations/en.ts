@@ -22,7 +22,7 @@ export const en: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'Mail Delivery',
+      title: 'Email Channel',
       description: 'SMTP and transactional email provider configuration.',
       groups: {
         provider: { title: 'Provider', description: 'Choose how this system sends outbound email.' },
@@ -66,6 +66,11 @@ export const en: PlatformTranslationData = {
       },
     },
 
+    // The page's title; every other string still comes from
+    // `manifests/sms.manifest.ts`'s literals (#39057).
+    sms: {
+      title: 'SMS Channel',
+    },
     branding: {
       title: 'Branding',
       description:
@@ -96,7 +101,7 @@ export const en: PlatformTranslationData = {
     },
 
     company: {
-      title: 'Company',
+      title: 'Company Information',
       description: 'Legal entity identity — registered name, address, tax IDs, and primary contact.',
       groups: {
         identity: { title: 'Identity' },
@@ -125,7 +130,7 @@ export const en: PlatformTranslationData = {
     },
 
     localization: {
-      title: 'Localization',
+      title: 'Language & Region',
       description: 'Default timezone, language, country, currency, and fiscal year.',
       groups: {
         region: { title: 'Region' },
@@ -145,7 +150,7 @@ export const en: PlatformTranslationData = {
     },
 
     auth: {
-      title: 'Authentication',
+      title: 'Sign-in Methods',
       description: 'Sign-in, registration, and built-in auth feature controls.',
       groups: {
         email_password: {
@@ -289,7 +294,7 @@ export const en: PlatformTranslationData = {
     },
 
     ai: {
-      title: 'AI & Embedder',
+      title: 'AI Model Service',
       description:
         'LLM provider, model and credentials used by the platform AI service.',
       groups: {
@@ -416,6 +421,11 @@ export const en: PlatformTranslationData = {
       },
     },
 
+    // The page's title; every other string still comes from the literals of
+    // `@objectstack/objectql`'s lifecycle manifest (#39057).
+    lifecycle: {
+      title: 'Data Retention',
+    },
     knowledge: {
       title: 'Knowledge',
       description: 'Vector-store backend for RAG / knowledge sources.',

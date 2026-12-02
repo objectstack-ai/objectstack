@@ -148,6 +148,9 @@ const DEAD_SETUP_NAV_IDS = [
   'nav_packaged_automation',
   'nav_permission_sets',
   'nav_positions',
+  // The "All Settings" entry left the navigation (epic #39050, #39057); its
+  // address still opens the settings hub.
+  'nav_settings_hub',
   'nav_user_preferences',
   'nav_verifications',
 ] as const;

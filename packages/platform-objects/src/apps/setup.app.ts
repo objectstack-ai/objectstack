@@ -58,6 +58,14 @@ export const SETUP_APP: App = {
   // id maps to exactly one group. `group_overview` maps to none: its one entry
   // is the pinned item below, and a contribution into it moves to the top
   // level with the missing-group warning.
+  //
+  // [#39057] Each group that took a retired group over lists that group's
+  // former source-language name in `keywords`, and each locale's former name
+  // sits on that locale's bundle node, so an administrator who searches by the
+  // old group name still finds the group. `group_overview` left no group to
+  // carry its name, so the pinned System Overview entry carries it: its label
+  // contains the former name in most locales; where it does not (zh-CN 总览,
+  // zh-Hant 總覽), the entry's bundle node lists the name in `keywords`.
   navigation: [
     // Pinned at the top, outside every group. Written here because a
     // contribution without `group` is appended at the END of the top level, so
@@ -76,6 +84,7 @@ export const SETUP_APP: App = {
       label: 'Users & Organization',
       icon: 'users',
       renamedFrom: ['group_people_org'],
+      keywords: ['People & Organization'],
       children: [],
     },
     {
@@ -84,6 +93,7 @@ export const SETUP_APP: App = {
       label: 'Access & Sharing',
       icon: 'shield',
       renamedFrom: ['group_access_control'],
+      keywords: ['Access Control'],
       children: [],
     },
     {
@@ -92,6 +102,7 @@ export const SETUP_APP: App = {
       label: 'Apps & AI',
       icon: 'package',
       renamedFrom: ['group_apps'],
+      keywords: ['Apps'],
       children: [],
     },
     {
@@ -103,6 +114,7 @@ export const SETUP_APP: App = {
       // through `renamedFrom` are served to exactly the members they were.
       requiredPermissions: ['manage_platform_settings'],
       renamedFrom: ['group_approvals'],
+      keywords: ['Approvals'],
       children: [],
     },
     {
@@ -121,6 +133,7 @@ export const SETUP_APP: App = {
       // its entry on `view_all_audit_log`). ⛔ A contributor into this slot
       // gates its own entry: the slot does not gate it.
       renamedFrom: ['group_diagnostics'],
+      keywords: ['Diagnostics'],
       children: [],
     },
     {
@@ -130,6 +143,7 @@ export const SETUP_APP: App = {
       icon: 'building-2',
       expanded: false,
       renamedFrom: ['group_configuration'],
+      keywords: ['Configuration'],
       children: [],
     },
     {
@@ -165,6 +179,7 @@ export const SETUP_APP: App = {
       // The gate both retired groups carried.
       requiredPermissions: ['manage_platform_settings'],
       renamedFrom: ['group_integrations', 'group_advanced'],
+      keywords: ['Integrations', 'Advanced'],
       children: [],
     },
   ],

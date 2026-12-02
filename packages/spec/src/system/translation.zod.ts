@@ -1366,10 +1366,12 @@ const appTranslationDataShape = () => ({
        * Per-locale on purpose, which is where it departs from a dataset
        * member's `synonyms` ({@link DATASET_MEMBER_SYNONYMS_NOT_TRANSLATED},
        * matched in every language at once): the card asks that a page's
-       * aliases follow the current locale. Whether a locale's list replaces
-       * the source-language `keywords` or adds to them is the reader's
-       * contract (the command palette card, #39055), not settled here.
-       * Planned: nothing reads it yet.
+       * aliases follow the current locale. A locale's list ADDS to the
+       * entry's source-language `keywords`, never replaces them (seat ruling
+       * 7347779833 (a), #39055): `translateApp` serves the entry with its own
+       * words plus the first list found along the locale chain
+       * (`i18n-nav-keywords.ts` `mergeNavKeywords`), and the command palette
+       * matches the served list.
        */
       keywords: z.array(
         z.string()
@@ -1381,9 +1383,10 @@ const appTranslationDataShape = () => ({
           }),
       ).max(20, { error: () => 'an entry takes at most 20 keywords — keep the words people actually use for it.' })
         .optional().describe(
-          '[PLANNED — not yet read] Search aliases for this navigation entry in this locale: the words a person '
+          'Search aliases for this navigation entry in this locale: the words a person '
           + 'may type to find it, such as its old name after a rename. Each trimmed, non-empty, at most 60 '
-          + 'characters; at most 20. Read by the command palette once it ships.',
+          + 'characters; at most 20. They add to the entry\'s own keywords, never replace them; the command '
+          + 'palette matches both.',
         ),
     })).optional().describe('Navigation group translations keyed by group ID'),
   })).optional().describe('App translations keyed by app name'),

@@ -2758,6 +2758,7 @@ const es = {
       enterApplyTheme: "Aplicar tema",
       enterOpen: "Abrir",
       currentPage: "Página actual",
+      formerName: "Antes {{keyword}}",
       searching: "Buscando…",
       records: "Registros",
       recentRecords: "Visto recientemente",

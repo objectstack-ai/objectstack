@@ -2595,6 +2595,7 @@ const zhHant = {
       enterApplyTheme: '應用主題',
       enterOpen: '開啟',
       currentPage: '當前頁面',
+      formerName: '原名 {{keyword}}',
     },
     ai: {
       pendingDrafts: {

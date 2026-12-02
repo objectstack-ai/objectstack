@@ -6,8 +6,8 @@ import { definePage } from '@objectstack/spec/ui';
  * Invoice Document — the invoice's record page, and a PRINT page: it declares
  * `print`, so the console's Print action prints it through the browser, and
  * `@objectstack/service-print` renders the same page in headless Chromium, as
- * the requesting user, and archives the PDF as a file attached to the invoice
- * (`showcase_invoice` declares `enable: { files: true }` for that).
+ * the requesting user, and answers the PDF itself as a download; nothing is
+ * stored on the invoice.
  *
  * It is the invoice's DEFAULT record page (`isDefault: true`), so the invoice
  * opens on its document. That is this app's choice, not a rule: a record prints

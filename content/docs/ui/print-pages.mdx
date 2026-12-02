@@ -1,7 +1,7 @@
 ---
 title: Print pages — printing a record to a PDF file
 navTitle: Print Pages
-description: Declare print on a record page, then archive a record's PDF as an attachment with the print service, rendered in headless Chromium as the requesting user
+description: Declare print on a record page, then download a record's PDF from the print service, rendered in headless Chromium as the requesting user
 ---
 
 A **print page** is an ordinary page with one more key, `print`. The console
@@ -10,15 +10,16 @@ paper: the sheet size, margins, page numbers and repeated header and footer come
 from the `print` declaration, mapped to print CSS by the console.
 
 `@objectstack/service-print` prints the same page on the server. It renders the
-record's print page in **headless Chromium**, as the requesting user, and
-archives the PDF as a file attached to the record — downloadable from the
-record's attachments, and usable wherever a file is.
+record's print page in **headless Chromium**, as the requesting user, and hands
+the PDF back as a **download**. A print stores nothing: no file, and no
+attachment on the record. Keeping a PDF on the record is a separate, explicit
+act — an upload to the record's attachments, or an action of the app's own.
 
 ## Declare the print page
 
 A print page is a `kind: 'full'` record page whose blocks are all from the
 printable subset (`PRINTABLE_PAGE_COMPONENT_TYPES` in `@objectstack/spec/ui`;
-`os validate` refuses anything else). The record's object must allow files.
+`os validate` refuses anything else).
 
 ```ts
 import { definePage } from '@objectstack/spec/ui';
@@ -35,8 +36,6 @@ export const InvoiceDocumentPage = definePage({
     { name: 'main', components: [{ type: 'record:details' }] },
   ],
 });
-
-// …and on the object: enable: { files: true }
 ```
 
 A record prints on **any record page of its object that declares `print`**, so
@@ -141,11 +140,11 @@ const print = kernel.getService<IPrintService>('print');
 print.status();
 // { state: 'ready', placement: 'local', version: '141.0.7390.37' }
 
-const file = await print.printRecordToFile(
+const printed = await print.printRecordToPdf(
   { app: 'sales', object: 'invoice', recordId: 'inv_1', page: 'invoice_document' },
   context, // the requesting user's execution context
 );
-// { fileId, attachmentId, size, filename: 'INV-0001.pdf' }
+// { pdf: Uint8Array, size, filename: 'INV-0001.pdf', contentType: 'application/pdf' }
 ```
 
 With no `filename`, the PDF is named after the record: its display name — the
@@ -155,25 +154,29 @@ The name is made safe for a file: `/ \ : * ? " < > |` become `_`, control
 characters and runs of whitespace become one space, leading dots are dropped,
 and it is cut to 100 characters. A record with no display value keeps
 `<page>-<recordId>.pdf` (`invoice_document-inv_1.pdf`). A `filename` in the
-request is used exactly as given. Printing a record twice attaches two files
-of the same name; neither replaces the other.
+request is used exactly as given, up to 255 characters; a longer one, or one
+that is not well-formed text (it holds a lone UTF-16 surrogate), is refused
+`VALIDATION_ERROR` / 400 before anything is rendered.
 
 The page is rendered as the requesting user — never as the system — through a
 short-lived session minted for that user and revoked as soon as the print ends,
-whether it succeeded or not. The PDF is archived as theirs: the attachment is
-written under their own permissions, and both the file and the attachment name
-them. A user can never archive a record they could not read, or attach a file
-where they could not attach one by hand.
+whether it succeeded or not. A print asks one permission: the user must be able
+to read the record. A user who may read a record but not edit it prints it as
+anyone else does; a user who cannot read it is refused, and never learns
+whether it exists.
 
 ## Print from the console
 
 `PrintServicePlugin` also mounts one HTTP route on the kernel's HTTP server,
 `POST /api/v1/print/records`, so a user can print the record they are looking
 at. Its JSON body is the same request, `{ app, object, recordId, page,
-filename? }`, and it answers `201` with the stored file,
-`{ fileId, attachmentId, size, filename }`. The print runs as the signed-in
-caller, exactly as an in-process print with their context does, and the file is
-attached once, by the service.
+filename? }`, and it answers `200` with the **PDF itself** as the body:
+`Content-Type: application/pdf`, `Content-Disposition: attachment` naming the
+file (an ASCII `filename=` and the RFC 5987 `filename*=UTF-8''…` form, so a
+name such as `报价单.pdf` survives), and `Cache-Control: no-store`. A browser
+saves it as a download. The print runs as the signed-in caller, exactly as an
+in-process print with their context does. A refusal is the usual JSON error
+envelope.
 
 A kernel that owns no HTTP server, such as an environment's kernel behind a
 shared host, reaches the same route through the runtime dispatcher: it forwards
@@ -185,43 +188,26 @@ the user's language saying the action needs a service this environment does
 not have, never the package name. A `SERVICE_UNAVAILABLE` / 503 keeps the
 route's own sentence, since it can clear on a retry.
 
-Reach it from the console with an ordinary `type: 'api'` action on the object:
-
-```ts
-import { defineAction } from '@objectstack/spec/ui';
-
-export const GenerateInvoicePdf = defineAction({
-  name: 'generate_invoice_pdf',
-  label: 'Generate PDF',
-  objectName: 'invoice',
-  type: 'api',
-  target: '/api/v1/print/records',
-  method: 'POST',
-  recordIdParam: 'recordId',                  // the clicked record's id
-  bodyExtra: { app: 'sales', object: 'invoice', page: 'invoice_document' },
-  locations: ['record_row'],
-  refreshAfter: true,
-});
-```
-
-The route above answers JSON, which the action reads as data. The REST action
-door also carries a file: a route that answers a PDF itself as an attachment
-(`Content-Disposition: attachment`, not JSON) is relayed byte for byte, and the
-console saves it under the name the header gives. The MCP action door does not
-carry a file and answers `502` instead. See
+A declared `type: 'api'` action whose `target` is this route (the clicked
+record's id under `recordIdParam: 'recordId'`, and `app`, `object` and `page`
+in `bodyExtra`) delivers the PDF: the REST action door relays the route's
+answer byte for byte, `Content-Type` and `Content-Disposition` included, and
+the console saves it as a download under the name that header gives. A PDF
+larger than the door's 32 MiB bound is the door's `502`. The MCP action door
+does not carry a file: `run_action` on such an action answers `502`. See
 [Call it over REST](/docs/ui/actions#call-it-over-rest).
 
 The route refuses, before it asks the service anything: an anonymous request
 (`UNAUTHENTICATED` / 401); a sign-in held by an authentication policy (`403` with
 the policy's own code); a request from an **impersonation session** — an
-administrator signed in as the user — (`PERMISSION_DENIED` / 403: a print is
-archived in the user's name, so it is never made for them by someone else); and
+administrator signed in as the user — (`PERMISSION_DENIED` / 403: a print
+signs a session in under the user's name, so it is never made for them by
+someone else); and
 a query parameter or a body field outside the request (`VALIDATION_ERROR` /
 400). Every refusal below then reaches the caller with its own `code` and
 `status`; a 5xx answers with the route's own sentence, and the service's text is
 written to the server log. The route writes no audit row of its own: the print's
-session sign-in and sign-out are recorded as any sign-in is, and the file and
-the attachment name the caller.
+session sign-in and sign-out are recorded as any sign-in is.
 
 ## Refusals
 
@@ -235,15 +221,11 @@ before a session is minted or a browser is started, in this order:
 | 3 | No such page | `RESOURCE_NOT_FOUND` / 404 |
 | 3 | The page is not a record page of the object (`type: 'record'`, that `object`), or declares no `print` | `VALIDATION_ERROR` / 400 |
 | 4 | The record does not exist, or the caller cannot read it | `RECORD_NOT_FOUND` / 404 |
-| 5 | The object does not declare `enable: { files: true }` | `FILES_DISABLED` / 403 |
-| 5 | The caller may not create attachments at all | `PERMISSION_DENIED` / 403 |
-| 5 | The caller may not attach a file to this record (attaching needs edit access to it) | `ATTACHMENT_PARENT_ACCESS` / 403 |
 
 An engine that did not answer its last probe is probed once more only after
-step 5, so no browser is started before every refusal above has had its say.
+step 4, so no browser is started before every refusal above has had its say.
 
-After those, a print can still fail as the render or the archive does: the page
-not rendering within the 30 s budget (`TIMEOUT` / 504), or the archive's own
-refusals, such as a file over the upload size limit (`PAYLOAD_TOO_LARGE` / 413).
+After those, a print can still fail as the render does: the page not rendering
+within the 30 s budget (`TIMEOUT` / 504).
 A failure to end the session afterwards never replaces the print's own outcome;
 it is logged, and the session expires on its own within 60 s.

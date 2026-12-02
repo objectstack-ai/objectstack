@@ -2754,6 +2754,7 @@ const fr = {
       enterApplyTheme: "Appliquer le thème",
       enterOpen: "Ouvrir",
       currentPage: "Page actuelle",
+      formerName: "Anciennement {{keyword}}",
       searching: "Recherche…",
       records: "Enregistrements",
       recentRecords: "Récemment consultés",

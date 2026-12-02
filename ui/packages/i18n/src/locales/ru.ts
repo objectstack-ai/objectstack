@@ -2832,6 +2832,7 @@ const ru = {
       enterApplyTheme: "Применить тему",
       enterOpen: "Открыть",
       currentPage: "Текущая страница",
+      formerName: "Ранее {{keyword}}",
       searching: "Поиск…",
       records: "Записи",
       recentRecords: "Недавно просмотренные",

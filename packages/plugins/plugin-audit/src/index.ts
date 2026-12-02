@@ -131,13 +131,16 @@ export type {
   CommentParentPairBackfillReport,
 } from './comment-parent-pair-backfill.js';
 // The platform-written participant list of a comment thread ("the threads
-// involving me" as one filter), its keeper and its stored-row backfill. The
-// CLI command (`os migrate comment-participants`) drives the backfill.
+// involving me" as one filter) and thread root of each reply (the threads
+// read's grouped count), their keeper and their stored-row backfill. The CLI
+// command (`os migrate comment-participants`) drives the backfill.
 export {
   COMMENT_PARTICIPANTS_COLUMN,
+  COMMENT_THREAD_ROOT_COLUMN,
   installCommentParticipants,
   participantsByThread,
   reconcileCommentThreadParticipants,
+  threadRootByRow,
 } from './comment-participants.js';
 export type {
   CommentParticipantsEngine,

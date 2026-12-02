@@ -2686,6 +2686,7 @@ const ko = {
       enterApplyTheme: "테마 적용",
       enterOpen: "열기",
       currentPage: "현재 페이지",
+      formerName: "이전 이름 {{keyword}}",
       searching: "검색 중…",
       records: "레코드",
       recentRecords: "최근 본 항목",

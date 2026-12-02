@@ -14,7 +14,10 @@
  * title field, the resolved and "involving me" toggles over the stored
  * columns, and the keyset cursor walking every thread exactly once while a
  * comment is posted between pages and while two threads share a creation
- * time.
+ * time; and the reply count and repliers taken from the stored thread root
+ * (a reply three deep counted, the latest three distinct repliers, an orphan
+ * left out) giving the same answer to two users before the backfill (no
+ * reply stamped), half way through it, and after it.
  *
  * The composition with the security service — members with different row
  * scope, a view past the id cap answered in full as one threads statement,
@@ -29,6 +32,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 
 import { AuditPlugin } from './audit-plugin.js';
+import { backfillCommentParticipants } from './comment-participants-backfill.js';
 import { queryCommentThreads } from './comment-threads-query.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -177,5 +181,60 @@ describe('the comment threads read on the real engine and SQLite', () => {
       cursor = answer.nextCursor;
     }
     expect(walked).toEqual([root.a4, ...[tieA, tieB].sort().reverse()]);
+  });
+
+  it('counts a reply three deep, names the latest three distinct repliers and leaves an orphan out — the same for two users before, during and after the backfill', async () => {
+    const key = 'a6';
+    acc[key] = String((await engine.insert(ACCOUNT, { title: 'Account a6', status: 'review' }, { context: SYS })).id);
+    const driver = engine.getDriverForObject(COMMENT) as any;
+    let minute = 0;
+    // Each comment one minute after the last, so "newest" never rests on a tie.
+    const at = async (id: string) => {
+      minute += 1;
+      await driver.update(COMMENT, id, { created_at: `2021-03-01T10:${String(minute).padStart(2, '0')}:00.000Z` });
+      return id;
+    };
+    const top = await at(await post(key, ANN));
+    const r1 = await at(await post(key, BEN, { parent_id: top }));
+    const r2 = await at(await post(key, CAL, { parent_id: r1 }));
+    const r3 = await at(await post(key, DEE, { parent_id: r2 }));
+    const r4 = await at(await post(key, ANN, { parent_id: top }));
+    const r5 = await at(await post(key, BEN, { parent_id: r3 }));
+    // An orphan on the same record: its parent is a comment of another record's discussion.
+    const orphan = await at(
+      String((await engine.insert(COMMENT, { thread_id: `${ACCOUNT}:${acc[key]}`, body: 'lost', parent_id: root.a1 }, { context: SYS })).id),
+    );
+    const replyIds = [r1, r2, r3, r4, r5, orphan];
+    const stored = async (id: string) => (await engine.findOne(COMMENT, { where: { id }, context: SYS })) as Row;
+    expect((await stored(r3)).thread_root_id).toBe(top);
+    expect((await stored(orphan)).thread_root_id).toBe(orphan);
+
+    const filter = [['status', '=', 'review']];
+    const answerFor = async (by: Row) => {
+      const answer = await read(by, { filter });
+      return answer.threads.map((t) => ({ id: String(t.comment.id), replyCount: t.replyCount, repliers: t.repliers.map((r) => r.id) }));
+    };
+    const expected = [{ id: top, replyCount: 5, repliers: ['u_ben', 'u_ann', 'u_dee'] }];
+    expect(await answerFor(ANN)).toEqual(expected);
+    expect(await answerFor(BEN)).toEqual(expected);
+
+    // A database written before the column: no reply stamped. The counts hold.
+    for (const id of replyIds) await driver.update(COMMENT, id, { thread_root_id: null });
+    expect(await answerFor(ANN)).toEqual(expected);
+    expect(await answerFor(BEN)).toEqual(expected);
+
+    // Half way: some replies stamped, some not. The counts hold.
+    await driver.update(COMMENT, r1, { thread_root_id: top });
+    await driver.update(COMMENT, r5, { thread_root_id: top });
+    expect(await answerFor(ANN)).toEqual(expected);
+
+    // After the backfill every reply carries its root, and the answer is the same.
+    const report = await backfillCommentParticipants(engine as any, { info() {}, warn() {} }, { apply: true });
+    expect(report.failures).toBe(0);
+    expect((await stored(r2)).thread_root_id).toBe(top);
+    expect((await stored(r3)).thread_root_id).toBe(top);
+    expect((await stored(orphan)).thread_root_id).toBe(orphan);
+    expect(await answerFor(ANN)).toEqual(expected);
+    expect(await answerFor(BEN)).toEqual(expected);
   });
 });

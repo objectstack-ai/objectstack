@@ -793,7 +793,7 @@ export const ShowcaseTranslationBundle = {
         _actions: {
           showcase_generate_invoice_pdf: {
             label: '生成 PDF',
-            successMessage: 'PDF 已附加到发票。',
+            successMessage: '发票已打印为 PDF。',
           },
         },
       },
