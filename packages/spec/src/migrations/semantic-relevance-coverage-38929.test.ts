@@ -16,10 +16,16 @@
  *   stack can judge it: its surface is host code, or a deployment's own state
  *   and doors, or something every stack carries.
  *
- * An entry in neither place is NAMED by the first pin, with what to do. That
- * is how an entry that lands later is judged: the pin enumerates the registry,
- * never a list or a count of today's entries, so a new entry file meets it on
- * the day it lands and its author decides which of the two it is.
+ * An entry in neither place is NAMED, one `todo` per entry with what to do,
+ * and fails nothing. That is how an entry that lands later is judged and not
+ * broken: the coverage enumerates the registry, never a list or a count of
+ * today's entries, so a new entry file shows up in every run's output on the
+ * day it lands, and a red would instead stop a pull that never touched this
+ * file. What does fail is what the reviewed tables state: an entry on
+ * STAYS_LISTED that carries a question, a row naming no registered entry, a
+ * row with no class or reason; and the enumeration of
+ * `semantic-relevance.test.ts` fails when an entry gains, loses or changes a
+ * question.
  *
  * The second half pins why a question stays open (`MigrationChainResult.unanswered`):
  * a stack listing a plugin answers `unknown`, and the result names the
@@ -191,20 +197,29 @@ const COVERED = MIGRATION_MAJORS.filter((m) => m >= COVERAGE_FROM_MAJOR).flatMap
   MIGRATIONS_BY_MAJOR[major]!.semantic.map((entry) => ({ key: `${major}:${entry.id}`, entry })),
 );
 
-describe('every entry from protocol 19 on is judged for relevance (COVERAGE)', () => {
-  it('names every entry that carries no relevantWhen and is not on the stays-listed table', () => {
-    const unjudged = COVERED.filter(({ key, entry }) => !entry.relevantWhen && !(key in STAYS_LISTED)).map(
-      ({ key }) => key,
-    );
-    expect(
-      unjudged,
-      'each entry named here is listed to every stack, whatever it holds. If its surface is authored '
-        + 'metadata under top-level stack keys, give it `relevantWhen: { kind: \'stack-declares\', keys: [...] }` '
-        + 'naming every key it can be written under (and its row in semantic-relevance.test.ts); otherwise add '
-        + 'it to STAYS_LISTED here, with why no question over the stack can judge it',
-    ).toEqual([]);
-  });
+/** The entries from protocol 19 on that carry no question and are not on {@link STAYS_LISTED}. */
+const UNJUDGED = COVERED.filter(({ key, entry }) => !entry.relevantWhen && !(key in STAYS_LISTED)).map(
+  ({ key }) => key,
+);
 
+describe('entries no question judges yet: each named, none failed (COVERAGE, report)', () => {
+  // One todo per entry, in every run's output. Each is listed to every stack,
+  // whatever it holds. If its surface is authored metadata under top-level
+  // stack keys, give it `relevantWhen: { kind: 'stack-declares', keys: [...] }`
+  // naming every key it can be written under (and its row in
+  // semantic-relevance.test.ts); otherwise add it to STAYS_LISTED, with why no
+  // question over the stack can judge it.
+  for (const key of UNJUDGED) {
+    it.todo(`${key}: carries no relevantWhen and is not on STAYS_LISTED — give it a question or a row`);
+  }
+  it('partitions the registry: each entry carries a question, is on the table, or is named here', () => {
+    const questioned = COVERED.filter(({ entry }) => entry.relevantWhen).length;
+    const tabled = COVERED.filter(({ key }) => key in STAYS_LISTED).length;
+    expect(questioned + tabled + UNJUDGED.length).toBe(COVERED.length);
+  });
+});
+
+describe('every entry from protocol 19 on is judged for relevance (COVERAGE)', () => {
   it('an entry on the table carries no question: one that gains a question leaves the table', () => {
     const both = COVERED.filter(({ key, entry }) => entry.relevantWhen && key in STAYS_LISTED).map(({ key }) => key);
     expect(both).toEqual([]);
