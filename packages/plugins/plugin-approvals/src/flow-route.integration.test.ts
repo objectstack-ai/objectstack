@@ -51,6 +51,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine, AutomationServicePlugin, InMemorySuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -1078,6 +1079,15 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     automation.setSuspendedRunStore(new InMemorySuspendedRunStore());
     svc.attachAutomation(automation as any);
     registerApprovalNode(automation as any, svc, silent);
+    // `delay` finishes after 40 ms: it decides which branch of a fan-out settles first.
+    automation.registerNodeExecutor({
+      type: 'delay',
+      descriptor: defineActionDescriptor({ type: 'delay', version: '1.0.0', name: 'Delay' }),
+      async execute() {
+        await new Promise((r) => setTimeout(r, 40));
+        return { success: true };
+      },
+    } as any);
     for (const flow of flows) automation.registerFlow(flow.name, flow);
     return { svc, automation };
   };
@@ -1098,16 +1108,32 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
   const ranNodes = async (automation: AutomationEngine, runId: string) =>
     ((await automation.getRun(runId))?.steps ?? []).filter((s) => s.status === 'success').map((s) => s.nodeId);
   /** The refused run: failed, every run it started cancelled, nothing left parked. */
+  const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+  /**
+   * The refused run: `failed` with `lead`, every run it started no longer parked.
+   * A fan-out answers at its first pause, so a refusal that arrives after it
+   * fails the run that already answered `paused`: read its record once it
+   * leaves `paused` (3 s at most).
+   */
   const expectRefused = async (automation: AutomationEngine, recordId: string, result: any, lead: string) => {
-    expect(result.success).toBe(false);
-    expect(result.status).toBe('failed');
-    expect(result.error).toContain(lead);
+    let run: any = result;
+    for (let i = 0; i < 300 && run?.status === 'paused'; i++) {
+      await tick();
+      run = await automation.getRun(result.runId);
+    }
+    expect(run?.status).toBe('failed');
+    expect(run?.error).toContain(lead);
     const runs = [...new Set((await requests(recordId)).map((r) => String(r.flow_run_id)))];
     expect(runs.length, 'the requests the run opened before it was refused').toBeGreaterThan(0);
     for (const runId of runs) {
-      expect(await automation.hasSuspendedRun(runId), `run ${runId} is not left parked`).toBe(false);
+      let parked = true;
+      for (let i = 0; i < 300 && parked; i++) {
+        parked = await automation.hasSuspendedRun(runId);
+        if (parked) await tick();
+      }
+      expect(parked, `run ${runId} is not left parked`).toBe(false);
     }
-    return runs;
+    return { runs, error: String(run.error) };
   };
 
   /** One approval, run as the `subflow` / `map` body: the child parks on it. */
@@ -1224,13 +1250,48 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     ],
   });
 
+  /**
+   * The reviewer's M1: `start` fans out to `a_review` and to `x1`, whose
+   * earlier true edge enters `sub` (child parks) before a later true edge to
+   * `s_sync`. `slowApproval` puts a `delay` in front of `a_review`, so the
+   * refusal on `x1`'s side arrives first.
+   */
+  const approvalBesideSequential = (name: string, slowApproval = false) => ({
+    name, label: 'Approval beside a sequential call', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      ...(slowApproval ? [{ id: 'slow', type: 'delay', label: 'Slow' }] : []),
+      step('a_review', 'A', 'u_mgr'),
+      assign('x1'),
+      call('sub'),
+      assign('s_sync'),
+      { id: 'ok', type: 'end', label: 'Ok' },
+      { id: 'no', type: 'end', label: 'Rejected' },
+      { id: 'sub_done', type: 'end', label: 'Sub done' },
+      { id: 'synced', type: 'end', label: 'Synced' },
+    ],
+    edges: [
+      ...(slowApproval
+        ? [{ id: 'm0', source: 'start', target: 'slow' }, { id: 'm1', source: 'slow', target: 'a_review' }]
+        : [{ id: 'm1', source: 'start', target: 'a_review' }]),
+      { id: 'm2', source: 'start', target: 'x1' },
+      { id: 'c1', source: 'x1', target: 'sub', condition: 'true' },
+      { id: 'c2', source: 'x1', target: 's_sync', condition: 'true' },
+      { id: 'm3', source: 'a_review', target: 'ok', label: 'approve' },
+      { id: 'm4', source: 'a_review', target: 'no', label: 'reject' },
+      { id: 'm5', source: 'sub', target: 'sub_done' },
+      { id: 'm6', source: 's_sync', target: 'synced' },
+    ],
+  });
+
   const CONCURRENT = "durable pause on concurrent branches: node 'start' runs its unconditional out-edges together";
 
   it('CONCURRENT, an approval beside a subflow whose child parks: the run fails naming both, and the child run is cancelled', async () => {
     const { automation } = bootEngine(PARKING_CHILD, fanOutToApprovalAndCall('branch_fan_out_subflow'));
     const { record, result } = await execute(automation, 'branch_fan_out_subflow');
-    await expectRefused(automation, record.id, result, CONCURRENT);
-    expect(result.error).toContain("node 'a_review', node 'sub' (sub-flow 'branch_parking_child')");
+    const { error } = await expectRefused(automation, record.id, result, CONCURRENT);
+    expect(error).toContain("node 'a_review'");
+    expect(error).toContain("node 'sub' (sub-flow 'branch_parking_child')");
     const [child] = (await requests(record.id)).filter((r) => r.flow_node_id === 'c_review');
     expect((await automation.getRun(child.flow_run_id))?.status, 'the child run the subflow parked').toBe('cancelled');
   });
@@ -1238,8 +1299,8 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
   it('CONCURRENT, the same through a `map`: refused the same way, the item run cancelled', async () => {
     const { automation } = bootEngine(PARKING_CHILD, fanOutToApprovalAndCall('branch_fan_out_map', 'map'));
     const { record, result } = await execute(automation, 'branch_fan_out_map');
-    await expectRefused(automation, record.id, result, CONCURRENT);
-    expect(result.error).toContain("node 'sub' (sub-flow 'branch_parking_child')");
+    const { error } = await expectRefused(automation, record.id, result, CONCURRENT);
+    expect(error).toContain("node 'sub' (sub-flow 'branch_parking_child')");
     const [child] = (await requests(record.id)).filter((r) => r.flow_node_id === 'c_review');
     expect((await automation.getRun(child.flow_run_id))?.status, 'the item run the map parked').toBe('cancelled');
   });
@@ -1247,28 +1308,52 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
   it('CONCURRENT, two subflows whose children both park: refused naming both, both child runs cancelled', async () => {
     const { automation } = bootEngine(PARKING_CHILD, WAITING_CHILD, fanOutToTwoCalls('branch_fan_out_two_calls'));
     const { record, result } = await execute(automation, 'branch_fan_out_two_calls');
-    const [approvalChild] = await expectRefused(automation, record.id, result, CONCURRENT);
-    expect(result.error).toContain("(sub-flow 'branch_parking_child')");
-    expect(result.error).toContain("(sub-flow 'branch_waiting_child')");
+    const { runs: [approvalChild], error } = await expectRefused(automation, record.id, result, CONCURRENT);
+    expect(error).toContain("(sub-flow 'branch_parking_child')");
+    expect(error).toContain("(sub-flow 'branch_waiting_child')");
     expect((await automation.getRun(approvalChild))?.status, 'the approval child run').toBe('cancelled');
-    const parked = (await automation.listSuspendedRunsDurable()).map((r) => r.flowName);
+    let parked = (await automation.listSuspendedRunsDurable()).map((r) => r.flowName);
+    for (let i = 0; i < 300 && parked.length > 0; i++) {
+      await tick();
+      parked = (await automation.listSuspendedRunsDurable()).map((r) => r.flowName);
+    }
     expect(parked, 'neither child is left parked, the timer child included').toEqual([]);
   });
 
   it('SEQUENTIAL, a true conditioned edge into a subflow whose child parks, before a later true sibling: refused, the sibling named', async () => {
     const { automation } = bootEngine(PARKING_CHILD, callBeforeConditionedSibling('branch_sequential_conditioned'));
     const { record, result } = await execute(automation, 'branch_sequential_conditioned');
-    const [child] = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
-    expect(result.error).toContain("node 'sub' (sub-flow 'branch_parking_child') suspended on that branch");
-    expect(result.error).toContain("edge 'c2' ('x1' → 's_sync')");
+    const { runs: [child], error } = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
+    expect(error).toContain("node 'sub' (sub-flow 'branch_parking_child') suspended on that branch");
+    expect(error).toContain("edge 'c2' ('x1' → 's_sync')");
     expect((await automation.getRun(child))?.status).toBe('cancelled');
   });
 
   it('SEQUENTIAL, an isDefault edge into that subflow beside an unconditional sibling: refused, the sibling named', async () => {
     const { automation } = bootEngine(PARKING_CHILD, defaultCallBesideUnconditional('branch_sequential_default'));
     const { record, result } = await execute(automation, 'branch_sequential_default');
-    await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
-    expect(result.error).toContain("edge 'c2' ('x1' → 's_sync')");
+    const { error } = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
+    expect(error).toContain("edge 'c2' ('x1' → 's_sync')");
+  });
+
+  it.each([
+    ['the approval parks first, the refusal arrives after and fails the parked run', false],
+    ['the refusal arrives first and fails the run at execute; the approval opens after', true],
+  ] as const)('M1, an approval beside `x1`, whose true edge enters the subflow before a later true edge (%s)', async (_order, slowApproval) => {
+    const name = `branch_m1_${slowApproval ? 'refusal_first' : 'approval_first'}`;
+    const { automation } = bootEngine(PARKING_CHILD, approvalBesideSequential(name, slowApproval));
+    const { record, result } = await execute(automation, name);
+    expect(result.status, 'either the run parked on the approval or it failed at once').toMatch(/^(paused|failed)$/);
+    if (slowApproval) expect(result.status).toBe('failed');
+    else expect(result.status).toBe('paused');
+    await tick(80); // the slow approval opens its request in the refusal-first order
+    const { runs, error } = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
+    expect(error).toContain("edge 'c2' ('x1' → 's_sync')");
+    const [child] = (await requests(record.id)).filter((r) => r.flow_node_id === 'c_review');
+    expect((await automation.getRun(child.flow_run_id))?.status, 'the child run the subflow parked').toBe('cancelled');
+    for (const runId of runs) {
+      expect(await ranNodes(automation, runId), 'the later edge never ran').not.toContain('s_sync');
+    }
   });
 
   it('CONTROL: one pausing branch (the subflow) beside a synchronous one parks, and the child\'s decision runs the work after it', async () => {
