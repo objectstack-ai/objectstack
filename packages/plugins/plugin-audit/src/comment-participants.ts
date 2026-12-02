@@ -36,22 +36,40 @@
  *    list — its author, then the people it mentions — and a reply with none,
  *    over whatever the writer sent. The engine's create-side `readonly` strip
  *    leaves `sys_` objects to their own guards, so this assignment is the guard.
- *  - **after a reply is stored** (`afterInsert`), **after an update that names
- *    `mentions`, `parent_id` or `thread_id`** (`afterUpdate`), and **after a
- *    delete** (`afterDelete`): the record's discussion is read again and every
- *    top-level comment whose stored list differs from the rule's answer is
- *    rewritten (and a reply carrying one is cleared). A re-point reconciles the
- *    thread the comment left as well as the one it joined.
+ *  - **after a reply is stored** (`afterInsert`; also after a top-level
+ *    comment a system or `preserveAudit` writer stores, since an import or a
+ *    restore can store a thread's first comment after its replies), **after an
+ *    update that names `mentions`, `parent_id` or `thread_id`** (`afterUpdate`),
+ *    and **after a delete** (`afterDelete`): the record's discussion is read
+ *    again and every top-level comment whose stored list differs from the
+ *    rule's answer is rewritten (and a reply carrying one is cleared). A
+ *    re-point reconciles the thread the comment left as well as the one it
+ *    joined.
  *  - **update** (`beforeUpdate`): a non-system writer's value never lands. The
  *    field is `readonly`, so the engine strips it from an ordinary update and
  *    reports it (`droppedFields`); under `preserveAudit` (a historical import)
- *    the engine keeps a readonly value, so this handler drops it. The
- *    platform's own rewrite is a system write and lands.
+ *    the engine keeps a readonly value, so this handler drops it, unreported.
+ *    The platform's own rewrite is a system write and lands, and so does the
+ *    engine's referential cleanup of a deleted user (`referentialFieldClear`).
  *
  * The rewrite is a single-id system write under `preserveAudit` naming the
- * row's stored `updated_at`, so a reply does not change its thread's
- * `updated_at`, and names nothing but the list: no edit stamp, no re-point, no
- * mention notice. A rewrite that fails leaves a stored list that disagrees
+ * row's `updated_at` as read just before the write, so a reply does not change
+ * its thread's `updated_at`, and names nothing but the list: no edit stamp, no
+ * re-point, no mention notice. Like every system update of `sys_comment`, it
+ * is recorded by the audit writer (a ledger row and an activity row).
+ *
+ * ## Eventually consistent, re-checked
+ *
+ * A reconcile reads, derives, then writes, with no unit around the three. Two
+ * writes to one discussion landing together can interleave: the reconcile that
+ * read first can write after the one that read second, and store a list that
+ * misses the later reply. So the keeper re-reads after any pass that wrote and
+ * goes again until a pass writes nothing, at most
+ * {@link MAX_RECONCILE_PASSES} passes: the slower reconcile's re-check sees
+ * the later reply and puts it back. Between the stale write and its re-check
+ * the stored list can be one reply behind; that is the whole window.
+ *
+ * A rewrite that fails leaves a stored list that disagrees
  * with the thread while the comment write answered success, so it is reported
  * at `error` with the remedy, `os migrate comment-participants --apply`
  * ({@link reconcileCommentThreadParticipants} is that command's step too).
@@ -75,6 +93,9 @@ const PACKAGE_ID = 'com.objectstack.audit';
 
 /** How many `parent_id` hops a reply is followed to its thread's top-level comment — `threadsInvolvingUser`'s. */
 const THREAD_ROOT_MAX_HOPS = 16;
+
+/** How many reconcile passes the keeper runs after one write before it stops (see "Eventually consistent, re-checked"). */
+export const MAX_RECONCILE_PASSES = 3;
 
 /** Rows of one record's discussion read per page. */
 const DISCUSSION_PAGE_SIZE = 1_000;
@@ -214,6 +235,12 @@ async function readDiscussion(engine: Pick<CommentParticipantsEngine, 'find'>, t
   return rows;
 }
 
+/** One comment's `updated_at` as stored now; `fallback` when the row is gone or the read hands back nothing. */
+async function currentUpdatedAt(engine: Pick<CommentParticipantsEngine, 'find'>, id: string, fallback: unknown): Promise<unknown> {
+  const [row] = asRows(await engine.find(COMMENT_OBJECT, { where: { id }, fields: ['id', 'updated_at'], limit: 1, context: SYSTEM_CTX }));
+  return row && idOf(row.id) === id && row.updated_at !== undefined ? row.updated_at : fallback;
+}
+
 /** What reconciling one record's discussion did (or would do). */
 export interface ThreadParticipantsReconciliation {
   /** Top-level comments read. */
@@ -252,15 +279,18 @@ export async function reconcileCommentThreadParticipants(
     try {
       if (typeof engine.update !== 'function') throw new Error('the data engine composed here serves no update');
       // A single-id write, as the platform, in the comment's own
-      // organization. `preserveAudit` with the stored `updated_at` keeps the
-      // row's own timestamp: a derived list is not an edit of the comment.
+      // organization. `preserveAudit` with the row's `updated_at` keeps its
+      // own timestamp: a derived list is not an edit of the comment. The
+      // timestamp is read again right before the write, so an edit that landed
+      // since the discussion was read keeps the `updated_at` it set.
       const organization = idOf(row.organization_id);
+      const updatedAt = await currentUpdatedAt(engine, id, row.updated_at);
       await engine.update(
         COMMENT_OBJECT,
         {
           id,
           [COMMENT_PARTICIPANTS_COLUMN]: want,
-          ...(row.updated_at !== undefined && row.updated_at !== null ? { updated_at: row.updated_at } : {}),
+          ...(updatedAt !== undefined && updatedAt !== null ? { updated_at: updatedAt } : {}),
         },
         { context: organization ? { ...SYSTEM_PRESERVING_CTX, tenantId: organization } : SYSTEM_PRESERVING_CTX },
       );
@@ -321,10 +351,16 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
     if (!declaresParticipants(engine)) return;
     for (const threadId of touchedThreads(ctx)) {
       try {
-        await reconcileCommentThreadParticipants(engine, threadId, {
-          apply: true,
-          onRewriteFailure: (commentId, e) => reportFailure(threadId, commentId, e),
-        });
+        // Re-check after any pass that wrote, until one writes nothing: a
+        // reconcile racing another can store a list one reply behind, and its
+        // own next pass is what catches it.
+        for (let pass = 0; pass < MAX_RECONCILE_PASSES; pass++) {
+          const done = await reconcileCommentThreadParticipants(engine, threadId, {
+            apply: true,
+            onRewriteFailure: (commentId, e) => reportFailure(threadId, commentId, e),
+          });
+          if (done.changed === 0 || done.failures > 0) break;
+        }
       } catch (e) {
         reportFailure(threadId, null, e);
       }
@@ -350,7 +386,10 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
   engine.registerHook(
     'beforeUpdate',
     (ctx: any) => {
-      if (ctx?.session?.isSystem === true) return;
+      // The platform's own rewrite, and the engine's removal of a deleted
+      // user from the list (`referentialFieldClear`, the hook contract's
+      // referential-cleanup marker), land.
+      if (ctx?.session?.isSystem === true || ctx?.referentialFieldClear === true) return;
       const data = ctx?.input?.data;
       if (data && typeof data === 'object' && !Array.isArray(data) && hasOwn(data, COMMENT_PARTICIPANTS_COLUMN)) {
         delete (data as Row)[COMMENT_PARTICIPANTS_COLUMN];
@@ -364,7 +403,12 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
     'afterInsert',
     async (ctx: any) => {
       const row = ctx?.result;
-      if (!row || typeof row !== 'object' || Array.isArray(row) || !isReplyRow(row as Row)) return;
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return;
+      // A reply always; a top-level comment only from a system or
+      // `preserveAudit` writer (an import or a restore can store it after its
+      // replies). A person's new thread has no replies yet.
+      const importing = ctx?.session?.isSystem === true || ctx?.session?.preserveAudit === true;
+      if (!isReplyRow(row as Row) && !importing) return;
       await reconcile(ctx);
     },
     { object: COMMENT_OBJECT, packageId: PACKAGE_ID },

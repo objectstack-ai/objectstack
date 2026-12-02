@@ -80,7 +80,7 @@ describe('participantsByThread — the "involving me" rule, stored per thread', 
 });
 
 /** An engine double holding one discussion's rows; `update` records and applies. */
-function discussionEngine(rows: Row[], opts: { failUpdate?: boolean } = {}) {
+function discussionEngine(rows: Row[], opts: { failUpdate?: boolean; afterUpdate?: (n: number) => void } = {}) {
   const updates: Array<{ data: Row; options: Row }> = [];
   const hooks: Array<{ event: string; handler: (ctx: any) => unknown }> = [];
   return {
@@ -89,6 +89,7 @@ function discussionEngine(rows: Row[], opts: { failUpdate?: boolean } = {}) {
     registerHook: (event: string, handler: (ctx: any) => unknown) => { hooks.push({ event, handler }); },
     find: async (_object: string, query: Row) => {
       const where = (query?.where ?? {}) as Row;
+      if (typeof where.id === 'string') return rows.filter((r) => r.id === where.id).slice(0, 1);
       const threadId = where.thread_id ?? (Array.isArray(where.$and) ? (where.$and[0] as Row)?.thread_id : undefined);
       const matched = threadId === undefined ? rows : rows.filter((r) => r.thread_id === threadId);
       return typeof query?.limit === 'number' ? matched.slice(0, query.limit) : matched;
@@ -98,6 +99,7 @@ function discussionEngine(rows: Row[], opts: { failUpdate?: boolean } = {}) {
       updates.push({ data, options });
       const row = rows.find((r) => r.id === data.id);
       if (row) Object.assign(row, data);
+      opts.afterUpdate?.(updates.length);
     },
   };
 }
@@ -182,6 +184,57 @@ describe('installCommentParticipants — the keeper', () => {
     const [message] = error.mock.calls[0]!;
     expect(message).toContain('comment a');
     expect(message).toContain('os migrate comment-participants --apply');
+  });
+
+  it('re-checks after a pass that wrote: a reply that landed after the read is put back by the next pass', async () => {
+    const rows: Row[] = [
+      { id: 'a', thread_id: T, parent_id: null, author_id: 'u_a', mentions: null, participants: ['u_a'], created_at: '1' },
+      { id: 'a.1', thread_id: T, parent_id: 'a', author_id: 'u_b', mentions: null, participants: null, created_at: '2' },
+    ];
+    // B's reply's write lands; while it runs, C replies (a row the first pass never read).
+    const engine = discussionEngine(rows, {
+      afterUpdate: (n) => {
+        if (n === 1) rows.push({ id: 'a.2', thread_id: T, parent_id: 'a', author_id: 'u_c', mentions: null, participants: null, created_at: '3' });
+      },
+    });
+    installCommentParticipants(engine, { warn: vi.fn() });
+    await handler(engine, 'afterInsert')({ result: rows[1], input: { data: {} } });
+    expect(rows[0]!.participants).toEqual(['u_a', 'u_b', 'u_c']);
+    expect(engine.updates.map((u) => u.data.participants)).toEqual([['u_a', 'u_b'], ['u_a', 'u_b', 'u_c']]);
+  });
+
+  it('writes the updated_at stored at write time, not the one the discussion read saw', async () => {
+    const rows: Row[] = [
+      { id: 'a', thread_id: T, parent_id: null, author_id: 'u_a', mentions: null, participants: null, updated_at: 'T1', created_at: '1' },
+    ];
+    const engine = discussionEngine(rows);
+    const find = engine.find;
+    // An edit lands between the discussion read and the rewrite.
+    engine.find = async (object: string, query: Row) => {
+      const out = await find(object, query);
+      if ((query?.where as Row | undefined)?.thread_id === T) rows[0]!.updated_at = 'T2';
+      return out;
+    };
+    await reconcileCommentThreadParticipants(engine, T, { apply: true });
+    expect(engine.updates.map((u) => u.data.updated_at)).toEqual(['T2']);
+  });
+
+  it('lets the engine\'s referential cleanup of a deleted user through, and reconciles a top-level comment an import stores', async () => {
+    const rows: Row[] = [
+      { id: 'a', thread_id: T, parent_id: null, author_id: 'u_a', mentions: null, participants: null, created_at: '1' },
+      { id: 'a.1', thread_id: T, parent_id: 'a', author_id: 'u_b', mentions: null, participants: null, created_at: '2' },
+    ];
+    const engine = discussionEngine(rows);
+    installCommentParticipants(engine, { warn: vi.fn() });
+    const cleanup: Row = { participants: ['u_a'] };
+    await handler(engine, 'beforeUpdate')({ session: { userId: 'u_x' }, referentialFieldClear: true, input: { data: cleanup } });
+    expect(cleanup).toEqual({ participants: ['u_a'] });
+
+    // A person's new thread reads nothing more; an import's top-level row reconciles its stored replies.
+    await handler(engine, 'afterInsert')({ session: { userId: 'u_a' }, result: rows[0], input: { data: {} } });
+    expect(engine.updates).toHaveLength(0);
+    await handler(engine, 'afterInsert')({ session: { userId: 'u_a', preserveAudit: true }, result: rows[0], input: { data: {} } });
+    expect(rows[0]!.participants).toEqual(['u_a', 'u_b']);
   });
 
   it('an update that names none of mentions, parent_id or thread_id reconciles nothing', async () => {

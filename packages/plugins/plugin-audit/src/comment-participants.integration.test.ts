@@ -153,6 +153,53 @@ describe('sys_comment — a thread stores its participants, and "involving me" i
     expect(await involving(thread, D)).toEqual([]);
   });
 
+  it('a reply moved to another thread of the record, or to another record, leaves the list it left and joins the other', async () => {
+    const thread = await newThread();
+    const x = await post(thread, A);
+    const y = await post(thread, B);
+    const reply = await post(thread, C, { parent_id: x });
+    expect((await read(x)).participants).toEqual(['u_a', 'u_c']);
+
+    await engine.update(COMMENT, { parent_id: y }, { where: { id: reply }, context: SYS });
+    expect((await read(x)).participants).toEqual(['u_a']);
+    expect((await read(y)).participants).toEqual(['u_b', 'u_c']);
+
+    const other = await newThread();
+    const z = await post(other, D);
+    await engine.update(COMMENT, { thread_id: other, parent_id: z }, { where: { id: reply }, context: SYS });
+    expect((await read(y)).participants).toEqual(['u_b']);
+    expect((await read(z)).participants).toEqual(['u_d', 'u_c']);
+  });
+
+  it('deleting a first comment that has replies leaves each orphaned reply as a thread of its own with its own list', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    const reply = await post(thread, B, { parent_id: root, mentions: JSON.stringify(['u_c']) });
+    await engine.delete(COMMENT, { where: { id: root }, context: SYS });
+    // `parent_id` is a default (set_null) lookup: the engine's referential cleanup clears it, and the reply starts a thread.
+    const orphan = await read(reply);
+    expect(orphan.parent_id ?? null).toBeNull();
+    expect(orphan.participants).toEqual(['u_b', 'u_c']);
+    expect(await involving(thread, C)).toEqual([reply]);
+  });
+
+  it('the backfill pages past one page and reconciles every discussion once', async () => {
+    const threads = [await newThread(), await newThread(), await newThread()];
+    const roots: string[] = [];
+    for (const thread of threads) {
+      const root = await post(thread, A);
+      await post(thread, B, { parent_id: root });
+      roots.push(root);
+      await engine.update(COMMENT, { id: root, participants: null }, { context: SYS });
+    }
+    const report = await backfillCommentParticipants(engine as any, silentLogger, { apply: true, pageSize: 1 });
+    expect(report.failures).toBe(0);
+    expect(report.changed).toBeGreaterThanOrEqual(3);
+    for (const root of roots) expect((await read(root)).participants).toEqual(['u_a', 'u_b']);
+    const again = await backfillCommentParticipants(engine as any, silentLogger, { apply: true, pageSize: 1 });
+    expect(again.changed).toBe(0);
+  });
+
   it('the backfill makes threads written before the column findable, and a second run changes nothing', async () => {
     const thread = await newThread();
     const root = await post(thread, A);
