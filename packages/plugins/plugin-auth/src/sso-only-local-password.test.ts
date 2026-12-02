@@ -23,6 +23,7 @@ import {
   type ResetDoorContext,
 } from './sso-only-local-password';
 import { CLOUD_MANAGED_REFUSAL_CODE, CLOUD_MANAGED_REFUSAL_STATUS } from './cloud-managed';
+import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers';
 
 const engineWith = (source: string | null) => ({
   find: async () => [{ id: 'u1', source }],
@@ -119,7 +120,7 @@ describe('resolveResetDoorUserId', () => {
   });
 
   it('names the user of a matching texted code inside its budget, and nobody otherwise', async () => {
-    const id = '+15550100-request-password-reset';
+    const id = phoneResetCodeIdentifier('+15550100');
     const users = { '+15550100': 'u2' };
     const at = (value: string, expiresAt = future()) =>
       ctxFor('/phone-number/reset-password', { phoneNumber: '+15550100', otp: '123456' }, { [id]: { value, expiresAt } }, users);

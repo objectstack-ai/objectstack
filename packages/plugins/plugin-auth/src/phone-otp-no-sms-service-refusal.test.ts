@@ -27,6 +27,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { ErrorCode } from '@objectstack/spec/api';
 import { AuthManager } from './auth-manager';
+import { phoneSignInCodeIdentifier } from './vendor-phone-code-identifiers';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Harness
@@ -181,7 +182,7 @@ const jsonBody = async (response: Response): Promise<Record<string, unknown> | n
 const storedOtpCodes = (engine: MemoryEngine, phone: string = PHONE): string[] =>
   [...engine.tables.values()]
     .flat()
-    .filter((row) => row.identifier === phone && typeof row.value === 'string')
+    .filter((row) => row.identifier === phoneSignInCodeIdentifier(phone) && typeof row.value === 'string')
     .map((row) => String(row.value).split(':')[0])
     .filter(Boolean);
 
