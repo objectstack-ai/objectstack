@@ -610,8 +610,9 @@ describe('[#38894] a target\'s 2xx `Content-Disposition: attachment` answer: the
 
     it('REST: a 204 / 205 under an attachment disposition has no file to relay and answers as without the disposition, never a throw', async () => {
         for (const status of [204, 205]) {
-            const withDisposition = bootFile({ status, headers: [['content-disposition', 'attachment; filename="empty.pdf"']] });
-            const without = bootFile({ status });
+            // A file's own content type, so only the null-body rule keeps it off the relay.
+            const withDisposition = bootFile({ status, headers: [['content-type', 'application/pdf'], ['content-disposition', 'attachment; filename="empty.pdf"']] });
+            const without = bootFile({ status, headers: [['content-type', 'application/pdf']] });
 
             const res: any = await withDisposition.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
             const control: any = await without.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
