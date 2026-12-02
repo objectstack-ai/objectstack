@@ -85,6 +85,12 @@ const FLOWS = [
   flow('fork_fail_side', [step('first', 'approver'), mark('fork'), sub('mid', 'child_slow'), mark('note'), step('second', 'approver2')],
     [edge('start', 'first'), ...decided('first', 'fork'),
       edge('fork', 'mid'), edge('fork', 'note'), edge('note', 'end'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // [#38985 S3] The approval's first step inside a child run: `first`, alone in a subflow body.
+  flow('child_first', [step('first', 'approver')], [edge('start', 'first'), ...decided('first', 'end')]),
+  // The card's fan-out, after a `first` the child run opened and decided.
+  flow('sub_fork_fail_side', [sub('ask', 'child_first'), mark('fork'), sub('mid', 'child_slow'), mark('note'), step('second', 'approver2')],
+    [edge('start', 'ask'), edge('ask', 'fork'),
+      edge('fork', 'mid'), edge('fork', 'note'), edge('note', 'end'), edge('mid', 'second'), ...decided('second', 'end')]),
   // The control with no fan-out: `first`, then `second`.
   flow('chain', [step('first', 'approver'), step('second', 'approver2')],
     [edge('start', 'first'), ...decided('first', 'second'), ...decided('second', 'end')]),
@@ -234,6 +240,32 @@ describe('[#38985] an approval step opens no request on a run that has already e
       });
     }
   }
+
+  it('the decided request was opened by a child run: the step reaches it, and the record ends recalled', async () => {
+    await start('sub_fork_fail_side', 'm_child', 'crm_memo');
+    expect(await steps('m_child')).toEqual(['first:pending']);
+    failNote();
+    await decideFirst('m_child');
+    const firstRaw = (await requestsOn('m_child'))[0];
+    const first = decidedRow(firstRaw);
+    const runId = String(firstRaw.root_run_id);
+    expect(first.status).toBe('approved');
+    expect(String(firstRaw.flow_run_id), 'opened by the child run, not the run that refuses').not.toBe(runId);
+    await loggedTo('m_child', 'second');
+    await sleep(50);
+    const run: any = await automation.getRun(runId);
+
+    expect(run.status).toBe('failed');
+    expect(await steps('m_child'), 'no request row for `second`').toEqual(['first:approved']);
+    expect(decidedRow((await requestsOn('m_child'))[0])).toEqual(first);
+    expect(told('approver2')).toBe(0);
+    expect(await field('m_child'), 'abandoned, never approved').toBe('recalled');
+    expect(await svc.releaseDeadRunRequests()).toEqual({ scanned: 0, released: 0 });
+    expect((await timeline(String(first.id))).filter((t) => t.action === 'recall')).toEqual([{
+      action: 'recall', actor: null,
+      comment: `owning flow run ${runId} is failed: step 'second' opened no request, so the approval was abandoned and the record put back`,
+    }]);
+  });
 
   it('a put-back that fails is said, on the refused step\'s own log line: the record keeps the last decision\'s value', async () => {
     (svc as any).abandonAtRefusedStep = async () => { throw new Error('store down'); };
