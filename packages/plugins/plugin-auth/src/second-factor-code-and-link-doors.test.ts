@@ -550,6 +550,40 @@ describe('the address-change link on /verify-email asks an enrolled account to s
 });
 
 // ───────────────────────────────────────────────────────────────────────────
+describe('the address-change link on a manager with no data engine', () => {
+  it('an enrolled account (read through the vendor adapter), no session: refused 401 UNAUTHENTICATED, the address does not move', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    // No `dataEngine`: the manager runs on better-auth's own in-memory adapter.
+    const manager = new AuthManager({ secret: SECRET, baseUrl: ORIGIN, plugins: { admin: true, twoFactor: true } } as never);
+    const api: any = await manager.getApi();
+    await api.createUser({ body: { email: ENROLLED_EMAIL, name: ENROLLED_EMAIL, password: PASSWORD } });
+    const auth: any = await manager.getAuthContext();
+    const internal = auth.internalAdapter;
+    const userId = String((await internal.findUserByEmail(ENROLLED_EMAIL))?.user?.id);
+    await auth.adapter.update({ model: 'user', where: [{ field: 'id', value: userId }], update: { twoFactorEnabled: true } });
+    // Premise: on this composition the vendor adapter exposes enrollment.
+    expect((await internal.findUserById(userId))?.twoFactorEnabled, 'the vendor adapter reads enrollment').toBe(true);
+    const sessionsBefore = (await internal.listSessions(userId)).length;
+
+    const { createEmailVerificationToken } = await import('better-auth/api');
+    const token = await createEmailVerificationToken(SECRET, ENROLLED_EMAIL, 'moved@example.com', undefined, {
+      requestType: 'change-email-verification',
+      userId,
+    });
+    const res = await manager.handleRequest(
+      new Request(`${BASE}/verify-email?token=${token}`, { method: 'GET', headers: { origin: ORIGIN } }),
+    );
+
+    expect(res.status, await res.clone().text()).toBe(401);
+    expect(((await res.clone().json()) as any).code).toBe('UNAUTHENTICATED');
+    expect((await internal.findUserById(userId))?.email, 'the address does not move').toBe(ENROLLED_EMAIL);
+    expect(res.headers.get('set-auth-token'), 'no bearer token').toBeNull();
+    expect((await internal.listSessions(userId)).length, 'no session was minted').toBe(sessionsBefore);
+  }, 60_000);
+});
+
+// ───────────────────────────────────────────────────────────────────────────
 describe('a door call that issues no new session is not a sign-in', () => {
   it('updatePhoneNumber for a signed-in enrolled account: not challenged, and the session is kept', async () => {
     const rig = await arrange();

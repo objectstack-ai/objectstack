@@ -23,8 +23,11 @@
  * auth secret (HS256), carrying `updateTo` and the bound `userId`. The
  * session is read through the hook-order-independent `resolveActor`, so a
  * bearer caller counts as signed in. Enrollment is `sys_user.two_factor_enabled`;
- * a read of it that fails refuses (an unreadable enrollment is not taken as
- * none). A manager with no data engine does not judge enrollment here.
+ * a manager with no data engine (one on the vendor's own adapter, outside
+ * this plugin) reads the same account through that adapter
+ * (`internalAdapter.findUserById`, `twoFactorEnabled`). A read that fails,
+ * or finds no account, refuses: an unreadable enrollment is not taken as
+ * none.
  */
 
 import type { IDataEngine } from '@objectstack/core';
@@ -73,6 +76,21 @@ async function enrolledInSecondFactor(engine: IDataEngine, userId: string): Prom
 }
 
 /**
+ * Enrollment read through the vendor's own adapter, for a manager with no data
+ * engine. A read that throws, or finds no account, answers `true`.
+ */
+async function enrolledThroughVendorAdapter(ctx: any, userId: string): Promise<boolean> {
+  try {
+    const user = await ctx?.context?.internalAdapter?.findUserById(userId);
+    if (!user) return true;
+    const value = (user as { twoFactorEnabled?: unknown }).twoFactorEnabled;
+    return value === true || value === 1;
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Refuse a change-email link for an account enrolled in a second factor
  * unless the caller is signed in as that account. A no-op on every other
  * path and token, and for the bound account's own session.
@@ -87,10 +105,10 @@ export async function refuseSessionlessChangeEmailLinkForSecondFactor(
   const actor = await this.resolveActor(ctx);
   if (actor && actor.userId === userId) return;
   const engine = this.getDataEngine();
-  // No data engine (an AuthManager on the vendor's own adapter, outside this
-  // plugin): enrollment is not read here and the vendor's answer stands.
-  if (!engine) return;
-  if (!(await enrolledInSecondFactor(engine, userId))) return;
+  const enrolled = engine
+    ? await enrolledInSecondFactor(engine, userId)
+    : await enrolledThroughVendorAdapter(ctx, userId);
+  if (!enrolled) return;
   const { APIError } = await import('better-auth/api');
   throw new APIError('UNAUTHORIZED', { code: 'UNAUTHENTICATED', message: CHANGE_EMAIL_LINK_SIGN_IN_MESSAGE });
 }
