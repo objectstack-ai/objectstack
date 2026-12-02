@@ -30,14 +30,16 @@
  *
  *   - `refresh_token`: nothing is written. A refused refresh leaves every row
  *     as it was, and the same refresh token renews once the ban is lifted.
- *   - `authorization_code`: the provider has already consumed the code, and has
- *     required the session the code was issued under to still exist. The ban
- *     routes end the user's sessions, so a code issued before a ban placed
- *     there is answered by the provider's own session check
- *     (`400 invalid_request`, `session no longer exists`) and never reaches
- *     this callback; this refusal answers a code only while the user's session
- *     survived the ban (a ban written without ending sessions). Either way no
- *     token is minted, and the code is spent: after the ban the client signs
+ *   - `authorization_code`: the provider has required the session the code
+ *     was issued under to still exist. The ban routes end the user's sessions,
+ *     so a code issued before a ban placed there is answered by the provider's
+ *     own session check (`400 invalid_request`, `session no longer exists`)
+ *     and never reaches this callback. Since @better-auth/oauth-provider
+ *     1.7.29 that check runs before the code is consumed, so such a code is
+ *     not spent: it keeps that answer until it expires, and it can never mint,
+ *     because its session row is gone. This refusal answers a code only while
+ *     the user's session survived the ban (a ban written without ending
+ *     sessions). Either way no token is minted: after the ban the client signs
  *     the user in again.
  *
  * Not chosen: a `/oauth2/token` before-hook (it has no user — it would have to

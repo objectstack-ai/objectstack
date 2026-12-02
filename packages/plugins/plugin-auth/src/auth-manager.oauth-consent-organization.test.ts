@@ -521,7 +521,7 @@ describe('a banned user is minted no token at the token endpoint while the ban h
     });
   const UNKNOWN_CODE = 'not-an-issued-code';
 
-  it('a code issued before a ban that ended the user\'s sessions mints no token: the provider\'s session answer, and the code is spent', async () => {
+  it('a code issued before a ban that ended the user\'s sessions mints no token: the provider\'s session answer, before and after the ban is lifted', async () => {
     const server = await bootServer(await captureProviderOptions(), { admin: true });
     const clientId = await registerClient(server);
     const cookie = await signUp(server, 'code.ban.route@acme.example.com');
@@ -538,10 +538,19 @@ describe('a banned user is minted no token at the token endpoint while the ban h
     expect(refused.body).toEqual({ error_description: 'session no longer exists', error: 'invalid_request' });
     expect(server.refreshRows(), 'no refresh family was started').toEqual([]);
 
-    // Spent either way: with the ban lifted, the same code answers as one never issued.
+    // Lifting the ban mints nothing either. Up to @better-auth/oauth-provider
+    // 1.7.12 the code was consumed before the session check, so it then
+    // answered as a code never issued; 1.7.29 checks the code's session first
+    // and consumes the code only on the way to a token, so it keeps answering
+    // that its session no longer exists. The session row is deleted and a
+    // session id is never issued again, so the code cannot reach a token
+    // before it expires.
     row.banned = false;
     row.banExpires = null;
-    expect(await codeAnswer(server, clientId, code)).toEqual(await codeAnswer(server, clientId, UNKNOWN_CODE));
+    const again = await codeAnswer(server, clientId, code);
+    expect(again.status).toBe(400);
+    expect(again.body).toEqual({ error_description: 'session no longer exists', error: 'invalid_request' });
+    expect(server.refreshRows(), 'no refresh family was started').toEqual([]);
   });
 
   it('a code exchanged while a banned user\'s session survived answers as a code never issued, and mints no token', async () => {

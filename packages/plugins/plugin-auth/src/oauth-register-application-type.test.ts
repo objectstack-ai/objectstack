@@ -301,12 +301,13 @@ describe('[#24773] web and native reach the provider as `application_type`', () 
     expect(answer.warnings).toEqual([]);
   });
 
-  it('native + plain http on a non-loopback host: refused (the provider\'s body schema) — 400, nothing stored', async () => {
-    // The provider's `SafeUrlSchema` requires https except on loopback hosts,
-    // for every application type, before its per-type rule runs.
+  it('native + plain http on a non-loopback host: refused (the provider\'s redirect-URI rule) — 400, nothing stored', async () => {
+    // Refused either way; up to @better-auth/oauth-provider 1.7.12 the body
+    // schema's `SafeUrlSchema` refused it with no discriminator, and 1.7.29's
+    // redirect-URI rule now answers first and names `invalid_redirect_uri`.
     const before = (await storedClients()).length;
     const answer = await register({ name: 'Remote Native', redirectURLs: PLAIN_HTTP, type: 'native' });
-    await expectRefused(answer, before, 'body-schema');
+    await expectRefused(answer, before, 'redirect-uri-rule');
     expect(answer.warnings).toEqual([]);
   });
 
