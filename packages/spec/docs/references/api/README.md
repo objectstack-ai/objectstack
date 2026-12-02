@@ -48,6 +48,7 @@ stay there).
 
 - [Ai Answer](ai-answer.md) — `packages/spec/src/api/ai-answer.zod.ts`
 - [App Bundle](app-bundle.md) — `packages/spec/src/api/app-bundle.zod.ts`
+- [Comment Threads](comment-threads.md) — `packages/spec/src/api/comment-threads.zod.ts`
 - [Error Code Ledger](error-code-ledger.md) — `packages/spec/src/api/error-code-ledger.zod.ts`
 - [Misc](misc.md)
 - [Package Api Assembled](package-api-assembled.md) — `packages/spec/src/api/package-api-assembled.zod.ts`
