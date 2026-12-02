@@ -245,21 +245,24 @@ describe('a date field\'s text handed to a call, concatenated or ordered against
     ['value', 'string(record.start_time)', undefined, [], '2026-11-16T01:00:00.000Z'],
     ['value', 'daysBetween(record.start_day, record.end_day)', undefined, [], 4],
     ['value', 'isoDate(today())', undefined, [], evaluated('isoDate(today())')],
-    // Kept as they were: a real fault, and a date field ordered against a text
+    // A real fault keeps its code: text ordered against a Timestamp.
+    ['predicate', 'record.title < today()', 'fail-closed', ['type-mismatch-fail-closed'], 'fault'],
+    // Kept refused, at the same grade: a date field ordered against a text
     // counterpart that is not a literal, which no declared text names — a text
     // field read directly or through a ternary, or text computed by `+`,
-    // `upper`, `string` or `isoDate` (the evaluator compares them string-lex).
-    ['predicate', 'record.title < today()', 'fail-closed', ['type-mismatch-fail-closed'], 'fault'],
-    ['predicate', 'record.title < record.start_time', 'fail-closed', ['type-mismatch-fail-closed'], false],
-    ['predicate', 'record.start_day < (record.flag ? record.title : record.other)', 'fail-closed', ['type-mismatch-fail-closed'], true],
-    ['predicate', '(record.flag ? record.start_day : record.end_day) < record.title', 'fail-closed', ['type-mismatch-fail-closed'], true],
-    ['predicate', "record.start_day < record.title + 'x'", 'fail-closed', ['type-mismatch-fail-closed'], true],
-    ['predicate', 'record.start_day < upper(record.title)', 'fail-closed', ['type-mismatch-fail-closed'], true],
-    ['predicate', 'record.start_day < string(record.amount)', 'fail-closed', ['type-mismatch-fail-closed'], true],
+    // `upper`, `string` or `isoDate`. The evaluator compares them string-lex
+    // and does not fault, so the verdict is served under its own code
+    // (#38959 item 4), never a `type-mismatch*` sentence that says it faults.
+    ['predicate', 'record.title < record.start_time', 'fail-closed', ['date-text-ordering'], false],
+    ['predicate', 'record.start_day < (record.flag ? record.title : record.other)', 'fail-closed', ['date-text-ordering'], true],
+    ['predicate', '(record.flag ? record.start_day : record.end_day) < record.title', 'fail-closed', ['date-text-ordering'], true],
+    ['predicate', "record.start_day < record.title + 'x'", 'fail-closed', ['date-text-ordering'], true],
+    ['predicate', 'record.start_day < upper(record.title)', 'fail-closed', ['date-text-ordering'], true],
+    ['predicate', 'record.start_day < string(record.amount)', 'fail-closed', ['date-text-ordering'], true],
     // '2026-11-16' against today() on the fixed clock, '2026-11-12': string-lex, false.
-    ['predicate', 'record.start_day < isoDate(today())', 'fail-closed', ['type-mismatch-fail-closed'], false],
-    // A macro-bound variable proves nothing on its own: the comparison keeps its verdict.
-    ['predicate', '[record.title].exists(x, record.start_day < x)', 'fail-closed', ['type-mismatch-fail-closed'], true],
+    ['predicate', 'record.start_day < isoDate(today())', 'fail-closed', ['date-text-ordering'], false],
+    // A macro variable is typed as an element of its list (#38959): a text, so the ordering keeps its verdict.
+    ['predicate', '[record.title].exists(x, record.start_day < x)', 'fail-closed', ['date-text-ordering'], true],
   ];
 
   for (const [role, source, outcome, codes, reads] of ROWS) {
@@ -346,10 +349,10 @@ describe('a date field\'s text handed to a call, concatenated or ordered against
       error: { message: expect.stringContaining("no matching overload for 'isoDate(string)'") },
     });
     expect(validateExpression('predicate', '"Due: " + start_time != ""', flattened).warnings).toEqual([]);
-    // A macro-bound variable is `dyn` here: it still proves nothing, so the comparison keeps its verdict.
+    // A macro variable ranging over a text field is a text: the ordering keeps its verdict and its warning grade.
     const withTitle: ExprSchemaHint = { fields: ['title', 'start_time'], fieldTypes: { title: 'text', start_time: 'datetime' } };
     expect(validateExpression('predicate', '[title].exists(x, start_time < x)', withTitle).warnings.map((e) => e.code))
-      .toEqual(['type-mismatch-run-may-fail']);
+      .toEqual(['date-text-ordering']);
   });
 
   it('without field types the check does not run, as before', () => {
@@ -996,8 +999,8 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
     expect(graded('[due_date].exists(d, d > title)')).toEqual(graded('due_date > title'));
     // The inner `map` rebinds `d`: its body reads `[title]`'s element, never the outer date.
     expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(graded('due_date > title'));
-    expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(['error:type-mismatch-run-fails']);
-    expect(graded('[due_date].exists(d, d > title)')).toEqual(['error:type-mismatch-run-fails']);
+    expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(['error:date-text-ordering']);
+    expect(graded('[due_date].exists(d, d > title)')).toEqual(['error:date-text-ordering']);
   });
 
   it('an inner macro rebinding the name reads its own list: a date ordered against a date is not refused', () => {
@@ -1044,11 +1047,13 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
     }
   });
 
-  // [#38959, review S3] The ordering of a date against a text field keeps the
-  // mismatch (#32595) although the run answers it; under `bareNamesUnproven` a
+  // [#38959, review S3] The ordering of a date against a text field keeps its
+  // verdict (#32595) although the run answers it; under `bareNamesUnproven` a
   // named `record.FIELD` read is what makes that an error (#30025). An index
   // read takes no part in that verdict, so it supplies no name there, and each
-  // source keeps the warning it had (item 4 of #38959 leaves the verdict open).
+  // source keeps the warning grade it had. Item 4 of #38959 was ruled (option
+  // A): the verdict stands and is served under its own code,
+  // `date-text-ordering`, whose sentence says the run answers it.
   it('an index read does not name a kept date-against-text ordering: the warning stays under bareNamesUnproven', () => {
     const types = { ...fieldTypes, notes: 'text' };
     const unproven: ExprSchemaHint = { fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails', bareNamesUnproven: true };
@@ -1058,12 +1063,12 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
       "record['due_date'] > record['title'] && record.status == 'open'",
       "record.due_date > title && record['notes'] == 'n'",
     ]) {
-      expect(graded(source, unproven), source).toEqual(['warning:type-mismatch-run-may-fail']);
+      expect(graded(source, unproven), source).toEqual(['warning:date-text-ordering']);
       // The run answers it: a date's text ordered against a text.
       expect(celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...row, record: row, previous: row } }).ok, source).toBe(true);
     }
     // CONTROL: the member spelling names the text read and keeps its standing error.
-    expect(graded('record.due_date > record.title', unproven)).toEqual(['error:type-mismatch-run-fails']);
+    expect(graded('record.due_date > record.title', unproven)).toEqual(['error:date-text-ordering']);
   });
 
   // [#38959, review M1] A flow value envelope's date-text check stands down
@@ -1085,5 +1090,98 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
     expect(envelope('isoDate(record.picked_up_at)').errors.map((e) => e.code)).toEqual(['date-text-call-value-run-may-fail']);
     // CONTROL: the macro alone is no longer refused as a flow condition (the widening).
     expect(check("[record.due_date].exists(d, d > '2026-01-01')")).toEqual({ ok: true, errors: [], warnings: [] });
+  });
+});
+
+/**
+ * [#38959 item 4, ruling option A] A date field ordered against a text
+ * counterpart no declared text names keeps its verdict (#32595) at the grade
+ * every site gave it, under its own code, `date-text-ordering`: the run holds
+ * the date field as its text and answers the comparison as a text comparison,
+ * so the sentence says that, never the `type-mismatch*` sentence that the
+ * expression faults. A real type mismatch keeps its code.
+ */
+describe('a date ordered against a text field is served under its own code, with a true sentence (#38959 item 4)', () => {
+  const fieldTypes = { title: 'text', notes: 'text', due_date: 'date', borrow_date: 'date', picked_up_at: 'datetime' };
+  const fields = Object.keys(fieldTypes);
+  const ROW = { title: 'Dune', notes: 'n', due_date: '2026-11-30', borrow_date: '2026-11-16', picked_up_at: '2026-11-16T09:30:00.000Z' };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+  /** Every site the verdict is given at, with the grade the `type-mismatch*` code there carried for it. */
+  const SITES: ReadonlyArray<readonly [string, ExprSchemaHint, 'error' | 'warning']> = [
+    ['a formula field', { scope: 'record', fields, fieldTypes }, 'warning'],
+    ['a fail-closed rule', { scope: 'record', fields, fieldTypes, faultOutcome: 'fail-closed' }, 'error'],
+    ['an advisory rule', { scope: 'record', fields, fieldTypes, faultOutcome: 'fail-open' }, 'error'],
+    ['a record-triggered flow', { fields, fieldTypes, faultOutcome: 'run-fails' }, 'error'],
+    ['a sweep of the object', { fields, fieldTypes, faultOutcome: 'run-fails', timeRelativeSweep: true }, 'error'],
+    ['a flow with no declared outcome', { fields, fieldTypes }, 'warning'],
+    ['a flow whose bare names are unproven', { fields, fieldTypes, faultOutcome: 'run-fails', bareNamesUnproven: true }, 'error'],
+  ];
+  /** Every code the check answers, errors first, each marked with its grade. */
+  const graded = (source: string, hint: ExprSchemaHint) => {
+    const r = validateExpression('predicate', source, hint);
+    return [...r.errors.map((e) => `error:${e.code}`), ...r.warnings.map((e) => `warning:${e.code}`)];
+  };
+  const only = (source: string, hint: ExprSchemaHint): ExprValidationError => {
+    const r = validateExpression('predicate', source, hint);
+    const all = [...r.errors, ...r.warnings];
+    expect(all, source).toHaveLength(1);
+    return all[0];
+  };
+
+  for (const [source, reversed] of [
+    ['record.due_date > record.title', 'record.title < record.due_date'],
+    ['record.picked_up_at >= record.title', 'record.title <= record.picked_up_at'],
+  ] as const) {
+    it.each(SITES)(`\`${source}\` and \`${reversed}\` at %s: date-text-ordering, at the grade the site gave it`, (_site, hint, grade) => {
+      for (const s of [source, reversed]) expect(graded(s, hint), s).toEqual([`${grade}:date-text-ordering`]);
+    });
+
+    it(`\`${source}\` and \`${reversed}\`: the sentence says what the run does, and the run does it`, () => {
+      for (const s of [source, reversed]) {
+        const e = only(s, SITES[3][1]);
+        expect(e.code).toBe('date-text-ordering');
+        expect(e.params).toMatchObject({ reference: 'record.title' });
+        expect(e.message).toMatch(/^date ordered against text `[^`]+` — `[<>]=?` orders a date field against `record\.title`, which holds text\. /);
+        expect(e.message).toContain('so this comparison evaluates as a text comparison and does not fault');
+        expect(e.message).not.toMatch(/the expression faults|fails the run|evaluates to null/);
+        // The run answers it: it does not fault.
+        expect(run(s), s).toEqual({ ok: true, value: expect.any(Boolean) });
+      }
+    });
+  }
+
+  it('the text comparison is the answer: a date text sorts against the text by spelling', () => {
+    // '2026-11-30' > 'Dune' is false by character ('2' sorts before 'D'), whatever the dates.
+    expect(run('record.due_date > record.title')).toEqual({ ok: true, value: false });
+    expect(run('record.title < record.due_date')).toEqual({ ok: true, value: false });
+    // Only where the text happens to spell a date does that text order agree with the date order.
+    expect(run("record.due_date > record.notes")).toEqual({ ok: true, value: false });
+    expect(celEngine.evaluate({ dialect: 'cel', source: 'record.due_date > record.notes' }, { extra: { record: { ...ROW, notes: '2026-11-01' } } }))
+      .toEqual({ ok: true, value: true });
+    // Both prescriptions check clean at every site and evaluate: the parse compares dates, `string(…)` the texts.
+    for (const [, hint] of SITES) {
+      expect(validateExpression('predicate', 'record.due_date > date(record.title)', hint)).toEqual({ ok: true, errors: [], warnings: [] });
+      expect(validateExpression('predicate', 'string(record.due_date) > record.title', hint)).toEqual({ ok: true, errors: [], warnings: [] });
+    }
+    expect(run('record.due_date > date(record.title)')).toEqual({ ok: true, value: false });
+    expect(celEngine.evaluate({ dialect: 'cel', source: 'record.due_date > date(record.notes)' }, { extra: { record: { ...ROW, notes: '2026-11-01' } } }))
+      .toEqual({ ok: true, value: true });
+    expect(run('string(record.due_date) > record.title')).toEqual({ ok: true, value: false });
+  });
+
+  it.each(SITES)('CONTROL at %s: a real type mismatch keeps its type-mismatch code, and faults', (_site, hint) => {
+    for (const source of ['record.title > 5', 'record.title < today()']) {
+      const [got] = graded(source, hint);
+      expect(got, source).toMatch(/^(?:error|warning):type-mismatch(?:-|$)/);
+      expect(run(source).ok, source).toBe(false);
+    }
+  });
+
+  it.each(SITES)('at %s a date-text fault in the same source is the finding, never the ordering sentence', (_site, hint) => {
+    const source = "record.due_date > record.title && record.due_date - record.borrow_date > duration('1h')";
+    const [got] = graded(source, hint);
+    expect(got, source).toMatch(/^error:date-text-arithmetic(?:-|$)/);
+    // The subtraction faults wherever the ordering holds.
+    expect(celEngine.evaluate({ dialect: 'cel', source }, { extra: { record: { ...ROW, title: '0' } } }).ok).toBe(false);
   });
 });

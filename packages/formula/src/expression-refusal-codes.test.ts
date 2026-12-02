@@ -774,6 +774,51 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'Compare a boolean with `true` / `false`, or use a number field.',
     },
   ],
+  // [#38959 item 4] A date field ordered against a text counterpart (#32595):
+  // the run answers it as a text comparison, so one sentence at every site,
+  // graded by the site — the warning a formula field gives, the error a
+  // record-triggered flow gives — and a counterpart that is no field read
+  // names none.
+  'date-text-ordering': [
+    {
+      produce: () =>
+        onlyWarning('predicate', 'record.due > record.name', { scope: 'record', fieldTypes: { due: 'date', name: 'text' } }),
+      params: { operands: 'google.protobuf.Timestamp > string', operator: '>', reference: 'record.name' },
+      message:
+        'date ordered against text `google.protobuf.Timestamp > string` — `>` orders a date field against ' +
+        '`record.name`, which holds text. The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as ' +
+        'its ISO-8601 instant), so this comparison evaluates as a text comparison and does not fault: it answers ' +
+        'which text sorts first, character by character, not which date is later. To compare dates, parse the text ' +
+        'first with `date(record.name)`, which reads null where the text is not a date. To compare the texts on ' +
+        'purpose, write the date side as `string(…)`.',
+    },
+    {
+      produce: () =>
+        onlyError('predicate', 'name <= due', {
+          scope: 'flattened', fields: ['due', 'name'], fieldTypes: { due: 'date', name: 'text' }, faultOutcome: 'run-fails',
+        }),
+      params: { operands: 'string <= google.protobuf.Timestamp', operator: '<=', reference: 'name' },
+      message:
+        'date ordered against text `string <= google.protobuf.Timestamp` — `<=` orders a date field against ' +
+        '`name`, which holds text. The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as ' +
+        'its ISO-8601 instant), so this comparison evaluates as a text comparison and does not fault: it answers ' +
+        'which text sorts first, character by character, not which date is later. To compare dates, parse the text ' +
+        'first with `date(name)`, which reads null where the text is not a date. To compare the texts on ' +
+        'purpose, write the date side as `string(…)`.',
+    },
+    {
+      produce: () =>
+        onlyWarning('predicate', 'isoDate(today()) < due', { scope: 'flattened', fields: ['due'], fieldTypes: { due: 'date' } }),
+      params: { operands: 'string < google.protobuf.Timestamp', operator: '<' },
+      message:
+        'date ordered against text `string < google.protobuf.Timestamp` — `<` orders a date field against ' +
+        'a text value. The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as ' +
+        'its ISO-8601 instant), so this comparison evaluates as a text comparison and does not fault: it answers ' +
+        'which text sorts first, character by character, not which date is later. To compare dates, parse the text ' +
+        'first with `date(…)`, which reads null where the text is not a date. To compare the texts on ' +
+        'purpose, write the date side as `string(…)`.',
+    },
+  ],
   'field-near-miss': [
     {
       produce: () => onlyWarning('predicate', "stauts == 'x'", { fields: ['status'], objectName: 'deal' }),
@@ -1012,6 +1057,8 @@ const SWEEP_SOURCES: readonly string[] = [
   "timestamp(record.close_date) + duration('24h')",
   'isoDate(close_date) == "2026-01-01"',
   'record.name > 5',
+  // [#38959 item 4] A date field ordered against a text field: `date-text-ordering`.
+  'record.close_date < record.name',
   'record.active + 1 > 5',
   "record.account == 'a1' && record.account.name == 'x'",
   "record.account.owner.name == 'x'",
@@ -1153,8 +1200,8 @@ function refusalKey(said: ExprValidationError): string {
 }
 
 /**
- * The validateExpression sweep's budget. The case is synchronous: 6,144
- * validateExpression calls (3 roles x 128 inputs x 16 schemas), most of the
+ * The validateExpression sweep's budget. The case is synchronous: one
+ * validateExpression call per role x input x schema, most of the
  * time in building a typed CEL environment for each call. Its work is the
  * sweep's breadth, which is the claim, so the breadth stays; only re-judging
  * duplicate refusals was cut (see the case). Readings of the case, in ms:
