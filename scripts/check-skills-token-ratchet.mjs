@@ -940,7 +940,25 @@ export const CEILINGS = new Map([
   // this tree) -> 2669 tokens; the row follows the measurement down, inside the 2670 that ruling
   // record 7168461386 authorises and ruling record 7176941587 keeps.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10676 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2669],
+  // 2669 -> 2696 (the `save_notice` row's translation key, and the gate that judges a grant made
+  // from a flow): RAISED. Raise path: the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). The `save_notice` row of `#### Data Operations` gains
+  // `flows.{flow}.notices.{node_id}.message`, read in the saver's locale; the identity-elevation
+  // bullet of `### Failure routing & runAs` gains the delegated-administration gate, the user it
+  // judges and `granted_by`, and sends only a position or a permission set to a `runAs: 'user'`
+  // flow. PAID DOWN FIRST, each cut keeping its other home: the pointer sentence under `### Flow
+  // Node Types` (the routing table's first row names control-flow nodes and the same file), the
+  // `notify` section's "TypeScript: the same literal" aside (§ Flows: "a JSON block is that
+  // literal"), and "create/update" said twice in the `save_notice` row. NOT a cut: the routing
+  // table's "Routing a new record to a queue or a person" row, the entry's one task-keyed route
+  // to § Assignment rules of `references/examples-flows.md`; and the state-introspection route
+  // stays for the reason the block above gives. Arithmetic in priced bytes (stamp line
+  // excluded), against `main`'s 10676 (headroom 0): the row +72 and the bullet +187, the cuts
+  // -107 and -45, net +107 -> 10783 -> 2696 tokens. The row moves +27, the measured remainder,
+  // pinned AT the measurement. The entry is over the 2670 of ruling record 7168461386 by this
+  // raise and by no more than it.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10783 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2696],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
