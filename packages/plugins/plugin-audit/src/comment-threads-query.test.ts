@@ -6,8 +6,10 @@
  * read gives before the engine is asked, the reads it hands the engine (each
  * one carrying the caller's own context, the planned scope placed in the one
  * threads read), the per-request planning of that scope for two users, the
- * cursor, and the thread assembly (reply count at any depth, latest distinct
- * repliers, record names).
+ * cursor at millisecond precision (the boundary millisecond read again by
+ * id), the statements one page costs, and the thread assembly (reply counts
+ * from the grouped read by stored root plus the unstamped replies placed by
+ * the old walk, latest distinct repliers, record names).
  *
  * The same read on the real engine and SQL driver — one statement for the
  * threads, a view past the id cap answered in full, the comment read gate —
@@ -21,10 +23,11 @@ import { COMMENT_THREADS_DEFAULT_LIMIT, COMMENT_THREADS_MAX_LIMIT } from '@objec
 
 import {
   COMMENT_THREADS_QUERY_ROUTE,
+  assembleThreadExtras,
   decodeThreadsCursor,
   encodeThreadsCursor,
+  instantMs,
   registerCommentThreadsQueryRoute,
-  threadExtras,
   type CommentThreadsEngine,
   type CommentThreadsQueryDeps,
 } from './comment-threads-query.js';
@@ -46,16 +49,40 @@ const BEN = { userId: 'u_ben', positions: ['org_member'], permissions: [] } as a
 interface Recorded {
   plans: Array<{ object: string; target: string; options: any; scope: object }>;
   finds: Array<{ object: string; query: any }>;
+  aggregates: Array<{ object: string; query: any; options: any }>;
+}
+
+/** Which of the read's `sys_comment` finds a query is, by its shape. */
+function kindOf(query: any): 'threads' | 'edge' | 'unstamped' | 'newest' | 'ancestors' | 'other' {
+  const where = query.where ?? {};
+  if (where.parent_id?.$null === true) return 'threads';
+  if (Array.isArray(where.$and) && where.$and[0]?.parent_id?.$null === true) return 'edge';
+  if (where.thread_root_id?.$null === true) return 'unstamped';
+  if (Array.isArray(where.$or) && where.$or[0]?.$and?.[0]?.thread_root_id !== undefined) return 'newest';
+  if (where.id?.$in) return 'ancestors';
+  return 'other';
 }
 
 /**
  * An engine that records every call. `planReadScope` answers a fresh token per
  * call, so a test can tell which call's scope a later read carries. `threads`
- * is what the threads read answers; replies and records come from `replies`
- * and `records`.
+ * is what the threads read answers (`edge` the boundary millisecond's re-read);
+ * `groups` the grouped read; `newest` the candidate repliers' read;
+ * `unstamped` and `ancestors` the unstamped walk; `records` the names read.
  */
-function recordingEngine(opts: { threads?: Row[]; replies?: Row[]; records?: Row[]; planError?: Error } = {}) {
-  const recorded: Recorded = { plans: [], finds: [] };
+function recordingEngine(
+  opts: {
+    threads?: Row[];
+    edge?: Row[];
+    groups?: Row[];
+    newest?: Row[];
+    unstamped?: Row[];
+    ancestors?: Row[];
+    records?: Row[];
+    planError?: Error;
+  } = {},
+) {
+  const recorded: Recorded = { plans: [], finds: [], aggregates: [] };
   const engine: CommentThreadsEngine & { recorded: Recorded } = {
     recorded,
     getSchema: vi.fn((object: string) => SCHEMAS[object]),
@@ -67,9 +94,25 @@ function recordingEngine(opts: { threads?: Row[]; replies?: Row[]; records?: Row
     }),
     find: vi.fn(async (object: string, query: any) => {
       recorded.finds.push({ object, query });
-      if (object === 'sys_comment' && query.where?.parent_id?.$null === true) return (opts.threads ?? []).slice(0, query.limit);
-      if (object === 'sys_comment') return opts.replies ?? [];
-      return opts.records ?? [];
+      if (object !== 'sys_comment') return opts.records ?? [];
+      switch (kindOf(query)) {
+        case 'threads':
+          return (opts.threads ?? []).slice(0, query.limit);
+        case 'edge':
+          return (opts.edge ?? []).slice(0, query.limit);
+        case 'unstamped':
+          return query.where.id?.$gt ? [] : opts.unstamped ?? [];
+        case 'newest':
+          return opts.newest ?? [];
+        case 'ancestors':
+          return (opts.ancestors ?? []).filter((r) => query.where.id.$in.includes(r.id));
+        default:
+          return [];
+      }
+    }),
+    aggregate: vi.fn(async (object: string, query: any, options: any) => {
+      recorded.aggregates.push({ object, query, options });
+      return opts.groups ?? [];
     }),
   };
   return engine;
@@ -382,7 +425,7 @@ describe('the comment threads read — what it hands the engine', () => {
       thread('c2', 'a1', '2026-12-02T10:00:02.000Z'),
       thread('c1', 'a1', '2026-12-02T10:00:01.000Z'),
     ];
-    const engine = recordingEngine({ threads: rows });
+    const engine = recordingEngine({ threads: rows, edge: [rows[1]] });
     const first = await call(as(ANN, engine), { body: { object: ACCOUNT, limit: 2 } });
     expect(first.body.data.threads.map((t: Row) => t.comment.id)).toEqual(['c3', 'c2']);
     expect(decodeThreadsCursor(first.body.data.nextCursor)).toEqual({ createdAt: '2026-12-02T10:00:02.000Z', id: 'c2' });
@@ -391,10 +434,57 @@ describe('the comment threads read — what it hands the engine', () => {
     const second = await call(as(ANN, engine2), { body: { object: ACCOUNT, limit: 2, cursor: first.body.data.nextCursor } });
     expect(second.body.data.nextCursor).toBeNull();
     const [read] = engine2.recorded.finds;
+    // Truncated on both sides: before the millisecond, or in it with a smaller id.
     expect(read.query.where.$or).toEqual([
       { created_at: { $lt: '2026-12-02T10:00:02.000Z' } },
-      { $and: [{ created_at: '2026-12-02T10:00:02.000Z' }, { id: { $lt: 'c2' } }] },
+      {
+        $and: [
+          { created_at: { $gte: '2026-12-02T10:00:02.000Z' } },
+          { created_at: { $lt: '2026-12-02T10:00:02.001Z' } },
+          { id: { $lt: 'c2' } },
+        ],
+      },
     ]);
+    // The last page re-reads no boundary millisecond.
+    expect(engine2.recorded.finds.filter((f) => kindOf(f.query) === 'edge')).toHaveLength(0);
+  });
+
+  it('a full page re-reads its last millisecond by id, so the page and the cursor agree on which of its threads were answered', async () => {
+    // Three threads in one millisecond (microseconds apart on PostgreSQL, read
+    // back alike): the threads read answers them in microsecond order, which is
+    // not id order; the re-read answers them by id, newest id first.
+    const ms = '2026-12-02T10:00:02.000Z';
+    const top = thread('c9', 'a1', '2026-12-02T10:00:05.000Z');
+    const [x, y, z] = [thread('cx', 'a1', ms), thread('cy', 'a1', ms), thread('cz', 'a1', ms)];
+    const engine = recordingEngine({ threads: [top, x, z, y], edge: [z, y, x] });
+    const answer = await call(as(ANN, engine), { body: { object: ACCOUNT, limit: 2 } });
+    expect(answer.body.data.threads.map((t: Row) => t.comment.id)).toEqual(['c9', 'cz']);
+    expect(decodeThreadsCursor(answer.body.data.nextCursor)).toEqual({ createdAt: ms, id: 'cz' });
+
+    const [threads, edge] = engine.recorded.finds.filter((f) => ['threads', 'edge'].includes(kindOf(f.query)));
+    expect(edge.query.context).toBe(ANN);
+    expect(edge.query.where.$and).toEqual([
+      threads.query.where,
+      { created_at: { $gte: ms } },
+      { created_at: { $lt: '2026-12-02T10:00:02.001Z' } },
+    ]);
+    expect(edge.query.orderBy).toEqual([{ field: 'id', order: 'desc' }]);
+    // Room left on the page (1) plus one.
+    expect(edge.query.limit).toBe(2);
+  });
+
+  it('reads a stored instant at the millisecond, whatever the driver spells', () => {
+    const at = Date.parse('2026-12-02T10:00:02.123Z');
+    expect(instantMs('2026-12-02T10:00:02.123Z')).toBe(at);
+    expect(instantMs('2026-12-02T10:00:02.123456Z')).toBe(at);
+    expect(instantMs('2026-12-02 10:00:02.123456+00')).toBe(at);
+    expect(instantMs('2026-12-02 18:00:02.1239+0800')).toBe(at);
+    expect(instantMs('2026-12-02T18:00:02.123+08:00')).toBe(at);
+    expect(instantMs(new Date(at))).toBe(at);
+    expect(instantMs(at)).toBe(at);
+    expect(instantMs('{30_days_ago}')).toBeNull();
+    expect(instantMs('')).toBeNull();
+    expect(instantMs(null)).toBeNull();
   });
 
   it('a Date creation time keys the cursor by its ISO text', () => {
@@ -409,36 +499,144 @@ describe('the comment threads read — what it hands the engine', () => {
     const answer = await call(as(ANN, engine), { body: { object: ACCOUNT } });
     expect(answer.body.data).toEqual({ threads: [], nextCursor: null });
     expect(engine.recorded.finds).toHaveLength(1);
+    expect(engine.recorded.aggregates).toHaveLength(0);
+  });
+
+  it('a backfilled page costs the same statements whatever its reply count: threads, grouped read, newest repliers, unstamped probe, names', async () => {
+    const page = [thread('c2', 'a2', '2026-12-02T10:00:02.000Z'), thread('c1', 'a1', '2026-12-02T10:00:01.000Z')];
+    const groups = [
+      { thread_root_id: 'c1', author_id: 'u_ben', replies: 4_000, latest: '2026-12-02T11:00:00.000Z' },
+      { thread_root_id: 'c1', author_id: 'u_cal', replies: 6_000, latest: '2026-12-02T12:00:00.000Z' },
+    ];
+    const engine = recordingEngine({ threads: page, groups, records: [{ id: 'a1', name: 'Acme' }] });
+    const answer = await call(as(ANN, engine), { body: { object: ACCOUNT } });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.body.data.threads.find((t: Row) => t.comment.id === 'c1').replyCount).toBe(10_000);
+
+    expect(engine.recorded.finds.map((f) => (f.object === 'sys_comment' ? kindOf(f.query) : f.object)).sort()).toEqual(
+      ['account', 'newest', 'threads', 'unstamped'].sort(),
+    );
+    expect(engine.recorded.aggregates).toHaveLength(1);
+    const [agg] = engine.recorded.aggregates;
+    expect(agg.options.context).toBe(ANN);
+    expect(agg.query).toEqual({
+      where: { object_name: ACCOUNT, record_id: { $in: ['a2', 'a1'] }, thread_root_id: { $in: ['c2', 'c1'] } },
+      groupBy: ['thread_root_id', 'author_id'],
+      aggregations: [
+        { function: 'count', field: 'id', alias: 'replies' },
+        { function: 'max', field: 'created_at', alias: 'latest' },
+      ],
+    });
+    // The newest reply of each candidate author, in the millisecond its group named.
+    const newest = engine.recorded.finds.find((f) => kindOf(f.query) === 'newest')!;
+    expect(newest.query.where.$or).toContainEqual({
+      $and: [
+        { thread_root_id: 'c1' },
+        { author_id: 'u_cal' },
+        { created_at: { $gte: '2026-12-02T12:00:00.000Z' } },
+        { created_at: { $lt: '2026-12-02T12:00:00.001Z' } },
+      ],
+    });
+    const unstamped = engine.recorded.finds.find((f) => kindOf(f.query) === 'unstamped')!;
+    expect(unstamped.query.where).toEqual({
+      object_name: ACCOUNT,
+      record_id: { $in: ['a2', 'a1'] },
+      parent_id: { $null: false },
+      thread_root_id: { $null: true },
+    });
+    for (const f of engine.recorded.finds) expect(f.query.context, f.object).toBe(ANN);
+  });
+
+  it('no engine that serves a grouped read is 503 SERVICE_UNAVAILABLE', async () => {
+    const engine = recordingEngine() as any;
+    delete engine.aggregate;
+    const answer = await call(as(ANN, engine), { body: { object: ACCOUNT } });
+    expect(answer.status).toBe(503);
+    expect(answer.body.error.code).toBe('SERVICE_UNAVAILABLE');
+    expect(engine.recorded.finds).toHaveLength(0);
   });
 });
 
 describe('the comment threads read — the thread assembly', () => {
-  it('counts replies at any depth, names the latest three distinct repliers newest first, and leaves an orphan out', () => {
-    const roots = [thread('t1', 'a1', '2026-12-02T09:00:00.000Z'), thread('t2', 'a2', '2026-12-02T09:00:00.000Z')];
-    // Newest first, as the replies read orders them.
-    const replies: Row[] = [
-      { id: 'r6', parent_id: 'r1', author_id: 'u_dee', author_name: 'Dee', author_avatar_url: null },
-      { id: 'r5', parent_id: 'r2', author_id: 'u_cal', author_name: 'Cal', author_avatar_url: 'https://x/c.png' },
-      { id: 'r4', parent_id: 't1', author_id: 'u_dee', author_name: 'Dee', author_avatar_url: null },
-      { id: 'r3', parent_id: 't1', author_id: 'u_eve', author_name: '', author_avatar_url: '' },
-      { id: 'r2', parent_id: 't1', author_id: 'u_ben', author_name: 'Ben', author_avatar_url: null },
-      { id: 'r1', parent_id: 't1', author_id: 'u_ann', author_name: 'Ann', author_avatar_url: null },
-      { id: 'rx', parent_id: 'gone', author_id: 'u_zed', author_name: 'Zed', author_avatar_url: null },
+  it('counts the grouped stamped replies plus the unstamped ones, and names the latest three distinct repliers newest first', () => {
+    const reply = (id: string, rootId: string, author: string, at: string, extra: Row = {}) => ({
+      rootId,
+      row: { id, author_id: author, author_name: author.slice(2), author_avatar_url: null, created_at: at, ...extra },
+    });
+    const groups = [
+      { rootId: 't1', authorId: 'u_ann', count: 2, latestMs: Date.parse('2026-12-02T09:01:00.000Z') },
+      { rootId: 't1', authorId: 'u_dee', count: 1, latestMs: Date.parse('2026-12-02T09:05:00.000Z') },
+      { rootId: 'elsewhere', authorId: 'u_zed', count: 9, latestMs: Date.parse('2026-12-02T09:09:00.000Z') },
     ];
-    const extras = threadExtras(roots, replies);
+    const newest = [
+      reply('r4', 't1', 'u_dee', '2026-12-02T09:05:00.000Z'),
+      reply('r1', 't1', 'u_ann', '2026-12-02T09:01:00.000Z'),
+    ];
+    const unstamped = [
+      reply('r5', 't1', 'u_cal', '2026-12-02T09:06:00.000Z', { author_avatar_url: 'https://x/c.png' }),
+      reply('r3', 't1', 'u_eve', '2026-12-02T09:03:00.000Z', { author_name: '', author_avatar_url: '' }),
+      reply('r6', 't1', 'u_dee', '2026-12-02T09:04:00.000Z'),
+    ];
+    const extras = assembleThreadExtras(['t1', 't2'], groups, newest, unstamped);
     expect(extras.get('t1')?.count).toBe(6);
     expect(extras.get('t1')?.repliers).toEqual([
-      { id: 'u_dee', name: 'Dee', avatarUrl: null },
-      { id: 'u_cal', name: 'Cal', avatarUrl: 'https://x/c.png' },
+      { id: 'u_cal', name: 'cal', avatarUrl: 'https://x/c.png' },
+      { id: 'u_dee', name: 'dee', avatarUrl: null },
       { id: 'u_eve', name: null, avatarUrl: null },
     ]);
     expect(extras.get('t2')).toEqual({ count: 0, repliers: [] });
+    expect(extras.has('elsewhere')).toBe(false);
+  });
+
+  it('an unstamped reply is placed by following parent_id within its discussion, ancestors read a level at a time; an orphan and a reply past the bound count nowhere', async () => {
+    const D = 'account:a1';
+    const at = '2026-12-02T09:00:00.000Z';
+    const r = (id: string, parent: string | null, extra: Row = {}) => ({
+      id,
+      parent_id: parent,
+      thread_id: D,
+      author_id: `u_${id}`,
+      author_name: id,
+      created_at: at,
+      ...extra,
+    });
+    // r3 is three deep under c1 through two stamped ancestors (read as
+    // ancestors); rx's parent is gone; ro's parent is on another discussion;
+    // deep16 is 16 levels under c1 (in no thread).
+    const chain: Row[] = [];
+    let parent = 'c1';
+    for (let depth = 1; depth <= 15; depth++) {
+      chain.push(r(`d${depth}`, parent, { thread_root_id: 'c1' }));
+      parent = `d${depth}`;
+    }
+    const engine = recordingEngine({
+      threads: [thread('c1', 'a1', at, { thread_id: D })],
+      unstamped: [r('r3', 's2'), r('rx', 'gone'), r('ro', 'other'), r('deep16', 'd15')],
+      ancestors: [
+        r('s2', 's1', { thread_root_id: 'c1' }),
+        r('s1', 'c1', { thread_root_id: 'c1' }),
+        { id: 'c1', parent_id: null, thread_id: D },
+        { id: 'other', parent_id: null, thread_id: 'account:a2' },
+        ...chain,
+      ],
+    });
+    const answer = await call(as(ANN, engine), { body: { object: ACCOUNT } });
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    const [c1] = answer.body.data.threads;
+    expect(c1.replyCount).toBe(1);
+    expect(c1.repliers.map((x: Row) => x.id)).toEqual(['u_r3']);
+    const ancestorReads = engine.recorded.finds.filter((f) => kindOf(f.query) === 'ancestors');
+    expect(ancestorReads.length).toBeLessThanOrEqual(16);
+    for (const f of ancestorReads) expect(f.query.context).toBe(ANN);
   });
 
   it('each thread carries the record id and its display name, read as the caller; a record not read falls to the floor', async () => {
     const engine = recordingEngine({
       threads: [thread('c2', 'a2', '2026-12-02T10:00:02.000Z'), thread('c1', 'a1', '2026-12-02T10:00:01.000Z')],
-      replies: [{ id: 'r1', parent_id: 'c1', author_id: 'u_ben', author_name: 'Ben', author_avatar_url: null }],
+      groups: [{ thread_root_id: 'c1', author_id: 'u_ben', replies: 1, latest: '2026-12-02T10:30:00.000Z' }],
+      newest: [
+        { id: 'r1', parent_id: 'c1', thread_root_id: 'c1', author_id: 'u_ben', author_name: 'Ben', author_avatar_url: null, created_at: '2026-12-02T10:30:00.000Z' },
+      ],
       records: [{ id: 'a1', name: 'Acme' }],
     });
     const answer = await call(as(ANN, engine), { body: { object: ACCOUNT } });
@@ -450,8 +648,17 @@ describe('the comment threads read — the thread assembly', () => {
     const namesRead = engine.recorded.finds.find((f) => f.object === ACCOUNT);
     expect(namesRead?.query.where).toEqual({ id: { $in: ['a2', 'a1'] } });
     expect(namesRead?.query.fields).toEqual(['id', 'name']);
-    const repliesRead = engine.recorded.finds.find((f) => f.object === 'sys_comment' && f.query.where?.parent_id?.$null === false);
-    expect(repliesRead?.query.where).toMatchObject({ object_name: ACCOUNT, record_id: { $in: ['a2', 'a1'] } });
-    expect(repliesRead?.query.fields).toEqual(['id', 'parent_id', 'author_id', 'author_name', 'author_avatar_url', 'created_at']);
+    const newestRead = engine.recorded.finds.find((f) => kindOf(f.query) === 'newest');
+    expect(newestRead?.query.where).toMatchObject({ object_name: ACCOUNT, record_id: { $in: ['a2', 'a1'] } });
+    expect(newestRead?.query.fields).toEqual([
+      'id',
+      'parent_id',
+      'thread_id',
+      'thread_root_id',
+      'author_id',
+      'author_name',
+      'author_avatar_url',
+      'created_at',
+    ]);
   });
 });
