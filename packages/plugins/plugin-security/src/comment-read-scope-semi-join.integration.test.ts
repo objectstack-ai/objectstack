@@ -415,6 +415,7 @@ for (const cell of CELLS) {
         expect(err?.code).toBe('INVALID_FILTER');
       });
 
+      // Declared timeout: the 1,005-row insert is ~2.4 s on an idle box but overran the 5 s default on a loaded merge-group shard.
       it('no cap on the planned path: more than 1,000 matching parents, one statement, the comment on the last one is found', async () => {
         const bulk = Array.from({ length: 1005 }, (_, i) => ({ id: `acc_bulk_${String(i).padStart(4, '0')}`, name: `bulk ${i}`, region: 'NA', status: 'bulk', secret: 'x' }));
         await ql.insert(ACCOUNT, bulk, { context: SYS } as any);
@@ -431,7 +432,7 @@ for (const cell of CELLS) {
         for (const where of planned.commentWheres) expect(inComparands(where)).not.toContain('list');
         // CONTROL the two-step route reads all 1,005 ids first, and lands on the same row.
         expect(await viaTwoStep(as[BOB], { status: 'bulk' })).toEqual([String(row.id)]);
-      });
+      }, 30_000);
     },
   );
 }
