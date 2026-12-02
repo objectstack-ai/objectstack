@@ -33,9 +33,10 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   assertProtocolCompat,
@@ -45,14 +46,38 @@ import {
   type ProtocolIncompatibleAnswer,
 } from '@objectstack/metadata-core';
 import { PROTOCOL_VERSION } from '@objectstack/spec/kernel';
-import { childEnv } from '../../test/helpers/serve-process.js';
-import { defineStackSource, linkSpec } from '../../test/helpers/define-stack-fixture.js';
 import { findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const CLI = resolve(HERE, '../../bin/run-dev.js');
 /** A cold spawn of the CLI source entry runs well past vitest's 5 s default. */
 const SPAWN_TIMEOUT_MS = 120_000;
+
+/**
+ * The `test/helpers/define-stack-fixture.ts` spelling of a fixture project —
+ * a `defineStack` config with `@objectstack/spec` linked beside it — local
+ * here because this file lives under `src/`, outside the test helpers'
+ * tsconfig root (the reason `validate-json-strict-exit.e2e.test.ts` gives).
+ */
+const SPEC_PACKAGE_ROOT = dirname(createRequire(import.meta.url).resolve('@objectstack/spec/package.json'));
+function writeFixture(dir: string, value: unknown): void {
+  writeFileSync(
+    join(dir, 'objectstack.config.ts'),
+    `import { defineStack } from '@objectstack/spec';\n\nexport default defineStack(${JSON.stringify(value, null, 2)});\n`,
+  );
+  mkdirSync(join(dir, 'node_modules', '@objectstack'), { recursive: true });
+  symlinkSync(SPEC_PACKAGE_ROOT, join(dir, 'node_modules', '@objectstack', 'spec'), 'dir');
+}
+
+/** This process's environment for a child, minus the families `test/helpers/serve-process.ts` strips. */
+function childEnv(): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (key === 'TEST' || key === 'VITEST' || key.startsWith('VITEST_') || key === 'NODE_PATH') continue;
+    env[key] = value;
+  }
+  return { ...env, NO_COLOR: '1' };
+}
 
 interface Run {
   code: number;
@@ -65,7 +90,7 @@ function runCli(args: string[], cwd: string): Promise<Run> {
     execFile(
       process.execPath,
       [CLI, ...args],
-      { cwd, maxBuffer: 16 * 1024 * 1024, env: childEnv({ NO_COLOR: '1' }) },
+      { cwd, maxBuffer: 16 * 1024 * 1024, env: childEnv() },
       (err, stdout, stderr) => {
         resolvePromise({
           code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0,
@@ -129,8 +154,7 @@ beforeAll(async () => {
   const make = (label: string, range: string) => {
     const dir = join(root, label);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'objectstack.config.ts'), defineStackSource(stack(range)));
-    linkSpec(dir);
+    writeFixture(dir, stack(range));
     return dir;
   };
   const refused = make('refused', REFUSED);
