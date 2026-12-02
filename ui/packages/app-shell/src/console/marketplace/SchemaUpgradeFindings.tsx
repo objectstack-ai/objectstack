@@ -11,27 +11,32 @@
  * sentence. `idle` and `none` draw nothing; `unreadable` says the changes
  * could not be read, never that there are none. After a refusal the line that
  * says so names only what the dialog shows: the list, the read in flight, or
- * that the changes could not be read.
+ * that the changes could not be read. That line names who asked: the control
+ * plane (a hosted install, relayed or not), or this runtime (`door: 'runtime'`,
+ * the install-local door, which refuses on its own).
  */
 
 import { AlertTriangle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { schemaUpgradeFindingText, type SchemaUpgradePlanView } from './schemaUpgradePlan.js';
 
-export function SchemaUpgradeFindings({ plan, refused = false }: {
+export function SchemaUpgradeFindings({ plan, refused = false, door = 'controlPlane' }: {
   plan: SchemaUpgradePlanView;
   /** The install was refused for want of this confirmation: say so, in words true of what the dialog can show. */
   refused?: boolean;
+  /** Who refused: the control plane (default), or this runtime's install-local door. */
+  door?: 'controlPlane' | 'runtime';
 }) {
   const { t } = useObjectTranslation();
 
+  const local = door === 'runtime';
   const refusal = refused ? (
     <p role="alert" className="text-sm text-destructive" data-testid="schema-upgrade-refused">
       {t(plan.status === 'confirm'
-        ? 'marketplace.install.schemaUpgrade.refusedListed'
+        ? (local ? 'marketplace.install.schemaUpgrade.refusedListedLocal' : 'marketplace.install.schemaUpgrade.refusedListed')
         : plan.status === 'loading'
           ? 'marketplace.install.schemaUpgrade.refusedReading'
-          : 'marketplace.install.schemaUpgrade.refusedUnreadable')}
+          : (local ? 'marketplace.install.schemaUpgrade.refusedUnreadableLocal' : 'marketplace.install.schemaUpgrade.refusedUnreadable'))}
     </p>
   ) : null;
 

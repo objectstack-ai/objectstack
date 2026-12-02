@@ -495,9 +495,10 @@ export async function installPackage(input: {
   targetNamespace?: string;
   /**
    * The schema upgrade verdict's finding-set token (`schemaUpgradePlan.ts`),
-   * sent as `confirm_schema_upgrade` on the control-plane door only, and only
-   * when set: it confirms exactly the findings the dialog showed. Absent, the
-   * request is the one every install sent before it.
+   * sent as `confirm_schema_upgrade` on both doors (the tenant-runtime door
+   * forwards it to the control plane, objectstack#39149), and only when set:
+   * it confirms exactly the findings the dialog showed. Absent, the request is
+   * the one every install sent before it.
    */
   confirmSchemaUpgrade?: string;
 }): Promise<InstallResponse> {
@@ -531,6 +532,7 @@ export async function installPackage(input: {
         seed_sample_data: !!input.seedSampleData,
         ...withMode,
         ...withNamespace,
+        ...withConfirm,
       }),
     }).finally(forgetPackageListReads);
     let payload: any = null;
@@ -541,7 +543,9 @@ export async function installPackage(input: {
       (err as any).code = code;
       (err as any).status = res.status;
       // The refusal's facts ride along, as on install-local: the page draws
-      // `DEPENDENCY_MISSING` from them (`dependencyMissing.ts`).
+      // `DEPENDENCY_MISSING` from them (`dependencyMissing.ts`), and a schema
+      // upgrade refusal's findings and token, which the door relays as the
+      // control plane answered them (`schemaUpgradePlan.ts`).
       if (payload?.error?.details !== undefined) (err as any).details = payload.error.details;
       throw err;
     }
@@ -1138,21 +1142,29 @@ export async function listOrgPackages(): Promise<OrgPackagesResult> {
  * The first overload is the door's own rule for a request that names no mode:
  * it installs managed and answers the managed shape, as every install did
  * before the mode existed.
+ *
+ * `confirmSchemaUpgrade` is the finding-set token of the door's own
+ * `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` refusal (`schemaUpgradeRefusalOf`),
+ * sent only when set: it confirms exactly the findings that refusal listed
+ * (objectstack#39149). Absent, the request is the one every install sent.
  */
 export function installLocal(input: {
   packageId: string;
   versionId?: string;
   installMode?: undefined;
+  confirmSchemaUpgrade?: string;
 }): Promise<LocalManagedInstallResult>;
 export function installLocal(input: {
   packageId: string;
   versionId?: string;
   installMode?: LocalInstallMode;
+  confirmSchemaUpgrade?: string;
 }): Promise<LocalInstallResult>;
 export async function installLocal(input: {
   packageId: string;
   versionId?: string;
   installMode?: LocalInstallMode;
+  confirmSchemaUpgrade?: string;
 }): Promise<LocalInstallResult> {
   // objectstack#29119 — an install changes this environment's package list.
   const res = await serverFetch(`${API_BASE}/install-local`, {
@@ -1163,6 +1175,7 @@ export async function installLocal(input: {
       packageId: input.packageId,
       ...(input.versionId ? { versionId: input.versionId } : {}),
       ...(input.installMode ? { installMode: input.installMode } : {}),
+      ...(input.confirmSchemaUpgrade ? { confirmSchemaUpgrade: input.confirmSchemaUpgrade } : {}),
     }),
   }).finally(forgetPackageListReads);
   let payload: any = null;
@@ -1173,7 +1186,8 @@ export async function installLocal(input: {
     (err as any).code = code;
     (err as any).status = res.status;
     // The refusal's facts ride along for a page that draws them — the
-    // `DEPENDENCY_MISSING` entries (ADR-0141 D2, `dependencyMissing.ts`).
+    // `DEPENDENCY_MISSING` entries (ADR-0141 D2, `dependencyMissing.ts`), and
+    // a schema upgrade refusal's findings and token (`schemaUpgradePlan.ts`).
     if (payload?.error?.details !== undefined) (err as any).details = payload.error.details;
     throw err;
   }

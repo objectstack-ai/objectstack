@@ -124,7 +124,7 @@ import { readTargetNamespaceRefusal } from './targetNamespaceRefusal.js';
 import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { effectiveSolutionType, readListingTaxonomy } from './marketplaceTaxonomy.js';
 import { DetailLanguagesGroup } from './MarketplaceLanguages.js';
-import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan } from './schemaUpgradePlan.js';
+import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan, type SchemaUpgradeReading } from './schemaUpgradePlan.js';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 
 /**
@@ -360,6 +360,13 @@ function MarketplacePackagePageBody() {
   // = still reading. The confirm in front of a local Install draws it.
   const [previewRead, setPreviewRead] = useState<{ packageId: string; preview: InstallPreview | null } | null>(null);
   const [confirmLocalOpen, setConfirmLocalOpen] = useState(false);
+  // objectstack#39149 — a local install the runtime refused for want of a
+  // schema upgrade confirmation, kept with its package: the refusal's own
+  // findings and token, or `unreadable` when it carried none. The confirm in
+  // front of the local Install draws them, and its button then sends the
+  // token. Opening that confirm from the page starts over.
+  const [localSchemaRefusal, setLocalSchemaRefusal] = useState<{ packageId: string; plan: SchemaUpgradeReading } | null>(null);
+  const localSchemaPlan = localSchemaRefusal && localSchemaRefusal.packageId === packageId ? localSchemaRefusal.plan : null;
   // objectstack#31542 — the platform-object acknowledgment is given for one
   // opening: however a surface closes (its own Close button included, which
   // bypasses `onOpenChange`), the next opening asks again.
@@ -456,15 +463,19 @@ function MarketplacePackagePageBody() {
   // The schema upgrade verdict of a hosted install into an environment that
   // already holds the package (`schemaUpgradePlan.ts`): read on the
   // control-plane door while the dialog can still install, its findings
-  // drawn in the dialog and its token sent with the install.
+  // drawn in the dialog and its token sent with the install. The
+  // tenant-runtime door (a cloud base) serves no plan route: there only the
+  // refusal it relays shows findings, and the next click sends their token
+  // (objectstack#39149).
   const pickedEnvHoldsPackage = getRuntimeConfig().defaultEnvironmentId && selectedEnv === getRuntimeConfig().defaultEnvironmentId
     ? cloudInstall !== null
     : !!envInstallMap[selectedEnv];
   const schemaUpgrade = useSchemaUpgradePlan({
     packageId,
     environmentId: selectedEnv,
-    active: installOpen && !getCloudBase() && !envsError && installResult?.ok !== true && deploy === null,
+    active: installOpen && !envsError && installResult?.ok !== true && deploy === null,
     installed: pickedEnvHoldsPackage,
+    readable: !getCloudBase(),
   });
   const schemaUpgradePlan = schemaUpgrade.plan;
   useEffect(() => {
@@ -793,7 +804,7 @@ function MarketplacePackagePageBody() {
         setNamespaceError(nsRefusal.kind === 'taken'
           ? t('marketplace.install.targetNamespace.taken', { namespace: nsRefusal.namespace })
           : nsRefusal.message);
-      } else if (!getCloudBase() && errorCodeIs(e, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED)) {
+      } else if (errorCodeIs(e, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED)) {
         // The findings shown were stale, or never read: take the refusal's own
         // findings and token when it carries them, else read the plan again.
         // The panel says what the refusal asks for in the console's words, not
@@ -815,6 +826,7 @@ function MarketplacePackagePageBody() {
   const doInstallLocal = () => {
     if (!packageId) return;
     if (offeredInstallModes && !requestedInstallMode) return;
+    setLocalSchemaRefusal(null);
     setConfirmLocalOpen(true);
   };
 
@@ -834,10 +846,17 @@ function MarketplacePackagePageBody() {
     // Read before the install answers: an install over an existing one loads
     // the package's sample data again, and its note says so.
     const reinstall = !!localInstall;
+    // objectstack#39149 — confirms exactly the findings the runtime's refusal listed; nothing to confirm sends no key.
+    const confirmSchemaUpgrade = localSchemaPlan?.status === 'confirm' ? localSchemaPlan.findingSet : undefined;
     setInstallingLocal(true);
     setLocalResult(null);
     try {
-      const result = await installLocal({ packageId, ...(installMode ? { installMode } : {}) });
+      const result = await installLocal({
+        packageId,
+        ...(installMode ? { installMode } : {}),
+        ...(confirmSchemaUpgrade ? { confirmSchemaUpgrade } : {}),
+      });
+      setLocalSchemaRefusal(null);
       const name = data?.package ? localizePackage(data.package as any, language).displayName : result.manifestId;
       // objectstack#30326 — every success answer can say the package was
       // admitted with its protocol range unchecked; each note below carries it.
@@ -901,7 +920,18 @@ function MarketplacePackagePageBody() {
           });
       emitMetadataRefresh();
     } catch (e: any) {
-      setLocalResult({ ok: false, message: installRefusalText(e) });
+      if (errorCodeIs(e, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED)) {
+        // objectstack#39149 — the runtime stopped the upgrade: its findings are
+        // shown in the confirm, opened again, and its button sends their token.
+        // A refusal that lists none is said in the console's words, never as
+        // the envelope's (which names a request field nobody here can send).
+        const reading = schemaUpgradeRefusalOf(e);
+        setLocalSchemaRefusal({ packageId, plan: reading ?? { status: 'unreadable' } });
+        if (reading) setConfirmLocalOpen(true);
+        else setLocalResult({ ok: false, message: t('marketplace.install.schemaUpgrade.refusedUnreadableLocal') });
+      } else {
+        setLocalResult({ ok: false, message: installRefusalText(e) });
+      }
     } finally {
       setInstallingLocal(false);
     }
@@ -1942,6 +1972,9 @@ function MarketplacePackagePageBody() {
             onAcknowledgedChange={setExtensionsAcknowledged}
             idPrefix="install-preview-object-extensions"
           />
+          {localSchemaPlan?.status === 'confirm' && (
+            <SchemaUpgradeFindings plan={localSchemaPlan} refused door="runtime" />
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
@@ -1949,7 +1982,9 @@ function MarketplacePackagePageBody() {
               disabled={extensionsUnacknowledged}
               onClick={() => { void runInstallLocal(); }}
             >
-              {localInstall ? t('marketplace.action.reinstall') : t('marketplace.action.install')}
+              {localSchemaPlan?.status === 'confirm'
+                ? t('marketplace.install.schemaUpgrade.confirm')
+                : localInstall ? t('marketplace.action.reinstall') : t('marketplace.action.install')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
