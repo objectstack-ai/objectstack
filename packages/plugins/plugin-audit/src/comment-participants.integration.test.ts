@@ -1,0 +1,182 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A comment thread stores who took part in it — through the real engine.
+ *
+ * Same rig as `comment-resolution.integration.test.ts`: real kernel, real
+ * ObjectQL, real AuditPlugin, real SQLite driver. What is pinned here is what
+ * only the real engine and driver decide: the column landing as a JSON list,
+ * `participants: { $contains: USER }` answering by ELEMENT membership in one
+ * read (each reader under their own context, through the comment read gate),
+ * the after-write keeper's rewrite on a reply, a mention edit and a delete,
+ * the client's value never landing (and the update-side strip reporting it),
+ * and the stored-row backfill making pre-existing threads findable, once.
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
+import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
+
+import { AuditPlugin } from './audit-plugin.js';
+import { backfillCommentParticipants } from './comment-participants-backfill.js';
+import { installDefaultOrganization } from './default-organization.testkit.js';
+
+const COMMENT = 'sys_comment';
+const BOARD = 'cp_board';
+const HARNESS_PACKAGE = 'com.objectstack.audit.test.comment-participants';
+
+const SYS = { isSystem: true } as const;
+const as = (userId: string) => ({ userId, positions: ['org_member'] });
+const A = as('u_a');
+const B = as('u_b');
+const C = as('u_c');
+const D = as('u_d');
+// `u_a1` shares a prefix with `u_a`: element membership must not answer it.
+const A1 = as('u_a1');
+
+const boardObject = {
+  name: BOARD,
+  label: 'Board',
+  fields: { name: { name: 'name', label: 'Name', type: 'text' as const } },
+};
+
+type Row = Record<string, any>;
+
+const silentLogger = { info() {}, warn() {} };
+
+describe('sys_comment — a thread stores its participants, and "involving me" is one filter', () => {
+  let kernel: ObjectKernel;
+  let engine: ObjectQL;
+
+  beforeAll(async () => {
+    kernel = new ObjectKernel({ logger: { level: 'silent' } });
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AuditPlugin());
+    await kernel.bootstrap();
+
+    engine = kernel.getService<ObjectQL>('objectql');
+    const driver = new SqliteWasmDriver({ filename: ':memory:' });
+    await driver.connect();
+    engine.registerDriver(driver, true);
+    engine.registry.registerObject(boardObject as any, HARNESS_PACKAGE);
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+  }, 120_000);
+
+  afterAll(async () => {
+    if (kernel) {
+      await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
+    }
+  }, 30_000);
+
+  const newThread = async (): Promise<string> => {
+    const board = await engine.insert(BOARD, { name: 'board' }, { context: SYS });
+    return `${BOARD}:${board.id}`;
+  };
+  const post = async (thread: string, by: Row, extra: Row = {}): Promise<string> => {
+    const created = await engine.insert(COMMENT, { thread_id: thread, body: 'text', ...extra }, { context: by });
+    return String(created.id);
+  };
+  const read = async (id: string): Promise<Row> => (await engine.findOne(COMMENT, { where: { id }, context: SYS })) as Row;
+  const involving = async (thread: string, reader: Row): Promise<string[]> => {
+    const rows = (await engine.find(COMMENT, {
+      where: { thread_id: thread, parent_id: { $null: true }, participants: { $contains: reader.userId } },
+      fields: ['id'],
+      context: reader,
+    })) as Row[];
+    return rows.map((r) => String(r.id)).sort();
+  };
+
+  it('A starts, B replies, C is mentioned in a reply: the filter finds the thread for A, B and C, never for D', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    await post(thread, B, { parent_id: root, mentions: JSON.stringify(['u_c']) });
+
+    expect((await read(root)).participants).toEqual(['u_a', 'u_b', 'u_c']);
+    for (const reader of [A, B, C]) expect(await involving(thread, reader), reader.userId).toEqual([root]);
+    expect(await involving(thread, D)).toEqual([]);
+    expect(await involving(thread, A1)).toEqual([]);
+  });
+
+  it('a reply two levels deep adds its author to the first comment\'s list, and a reply keeps none of its own', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    const reply = await post(thread, B, { parent_id: root });
+    const deep = await post(thread, D, { parent_id: reply });
+
+    expect((await read(root)).participants).toEqual(['u_a', 'u_b', 'u_d']);
+    expect((await read(reply)).participants ?? null).toBeNull();
+    expect((await read(deep)).participants ?? null).toBeNull();
+    expect(await involving(thread, D)).toEqual([root]);
+  });
+
+  it('keeping the list is not an edit of the thread: a reply leaves the first comment\'s updated_at as it was', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    const before = (await read(root)).updated_at;
+    await post(thread, B, { parent_id: root });
+    const after = await read(root);
+    expect(after.participants).toEqual(['u_a', 'u_b']);
+    expect(after.updated_at).toEqual(before);
+    expect(after.is_edited).toBe(false);
+  });
+
+  it('an edit that drops a mention, and a deleted reply, take the person off the list', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    const reply = await post(thread, B, { parent_id: root, mentions: JSON.stringify(['u_c']) });
+    expect((await read(root)).participants).toEqual(['u_a', 'u_b', 'u_c']);
+
+    await engine.update(COMMENT, { mentions: '[]' }, { where: { id: reply }, context: B });
+    expect((await read(root)).participants).toEqual(['u_a', 'u_b']);
+    expect(await involving(thread, C)).toEqual([]);
+
+    await engine.delete(COMMENT, { where: { id: reply }, context: B });
+    expect((await read(root)).participants).toEqual(['u_a']);
+    expect(await involving(thread, B)).toEqual([]);
+  });
+
+  it('a client-supplied list never lands: the create stamp replaces it, and an update has it stripped and reported', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A, { participants: ['u_d'] });
+    expect((await read(root)).participants).toEqual(['u_a']);
+
+    const drops: Row[] = [];
+    await engine.update(
+      COMMENT,
+      { participants: ['u_d'] },
+      { where: { id: root }, context: A, onFieldsDropped: (e: Row) => drops.push(e) },
+    );
+    expect((await read(root)).participants).toEqual(['u_a']);
+    expect(drops.flatMap((e) => e.fields ?? [])).toContain('participants');
+    expect(await involving(thread, D)).toEqual([]);
+  });
+
+  it('the backfill makes threads written before the column findable, and a second run changes nothing', async () => {
+    const thread = await newThread();
+    const root = await post(thread, A);
+    await post(thread, B, { parent_id: root, mentions: JSON.stringify(['u_c']) });
+    const lone = await post(thread, D);
+    // As a database written before the column: no list on any row.
+    for (const id of [root, lone]) await engine.update(COMMENT, { id, participants: null }, { context: SYS });
+    expect(await involving(thread, C)).toEqual([]);
+
+    const dry = await backfillCommentParticipants(engine as any, silentLogger);
+    expect(dry.apply).toBe(false);
+    expect(dry.changed).toBeGreaterThanOrEqual(2);
+    expect(dry.failures).toBe(0);
+    expect(await involving(thread, C)).toEqual([]);
+
+    const applied = await backfillCommentParticipants(engine as any, silentLogger, { apply: true });
+    expect(applied.changed).toBe(dry.changed);
+    expect(applied.failures).toBe(0);
+    expect(await involving(thread, C)).toEqual([root]);
+    expect(await involving(thread, D)).toEqual([lone]);
+    expect((await read(root)).participants).toEqual(['u_a', 'u_b', 'u_c']);
+
+    const again = await backfillCommentParticipants(engine as any, silentLogger, { apply: true });
+    expect(again.changed).toBe(0);
+    expect(again.failures).toBe(0);
+  });
+});
