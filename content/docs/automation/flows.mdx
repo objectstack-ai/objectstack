@@ -1743,8 +1743,10 @@ for that. Write instead:
 A `parallel` region is no way out: a region body may not hold a pausing step at
 all. Still accepted: one pausing branch beside branches that run without
 pausing, an approval after a `parallel` region, and an approval's `approve` /
-`reject` edges each to its own step. Not judged here: a `subflow` or `map` on a
-concurrent branch, whose pause is decided by the child flow it names.
+`reject` edges each to its own step. A `subflow` or `map` on a concurrent
+branch is not judged here, because whether it pauses is decided by the child
+flow it names; it is met when the run gets there (*A branch whose child flow
+parks* below).
 
 **A branch that parks the run, taken before another out-edge, is refused.**
 A node takes its out-edges in a fixed order, each one finished before the
@@ -1785,7 +1787,35 @@ an unconditional sibling meant as the otherwise-branch is marked
 `isDefault: true` instead; keep one `isDefault` edge per node. Still accepted:
 the last conditioned branch reaching a pausing step, an exclusive `decision`'s
 branches, an `isDefault` edge beside conditioned ones, and a `fault` edge. A `subflow` or `map` whose child pauses
-drops the later edges all the same, and is not judged here either.
+is not judged here either; it is met when the run gets there (next).
+
+**A branch whose child flow parks, where the run cannot park, fails the run.**
+The schema cannot see a `subflow` or `map` pause: it is decided by another
+flow. The engine meets the same two shapes the first time a branch actually
+pauses, a child flow that parks included, and fails the run with a named error
+instead of keeping one pause and dropping the rest:
+
+- **`durable pause on concurrent branches`**: two or more of a node's
+  unconditional branches paused (an approval beside a `subflow` whose child
+  parks on its own approval, two such calls). The message names the node and
+  each step that paused, with the child flow it called.
+- **`durable pause before a later branch`**: a branch paused while the node
+  still had an edge to take after it, a later conditioned edge whose condition
+  holds at that moment, a later `isDefault` edge or an unconditional sibling.
+  The message names the node, the edge taken, the step that paused and the
+  edges left untaken. A later edge whose condition does not hold when the
+  branch pauses is no lost branch: the run parks as before.
+
+Each child run a refused `subflow` or `map` started is cancelled, so nothing is
+left parked under the failed run. A request an `approval` opened before the run
+was refused stays `pending`, and deciding it answers `409 RESUME_TARGET_LOST`;
+an administrator recalls it to release the record. A fan-out with one branch
+that pauses, and a branch that pauses with nothing left to take after it, run
+as before. Inside a `loop`, `parallel` or `try_catch` body the region error
+(`durable pause inside a structured region`) is raised instead, since a region
+cannot pause on any branch. The prescriptions are the ones above: chain the
+steps onto one branch, make the branch that pauses the last one the node
+takes, or republish the child flow without a step that pauses.
 
 ### Batch approval — a `map` node, one item at a time
 
