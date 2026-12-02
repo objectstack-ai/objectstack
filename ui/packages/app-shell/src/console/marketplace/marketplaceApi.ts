@@ -582,6 +582,9 @@ export async function installPackage(input: {
     const err = new Error(typeof message === 'string' ? message : `${code}`);
     (err as any).code = code;
     (err as any).status = res.status;
+    // The refusal's facts ride along, as on the in-environment path: a schema
+    // upgrade refusal carries its findings and token there (`schemaUpgradePlan.ts`).
+    if (!innerFailed && payload?.error?.details !== undefined) (err as any).details = payload.error.details;
     throw err;
   }
   return (payload?.data ?? payload) as InstallResponse;

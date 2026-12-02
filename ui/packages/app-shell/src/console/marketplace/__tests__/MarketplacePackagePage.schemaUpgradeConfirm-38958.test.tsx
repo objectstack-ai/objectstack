@@ -105,8 +105,26 @@ const RETYPE = {
   describe: 'crm_deal.stage changes type text → select (needs_confirm): …',
 };
 
+/**
+ * The plan route's answer: findings at `data.findings`, the token at
+ * `data.verdict.findingSet` — where the install action's declared preflight
+ * shows and seeds them (`actions.mdx`, the param dialog's preflight test).
+ */
 const planAnswer = (findings: unknown[], findingSet: string) =>
-  ({ success: true, data: { plan: {}, verdict: { findings, findingSet } } });
+  ({ success: true, data: { findings, verdict: { findingSet } } });
+
+/** A `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`, with the findings and token in `error.details` when given. */
+const schemaRefusal = (details?: { findings: unknown[]; findingSet: string }) => ({
+  status: 409,
+  body: {
+    success: false,
+    error: {
+      code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+      message: 'send the same request with confirm_schema_upgrade',
+      ...(details ? { details } : {}),
+    },
+  },
+});
 
 function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -202,25 +220,86 @@ describe('an upgrade with schema findings — read, shown in words, confirmed in
     await bootControlPlane();
     envHolds(true);
     plans = [planAnswer([RENAME], 'schema-upgrade:old'), planAnswer([RENAME, RETYPE], 'schema-upgrade:new')];
-    installs = [{
-      status: 409,
-      body: { success: false, error: { code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED', message: 'send the same request with confirm_schema_upgrade' } },
-    }];
+    installs = [schemaRefusal()];
 
     render(<MarketplacePackagePage />);
     const dialog = await openDialog();
     await within(dialog).findByTestId('schema-upgrade-findings');
 
     fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.schemaUpgrade.confirm»' }));
-    expect(await within(dialog).findByText('«marketplace.install.schemaUpgrade.refused»')).toBeInTheDocument();
-    // The envelope's wording, which names a request field, is not shown.
-    expect(within(dialog).queryByText(/confirm_schema_upgrade/)).not.toBeInTheDocument();
     await waitFor(() => expect(within(dialog).getAllByTestId('schema-upgrade-finding')).toHaveLength(2));
+    // Said only once the list it points at is drawn; the envelope's wording,
+    // which names a request field, is never shown.
+    expect(within(dialog).getByTestId('schema-upgrade-refused')).toHaveTextContent('«marketplace.install.schemaUpgrade.refusedListed»');
+    expect(within(dialog).queryByText(/confirm_schema_upgrade/)).not.toBeInTheDocument();
     expect(calls(PLAN_URL)).toHaveLength(2);
 
     fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.schemaUpgrade.confirm»' }));
     await waitFor(() => expect(calls(INSTALL_URL)).toHaveLength(2));
     expect(installBodies().map((b) => b.params.confirm_schema_upgrade)).toEqual(['schema-upgrade:old', 'schema-upgrade:new']);
+  });
+
+  it('the plan answer exactly as the preflight fixture serves it is read, drawn in words, and its token sent', async () => {
+    await bootControlPlane();
+    envHolds(true);
+    // `ActionParamDialog.preflight-31808.test.tsx`, `plan()`: findings that name no kind and no sentence.
+    plans = [{ success: true, data: { findings: [{ table: 'crm_account', change: 'add column' }], verdict: { findingSet: 'fs_abc' } } }];
+
+    render(<MarketplacePackagePage />);
+    const dialog = await openDialog();
+    const items = await within(dialog).findAllByTestId('schema-upgrade-finding');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('table: crm_account, change: add column');
+    expect(within(dialog).getByTestId('schema-upgrade-findings')).not.toHaveTextContent('{');
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.schemaUpgrade.confirm»' }));
+    await waitFor(() => expect(calls(INSTALL_URL)).toHaveLength(1));
+    expect(installBodies()[0]).toEqual({
+      recordId: 'pkg_hotcrm',
+      params: { environment_id: 'env_1', seed_sample_data: false, confirm_schema_upgrade: 'fs_abc' },
+    });
+  });
+
+  it('a refusal carrying its findings and token is shown from the refusal itself, and its token sent on the next click', async () => {
+    await bootControlPlane();
+    // Not known to hold the package (the installed-state read found none), so no plan was read before.
+    envHolds(false);
+    installs = [schemaRefusal({ findings: [RENAME], findingSet: 'schema-upgrade:from-refusal' })];
+
+    render(<MarketplacePackagePage />);
+    const dialog = await openDialog();
+    const install = await within(dialog).findByRole('button', { name: '«marketplace.action.install»' });
+    await waitFor(() => expect(install).toBeEnabled());
+    fireEvent.click(install);
+
+    const items = await within(dialog).findAllByTestId('schema-upgrade-finding');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('«marketplace.install.schemaUpgrade.suspectedRename|name=crm_account.receivable_balance');
+    expect(within(dialog).getByTestId('schema-upgrade-refused')).toHaveTextContent('«marketplace.install.schemaUpgrade.refusedListed»');
+    // The refusal answered the question: no plan read was sent for it.
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('/upgrade-plan'))).toHaveLength(0);
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.schemaUpgrade.confirm»' }));
+    await waitFor(() => expect(calls(INSTALL_URL)).toHaveLength(2));
+    expect(installBodies()[1].params.confirm_schema_upgrade).toBe('schema-upgrade:from-refusal');
+    expect(await within(dialog).findByText('«marketplace.install.success»')).toBeInTheDocument();
+  });
+
+  it('a refusal with no findings and an unreadable plan says the update cannot be confirmed here, and promises no list', async () => {
+    await bootControlPlane();
+    envHolds(true);
+    plans = [{ success: true, data: { plan: {} } }, { success: true, data: { plan: {} } }];
+    installs = [schemaRefusal()];
+
+    render(<MarketplacePackagePage />);
+    const dialog = await openDialog();
+    await within(dialog).findByTestId('schema-upgrade-unreadable');
+    fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.action.install»' }));
+
+    await waitFor(() => expect(within(dialog).getByTestId('schema-upgrade-refused'))
+      .toHaveTextContent('«marketplace.install.schemaUpgrade.refusedUnreadable»'));
+    expect(calls(PLAN_URL)).toHaveLength(2);
+    expect(within(dialog).queryByTestId('schema-upgrade-findings')).not.toBeInTheDocument();
   });
 
   it('the update dialog of the environment this console names reads its plan too', async () => {

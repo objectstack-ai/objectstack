@@ -124,7 +124,7 @@ import { readTargetNamespaceRefusal } from './targetNamespaceRefusal.js';
 import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { effectiveSolutionType, readListingTaxonomy } from './marketplaceTaxonomy.js';
 import { DetailLanguagesGroup } from './MarketplaceLanguages.js';
-import { useSchemaUpgradePlan } from './schemaUpgradePlan.js';
+import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan } from './schemaUpgradePlan.js';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 
 /**
@@ -460,12 +460,13 @@ function MarketplacePackagePageBody() {
   const pickedEnvHoldsPackage = getRuntimeConfig().defaultEnvironmentId && selectedEnv === getRuntimeConfig().defaultEnvironmentId
     ? cloudInstall !== null
     : !!envInstallMap[selectedEnv];
-  const { plan: schemaUpgradePlan, reread: rereadSchemaUpgradePlan } = useSchemaUpgradePlan({
+  const schemaUpgrade = useSchemaUpgradePlan({
     packageId,
     environmentId: selectedEnv,
     active: installOpen && !getCloudBase() && !envsError && installResult?.ok !== true && deploy === null,
     installed: pickedEnvHoldsPackage,
   });
+  const schemaUpgradePlan = schemaUpgrade.plan;
   useEffect(() => {
     if (!namespaceFieldShown || !packageId) return;
     let cancelled = false;
@@ -705,6 +706,7 @@ function MarketplacePackagePageBody() {
     setInstalling(true);
     setInstallResult(null);
     setNamespaceError(null);
+    schemaUpgrade.clearRefusal();
     try {
       // objectui#12146 — an update never asks for sample data: the update
       // dialog draws no "Include sample data" control, so it sends what an
@@ -791,12 +793,12 @@ function MarketplacePackagePageBody() {
         setNamespaceError(nsRefusal.kind === 'taken'
           ? t('marketplace.install.targetNamespace.taken', { namespace: nsRefusal.namespace })
           : nsRefusal.message);
-      } else if (!getCloudBase() && errorCodeIs(e, 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED')) {
-        // The findings shown were stale, or never read: read them again, and
-        // say what the refusal asks for in the console's words, not the
-        // envelope's (which names a request field nobody here can send).
-        rereadSchemaUpgradePlan();
-        setInstallResult({ ok: false, message: t('marketplace.install.schemaUpgrade.refused') });
+      } else if (!getCloudBase() && errorCodeIs(e, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED)) {
+        // The findings shown were stale, or never read: take the refusal's own
+        // findings and token when it carries them, else read the plan again.
+        // The panel says what the refusal asks for in the console's words, not
+        // the envelope's (which names a request field nobody here can send).
+        schemaUpgrade.refuse(schemaUpgradeRefusalOf(e));
       } else {
         setInstallResult({ ok: false, message: installRefusalText(e) });
       }
@@ -2153,7 +2155,7 @@ function MarketplacePackagePageBody() {
             />
           )}
 
-          {!envsError && <SchemaUpgradeFindings plan={schemaUpgradePlan} />}
+          {!envsError && <SchemaUpgradeFindings plan={schemaUpgradePlan} refused={schemaUpgrade.refused} />}
 
           {containsCode && !envsError && (
             <div className="space-y-3">

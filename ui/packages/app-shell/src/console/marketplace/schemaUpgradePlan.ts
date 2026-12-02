@@ -7,32 +7,39 @@
  *
  * A managed upgrade whose plan renames or retypes stored fields is refused
  * `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` until the same request carries
- * the finding set's token (`confirm_schema_upgrade`). The control plane serves
- * the verdict ahead of the install at
- * `GET /api/v1/cloud/packages/:id/upgrade-plan?environment_id=`, in the
- * `{ success, data }` envelope, under `data.verdict`: the shape the install
- * action's declared `preflight` seeds its token from (`path: 'data'`,
- * `seed: verdict.findingSet`; the generic param dialog reads it the same way).
- * `verdict` is the framework's `SchemaUpgradeVerdict`
- * (`@objectstack/metadata-core`, `package-upgrade-verdict.ts`): `findings`,
- * each with a `kind` and a `describe` sentence, and `findingSet`.
+ * the finding set's token (`confirm_schema_upgrade`). Two answers carry the
+ * findings and the token, and both are read here:
+ *
+ * - The plan, read ahead of the install at
+ *   `GET /api/v1/cloud/packages/:id/upgrade-plan?environment_id=`, in the
+ *   `{ success, data }` envelope: the findings at `data.findings` and the
+ *   token at `data.verdict.findingSet`, where the install action's declared
+ *   `preflight` shows and seeds them (`path: data`, `fields: findings`,
+ *   `seed: verdict.findingSet` — `content/docs/protocol/objectui/actions.mdx`,
+ *   and the answer the param dialog's preflight test serves). A verdict that
+ *   carries its own `findings` (the framework's `SchemaUpgradeVerdict`,
+ *   `@objectstack/metadata-core`) is read there when `data.findings` is absent.
+ * - The refusal itself: `error.details.findings` and `error.details.findingSet`
+ *   (the envelope `readSchemaUpgradeRefusal` in `packages/cli` reads, and the
+ *   install-local door answers), when the control plane carries them.
  *
  * Nothing here judges the upgrade. The control plane judges again at install
  * time: a token for another finding set is refused there, and the dialog then
- * reads the verdict again ({@link useSchemaUpgradePlan}'s `reread`).
+ * takes the refusal's findings, or reads the plan again.
  *
  * Only the control-plane door reads it: the route is the control plane's own,
  * same-origin only when this runtime IS the control plane.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 
 const SERVER_URL = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
 
-/** One finding of the verdict, as the control plane names it. */
+/** One finding, as the control plane names it. */
 export interface SchemaUpgradeFinding {
-  kind: string;
+  /** The finding's kind (`suspected_rename`, `type_change`, …); absent when the answer names none. */
+  kind?: string;
   /** The control plane's own sentence; drawn only for a kind the dialog has no sentence of its own for. */
   describe?: string;
   object?: string;
@@ -45,6 +52,8 @@ export interface SchemaUpgradeFinding {
   renamedFrom?: string;
   /** Records holding a value in the installed column; `null` when the control plane could not count them. */
   rows?: number | null;
+  /** The finding's own scalar entries, in answer order: what is said of a finding with no known kind and no `describe`. */
+  facts: Array<[string, string]>;
 }
 
 /**
@@ -52,8 +61,8 @@ export interface SchemaUpgradeFinding {
  *
  * - `none`: the verdict lists no finding; the install is sent as before.
  * - `confirm`: findings to show, and the token that confirms exactly them.
- * - `unreadable`: no verdict could be read (refused, unreachable, or another
- *   shape). ⛔ Never taken for "nothing to confirm": the dialog says so, and
+ * - `unreadable`: no findings and token could be read (refused, unreachable,
+ *   or another shape). ⛔ Never taken for "nothing to confirm": the dialog says so, and
  *   the install is sent as before, so the control plane still decides.
  */
 export type SchemaUpgradeReading =
@@ -70,17 +79,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 
-function findingOf(raw: Record<string, unknown>): SchemaUpgradeFinding | null {
-  const kind = str(raw.kind);
-  if (!kind) return null;
+function findingOf(entry: unknown): SchemaUpgradeFinding | null {
+  if (typeof entry === 'string' && entry !== '') return { describe: entry, facts: [] };
+  if (!isRecord(entry)) return null;
+  const raw = entry;
   const candidates = Array.isArray(raw.candidates)
     ? raw.candidates.filter(isRecord).flatMap((c) => {
       const field = str(c.field);
       return field ? [{ field, ...(str(c.type) ? { type: str(c.type) } : {}) }] : [];
     })
     : undefined;
+  const facts = Object.entries(raw).flatMap(([k, v]): Array<[string, string]> =>
+    (typeof v === 'string' && v !== '') || typeof v === 'number' || typeof v === 'boolean' ? [[k, String(v)]] : []);
   return {
-    kind,
+    kind: str(raw.kind),
     describe: str(raw.describe),
     object: str(raw.object),
     field: str(raw.field),
@@ -91,19 +103,43 @@ function findingOf(raw: Record<string, unknown>): SchemaUpgradeFinding | null {
     category: str(raw.category),
     renamedFrom: str(raw.renamedFrom),
     rows: typeof raw.rows === 'number' || raw.rows === null ? (raw.rows as number | null) : undefined,
+    facts,
   };
 }
 
-/** Read the verdict out of the route's answer body. */
-export function schemaUpgradeReadingOf(payload: unknown): SchemaUpgradeReading {
-  if (!isRecord(payload) || payload.success === false || !isRecord(payload.data)) return { status: 'unreadable' };
-  const verdict = payload.data.verdict;
-  if (!isRecord(verdict) || !Array.isArray(verdict.findings)) return { status: 'unreadable' };
-  if (verdict.findings.length === 0) return { status: 'none' };
-  const findings = verdict.findings.map((f) => (isRecord(f) ? findingOf(f) : null));
-  const findingSet = str(verdict.findingSet);
+/** A finding list and its token, read as one answer. */
+function readingOf(rawFindings: unknown, rawFindingSet: unknown): SchemaUpgradeReading {
+  if (!Array.isArray(rawFindings)) return { status: 'unreadable' };
+  if (rawFindings.length === 0) return { status: 'none' };
+  const findings = rawFindings.map(findingOf);
+  const findingSet = str(rawFindingSet);
   if (!findingSet || findings.some((f) => f === null)) return { status: 'unreadable' };
   return { status: 'confirm', findings: findings as SchemaUpgradeFinding[], findingSet };
+}
+
+/** Read the plan route's answer body: findings at `data.findings` (else `data.verdict.findings`), token at `data.verdict.findingSet`. */
+export function schemaUpgradeReadingOf(payload: unknown): SchemaUpgradeReading {
+  if (!isRecord(payload) || payload.success === false || !isRecord(payload.data)) return { status: 'unreadable' };
+  const { data } = payload;
+  const verdict = isRecord(data.verdict) ? data.verdict : {};
+  return readingOf(Array.isArray(data.findings) ? data.findings : verdict.findings, verdict.findingSet);
+}
+
+/** The refusal code a schema upgrade answers until it is confirmed. */
+export const SCHEMA_UPGRADE_CONFIRMATION_REQUIRED = 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED';
+
+/**
+ * The findings and token a `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` refusal
+ * carries in `error.details` (thrown by `installPackage` as `code` and
+ * `details`), or `null` when the error is another one or carries no findings
+ * with a token.
+ */
+export function schemaUpgradeRefusalOf(error: unknown): SchemaUpgradeReading | null {
+  const e = error as { code?: unknown; details?: unknown } | null | undefined;
+  if (typeof e?.code !== 'string' || e.code.toUpperCase() !== SCHEMA_UPGRADE_CONFIRMATION_REQUIRED) return null;
+  if (!isRecord(e.details)) return null;
+  const reading = readingOf(e.details.findings, e.details.findingSet);
+  return reading.status === 'confirm' ? reading : null;
 }
 
 /** `GET /api/v1/cloud/packages/:id/upgrade-plan?environment_id=` on the control plane, read as a verdict. */
@@ -127,22 +163,32 @@ export async function readSchemaUpgradePlan(packageId: string, environmentId: st
  * the environment holds the package (`installed`): a fresh install has no
  * installed side and is read nothing.
  *
- * `reread()` reads again for the same pair, `installed` or not: the install
- * was refused for want of a confirmation, so whatever the dialog knew is
- * stale. A view never shows an answer read for another pair or before the
- * last `reread()`.
+ * `refuse(reading)` records that the install was refused for want of a
+ * confirmation, so whatever the dialog knew is stale: the refusal's own
+ * findings are shown when it carried them (`reading`), otherwise the plan is
+ * read again for the same pair, `installed` or not. `refused` stays set until
+ * `clearRefusal()` or until the dialog stops being able to install. A view
+ * never shows an answer read for another pair or before the last refusal.
  */
 export function useSchemaUpgradePlan(input: {
   packageId: string | undefined;
   environmentId: string;
   active: boolean;
   installed: boolean;
-}): { plan: SchemaUpgradePlanView; reread: () => void } {
+}): {
+  plan: SchemaUpgradePlanView;
+  refused: boolean;
+  refuse: (reading: SchemaUpgradeReading | null) => void;
+  clearRefusal: () => void;
+} {
   const { packageId, environmentId, active, installed } = input;
   const pair = packageId && environmentId ? `${packageId}|${environmentId}` : '';
   const [forced, setForced] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; reading: SchemaUpgradeReading } | null>(null);
+  const [refusedPair, setRefusedPair] = useState<string | null>(null);
+  // The key whose answer a refusal supplied: no read is sent for it.
+  const adoptedKey = useRef<string | null>(null);
 
   const reads = active && pair !== '' && (installed || forced === pair);
   const key = `${pair}|${nonce}`;
@@ -152,11 +198,14 @@ export function useSchemaUpgradePlan(input: {
   const [wasActive, setWasActive] = useState(active);
   if (wasActive !== active) {
     setWasActive(active);
-    if (!active) setForced(null);
+    if (!active) {
+      setForced(null);
+      setRefusedPair(null);
+    }
   }
 
   useEffect(() => {
-    if (!reads || !packageId) return;
+    if (!reads || !packageId || adoptedKey.current === key) return;
     let cancelled = false;
     void readSchemaUpgradePlan(packageId, environmentId).then((reading) => {
       if (!cancelled) setAnswer({ key, reading });
@@ -167,12 +216,19 @@ export function useSchemaUpgradePlan(input: {
   const plan: SchemaUpgradePlanView = !reads
     ? { status: 'idle' }
     : answer?.key === key ? answer.reading : { status: 'loading' };
-  const reread = () => {
+  const refuse = (reading: SchemaUpgradeReading | null) => {
     if (!pair) return;
+    const next = `${pair}|${nonce + 1}`;
+    if (reading) {
+      adoptedKey.current = next;
+      setAnswer({ key: next, reading });
+    }
+    setRefusedPair(pair);
     setForced(pair);
-    setNonce((n) => n + 1);
+    setNonce(nonce + 1);
   };
-  return { plan, reread };
+  const clearRefusal = () => setRefusedPair(null);
+  return { plan, refused: reads && refusedPair === pair, refuse, clearRefusal };
 }
 
 /** The translate function the sentences are said through. */
@@ -187,7 +243,8 @@ function subject(f: SchemaUpgradeFinding, t: T): string {
 
 /**
  * The sentence of one finding, in the reader's language: a kind the console
- * knows is said from its facts, any other in the control plane's `describe`.
+ * knows is said from its facts, any other in the control plane's `describe`,
+ * and a finding with neither by its own scalar entries.
  */
 export function schemaUpgradeFindingText(f: SchemaUpgradeFinding, t: T): string {
   if (f.kind === 'suspected_rename' && f.object && f.field && f.candidates && f.candidates.length > 0) {
@@ -206,5 +263,8 @@ export function schemaUpgradeFindingText(f: SchemaUpgradeFinding, t: T): string 
   }
   if (f.kind === 'installed_record_unreadable') return t('marketplace.install.schemaUpgrade.installedRecordUnreadable');
   if (f.kind === 'installed_record_missing') return t('marketplace.install.schemaUpgrade.installedRecordMissing');
-  return f.describe ?? f.kind;
+  if (f.describe) return f.describe;
+  // A finding the answer neither kinds nor describes is said by its own entries, never as raw JSON.
+  if (f.facts.length > 0) return f.facts.map(([k, v]) => `${k}: ${v}`).join(', ');
+  return t('marketplace.install.schemaUpgrade.undescribed');
 }
