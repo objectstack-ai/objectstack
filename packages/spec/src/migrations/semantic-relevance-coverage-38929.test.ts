@@ -467,7 +467,7 @@ describe('seeds the stack\'s own manifest declares keep their notices, through t
       },
       { convert: false },
     );
-    expect(stack.data).toBeUndefined(); // the load pass does not lift it: the evaluator must read it where it is
+    expect((stack as Record<string, unknown>).data).toBeUndefined(); // the load pass does not lift it: the evaluator must read it where it is
     const result = applyMetaMigrations(stack, 18, 19);
     for (const id of SEED) expect(ids(result.absentTodos), id).not.toContain(`19:${id}`);
     for (const id of SEED) expect(ids(result.todos), id).toContain(`19:${id}`);
