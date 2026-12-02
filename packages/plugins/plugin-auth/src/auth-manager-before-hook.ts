@@ -99,6 +99,7 @@ import { refuseSsoDiscoveryHostNotPublic, ssoDiscoveryCompanionContext } from '.
 import { declareSsoDiscoveryReadsOf, judgeSsoDiscoveryUrl } from './sso-discovery-egress.js';
 import { snapshotRoleChangeGrants, UPDATE_MEMBER_ROLE_PATH } from './role-change-granted-set.js';
 import { refuseVisitorResendWithoutLiveTransport } from './visitor-verification-resend.js';
+import { refuseBlankInvitationRoleAtTheDoor } from './invite-role-not-found-code.js';
 
 /**
  * Every client an `/oauth2/authorize` request names, for the ADR-0069 D5.1
@@ -980,6 +981,12 @@ export async function globalBeforeHook(
       code: CLOUD_MANAGED_REFUSAL_CODE,
     });
   }
+
+  // ── #29158: a blank invitation role, refused on the raw body ──
+  // better-auth 1.7.29 normalizes the role list before
+  // `beforeCreateInvitation` sees it, so the blank-entry refusal is asked
+  // here, ahead of that normalization (`invite-role-not-found-code.ts`).
+  await refuseBlankInvitationRoleAtTheDoor(ctx);
 
   // ── #27862: read the member's org-admin grants before a role change ──
   // The after hook compares them with what the change left held and names

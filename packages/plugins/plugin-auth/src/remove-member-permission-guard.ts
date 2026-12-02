@@ -15,6 +15,13 @@
  * i.e. AFTER both. Re-check by reading those line numbers; if the order has
  * changed upstream, this guard is what should be deleted, not adjusted:
  *
+ * The shape below is the 1.7.1 reading. Re-read 2026-12-02 against 1.7.29,
+ * the order (3a), (3b), (4) is unchanged; what changed is that every role read
+ * now goes through the vendor's `parseRoleList` (split on commas, trim each
+ * name, drop empty ones, `plugins/organization/roles.mjs`), for the target as
+ * well as the caller. So the target-side asymmetry described in property (2)
+ * below is gone upstream, and this guard reads both sides that way too.
+ *
  * ```js
  * const roles = toBeRemovedMember.role.split(",");
  * const creatorRole = ctx.context.orgOptions?.creatorRole || "owner";
@@ -72,12 +79,13 @@
  *     self-removal path removes the guard from the invariant's way completely
  *     without exempting anything else.
  *  2. **It never widens a refusal.** The role test it applies is the vendor's
- *     own predicate at (3a), reproduced literally — including the asymmetry
- *     where the target's roles are split WITHOUT `trim()` and the caller's WITH
- *     it. Reproducing that asymmetry is deliberate: a "cleaned up" predicate
- *     would refuse inputs the vendor lets through (a `sys_member.role` of
- *     `' owner'` reads as an owner to a trimming test and as a non-owner to the
- *     vendor), which would be a policy change smuggled in under an envelope fix.
+ *     own predicate at (3a), reproduced literally. Up to 1.7.12 that included
+ *     an asymmetry: the target's roles were split WITHOUT `trim()` and the
+ *     caller's WITH it, and the guard copied it, because a "cleaned up"
+ *     predicate would have refused inputs the vendor let through. Since
+ *     better-auth 1.7.29 the vendor trims both sides (`parseRoleList`), so a
+ *     `sys_member.role` of `' owner'` IS an owner to the vendor's (3a), and the
+ *     guard follows: the refusal set is still exactly the vendor's.
  *     The permission half is decided by calling the vendor's OWN exported
  *     `hasPermission`, never a local re-derivation of it — the org role
  *     vocabulary is closed (ADR-0108) but the ac map is still the vendor's to
@@ -97,30 +105,36 @@ export const REMOVE_MEMBER_DENIAL_MESSAGE = 'You are not allowed to delete this 
 export const DEFAULT_CREATOR_ROLE = 'owner';
 
 /**
- * Does this role value carry `creatorRole`, read the way the vendor's (3a)
- * reads the CALLER's — `split(',')` then `trim()` each part.
+ * The vendor's `parseRoleList` reading of a role value (better-auth 1.7.29,
+ * `plugins/organization/roles.mjs`): split on commas, trim each name, drop
+ * empty ones. A value that is neither a string nor an array carries no role.
  */
-export function callerCarriesCreatorRole(raw: unknown, creatorRole: string): boolean {
+function vendorRoleList(raw: unknown): string[] {
   const flat = Array.isArray(raw) ? raw.join(',') : raw;
-  if (typeof flat !== 'string') return false;
+  if (typeof flat !== 'string') return [];
   return flat
     .split(',')
     .map((r) => r.trim())
-    .includes(creatorRole);
+    .filter(Boolean);
 }
 
 /**
  * Does this role value carry `creatorRole`, read the way the vendor's (3a)
- * reads the TARGET's — `split(',')` with NO `trim()`.
- *
- * The missing `trim()` is the vendor's, not a mistake here: see the header for
- * why the asymmetry is reproduced rather than corrected. Correcting it would
- * change WHO is refused, which this guard must not do.
+ * reads the CALLER's — `parseRoleList`.
+ */
+export function callerCarriesCreatorRole(raw: unknown, creatorRole: string): boolean {
+  return vendorRoleList(raw).includes(creatorRole);
+}
+
+/**
+ * Does this role value carry `creatorRole`, read the way the vendor's (3a)
+ * reads the TARGET's — `parseRoleList` since better-auth 1.7.29, the same
+ * reading as the caller's (up to 1.7.12 the target was split with no `trim()`).
+ * It must stay the vendor's reading, never a stricter or looser one: changing
+ * it would change WHO is refused, which this guard must not do.
  */
 export function targetCarriesCreatorRole(raw: unknown, creatorRole: string): boolean {
-  const flat = Array.isArray(raw) ? raw.join(',') : raw;
-  if (typeof flat !== 'string') return false;
-  return flat.split(',').includes(creatorRole);
+  return vendorRoleList(raw).includes(creatorRole);
 }
 
 /**
