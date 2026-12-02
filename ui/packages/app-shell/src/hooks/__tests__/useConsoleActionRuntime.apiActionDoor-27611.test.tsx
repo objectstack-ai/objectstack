@@ -397,7 +397,7 @@ describe('objectstack#38894 — a file answer is saved as a download, a JSON ans
     });
     const { result, onRefresh } = mount('showcase_invoice', PRINT_OBJECTS);
 
-    let out: any;
+    let out: unknown;
     try {
       out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
       // Not on the click's own tick, nor just before the delay runs out.
