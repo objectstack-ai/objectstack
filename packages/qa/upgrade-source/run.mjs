@@ -89,6 +89,7 @@ const VIEW_ALL_FIELDS = 'permission-view-all-fields-beside-record-bypass';
 export const ASSERTIONS = Object.freeze([
   { id: 'P1', title: 'the committed database.sql and manifest.json hash to the sha256 their provenance.json records' },
   { id: 'T1', title: "every name in this checkout's overrides.json that the install resolved came from its tarball, and every declared @objectstack/* dependency is pinned to one" },
+  { id: 'T11', title: 'the dry run, --json and human, both exit 0 and the --json run prints its JSON report' },
   { id: 'T2', title: 'the dry run names the permission entry whose own field row hides a field beside View All / Modify All (crm18_auditor, crm18_contact.salary)', waitsOn: 38924 },
   { id: 'T10', title: 'the dry run applies exactly the pinned 12 mechanical changes (conversion id + path), no more and no fewer' },
   { id: 'T3', title: '`os migrate meta --from 18 --write` exits 0' },
@@ -600,7 +601,10 @@ async function walk({ tarballs, work }) {
   const dryJson = parseJson(dry.stdout);
   const dryHuman = sh('meta-dry-run-human', os, ['migrate', 'meta', '--from', '18'], { cwd: app });
   const dryText = `${dry.stdout}\n${dryHuman.stdout}\n${dryHuman.stderr}`;
-  if (dry.status !== 0 || dryJson === null || dryHuman.status !== 0) {
+  const dryClean = dry.status === 0 && dryJson !== null && dryHuman.status === 0;
+  record('T11', dryClean, `--json exited ${dry.status} (${dryJson === null ? 'stdout is not JSON' : `JSON: applied ${dryJson.applied?.length}, todos ${dryJson.todos?.length}`}), the human run exited ${dryHuman.status}`
+    + (dryClean ? '' : `\n${tail(dry, 12)}\n${tail(dryHuman, 12)}`));
+  if (!dryClean) {
     // Not the failure #38924 describes: the dry run itself broke, so this red is never excused by its waitsOn.
     record('T2', false, `the dry run did not run cleanly: --json exited ${dry.status} (${dryJson === null ? 'stdout is not JSON' : 'JSON parsed'}), the human run exited ${dryHuman.status}\n${tail(dry, 12)}\n${tail(dryHuman, 12)}`, { unexpected: true });
   } else {

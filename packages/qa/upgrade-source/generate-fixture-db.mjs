@@ -137,8 +137,14 @@ async function main() {
   run('pnpm', ['install', '--no-frozen-lockfile'], { cwd: app });
   const cliPkg = JSON.parse(readFileSync(join(app, 'node_modules/@objectstack/cli/package.json'), 'utf8'));
   const specPkg = JSON.parse(readFileSync(join(app, 'node_modules/@objectstack/spec/package.json'), 'utf8'));
-  if (cliPkg.version !== PUBLISHED || specPkg.version !== PUBLISHED) {
-    throw new Error(`installed @objectstack/cli ${cliPkg.version} / spec ${specPkg.version}, expected the published ${PUBLISHED}`);
+  // Every @objectstack/* pin the fixture declares, installed at the published version, not just the two above.
+  const fixturePkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
+  const pins = [fixturePkg.dependencies, fixturePkg.devDependencies].flatMap((d) => Object.keys(d ?? {})).filter((n) => n.startsWith('@objectstack/'));
+  const off = pins
+    .map((n) => [n, JSON.parse(readFileSync(join(app, 'node_modules', n, 'package.json'), 'utf8')).version])
+    .filter(([, v]) => v !== PUBLISHED);
+  if (off.length > 0) {
+    throw new Error(`installed ${off.map(([n, v]) => `${n}@${v}`).join(', ')}; every @objectstack/* pin must be the published ${PUBLISHED}`);
   }
   const os = join(app, 'node_modules/.bin/os');
   run(os, ['validate'], { cwd: app });
