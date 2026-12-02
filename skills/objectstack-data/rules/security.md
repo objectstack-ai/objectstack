@@ -213,7 +213,9 @@ Fields are visible by default: a field no set names follows the object grant,
 and across sets the most permissive answer wins. Write only exceptions:
 
 - **Ordinary:** nothing.
-- **Position-dependent:** `fields` rows in the sets that differ.
+- **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
+  object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ never leave
+  the object out of the set, which hides every department from the role.
 - **High-sensitivity** (salary, ID numbers): `requiredPermissions` on the
   field (§ Sensitive fields).
 

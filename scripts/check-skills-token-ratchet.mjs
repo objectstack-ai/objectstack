@@ -1973,7 +1973,16 @@ export const CEILINGS = new Map([
   // file restates this teaching, so there was no more to cut. 19290 -> 19607 bytes -> 4902
   // tokens, zero headroom before, ceiling +79, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19607 / 4)
-  ['skills/objectstack-data/rules/security.md', 4902],
+  // 4902 -> 4950 (objectstack#38964): § Field visibility taught a `fields` row for a
+  // position-dependent field and never said the object grant stays; two scenario builds hid a
+  // department's budget from a role by leaving `department` out of its set. One clause on the
+  // Position-dependent bullet: keep `allowRead`, add the `readable: false` row, never drop the
+  // object. No sentence in the file said it, so nothing is deleted for it; same standing ruling
+  // (record 6513306068) and the maintainer's choice on the seat's decision card for this pair of
+  // cards, verbatim: 「按实测抬上限」 (2026-12-02). 19607 -> 19799 bytes -> 4950 tokens, ceiling
+  // +48, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19799 / 4)
+  ['skills/objectstack-data/rules/security.md', 4950],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
