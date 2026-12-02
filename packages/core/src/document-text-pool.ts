@@ -104,30 +104,45 @@ const WORKER_START_TIMEOUT_MS = 10_000;
 
 /**
  * Why no worker can start from THIS copy of the module, once recorded (and
- * warned) the first time. Per copy, never in the shared state: the built
- * entry is found beside this copy's own `import.meta.url`, so one copy that
- * cannot find it (a host that bundled core into one file) says nothing about
- * another copy in the same process that can (core loaded from
- * `node_modules`), whose extractions stay off the request thread.
+ * warned) the first time, with the reset it was reached under. Per copy,
+ * never in the shared state: the built entry is found beside this copy's own
+ * `import.meta.url`, so one copy that cannot find it (a host that bundled
+ * core into one file) says nothing about another copy in the same process
+ * that can (core loaded from `node_modules`), whose extractions stay off the
+ * request thread. It counts only while the shared reset count is the one it
+ * was recorded under: the entry it was reached on (`entryOverride`) is
+ * shared, so a reset through any copy makes every copy look again.
  */
-let unavailableReason: string | undefined;
+let unavailable: { reason: string; reset: number } | undefined;
+
+/** This copy's "cannot start", unless a reset through any copy has made it stale since. */
+function currentUnavailableReason(): string | undefined {
+  return unavailable !== undefined && unavailable.reset === pool.resets ? unavailable.reason : undefined;
+}
 
 /**
  * Point the pool at another worker entry (or back at the built one), and
- * start it over: idle workers are terminated and a recorded "cannot start" is
- * forgotten. For a host that ships the worker entry somewhere other than
- * beside this module (a bundled deployment), and for tests, which run the
- * TypeScript source through a loader.
+ * start it over: idle workers are terminated and every copy's recorded
+ * "cannot start" is forgotten, whichever copy this is called through, since
+ * the entry is one for the process. For a host that ships the worker entry
+ * somewhere other than beside this module (a bundled deployment), and for
+ * tests, which run the TypeScript source through a loader.
+ *
+ * The entry is the worker file this package ships
+ * (`document-text-worker.js`, or `.cjs`), or one that does what it does
+ * with its output: the pool does not read a worker's stdout (`startWorker`
+ * says why), so the entry itself sends what it would print there to stderr.
  */
 export function configureExtractionWorkerEntry(entry: ExtractionWorkerEntry | undefined): void {
   pool.entryOverride = entry;
   resetExtractionWorkerPool();
 }
 
-/** Terminate the idle workers, forget a recorded "cannot start", and count started workers from zero. */
+/** Terminate the idle workers, forget every copy's recorded "cannot start", and count started workers from zero. */
 export function resetExtractionWorkerPool(): void {
   for (const worker of pool.idle.splice(0)) void worker.terminate();
-  unavailableReason = undefined;
+  pool.resets++;
+  unavailable = undefined;
   pool.started = 0;
 }
 
@@ -136,15 +151,15 @@ export function extractionWorkerPoolStats(): { started: number; idle: number } {
   return { started: pool.started, idle: pool.idle.length };
 }
 
-function markUnavailable(reason: string): ExtractionOutcome {
-  if (unavailableReason === undefined) {
-    unavailableReason = reason;
-    console.warn(
-      `[document-text] PDF and Word text (read_file and every other caller) is extracted on the request thread, not on a worker: ${reason}. `
-      + 'The CPU budget and the cap on extractions in flight still apply.',
-    );
-  }
-  return { status: 'unavailable', reason: unavailableReason };
+function markUnavailable(reason: string, reset: number): ExtractionOutcome {
+  const known = currentUnavailableReason();
+  if (known !== undefined) return { status: 'unavailable', reason: known };
+  unavailable = { reason, reset };
+  console.warn(
+    `[document-text] PDF and Word text (read_file and every other caller) is extracted on the request thread, not on a worker: ${reason}. `
+    + 'The CPU budget and the cap on extractions in flight still apply.',
+  );
+  return { status: 'unavailable', reason };
 }
 
 /** A worker started and ready for a job, or the reason it could not start. */
@@ -153,14 +168,21 @@ function startWorker(): Promise<Worker | string> {
   if (typeof entry === 'string') return Promise.resolve(entry);
   let worker: Worker;
   try {
-    // Anything a worker prints is a diagnostic: stdout is the protocol stream
-    // on a stdio transport, so its stdout goes to stderr.
-    worker = new Worker(entry.url, { execArgv: entry.execArgv, stdout: true });
+    // The pool reads neither of the worker's output streams, and Node
+    // forwards both to this process's own. A worker stdout the parent reads
+    // (`stdout: true` and a pipe, or a 'data' listener) holds the worker's
+    // internal message port referenced until the worker exits, which
+    // `worker.unref()` does not release: one idle worker then kept a
+    // short-lived process (a CLI command or batch script that read one
+    // document) from ever exiting. Anything a worker prints is a diagnostic
+    // and stdout is the protocol stream on a stdio transport, so the entry
+    // sends what it would print there to stderr itself
+    // (`document-text-worker.ts`).
+    worker = new Worker(entry.url, { execArgv: entry.execArgv });
   } catch (err) {
     return Promise.resolve(`the worker entry could not start: ${(err as Error)?.message ?? String(err)}`);
   }
   pool.started++;
-  worker.stdout.pipe(process.stderr, { end: false });
   // Between jobs nobody else listens: an idle worker's failure must not be an
   // unhandled 'error' event, and a worker that ended leaves the idle list.
   worker.on('error', () => {});
@@ -219,9 +241,13 @@ export async function runExtractionInWorker(job: ExtractionJob, bounds: Extracti
   // its own still reads on a worker while one is idle.
   let worker = pool.idle.pop();
   if (!worker) {
-    if (unavailableReason !== undefined) return { status: 'unavailable', reason: unavailableReason };
+    const known = currentUnavailableReason();
+    if (known !== undefined) return { status: 'unavailable', reason: known };
+    // The verdict belongs to the reset this attempt started under: a reset
+    // while the worker was starting leaves it stale, so the next job looks again.
+    const reset = pool.resets;
     const startedWorker = await startWorker();
-    if (typeof startedWorker === 'string') return markUnavailable(startedWorker);
+    if (typeof startedWorker === 'string') return markUnavailable(startedWorker, reset);
     worker = startedWorker;
   }
   return runOn(worker, job, bounds);

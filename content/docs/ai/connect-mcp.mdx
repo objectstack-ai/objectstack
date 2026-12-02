@@ -492,7 +492,12 @@ documents under the same two bounds: the cap counts every extraction in flight,
 whoever asked for it. If no worker can start (a host that bundled the server
 into one file), files are read on the request thread under the same two bounds,
 said once in the log as `[document-text] PDF and Word text … is extracted on the
-request thread, not on a worker`.
+request thread, not on a worker`. Such a host keeps its reads on a worker by
+shipping `@objectstack/core`'s `dist/document-text-worker.js` beside its bundle
+under the bundle's own file extension (`document-text-worker.mjs` beside a
+`.mjs` bundle, `.cjs` beside a `.cjs` one), or, when its bundler leaves
+`import.meta.url` empty (a CommonJS bundle may), by pointing the pool at the
+file with `configureExtractionWorkerEntry` from `@objectstack/core/document-text`.
 
 The tools are a fixed ~10-tool **spine** with the object name as a *parameter*
 (`query_records(objectName, …)`), not one tool per object — so the list stays

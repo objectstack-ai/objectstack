@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { crc32, deflateRawSync } from 'node:zlib';
 
 import {
+  activeReadFileExtractionLimits,
   READ_FILE_CPU_BUDGET_MS_DEFAULT,
   READ_FILE_MAX_CONCURRENT_DEFAULT,
   ReadFileExtractionBusyError,
@@ -449,5 +450,41 @@ describe('a worker stopped at its wall-clock ceiling before the first page answe
       note: 'Reading stopped at the CPU-time budget for one file (100 ms) after 64 paragraphs, so the text is partial. '
         + 'Download the file with the link for the rest.',
     });
+  });
+});
+
+/**
+ * [#39023] The bounds a caller hands `configureReadFileExtraction` follow the
+ * rule the host variables follow: each a positive whole number. A `NaN` cap
+ * used to leave the cap off without a word (`inFlight >= NaN` is never true),
+ * and a negative one refused every read; now either throws, naming the bound,
+ * and the bounds in force stay as they were.
+ */
+describe('configureReadFileExtraction refuses limits that are not positive whole numbers', () => {
+  afterEach(() => {
+    configureReadFileExtraction(DEFAULTS);
+  });
+
+  it.each([
+    ['maxConcurrent', Number.NaN],
+    ['maxConcurrent', -1],
+    ['maxConcurrent', 0],
+    ['maxConcurrent', Number.POSITIVE_INFINITY],
+    ['maxConcurrent', 1.5],
+    ['cpuBudgetMs', Number.NaN],
+    ['cpuBudgetMs', -2000],
+    ['cpuBudgetMs', Number.POSITIVE_INFINITY],
+  ] as const)('limits.%s = %s throws a RangeError naming it, and the bounds in force are unchanged', (name, value) => {
+    configureReadFileExtraction({ cpuBudgetMs: 750, maxConcurrent: 3 });
+    const limits = { cpuBudgetMs: 750, maxConcurrent: 3, [name]: value };
+    expect(() => configureReadFileExtraction(limits)).toThrow(RangeError);
+    expect(() => configureReadFileExtraction(limits)).toThrow(`limits.${name} must be a positive whole number`);
+    expect(activeReadFileExtractionLimits()).toEqual({ cpuBudgetMs: 750, maxConcurrent: 3 });
+  });
+
+  it('CONTROL: positive whole numbers are the bounds in force, and so are the host variables when no limits are passed', () => {
+    expect(configureReadFileExtraction({ cpuBudgetMs: 1, maxConcurrent: 1 })).toEqual({ cpuBudgetMs: 1, maxConcurrent: 1 });
+    expect(activeReadFileExtractionLimits()).toEqual({ cpuBudgetMs: 1, maxConcurrent: 1 });
+    expect(configureReadFileExtraction()).toEqual(activeReadFileExtractionLimits());
   });
 });
