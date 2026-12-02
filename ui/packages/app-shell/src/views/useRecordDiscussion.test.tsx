@@ -1,0 +1,187 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * The record discussion unit, mounted for two records on one page: each mount
+ * keeps its own rows, its own read verdict and its own writes. The record
+ * page's own suites (`RecordDetailView.*`) pin what one mount does on the page;
+ * this file pins what the page could not show, that a second mount shares
+ * nothing with the first, and that a mount reads nothing until its host asks.
+ */
+
+import * as React from 'react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { renderHook, act, waitFor, cleanup } from '@testing-library/react';
+import { MetadataCtx } from '@object-ui/react';
+import type { FeedItem } from '@object-ui/types';
+
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    info: vi.fn(),
+    warning: vi.fn(),
+    loading: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}));
+
+import { useRecordDiscussion, type RecordDiscussionInput } from './useRecordDiscussion';
+
+const OBJECT_NAME = 'account';
+
+/** `sys_comment` rows, by the record they are stored under. */
+const ROWS: Record<string, Array<Record<string, unknown>>> = {
+  a: [
+    { id: 'a-1', thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace', body: 'On A', created_at: '2026-01-01T10:00:00Z' },
+  ],
+  b: [
+    { id: 'b-1', thread_id: `${OBJECT_NAME}:b`, author_id: 'u2', author_name: 'Grace', body: 'On B', created_at: '2026-01-01T11:00:00Z' },
+    { id: 'b-2', thread_id: `${OBJECT_NAME}:b`, author_id: 'u1', author_name: 'Ada', body: 'Reply on B', parent_id: 'b-1', created_at: '2026-01-01T11:05:00Z' },
+  ],
+};
+
+/** A data source over {@link ROWS}; `refuse` names the records whose comment read answers 403. */
+function makeDataSource(refuse: readonly string[] = []) {
+  return {
+    find: vi.fn(async (object: string, query: { $filter?: { thread_id?: string } }) => {
+      if (object !== 'sys_comment') return { data: [] };
+      const threadId = String(query.$filter?.thread_id ?? '');
+      const recordId = threadId.slice(OBJECT_NAME.length + 1);
+      if (refuse.includes(recordId)) throw Object.assign(new Error('HTTP 403 Forbidden'), { status: 403 });
+      return { data: ROWS[recordId] ?? [] };
+    }),
+    create: vi.fn(async (_object: string, data: Record<string, unknown>) => data),
+    update: vi.fn(async () => ({})),
+    delete: vi.fn(async () => true),
+  };
+}
+
+const metadata = {
+  objects: [],
+  loading: false,
+  error: null,
+  refresh: async () => {},
+  invalidate: () => {},
+  ensureType: async () => [],
+  getItem: async () => null,
+  getItemsByType: () => [],
+} as any;
+
+const wrapper = ({ children }: { children: React.ReactNode }) => (
+  <MetadataCtx.Provider value={metadata}>{children}</MetadataCtx.Provider>
+);
+
+function inputFor(dataSource: unknown, recordId: string): RecordDiscussionInput {
+  return {
+    dataSource,
+    objectName: OBJECT_NAME,
+    recordId,
+    verdictObjectName: undefined,
+    currentUser: { id: 'u1', name: 'Ada' },
+    feedsEnabled: true,
+    objects: [],
+    t: ((_key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? _key) as any,
+    confirmHandler: async () => true,
+    authFetch: vi.fn() as unknown as typeof fetch,
+    mentionRosterFor: async () => [],
+    verdictsWanted: false,
+  };
+}
+
+/** Two records' discussions on one page: one component, two mounts of the unit. */
+function mountTwo(dataSource: unknown) {
+  return renderHook(
+    () => ({
+      a: useRecordDiscussion(inputFor(dataSource, 'a')),
+      b: useRecordDiscussion(inputFor(dataSource, 'b')),
+    }),
+    { wrapper },
+  );
+}
+
+const bodies = (items: readonly FeedItem[]) => items.map((item) => item.body);
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('useRecordDiscussion — two records on one page share nothing', () => {
+  it('reads nothing on mount: the host decides when the comments are read', () => {
+    const ds = makeDataSource();
+    const { result } = mountTwo(ds);
+    expect(ds.find).not.toHaveBeenCalled();
+    expect(result.current.a.items).toEqual([]);
+    expect(result.current.b.items).toEqual([]);
+    expect(result.current.a.key).toBe(`${OBJECT_NAME}:a`);
+    expect(result.current.b.key).toBe(`${OBJECT_NAME}:b`);
+  });
+
+  it("keeps each record's comments in its own mount", async () => {
+    const ds = makeDataSource();
+    const { result } = mountTwo(ds);
+    await act(async () => {
+      await result.current.a.readComments(null);
+      await result.current.b.readComments(null);
+    });
+    expect(bodies(result.current.a.items)).toEqual(['On A']);
+    expect(bodies(result.current.b.items)).toEqual(['On B', 'Reply on B']);
+    // Each read asked its own record's thread, once.
+    const threads = ds.find.mock.calls
+      .filter(([object]) => object === 'sys_comment')
+      .map(([, query]) => (query as { $filter: { thread_id: string } }).$filter.thread_id);
+    expect(threads).toEqual([`${OBJECT_NAME}:a`, `${OBJECT_NAME}:b`]);
+    // Reply counts are counted within each record's rows.
+    expect(result.current.b.items.find((item) => item.id === 'b-1')?.replyCount).toBe(1);
+    expect(result.current.a.items.find((item) => item.id === 'a-1')?.replyCount).toBeUndefined();
+  });
+
+  it('records a refused read on that record alone', async () => {
+    const ds = makeDataSource(['b']);
+    const { result } = mountTwo(ds);
+    await act(async () => {
+      await result.current.a.readComments(null);
+      await result.current.b.readComments(null);
+    });
+    // An answered read leaves no mark (the panel reads it as answered).
+    expect(result.current.a.commentsVerdict).toBeUndefined();
+    expect(result.current.b.commentsVerdict).toBe('refused');
+    expect(bodies(result.current.a.items)).toEqual(['On A']);
+    expect(result.current.b.items).toEqual([]);
+  });
+
+  it("writes a reply under its own record and leaves the other mount's rows as they were", async () => {
+    const ds = makeDataSource();
+    const { result } = mountTwo(ds);
+    await act(async () => {
+      await result.current.a.readComments(null);
+      await result.current.b.readComments(null);
+    });
+    const before = result.current.b.items;
+    expect(result.current.a.onAddReply).toBeDefined();
+    await act(async () => {
+      await result.current.a.onAddReply!('a-1', 'Answer on A');
+    });
+    expect(ds.create).toHaveBeenCalledTimes(1);
+    expect(ds.create.mock.calls[0][0]).toBe('sys_comment');
+    expect(ds.create.mock.calls[0][1]).toMatchObject({ thread_id: `${OBJECT_NAME}:a`, parent_id: 'a-1', body: 'Answer on A' });
+    expect(bodies(result.current.a.items)).toEqual(['On A', 'Answer on A']);
+    expect(result.current.a.items.find((item) => item.id === 'a-1')?.replyCount).toBe(1);
+    expect(result.current.b.items).toBe(before);
+  });
+
+  it("merges a host's own rows into the record they were read for", async () => {
+    const ds = makeDataSource();
+    const { result } = mountTwo(ds);
+    await act(async () => {
+      await result.current.b.readComments(null);
+    });
+    const activity: FeedItem = { id: 'act-1', type: 'field_change', actor: 'System', body: 'Stage changed', createdAt: '2026-01-01T11:02:00Z' };
+    act(() => {
+      result.current.b.mergeRows(`${OBJECT_NAME}:b`, [activity]);
+    });
+    await waitFor(() => expect(bodies(result.current.b.items)).toEqual(['On B', 'Stage changed', 'Reply on B']));
+    expect(result.current.a.items).toEqual([]);
+  });
+});
