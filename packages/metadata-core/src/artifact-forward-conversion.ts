@@ -737,7 +737,7 @@ const FORM_TAILS_ID = 'translation-view-form-tails-to-forms';
  * targets of `type: 'form'` actions, and the boot's own definition is a root
  * this door converts too (`AppPlugin`'s `{ ...manifest, ...collections }`),
  * which can carry live plugin instances under `plugins`: an object graph that
- * read must not walk.
+ * read need not walk where there is no form to move.
  */
 function holdsViewForms(root: Record<string, unknown>): boolean {
   if (!Array.isArray(root.views)) return false;

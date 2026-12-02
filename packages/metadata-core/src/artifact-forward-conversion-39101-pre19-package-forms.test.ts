@@ -352,4 +352,20 @@ describe('[ADR-0159 D7] a pre-19 package artifact reads again — its view-held 
     expect(result.notices).toEqual([]);
     expect(result.definition).toBe(def);
   });
+
+  it('a ^18.6.0 root that holds a public form AND carries a self-referencing plugin graph converts at once: the form moves, the graph comes back as it was', () => {
+    const plugin: Record<string, unknown> = { name: 'live-driver' };
+    plugin.connection = plugin;
+    plugin.logger = { target: plugin, config: plugin, owner: plugin };
+    const plugins = [plugin, plugin];
+    const def = { manifest: { ...PKG, ...engines('^18.6.0') }, ...pre19Collections(), plugins };
+    const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: '19.0.0-next.3' });
+    expect(result.verdict).toBe('converted-forward');
+    const out = result.definition as Body;
+    expect(out.forms).toEqual([movedWebToLead()]);
+    expect(out.views).toEqual(canonicalCollections().views);
+    expect(out.plugins).toBe(plugins);
+    expect(plugin.connection).toBe(plugin);
+    expect(Object.keys(plugin)).toEqual(['name', 'connection', 'logger']);
+  });
 });
