@@ -127,7 +127,7 @@ export function MembersPage() {
   const handleRemove = async () => {
     if (!removingMember) return;
     try {
-      await removeMember({ organizationId: org.id, memberIdOrUserId: removingMember.id });
+      await removeMember({ organizationId: org.id, memberIdOrEmail: removingMember.id });
       toast.success(t('organization.members.memberRemoved', { defaultValue: 'Member removed' }));
       setRemovingMember(null);
       fetchMembers();

@@ -49,6 +49,8 @@
  * exactly as it did — so a vacuous pass is impossible in either direction.
  */
 import { describe, expect, it } from 'vitest';
+// Paid during collection, not inside a clocked case: the pass's served-validity verdict reaches the diagnostics, which `import()` it in a function body (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/lint';
 // [#5619] The producer's OWN write-verb dispatch decisions, so this fake engine
 // cannot accept a call the real ObjectQL engine refuses (#4550 delete / #5480
 // update). Imported from `@objectstack/metadata-core` rather than
@@ -173,7 +175,8 @@ const canonicalObjectRow: SeedRow = {
         name: 'crm_quote',
         label: 'Quote',
         fields: {
-            status: { type: 'select', label: 'Status' },
+            // `options`: a canonical row is one the runtime also serves valid (#38923).
+            status: { type: 'select', label: 'Status', options: [{ label: 'Sent', value: 'sent' }] },
             amount: { type: 'currency', label: 'Amount', requiredWhen: "record.status == 'sent'" },
         },
     },

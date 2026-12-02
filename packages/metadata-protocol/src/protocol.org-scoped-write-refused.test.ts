@@ -1136,12 +1136,16 @@ describe('each package\'s copy of a view container expands into its own package\
                     const name = servedName(p);
 
                     const copyItems = await itemsOfTheCopy(protocol, p.m.isForm);
-                    expect(copyItems.map((v) => v.name), 'the names the copy is read under').toEqual([name]);
+                    // [ADR-0159 D6 rule 10, D7] Read raw, a form member of a copy on another
+                    // package's object is also held under the name that package ships its form
+                    // under, for the doors' withdrawal judgement alone (no view door serves it).
+                    const alsoReadAs = p.m.isForm && p.owner === OTHER && !p.ships ? loaderNames(p.m.body(COPY_TITLE, true, SLUG)) : [];
+                    expect(copyItems.map((v) => v.name), 'the names the copy is read under').toEqual([name, ...alsoReadAs]);
                     // The seat's answer on the own-name arm stands for every container on
                     // another package's object, a copy included: it declares no default.
                     const declaresDefault = expandViewContainer('task', p.m.body(COPY_TITLE, false, SLUG))[0]?.isDefault === true;
                     expect(copyItems.map((v) => v.isDefault === true), 'the default it declares')
-                        .toEqual([p.owner !== OTHER && declaresDefault]);
+                        .toEqual([p.owner !== OTHER && declaresDefault, ...alsoReadAs.map(() => false)]);
                     if (p.m.isForm) {
                         // [ADR-0159 D7] A view holds lists only: no view door serves the stored form member.
                         expect(await itemsOfTheCopy(protocol), 'the served view list holds none of the copy').toEqual([]);
