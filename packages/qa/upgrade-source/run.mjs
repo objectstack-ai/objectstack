@@ -15,7 +15,7 @@
 //
 // ## What it walks
 //
-// The committed fixture (`fixture-18.6.0/`) is a project an 18.6.0 user has:
+// The committed fixture (`.fixture-18.6.0/`) is a project an 18.6.0 user has:
 // the blank template's config with its `exportsOf(…)` wiring unchanged, two
 // objects joined by a master-detail and a lookup, list views carrying
 // `list.bulkActions`, actions, a permission set with View All / Modify All and
@@ -60,9 +60,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = resolve(HERE, 'fixture-18.6.0');
+const FIXTURE = resolve(HERE, '.fixture-18.6.0');
 const FIXTURE_DB = resolve(HERE, 'fixture-db-18.6.0');
-const HELPER_WIRING = resolve(HERE, 'helper-wiring');
+const HELPER_WIRING = resolve(HERE, '.helper-wiring');
 
 // The generator's published, non-secret boot values (generate-fixture-db.mjs).
 const FIXTURE_ENV = {

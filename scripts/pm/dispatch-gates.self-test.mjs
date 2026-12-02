@@ -9375,7 +9375,7 @@ export function selfTest({ tier = 'full' } = {}) {
   }
   const censusRows = liveMarkerCensus.map((r) => `${r.file}:${r.line} ${r.key}`).sort();
   t(
-    `the live tree carries the eleven declarations measured for this census, and no others (${censusRows.join(' · ') || 'none'})`,
+    `the live tree carries the twelve declarations measured for this census, and no others (${censusRows.join(' · ') || 'none'})`,
     censusRows.join(' · ') === [
       // Seventh row, added with the declaration it names: `checklist-status.yml`
       // is paths-filtered (its `pull_request:` trigger is filtered to itself) and
@@ -9397,6 +9397,11 @@ export function selfTest({ tier = 'full' } = {}) {
       // is paths-filtered (its own file and the three ui scripts it loads) and
       // runs a generator's select and merge, so it discovers no `check:` family.
       '.github/workflows/ui-test-timings-refresh.yml:64 no-check-families',
+      // Twelfth row, added with the declaration it names: `upgrade-source-gate.yml`
+      // is paths-filtered (the migration tool, the conversion entries, the template
+      // and its own files) and runs one install/build/migrate/boot walk, so it
+      // discovers no `check:` family.
+      '.github/workflows/upgrade-source-gate.yml:28 no-check-families',
       // Eighth row, added with the declaration it names (#20278): the checker's
       // bare diff-scoped run declares the two step-`env:` values it does not need.
       'scripts/check-issue-citations.mjs:204 local-env',
@@ -9423,7 +9428,7 @@ export function selfTest({ tier = 'full' } = {}) {
   const censusCut = liveMarkerCensus.filter((r) => !r.whole).map((r) => `${r.file}:${r.line} ${r.key}`);
   t(
     `every live reason on those markers ENDS on its own marker line (cut: ${censusCut.join(', ') || 'none'})`,
-    censusCut.length === 0 && liveMarkerCensus.length === 11,
+    censusCut.length === 0 && liveMarkerCensus.length === 12,
   );
   t(
     'and every one of them carries a non-empty reason — whole is not the same claim as present, and both are owed',
