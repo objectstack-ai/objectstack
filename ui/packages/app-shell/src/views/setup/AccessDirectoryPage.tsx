@@ -10,6 +10,13 @@
  * the same host shape (`packageId: null`, the leg's), rooted at this page, so
  * the reads, the activation switches and every server refusal are theirs.
  *
+ * The directory is this page's own, so it is named and drawn for an
+ * administrator (ADR-0146 D1, as amended 2026-11-26: Setup administers, and
+ * this directory is the one catalog it holds): its heading is the navigation
+ * entry's name, Positions and permissions, the string Studio's switcher gives
+ * the same catalog, and its tiles name each type by its label, not its machine
+ * name (objectstack#39046). Studio's directory keeps its own title and tiles.
+ *
  * Gated by {@link ACCESS_DIRECTORY_CAPABILITY}, read exactly as Studio's entry
  * gate reads it (`holdsAccessDirectoryCapability`): opening the directory from
  * Setup must not widen who sees it (objectstack#37565). Without it the page
@@ -83,7 +90,10 @@ export function AccessDirectoryPage(): React.ReactElement {
       <div className="h-full overflow-hidden" data-testid="access-directory-page">
         <React.Suspense fallback={<Loading locale={locale} />}>
           <Routes>
-            <Route index element={<MetadataDirectoryPage />} />
+            <Route
+              index
+              element={<MetadataDirectoryPage title={t('engine.studio.menu.environment', locale)} hideTypeNames />}
+            />
             <Route path=":type" element={<MetadataResourceListPage />} />
           </Routes>
         </React.Suspense>
