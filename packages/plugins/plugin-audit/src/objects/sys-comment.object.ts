@@ -191,6 +191,32 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   and a reader asking `is_resolved: { $ne: true }` matches a row that
  *   carries no value too.
  *
+ * ## Platform-written: the participants `participants`
+ *
+ * Who took part in a thread, stored on its top-level comment so "the threads
+ * involving me" is one membership test on one column
+ * (`participants: { $contains: USER_ID }`, element membership on a JSON column)
+ * instead of a reverse walk over the replies (`comment-participants.ts`):
+ *
+ * - **The list.** The thread's author, the author of every reply at any depth,
+ *   and everyone any comment of the thread mentions: the rule the comment
+ *   panel's "involving me" filter applies to a record's loaded threads
+ *   (`threadsInvolvingUser`), stored. On a reply it is `null` and means
+ *   nothing.
+ * - **The stamp.** On create, for every caller and over any value sent, a
+ *   top-level comment is stored with its author and the people it mentions, a
+ *   reply with none. After a reply is stored, after an update that names
+ *   `mentions`, `parent_id` or `thread_id`, and after a delete, the platform
+ *   reads the record's discussion again and rewrites each top-level comment's
+ *   list that no longer matches the rule (a system write that keeps the row's
+ *   `updated_at`).
+ * - **Read-only.** `readonly: true`: on update a non-system caller's value is
+ *   stripped and reported (`droppedFields`), and dropped under `preserveAudit`
+ *   too; on create the stamp is assigned over it.
+ * - **Stored rows.** Threads written before the column existed carry `null`
+ *   until `os migrate comment-participants --apply` writes their lists; until
+ *   then a participant filter does not find them.
+ *
  * @namespace sys
  */
 export const SysComment = ObjectSchema.create({
@@ -346,6 +372,19 @@ export const SysComment = ObjectSchema.create({
       readonly: true,
       description: 'When the thread was resolved — stamped by the platform, never written by authors',
       group: 'Resolution',
+    }),
+
+    // ── Participants ─────────────────────────────────────────────
+    // Platform-written (see "Platform-written: the participants" above): who
+    // took part in the thread, on its top-level comment; `null` on a reply.
+    participants: Field.lookup('sys_user', {
+      label: 'Participants',
+      multiple: true,
+      required: false,
+      readonly: true,
+      description:
+        'Who took part in the thread this top-level comment starts (its author, every replier, everyone mentioned) — stamped by the platform, never written by authors',
+      group: 'Thread',
     }),
 
     // No `visibility` field: who can see a comment is decided by the record

@@ -91,7 +91,7 @@ import { flattenNavigation, useAppReportEntries } from '../views/appReportIndex.
 import { useServedApps } from '../hooks/useLauncherApps.js';
 import { servedObjectLabel } from '../hooks/servedObjectLabel.js';
 import {
-  CREATE_AS_MAX,
+  paletteCreateAsTargets,
   paletteCreateHref,
   paletteCreateTargets,
   routeObjectName,
@@ -606,6 +606,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const predicateScope = usePredicateScope();
   const { objectLabel } = useObjectLabel();
   const query = inputValue.trim();
+  const routeObject = routeObjectName(location.pathname, searchableObjectNames);
   const createTargets: PaletteCreateTarget[] =
     open && query !== '' && !inStudio
       ? paletteCreateTargets(
@@ -613,7 +614,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
           objectsByName as ReadonlyMap<string, PaletteCreateObjectDef>,
           perms,
           predicateScope,
-          routeObjectName(location.pathname, searchableObjectNames),
+          routeObject,
         )
       : [];
   const createLabel = (target: PaletteCreateTarget) =>
@@ -626,14 +627,25 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
       return { target, label, objectText };
     })
     .filter((row) => matches(row.label, row.objectText, row.target.objectName, NEW_RECORD_TERM));
-  // "Create 'words' as OBJECT": the typed words seed the object's title field.
-  // Not for an object the query already names as a "New" entry — the words
-  // ask for that action then, not for a record called that.
-  const newRecordObjects = new Set(newRecordRows.map((row) => row.target.objectName));
-  const createAsRows = createTargets
-    .filter((target) => target.prefillField && !newRecordObjects.has(target.objectName))
-    .slice(0, CREATE_AS_MAX)
-    .map((target) => ({ target, objectText: createLabel(target) }));
+  // "Create 'words' as OBJECT": the typed words seed the title field of the
+  // page's own object (objectstack#39038). Not while the query finds an entry
+  // of its own — a navigation entry, a report, an app, a command or a "New"
+  // entry: the words ask for that then, not for a record called that.
+  const queryFindsEntry =
+    newRecordRows.length > 0 ||
+    objectItems.length > 0 ||
+    dashboardItems.length > 0 ||
+    pageItems.length > 0 ||
+    reportItems.length > 0 ||
+    addressItems.length > 0 ||
+    appReports.length > 0 ||
+    appItems.length > 0 ||
+    themeCommands.length > 0 ||
+    showFullSearch;
+  const createAsRows = paletteCreateAsTargets(createTargets, routeObject, queryFindsEntry).map((target) => ({
+    target,
+    objectText: createLabel(target),
+  }));
 
   return (
     <PaletteDialog

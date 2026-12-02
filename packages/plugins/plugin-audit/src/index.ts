@@ -130,6 +130,28 @@ export type {
   CommentParentPairBackfillEngine,
   CommentParentPairBackfillReport,
 } from './comment-parent-pair-backfill.js';
+// The platform-written participant list of a comment thread ("the threads
+// involving me" as one filter), its keeper and its stored-row backfill. The
+// CLI command (`os migrate comment-participants`) drives the backfill.
+export {
+  COMMENT_PARTICIPANTS_COLUMN,
+  installCommentParticipants,
+  participantsByThread,
+  reconcileCommentThreadParticipants,
+} from './comment-participants.js';
+export type {
+  CommentParticipantsEngine,
+  CommentParticipantsLogger,
+  ThreadParticipantsReconciliation,
+} from './comment-participants.js';
+export {
+  backfillCommentParticipants,
+  COMMENT_PARTICIPANTS_BACKFILL_PAGE_SIZE,
+} from './comment-participants-backfill.js';
+export type {
+  CommentParticipantsBackfillEngine,
+  CommentParticipantsBackfillReport,
+} from './comment-participants-backfill.js';
 // [#21120] The one-off rewrite of at-rest cleartext metadata-body copies this
 // writer left in `sys_audit_log` / `sys_activity`, and the pure planners the
 // CLI command (`os migrate audit-metadata-bodies`) drives.

@@ -113,5 +113,6 @@ export const frGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_audit_signing_key.label": "7e9d3a8546a6cd62",
   "objects.sys_audit_signing_key.pluralLabel": "140f2fac215cdcb2",
   "objects.sys_comment.fields.mentions.label": "4c16427f1faa3679",
+  "objects.sys_comment.fields.participants.label": "d6dd2a05f159a61d",
   "objects.sys_comment_reaction.fields.emoji.label": "f281bddefc11042a",
 };

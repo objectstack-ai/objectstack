@@ -779,15 +779,14 @@ describe('a flow condition types bare names and record. / previous. reads in one
     expect(r.ok ? '' : r.error.message, index).toMatch(/no such overload|no matching overload|ISO 8601/);
   });
 
-  it('the index read takes the date-text verdicts and no other: arithmetic against a number is the date-text refusal, a text mismatch is not judged here', () => {
+  it('the index read takes the date-text verdicts: arithmetic against a number is the date-text refusal', () => {
     const got = refusalOf("record['due_date'] + 1 > 5");
     expect(got.code).toBe('date-text-arithmetic-run-fails');
     expect(param(got, 'reference')).toBe('record.due_date');
     const r = run("record['due_date'] + 1 > 5");
     expect(r.ok ? '' : r.error.message).toMatch(/no such overload/);
-    // The text/boolean mismatch pass sees an index read as it did before: never opened to it by this spelling.
-    const mismatch = check("previous['title'] > 5");
-    expect([...mismatch.errors, ...mismatch.warnings].map((e) => e.code)).not.toContainEqual(expect.stringMatching(/^type-mismatch/));
+    // [#38959] The text/boolean mismatch now reaches the index read as well:
+    // pinned in the #38959 `describe` below.
   });
 
   const NO_OUTCOME: ExprSchemaHint = { ...CONDITION, faultOutcome: undefined };
@@ -854,5 +853,237 @@ describe('a flow condition types bare names and record. / previous. reads in one
   it.each(RUNS_TODAY)('CONTROL: %s runs today and still passes', (source, hint, extra) => {
     expect(check(source, hint), source).toEqual({ ok: true, errors: [], warnings: [] });
     expect(run(source, extra), source).toEqual({ ok: true, value: true });
+  });
+});
+
+// [#38959] Three flow-condition verdicts that disagreed with the run:
+//  (1) a text/boolean mismatch graded a WARNING (no declared outcome) was asked
+//      first and the date-text family never was, so a date-text ERROR in the
+//      same source stood down to the warning and the run faulted;
+//  (5) the index spelling (`record['title']`) never reached the type-mismatch
+//      pass, so `record['title'] > 5` passed and faulted on every run;
+//  (2) a macro variable (`.exists(d, …)`) ordered against a text literal was
+//      refused as a type mismatch while the run answers it.
+// Each run is the engine's scope (`celScope`): bare names, `record` and
+// `previous` under `extra`.
+describe('flow-condition verdicts agree with the run: severity, the index spelling, macro variables (#38959)', () => {
+  const fieldTypes = {
+    title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime', status: 'select', active: 'boolean',
+  };
+  const CONDITION: ExprSchemaHint = { fields: Object.keys(fieldTypes), fieldTypes, faultOutcome: 'run-fails' };
+  const NO_OUTCOME: ExprSchemaHint = { fields: Object.keys(fieldTypes), fieldTypes };
+  const UNPROVEN: ExprSchemaHint = { ...CONDITION, bareNamesUnproven: true };
+  const ROW = {
+    title: 'Dune', borrow_date: '2026-11-16', due_date: '2026-11-30', picked_up_at: '2026-11-16T09:30:00.000Z',
+    status: 'open', active: true,
+  };
+  const run = (source: string) => celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...ROW, record: ROW, previous: ROW } });
+  const check = (source: string, hint: ExprSchemaHint = CONDITION) => validateExpression('predicate', source, hint);
+  /** Every code the check answers, errors first, each marked with its grade. */
+  const graded = (source: string, hint: ExprSchemaHint = CONDITION) => {
+    const r = check(source, hint);
+    return [...r.errors.map((e) => `error:${e.code}`), ...r.warnings.map((e) => `warning:${e.code}`)];
+  };
+
+  // (1) [source, the date-text code on the no-outcome arm]
+  const HIDDEN: ReadonlyArray<readonly [string, string]> = [
+    ["due_date - borrow_date > duration('1h') && record.title > 5", 'date-text-arithmetic-run-may-fail'],
+    ["due_date - borrow_date > duration('1h') && title > 5", 'date-text-arithmetic-run-may-fail'],
+    // The mismatch met FIRST masks the date-text fault behind it in the check.
+    ["record.title > 5 && due_date - borrow_date > duration('1h')", 'date-text-arithmetic-run-may-fail'],
+    ["record.title > 5 && record.due_date - record.borrow_date > duration('1h')", 'date-text-arithmetic-run-may-fail'],
+    ["record.active > 5 && isoDate(picked_up_at) == 'x'", 'date-text-call-run-may-fail'],
+  ];
+
+  it.each(HIDDEN)('a text mismatch warning no longer hides the date-text refusal in %s', (source, code) => {
+    // No declared outcome: the date-text ERROR wins over the mismatch WARNING.
+    expect(graded(source, NO_OUTCOME), source).toEqual([`error:${code}`]);
+    // A declared outcome: the mismatch is an error already and keeps its code.
+    expect(graded(source, CONDITION), source).toEqual(['error:type-mismatch-run-fails']);
+    expect(run(source).ok, source).toBe(false);
+  });
+
+  it('CONTROL: a text mismatch with no date-text fault beside it stays the warning it was', () => {
+    for (const source of ['record.title > 5', "record.title > 5 && daysBetween(borrow_date, due_date) > 3", 'title > 5 && due_date > borrow_date']) {
+      expect(graded(source, NO_OUTCOME), source).toEqual(['warning:type-mismatch-run-may-fail']);
+      expect(graded(source, CONDITION), source).toEqual(['error:type-mismatch-run-fails']);
+    }
+  });
+
+  it('a bare-name mismatch the run may rebind (bareNamesUnproven) stands no date-text refusal down either', () => {
+    // A record read faults whatever a node binds: the -run-fails arm; a bare date read takes -run-may-fail.
+    expect(graded("record.due_date - record.borrow_date > duration('1h') && title > 5", UNPROVEN)).toEqual(['error:date-text-arithmetic-run-fails']);
+    expect(graded("title > 5 && isoDate(record.picked_up_at) == 'x'", UNPROVEN)).toEqual(['error:date-text-call-run-fails']);
+    expect(graded("title > 5 && isoDate(picked_up_at) == 'x'", UNPROVEN)).toEqual(['error:date-text-call-run-may-fail']);
+    expect(graded('title > 5', UNPROVEN)).toEqual(['warning:type-mismatch-run-may-fail']);
+  });
+
+  it('a record-scoped site with no declared outcome takes the date-text refusal over the mismatch warning too', () => {
+    const RECORD: ExprSchemaHint = { scope: 'record', fields: Object.keys(fieldTypes), fieldTypes };
+    const source = "record.due_date - record.borrow_date > duration('1h') && record.title > 5";
+    expect(graded(source, RECORD)).toEqual(['error:date-text-arithmetic']);
+    expect(graded("record.title > 5 && isoDate(record.picked_up_at) == 'x'", RECORD)).toEqual(['error:date-text-call']);
+    expect(graded('record.title > 5', RECORD)).toEqual(['warning:type-mismatch']);
+  });
+
+  // (5) [index spelling, its member spelling]
+  const INDEX_MISMATCH: ReadonlyArray<readonly [string, string]> = [
+    ["record['title'] > 5", 'record.title > 5'],
+    ["record['active'] + 1 > 3", 'record.active + 1 > 3'],
+    ["previous['title'] > 5", 'previous.title > 5'],
+    ['record["title"] * 2 > 5', 'record.title * 2 > 5'],
+    ["record['title'] > record['active']", 'record.title > record.active'],
+  ];
+
+  it.each(INDEX_MISMATCH)('%s takes the text/boolean mismatch its member spelling takes, on every arm', (index, member) => {
+    for (const hint of [CONDITION, NO_OUTCOME, UNPROVEN]) {
+      const [i, m] = [check(index, hint), check(member, hint)];
+      expect(graded(index, hint), index).toEqual(graded(member, hint));
+      expect(graded(index, hint)[0], index).toMatch(/type-mismatch-run-(?:fails|may-fail)$/);
+      // Named by the member spelling, as the date-text verdicts name an index read.
+      expect([...i.errors, ...i.warnings].map((e) => e.params), index).toEqual([...m.errors, ...m.warnings].map((e) => e.params));
+    }
+    expect(run(index).ok, index).toBe(false);
+  });
+
+  it('the index read takes the member read\'s verdict whatever that verdict is', () => {
+    // An ordering of a date read against a number checks as its member spelling does.
+    for (const [index, member] of [["record['due_date'] > 5", 'record.due_date > 5'], ["record['status'] > 5", 'record.status > 5']]) {
+      for (const hint of [CONDITION, NO_OUTCOME]) expect(graded(index, hint), index).toEqual(graded(member, hint));
+    }
+  });
+
+  it('a date-text refusal an index text mismatch masked in the check is refused, on either arm', () => {
+    const source = "record['title'] > 5 && record['due_date'] - record['borrow_date'] > duration('1h')";
+    expect(graded(source, CONDITION)).toEqual(['error:date-text-arithmetic-run-fails']);
+    expect(graded(source, NO_OUTCOME)).toEqual(['error:date-text-arithmetic-run-may-fail']);
+    expect(run(source).ok).toBe(false);
+  });
+
+  it('a date-text refusal the index spelling took before keeps its code beside an index text mismatch', () => {
+    // #35295's codes, unchanged now the mismatch pass reads the index spelling too.
+    for (const [source, family] of [
+      ["due_date - borrow_date > duration('1h') && record['title'] > 5", 'date-text-arithmetic'],
+      ["record['active'] > 5 && isoDate(picked_up_at) == 'x'", 'date-text-call'],
+    ] as const) {
+      expect(graded(source, CONDITION), source).toEqual([`error:${family}-run-fails`]);
+      expect(graded(source, UNPROVEN), source).toEqual([`error:${family}-run-may-fail`]);
+      expect(graded(source, NO_OUTCOME), source).toEqual([`error:${family}-run-may-fail`]);
+    }
+  });
+
+  // (2) Evaluated on every row: the macro variable ranges over date texts.
+  const MACRO_RUNS: readonly string[] = [
+    "[due_date, record.borrow_date].exists(d, d > '2026-01-01')",
+    "[due_date, borrow_date].exists(d, d > '2026-01-01')",
+    "[record.due_date].all(d, d < '2027-01-01')",
+    "[[due_date]].exists(l, l.exists(d, d > '2026-01-01'))",
+    "[due_date].map(d, d > '2026-01-01').exists(b, b)",
+  ];
+
+  it.each(MACRO_RUNS)('a macro variable ordered against a text literal is not refused: %s', (source) => {
+    for (const hint of [CONDITION, NO_OUTCOME, UNPROVEN]) expect(check(source, hint), source).toEqual({ ok: true, errors: [], warnings: [] });
+    expect(run(source), source).toEqual({ ok: true, value: true });
+  });
+
+  it('a macro variable takes the verdict its element would take written out', () => {
+    // A real mismatch inside a macro is refused, and faults.
+    expect(graded('[title].exists(t, t > 5)')).toEqual(['error:type-mismatch-run-fails']);
+    expect(run('[title].exists(t, t > 5)').ok).toBe(false);
+    // An inner macro rebinding the name reads its own list.
+    expect(graded('[due_date].exists(d, [title].exists(d, d > 5))')).toEqual(['error:type-mismatch-run-fails']);
+    // A date's text ordered against a text field: the verdict `due_date > title` takes.
+    expect(graded('[due_date].exists(d, d > title)')).toEqual(graded('due_date > title'));
+    // The inner `map` rebinds `d`: its body reads `[title]`'s element, never the outer date.
+    expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(graded('due_date > title'));
+    expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(['error:type-mismatch-run-fails']);
+    expect(graded('[due_date].exists(d, d > title)')).toEqual(['error:type-mismatch-run-fails']);
+  });
+
+  it('an inner macro rebinding the name reads its own list: a date ordered against a date is not refused', () => {
+    // The inner `d` is `[record.borrow_date]`'s element, not the outer one: typed
+    // through, it is a date's text ordered against a date's text, which the run answers.
+    const source = "[due_date].exists(d, d >= [record.borrow_date].filter(d, d > '2026-01-01')[0])";
+    for (const hint of [CONDITION, NO_OUTCOME, UNPROVEN]) expect(check(source, hint), source).toEqual({ ok: true, errors: [], warnings: [] });
+    expect(run(source)).toEqual({ ok: true, value: true });
+  });
+
+  it('over a mismatch warning only the date-text family is taken, never a computed-type verdict', () => {
+    // A formula value computing a Duration in both branches: the date-text pass
+    // answers `date-duration-value` there, which the masked mismatch could
+    // contradict, so the mismatch warning stays the finding.
+    const RECORD: ExprSchemaHint = { scope: 'record', fields: Object.keys(fieldTypes), fieldTypes };
+    const source = 'record.title > 5 ? today() - record.borrow_date : today() - record.due_date';
+    const r = validateExpression('value', source, RECORD);
+    expect([...r.errors.map((e) => `error:${e.code}`), ...r.warnings.map((e) => `warning:${e.code}`)]).toEqual(['warning:type-mismatch']);
+    // The same Duration with no mismatch beside it is that verdict.
+    expect(validateExpression('value', 'today() - record.borrow_date', RECORD).errors.map((e) => e.code)).toEqual(['date-duration-value']);
+  });
+
+  it('an index read beside a member read takes the verdict and the name its member spelling takes', () => {
+    // `notes` is a second text field the source reads by member, after `title` in the field table.
+    const types = { ...fieldTypes, notes: 'text' };
+    const arms: readonly ExprSchemaHint[] = [
+      { fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails' },
+      { fields: Object.keys(types), fieldTypes: types },
+      { fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails', bareNamesUnproven: true },
+    ];
+    for (const [index, member] of [
+      ["record['title'] > 5 && record.status == 'open'", "record.title > 5 && record.status == 'open'"],
+      ["record['title'] > 5 && record.notes == 'n'", "record.title > 5 && record.notes == 'n'"],
+    ]) {
+      for (const hint of arms) {
+        const [i, m] = [check(index, hint), check(member, hint)];
+        expect(graded(index, hint), index).toEqual(graded(member, hint));
+        const refOf = (e: ExprValidationError) => (e.params as { reference?: string } | undefined)?.reference;
+        expect([...i.errors, ...i.warnings].map(refOf), index).toEqual(['record.title']);
+        expect([...m.errors, ...m.warnings].map(refOf), member).toEqual(['record.title']);
+      }
+      // Record-triggered and unproven alike: an error, as the index read alone takes.
+      expect(graded(index, arms[2]), index).toEqual(['error:type-mismatch-run-fails']);
+    }
+  });
+
+  // [#38959, review S3] The ordering of a date against a text field keeps the
+  // mismatch (#32595) although the run answers it; under `bareNamesUnproven` a
+  // named `record.FIELD` read is what makes that an error (#30025). An index
+  // read takes no part in that verdict, so it supplies no name there, and each
+  // source keeps the warning it had (item 4 of #38959 leaves the verdict open).
+  it('an index read does not name a kept date-against-text ordering: the warning stays under bareNamesUnproven', () => {
+    const types = { ...fieldTypes, notes: 'text' };
+    const unproven: ExprSchemaHint = { fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails', bareNamesUnproven: true };
+    const row = { ...ROW, notes: 'n' };
+    for (const source of [
+      "record.due_date > record['title']",
+      "record['due_date'] > record['title'] && record.status == 'open'",
+      "record.due_date > title && record['notes'] == 'n'",
+    ]) {
+      expect(graded(source, unproven), source).toEqual(['warning:type-mismatch-run-may-fail']);
+      // The run answers it: a date's text ordered against a text.
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...row, record: row, previous: row } }).ok, source).toBe(true);
+    }
+    // CONTROL: the member spelling names the text read and keeps its standing error.
+    expect(graded('record.due_date > record.title', unproven)).toEqual(['error:type-mismatch-run-fails']);
+  });
+
+  // [#38959, review M1] A flow value envelope's date-text check stands down
+  // where the mismatch check finds a mismatch; it asks that check with the
+  // macro typing it had before, so typing a macro variable as its element (a
+  // condition's widening) refuses no value that registered before. The
+  // envelope shape itself (a macro over a date read beside a date-text fault)
+  // is carried by #39107.
+  it('a flow value envelope keeps its verdict: a macro over a date read beside a date-text fault is not newly refused', () => {
+    const ENVELOPE: ExprSchemaHint = { fieldTypes, flowValueEnvelope: true };
+    const envelope = (source: string) => validateExpression('value', { dialect: 'cel', source }, ENVELOPE);
+    for (const source of [
+      "[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'",
+      "[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')",
+    ]) {
+      expect(envelope(source), source).toEqual({ ok: true, errors: [], warnings: [] });
+    }
+    // CONTROL: the date-text fault alone is refused in the envelope, as before.
+    expect(envelope('isoDate(record.picked_up_at)').errors.map((e) => e.code)).toEqual(['date-text-call-value-run-may-fail']);
+    // CONTROL: the macro alone is no longer refused as a flow condition (the widening).
+    expect(check("[record.due_date].exists(d, d > '2026-01-01')")).toEqual({ ok: true, errors: [], warnings: [] });
   });
 });

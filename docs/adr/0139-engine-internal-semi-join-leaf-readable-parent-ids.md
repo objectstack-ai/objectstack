@@ -248,6 +248,42 @@ restriction".
 > says about `ReadableIds`. It records a decision that ADR-0155's execution cards will implement: until they land,
 > `main` has no such declaration and no such leaf.
 
+> **Note (2026-12-02, [#39080](https://github.com/objectstack-ai/objectstack/issues/39080) — PR
+> [#39100](https://github.com/objectstack-ai/objectstack/pull/39100)) — a second engine path plans a `ReadableIds`
+> leaf for a `$in` comparand.** The first is the nested-relation lowering
+> (`packages/objectql/src/engine-query-lowering.ts#lowerRelationConditions`). For a condition beneath a single-valued
+> relation on a read verb it may plan the related object's read: the read runs as the caller and stops at its driver
+> call, and its final `where`, the condition and every scope its pipeline injected, becomes the scope of the leaf. The
+> second is `ObjectQL#planReadScope(object, target, { where, context })`
+> (`packages/objectql/src/engine-query-lowering.ts#planReadScope`): that same planned read, entered by the target's
+> name, for a column of `object` that is not a declared relation. It answers the comparand, and its in-process caller
+> places it. Its outcomes are a nested-relation condition's:
+> - a planned leaf, where the subquery is provably the same read as the caller-run id read of `target`
+>   (`packages/objectql/src/relation-semi-join.ts#relationSemiJoinServes`, `#planRelationSemiJoinLeaf`);
+> - in every other case, D5.2's and D5.3's classes of `target` among them, the ids of `target` the caller reads, at
+>   most `RELATION_FILTER_ID_CAP` (1,000). They are read at the call, or at the executor boundary when a planned leaf
+>   meets a read whose driver options are not the planned read's own. Past the cap the answer is a refusal,
+>   `INVALID_FILTER` / 400, never a cut-off list (`packages/objectql/src/relation-semi-join.ts#readScopeCapError`);
+> - a refusal, `INVALID_FILTER` / 400, before anything is planned or read, when the driver of `object` does not
+>   declare `DriverCapabilities.readableIdsLeaf` (`packages/objectql/src/relation-semi-join.ts#readScopeDriverRefusal`);
+> - `OBJECT_NOT_FOUND` when `object` is not registered.
+>
+> Nothing a request can write changes. The leaf is D1's, under D1's brand, and the method adds no operator and no
+> wire key. A JSON or spread copy of the leaf loses the brand and is refused `INVALID_FILTER` / 400, as D1 says. In a
+> write verb's `where` the leaf is refused in D3's envelope (`INTERNAL_ERROR` / 500). The member is public on the
+> exported `ObjectQL` class, for in-process callers. `packages/spec/src/contracts/objectql-engine.ts#IObjectQLEngine`
+> does not carry it, and `packages/objectql/src/index.ts` does not export its option types.
+>
+> D4's consumers and D5's seventh are another kind of use, and their count stands. There a read rule writes
+> `ReadableIds.of(P)` and the engine composes it from the security service's answers (D2). For a planned leaf the
+> executor boundary asks the security service nothing: the scope is the planned read's
+> (`packages/objectql/src/relation-semi-join.ts#plannedRelationLeafVerdict`). So its caller places it in a read under
+> the context it was planned under. The method was built for the comment read path of the list-page comments epic
+> ([#39084](https://github.com/objectstack-ai/objectstack/issues/39084), under
+> [#39077](https://github.com/objectstack-ai/objectstack/issues/39077)), whose column is the platform-stamped
+> `sys_comment.record_id`. That path has not landed: on `main` at `1e87dc17e8` only tests call the method. This note
+> records a use of the leaf and changes no decision, D1 to D6.
+
 ### D4 — The six consumers emit one leaf per parent object, and no pre-scan
 
 - **The activity stream and the compliance ledger** keep
