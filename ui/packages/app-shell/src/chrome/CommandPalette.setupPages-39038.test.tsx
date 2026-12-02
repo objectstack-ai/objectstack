@@ -63,7 +63,7 @@ import '@object-ui/plugin-detail';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
-type Labels = Record<'org' | 'users' | 'units' | 'config' | 'localization' | 'mail' | 'diagnostics' | 'audit' | 'bin' | 'mailSecret' | 'help', string>;
+type Labels = Record<'org' | 'users' | 'units' | 'config' | 'localization' | 'mail' | 'diagnostics' | 'audit' | 'bin' | 'mailSecret' | 'help' | 'status', string>;
 
 const ZH: Labels = {
   org: '人员与组织',
@@ -77,6 +77,7 @@ const ZH: Labels = {
   bin: '回收站',
   mailSecret: '邮件密钥',
   help: '帮助中心',
+  status: '服务状态',
 };
 const EN: Labels = {
   org: 'People & Organization',
@@ -90,6 +91,7 @@ const EN: Labels = {
   bin: 'Recycle Bin',
   mailSecret: 'Mail Secrets',
   help: 'Help Center',
+  status: 'Service Status',
 };
 
 /** Setup's navigation in its own shape: groups of `object`, `url` and `component` entries. */
@@ -127,6 +129,8 @@ function setupApp(l: Labels) {
           { id: 'nav_recycle_bin', type: 'component', label: l.bin, componentRef: 'data:recycle-bin', icon: 'trash-2' },
           { id: 'nav_packages', type: 'component', label: 'Packages', componentRef: 'developer:packages', params: { face: 'admin' } },
           { id: 'nav_help', type: 'url', label: l.help, url: 'https://help.example.com/setup', target: '_blank' },
+          // An address with a scheme in the same tab (`target` omitted reads `_self`).
+          { id: 'nav_status', type: 'url', label: l.status, url: 'https://status.example.com/setup' },
         ],
       },
     ],
@@ -265,6 +269,19 @@ describe('objectstack#39038 — a found Setup page opens where its sidebar row d
       fireEvent.click(item('Packages'));
     });
     expect(location()).toBe('/apps/setup/component/developer/packages?face=admin');
+  });
+
+  it('a `_self` url entry with a scheme is a document load: the router cannot make it', () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    mount(EN, 'service status');
+    act(() => {
+      fireEvent.click(item(EN.status));
+    });
+    expect(assign).toHaveBeenCalledWith('https://status.example.com/setup');
+    expect(open).not.toHaveBeenCalled();
+    expect(location()).toBe('/apps/setup/dashboard/system_overview');
   });
 
   it('a `_blank` url entry opens in a new tab and leaves the page as it is', () => {
