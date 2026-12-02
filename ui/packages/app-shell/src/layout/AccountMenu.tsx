@@ -10,9 +10,17 @@
  * sidebar, the avatar with the person's name (`trigger="sidebar"`), where the
  * desktop draws no top bar.
  *
+ * A host adds its own entries through {@link AccountMenuSlotProvider}
+ * (objectstack#39042): the console's is the administrator's 「Initial setup」
+ * item, which reopens the first-run checklist once its sidebar entry has
+ * stood aside. The host decides who sees an entry and what it does; the menu
+ * only gives it a place, so the shell names no product feature here
+ * (ADR-0060).
+ *
  * @module
  */
 
+import { createContext, useContext, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -49,6 +57,26 @@ import { LocaleSwitcher } from './LocaleSwitcher.js';
 import { NotificationPreferencesMenu } from './NotificationPreferencesMenu.js';
 import { PreviewBadge } from './PreviewBadge.js';
 
+/**
+ * Draws the host's entries in the account menu, after Profile and the
+ * assistant entry: `DropdownMenuItem`s, or nothing. The menu closes when an
+ * entry is chosen, so an entry that opens something keeps that state outside
+ * the menu.
+ */
+export type AccountMenuSlot = () => ReactNode;
+
+const AccountMenuSlotContext = createContext<AccountMenuSlot | null>(null);
+
+/** Provides the host's entries for the account menu. */
+export function AccountMenuSlotProvider({ value, children }: { value: AccountMenuSlot | null; children: ReactNode }) {
+  return <AccountMenuSlotContext.Provider value={value}>{children}</AccountMenuSlotContext.Provider>;
+}
+
+/** The host's entries for the account menu, if any. */
+export function useAccountMenuSlot(): AccountMenuSlot | null {
+  return useContext(AccountMenuSlotContext);
+}
+
 export interface AccountMenuProps {
   /** `avatar`: the top bar's round avatar button. `sidebar`: the sidebar foot's row, avatar and name. */
   trigger: 'avatar' | 'sidebar';
@@ -61,6 +89,7 @@ export function AccountMenu({ trigger }: AccountMenuProps) {
   const leaveTo = (to: string) => confirmUnsavedLeave(() => navigate(to));
   const { t } = useObjectTranslation();
   const { appLabel } = useServedAppLabel();
+  const hostEntries = useAccountMenuSlot();
   const { apps: metadataApps } = useMetadata();
   const { user, signOut, isAuthEnabled, organizations, activeOrganization, isOrganizationsLoading } = useAuth();
   const orgList = organizations ?? [];
@@ -188,6 +217,7 @@ export function AccountMenu({ trigger }: AccountMenuProps) {
               {t('user.connectAiAssistant', { defaultValue: 'Connect an AI Assistant' })}
             </DropdownMenuItem>
           )}
+          {hostEntries?.()}
           {/*
            * Organization entries, by deployment posture (`orgMenuEntries`,
            * objectstack-ai/objectstack#34591, ruling 6937513776).

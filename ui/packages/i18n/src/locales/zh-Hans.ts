@@ -2462,6 +2462,7 @@ const zh = {
       cancel: '取消',
       continue: '继续',
       showList: '查看清单',
+      accountMenuItem: '初始设置',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: '组织基本信息',

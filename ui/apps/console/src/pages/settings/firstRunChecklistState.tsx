@@ -2,11 +2,10 @@
 
 /**
  * The first-run checklist's reads, made ONCE for every place it is drawn
- * (objectstack#36739): the sidebar's 「Get started n/m」 pill in every app, the
- * full list at the top of the Setup app's first page, and Home's card (the
- * no-apps empty state, and a phone's Home). Mounted by the console's
- * `ConsolePermissionsScope`, above `/home` and every app route, so moving
- * between apps keeps one answer and asks nothing again.
+ * (objectstack#36739): the sidebar's 「Get started n/m」 pill in every app, and
+ * Home's card (the no-apps empty state, and a phone's Home). Mounted by the
+ * console's `ConsolePermissionsScope`, above `/home` and every app route, so
+ * moving between apps keeps one answer and asks nothing again.
  *
  * What it reads, and for whom, is unchanged from the card that used to read it
  * itself (`FirstRunChecklist.tsx` keeps the account of each row):
@@ -145,8 +144,7 @@ export interface FirstRunChecklistData {
   ownApps: Array<ChecklistApp & Record<string, unknown>>;
   /**
    * This administrator hid the checklist in this organization on this device
-   * (`dismissRecordKey`): the sidebar pill and Home's card stand aside. The
-   * Setup app's first page still draws the full list.
+   * (`dismissRecordKey`): the sidebar pill and Home's card stand aside.
    */
   dismissed: boolean;
   hide: () => void;
