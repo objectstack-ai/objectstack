@@ -6,8 +6,11 @@
  * directory is the Setup page's own, so it is named as its navigation entry and
  * drawn for an administrator (ADR-0146 D1, as amended 2026-11-26):
  *
- *  1. its heading is the entry's name (zh 岗位与权限, the string Studio's
- *     switcher gives the same catalog), in each locale the namespace carries;
+ *  1. its heading is the label the sidebar draws for the entry that opened it
+ *     (`resolveNavItemLabel` over the served app's entry): zh, en and de as
+ *     the Setup app serves them, a stack's own relabel, and the package-id
+ *     address; only with no such entry does it fall back to the Studio string
+ *     for the same catalog;
  *  2. each tile names its type by its label, with no machine name;
  *  3. the metadata browser's instruments are not drawn: no lock count, no
  *     state chip (可新增 / 只读) nor the lead sentence that explains them, no
@@ -16,18 +19,21 @@
  *     package, keeps its own title (元数据), each type's machine name, and every
  *     instrument above.
  *
- * Over the real Setup page and the real directory page; the metadata reads and
- * the capability answer are stubbed.
+ * Over the real Setup page and the real directory page; the metadata reads, the
+ * capability answer and the served app (the expression context's `app`, the
+ * one the shell hands the sidebar) are stubbed.
  */
 
 import '@testing-library/jest-dom/vitest';
 // The page's source reach loads this lazily; pay that load during collection (check:test-source-alias).
 import '@objectstack/lint';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import { resolveNavItemLabel } from '@object-ui/layout';
+import type { NavigationItem } from '@object-ui/types';
 import { MetadataAreaHostContext, type MetadataAreaHost } from '../metadata-admin/metadataAreaHost';
 import type { RichMetadataTypeEntry } from '../metadata-admin/useMetadata';
 
@@ -74,11 +80,16 @@ vi.mock('../metadata-admin/useMetadata', async (importOriginal) => ({
   }),
 }));
 
-const held = vi.hoisted(() => ({ locale: 'zh-CN' }));
+const held = vi.hoisted(() => ({ locale: 'zh-CN', app: {} as Record<string, unknown> }));
 vi.mock('../metadata-admin/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => held.locale,
 }));
+
+vi.mock('../../providers/ExpressionProvider', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, any>>();
+  return { ...actual, useExpressionContext: () => ({ ...actual.useExpressionContext(), app: held.app }) };
+});
 
 vi.mock('@object-ui/permissions', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -103,14 +114,53 @@ import { MetadataDirectoryPage } from '../metadata-admin/DirectoryPage';
 
 const SETUP = '/apps/setup/component/security/access-directory';
 
+/** The Setup sidebar entry that opens the page, labelled as the Setup app serves it in each locale. */
+const SERVED_ENTRY_LABELS = {
+  'zh-CN': '岗位与权限',
+  en: 'Positions and Permissions',
+  de: 'Positionen und Berechtigungen',
+} as const;
+
+function accessEntry(label: string): NavigationItem {
+  return {
+    id: 'nav_access_directory',
+    type: 'component',
+    label,
+    componentRef: 'security:access-directory',
+    requiredPermissions: ['studio.access'],
+  } as NavigationItem;
+}
+
+/** The served Setup app: the entry under its access-control group, beside another page's. */
+function setupApp(label: string, name = 'setup'): Record<string, unknown> {
+  return {
+    name,
+    navigation: [
+      {
+        id: 'group_access_control',
+        type: 'group',
+        label: 'Access Control',
+        children: [
+          { id: 'nav_users', type: 'url', label: 'Users', url: `/apps/${name}/sys_user` },
+          accessEntry(label),
+        ],
+      },
+    ],
+  };
+}
+
+beforeEach(() => {
+  held.app = setupApp(SERVED_ENTRY_LABELS['zh-CN']);
+});
+
 afterEach(() => {
   cleanup();
   held.locale = 'zh-CN';
 });
 
-function mountSetup() {
+function mountSetup(url = SETUP) {
   return render(
-    <MemoryRouter initialEntries={[SETUP]}>
+    <MemoryRouter initialEntries={[url]}>
       <Routes>
         <Route path="/apps/:appName/component/:ns/:name/*" element={<AccessDirectoryPage />} />
       </Routes>
@@ -143,18 +193,37 @@ async function pressQuickFind() {
 }
 
 describe('Setup → Positions and permissions: titled as its navigation entry (objectstack#39046)', () => {
-  it('zh: the heading is 岗位与权限, the entry\'s name, never 元数据', async () => {
+  it.each(Object.entries(SERVED_ENTRY_LABELS))('%s: the heading is the label the sidebar draws for the entry', async (locale, served) => {
+    held.locale = locale;
+    held.app = setupApp(served);
     mountSetup();
-    expect(await heading()).toBe(ZH['engine.studio.menu.environment']);
-    expect(ZH['engine.studio.menu.environment']).toBe('岗位与权限');
+    const sidebarLabel = resolveNavItemLabel(accessEntry(served), undefined, undefined, locale);
+    expect(sidebarLabel).toBe(served);
+    expect(await heading()).toBe(sidebarLabel);
     expect(screen.queryByRole('heading', { level: 1, name: ZH['engine.directory.title'] })).toBeNull();
   });
 
-  it('en: the heading is the entry\'s name in English, never the type directory\'s', async () => {
-    held.locale = 'en';
+  it('a stack\'s own relabel of the entry is followed', async () => {
+    held.app = setupApp('Access roles');
     mountSetup();
-    expect(await heading()).toBe(EN['engine.studio.menu.environment']);
-    expect(EN['engine.studio.menu.environment']).not.toBe(EN['engine.directory.title']);
+    expect(await heading()).toBe('Access roles');
+  });
+
+  it('the entry is found on the package-id address the shell serves Setup at', async () => {
+    held.app = setupApp(SERVED_ENTRY_LABELS.de, 'com.objectstack.setup');
+    mountSetup('/apps/com.objectstack.setup/component/security/access-directory');
+    expect(await heading()).toBe(SERVED_ENTRY_LABELS.de);
+  });
+
+  it.each([
+    ['zh-CN', ZH],
+    ['en', EN],
+  ] as const)('%s: with no entry that opens this page, the heading falls back to the Studio string for the catalog', async (locale, catalogue) => {
+    held.locale = locale;
+    held.app = { name: 'setup', navigation: [{ id: 'nav_users', type: 'url', label: 'Users', url: '/apps/setup/sys_user' }] };
+    mountSetup();
+    expect(await heading()).toBe(catalogue['engine.studio.menu.environment']);
+    expect(catalogue['engine.studio.menu.environment']).not.toBe(catalogue['engine.directory.title']);
   });
 
   it('each tile names its type by its label, with no machine name', async () => {
