@@ -476,9 +476,11 @@ describe('the address-change link on /verify-email asks an enrolled account for 
     ['legacy', undefined],
     ['change-email-verification', { requestType: 'change-email-verification' }],
   ] as const;
-  const changeLink = async (extra: { requestType: string } | undefined): Promise<string> => {
+  const changeLink = async (extra: { requestType: string } | undefined, userId: string): Promise<string> => {
     const { createEmailVerificationToken } = await import('better-auth/api');
-    const token = await createEmailVerificationToken(SECRET, ENROLLED_EMAIL, NEW_ADDRESS, undefined, extra);
+    // better-auth 1.7.29 binds an address-change token to its account
+    // (`userId`, as `/change-email` mints it) and refuses one without it.
+    const token = await createEmailVerificationToken(SECRET, ENROLLED_EMAIL, NEW_ADDRESS, undefined, { ...extra, userId });
     return `/verify-email?token=${token}`;
   };
   const rowById = (rig: Rig, id: string) =>
@@ -488,7 +490,7 @@ describe('the address-change link on /verify-email asks an enrolled account for 
     const rig = await arrange();
     const rowsBefore = rig.sessionRowsOf(rig.enrolledId);
 
-    const res = await rig.get(await changeLink(extra));
+    const res = await rig.get(await changeLink(extra, rig.enrolledId));
 
     await expectChallenge(res);
     await expectNoUsableCredential(rig, res);
@@ -499,7 +501,7 @@ describe('the address-change link on /verify-email asks an enrolled account for 
     const rig = await arrange();
     const rowsBefore = rig.sessionRowsOf(rig.enrolledId);
 
-    const res = await rig.get(await changeLink(extra), { cookie: rig.enrolledCookie });
+    const res = await rig.get(await changeLink(extra, rig.enrolledId), { cookie: rig.enrolledCookie });
 
     expect(res.status, await res.clone().text()).toBe(200);
     expect(((await res.clone().json()) as any).twoFactorRedirect).toBeUndefined();
