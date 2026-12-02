@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EmailTemplateDefinitionSchema } from '@objectstack/spec/system';
-import { ViewSchema } from '@objectstack/spec/ui';
+import { FormSchema, ViewSchema } from '@objectstack/spec/ui';
 import {
   authorWarnedProperties,
   lintLivenessProperties,
@@ -338,6 +338,32 @@ describe('lintLivenessProperties', () => {
     expect(ruleOf(findings, 'form')).toBe(LIVENESS_DEAD_PROPERTY);
     expect(ruleOf(findings, 'form.defaultSort')).toBeUndefined();
     expect(paths(findings).some((m) => m.includes('form.data'))).toBe(false);
+  });
+
+  // #38140: `subforms` left the form (ADR-0049). No form surface draws a
+  // form's own child tables: a record's New and Edit forms take them from the
+  // object's field groups, so the strict parse takes the key over at the
+  // `forms:` door, with a prescription naming `relatedList`. The tombstone's
+  // ledger row stays `dead`, and it is in the set this rule warns from. The
+  // stack walk registers no `forms` collection (`TYPE_COLLECTIONS`), so the
+  // verdict is read off that set, and a form without the key lints clean.
+  it('a form authoring `subforms` is refused at parse, the prescription naming `relatedList`; its ledger row is in the warned set', () => {
+    const form = {
+      name: 'task.intake',
+      object: 'task',
+      sections: [{ fields: ['title'] }],
+      subforms: [{ childObject: 'task_line' }],
+    };
+    const parsed = FormSchema.safeParse(form);
+    expect(parsed.success).toBe(false);
+    const refusal = parsed.error?.issues.find((issue) => issue.path.join('.') === 'subforms');
+    expect(refusal?.message, JSON.stringify(parsed.error?.issues)).toContain('relatedList');
+    expect(authorWarnedProperties('form').has('subforms')).toBe(true);
+    // Control on the same ledger: a live sibling key is not in the set.
+    expect(authorWarnedProperties('form').has('sections')).toBe(false);
+    const { subforms: _retired, ...withoutTheKey } = form;
+    expect(FormSchema.safeParse(withoutTheKey).success).toBe(true);
+    expect(lintLivenessProperties({ forms: [withoutTheKey] })).toEqual([]);
   });
 
   // list.striped / list.bordered / list.virtualScroll left the surface with

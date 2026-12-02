@@ -1,41 +1,47 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #20901 — an inline grid column is judged on BOTH of its carriers, and by the
- * type it renders as. #20928 brought the THIRD carrier, an
- * `object-master-detail-form` page block's `details[].columns`, to the same
- * contract (its own section near the bottom of this file), and #21142 the
- * FOURTH, a `record:line_items` page block's `columns` (the last section).
+ * #20901 — an inline grid column is judged on every carrier, and by the type
+ * it renders as. #20928 brought the `object-master-detail-form` page block's
+ * `details[].columns` to the same contract (its own section near the bottom of
+ * this file), and #21142 a `record:line_items` page block's `columns` (the
+ * last section).
  *
- * The objectui master-detail grid reads one column shape from two carriers: a
+ * The objectui master-detail grid read one column shape from two carriers: a
  * relationship field's `inlineColumns` and a form view's `subforms[].columns`.
  * `InlineGridColumnSchema` judged only the first, and only by the column's
- * DECLARED `type`. Measured by the card through a public door (`objectui
- * validate`, exit 0) and by `FormViewSchema.safeParse` at 17.5.0, three
- * columns published green on the form-view carrier:
+ * DECLARED `type`; #20901 made the form-view carrier reference the same schema
+ * and judged an identity-only column where its child field is a fact.
  *
- *   A. a typed `currency` column carrying `scale` (refused on the other carrier);
- *   B. an identity-only column carrying `scale` over a `currency` child field;
- *   C. a column whose only key is the bogus `zzz_not_a_key`.
+ * [#38140] The form-view carrier left at protocol 19: `subforms` is a
+ * `retiredKey()` tombstone on the form (ADR-0049, no form surface drew it),
+ * so a column can no longer be authored there at all. The column contract is
+ * unchanged on the carriers that remain, and each rule the form-view section
+ * of this file pinned is still pinned on one of them: the currency `scale`
+ * refusal and the `field` spelling at the schema
+ * (`data/inline-grid-column-currency-scale-refused.test.ts`,
+ * `data/inline-related-columns.test.ts`), the unknown column key on the
+ * `details` carrier below.
  *
  * What is pinned here:
  *
- *   1. THE REFERENCE — the form-view carrier's column element IS
- *      `InlineGridColumnSchema` (the same object, not a copy), and A and C are
- *      refused by `FormViewSchema` with the column schema's own issues.
- *   2. THE REACH OF THE SCHEMA — B passes `FormViewSchema`: the schema cannot
- *      see the child field, so B is judged where the child field is a fact —
- *      `defineStack`'s cross-reference check, on BOTH carriers, with the column
- *      schema's own refusal (`code` + `status` of the ADR-0112 envelope, the
- *      located finding, and the ruled first sentence).
- *   3. THE CONTROLS — valid columns on both carriers, a column that declares a
- *      `type`, a child field of another type, and a child object this stack
- *      does not declare are all accepted.
+ *   1. THE FORM-VIEW CARRIER IS GONE — `FormViewSchema`, the `form` item and
+ *      `defineStack` refuse `subforms` whole, with the tombstone's
+ *      prescription, whatever its columns carry.
+ *   2. THE REACH OF THE SCHEMA — an identity-only column carrying `scale` over
+ *      a `currency` child field passes the column schema, which cannot see the
+ *      child field, so it is judged where the child field is a fact —
+ *      `defineStack`'s cross-reference check, with the column schema's own
+ *      refusal (`code` + `status` of the ADR-0112 envelope, the located
+ *      finding, and the ruled first sentence).
+ *   3. THE CONTROLS — valid columns, a column that declares a `type` and a
+ *      child field of another type are all accepted.
  *   4. THE TABLE — every type-conditional rule of the column schema, found by
  *      probing it, reaches `defineStack` through the hydrated-type table.
- *   5. THE CHAIN STEP — the `field` → `name` respelling reaches the form-view
- *      carrier (ADR-0087's lossless-break step): stored rows in every `view`
- *      spelling and `os migrate meta` get it; the authoring funnel does not.
+ *   5. THE CHAIN STEP — the protocol-18 `field` → `name` respelling of the
+ *      form-view carrier is still a chain step: `os migrate meta --from 17`
+ *      replays it, and a stored row then loses the list to the protocol-19
+ *      delete.
  *
  * Key-vs-value note: the column rules judge the KEY on one type whatever its
  * value, so each refusal is a full parse failure at the column's own path, and
@@ -47,6 +53,7 @@ import { ALL_CONVERSIONS } from './conversions/registry';
 import { applyConversionsToStoredItem } from './conversions/stored';
 import { InlineGridColumnSchema } from './data/field.zod';
 import { applyMetaMigrations } from './migrations/chain';
+import type { ConversionNotice } from './conversions/types';
 import { FormSchema, FormViewSchema, ViewMetadataSchema } from './ui/view.zod';
 import { ComponentPropsMap } from './ui/component.zod';
 import { defineStack } from './stack.zod';
@@ -64,8 +71,12 @@ const BOGUS_KEY_ONLY = { zzz_not_a_key: 1 } as const;
 
 const FORM_BASE = { type: 'simple', sections: [{ fields: ['title'] }] } as const;
 
-const parseSubformColumns = (columns: unknown[]): Result =>
-  FormViewSchema.safeParse({ ...FORM_BASE, subforms: [{ childObject: 'crm_invoice_line', columns }] }) as Result;
+/** [#38140] The retired form-view carrier: a form body listing `columns` under `subforms`. */
+const formWithSubformColumns = (columns: unknown[]) =>
+  ({ ...FORM_BASE, subforms: [{ childObject: 'crm_invoice_line', columns }] });
+
+/** The tombstone's first words, as far as the removal's version. */
+const SUBFORMS_REMOVED = '`form.subforms` was removed in @objectstack/spec 19.0.0 (ADR-0049)';
 
 // ---------------------------------------------------------------------------
 // A stack whose child object carries one field of each type the pins need.
@@ -95,25 +106,11 @@ const childObject = (inlineColumns?: unknown[]) => ({
   },
 });
 
-type FormSlot = 'form' | 'formViews';
-
-/**
- * [ADR-0159 D7] Until protocol 19 the form carrier sat on a view container,
- * as its default `form` or a named `formViews` entry. A view holds lists only
- * since protocol 19, so each slot is a `form` item now: the default form is
- * `crm_invoice.form`, the named entry `crm_invoice.entry`.
- */
-const FORM_NAME: Record<FormSlot, string> = { form: 'crm_invoice.form', formViews: 'crm_invoice.entry' };
-
-const stackWithSubformColumns = (columns: unknown[], slot: FormSlot = 'form', child = 'crm_invoice_line') => ({
+/** [#38140] A `form` item carrying the retired key: the one door a form is authored at since protocol 19. */
+const stackWithSubformColumns = (columns: unknown[]) => ({
   manifest,
   objects: [PARENT, childObject()],
-  forms: [{
-    name: FORM_NAME[slot],
-    object: 'crm_invoice',
-    ...FORM_BASE,
-    subforms: [{ childObject: child, columns }],
-  }],
+  forms: [{ name: 'crm_invoice.form', object: 'crm_invoice', ...formWithSubformColumns(columns) }],
 });
 
 const stackWithInlineColumns = (inlineColumns: unknown[]) => ({
@@ -148,93 +145,74 @@ function expectHydratedCurrencyRefusal(stack: unknown, location: string): void {
   expect(finding).toContain(COLUMN_FIRST_SENTENCE);
 }
 
-describe('the form-view carrier references the column contract', () => {
-  it('its column element IS InlineGridColumnSchema — one contract, not a copy', () => {
-    const subforms = (FormViewSchema.shape as unknown as Record<string, { unwrap(): { element: { shape: Record<string, { unwrap(): { element: unknown } }> } } }>).subforms;
-    const columnElement = subforms.unwrap().element.shape.columns.unwrap().element;
-    expect(columnElement).toBe(InlineGridColumnSchema);
-  });
+describe('the form-view carrier left with the form\'s `subforms` (#38140)', () => {
+  /** Every column the carrier's own pins used to feed it: valid, refused by the column schema, and unknown. */
+  const COLUMN_LISTS: ReadonlyArray<readonly [string, unknown[]]> = [
+    ['valid columns', [{ name: 'quantity' }, { name: 'amount', type: 'currency', prefix: 'US$' }]],
+    ['a typed currency column carrying `scale`', [TYPED_CURRENCY_WITH_SCALE]],
+    ['an identity-only column carrying `scale`', [IDENTITY_ONLY_WITH_SCALE]],
+    ['a column whose only key is unknown', [BOGUS_KEY_ONLY]],
+    ['the retired `field` spelling', [{ field: 'quantity' }]],
+    ['no columns at all', []],
+  ];
 
-  it('refuses the card\'s typed currency column carrying `scale`, at the column\'s `scale`, with the ruled first sentence', () => {
-    const result = parseSubformColumns([{ name: 'quantity' }, TYPED_CURRENCY_WITH_SCALE]);
+  it.each(COLUMN_LISTS)('FormViewSchema refuses `subforms` whole, by its tombstone, carrying %s', (_, columns) => {
+    const result = FormViewSchema.safeParse(formWithSubformColumns(columns)) as Result;
     expect(result.success).toBe(false);
+    // One issue, at the key: the tombstone never descends into the list, so
+    // no column rule is reported beside it.
     expect(result.error!.issues).toHaveLength(1);
     const [issue] = result.error!.issues;
-    expect(issue.code).toBe('custom');
-    expect(issue.path).toEqual(['subforms', 0, 'columns', 1, 'scale']);
-    expect(issue.message.startsWith(COLUMN_FIRST_SENTENCE)).toBe(true);
+    expect(issue.path).toEqual(['subforms']);
+    expect(issue.message.startsWith(SUBFORMS_REMOVED), issue.message).toBe(true);
+    expect(issue.message).toContain('`fieldGroups[].relatedList`');
   });
 
-  it('refuses the card\'s bogus-key column: the key is named, and the missing `name` is required', () => {
-    const result = parseSubformColumns([BOGUS_KEY_ONLY]);
+  it('the `form` item takes the same tombstone by reference', () => {
+    const result = FormSchema.safeParse({
+      name: 'crm_invoice.form', object: 'crm_invoice', ...formWithSubformColumns([{ name: 'quantity' }]),
+    }) as Result;
     expect(result.success).toBe(false);
-    const issues = result.error!.issues;
-    const unknown = issues.find((i) => i.code === 'unrecognized_keys');
-    expect(unknown?.path).toEqual(['subforms', 0, 'columns', 0]);
-    expect(unknown?.message).toContain('`zzz_not_a_key`');
-    expect(issues.some((i) => i.code === 'invalid_type' && i.path.join('.') === 'subforms.0.columns.0.name')).toBe(true);
+    expect(result.error!.issues.map((i) => i.path.join('.'))).toEqual(['subforms']);
+    expect(result.error!.issues[0].message.startsWith(SUBFORMS_REMOVED)).toBe(true);
   });
 
-  it('refuses the retired `field` spelling with the prescription naming `name` — the other carrier\'s alias table, reached by reference', () => {
-    const result = parseSubformColumns([{ field: 'quantity' }]);
-    expect(result.success).toBe(false);
-    const unknown = result.error!.issues.find((i) => i.code === 'unrecognized_keys');
-    expect(unknown?.path).toEqual(['subforms', 0, 'columns', 0]);
-    expect(unknown?.message).toContain('`field` → `name`');
+  it('defineStack refuses it at the schema parse with the ADR-0112 envelope, before any cross-reference', () => {
+    // An identity-only `scale` over a currency child field was this carrier's
+    // cross-reference finding; the tombstone answers first, and alone.
+    for (const [, columns] of COLUMN_LISTS) {
+      const refusal = refusalOf(stackWithSubformColumns(columns));
+      expect(refusal.code, JSON.stringify(columns)).toBe('STACK_SCHEMA_INVALID');
+      expect(refusal.status, JSON.stringify(columns)).toBe(422);
+      const issues = refusal.issues as Array<{ path: PropertyKey[]; message: string }>;
+      expect(issues.map((i) => i.path.join('.')), JSON.stringify(columns)).toEqual(['forms.0.subforms']);
+      expect(issues[0].message.startsWith(SUBFORMS_REMOVED)).toBe(true);
+    }
   });
 
-  it('passes the card\'s identity-only column carrying `scale`: the schema cannot see the child field — the cross-reference check judges it (below)', () => {
-    const result = parseSubformColumns([IDENTITY_ONLY_WITH_SCALE]);
-    expect(result.success).toBe(true);
-  });
-
-  it('CONTROLS — valid columns parse and keep their keys', () => {
-    const columns = [
-      { name: 'quantity' },
-      { name: 'weight', type: 'number', computed: true, expr: 'quantity * 2', scale: 3 },
-      { name: 'amount', type: 'currency', prefix: 'US$' },
-      { name: 'status', type: 'select', options: [{ label: 'Open', value: 'open' }] },
-    ];
-    const result = parseSubformColumns(columns);
-    expect(result.success).toBe(true);
-    const parsed = (result.data as { subforms: Array<{ columns: unknown[] }> }).subforms[0].columns;
-    expect(parsed).toEqual(columns);
+  it('CONTROL — the same form without the key parses, and builds', () => {
+    expect(FormViewSchema.safeParse(FORM_BASE).success).toBe(true);
+    expect(() => build({
+      manifest,
+      objects: [PARENT, childObject()],
+      forms: [{ name: 'crm_invoice.form', object: 'crm_invoice', ...FORM_BASE }],
+    })).not.toThrow();
   });
 });
 
 describe('defineStack judges an identity-only column by the type it renders as', () => {
-  // [ADR-0159 D7] These two read `View[0].form…` and `View[0].formViews.entry…`
-  // until protocol 19; the carrier is a `form` item now, located by its name.
-  it('refuses the card\'s identity-only column over a currency child field on a `form` item (the pre-19 default `form`)', () => {
-    expectHydratedCurrencyRefusal(
-      stackWithSubformColumns([{ name: 'quantity' }, IDENTITY_ONLY_WITH_SCALE]),
-      "Form 'crm_invoice.form'.subforms[0].columns[1].scale",
-    );
-  });
-
-  it('refuses it on a second `form` item too (the pre-19 named `formViews` entry)', () => {
-    expectHydratedCurrencyRefusal(
-      stackWithSubformColumns([IDENTITY_ONLY_WITH_SCALE], 'formViews'),
-      "Form 'crm_invoice.entry'.subforms[0].columns[0].scale",
-    );
-  });
-
-  it('refuses it on the other carrier, a relationship field\'s `inlineColumns`, where the column names a field of the object that owns the field', () => {
+  // [#38140] The form carrier's twin of each pin below left with `subforms`
+  // (the describe above holds its refusal); the relationship field's
+  // `inlineColumns` is the stack-parsed carrier that remains, and the page
+  // carriers have their own sections further down.
+  it('refuses the card\'s identity-only column over a currency child field on a relationship field\'s `inlineColumns`, where the column names a field of the object that owns the field', () => {
     expectHydratedCurrencyRefusal(
       stackWithInlineColumns([{ name: 'quantity' }, IDENTITY_ONLY_WITH_SCALE]),
       "Object 'crm_invoice_line' field 'invoice' inlineColumns[1].scale",
     );
   });
 
-  it('refuses the card\'s other two columns on the form-view carrier at the schema parse, before any cross-reference', () => {
-    for (const column of [TYPED_CURRENCY_WITH_SCALE, BOGUS_KEY_ONLY]) {
-      const refusal = refusalOf(stackWithSubformColumns([column]));
-      expect(refusal.code, JSON.stringify(column)).toBe('STACK_SCHEMA_INVALID');
-      expect(refusal.status, JSON.stringify(column)).toBe(422);
-    }
-  });
-
-  it('CONTROLS — valid columns build on both carriers', () => {
+  it('CONTROLS — valid columns build', () => {
     const columns = [
       { name: 'quantity', scale: 1 },
       { name: 'amount' },
@@ -242,21 +220,13 @@ describe('defineStack judges an identity-only column by the type it renders as',
       { name: 'amount', type: 'number', scale: 2 },
       { name: 'not_a_child_field', scale: 2 },
     ];
-    expect(() => build(stackWithSubformColumns(columns))).not.toThrow();
-    expect(() => build(stackWithSubformColumns(columns, 'formViews'))).not.toThrow();
     expect(() => build(stackWithInlineColumns(columns))).not.toThrow();
-  });
-
-  it('CONTROL — a child object this stack does not declare is not judged: an unresolved column is not a wrong one', () => {
-    const stack = stackWithSubformColumns([IDENTITY_ONLY_WITH_SCALE], 'form', 'ext_line');
-    expect(() => build(stack)).not.toThrow();
   });
 
   it('following the remedy builds: the refused column with `scale` deleted and nothing added', () => {
     const remedied: Record<string, unknown> = { ...IDENTITY_ONLY_WITH_SCALE };
     delete remedied.scale;
     expect(Object.keys(remedied)).toEqual(['name']);
-    expect(() => build(stackWithSubformColumns([remedied]))).not.toThrow();
     expect(() => build(stackWithInlineColumns([remedied]))).not.toThrow();
   });
 });
@@ -347,19 +317,29 @@ describe('every type-conditional column rule has its row in the hydrated-type ta
 
 describe('the `field` → `name` respelling is a chain step on the form-view carrier', () => {
   const ID = 'form-view-subform-columns-canonicalized';
+  /** [#38140] The protocol-19 delete of the key the respelled column sits in. */
+  const REMOVED_ID = 'form-view-subforms-removed';
   const conversion = () => ALL_CONVERSIONS.find((c) => c.id === ID);
-  const form = (columns: unknown[]) => ({ ...FORM_BASE, subforms: [{ childObject: 'crm_invoice_line', columns }] });
+  const form = (columns: unknown[]) => formWithSubformColumns(columns);
   const LEGACY = [{ field: 'quantity', label: 'Qty' }, { name: 'amount' }];
   const RESPELLED = [{ name: 'quantity', label: 'Qty' }, { name: 'amount' }];
 
-  /** A stored `view` row in each spelling `ViewMetadataSchema` accepts. */
+  /** A stored `view` row in each spelling a `view` row was stored in through 18.x. */
   const storedRows = (columns: unknown[]) => ({
     container: { name: 'crm_invoice', object: 'crm_invoice', formViews: { entry: form(columns) } },
     record: { name: 'crm_invoice.entry', object: 'crm_invoice', viewKind: 'form', config: form(columns) },
     overlay: { name: 'crm_invoice.edit', object: 'crm_invoice', viewKind: 'form', ...form(columns) },
   });
-  const columnsOf = (row: Record<string, any>): unknown[] =>
-    (row.formViews?.entry ?? row.config ?? row).subforms[0].columns;
+  /** The form body a row carries, in whichever spelling it is stored. */
+  const formBodyOf = (row: Record<string, any>): Record<string, any> => {
+    if (row.formViews?.entry) return row.formViews.entry;
+    if (row.config) return row.config;
+    const { name: _n, object: _o, viewKind: _k, ...body } = row;
+    return body;
+  };
+  /** The respelling alone: this entry applied to one `view` row, no later entry on top. */
+  const respelledAlone = (row: Record<string, unknown>): Record<string, any> =>
+    ((conversion()!.apply({ views: [structuredClone(row)] }, () => {}) as { views: unknown[] }).views[0]) as Record<string, any>;
 
   it('is a retired protocol-18 entry stamped with the last release whose form-view carrier accepted `field`', () => {
     expect(conversion()?.toMajor).toBe(18);
@@ -367,23 +347,26 @@ describe('the `field` → `name` respelling is a chain step on the form-view car
     expect(conversion()?.retiredAfter).toBe('17.5.0');
   });
 
-  /** The form body a stored row carries, in whichever spelling it is stored. */
-  const formBodyOf = (row: Record<string, any>): Record<string, unknown> => {
-    if (row.formViews?.entry) return row.formViews.entry;
-    if (row.config) return row.config;
-    const { name: _n, object: _o, viewKind: _k, ...body } = row;
-    return body;
-  };
+  it('applied alone it respells a row in each `view` spelling, and leaves the list in place', () => {
+    for (const [spelling, row] of Object.entries(storedRows(LEGACY))) {
+      expect(formBodyOf(respelledAlone(row)).subforms[0].columns, spelling).toEqual(RESPELLED);
+    }
+  });
 
   // [ADR-0159 D7] Until protocol 19 the respelled row then parsed as a `view`.
-  // The stored seam still respells it (stored rows are not rewritten into
-  // `form` items), but a view holds lists only now: the respelled row is
-  // refused at the `view` door, and its form body parses as a `form` item.
-  it('a stored row in each `view` spelling is respelled; its form body then parses as a `form` item', () => {
+  // A view holds lists only now, so the converted row is refused at the `view`
+  // door and its form body is judged as a `form` item. [#38140] The stored
+  // seam replays the whole chain: this entry respells the column, the
+  // protocol-19 delete then removes the list, and what is left parses.
+  it('a stored row in each `view` spelling: the column is respelled, the list is then deleted, and its form body parses as a `form` item', () => {
     for (const [spelling, row] of Object.entries(storedRows(LEGACY))) {
       expect(ViewMetadataSchema.safeParse(row).success, `${spelling}, as stored`).toBe(false);
-      const converted = applyConversionsToStoredItem('view', structuredClone(row)) as Record<string, any>;
-      expect(columnsOf(converted), spelling).toEqual(RESPELLED);
+      const notices: ConversionNotice[] = [];
+      const converted = applyConversionsToStoredItem('view', structuredClone(row), { onNotice: (n) => notices.push(n) }) as Record<string, any>;
+      // Both entries fired, in chain order: the 18 respelling, then the 19 delete.
+      expect(notices.map((n) => n.conversionId).filter((id) => id === ID || id === REMOVED_ID), spelling)
+        .toEqual([ID, REMOVED_ID]);
+      expect(formBodyOf(converted), spelling).not.toHaveProperty('subforms');
       expect(ViewMetadataSchema.safeParse(converted).success, `${spelling}, converted, at the view door`).toBe(false);
       const asItem = FormSchema.safeParse({ name: 'crm_invoice.entry', object: 'crm_invoice', ...formBodyOf(converted) });
       expect(asItem.success, `${spelling}, converted, as a form item: ${JSON.stringify(asItem.error?.issues)}`).toBe(true);
@@ -392,16 +375,22 @@ describe('the `field` → `name` respelling is a chain step on the form-view car
     }
   });
 
-  it('CONTROLS — an entry already spelled `name`, and one carrying both keys, are left as they are', () => {
+  it('CONTROLS — an entry already spelled `name`, and one carrying both keys, are left as they are by the respelling', () => {
     const columns = [{ name: 'quantity' }, { field: 'amount', name: 'total' }];
     for (const [spelling, row] of Object.entries(storedRows(columns))) {
-      expect(applyConversionsToStoredItem('view', row), spelling).toBe(row);
+      const wrapped = { views: [row] };
+      expect(conversion()!.apply(wrapped, () => { throw new Error(`${spelling}: the respelling fired`); }), spelling).toBe(wrapped);
+      // Through the stored seam the respelling stays silent; the 19 delete is the only entry of the pair that fires.
+      const notices: ConversionNotice[] = [];
+      applyConversionsToStoredItem('view', structuredClone(row), { onNotice: (n) => notices.push(n) });
+      expect(notices.map((n) => n.conversionId).filter((id) => id === ID || id === REMOVED_ID), spelling).toEqual([REMOVED_ID]);
     }
   });
 
   it('`os migrate meta` replays it: the step-18 chain respells a source stack, one edit per column', () => {
     // A protocol-17 source: the form still sits on the view container, as it
-    // did then ([ADR-0159 D7] the 18 → 19 step moves it to a `form` item).
+    // did then ([ADR-0159 D7] the 18 → 19 step moves it to a `form` item, and
+    // [#38140] deletes the list there).
     const source17 = {
       manifest,
       objects: [PARENT, childObject()],
@@ -415,18 +404,12 @@ describe('the `field` → `name` respelling is a chain step on the form-view car
     ]);
   });
 
-  it('the authoring funnel does not replay it: defineStack refuses the `field` spelling at the schema parse', () => {
-    const refusal = refusalOf(stackWithSubformColumns(LEGACY));
-    expect(refusal.code).toBe('STACK_SCHEMA_INVALID');
-    expect(refusal.status).toBe(422);
-  });
-
   it('both carriers get one respelling: a field\'s `inlineColumns` and a subform\'s `columns` convert alike', () => {
     const columns = [...LEGACY, { field: 'amount', name: 'total' }, 'not-a-column'];
     const object = applyConversionsToStoredItem('object', childObject(columns)) as Record<string, any>;
-    const view = applyConversionsToStoredItem('view', storedRows(columns).container) as Record<string, any>;
-    expect(columnsOf(view)).toEqual(object.fields.invoice.inlineColumns);
-    expect(columnsOf(view)).toEqual([...RESPELLED, { field: 'amount', name: 'total' }, 'not-a-column']);
+    const view = respelledAlone(storedRows(columns).container);
+    expect(formBodyOf(view).subforms[0].columns).toEqual(object.fields.invoice.inlineColumns);
+    expect(formBodyOf(view).subforms[0].columns).toEqual([...RESPELLED, { field: 'amount', name: 'total' }, 'not-a-column']);
   });
 });
 

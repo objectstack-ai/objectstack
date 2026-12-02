@@ -40,8 +40,8 @@ export const entry: SemanticMigration = {
     + '`inlineEdit` child that is not a plain master_detail the FK changes too: on a lookup FK, or a FK declaring '
     + '`relatedList: true`, write `relatedList: \'primary\'` and add the group (a master_detail FK may instead '
     + 'drop `relatedList: true`); a FK declaring `relatedList: false` hides the list, and a group naming it is '
-    + 'refused (`related-list-group-not-body`). A form view that declares its own subforms still inlines what it '
-    + 'declares. To keep a table in the overview with no group, write `relatedList: \'primary\'` on the '
+    + 'refused (`related-list-group-not-body`). '
+    + 'To keep a table in the overview with no group, write `relatedList: \'primary\'` on the '
     + 'child\'s FK instead (that does not inline it in the form).',
   reason:
     'The maintainer ruled that a master-detail child should not be put into the overview by its relationship '

@@ -34,8 +34,11 @@
  *    path through object and array literals, module-level `const` bindings,
  *    relative imports and re-exports, `Object.values(<namespace import>)` (the
  *    barrel shape the example apps use, in the module namespace's sorted
- *    order), and the `@objectstack/spec` `define*` helpers and `.create`
- *    factories, which the authored-source load hands their argument through;
+ *    order) — also when the project wraps it in a one-line forwarding helper
+ *    of its own, as the `create-objectstack` template's `exportsOf(…)` does
+ *    (`authored-source-wrappers.ts` holds the exact shape) — and the
+ *    `@objectstack/spec` `define*` helpers and `.create` factories, which the
+ *    authored-source load hands their argument through;
  *  - through `composeStacks([…])`, only into an artifact package body:
  *    `packages[i].manifest.<key>` is read from input i the way composition
  *    assembles the body (see {@link packageBodyKeys}), and only when every
@@ -51,7 +54,10 @@
  * shared binding, a file under `node_modules` or outside the project, a key
  * the loader injected, a new value with no literal spelling, a layout an edit
  * would have to disturb — is REFUSED, by a named {@link CodemodRefusalKind},
- * and the site stays on the list for the author. Nothing is guessed.
+ * and the site stays on the list for the author. Nothing is guessed: where the
+ * walk cannot reach a site, `authored-source-site-finder.ts` may still NAME
+ * the file and line whose literal content matches it, as a pointer for the
+ * hand edit — never as a site this module writes.
  *
  * ## Exactness
  *
@@ -91,6 +97,8 @@ import type TS from 'typescript';
 import type { MigrationApplication } from '@objectstack/spec/migrations';
 import { packageOwnedCollectionKeys } from './stack-collections.js';
 import { syntacticDiagnostics } from './emitted-source-parses.js';
+import { forwardingWrapper } from './authored-source-wrappers.js';
+import { SiteFinder, type FoundSite } from './authored-source-site-finder.js';
 
 type Ts = typeof TS;
 
@@ -129,6 +137,13 @@ export interface CodemodRefusal {
   kind: CodemodRefusalKind;
   /** One sentence naming what blocked the write, in the author's terms. */
   reason: string;
+  /**
+   * For a `helper` refusal (and an `entangled` one it caused): the call that
+   * builds the value the walk could not follow, as the source spells it
+   * (`createServiceStack(…)`) — what the author's stack is built by. Human
+   * output only; the `--json` face carries `kind` and `reason`.
+   */
+  builder?: string;
 }
 
 /** A mechanical change written into a source file. */
@@ -151,6 +166,12 @@ export interface ManualSite {
    * on the path carries a name.
    */
   items?: PathItem[];
+  /**
+   * Where the site is found by content when the walk could not prove its
+   * source (`authored-source-site-finder.ts`): a pointer for the hand edit,
+   * never a site written. Human output only.
+   */
+  found?: FoundSite;
 }
 
 /** An indexed element on a site's path, and the name it goes by. */
@@ -231,8 +252,8 @@ class Refusal extends Error {
   }
 }
 
-function refuse(kind: CodemodRefusalKind, reason: string): never {
-  throw new Refusal({ kind, reason });
+function refuse(kind: CodemodRefusalKind, reason: string, builder?: string): never {
+  throw new Refusal(builder === undefined ? { kind, reason } : { kind, reason, builder });
 }
 
 // ── value helpers ────────────────────────────────────────────────────────────
@@ -732,6 +753,13 @@ class SourceGraph {
       && args.length === 1 && !ts.isSpreadElement(args[0]!)) {
       return this.objectValues(file, args[0]!, trail);
     }
+    // The project's own `Object.values` wrapper (the template's `exportsOf`)
+    // reads as the call it wraps (`./authored-source-wrappers.ts`).
+    if (ts.isIdentifier(callee) && args.length === 1 && !ts.isSpreadElement(args[0]!)) {
+      const wraps = forwardingWrapper(ts, this, file, callee.text);
+      if (wraps === 'values') return this.objectValues(file, args[0]!, trail, `${callee.text}(${this.snippet(file, args[0]!)})`);
+      if (wraps === 'identity') return this.resolveExpr(file, args[0]!, trail);
+    }
     let target: SNode | undefined;
     try {
       target = this.resolveExpr(file, callee, trail);
@@ -753,7 +781,8 @@ class SourceGraph {
       && ((target.k === 'spec' && DEFINE_HELPER_RE.test(target.name))
         || (target.k === 'specMember' && target.member === 'create'));
     if (!transparent) {
-      refuse('helper', `the value is built by \`${this.snippet(file, callee)}(…)\`, not written as a literal`);
+      const builder = `${this.snippet(file, callee)}(…)`;
+      refuse('helper', `the value is built by \`${builder}\`, not written as a literal`, builder);
     }
     if (args.length < 1 || ts.isSpreadElement(args[0]!)) {
       refuse('helper', `\`${this.snippet(file, callee)}(…)\` is not called with a literal argument`);
@@ -761,7 +790,12 @@ class SourceGraph {
     return this.resolveExpr(file, args[0]!, trail);
   }
 
-  private objectValues(file: SourceFileRec, arg: TS.Expression, trail: Trail): SNode {
+  private objectValues(
+    file: SourceFileRec,
+    arg: TS.Expression,
+    trail: Trail,
+    describe = `Object.values(${this.snippet(file, arg)})`,
+  ): SNode {
     const base = this.resolveExpr(file, arg, trail);
     if (base.k === 'namespace') {
       // A module namespace enumerates its exports in sorted (code unit) order —
@@ -769,7 +803,7 @@ class SourceGraph {
       const names = [...this.exportNames(base.file)].sort();
       return {
         k: 'list',
-        describe: `Object.values(${this.snippet(file, arg)})`,
+        describe,
         items: names.map((n) => (t: Trail) => this.resolveExport(base.file, n, t, new Set())),
       };
     }
@@ -777,11 +811,11 @@ class SourceGraph {
       const ts = this.ts;
       const props = base.node.properties;
       if (props.some((p) => !ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p))) {
-        refuse('spread', `\`Object.values(${this.snippet(file, arg)})\` reads an object with a spread or a method`);
+        refuse('spread', `\`${describe}\` reads an object with a spread or a method`);
       }
       const named = props.map((p) => ({ p, name: this.propName((p as TS.PropertyAssignment).name) }));
       if (named.some((n) => n.name === undefined) || new Set(named.map((n) => n.name)).size !== named.length) {
-        refuse('computed', `\`Object.values(${this.snippet(file, arg)})\` reads an object with a computed or repeated key`);
+        refuse('computed', `\`${describe}\` reads an object with a computed or repeated key`);
       }
       // Object.keys order: integer-like keys ascending, then the rest as written.
       const isIndex = (k: string) => /^(0|[1-9]\d*)$/.test(k) && Number(k) < 2 ** 32 - 1;
@@ -791,11 +825,11 @@ class SourceGraph {
       ];
       return {
         k: 'list',
-        describe: `Object.values(${this.snippet(file, arg)})`,
+        describe,
         items: ordered.map(({ p }) => (t: Trail) => this.resolveExpr(base.file, this.valueOf(p as TS.ObjectLiteralElementLike), t)),
       };
     }
-    refuse('computed', `\`Object.values(${this.snippet(file, arg)})\` reads a value that is not a module namespace or an object literal`);
+    refuse('computed', `\`${describe}\` reads a value that is not a module namespace or an object literal`);
   }
 
   private expandArray(file: SourceFileRec, node: TS.ArrayLiteralExpression, trail: Trail): SNode {
@@ -1252,7 +1286,7 @@ class Locator {
         if (atRoot && typeof seg === 'string' && this.namedExports.includes(seg)) {
           return g.resolveExport(this.configFile, seg, trail, new Set());
         }
-        refuse('helper', `\`${String(seg)}\` is composed by \`${node.describe}\` from all of its inputs, so no one literal is its source`);
+        refuse('helper', `\`${String(seg)}\` is composed by \`${node.describe}\` from all of its inputs, so no one literal is its source`, node.describe);
       case 'composedPackages': {
         if (typeof seg !== 'number') refuse('mismatch', `the packages of \`${node.describe}\` are a list where the loaded value is an object`);
         const count = node.inputs.k === 'array' ? node.inputs.node.elements.length : node.inputs.items.length;
@@ -1276,7 +1310,7 @@ class Locator {
             if (input.k === 'object' && j < seg) g.findProp(input, 'manifest');
           } catch (error) {
             if (j === seg || !(error instanceof Refusal)) throw error;
-            refuse(error.refusal.kind, this.unknownSource(node, j, seg, error.refusal.reason));
+            refuse(error.refusal.kind, this.unknownSource(node, j, seg, error.refusal.reason), error.refusal.builder);
           }
           if (input.k !== 'object') {
             refuse('helper', `input ${j} of \`${node.describe}\` is not written as a stack literal, so the package it contributes cannot be read`);
@@ -1344,7 +1378,7 @@ class Locator {
     if (node.k === 'namespace') refuse('computed', 'the container is a module namespace, not a literal');
     if (node.k === 'scalar') refuse('mismatch', `the literal at ${g.at(node.file, node.node)} is a scalar where the loaded value is a container`);
     if (node.k === 'composed' || node.k === 'composedPackages' || node.k === 'composedEntry' || node.k === 'composedBody') {
-      refuse('helper', `the container is assembled by \`${node.describe}\`, not written as one literal`);
+      refuse('helper', `the container is assembled by \`${node.describe}\`, not written as one literal`, node.describe);
     }
     if (node.k !== 'object' && node.k !== 'array') refuse('computed', 'the value comes from `@objectstack/spec`, not from the project');
 
@@ -1953,9 +1987,12 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     const compRefusal = refusedComponent.get(comp);
     if (compRefusal) {
       const own = mine.map((ci) => refusedChange.get(ci)).find((r) => r !== undefined);
-      return {
-        refusal: own ?? { kind: 'entangled', reason: `a conversion's edits are written whole or not at all, and a linked site was refused: ${compRefusal.reason}` },
+      const entangled: CodemodRefusal = {
+        kind: 'entangled',
+        reason: `a conversion's edits are written whole or not at all, and a linked site was refused: ${compRefusal.reason}`,
+        ...(compRefusal.builder !== undefined ? { builder: compRefusal.builder } : {}),
       };
+      return { refusal: own ?? entangled };
     }
     // The line of a member that was there (a rename's old key, a removed or
     // rewritten value) over the line of the literal a new key went into.
@@ -1963,6 +2000,19 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     const r = resolved.get(at)!;
     return { file: graph.rel(r.container.node.file), line: r.line };
   };
+
+  // A site left for the author is pointed at by content where it can be.
+  const finder = new SiteFinder({
+    ts,
+    files: graph.loaded().filter((f) => {
+      const real = realpathSafe(f.path);
+      const inside = relative(projectRoot, real);
+      return !inside.startsWith('..') && !isAbsolute(inside) && !real.split(sep).includes('node_modules');
+    }),
+    rel: (f) => graph.rel(f),
+    partialValue: (expr) => graph.partialValue(expr),
+    agrees: subsetOf,
+  });
 
   // Report by applied entry, in chain order; the declared range apart.
   const written: WrittenSite[] = [];
@@ -1976,7 +2026,8 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
         : { rewrite: input.range, status: 'written', file: site.file, line: site.line };
     } else if ('refusal' in site) {
       const items = pathItems(input.normalized, application.path);
-      manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}) });
+      const found = finder.find(input.config, parsePath(application.path));
+      manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}), ...(found ? { found } : {}) });
     } else {
       written.push({ application, file: site.file, line: site.line });
     }

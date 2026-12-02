@@ -5062,20 +5062,19 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
  * re-parsed as `{ ...column, type: <resolved> }` and every issue that parse
  * raises is reported, with the schema's own message. A column is judged only
  * once it is a valid column WITHOUT the type, so an issue here is one the
- * resolved type brings. On the two carriers the stack's parse reaches, it
+ * resolved type brings. On the carrier the stack's parse reaches, it
  * already passed that parse; on the two page carriers, whose `properties` the
  * stack's parse never reaches, the column is parsed alone first and a column
  * that fails is left to the component-props gate (`@objectstack/lint`'s
  * `validateComponentProps`), which reports its own defects against
  * `ComponentPropsMap`.
  *
- * All four carriers of the column are walked:
+ * All three carriers of the column are walked (a form's `subforms[].columns`
+ * was the fourth until protocol 19 tombstoned `subforms`, ADR-0049: the parse
+ * refuses the key, so no parsed stack carries one):
  *
  * - a relationship field's `inlineColumns` — the field sits on the CHILD
  *   object, so a column names a field of the object that owns the field;
- * - a `form` item's `subforms[].columns` — a column names a field of the
- *   subform's `childObject` (ADR-0159: a form is a `form` item; the view
- *   container's `form` and `formViews` were retired in protocol 19);
  * - [#20928] an `object-master-detail-form` page block's `details[].columns`,
  *   wherever the block sits on a page ({@link forEachPageComponent}) — a column
  *   names a field of the detail entry's `childObject`;
@@ -5130,16 +5129,6 @@ function collectHydratedInlineColumnErrors(config: ObjectStackDefinition): strin
       if (!isRecord(field)) continue;
       judge(field.inlineColumns, obj.name, `Object '${obj.name}' field '${fieldName}' inlineColumns`);
     }
-  }
-
-  for (const [i, form] of (config.forms ?? []).entries()) {
-    const where = isRecord(form) && typeof form.name === 'string' ? `Form '${form.name}'` : `Form[${i}]`;
-    const subforms = isRecord(form) ? form.subforms : undefined;
-    if (!Array.isArray(subforms)) continue;
-    subforms.forEach((subform: unknown, j: number) => {
-      if (!isRecord(subform) || typeof subform.childObject !== 'string') return;
-      judge(subform.columns, subform.childObject, `${where}.subforms[${j}].columns`);
-    });
   }
 
   // [#20928] The page carriers: `properties` is an open record the stack's

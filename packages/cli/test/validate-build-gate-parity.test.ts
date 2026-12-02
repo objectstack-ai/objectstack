@@ -328,6 +328,12 @@ const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
     'restriction profile (`RestrictionProfileSchema`). `os build` names no target — its artifact is the same ' +
     'whichever environment it is deployed to — so there is no profile for it to judge against, and refusing at ' +
     'build would refuse a stack another environment accepts.',
+  findProtocolRangeRefusal:
+    '[ADR-0087 D1, ruling record 7337736429] The boot\'s protocol handshake (`assertProtocolCompat`, answered ' +
+    'through `protocolIncompatibleAnswer`) over the stack manifest\'s declared range: validate exits 1 with ' +
+    '`OS_PROTOCOL_INCOMPATIBLE` where the boot refuses. The ruling named `os validate` only; `os build` still ' +
+    'emits such an artifact with the non-blocking `checkProtocolVersionGap` advisory, and the boot then ' +
+    'refuses it — the build-side gap, reported rather than closed here.',
 };
 
 /**
