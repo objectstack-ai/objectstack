@@ -35,12 +35,19 @@
  * Studio's nav inspector reads too. A separator declares neither a `label` nor
  * an `icon`, so it is offered neither field: a value typed there used to write
  * a key the save refused (`unrecognized_keys`).
+ *
+ * The entry's search keywords (objectstack#39147): the words a person may type
+ * in the console's search to find the entry (`keywords`, objectstack#39052),
+ * offered wherever `navEntryOffersField` offers them, so never on a separator.
+ * Each edit is judged by the spec's own `keywords` declaration before it is
+ * written: a list the schema refuses is not written, and the schema's message
+ * says why. An empty list removes the key, never writes `[]`.
  */
 
 import * as React from 'react';
 import { resolveHref } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
-import type { I18nLabel } from '@objectstack/spec/ui';
+import { ObjectNavItemSchema, type I18nLabel } from '@objectstack/spec/ui';
 import { Label } from '@object-ui/components';
 import type { MetadataInspectorProps } from '../inspector-registry.js';
 import { t } from '../i18n.js';
@@ -65,6 +72,7 @@ import {
 } from './_shared.js';
 import { InspectorComboField } from './InspectorComboField.js';
 import { FiltersEditor } from './NavFiltersEditor.js';
+import { FlowStringListField } from './FlowStringListField.js';
 import { IconPickerWidget } from '../widgets.js';
 import {
   NAV_ITEM_TYPES,
@@ -214,6 +222,18 @@ function useMetadataOptions(
   return state;
 }
 
+/**
+ * Why the spec refuses `keywords` as an entry's search keywords, or `null` when
+ * it takes them (objectstack#39147). Judged by the spec's own declaration, the
+ * shared nav-item base member every entry but a separator spreads, so the
+ * editor's limits and messages are the save's, never a restated copy. Read at
+ * call time: the member is a lazy schema.
+ */
+export function navKeywordsRefusal(keywords: readonly string[]): string | null {
+  const parsed = ObjectNavItemSchema.shape.keywords.safeParse(keywords);
+  return parsed.success ? null : (parsed.error.issues[0]?.message ?? parsed.error.message);
+}
+
 /** Preview template context that keeps template vars VISIBLE in the href. */
 const PREVIEW_CTX = {
   currentUserId: '{current_user_id}',
@@ -237,6 +257,9 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
   // The console's own resolver for what a label-less item inherits.
   const targetLabel = useNavTargetLabel();
   const iconFieldId = React.useId();
+  // The keywords the spec refused, kept per entry so another entry's field
+  // never shows this one's message (objectstack#39147).
+  const [keywordsRefusal, setKeywordsRefusal] = React.useState<{ id: string; message: string } | null>(null);
   // Views are named `<object>.<key>` (MetadataProvider) — scope the picker
   // to the bound object instead of offering the whole workspace's views.
   const viewOptions = React.useMemo(
@@ -299,6 +322,24 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
     const next = value === '' ? clearedLabel(node.label, locale) : renamedLabel(node.label, value, locale);
     if (next === undefined) patch({}, ['label']);
     else patch({ label: next });
+  };
+
+  /**
+   * The Keywords field's edit (objectstack#39147). An empty list removes the
+   * key, never writes `[]`; a list the spec refuses is not written, and its
+   * message stays beside the field until an edit the spec takes. A list equal
+   * to the stored one writes nothing.
+   */
+  const commitKeywords = (list: string[] | undefined) => {
+    const refusal = list ? navKeywordsRefusal(list) : null;
+    if (refusal) {
+      setKeywordsRefusal({ id: selection.id, message: refusal });
+      return;
+    }
+    setKeywordsRefusal(null);
+    if (JSON.stringify(list ?? []) === JSON.stringify(Array.isArray(node.keywords) ? node.keywords : [])) return;
+    if (list) patch({ keywords: list });
+    else patch({}, ['keywords']);
   };
 
   const switchType = (nextType: NavItemType) => {
@@ -378,6 +419,27 @@ export function AppNavInspector({ selection, draft, name, onPatch, onClearSelect
             onChange={(v) => patch({ icon: typeof v === 'string' ? v : '' })}
             readOnly={readOnly}
           />
+        </div>
+      )}
+      {navEntryOffersField(entryType, 'keywords') && (
+        <div className="space-y-1" data-testid="nav-keywords">
+          <FlowStringListField
+            label={t('engine.inspector.appNav.keywords', locale)}
+            value={node.keywords}
+            onCommit={commitKeywords}
+            disabled={readOnly}
+            addLabel={t('engine.inspector.appNav.keywordsAdd', locale)}
+            itemLabel={t('engine.inspector.appNav.keywordsItem', locale)}
+            removeLabel={t('engine.inspector.appNav.keywordsRemove', locale)}
+            emptyLabel={t('engine.inspector.appNav.keywordsEmpty', locale)}
+          />
+          {keywordsRefusal?.id === selection.id ? (
+            <p role="alert" className="text-[11px] text-destructive" data-testid="nav-keywords-refusal">
+              {keywordsRefusal.message}
+            </p>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">{t('engine.inspector.appNav.keywordsHint', locale)}</p>
+          )}
         </div>
       )}
 
