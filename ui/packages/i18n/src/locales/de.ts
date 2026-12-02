@@ -1601,6 +1601,8 @@ const de = {
     lockedByApproval: "Zur Genehmigung gesperrt",
     lockedTooltip: "Dieser Datensatz hat eine ausstehende Genehmigungsanfrage; die Bearbeitung ist gesperrt",
     lockedByState: "Im aktuellen Status nicht bearbeitbar",
+    lockedClosed: "Abgeschlossen",
+    lockedClosedTooltip: "Dieser Datensatz ist abgeschlossen und kann nicht mehr geändert werden.",
     bodyTableRow: "Zeile {{row}}",
     bodyTablesReadOnlyBulk: "Diese Positionstabellen bleiben beim Bearbeiten schreibgeschützt: Um sie zusammen mit dem Datensatz zu speichern, müssen für ihre Objekte Massenschreibvorgänge aktiviert sein. Die Felder des Datensatzes selbst können weiterhin bearbeitet und gespeichert werden.",
     discardInlineEditsMessage: "Sie haben ungespeicherte Änderungen an den Feldern dieses Datensatzes. Verwerfen Sie sie, um den ganzen Datensatz zu bearbeiten, oder bearbeiten Sie weiter und speichern Sie sie zuerst.",

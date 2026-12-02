@@ -29,6 +29,11 @@
  * them on its own; pinned below as an empty list of stream reads
  * (`RecordDetailView.recordOpenOneRequest-28470.test.tsx` pins the rest).
  *
+ * objectstack#37773 — the record's data lock (ADR-0162 D9) is a part of the
+ * same payload (`dataLock: true`): a closed record's header draws Edit greyed
+ * with the closed sentence from that one answer, and the open asks no lock
+ * door of its own (the last describe block below).
+ *
  * And once the app's metadata bundle is in (`loadAppBundle`, on app entry), the
  * object definitions the blocks read come from it: a record open in a warm
  * session asks the page and no metadata at all, and a cold one adds at most
@@ -55,7 +60,7 @@ vi.mock('sonner', () => ({
   }),
 }));
 
-import { MetadataCtx } from '@object-ui/react';
+import { AdapterCtx, MetadataCtx } from '@object-ui/react';
 import { RelatedCountStore } from '@object-ui/components';
 import { ObjectStackAdapter } from '@object-ui/data-objectstack';
 import { __clearRecordEditableCache } from '../../../plugin-detail/src/useRecordEditable';
@@ -98,6 +103,9 @@ interface Held { wave: number; method: string; path: string; body: any; released
 const json = (body: unknown, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', ...headers } });
 
+/** The data lock the page payload answers when asked (objectstack#37773); set per test. */
+let servedDataLock: Record<string, unknown> = { locked: false };
+
 /** The page payload the route answers for `body`, for record `id`. */
 function pageAnswer(id: string, body: any) {
   return {
@@ -115,6 +123,7 @@ function pageAnswer(id: string, body: any) {
       ...(body.fieldAccess ? { fieldAccess: { object: OBJECT, recordId: id, readable: ['name', 'email', 'account'], editable: ['name', 'email'], writable: true } } : {}),
       ...(body.explain ? { explain: Object.fromEntries(body.explain.map((op: string) => [op, { allowed: true, record: { recordId: id, visible: true } }])) } : {}),
       ...(body.approvals ? { approvals: { requests: [], lock: { locked: false } } } : {}),
+      ...(body.dataLock ? { dataLock: servedDataLock } : {}),
     },
   };
 }
@@ -134,6 +143,8 @@ function answerFor(h: Held): unknown {
   if (meta) return { success: true, data: ALL.find((o) => o.name === meta[1]) ?? null };
   const page = /\/api\/v1\/data\/[^/?]+\/([^/?]+)\/page$/.exec(h.path);
   if (page) return pageAnswer(page[1], h.body);
+  // The data layer's lock door, asked only by a read with no payload behind it.
+  if (/\/api\/v1\/data\/[^/?]+\/[^/?]+\/lock$/.test(h.path)) return { success: true, data: servedDataLock };
   // The record read of an adapter without the payload (`findOne`).
   const one = new RegExp(`/api/v1/data/${OBJECT}\\?.*\\["id","=","([^"]+)"\\]`).exec(h.path);
   if (one) return { success: true, data: { records: [{ id: one[1], name: `Contact ${one[1]}`, email: 'a@b.c', account: 'a1' }], total: 1 } };
@@ -194,11 +205,17 @@ beforeEach(() => {
   __clearRecordEditableCache();
   __resetRecordApprovalsStore();
   RelatedCountStore._reset();
+  servedDataLock = { locked: false };
   Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-async function boot() {
+/**
+ * `adapter`: mount the adapter as the console's `AdapterProvider` does, which is
+ * what lets the approvals hook send reads of its own (the lock doors among
+ * them), so a lock read the open sent would show up here.
+ */
+async function boot(options: { adapter?: boolean } = {}) {
   const { fetch, held, state } = heldTransport();
   vi.stubGlobal('fetch', fetch);
   const ds = new ObjectStackAdapter({ baseUrl: BASE, fetch, autoReconnect: false });
@@ -208,15 +225,20 @@ async function boot() {
     refresh: async () => {}, invalidate: () => {},
     ensureType: async () => [], getItem: async () => null, getItemsByType: () => [],
   } as never;
+  const page = (rec: string, upcoming: string | readonly string[] | null, embedded: boolean) => (
+    <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/record/${rec}`]}>
+      <MetadataCtx.Provider value={metadata}>
+        <RecordDrawerUpcomingContext.Provider value={[upcoming ?? []].flat().map((recordId) => ({ objectName: OBJECT, recordId }))}>
+          <RecordDetailView dataSource={ds as never} objects={ALL as never} onEdit={() => {}} objectNameOverride={OBJECT} recordIdOverride={rec} embedded={embedded} />
+        </RecordDrawerUpcomingContext.Provider>
+      </MetadataCtx.Provider>
+    </MemoryRouter>
+  );
   const view = (rec: string, upcoming: string | readonly string[] | null, embedded: boolean) => (
     <React.StrictMode>
-      <MemoryRouter initialEntries={[`/apps/demo/${OBJECT}/record/${rec}`]}>
-        <MetadataCtx.Provider value={metadata}>
-          <RecordDrawerUpcomingContext.Provider value={[upcoming ?? []].flat().map((recordId) => ({ objectName: OBJECT, recordId }))}>
-            <RecordDetailView dataSource={ds as never} objects={ALL as never} onEdit={() => {}} objectNameOverride={OBJECT} recordIdOverride={rec} embedded={embedded} />
-          </RecordDrawerUpcomingContext.Provider>
-        </MetadataCtx.Provider>
-      </MemoryRouter>
+      {options.adapter
+        ? <AdapterCtx.Provider value={ds as never}>{page(rec, upcoming, embedded)}</AdapterCtx.Provider>
+        : page(rec, upcoming, embedded)}
     </React.StrictMode>
   );
   const open = (rec: string, upcoming: string | readonly string[] | null = null, embedded = false) => {
@@ -253,7 +275,7 @@ describe('objectstack#27627 — one request opens a record page', () => {
       expect.arrayContaining(CHILDREN.map((c) => [c, 'contact'])),
     );
     expect(page.body.related).toHaveLength(CHILDREN.length);
-    expect(page.body).toMatchObject({ explain: ['update', 'delete', 'transfer'], approvals: true, expand: ['account'] });
+    expect(page.body).toMatchObject({ explain: ['update', 'delete', 'transfer'], approvals: true, dataLock: true, expand: ['account'] });
 
     // Every badge's total is the payload's.
     for (const c of CHILDREN) expect(RelatedCountStore.get(c, 'contact', 'c1')).toBe(TOTAL[c]);
@@ -387,5 +409,55 @@ describe('objectstack#27627 — one request opens a record page', () => {
     expect(held.filter(isPage)).toEqual([]);
     const warm = countProbesFor(held, 'c2').map((h) => /\/api\/v1\/data\/([^/?]+)/.exec(h.path)![1]).sort();
     expect(warm).toEqual([...CHILDREN].sort());
+  });
+});
+
+describe('objectstack#37773 — the record page reads its data lock off the one request', () => {
+  const isLockRead = (h: Held) => h.method === 'GET' && /\/lock$/.test(h.path);
+  const CLOSED_SENTENCE = "This record is closed, so it can't be changed.";
+
+  function headerEdit(): HTMLButtonElement | null {
+    const bar = document.querySelector('[role="toolbar"]');
+    if (!bar) return null;
+    return (Array.from(bar.querySelectorAll('button'))
+      .find((b) => (b.textContent ?? '').trim().toLowerCase() === 'edit') as HTMLButtonElement | undefined) ?? null;
+  }
+
+  it('a closed record: one page request asking the lock, no lock read, and Edit greyed with the closed sentence', async () => {
+    servedDataLock = { locked: true, lockSource: 'record', lockReason: 'closed_state' };
+    const { held, state, open } = await boot({ adapter: true });
+    open('c1');
+    await runWaves(held, state);
+
+    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    expect(dataRequests(held)[0].body).toMatchObject({ dataLock: true, approvals: true });
+    expect(held.filter(isLockRead)).toEqual([]);
+
+    const edit = headerEdit();
+    expect(edit).not.toBeNull();
+    expect(edit).toBeDisabled();
+    const chip = document.querySelector('[data-testid="record-closed-lock"]');
+    expect(chip?.getAttribute('title')).toBe(CLOSED_SENTENCE);
+    expect(document.body.textContent).not.toMatch(/in approval/i);
+  });
+
+  it('CONTROL: an unlocked record opens with the same one request and a live Edit', async () => {
+    const { held, state, open } = await boot({ adapter: true });
+    open('c1');
+    await runWaves(held, state);
+    expect(dataRequests(held).map((h) => `${h.method} ${h.path}`)).toEqual([`POST /api/v1/data/${OBJECT}/c1/page`]);
+    expect(held.filter(isLockRead)).toEqual([]);
+    expect(headerEdit()).not.toBeDisabled();
+    expect(document.querySelector('[data-testid="record-closed-lock"]')).toBeNull();
+  });
+
+  it('ablation: with no payload behind the page, the hook reads the lock itself, and the detector sees that read', async () => {
+    servedDataLock = { locked: true, lockSource: 'record', lockReason: 'closed_state' };
+    const { held, state, open, ds } = await boot({ adapter: true });
+    Object.assign(ds, { getRecordPage: undefined, prefetchRecordPage: undefined });
+    open('c1');
+    await runWaves(held, state);
+    expect(held.filter(isLockRead).map((h) => h.path)).toEqual([`/api/v1/data/${OBJECT}/c1/lock`]);
+    expect(headerEdit()).toBeDisabled();
   });
 });
