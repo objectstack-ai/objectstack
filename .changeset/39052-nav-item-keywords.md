@@ -1,5 +1,6 @@
 ---
 '@objectstack/spec': minor
+'@object-ui/types': patch
 ---
 
 feat(spec): a navigation item declares search aliases, `keywords`, and a translation bundle gives them per locale
@@ -17,5 +18,7 @@ The key is named `keywords`, not `aliases`, because `aliases` already means a re
 Nothing reads either key yet. The reader is the command palette (#39055), which will match a query against the aliases resolved for the current locale. Until then the key is graded `planned` on the liveness ledger (`navigation.children.keywords`), its describe carries `[PLANNED — not yet read]`, and authoring it raises no warning: an alias nothing reads costs a search hit, not a gate.
 
 The navigation contribution's `group` describe and example now name a current Setup group id, `group_integrations_dev`, instead of the retired `group_integrations`.
+
+`@object-ui/types` declares `keywords` on its navigation item mirror, so `objectui validate` keeps the key instead of stripping it; nothing in the console reads it yet.
 
 No action needed for existing metadata: both keys are optional.
