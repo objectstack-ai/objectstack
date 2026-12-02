@@ -59,7 +59,7 @@ import {
   errorCodeFields,
   isReportedError,
 } from '../utils/format.js';
-import { checkProtocolVersionGap } from '../utils/protocol-version-gap.js';
+import { checkProtocolVersionGap, findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
 import {
   checkDependencyRanges,
   formatDependencyRangeDiagnostic,
@@ -352,6 +352,39 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
+      }
+
+      // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
+      //     of the stack's content and of every write: the boot refuses a range
+      //     that excludes its protocol (`'^18'` on 19) before any metadata
+      //     loads, so an artifact built from such a stack is one no server
+      //     will load. Ruling record 7337736429 (`os validate`), carried to
+      //     this door: a `'^18'` manifest on 19 exits non-zero here too, with
+      //     the boot's code (`OS_PROTOCOL_INCOMPATIBLE`), its
+      //     `migrate meta --from` step and the registered entry that command
+      //     lists. ⛔ One judge, not a second rule: the same call `os validate`
+      //     makes at its step 1b', so the two doors give one verdict per range
+      //     (`findProtocolRangeRefusal`'s header). An error whatever any flag
+      //     says. Nothing is written above this point, so a refused build
+      //     leaves no artifact, no runtime bundle and no access-matrix
+      //     snapshot behind. A range the boot admits passes here, and the
+      //     non-blocking drift advisory after the write still reads it.
+      const protocolRefusal = await findProtocolRangeRefusal(config);
+      if (protocolRefusal) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: [protocolRefusal], warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`The protocol handshake refuses this stack (${protocolRefusal.code})`);
+        console.log(`  • ${protocolRefusal.path}: ${protocolRefusal.message}`);
+        if (protocolRefusal.migrationEntries.length > 0) {
+          console.log(chalk.dim(
+            `    registered: ${protocolRefusal.migrationEntries.join(', ')}`
+            + ` — listed with its replacement by ${protocolRefusal.details.migrateCommand}`,
+          ));
+        }
+        this.exit(1);
       }
 
       // 2. Normalize map-formatted stack definition.
