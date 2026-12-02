@@ -6,7 +6,7 @@
 
 fix(console, cloud-connection): a schema upgrade can be confirmed through the install-local door and the tenant-runtime install door too
 
-Clause-②: yes (widening)
+Clause-②: yes
 Metadata-protocol: none
 
 An upgrade whose new version renames or retypes stored fields is refused `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` until the same request carries the finding set's token. The marketplace dialog on a control-plane console confirms it since the previous release; the two other install doors had no way to, so the same upgrade failed there with no path forward in the console.
