@@ -75,6 +75,7 @@ import DbOrphans from '../commands/db/orphans.js';
 import MigrateAccountIssuer from '../commands/migrate/account-issuer.js';
 import MigrateActivityChangedFields from '../commands/migrate/activity-changed-fields.js';
 import MigrateCommentParentPair from '../commands/migrate/comment-parent-pair.js';
+import MigrateCommentParticipants from '../commands/migrate/comment-participants.js';
 import MigrateApply from '../commands/migrate/apply.js';
 import MigrateAuditKeyMaterial from '../commands/migrate/audit-key-material.js';
 import MigrateAuditSideCopies from '../commands/migrate/audit-side-copies.js';
@@ -247,6 +248,11 @@ const CALLERS: Record<string, Caller> = {
     run: invoke(MigrateCommentParentPair),
     noWrite: [{ label: 'migrate comment-parent-pair', argv: ['--database-url', '@DB@', '--json'] }],
     write: [{ label: 'migrate comment-parent-pair --apply', argv: ['--apply', '--yes', '--database-url', '@DB@', '--json'] }],
+  },
+  'commands/migrate/comment-participants.ts': {
+    run: invoke(MigrateCommentParticipants),
+    noWrite: [{ label: 'migrate comment-participants', argv: ['--database-url', '@DB@', '--json'] }],
+    write: [{ label: 'migrate comment-participants --apply', argv: ['--apply', '--yes', '--database-url', '@DB@', '--json'] }],
   },
   'commands/migrate/apply.ts': {
     run: invoke(MigrateApply),

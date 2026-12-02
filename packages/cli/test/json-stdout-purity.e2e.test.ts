@@ -118,6 +118,9 @@ const FAMILY: Record<string, string[]> = {
   // and writing nothing, its backfill logging through a sink `--json` points at
   // stderr.
   'migrate comment-parent-pair': [],
+  // The same shape again: a dry run reading `sys_comment`, its backfill logging
+  // through the stderr sink.
+  'migrate comment-participants': [],
   'migrate apply': [],
   // A dry run is its DEFAULT and the only form driven here: without `--apply`
   // it boots (plugin-audit's objects registered), reads `sys_audit_log` /

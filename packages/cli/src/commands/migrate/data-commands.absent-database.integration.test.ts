@@ -71,6 +71,11 @@
  * reads `sys_comment` alone, through `absentTableReads`. Its control row is the
  * seeded comment, planted below the writer, so it carries no parent pair.
  *
+ * `os migrate comment-participants` joined it the same way: it reads
+ * `sys_comment` alone, through `absentTableReads`. Its control row is the same
+ * seeded comment, a thread planted below the writer, so it carries no
+ * participant list.
+ *
  * [#21573] `os migrate unmapped-columns` joined the roster later, born with
  * the same answer: it asks `tableAbsent` before the differ. Its control row is
  * a retired field's column on `os21529_contact`, holding a value.
@@ -654,6 +659,18 @@ const DOORS: readonly Door[] = [
       // The seeded comment was planted below the writer, so it carries no pair:
       // the one row to stamp.
       expect(doc.report).toMatchObject({ scanned: 1, stamped: 1, unparented: 0, failures: 0 });
+    },
+  },
+  {
+    name: 'migrate comment-participants',
+    argv: ['migrate', 'comment-participants'],
+    empty: (doc) => expect(doc).toMatchObject({ apply: false, report: { discussions: 0, threads: 0, changed: 0, failures: 0 } }),
+    humanEmpty: /Nothing to write/,
+    tables: ['sys_comment'],
+    work: (doc) => {
+      // The seeded comment is a thread planted below the writer, so it carries
+      // no list: the one list to write.
+      expect(doc.report).toMatchObject({ discussions: 1, threads: 1, changed: 1, failures: 0 });
     },
   },
   {
