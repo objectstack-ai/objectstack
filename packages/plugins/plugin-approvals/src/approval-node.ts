@@ -82,6 +82,7 @@ export interface ApprovalAutomationSurface {
 interface MinimalLogger {
   info?: (msg: any, ...rest: any[]) => void;
   warn?: (msg: any, ...rest: any[]) => void;
+  error?: (msg: any, ...rest: any[]) => void;
 }
 
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
@@ -217,10 +218,25 @@ export function registerApprovalNode(
         logger?.info?.('[approvals] approval node opened no request: its run had already ended', {
           node: node.id, run: String(runId), status: endedAs,
         });
-        return {
-          success: false,
-          error: `Approval node '${node.id}': its run '${String(runId)}' had already ended ${endedAs}, so no approval request was opened.`,
-        };
+        const refusal = `Approval node '${node.id}': its run '${String(runId)}' had already ended ${endedAs}, so no approval request was opened.`;
+        // [#38985, seat ruling 7338562363] The record ends where the dead-run
+        // sweep would put it, on every object: no request is left for that
+        // sweep to find, and on an object the fan-out judge does not judge the
+        // field still holds the last decision's value.
+        try {
+          await service.abandonAtRefusedStep({
+            runId: String(runId), nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
+          });
+        } catch (err: any) {
+          logger?.error?.(
+            `[approvals] the approval of ${object}/${String(recordId)} was not put back after step '${node.id}' refused `
+              + `to open on its ended run '${String(runId)}': the record keeps the status its last decision wrote and `
+              + 'looks decided, and no sweep revisits it. Recall or resubmit the approval on the record.',
+            { node: node.id, run: String(runId), error: err?.message ?? String(err) },
+          );
+          return { success: false, error: `${refusal} The approval could not be put back: ${err?.message ?? String(err)}` };
+        }
+        return { success: false, error: refusal };
       }
 
       // [ADR-0162 Execution item 7] The run's root run and record run,

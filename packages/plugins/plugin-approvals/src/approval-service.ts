@@ -12788,6 +12788,72 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     });
   }
 
+  /**
+   * [#38985, seat ruling 7338562363] An approval step refused to open on a run
+   * that had already ended while another branch of it went on (the approval
+   * node's `runEndedAs`): put the record where the dead-run sweep puts an
+   * approval whose run died ({@link abandonForDeadRun}), without the request
+   * that sweep acts on, since the step opened none. Called once, by the node,
+   * on that refusal.
+   *
+   * It reads the approval's latest request on this run and its record, and
+   * writes the abandon path's steps against it: the audit `recall` row
+   * (nobody did this, so no actor), the status mirror `recalled` and the
+   * earlier marks cleared. ⛔ No request row is written: the latest request's
+   * decision stays as its approver recorded it.
+   *
+   * Nothing is written, and the answer says why, where:
+   *  - `judged`: the approval is stamped and its object closes on its
+   *    approval field ({@link holdsBackDecision}). The decision was held back
+   *    and the fan-out judge (the door, else the reconciler) puts the record
+   *    back, so writing here would put it back twice;
+   *  - `open`: the latest request is still pending or already closed by a
+   *    recall or a cancel: the dead-run sweep, or that act, owns it;
+   *  - `none`: the run opened no request on the record (the refused step
+   *    would have been the approval's first): nothing of an approval to undo.
+   */
+  async abandonAtRefusedStep(input: {
+    runId: string; nodeId: string; object: string; recordId: string; runStatus: string;
+  }): Promise<'abandoned' | 'judged' | 'open' | 'none'> {
+    const rows = await this.engine.find('sys_approval_request', {
+      where: { flow_run_id: input.runId, object_name: input.object, record_id: input.recordId },
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
+    });
+    const latest = Array.isArray(rows) ? rows[0] : undefined;
+    if (!latest) return 'none';
+    if (latest.status !== 'approved' && latest.status !== 'rejected') return 'open';
+    const config = parseJson<ApprovalNodeConfig>(
+      latest.node_config_json, { approvers: [], behavior: 'first_response' } as any,
+    );
+    if (config.approvalStatusField && this.holdsBackDecision(latest, config.approvalStatusField)) return 'judged';
+
+    const org = latest.organization_id ?? null;
+    const now = this.clock.now().toISOString();
+    await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
+      id: uid('aact'), request_id: latest.id, organization_id: org,
+      step_name: input.nodeId, step_index: 0, action: 'recall',
+      // ADR-0118 D1: no person did this, as in `abandonForDeadRun`.
+      actor_id: null,
+      comment: `owning flow run ${input.runId} is ${input.runStatus}: step '${input.nodeId}' opened no request, `
+        + 'so the approval was abandoned and the record put back',
+      created_at: now,
+    }), { context: SYSTEM_CTX });
+    if (config.approvalStatusField) {
+      // As the sweep: no human did this, and a field whose options do not
+      // declare `recalled` goes back to its value at submit (#24577).
+      await this.mirrorStatusField(
+        latest.object_name, latest.record_id, config.approvalStatusField, 'recalled', null, org,
+        { payloadJson: latest.payload_json }, { request: latest, step: latest.current_step ?? null },
+      );
+    }
+    await this.clearEarlierMarks(latest);
+    this.logger?.info?.('[approvals] an approval step on an ended run opened no request: the approval was abandoned', {
+      request: latest.id, run: input.runId, runStatus: input.runStatus, node: input.nodeId,
+      object: latest.object_name, record: latest.record_id,
+    });
+    return 'abandoned';
+  }
+
   /** Execute the configured escalation action for one overdue request. */
   private async escalateRequest(raw: any, esc: any): Promise<void> {
     const action: string = esc.action ?? 'notify';
