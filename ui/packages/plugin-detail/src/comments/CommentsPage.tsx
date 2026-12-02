@@ -34,6 +34,19 @@ export interface CommentsPageProps {
   /** The list's 「‹」 names where it returns: the record. */
   backLabel: string;
   /**
+   * objectstack#39171 — what a thread's header reads instead of the generic
+   * thread title, and what pressing it does: a host that opens a thread away
+   * from its record (the list page's comments page) names the record and
+   * opens it. Unset, a thread's header reads the generic title. The list
+   * level's header is not affected.
+   */
+  threadTitle?: {
+    /** The text the header reads (a record's name, say). */
+    label: string;
+    /** Pressing the title: unset, the title is plain text. */
+    onPress?: () => void;
+  };
+  /**
    * The reader began a press on a comment: the host may now ask what the
    * comment's actions take (`updatesOthers`), and not before
    * (objectstack#28470). The hold that opens them lasts long enough for the
@@ -93,6 +106,7 @@ export const CommentsPage: React.FC<CommentsPageProps> = ({
   onOpenThread,
   onBack,
   backLabel,
+  threadTitle,
   onEngage,
   className,
 }) => {
@@ -238,7 +252,8 @@ export const CommentsPage: React.FC<CommentsPageProps> = ({
     );
   }
 
-  const title = inThread ? t('detail.commentThread') : t('detail.comments');
+  const hostTitle = inThread && threadTitle?.label ? threadTitle : null;
+  const title = hostTitle ? hostTitle.label : inThread ? t('detail.commentThread') : t('detail.comments');
   return (
     <section
       role="dialog"
@@ -271,7 +286,25 @@ export const CommentsPage: React.FC<CommentsPageProps> = ({
           <ChevronLeft className="h-5 w-5 shrink-0" aria-hidden="true" />
           <span className="truncate">{inThread ? t('detail.comments') : backLabel}</span>
         </button>
-        <h2 className="truncate text-base font-medium text-foreground">{title}</h2>
+        {/* A host's title can be long (a record's name): it is held to half
+            the header so the back button keeps its column. */}
+        <h2
+          className={cn('truncate text-base font-medium text-foreground', hostTitle && 'max-w-[50vw]')}
+          data-comments-page-title={hostTitle ? 'host' : undefined}
+        >
+          {hostTitle?.onPress ? (
+            <button
+              type="button"
+              className="inline-flex min-h-11 max-w-full items-center rounded-md px-1 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={hostTitle.onPress}
+              data-comments-page-title-press=""
+            >
+              <span className="truncate">{title}</span>
+            </button>
+          ) : (
+            title
+          )}
+        </h2>
         <div className="flex justify-self-end">
           {!inThread && resolvable && !denied && (
             <CommentsFilterMenu filter={filter} onFilterChange={setFilter} triggerClassName="h-11 w-11" />

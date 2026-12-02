@@ -394,7 +394,16 @@ scrolled and a reload reopens the page. The first level is the column's cards
 with its filter menu and no comment box; a card opens its thread as the
 record's phone comment page shows one, with the reply box docked above the
 keyboard and a long press for the comment's actions, and 「‹」 returns to the
-cards. The record's name on a card opens the record's page.
+cards. The record's name on a card opens the record's page. A thread's header
+reads its record's name (objectstack#39171); a tap on it opens the record's
+page, and Back returns to the thread. A thread opened from a link before its
+card is read keeps the generic header.
+
+`CommentsPage` takes the header from its host through the optional
+`threadTitle` prop, `{ label, onPress? }`: a thread's header reads `label`, and
+`onPress`, when set, makes it a button. The list level's header is not
+affected, and a host that passes nothing (the record page) keeps the generic
+thread title.
 
 ## The `record:activity` block
 
