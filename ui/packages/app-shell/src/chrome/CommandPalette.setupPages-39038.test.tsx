@@ -59,11 +59,12 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
-type Labels = Record<'org' | 'users' | 'config' | 'localization' | 'mail' | 'diagnostics' | 'audit' | 'bin' | 'mailSecret' | 'help', string>;
+type Labels = Record<'org' | 'users' | 'units' | 'config' | 'localization' | 'mail' | 'diagnostics' | 'audit' | 'bin' | 'mailSecret' | 'help', string>;
 
 const ZH: Labels = {
   org: '人员与组织',
   users: '用户',
+  units: '业务单元',
   config: '配置',
   localization: '本地化',
   mail: '邮件投递',
@@ -76,6 +77,7 @@ const ZH: Labels = {
 const EN: Labels = {
   org: 'People & Organization',
   users: 'Users',
+  units: 'Business Units',
   config: 'Configuration',
   localization: 'Localization',
   mail: 'Mail Delivery',
@@ -96,7 +98,10 @@ function setupApp(l: Labels) {
         id: 'group_people_org',
         type: 'group',
         label: l.org,
-        children: [{ id: 'nav_users', type: 'object', objectName: 'sys_user', label: l.users, icon: 'users' }],
+        children: [
+          { id: 'nav_users', type: 'object', objectName: 'sys_user', label: l.users, icon: 'users' },
+          { id: 'nav_business_units', type: 'object', objectName: 'sys_business_unit', label: l.units, icon: 'network' },
+        ],
       },
       {
         id: 'group_configuration',
@@ -124,18 +129,25 @@ function setupApp(l: Labels) {
   };
 }
 
-const OBJECTS = [{ name: 'sys_user', label: 'User' }];
+// A business unit takes typed words as its name: the object a "create as" row
+// would seed. The user object has no fields, so it offers no such row.
+const OBJECTS = [
+  { name: 'sys_user', label: 'User' },
+  { name: 'sys_business_unit', label: '业务单元', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
+];
 
 function Probe() {
   const location = useLocation();
   return <span data-testid="location" data-path={location.pathname} data-search={location.search} />;
 }
 
-function mount(labels: Labels, query: string) {
+const DASHBOARD = '/apps/setup/dashboard/system_overview';
+
+function mount(labels: Labels, query: string, path = DASHBOARD) {
   const app = setupApp(labels);
   render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
-      <MemoryRouter initialEntries={['/apps/setup/dashboard/system_overview?palette=1']}>
+      <MemoryRouter initialEntries={[`${path}?palette=1`]}>
         <CommandPaletteProvider>
           <Probe />
           <CommandPalette apps={[app]} activeApp={app} objects={OBJECTS} onAppChange={() => {}} />
@@ -259,5 +271,42 @@ describe('objectstack#39038 — a found Setup page opens where its sidebar row d
     });
     expect(open).toHaveBeenCalledWith('https://help.example.com/setup', '_blank', 'noopener,noreferrer');
     expect(location()).toBe('/apps/setup/dashboard/system_overview');
+  });
+});
+
+describe('objectstack#39038 — no create row a query does not ask for', () => {
+  /** Lets every row the query draws settle. */
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+  const createRows = () => shown('create');
+
+  it('on Setup\'s dashboard, a query that finds no object offers no create row: 时区, 邮件, 审计', async () => {
+    for (const query of ['时区', '邮件', '审计']) {
+      mount(ZH, query);
+      await settle();
+      expect(createRows()).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('on an object\'s page, words that find nothing are offered as a record of that object, and only that object', async () => {
+    mount(ZH, '华东区', '/apps/setup/sys_business_unit');
+    await settle();
+    expect(createRows()).toEqual(['Create "华东区" as 业务单元']);
+  });
+
+  it('on an object\'s page, words that find a Setup page are a search for it: 邮件 offers no create row', async () => {
+    mount(ZH, '邮件', '/apps/setup/sys_business_unit');
+    await settle();
+    expect(navEntries()).toEqual([ZH.mail]);
+    expect(createRows()).toEqual([]);
+  });
+
+  it('CONTROL: a query that names a creatable object still finds its "New" entry', async () => {
+    mount(ZH, '业务单元');
+    await settle();
+    expect(createRows()).toEqual(['New 业务单元']);
   });
 });
