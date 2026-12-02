@@ -88,7 +88,7 @@ import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/s
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
 import { flattenNavigationWithGroups, useAppReportEntries } from '../views/appReportIndex.js';
-import { navEntryKeywords, paletteKeywordHit } from './paletteNavKeywords.js';
+import { navEntryKeywords, paletteNavEntryHit } from './paletteNavKeywords.js';
 import { PaletteNavEntryText } from './PaletteNavEntryText.js';
 import { useServedApps } from '../hooks/useLauncherApps.js';
 import { servedObjectLabel } from '../hooks/servedObjectLabel.js';
@@ -387,10 +387,16 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const matches = (...terms: Array<string | undefined>) => matchesPaletteQuery(inputValue, terms);
   // objectstack#39055 — a navigation entry is also found by its `keywords`,
   // served already merged for the viewer's locale; only when its own terms
-  // miss, and then the row names the keyword that found it.
+  // miss, and then the row names the keyword that found it. The groups it
+  // sits in find it too, by their label or their `keywords` (a renamed
+  // group's old name), so a group hit lists the visible entries under it.
   const navKeywordHits = new Map<NavigationItem, string>();
   const matchesNav = (item: NavigationItem, ...terms: Array<string | undefined>) => {
-    const hit = paletteKeywordHit(inputValue, terms, navEntryKeywords(item as { keywords?: unknown }));
+    const groups = (navGroups.get(item) ?? []).map((group) => ({
+      terms: [navLabel(group)],
+      keywords: navEntryKeywords(group as { keywords?: unknown }),
+    }));
+    const hit = paletteNavEntryHit(inputValue, terms, navEntryKeywords(item as { keywords?: unknown }), groups);
     if (hit.keyword !== undefined) navKeywordHits.set(item, hit.keyword);
     return hit.found;
   };

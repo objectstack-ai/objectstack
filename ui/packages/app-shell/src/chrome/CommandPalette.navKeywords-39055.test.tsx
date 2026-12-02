@@ -35,10 +35,11 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
   useAuth: () => ({ user: { id: 'u1' }, activeOrganization: null }),
 }));
 
+/** The member holds every permission but `denied_39055`. */
 const PERMS = {
   isLoaded: true,
-  can: () => true,
-  cannot: () => false,
+  can: (subject: string) => subject !== 'denied_39055',
+  cannot: (subject: string) => subject === 'denied_39055',
   check: () => ({ allowed: true }),
   checkField: () => true,
   getFieldPermissions: () => [],
@@ -47,7 +48,7 @@ const PERMS = {
   roles: [],
   userId: 'u1',
   systemPermissions: undefined,
-  hasCapabilities: () => true,
+  hasCapabilities: (perms: string[]) => !perms.includes('denied_39055'),
   hasAnyQueue: undefined,
   objectsUsingQueues: undefined,
 };
@@ -98,6 +99,19 @@ const SOURCE_APP = {
         { id: 'nav_settings_mail', type: 'url', label: 'Mail Delivery', url: '/apps/admin_39055/system/settings/mail' },
       ],
     },
+    {
+      // A renamed group: its old name is a keyword of the group itself.
+      id: 'group_operations',
+      type: 'group',
+      label: 'Operations',
+      keywords: ['旧组名'],
+      children: [
+        { id: 'nav_jobs', type: 'url', label: 'Jobs', url: '/apps/admin_39055/system/jobs' },
+        { id: 'nav_queues', type: 'url', label: 'Queues', url: '/apps/admin_39055/system/queues' },
+        // A permission the member lacks: the sidebar hides it, so the group's keyword does not find it.
+        { id: 'nav_secret_ops', type: 'url', label: 'Secret Ops', url: '/apps/admin_39055/system/secret', requiredPermissions: ['denied_39055'] },
+      ],
+    },
   ],
 };
 
@@ -115,6 +129,10 @@ const BUNDLE: TranslationBundle = {
           nav_org_chart: { label: '组织图' },
           group_configuration: { label: '配置' },
           nav_settings_mail: { label: '邮件投递' },
+          group_operations: { label: '运维' },
+          nav_jobs: { label: '作业' },
+          nav_queues: { label: '队列' },
+          nav_secret_ops: { label: '运维密钥' },
         },
       },
     },
@@ -213,9 +231,11 @@ describe('objectstack#39055 — aliases follow the current locale under the add 
 
 describe('objectstack#39055 — every navigation result shows its group path', () => {
   it('each entry under its groups, outermost first; a top-level entry under none', () => {
+    // `m` starts "Members", "Mail" and the group "More", whose entry it lists.
     mount('en', 'm');
     expect(navEntries()).toEqual([
       { path: 'People & Organization › Position Members' },
+      { path: 'People & Organization › More › Org Chart' },
       { path: 'Configuration › Mail Delivery' },
     ]);
     cleanup();
@@ -259,5 +279,39 @@ describe('objectstack#39055 — a keyword hit is an entry found, so it asks for 
     mount('zh-CN', '华东区', '/apps/admin_39055/sys_business_unit');
     await settle();
     expect(createRows()).toEqual(['新建「华东区」为业务单元']);
+  });
+});
+
+describe('objectstack#39055 — a group\'s keywords (its old name) find the entries under it', () => {
+  it('zh-CN: 旧组名 lists the group\'s two visible entries, each naming the group keyword that found it', () => {
+    mount('zh-CN', '旧组名');
+    expect(navEntries()).toEqual([
+      { path: '运维 › 作业', keyword: '原名 旧组名' },
+      { path: '运维 › 队列', keyword: '原名 旧组名' },
+    ]);
+  });
+
+  it('en: the same source keyword finds them in en too', () => {
+    mount('en', '旧组名');
+    expect(navEntries()).toEqual([
+      { path: 'Operations › Jobs', keyword: 'Formerly 旧组名' },
+      { path: 'Operations › Queues', keyword: 'Formerly 旧组名' },
+    ]);
+  });
+
+  it('the group\'s label finds them with no keyword named; an entry hidden from the member is not listed', () => {
+    mount('zh-CN', '运维');
+    expect(navEntries()).toEqual([{ path: '运维 › 作业' }, { path: '运维 › 队列' }]);
+  });
+
+  it('a group-keyword hit is entries found, so it asks for no record', async () => {
+    mount('zh-CN', '旧组名', '/apps/admin_39055/sys_business_unit');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+    const createRows = Array.from(document.querySelectorAll('[cmdk-item]')).filter((el) =>
+      (el.getAttribute('data-value') ?? '').startsWith('create '),
+    );
+    expect(createRows).toEqual([]);
   });
 });

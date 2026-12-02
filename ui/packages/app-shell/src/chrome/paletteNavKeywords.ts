@@ -19,6 +19,12 @@
  * none of them answers is a keyword tried, and then the hit names that
  * keyword, which the palette shows beside the entry. A keyword hit is a found
  * entry like any other.
+ *
+ * A `group` is not itself a palette entry, but its label and its `keywords`
+ * find the entries under it (at any depth): a renamed group is still found by
+ * its old name, and the reader lands on its pages. The entry's own terms and
+ * keywords come first, then each group's, and a group hit names its keyword
+ * only when no group's label answered.
  */
 
 import { matchesPaletteQuery } from './paletteMatch.js';
@@ -50,4 +56,34 @@ export function paletteKeywordHit(
   if (matchesPaletteQuery(query, terms)) return { found: true };
   const keyword = keywords.find((word) => matchesPaletteQuery(query, [word]));
   return keyword === undefined ? { found: false } : { found: true, keyword };
+}
+
+/** What a group above an entry is matched on: its label and its served `keywords`. */
+export interface PaletteNavGroupTerms {
+  terms: ReadonlyArray<string | null | undefined>;
+  keywords: readonly string[];
+}
+
+/**
+ * Whether `query` finds an entry by its own `terms` and `keywords`
+ * ({@link paletteKeywordHit}), else through one of the `groups` it sits in:
+ * a group's label finds it with no keyword named, else a group's keyword
+ * finds it, named.
+ */
+export function paletteNavEntryHit(
+  query: string,
+  terms: ReadonlyArray<string | null | undefined>,
+  keywords: readonly string[],
+  groups: readonly PaletteNavGroupTerms[],
+): PaletteNavHit {
+  const own = paletteKeywordHit(query, terms, keywords);
+  if (own.found) return own;
+  let viaGroupKeyword: string | undefined;
+  for (const group of groups) {
+    const hit = paletteKeywordHit(query, group.terms, group.keywords);
+    if (!hit.found) continue;
+    if (hit.keyword === undefined) return { found: true };
+    viaGroupKeyword ??= hit.keyword;
+  }
+  return viaGroupKeyword === undefined ? { found: false } : { found: true, keyword: viaGroupKeyword };
 }

@@ -317,8 +317,10 @@ name after a rename; they never gate anything, and a translation bundle gives ea
 locale its own under `apps.<app>.navigation.<id>.keywords`, beside that entry's
 `label`. A locale's words add to the entry's own, never replace them, so a word
 written in the source language finds the entry in every language. The ⌘K command
-palette finds an entry by any of them, and when only one of these words matched it
-shows that word beside the entry ("Formerly …").
+palette finds an `object`, `dashboard`, `page`, `report`, `component` or `url` entry
+by any of them, and when only one of these words matched it shows that word beside
+the entry ("Formerly …"). A `group`, `action` or `doc` entry accepts `keywords`, but
+nothing reads them there yet.
 
 ## Designing the navigation
 
