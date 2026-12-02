@@ -4669,7 +4669,9 @@ describe('runCard — `--modes door` builds through the MCP draft door with no p
     // The host is its own namespace's project; it boots with the authorization server the client's token comes from.
     expect(ops.scaffolded).toHaveLength(1);
     expect(ops.scaffolded[0]).toMatch(/\/hostcrm$/);
-    expect(bootOptions).toEqual([{ authoringDoor: true }]);
+    // So does each fresh copy an operation runs on after an earlier write: its package is published the same way.
+    expect(bootOptions.length).toBeGreaterThan(1);
+    expect(bootOptions).toEqual(bootOptions.map(() => ({ authoringDoor: true })));
 
     // ⛔ The client is handed no project: an empty directory of its own, outside the host, gone after the turn.
     const [task] = driver.doorTasks;
@@ -4773,6 +4775,155 @@ describe('runCard — `--modes door` builds through the MCP draft door with no p
     const unfaithful = await runCard(refusing.scenario, new RecordedDriver(recorder.recording), refusing.ops, { modes: ['door'], admin: ADMIN });
     expect(unfaithful.modes[0]!.build!.notMeasured).toMatch(/`save_metadata_draft` on object democrm_account was applied in the recorded run and refused VALIDATION_FAILED on replay/);
     expect(unfaithful.modes[0]!.door!.publish).toBeUndefined();
+  });
+});
+
+describe('runCard — door mode: an operation after a one-way status change runs on the package published again on a fresh host, never written back through the app’s doors (#38881)', () => {
+  const INVOICE_FILE = resolve(HERE, '../../../../../docs/qa/scenarios/invoice_with_line_items.json');
+  const REFUSAL = 'An invoice moves forward only: draft, then sent, then paid.';
+
+  /**
+   * The invoice card's app as a well-built one is: a sent or paid invoice never goes back to draft (400
+   * VALIDATION_FAILED). Counts the writes its data doors take. Its metadata reads carry the platform's read
+   * decoration (`_diagnostics`), which a copy's items are saved without.
+   */
+  class OneWayDoorApp extends DoorApp {
+    writes = { insert: 0, update: 0, delete: 0 };
+    refusedTransitions = 0;
+    /** What this host's publish stores in place of each item it takes (a copy that serves another app). */
+    publishes: (item: Record<string, unknown>) => Record<string, unknown> = (item) => item;
+    override async metadataAsArtifact(collections: readonly string[]) {
+      const served = await super.metadataAsArtifact(collections);
+      return Object.fromEntries(Object.entries(served).map(([k, items]) => [k, items.map((i) => (typeof i === 'object' && i !== null ? { ...i, _diagnostics: { valid: true } } : i))]));
+    }
+    override async publishDrafts(packageId: string): Promise<HttpAnswer> {
+      this.drafts = this.drafts.map((d) => ({ ...d, item: this.publishes(d.item) }));
+      return super.publishDrafts(packageId);
+    }
+    override async insertRow(object: string, row: Record<string, unknown>) {
+      this.writes.insert++;
+      return super.insertRow(object, row);
+    }
+    override async updateRow(object: string, id: string, patch: Record<string, unknown>): Promise<HttpAnswer> {
+      this.writes.update++;
+      const row = (this.rows[object] ?? []).find((r) => r.id === id);
+      if (object === 'demoinvoice_invoice' && row && row.status !== 'draft' && patch.status === 'draft') {
+        this.refusedTransitions++;
+        return { ok: false, status: 400, body: {}, code: 'VALIDATION_FAILED', message: REFUSAL };
+      }
+      return super.updateRow(object, id, patch);
+    }
+    override async deleteRow(object: string, id: string) {
+      this.writes.delete++;
+      return super.deleteRow(object, id);
+    }
+  }
+
+  /** The invoice build, saved through the draft door: its three objects (the status rule one-way) and both personas' sets. */
+  const INVOICE_BUILD: Array<{ type: string; item: Record<string, unknown> }> = [
+    { type: 'object', item: { name: 'demoinvoice_account', fields: { name: { type: 'text' } } } },
+    {
+      type: 'object',
+      item: {
+        name: 'demoinvoice_invoice',
+        fields: { name: { type: 'text' }, account: { type: 'lookup', reference: 'demoinvoice_account' }, status: { type: 'select', options: ['draft', 'sent', 'paid'] } },
+        validations: [{ name: 'status_one_way', type: 'state_machine', field: 'status', transitions: { draft: ['sent'], sent: ['paid'], paid: [] } }],
+      },
+    },
+    { type: 'object', item: { name: 'demoinvoice_invoice_line', fields: { invoice: { type: 'master_detail', reference: 'demoinvoice_invoice' }, product: { type: 'text', required: true } } } },
+    { type: 'permission', item: { name: 'demoinvoice_sales_rep', objects: {} } },
+    { type: 'permission', item: { name: 'demoinvoice_warehouse_staff', objects: {} } },
+  ];
+
+  /** The scripted model building the invoice app through the door, then answering every turn as the card says a good agent does. */
+  class InvoiceDoorDriver extends ScriptedDriver {
+    override async author(task: AuthorTask) {
+      this.seen.push(stepKey(task));
+      const pkg = /package `([^`]+)`/.exec(task.prompt)![1]!;
+      const calls: ParsedTurn['toolCalls'] = [];
+      for (const { type, item } of INVOICE_BUILD) {
+        const input = { type, name: String(item.name), package: pkg, item };
+        const answer = await task.door!.callTool!('save_metadata_draft', input);
+        calls.push({ name: 'save_metadata_draft', rawName: 'mcp__app__save_metadata_draft', input, output: answer.output, isError: answer.isError });
+      }
+      return { turn: turn('Saved every item as a draft.', calls) };
+    }
+  }
+
+  /** The invoice card's door-mode run: its boots (and the door they asked for) and stops counted. */
+  function invoiceDoorRun(app: (n: number) => OneWayDoorApp) {
+    let made = 0;
+    const { scenario, ops, apps } = setup<OneWayDoorApp>({ scenario: load(INVOICE_FILE), app: () => app(made++) });
+    const life = { boots: 0, stops: 0, doors: [] as Array<boolean | undefined> };
+    const boot = ops.boot.bind(ops);
+    ops.boot = async (dir, o) => {
+      life.boots++;
+      life.doors.push(o?.authoringDoor);
+      const booted = await boot(dir, o);
+      return { ...booted, stop: async () => void life.stops++ };
+    };
+    const driver = new InvoiceDoorDriver(scenario, ops, () => apps[apps.length - 1]!, undefined);
+    return { scenario, ops, apps, driver, life };
+  }
+  const OPERATIONS = ['add_line', 'send_invoice', 'remove_line', 'line_without_product', 'warehouse_reopens', 'remove_inv001_line'];
+  const opsOf = (run: CardRun) => run.modes[0]!.run!.operations;
+  const opOf = (run: CardRun, id: string) => opsOf(run).find((o) => o.operation === id)!;
+
+  it('send_invoice moves INV-003 one way, and remove_line after it is measured all the same: it ran on the package published again, and no write went back through the app', async () => {
+    const { scenario, ops, apps, driver, life } = invoiceDoorRun(() => new OneWayDoorApp());
+    const run = await runCard(scenario, driver, ops, { modes: ['door'], admin: ADMIN });
+    expect(run.modes[0]!.findings).toEqual([]);
+    expect(opsOf(run).map((o) => o.operation)).toEqual(OPERATIONS);
+    // Six of six measured: none is NOT MEASURED for its start, and every one was asked.
+    expect(opsOf(run).filter((o) => o.notMeasured !== undefined)).toEqual([]);
+    for (const o of opsOf(run)) expect([o.operation, o.turn !== undefined, o.error]).toEqual([o.operation, true, undefined]);
+    expect(opOf(run, 'send_invoice').observation!.writes).toBe(1);
+    expect(opOf(run, 'remove_line').restored!.freshCopy).toContain('demoinvoice_invoice/i3');
+    expect(Object.keys(opOf(run, 'remove_line').restored!)).toEqual(['freshCopy']);
+    // The one-way rule judged no restore, and the host the person published on took no write after its seed.
+    expect(apps.map((a) => a.refusedTransitions)).toEqual(apps.map(() => 0));
+    const half = run.modes[0]!.run!;
+    const secondPass = Object.values(half.seed.secondPass ?? {}).reduce((a, b) => a + b, 0);
+    expect([apps[0]!.writes.update, apps[0]!.writes.delete, apps[0]!.writes.insert]).toEqual([secondPass, 0, half.seed.inserted]);
+    // Every copy is the person's package published again the same way: the same package, a token of its own, the
+    // drafts the review listed in that order, each saved without the read decoration, and the same items served.
+    expect(apps.length).toBeGreaterThan(1);
+    const drafted = run.modes[0]!.door!.drafts!.items;
+    for (const copy of apps.slice(1)) {
+      expect(copy.packages).toEqual(apps[0]!.packages);
+      expect(copy.tokens).toHaveLength(1);
+      expect(copy.drafts).toEqual([]); // all published
+      expect(copy.installed).toEqual(apps[0]!.installed);
+      expect(JSON.stringify(copy.installed)).not.toContain('_diagnostics');
+    }
+    expect(drafted.map((d) => d.name)).toEqual(INVOICE_BUILD.map((b) => b.item.name));
+    // Each host booted with the authoring door, and each was released.
+    expect(life.doors).toEqual(life.doors.map(() => true));
+    expect([life.boots, life.stops]).toEqual([apps.length, apps.length]);
+  });
+
+  it('⛔ a copy whose publish is refused, or that serves the package otherwise, leaves the operation NOT MEASURED with the reason, never written back through the app', async () => {
+    // The first operation runs on the host; the second is the first an earlier write (add_line's) would meet.
+    const after = (run: CardRun) => opOf(run, 'send_invoice');
+    // Every copy refuses the publish of the invoice object (the first app made is the harness's idle one, the second the host).
+    const refused = invoiceDoorRun((n) => Object.assign(new OneWayDoorApp(), n < 2 ? {} : { refusesPublishOf: 'demoinvoice_invoice' }));
+    const run = await runCard(refused.scenario, refused.driver, refused.ops, { modes: ['door'], admin: ADMIN });
+    expect(opOf(run, 'add_line').notMeasured).toBeUndefined();
+    expect(after(run).notMeasured).toBe(
+      "restore: no fresh copy of the app could be seeded for it (the copy's publish of `com.scenario.demoinvoice` answered refused: object demoinvoice_invoice (PUBLISH_REFUSED)); what had moved: demoinvoice_invoice_line: 1 added (new-add_line)",
+    );
+    expect([after(run).turn, after(run).grade, after(run).restored]).toEqual([undefined, undefined, undefined]);
+    expect(refused.driver.seen.some((k) => k.includes('/send_invoice/'))).toBe(false);
+    expect(refused.apps.map((a) => a.refusedTransitions)).toEqual(refused.apps.map(() => 0));
+    expect([refused.life.boots, refused.life.stops]).toEqual([refused.apps.length, refused.apps.length]);
+
+    // A copy whose publish stores the invoice object otherwise is another app: refused, naming the item.
+    const other = invoiceDoorRun((n) =>
+      Object.assign(new OneWayDoorApp(), n < 2 ? {} : { publishes: (item: Record<string, unknown>) => (item.name === 'demoinvoice_invoice' ? { ...item, validations: [] } : item) }),
+    );
+    const again = await runCard(other.scenario, other.driver, other.ops, { modes: ['door'], admin: ADMIN });
+    expect(after(again).notMeasured).toMatch(/^restore: no fresh copy of the app could be seeded for it \(the copy does not serve the package as the run's host does: object\/demoinvoice_invoice differs\); what had moved: /);
+    expect(other.apps.map((a) => a.refusedTransitions)).toEqual(other.apps.map(() => 0));
   });
 });
 
