@@ -2681,6 +2681,7 @@ const ja = {
       enterApplyTheme: "テーマを適用",
       enterOpen: "開く",
       currentPage: "現在のページ",
+      formerName: "旧名 {{keyword}}",
       searching: "検索中…",
       records: "レコード",
       recentRecords: "最近閲覧",

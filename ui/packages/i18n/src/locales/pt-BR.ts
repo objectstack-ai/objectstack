@@ -2746,6 +2746,7 @@ const pt = {
       enterApplyTheme: "Aplicar tema",
       enterOpen: "Abrir",
       currentPage: "Página atual",
+      formerName: "Antigo nome {{keyword}}",
       searching: "Pesquisando…",
       records: "Registros",
       recentRecords: "Vistos recentemente",

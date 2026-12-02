@@ -2679,6 +2679,7 @@ const de = {
       enterApplyTheme: "Design anwenden",
       enterOpen: "Öffnen",
       currentPage: "Aktuelle Seite",
+      formerName: "Früher {{keyword}}",
       searching: "Suche…",
       records: "Datensätze",
       recentRecords: "Zuletzt angesehen",
