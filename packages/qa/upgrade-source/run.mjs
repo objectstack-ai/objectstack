@@ -84,15 +84,16 @@ export const ASSERTIONS = Object.freeze([
   { id: 'T5', title: 'a re-run of `os migrate meta --from 18` reports applied: 0' },
   { id: 'T6', title: "the config's engines.protocol reads '^19'" },
   { id: 'T7', title: '`os validate` exits 0' },
-  { id: 'T8', title: '`os migrate meta` tells the user to run `os build --update-access-matrix` when its edits move the committed access matrix', waitsOn: 38925 },
+  { id: 'T8', title: '`os migrate meta` tells the user to run `os build --update-access-matrix` when its edits move the committed access matrix' },
   { id: 'T9', title: '`os build` passes, or stops only on access-matrix drift every line of which is a View All Fields edit the migration made; `--update-access-matrix` then builds' },
   { id: 'D1', title: '`os migrate apply --yes` on the 18.6.0 database exits 0' },
   { id: 'D2', title: '`os migrate protocol --to 19 --apply --yes` on that database exits 0' },
-  { id: 'D3', title: '`os migrate meta --stored` is not green over a stored row 19 serves invalid: it exits non-zero, or `--apply` rewrites the row', waitsOn: 38923 },
+  { id: 'D3', title: '`os migrate meta --stored` is not green over the stored view 19 serves invalid: it exits non-zero, or lists the row for rewrite' },
+  { id: 'D4', title: '`os migrate meta --stored --apply --yes` rewrites that stored view row and exits 0' },
   { id: 'B1', title: 'the app boots on the migrated database and answers /health' },
   { id: 'B2', title: 'every person signs in with their 18 password' },
   { id: 'B3', title: 'every seeded record reads back, by id and name' },
-  { id: 'B4', title: 'the stored view customization is served valid, with its stored columns', waitsOn: 38923 },
+  { id: 'B4', title: 'the stored view customization is served valid, with its stored columns' },
   { id: 'B5', title: "the auditor reads every contact and no contact's salary (the ruled 19 field axis: the set's own readable:false row beats View All / Modify All)" },
   { id: 'B6', title: "the auditor's edit of a contact's salary is refused 403 PERMISSION_DENIED (viewAllFields votes read only)" },
   { id: 'B7', title: "the member still reads no account's notes" },
@@ -313,9 +314,10 @@ function freePort() {
   });
 }
 
-/** Copy the fixture, bump its pins, pin the tarballs and install. */
-function prepareProject(dir, overrides, tarballs) {
+/** Copy the fixture (and an overlay wiring over it), bump its pins, pin the tarballs and install. */
+function prepareProject(dir, overrides, tarballs, overlay) {
   cpSync(FIXTURE, dir, { recursive: true });
+  if (overlay) cpSync(overlay, dir, { recursive: true });
   const { pkg, missing } = bumpPins(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')), overrides);
   if (missing.length > 0) throw new Error(`no packed tarball for ${missing.join(', ')} in ${tarballs}/overrides.json`);
   writeFileSync(join(dir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
@@ -528,18 +530,19 @@ async function walk({ tarballs, work }) {
   const proto = sh('migrate-protocol', os, ['migrate', 'protocol', '--to', '19', '--apply', '--yes'], { cwd: app, env: dbEnv });
   record('D2', proto.status === 0, tail(proto));
 
+  // The operator's loop: the read-only preview first, then --apply for what it lists.
   const stored = sh('meta-stored', os, ['migrate', 'meta', '--stored', '--json'], { cwd: app, env: dbEnv });
   const storedJson = parseJson(stored.stdout);
-  if (stored.status !== 0) {
-    record('D3', true, `--stored exited ${stored.status} over the stored rows`);
-  } else {
-    const applyStored = sh('meta-stored-apply', os, ['migrate', 'meta', '--stored', '--apply', '--yes', '--json'], { cwd: app, env: dbEnv });
-    const aj = parseJson(applyStored.stdout);
-    const viewRow = aj?.rows?.find((r) => r.type === 'view' && r.name === manifest.storedView.name);
-    record('D3', applyStored.status === 0 && viewRow?.outcome === 'rewritten',
-      `--stored exited 0 (rows: ${JSON.stringify((storedJson?.rows ?? []).map((r) => ({ type: r.type, name: r.name, outcome: r.outcome })))}), `
-      + `and --stored --apply left the view row ${viewRow ? `'${viewRow.outcome}'` : 'unreported'}: ${String(viewRow?.todos?.[0]?.reason ?? viewRow?.reason ?? '').slice(0, 500)}`);
-  }
+  const storedRow = storedJson?.rows?.find((r) => r.type === 'view' && r.name === manifest.storedView.name);
+  const outcomes = JSON.stringify((storedJson?.rows ?? []).map((r) => ({ type: r.type, name: r.name, outcome: r.outcome })));
+  record('D3', stored.status !== 0 || storedRow?.outcome === 'pending',
+    `--stored exited ${stored.status}; rows ${outcomes}; the view row: ${String(storedRow?.todos?.[0]?.reason ?? storedRow?.reason ?? '').slice(0, 500)}`);
+  const applyStored = sh('meta-stored-apply', os, ['migrate', 'meta', '--stored', '--apply', '--yes', '--json'], { cwd: app, env: dbEnv });
+  const aj = parseJson(applyStored.stdout);
+  const appliedRow = aj?.rows?.find((r) => r.type === 'view' && r.name === manifest.storedView.name);
+  record('D4', applyStored.status === 0 && appliedRow?.outcome === 'rewritten',
+    `--stored --apply exited ${applyStored.status}; the view row ${appliedRow ? `'${appliedRow.outcome}'` : 'unreported'}: `
+    + `${String(appliedRow?.todos?.[0]?.reason ?? appliedRow?.reason ?? aj?.error ?? '').slice(0, 500)}`);
 
   // ── Boot ──
   console.log('\n== Boot (os start on the migrated database) ==');
@@ -548,12 +551,11 @@ async function walk({ tarballs, work }) {
   // ── Helper wiring ──
   console.log('\n== Helper wiring (composeStacks(createCrmStack(…)), the HotCRM shape) ==');
   const helper = join(work, 'helper');
-  const helperInstall = prepareProject(helper, overrides, tarballs);
+  const helperInstall = prepareProject(helper, overrides, tarballs, HELPER_WIRING);
   if (helperInstall.install.status !== 0) {
     record('H1', false, `pnpm install exited ${helperInstall.install.status}:\n${tail(helperInstall.install)}`);
     return;
   }
-  cpSync(HELPER_WIRING, helper, { recursive: true });
   const hos = join(helper, 'node_modules/.bin/os');
   const hwrite = sh('helper-meta-write', hos, ['migrate', 'meta', '--from', '18', '--write', '--json'], { cwd: helper });
   const hj = parseJson(hwrite.stdout);
