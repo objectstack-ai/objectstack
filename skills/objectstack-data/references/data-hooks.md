@@ -6,19 +6,12 @@
 - [Hook Context API](#hook-context-api) · [Common Patterns](#common-patterns) · [Registration Methods](#registration-methods)
 - [Best Practices](#best-practices) · [Error Handling](#error-handling) · [References](#references)
 
-Reference companion to `objectstack-data/SKILL.md`, and the catalog's anchor for
-data hooks.
 `check:skill-examples` skips the unmarked blocks: fragments, shapes, and pattern 4's bare `any`.
 
 
 ---
 
 ## Core Concepts
-
-### What Are Hooks?
-
-Hooks are **event handlers** in the ObjectQL data access lifecycle, run before or
-after an operation — see [Before vs After](#before-vs-after-hooks).
 
 ### Hook Lifecycle Events
 
@@ -188,7 +181,6 @@ CEL has no overload for does **not** degrade to "the hook did not fire" — it
 |:--|:--|:--|
 | Shape | `body: { language, source, capabilities }` (pure metadata) | `handler: async (ctx) => { … }` |
 | Runs in | An isolated **QuickJS VM** (edge-safe, capability-gated) | The host process (**full Node**) |
-| Status | **Preferred for new code** | **Deprecated** (`HookSchema`: *"prefer `body`"*) |
 | Both present? | Runtime uses **`body`** and ignores `handler` | — |
 
 ### The `body` shape
@@ -287,15 +279,21 @@ An unpredicated `find` / `count` is fine: every row is an honest answer.
 
 ### Capabilities — the complete list
 
-A body may only touch a `ctx` API it declared in `capabilities`. Calling an
-undeclared one **throws inside the VM** — `capability '<token>' not granted to
-hook '<name>' …` — which surfaces as a hook error (see Troubleshooting). The legal
-tokens (`HookBodyCapability`) are exactly seven:
+A body may only touch a `ctx` API it declared in `capabilities`. A call in the
+table below whose token is missing is refused at save
+(`hook-body-capability-undeclared`: an **error** from `os validate`,
+`os build`, `os lint` and a runtime save, `422 INVALID_METADATA`): add the
+token the message names, or remove the call. The rule reads a call on `ctx`,
+on a local bound once to it (`const log = ctx.log`) or on a handle bound once
+to `.object(…)`; one spelled another way **throws inside the VM** —
+`capability '<token>' not granted to hook '<name>' …` — which surfaces as a
+hook error (see Troubleshooting). The legal tokens (`HookBodyCapability`) are
+exactly seven:
 
 | Token | Unlocks |
 |:--|:--|
 | `api.read` | `ctx.api.object(n).find` / `findOne` / `count` / `aggregate`; also `ctx.title('<lookup field>')`. |
-| `api.write` | `ctx.api.object(n).insert` / `update` / `delete` |
+| `api.write` | `ctx.api.object(n).insert` / `update` / `updateById(id, patch)` / `delete` / `updateMany` / `deleteMany` / `upsert` |
 | `api.transaction` | `ctx.api.transaction(async () => { … })` — runs the callback's `ctx.api` ops in **one transaction on the default datasource**: commit on return, rollback on throw. A write in it to an object on another datasource is refused before it runs (`400 ERR_CROSS_DATASOURCE_TRANSACTION_WRITE`), except an append-only ledger (`lifecycle.class` `audit` / `telemetry` / `event`), written outside the unit and surviving its rollback. Inside a unit already open (the hook's write's, a caller's, or one an action body opened with `ctx.api.transaction`) it **joins** that unit: its return is no commit and its throw no rollback; the outer unit commits or rolls back all of it, so a throw the body catches keeps the callback's writes. Hooks of a write made inside a body's transaction run in that unit, and their `ctx.api` writes and own `ctx.api.transaction` join it. One level per body: a nested call is refused ("nested ctx.api.transaction is not supported"). On PostgreSQL and a MongoDB replica set a failed statement aborts the whole unit, even when caught. A driver with no transactions runs the callback with none and no warning: each write is stored as made, and a throw undoes none. Pair it with `api.write`. |
 | `crypto.uuid` | `ctx.crypto.randomUUID()` |
 | `log` | `ctx.log.debug` / `info` / `warn` / `error(msg, data?)` |
@@ -479,7 +477,6 @@ const org = ctx.user?.organizationId ?? ctx.session?.organizationId;
 ```typescript
 // beforeInsert, afterInsert
 {
-  // All field values being inserted
   name: 'Acme Corp',
   industry: 'Technology',
   ...
@@ -729,8 +726,7 @@ ctx.ql.registerHook('beforeInsert', async (hookCtx) => { /* ... */ },
 ```
 
 **3. Hook files — `src/objects/{object}.hook.ts`.** One `defineHook({ ... })` per
-file, default-exported, then listed in the stack's `hooks` array (method 1). This is
-the layout both real hook modules in the repo use.
+file, default-exported, then listed in the stack's `hooks` array (method 1).
 
 ---
 

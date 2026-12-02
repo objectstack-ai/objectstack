@@ -76,9 +76,9 @@ the same literal goes inside `defineFlow(...)`, and `` cel`…` `` builds each
 `{ dialect, source }` envelope.
 
 - The trigger is the START node's config.
-- Decision routing lives on the OUT-EDGES, not in node config: the engine
-  evaluates each out-edge's `condition` and follows every match — and an
-  out-edge with NO condition ALWAYS runs (all such edges execute in PARALLEL).
+- Decision routing lives on the OUT-EDGES, not in node config: a `decision`
+  takes the FIRST out-edge whose `condition` holds. One with none runs AFTER
+  it, every pass, or never if that branch parks the run (refused at save).
   Guard every branch with a condition — `e4` / `e5`.
 - Entry criteria re-home onto the edge entering the approval node — `e1`.
 

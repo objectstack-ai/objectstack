@@ -1201,8 +1201,11 @@ source: {
   `nearest` (`filter` is answered that narrowing is the search scope and
   visibility is sharing), a caller fact outside the two, a second `nearest`,
   `nearest` with `caller: 'user'`, `places` missing on a `boost`, present on a
-  `nearest`, or not a whole number from 1 to 20. Saving a source also refuses
-  a `field` that does not point at the object its `caller` names. A unit
+  `nearest`, or not a whole number from 1 to 20. A `field` that does not
+  point at the object its `caller` names (`sys_user` for `user`, a `user`
+  field included; `sys_business_unit` for `business_unit`) is refused at a
+  save in Studio, the metadata API or MCP, and by `os validate` and the
+  publish gate (`knowledge-source-affinity-field-not-caller-target`). A unit
   read that fails for a reason other than a refusal leaves the units out of
   that search, logged once at `warn`; its `business_unit` entries then match
   nothing, and its `user` entries still apply.

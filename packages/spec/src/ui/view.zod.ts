@@ -3556,6 +3556,43 @@ const VIEW_LIST_COLUMN_STATE_RETIRED =
   + 'row, and that layout is no longer applied. Delete the key. To ship a column order, list `columns` in that '
   + 'order (or set `fieldOrder`); to ship a width, set `width` on the column.';
 
+// The refusal for a list view `columns` array that mixes the two spellings.
+// Declared with `//` on purpose — the `LIST_VIEW_EXPORT_PDF_RETIRED` placement
+// note applies: build-docs takes a file's first JSDoc per exported symbol, and
+// this module-local constant needs no doc page.
+//
+// The two arms of `columns` are EXCLUSIVE and stay so: objectui's grid, its
+// column spelling diagnostics and the Studio column inspectors all read the
+// whole array in the spelling of its FIRST entry, so a mixed array accepted
+// here would have its other-spelling entries dropped or misread downstream.
+// What was wrong was the refusal: zod folds a failed union into a bare
+// `Invalid input`, and the wire mapper then surfaced one branch's
+// `columns.0: expected string, received object` — a sentence that reads as if
+// column objects were illegal, which costs an AI author a wasted round. With
+// this message the union's own head says what is wrong and how to repair it,
+// and the wire mapper keeps a head that carries the schema's own sentence.
+const LIST_VIEW_COLUMNS_MIXED =
+  '`columns` mixes field-name strings and column objects, and one list takes one spelling: '
+  + "either every entry is a field name (`['name', 'amount']`) or every entry is a column object "
+  + "(`[{ field: 'name' }, { field: 'amount', width: 120 }]`). To configure some columns, write "
+  + "the plain ones as objects too: `'name'` becomes `{ field: 'name' }`.";
+
+/**
+ * The `columns` union's own error: {@link LIST_VIEW_COLUMNS_MIXED} when the
+ * authored array holds at least one string AND at least one object entry,
+ * otherwise `undefined`, so every other failure keeps zod's default message
+ * with the branch detail nested beneath it (the same contract as
+ * `exportOptionsPdfUnionError`). It names a mix only; it never changes which
+ * arrays parse.
+ */
+const listViewColumnsUnionError = (issue: { input?: unknown }): string | undefined => {
+  const input = issue.input;
+  if (!Array.isArray(input)) return undefined;
+  const hasName = input.some((entry) => typeof entry === 'string');
+  const hasObject = input.some((entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
+  return hasName && hasObject ? LIST_VIEW_COLUMNS_MIXED : undefined;
+};
+
 /**
  * List View Schema (Expanded)
  * Defines how a collection of records is displayed to the user.
@@ -3650,7 +3687,7 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
   columns: z.union([
     z.array(z.string()), // Legacy: simple field names
     z.array(ListColumnSchema), // Enhanced: detailed column config
-  ]).describe(
+  ], { error: listViewColumnsUnionError }).describe(
     'Fields to display as columns — the PROJECTION of the per-view field composition '
     + '`columns` x `hiddenFields` x `fieldOrder`: this list is the candidate set AND the '
     + 'baseline order; `hiddenFields` subtracts from it and `fieldOrder` orders what survives. '

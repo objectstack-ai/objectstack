@@ -18,7 +18,7 @@
  * `validateAiContext`, which only advises at publish (ADR-0160 D1: a context
  * pack still reads what resolves); K4 orders the refusal here.
  *
- * Six verdicts:
+ * Seven verdicts:
  *
  * - `knowledge-source-object-unknown`: `source.object` names no object of the
  *   stack or of a package of its artifact (`packages[]`), or, at the publish
@@ -88,6 +88,20 @@
  *   registers. A `documentBy` that `metadataFields` does not list is left to
  *   the parse, which names that fix; a member the object does not have at all
  *   is reported once, by `knowledge-source-field-unknown`.
+ * - `knowledge-source-affinity-field-not-caller-target` (`error`): a
+ *   `source.affinity` entry (ADR-0161, the dated note of 2026-11-29 under K1)
+ *   whose `field` does not point at the object its `caller` names: `sys_user`
+ *   for `user`, `sys_business_unit` for `business_unit`, read through the
+ *   spec's one answer for a field's target (`referenceTargetOf`, so a `user`
+ *   field points at `sys_user`). Its value is never the caller's, so the entry
+ *   matches nothing and the source is ordered as if it were absent. The rule
+ *   and its sentence are the save door's (`affinityTargetRefusalText` in
+ *   `@objectstack/service-knowledge`'s `knowledge-source-admission.ts`),
+ *   composed here from the same spec predicate for the reason above. Like the
+ *   door, it judges only a `field` that `metadataFields` lists (otherwise the
+ *   parse refuses it) and that the object declares (a member no column answers
+ *   to is reported once, by `knowledge-source-field-unknown`; a system column
+ *   the platform adds is not judged).
  *
  * Not judged here, because they need an environment or a principal: the
  * disabled-package gate and the field-queryable gate. Both are asked at save,
@@ -133,6 +147,7 @@ export const KNOWLEDGE_SOURCE_OBJECT_NOT_SEARCHABLE = 'knowledge-source-object-n
 export const KNOWLEDGE_SOURCE_SYSTEM_OBJECT_NOT_AI_READABLE = 'knowledge-source-system-object-not-ai-readable';
 export const KNOWLEDGE_SOURCE_FIELD_NEVER_INDEXED = 'knowledge-source-field-never-indexed';
 export const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK = 'knowledge-source-document-by-not-parent-link';
+export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET = 'knowledge-source-affinity-field-not-caller-target';
 
 /** The operation a knowledge search is judged as — the admission module's `KNOWLEDGE_SEARCH_OPERATION`. */
 const SEARCH_OPERATION = 'search';
@@ -252,6 +267,59 @@ function documentUnitRefusalText(
         hint: `${hint}; it must hold one parent (not \`multiple\`)`,
       };
   }
+}
+
+/**
+ * The object each `source.affinity` caller fact is compared with: the field
+ * must point at it. The save door's `AFFINITY_CALLER_TARGETS`.
+ */
+const AFFINITY_CALLER_TARGETS: Readonly<Record<'user' | 'business_unit', string>> = Object.freeze({
+  user: 'sys_user',
+  business_unit: 'sys_business_unit',
+});
+
+/**
+ * Why a `source.affinity` entry over `object` would match nothing, or
+ * `undefined` when its `field` points at the object its `caller` names, or
+ * when the entry names no `caller` the parse admits. The same answer and the
+ * same words as the save door's `affinityTargetRefusalText`, split into the
+ * finding's sentence and its fix. `def` is the declared definition of the
+ * entry's field ({@link declaredFieldsOf}); the caller skips an undeclared one.
+ */
+function affinityTargetRefusal(
+  object: string,
+  def: AnyRec,
+  entry: AnyRec,
+  index: number,
+): { message: string; hint: string } | undefined {
+  const { field, caller, mode } = entry;
+  if (typeof field !== 'string' || (caller !== 'user' && caller !== 'business_unit')) return undefined;
+  const expected = AFFINITY_CALLER_TARGETS[caller];
+  let target: string | undefined;
+  try {
+    target = referenceTargetOf(def);
+  } catch {
+    target = undefined;
+  }
+  if (target === expected) return undefined;
+  const what = target === undefined
+    ? `${typeof def.type === 'string' ? `a \`${def.type}\` field` : 'a field'} that points at no object`
+    : `a field that points at '${target}'`;
+  return {
+    message:
+      `\`source.affinity[${index}]\` compares field '${field}' of object '${object}' with the caller's ` +
+      `${caller === 'user' ? 'user id' : 'business units'}, but '${field}' is ${what}, so its value is never the ` +
+      "caller's and the entry would match nothing.",
+    hint:
+      `Name a field of '${object}' that points at '${expected}' ` +
+      `(${caller === 'user' ? "a `user` field, or a lookup to 'sys_user'" : "a lookup to 'sys_business_unit'"}), ` +
+      `also listed in \`metadataFields\`, or ${caller === 'user'
+        ? "write `caller: 'business_unit'` for a field that points at 'sys_business_unit'"
+        : mode === 'nearest'
+          ? "write a `boost` entry with `caller: 'user'` and `places` for a field that points at 'sys_user' " +
+            '(`nearest` orders by business unit only)'
+          : "write `caller: 'user'` for a field that points at 'sys_user'"}`,
+  };
 }
 
 /**
@@ -529,6 +597,30 @@ export function validateKnowledgeSource(
           ...documentUnitRefusalText(objectName, documentBy, refusal),
         });
       }
+    }
+
+    // [ADR-0161, the dated note of 2026-11-29 under K1] Each affinity entry's
+    // field points at the object its caller fact names. Judged, as at the save
+    // door, only on a field `metadataFields` lists (otherwise the parse
+    // refuses it, and names that fix) and the object declares.
+    const affinity = source.affinity;
+    if (Array.isArray(affinity)) {
+      const metadataFields = Array.isArray(source.metadataFields) ? source.metadataFields : [];
+      affinity.forEach((entry, i) => {
+        if (!isRec(entry) || typeof entry.field !== 'string' || !metadataFields.includes(entry.field)) return;
+        const fieldDef = fields.get(entry.field);
+        if (!fieldDef) return;
+        const refusal = affinityTargetRefusal(objectName, fieldDef, entry, i);
+        if (refusal) {
+          out.push({
+            severity: 'error',
+            rule: KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET,
+            where,
+            path: `${path}.source.affinity[${i}].field`,
+            ...refusal,
+          });
+        }
+      });
     }
   }
   return out;
