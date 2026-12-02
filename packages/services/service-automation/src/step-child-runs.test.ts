@@ -287,4 +287,58 @@ describe('[ADR-0162 item 8] the history row sheds the links before it drops a st
         await store.recordTerminal(record(steps));
         expect((await store.loadTerminal('r1'))!.steps).toEqual(steps);
     });
+
+    const CAP = 64 * 1024;
+    /** A step that named every child run it started: its list is whole, so it carries no mark. */
+    const whole = (n: number): StepLogEntry => ({
+        nodeId: `each_${n}`, nodeType: 'map', status: 'success', startedAt: '2026-01-01T00:00:01.000Z',
+        childRunIds: Array.from({ length: MAX_STEP_CHILD_RUN_IDS }, (_, i) => runIdLike(n * 1000 + i)),
+    });
+    const padded = (nodeId: string, length: number): StepLogEntry => ({ ...plain(nodeId), warnings: ['x'.repeat(length)] });
+    const withoutLinks = (steps: StepLogEntry[]) => steps.map(({ childRunIds: _links, ...rest }) => rest);
+
+    it('a log still over the cap once its links are shed is halved: the newest steps are kept, each that named child runs marked', async () => {
+        const table = rowTable();
+        const store = new ObjectStoreSuspendedRunStore(table, createTestLogger());
+        const steps = Array.from({ length: 16 }, (_, n) => [padded(`note_${n}`, 6 * 1024), delegating(n)]).flat();
+        expect(JSON.stringify(withoutLinks(steps)).length, 'over the row cap without its links too').toBeGreaterThan(CAP);
+        await store.recordTerminal(record(steps));
+
+        const kept = (await store.loadTerminal('r1'))!.steps!;
+        expect(table.rows.get('run_r1').steps_json.length).toBeLessThanOrEqual(CAP);
+        expect(kept.length, 'steps were dropped').toBeLessThan(steps.length);
+        expect(kept.map((s) => s.nodeId), 'the newest steps, in order').toEqual(steps.slice(steps.length - kept.length).map((s) => s.nodeId));
+        const marked = kept.filter((s) => s.nodeType === 'map');
+        expect(marked.length).toBeGreaterThan(0);
+        for (const s of marked) {
+            expect(s.childRunIds).toBeUndefined();
+            expect(s.childRunIdsTruncated).toBe(true);
+        }
+        for (const s of kept.filter((k) => k.nodeType !== 'map')) expect(s.childRunIdsTruncated).toBeUndefined();
+    });
+
+    it('a log that fits the cap without its links by less than its marks cost is halved, where the same log that named no child run is kept whole', async () => {
+        const MARK = ',"childRunIdsTruncated":true'.length;
+        expect(MARK, 'what one mark costs').toBe(28);
+        const build = (pad: number) => [padded('start', pad), ...Array.from({ length: 8 }, (_, n) => whole(n)), plain('end')];
+        // Pad the log so that, without its links, it is 10 bytes under the cap: its 8 marks (224 bytes) put it over.
+        const probe = JSON.stringify(withoutLinks(build(0))).length;
+        const steps = build(CAP - 10 - probe);
+        const bare = withoutLinks(steps);
+        expect(JSON.stringify(bare).length).toBe(CAP - 10);
+        expect(JSON.stringify(bare).length + 8 * MARK).toBeGreaterThan(CAP);
+
+        const table = rowTable();
+        const store = new ObjectStoreSuspendedRunStore(table, createTestLogger());
+        await store.recordTerminal(record(steps));
+        const kept = (await store.loadTerminal('r1'))!.steps!;
+        expect(kept.length, 'halved: the marks did not fit').toBe(steps.length - Math.ceil(steps.length / 2));
+        expect(kept.map((s) => s.nodeId)).toEqual(steps.slice(Math.ceil(steps.length / 2)).map((s) => s.nodeId));
+
+        // The control: the same bytes from a log whose steps named no child run fit, and keep every step.
+        const control = rowTable();
+        const controlStore = new ObjectStoreSuspendedRunStore(control, createTestLogger());
+        await controlStore.recordTerminal(record(bare));
+        expect((await controlStore.loadTerminal('r1'))!.steps).toEqual(bare);
+    });
 });

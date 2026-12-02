@@ -217,6 +217,7 @@ export const ptBRGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_scim_projection_grant.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_subject.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_user.fields.id.label": "00b0385c9c152888",
+  "objects.sys_search_term.fields.id.label": "00b0385c9c152888",
   "objects.sys_secret.fields.id.label": "00b0385c9c152888",
   "objects.sys_secret.fields.namespace.label": "eca03ee21fc17d64",
   "objects.sys_setting.fields.namespace.label": "eca03ee21fc17d64",

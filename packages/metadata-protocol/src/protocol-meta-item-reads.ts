@@ -68,6 +68,7 @@ import {
     envelopePackageId,
     exactAddressArtifact,
     mergeArtifactProtection,
+    servesEnvironmentOwnItem,
     withRowBinding,
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
@@ -1574,11 +1575,16 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // [ADR-0150 D4, #33456] …and, for an action, at the served item's own
     // owner key: an artifact another object binds the name to is another
     // item, and lends this one no envelope ({@link artifactOwnerKeyOf}).
+    // [#38659, ruling 6942962369] …and the environment's own entry, served
+    // first beside one or more holders, wears none at all
+    // ({@link servesEnvironmentOwnItem}): never the first registered holder's.
     const artifactOwner = artifactOwnerKeyOf(request.type, item);
     const artifactItem = exactAddress
         ? exactAddressArtifact(exactAddress, (packageId) => host.lookupArtifactItem(
             request.type, request.name, packageId, bundleMemberOf(request.type, item), artifactOwner,
         ))
+        : servesEnvironmentOwnItem(bareDocEnvironmentEntry, item)
+        ? undefined
         : host.lookupArtifactItem(
             request.type, request.name, envelopePackageId(request.packageId, item), bundleMemberOf(request.type, item),
             artifactOwner,

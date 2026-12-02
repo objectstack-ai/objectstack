@@ -199,7 +199,7 @@ describe("ObjectGrid autosave — a write asked while the row's lock is read wai
     vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: { body?: unknown }) => {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
       const ids: string[] = Array.isArray(body.recordIds) ? body.recordIds : [];
-      if (String(url).endsWith(`/api/v1/approvals/records/${OBJECT}/locks`)) {
+      if (String(url).endsWith(`/api/v1/data/${OBJECT}/locks`)) {
         const answer = {
           ok: true, status: 200,
           json: async () => ({ success: true, data: { records: ids.map((id) => ({ recordId: id, locked: locked.has(id) })) } }),

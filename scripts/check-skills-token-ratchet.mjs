@@ -940,7 +940,25 @@ export const CEILINGS = new Map([
   // this tree) -> 2669 tokens; the row follows the measurement down, inside the 2670 that ruling
   // record 7168461386 authorises and ruling record 7176941587 keeps.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10676 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2669],
+  // 2669 -> 2696 (the `save_notice` row's translation key, and the gate that judges a grant made
+  // from a flow): RAISED. Raise path: the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). The `save_notice` row of `#### Data Operations` gains
+  // `flows.{flow}.notices.{node_id}.message`, read in the saver's locale; the identity-elevation
+  // bullet of `### Failure routing & runAs` gains the delegated-administration gate, the user it
+  // judges and `granted_by`, and sends only a position or a permission set to a `runAs: 'user'`
+  // flow. PAID DOWN FIRST, each cut keeping its other home: the pointer sentence under `### Flow
+  // Node Types` (the routing table's first row names control-flow nodes and the same file), the
+  // `notify` section's "TypeScript: the same literal" aside (§ Flows: "a JSON block is that
+  // literal"), and "create/update" said twice in the `save_notice` row. NOT a cut: the routing
+  // table's "Routing a new record to a queue or a person" row, the entry's one task-keyed route
+  // to § Assignment rules of `references/examples-flows.md`; and the state-introspection route
+  // stays for the reason the block above gives. Arithmetic in priced bytes (stamp line
+  // excluded), against `main`'s 10676 (headroom 0): the row +72 and the bullet +187, the cuts
+  // -107 and -45, net +107 -> 10783 -> 2696 tokens. The row moves +27, the measured remainder,
+  // pinned AT the measurement. The entry is over the 2670 of ruling record 7168461386 by this
+  // raise and by no more than it.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10783 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2696],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -2931,7 +2949,29 @@ export const CEILINGS = new Map([
   // measurement, shrink-only, no ruling needed. 7516 bytes less the 27-byte
   // stamp line:
   //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(7489 / 4)
-  ['skills/objectstack-ask/SKILL.md', 1873], // -2 to the measurement (was 1875)
+  // = 1873 (-2, was 1875).
+  // 1873 -> 2040, the card that brings steps 1 and 2 to the ADR-0149 D3
+  // amendment note of 2026-12-01 (ruling record 7301332152), in the words
+  // `list_datasets`' description and the `initialize` selection rule carry: a
+  // measure that carries a filter and aggregates a field the word names is not
+  // offered for that word, the field answers it (step 4) and the measure is
+  // mentioned as a narrower declared metric; and, once each, what is offered
+  // as before (no filter, a relationship path, a word naming different fields
+  // through different candidates), that another measure candidate left is
+  // asked about first, and that a host reading no field labels tests the name
+  // only. One step 1 bullet (+385 bytes) and one step 2 row (+337). Raise path
+  // the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B). PAID DOWN FIRST — the listing instruction was said twice, in the
+  // several-measures row ("List each candidate's label, its dataset's label
+  // and its description.") and in the paragraph under the table (": name each
+  // option by its label in a bullet, and quote its description as written").
+  // It keeps one home, the row, which gains " as written, one bullet each"
+  // (+28); the paragraph's half is cut (-81). Net +669: 7516 -> 8185 bytes,
+  // less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(8158 / 4)
+  // = 2040 (+167), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-ask/SKILL.md', 2040],
 
   // ── the objectstack-mcp-build skill joins the catalog — ruling #34691 S3 = A ──
   // (decision record: comment 6943107981 on #34691, "one copy of the shape
@@ -2954,7 +2994,25 @@ export const CEILINGS = new Map([
   // package serves the door. 4622 -> 4921 bytes, less the 20-byte stamp line:
   // 1151 -> 1226 (+75), the measured remainder only, still zero headroom.
   //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 20) / 4) == ceil(4901 / 4)
-  ['skills/objectstack-mcp-build/SKILL.md', 1226],
+  // Raised once more for the rename repair: a save repaired under a new
+  // `name` leaves the old-name draft, which blocks the package's publish, so
+  // the agent discards it or says it remains, and the hand-over reports each
+  // draft as the closing `list_drafts` judges it, never as a save's reply did.
+  // One sentence in the § 4 refusals row (+150 bytes) and the § 5 report
+  // bullet rewritten (+85). Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, each a restatement: "the whole item" in that row (§ 2 already
+  // says save the whole item, -15); the `list_drafts` bullet's gloss of its
+  // reply and `delete_metadata_draft`'s scope (the tools' own descriptions,
+  // which the file names the authority, -122); the `verdict: null` row's "do
+  // not call it publishable" (the new § 5 bullet says publishable only where
+  // the verdict says so, -32); the `review` bullet's "Console routes where a
+  // person reviews and publishes" (the opening paragraph, -53). Net +13:
+  // 4929 -> 4942 bytes, less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(4915 / 4)
+  // = 1229 (+3), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-mcp-build/SKILL.md', 1229],
 
   // ── the objectstack-project skill joins the catalog ──
   // A new published process skill: how a change moves through a metadata-app

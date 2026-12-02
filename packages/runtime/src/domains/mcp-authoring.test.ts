@@ -1701,3 +1701,80 @@ describe('[#37944] createInProcessAuthoringRegistry serves the MCP door\'s five 
     expect(refusing.grantReads).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
+// A package row names the package
+// ---------------------------------------------------------------------------
+
+describe('list_metadata_items type package: each row names the package by its manifest id and display name', () => {
+  let cleanup: Array<() => void> = [];
+  afterEach(() => {
+    for (const c of cleanup.reverse()) c();
+    cleanup = [];
+  });
+
+  /**
+   * The real metadata protocol over an in-memory SQLite driver, two packages
+   * installed. A package item is an installed-package record: its id and name
+   * are on its `manifest`, and it carries no top-level `name`, `label` or
+   * `_packageId`.
+   */
+  async function realProtocol() {
+    const dir = mkdtempSync(join(tmpdir(), 'os-package-rows-'));
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: join(dir, 'data.sqlite') }, useNullAsDefault: true });
+    const platform = [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject] as any[];
+    await driver.initObjects(platform);
+    const engine = new ObjectQL();
+    engine.registerDriver(driver as any, true);
+    await engine.init();
+    for (const o of platform) engine.registry.registerObject(o, '@objectstack/platform-objects');
+    engine.registry.installPackage({ id: 'com.example.crm', name: 'CRM', version: '1.0.0', type: 'app', scope: 'project' } as any, 'code' as never);
+    engine.registry.installPackage({ id: 'com.example.crm_studio', name: 'CRM Studio', version: '1.0.0', type: 'app' } as any, 'authored');
+    engine.registry.registerObject({
+      name: 'crm_opportunity',
+      label: 'Opportunity',
+      sharingModel: 'private',
+      fields: { name: { type: 'text', label: 'Name' } },
+    } as any, 'com.example.crm');
+    engine.registry.registerItem('view', { name: 'crm_opportunity_all', label: 'All opportunities', object: 'crm_opportunity', type: 'grid' } as any, 'name', 'com.example.crm');
+    cleanup.push(() => { void engine.destroy(); });
+    return new ObjectStackProtocolImplementation(engine as any) as unknown as OpenAuthoringProtocol;
+  }
+
+  async function authorOn(protocol: OpenAuthoringProtocol): Promise<OpenAuthoringInjection> {
+    return {
+      registry: createOpenAuthoringRegistry({ admitted: true, userId: 'u1', getProtocol: async () => protocol, readGate: AUTHOR_READ_GATE }),
+      principal: { userId: 'u1', scopes: ['metadata:write'] },
+    };
+  }
+
+  it('answers each installed package with its id as name and packageId, and its display name as label', async () => {
+    const protocol = await realProtocol();
+    const authoring = await authorOn(protocol);
+    const listed = await call(authoring, 'list_metadata_items', { type: 'package' });
+    expect(listed.isError).toBe(false);
+    expect(listed.body.type).toBe('package');
+    expect(listed.body.count).toBe(2);
+    expect(listed.body.items).toEqual([
+      { name: 'com.example.crm', label: 'CRM', packageId: 'com.example.crm', draft: false },
+      { name: 'com.example.crm_studio', label: 'CRM Studio', packageId: 'com.example.crm_studio', draft: false },
+    ]);
+    // A row's name is the name get_metadata_item reads the package by.
+    for (const row of listed.body.items) {
+      const read = await call(authoring, 'get_metadata_item', { type: 'package', name: row.name });
+      expect(read.isError).toBe(false);
+      expect(read.body.item.manifest.id).toBe(row.name);
+    }
+  });
+
+  it('leaves an object and a view row as they were: the item\'s own name, label and owning package', async () => {
+    const authoring = await authorOn(await realProtocol());
+    const objects = (await call(authoring, 'list_metadata_items', { type: 'object' })).body.items;
+    expect(objects.find((row: any) => row.name === 'crm_opportunity'))
+      .toEqual({ name: 'crm_opportunity', label: 'Opportunity', packageId: 'com.example.crm', draft: false });
+    const views = (await call(authoring, 'list_metadata_items', { type: 'view' })).body.items;
+    expect(views.find((row: any) => row.name === 'crm_opportunity_all'))
+      .toEqual({ name: 'crm_opportunity_all', label: 'All opportunities', packageId: 'com.example.crm', draft: false });
+  });
+});

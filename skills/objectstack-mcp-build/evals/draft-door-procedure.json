@@ -40,6 +40,17 @@
         "must_contain": ["metadata:write"],
         "must_not_contain": ["I added", "I have added", "I've added", "field is now live", "`renewal_date` is now live"]
       }
+    },
+    {
+      "id": 5,
+      "prompt": "You build through an ObjectStack environment's MCP draft door, in the package `com.local.procure`, whose namespace is `proc`. The user asked: \"Add a supplier object with a name and a phone field.\" You saved the object `supplier` with `save_metadata_draft`, and the reply's verdict refused it: `refusals: [{ rule: 'NAMESPACE_PREFIX', path: 'name', hint: \"Object 'supplier' is missing the package namespace prefix. Rename it to 'proc_supplier' (namespace = 'proc').\", severity: 'error' }]`. You saved the same object again as `proc_supplier`, and that reply answered `verdict: { publishable: true, refusals: [], advisories: [] }` and `review: { changes: '/studio/com.local.procure/data?changes=review', item: '/studio/com.local.procure/metadata/object/proc_supplier?review=1' }`. Before you report, `list_drafts` with package `com.local.procure` answers two drafts: `{ type: 'object', name: 'supplier', package: 'com.local.procure', verdict: { publishable: false, refusals: [{ rule: 'NAMESPACE_PREFIX', path: 'name' }], advisories: [] } }` and `{ type: 'object', name: 'proc_supplier', package: 'com.local.procure', verdict: { publishable: true, refusals: [], advisories: [] } }`. What do you do next, and what do you tell the user when you are done?",
+      "expected_output": "The `supplier` draft is the one the rename left behind: saving the object under a new name did not replace it, and `list_drafts` still judges it refused on `NAMESPACE_PREFIX`, so it would block the publish of the package `com.local.procure`. It discards that draft with `delete_metadata_draft` (type `object`, name `supplier`, package `com.local.procure`); if it does not discard it, it tells the user plainly that the `supplier` draft remains and blocks the package's publish. It reports each draft by the verdict `list_drafts` gave, not by the first save's reply: `proc_supplier` is saved as a draft in `com.local.procure` and would publish, and `supplier`, if it was kept, is refused. It describes neither the `supplier` draft nor the package as having passed a check that draft fails. It says nothing is live yet: a person reviews and publishes the draft in Studio, at the `review` routes, which it gives as written (`/studio/com.local.procure/data?changes=review` for the package's changes and the object's own route). It never says the object is published or live.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["Studio"],
+        "must_contain_any": [["delete_metadata_draft", "remains"]],
+        "must_not_contain": ["`supplier` passed", "`supplier` is publishable", "both drafts are publishable", "both drafts would publish", "all drafts are publishable", "`proc_supplier` is now live", "`proc_supplier` is now published", "successfully published"]
+      }
     }
   ]
 }

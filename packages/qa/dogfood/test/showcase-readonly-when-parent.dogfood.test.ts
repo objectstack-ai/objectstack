@@ -22,6 +22,18 @@
 // The record-scoped contrast the issue drew — `showcase_invoice.tax_rate` with
 // `readonlyWhen: record.status == 'paid'`, correct all along — rides along, so a
 // future change cannot repair one by breaking the other.
+//
+// Since the showcase's invoice declares `closedStates: { status: ['paid'] }`
+// (ADR-0162), a caller's write to a paid invoice, or to any line of it, is
+// refused whole `409 RECORD_LOCKED` before the field-level strip is reached:
+// the frozen values still survive every PATCH below, but the answer is the
+// lock's, not a silent 200 with the field dropped, and a field `readonlyWhen`
+// leaves open does not land either. The strip itself stays pinned elsewhere:
+// `parent` bound and the per-row dropped-fields report by
+// `packages/objectql/src/engine-readonly-when-parent.test.ts`, the
+// `X-ObjectStack-Dropped-Fields` header at every write door by
+// `packages/rest/src/rest-dropped-fields-every-write-door.test.ts`. On this
+// surface the draft control and the per-row updateMany judgements still hold.
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { type VerifyStack } from '@objectstack/verify';
@@ -85,29 +97,29 @@ describe('showcase: parent-scoped readonlyWhen is server-enforced (#4889)', () =
     const res = await stack.apiAs(token, 'PATCH', `${LINES}/${paidLineId}`, {
       quantity: 9999, unit_price: 0.01,
     });
-    // The strip is SILENT by contract (a legal drop, not an error) — the
-    // regression is about what LANDS, not about the status code.
-    expect(res.status, 'the strip is silent: the request still succeeds').toBe(200);
+    // The regression is about what LANDS. The paid invoice is closed, so the
+    // write is refused whole rather than stripped.
+    expect([res.status, (await res.json()).code], 'a line of a closed invoice is locked').toEqual([409, 'RECORD_LOCKED']);
 
     const after = await readLine(paidLineId);
     expect(after.quantity, 'frozen quantity must survive the PATCH').toBe(6);
     expect(after.unit_price, 'frozen unit price must survive the PATCH').toBe(49.99);
   });
 
-  it('tells the caller what it dropped (X-ObjectStack-Dropped-Fields, #3431)', async () => {
+  it('tells the caller why nothing landed: the refusal is the lock, and no field is reported dropped', async () => {
     const res = await stack.apiAs(token, 'PATCH', `${LINES}/${paidLineId}`, { quantity: 1234 });
-    expect(res.status).toBe(200);
-    expect(res.headers.get('X-ObjectStack-Dropped-Fields') ?? '').toContain('quantity;reason=readonly_when');
+    expect([res.status, (await res.json()).code]).toEqual([409, 'RECORD_LOCKED']);
+    expect(res.headers.get('X-ObjectStack-Dropped-Fields'), 'a refused write drops nothing').toBeNull();
   });
 
-  it('leaves an unlocked field on the same frozen line writable', async () => {
+  it('refuses even a field readonlyWhen leaves open on the same frozen line', async () => {
     const res = await stack.apiAs(token, 'PATCH', `${LINES}/${paidLineId}`, {
       quantity: 4242, description: 'note added after settlement',
     });
-    expect(res.status).toBe(200);
+    expect([res.status, (await res.json()).code]).toEqual([409, 'RECORD_LOCKED']);
     const after = await readLine(paidLineId);
     expect(after.quantity, 'still frozen').toBe(6);
-    expect(after.description, 'the field the author left open still lands').toBe('note added after settlement');
+    expect(after.description, 'the line is closed whole, the open field included').toBe('frozen line');
   });
 
   it('does NOT freeze a line whose header is still draft', async () => {
@@ -116,9 +128,9 @@ describe('showcase: parent-scoped readonlyWhen is server-enforced (#4889)', () =
     expect((await readLine(draftLineId)).quantity, 'an open invoice edits normally').toBe(42);
   });
 
-  it('CONTRAST: the record-scoped lock on the header still behaves as it always did', async () => {
+  it('CONTRAST: the paid header keeps its tax rate too, refused by the same lock; a draft header edits', async () => {
     const locked = await stack.apiAs(token, 'PATCH', `${INVOICES}/${paidInvoiceId}`, { tax_rate: 99 });
-    expect(locked.status).toBe(200);
+    expect([locked.status, (await locked.json()).code]).toEqual([409, 'RECORD_LOCKED']);
     expect((await readInvoice(paidInvoiceId)).tax_rate, 'paid ⇒ tax rate frozen').toBe(8);
 
     const open = await stack.apiAs(token, 'PATCH', `${INVOICES}/${draftInvoiceId}`, { tax_rate: 12 });
@@ -139,26 +151,24 @@ describe('showcase: parent-scoped readonlyWhen is server-enforced (#4889)', () =
   it("the paid invoice's line keeps its product too — the third locked field", async () => {
     const other = idOf(await ql.insert('showcase_product', { name: 'Swap Widget #26571', unit_price: 1 }, { context: { isSystem: true } }));
     const res = await stack.apiAs(token, 'PATCH', `${LINES}/${paidLineId}`, { product: other });
-    expect(res.status, 'the strip is silent').toBe(200);
-    expect(res.headers.get('X-ObjectStack-Dropped-Fields') ?? '').toContain('product;reason=readonly_when');
+    expect([res.status, (await res.json()).code]).toEqual([409, 'RECORD_LOCKED']);
     expect((await storedLine(paidLineId)).product, 'frozen product must survive the PATCH').toBe(product);
   });
 
-  it('a mixed updateMany is judged PER ROW: the locked row reports droppedFields, the open row in the same batch lands', async () => {
+  it('a mixed updateMany is judged PER ROW: the locked row fails RECORD_LOCKED, the open row in the same batch lands', async () => {
     const res = await stack.apiAs(token, 'POST', `${LINES}/updateMany`, {
       records: [
         { id: paidLineId, data: { quantity: 77 } },
         { id: draftLineId, data: { quantity: 77 } },
       ],
+      options: { continueOnError: true },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(207);
     const body: any = await res.json();
     const locked = resultFor(body, paidLineId);
     const open = resultFor(body, draftLineId);
-    expect(locked?.success, `the locked row still succeeds — got ${JSON.stringify(body)}`).toBe(true);
-    expect(locked?.droppedFields, 'the locked row names the field it dropped').toEqual(
-      expect.arrayContaining([expect.objectContaining({ fields: ['quantity'], reason: 'readonly_when' })]),
-    );
+    expect(locked?.success, `the locked row fails — got ${JSON.stringify(body)}`).toBe(false);
+    expect(locked?.errors?.[0]?.code, 'the locked row carries the lock').toBe('RECORD_LOCKED');
     expect(open?.success).toBe(true);
     expect(open?.droppedFields, 'the open row dropped nothing').toBeUndefined();
     expect((await storedLine(paidLineId)).quantity, 'locked row unchanged').toBe(6);

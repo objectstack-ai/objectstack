@@ -48,7 +48,7 @@ import {
   usePredicateScope,
   useRecordContext,
 } from '@object-ui/react';
-import { buildMasterDetailEditBatch, idOf, isBlankRow, type ChildSchema } from './masterDetailTx';
+import { buildMasterDetailEditBatch, closesRecord, idOf, isBlankRow, type ChildSchema, type MasterDetailEditOptions } from './masterDetailTx';
 import { applyColumnPermissions } from './fieldWriteGate';
 import { deriveDetail, lockColumnsByParentHandLock, parentHandLockHolds } from './deriveMasterDetail';
 import { schemaDefaultValues } from './schemaDefaults';
@@ -99,19 +99,30 @@ export const RecordEditSessionContext = React.createContext<RecordEditSession | 
 export type RecordEditOpOwner = { kind: 'parent' } | { kind: 'row'; table: string; row: number };
 
 /**
- * The ONE batch of a record-page save: the record's field draft (op 0, an
- * update of only the edited keys) and every body table's lines diffed into
+ * The ONE batch of a record-page save: the record's field draft (an update of
+ * only the edited keys) and every body table's lines diffed into
  * create / update / delete — `buildMasterDetailEditBatch`, table by table, so
  * each op can be traced back to the line it came from ({@link RecordEditOpOwner}).
+ *
+ * The record's update is op 0, unless the draft puts the record into one of
+ * its object's closed states (`options.closedStates`, judged by `closesRecord`
+ * as the master-detail form judges it): then it is the LAST op, after every
+ * line write. [ADR-0162 D4] Inside the batch's one transaction each write meets
+ * the record as stored when it arrives, so a line write after the closing
+ * update would meet a closed record and the whole save would be refused. Read
+ * the record's op by its owner (`{ kind: 'parent' }`), never by its index.
  */
 export function buildRecordEditBatch(
   parentObject: string,
   parentId: string,
   parentDraft: Record<string, any>,
   tables: ReadonlyArray<{ id: string } & BodyTableSnapshot>,
+  options: MasterDetailEditOptions = {},
 ): { ops: BatchTransactionOperation[]; owners: RecordEditOpOwner[] } {
-  const ops: BatchTransactionOperation[] = [buildMasterDetailEditBatch(parentObject, parentId, parentDraft, [])[0]];
-  const owners: RecordEditOpOwner[] = [{ kind: 'parent' }];
+  const parentOp: BatchTransactionOperation = buildMasterDetailEditBatch(parentObject, parentId, parentDraft, [])[0];
+  const closing = closesRecord(parentDraft, options.closedStates);
+  const ops: BatchTransactionOperation[] = closing ? [] : [parentOp];
+  const owners: RecordEditOpOwner[] = closing ? [] : [{ kind: 'parent' }];
   for (const t of tables) {
     const tableOps = buildMasterDetailEditBatch(parentObject, parentId, {}, [t]).slice(1);
     // Rows are traced back by id (update / delete) or by position among the
@@ -131,6 +142,10 @@ export function buildRecordEditBatch(
       ops.push(op);
       owners.push({ kind: 'row', table: t.id, row });
     }
+  }
+  if (closing) {
+    ops.push(parentOp);
+    owners.push({ kind: 'parent' });
   }
   return { ops, owners };
 }

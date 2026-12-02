@@ -197,6 +197,32 @@ const VALIDATION_ERROR: ErrorCode = 'VALIDATION_ERROR';
 const RESOURCE_NOT_FOUND: ErrorCode = 'RESOURCE_NOT_FOUND';
 const SERVICE_UNAVAILABLE: ErrorCode = 'SERVICE_UNAVAILABLE';
 const INTERNAL_ERROR: ErrorCode = 'INTERNAL_ERROR';
+/**
+ * [#38965] A listed draft `list_drafts` did not judge: the standard caller-side
+ * limit (the call asked for more verdicts than one call reads), whose remedy is
+ * the request's, a narrower list.
+ */
+const MAX_RECORDS_EXCEEDED: ErrorCode = 'MAX_RECORDS_EXCEEDED';
+
+/**
+ * [#38965] The most drafts one `list_drafts` call judges. A verdict costs one
+ * strict draft read and one publish judgement, about 25 queries plus one per
+ * closure-relevant draft in its package (the strict read collects the package
+ * closure for its own `_diagnostics`), so the work of a whole list grows with
+ * the square of a package's size. The console's draft review card lists at
+ * most this many drafts a turn (`DRAFT_REVIEW_MAX`), so the drafts one turn
+ * saved fit under it, judged most recently saved first.
+ */
+export const LIST_DRAFTS_VERDICT_CAP = 50;
+
+/**
+ * [#38965] Once this many milliseconds have passed since the call began,
+ * `list_drafts` starts no new verdict. The cap alone is not a time bound: on a
+ * remote database a verdict in a large package takes seconds. The draft being
+ * judged when it runs out finishes, so the answer lands well inside an MCP
+ * client's default 60-second request timeout.
+ */
+export const LIST_DRAFTS_VERDICT_BUDGET_MS = 20_000;
 
 /** [#34774] The `@objectstack/spec` this process resolves (the version `initialize` states). */
 const SERVER_SPEC_VERSION: string | undefined = (() => {
@@ -329,7 +355,10 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
             'List the pending metadata drafts in this environment: what was saved as a draft and is not '
             + 'published yet. A person reviews and publishes drafts in Studio. Each draft carries its publish '
             + 'verdict: `verdict.refusals` lists what a publish would refuse it on (rule id, path, hint), empty '
-            + 'when it would publish. Pass `package` to list one package\'s drafts.',
+            + 'when it would publish. Pass `package` to list one package\'s drafts. '
+            + `Every draft is listed, but one call judges at most ${LIST_DRAFTS_VERDICT_CAP} drafts, most recently `
+            + `saved first, and starts none after ${LIST_DRAFTS_VERDICT_BUDGET_MS / 1000} seconds: \`judged\` counts them, `
+            + 'and the rest answer `verdict: null` with `verdictWithheld`, so pass `package` to judge fewer.',
         parameters: {
             type: 'object',
             properties: {
@@ -843,7 +872,7 @@ export function createOpenAuthoringRegistry(opts: {
                             Array.isArray(listed?.items) ? listed.items : [],
                         );
                         const items = kept
-                            .map(summaryOf)
+                            .map((item) => summaryOf(item, type))
                             .filter((item) => state !== 'draft' || item.draft);
                         return answer({ type: listed?.type ?? type, count: items.length, items, ...(contract ? { contract } : {}) });
                     }
@@ -899,6 +928,8 @@ export function createOpenAuthoringRegistry(opts: {
                         if (typeof protocol.draftPublishJudgement !== 'function' || typeof protocol.getMetaItem !== 'function') {
                             return unavailable();
                         }
+                        // [#38965] The verdict budget runs from here: the list read spends it too.
+                        const began = Date.now();
                         const listed = await protocol.listDrafts(pkg ? { packageId: pkg } : {});
                         const drafts = Array.isArray(listed?.drafts) ? listed.drafts : [];
                         // The list itself runs no item gate, as `/meta/_drafts` runs
@@ -913,9 +944,59 @@ export function createOpenAuthoringRegistry(opts: {
                         // The closure a draft is judged against is its package's alone,
                         // so one map collects it once per package for the judgements.
                         const packageClosures = new Map<string, Promise<unknown>>();
-                        const judged = [];
-                        for (const draft of drafts) judged.push({ ...draft, ...(await gatedDraftVerdict(protocol, draft, packageClosures)) });
-                        return answer({ count: judged.length, drafts: judged });
+                        // [#38965] That cost grows with a package's size, so a whole
+                        // list of verdicts is bounded twice: at most
+                        // LIST_DRAFTS_VERDICT_CAP drafts are judged, and none is
+                        // started once LIST_DRAFTS_VERDICT_BUDGET_MS has passed. The
+                        // most recently saved drafts are judged first (the ones the
+                        // caller most likely just saved); a draft with no timestamp
+                        // comes after every dated one, and ties keep the list's order.
+                        // Verdicts run one after another: each reads the database,
+                        // and running them side by side would multiply that load.
+                        // Every draft is still listed, in the list's own order.
+                        const recency = (draft: { updatedAt?: string | null }) => {
+                            const at = typeof draft.updatedAt === 'string' ? Date.parse(draft.updatedAt) : Number.NaN;
+                            return Number.isNaN(at) ? Number.NEGATIVE_INFINITY : at;
+                        };
+                        const order = drafts.map((_, index) => index)
+                            .sort((a, b) => (recency(drafts[b]!) - recency(drafts[a]!)) || a - b);
+                        const verdicts: Array<Awaited<ReturnType<typeof gatedDraftVerdict>> | undefined> = [];
+                        let judged = 0;
+                        let budgetSpent = false;
+                        for (const index of order) {
+                            if (judged >= LIST_DRAFTS_VERDICT_CAP) break;
+                            if (Date.now() - began >= LIST_DRAFTS_VERDICT_BUDGET_MS) {
+                                budgetSpent = true;
+                                break;
+                            }
+                            verdicts[index] = await gatedDraftVerdict(protocol, drafts[index]!, packageClosures);
+                            judged += 1;
+                        }
+                        const unjudged = drafts.length - judged;
+                        // A short reason on each row; the sentence that says how to
+                        // get the rest is the answer's own, said once.
+                        const notJudged = {
+                            code: MAX_RECORDS_EXCEEDED,
+                            message: budgetSpent
+                                ? `Not judged: this call stopped starting verdicts after ${LIST_DRAFTS_VERDICT_BUDGET_MS / 1000} seconds.`
+                                : `Not judged: one call judges at most ${LIST_DRAFTS_VERDICT_CAP} drafts.`,
+                            status: 400,
+                        };
+                        const rows = drafts.map((draft, index) => ({ ...draft, ...(verdicts[index] ?? { verdict: null, verdictWithheld: notJudged }) }));
+                        // The counts ride ahead of the rows, so a reply cut short still says them.
+                        return answer({
+                            count: rows.length,
+                            judged,
+                            ...(unjudged > 0
+                                ? {
+                                    notJudged: `${unjudged} of ${rows.length} drafts were not judged (${budgetSpent
+                                        ? `this call starts no verdict after ${LIST_DRAFTS_VERDICT_BUDGET_MS / 1000} seconds`
+                                        : `one call judges at most ${LIST_DRAFTS_VERDICT_CAP} drafts`}, most recently saved first): `
+                                        + 'they answer `verdict: null` with `verdictWithheld`. Pass `package` to list fewer drafts and judge those.',
+                                }
+                                : {}),
+                            drafts: rows,
+                        });
                     }
                     case 'save_metadata_draft': {
                         if (typeof protocol?.saveMetaItem !== 'function' || typeof protocol.draftPublishJudgement !== 'function') {
@@ -1499,9 +1580,29 @@ function requiredString(value: unknown): string | undefined {
     return typeof value === 'string' && value.trim().length > 0 ? value : undefined;
 }
 
-/** One listed item as a summary: what a client needs to pick the item to read. */
-function summaryOf(raw: unknown): { name: string | null; label: unknown; packageId: string | null; draft: boolean } {
+/**
+ * One listed item as a summary: what a client needs to pick the item to read.
+ *
+ * A `package` item is an installed-package record (`InstalledPackageSchema`,
+ * `@objectstack/spec/kernel`): its identity and display name live on its
+ * `manifest` (`manifest.id`, `manifest.name`), not at the top level, so its
+ * row reads them there. `name` is the id `get_metadata_item` reads the
+ * package by, and `packageId` is that same id: a package holds itself, and it
+ * is the value `save_metadata_draft`'s `package` names. Every other type's row
+ * reads the item's own `name`, `label` and owning package.
+ */
+function summaryOf(raw: unknown, type: string): { name: string | null; label: unknown; packageId: string | null; draft: boolean } {
     const item = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    if (type === 'package') {
+        const manifest = (item.manifest && typeof item.manifest === 'object' ? item.manifest : {}) as Record<string, unknown>;
+        const id = typeof manifest.id === 'string' ? manifest.id : null;
+        return {
+            name: id,
+            label: typeof manifest.name === 'string' ? manifest.name : null,
+            packageId: id,
+            draft: item._draft === true,
+        };
+    }
     const pkg = item._packageId ?? item.packageId;
     return {
         name: typeof item.name === 'string' ? item.name : null,

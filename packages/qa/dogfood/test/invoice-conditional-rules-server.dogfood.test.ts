@@ -9,10 +9,13 @@
 //     400 VALIDATION_FAILED naming issued_on with code 'required', and no
 //     invoice of that name exists. The draft twin is the 201 control.
 //   acceptance[2], negative[1] — `tax_rate` readonlyWhen status == 'paid': a
-//     PATCH to tax_rate on the seeded paid invoice INV-1003 answers 200 and is
-//     DISCARDED (stripReadonlyWhenFields keeps, never rejects) — the re-read
-//     equals the read before. A draft invoice's tax_rate PATCH persisting is
-//     the control that the strip is the rule's, not the door's.
+//     PATCH to tax_rate on the seeded paid invoice INV-1003 does not persist —
+//     the re-read equals the read before. The invoice declares
+//     `closedStates: { status: ['paid'] }` (ADR-0162), so the server refuses
+//     the whole write `409 RECORD_LOCKED` before the field-level strip is
+//     reached; it used to answer 200 with the field dropped. A draft invoice's
+//     tax_rate PATCH persisting is the control that the lock is the status's,
+//     not the door's.
 //   acceptance[5] — the API half of "one rule, not two": the predicates the
 //     form evaluates (status in sent/paid, status == paid) are the ones these
 //     refusals answer to. The form half is the objectui live specs'.
@@ -64,7 +67,7 @@ describe('records-forms.conditional-rules-header — the invoice rules at the se
     expect(dated.status, JSON.stringify(dated.json)).toBe(201);
   });
 
-  it('acceptance[2], negative[1]: a tax_rate PATCH on the paid invoice answers 200 and is discarded', async () => {
+  it('acceptance[2], negative[1]: a tax_rate PATCH on the paid invoice is refused RECORD_LOCKED and does not persist', async () => {
     const [paid] = await stack.rows(INVOICE, { name: 'INV-1003' });
     expect(paid?.status, 'the showcase seed carries the paid INV-1003').toBe('paid');
     const before = (await call('GET', `/data/${INVOICE}/${paid.id}`)).json;
@@ -72,7 +75,7 @@ describe('records-forms.conditional-rules-header — the invoice rules at the se
     expect(beforeRate).not.toBe(99);
 
     const patched = await call('PATCH', `/data/${INVOICE}/${paid.id}`, { tax_rate: 99 });
-    expect(patched.status, JSON.stringify(patched.json)).toBe(200);
+    expect([patched.status, patched.json.code], JSON.stringify(patched.json)).toEqual([409, 'RECORD_LOCKED']);
     const after = (await call('GET', `/data/${INVOICE}/${paid.id}`)).json;
     expect((after.record ?? after).tax_rate).toBe(beforeRate);
 
