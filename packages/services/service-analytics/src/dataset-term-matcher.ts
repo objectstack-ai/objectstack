@@ -38,7 +38,11 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  *
  * {@link findDatasetTermCandidates} is the D3 amendment note's half (behind
  * `list_datasets.candidates`): for a term with no hit anywhere, the members
- * offered for a clarifying question. It never changes what a hit is.
+ * offered for a clarifying question. It never changes what a hit is. Which
+ * members are near enough to offer is the executor's rule (the note of
+ * 2026-11-17): containment of the term, and, for a term near nothing, of
+ * its head word, the last word before "by", "per"… that is not a total word
+ * such as "total" or 合计, put to measures only.
  *
  * {@link readDatasetTerms} adds the amendment note of 2026-12-01: a filtered
  * measure candidate whose aggregated field the term NAMES is taken out of the
@@ -212,14 +216,86 @@ function isNear(normalizedTerm: string, member: MatchableMember): boolean {
 }
 
 /**
- * Whether `member` is near `term` ({@link isNear}), the term normalized here:
- * what a host-side read is narrowed to before {@link readDatasetTerms} runs (a
+ * The words a phrase's head is never: words that say a number is TOTALLED
+ * ("booking total", "total revenue") and short joining words. On its own,
+ * "total" is inside the name of every summed member and says nothing about
+ * which one. Words that say what KIND of number ("amount", "value", "count",
+ * "number") are not here: "deal value" and "deal count" are different numbers,
+ * so such a word stays the head when it is the last one. A closed list, so
+ * the answer is the same in every consumer and a unit test can pin it,
+ * written in the form the one normalization gives.
+ */
+const NON_HEAD_WORDS: ReadonlySet<string> = new Set([
+  'total', 'totals', 'subtotal', 'sum', 'sums', 'overall', 'grand', 'so', 'far',
+  'of', 'the', 'an', 'and', 'or', 'our', 'my', 'all', 'this', 'that', 'these', 'those',
+  'is', 'are', 'what', 'how', 'much', 'many',
+]);
+
+/**
+ * Words that end a phrase's head: what follows them qualifies the number
+ * ("booking total by status", "revenue per region", "bookings to date") and
+ * is not the thing measured.
+ */
+const HEAD_ENDING_WORDS: ReadonlySet<string> = new Set([
+  'by', 'per', 'for', 'in', 'at', 'on', 'from', 'to', 'during', 'over', 'across', 'vs', 'versus',
+]);
+
+/**
+ * The same as {@link NON_HEAD_WORDS}, in scripts written without spaces
+ * between words (Chinese, Japanese): a phrase there is one token, so such a
+ * word is cut once from the end, or else the start, of the head token, and
+ * what remains is the head: `成交合计` gives `成交`. 金额 and 数量 say what kind
+ * of number, as "amount" does, and are not here.
+ */
+const UNSPACED_NON_HEAD_WORDS: readonly string[] = [
+  '合计', '合計', '总计', '總計', '総計', '总额', '總額', '総額',
+];
+
+/**
+ * The head word of a phrase: the last word that names what it measures. The
+ * phrase is cut at the first {@link HEAD_ENDING_WORDS} word, and its head is
+ * the last space-separated word before it that is not one of
+ * {@link NON_HEAD_WORDS}, with an unspaced total word
+ * ({@link UNSPACED_NON_HEAD_WORDS}) cut off. `undefined` when that word is
+ * shorter than {@link DATASET_TERM_NEAR_MIN_CODE_POINTS}, or is the whole
+ * term (which is tested first, by itself).
+ *
+ * The head, and not any word: "sales orders" counts orders, and "sales" alone
+ * would offer a sales amount for it. The last word, because an English noun
+ * phrase and a Chinese compound both end in their head; in "booking total"
+ * that last word is "total", a total word, so the head is "booking".
+ */
+function phraseHead(normalizedTerm: string): string | undefined {
+  const words = normalizedTerm.split(' ');
+  const cut = words.findIndex((word) => HEAD_ENDING_WORDS.has(word));
+  const headPart = (cut === -1 ? words : words.slice(0, cut))
+    .filter((word) => !NON_HEAD_WORDS.has(word) && !UNSPACED_NON_HEAD_WORDS.includes(word));
+  let head = headPart[headPart.length - 1];
+  if (head === undefined) return undefined;
+  for (const total of UNSPACED_NON_HEAD_WORDS) {
+    if (head.endsWith(total)) { head = head.slice(0, head.length - total.length); break; }
+    if (head.startsWith(total)) { head = head.slice(total.length); break; }
+  }
+  if (codePoints(head) < DATASET_TERM_NEAR_MIN_CODE_POINTS || head === normalizedTerm) return undefined;
+  return head;
+}
+
+/**
+ * Whether `member` may be near `term`, the term normalized here: what a
+ * host-side read is narrowed to before {@link readDatasetTerms} runs (a
  * measure near no term sent is never a candidate, so its field is never
- * tested).
+ * tested). It answers for the term and for its head word
+ * ({@link phraseHead}), because which of the two readings a term takes is
+ * decided over every member listed, which one member cannot see: a measure
+ * near the head only is read and may then go unoffered, and no measure that
+ * is offered goes unread.
  */
 export function isNearDatasetTerm(term: string, member: MatchableMember): boolean {
   const normalized = normalizeDatasetTerm(term);
-  return codePoints(normalized) >= DATASET_TERM_NEAR_MIN_CODE_POINTS && isNear(normalized, member);
+  if (codePoints(normalized) < DATASET_TERM_NEAR_MIN_CODE_POINTS) return false;
+  if (isNear(normalized, member)) return true;
+  const head = phraseHead(normalized);
+  return head !== undefined && isNear(head, member);
 }
 
 /**
@@ -254,7 +330,15 @@ export interface DatasetTermReading {
  *   equality {@link matchDatasetTerms} reports as `matches`: a candidate is
  *   never a hit, and a term with a hit anywhere has no candidate.
  * - Near is {@link isNear}: containment either way after normalization, both
- *   sides at least two code points.
+ *   sides at least two code points. A term near no member of any dataset
+ *   given is read a second time, by its head word ({@link phraseHead}): a
+ *   MEASURE near the head is near the term. The head names the thing
+ *   measured, so the second reading offers no dimension: a head near no
+ *   measure leaves the term with no candidate (rule 4). "booking total" is near no
+ *   target of a `Booked amount` measure; its head "booking" is inside that
+ *   measure's synonym "bookings", so the measure is offered.
+ *   The second reading never adds to the first: a term near any member by
+ *   itself keeps exactly those members.
  * - Order is the listing order, never a ranking: terms as sent (a term sent
  *   twice is offered once), then datasets as given, then each dataset's
  *   measures before its dimensions (a dimension alone is no answer, D3 rule
@@ -291,21 +375,34 @@ export function readDatasetTerms(
     const hit = datasets.some((d) =>
       [...d.dimensions, ...d.measures].some((m) => matchedOn(normalized, m) !== undefined));
     if (hit) continue;
-    // The whole near set, in listing order, uncapped.
-    const near: Array<{ candidate: DatasetTermCandidate; field?: AggregatedField; filtered?: boolean }> = [];
-    for (const dataset of datasets) {
-      for (const member of dataset.measures) {
-        if (!isNear(normalized, member)) continue;
-        near.push({
-          candidate: { term, dataset: dataset.name, member: `measures.${member.name}` },
-          field: member.aggregatedField,
-          filtered: carriesFilter(member),
-        });
+    // The whole near set, in listing order, uncapped: near the term itself,
+    // or, when the term is near no member at all, the MEASURES near its head
+    // word. The head names the thing measured, so a dimension near it is no
+    // reading of the phrase: a head near no measure leaves the term with no
+    // candidate, rule 4's labelled fallback.
+    const nearSet = (test: (member: MatchableMember) => boolean, dimensions: boolean) => {
+      const near: Array<{ candidate: DatasetTermCandidate; field?: AggregatedField; filtered?: boolean }> = [];
+      for (const dataset of datasets) {
+        for (const member of dataset.measures) {
+          if (!test(member)) continue;
+          near.push({
+            candidate: { term, dataset: dataset.name, member: `measures.${member.name}` },
+            field: member.aggregatedField,
+            filtered: carriesFilter(member),
+          });
+        }
+        if (!dimensions) continue;
+        for (const member of dataset.dimensions) {
+          if (!test(member)) continue;
+          near.push({ candidate: { term, dataset: dataset.name, member: `dimensions.${member.name}` } });
+        }
       }
-      for (const member of dataset.dimensions) {
-        if (!isNear(normalized, member)) continue;
-        near.push({ candidate: { term, dataset: dataset.name, member: `dimensions.${member.name}` } });
-      }
+      return near;
+    };
+    let near = nearSet((member) => isNear(normalized, member), true);
+    if (near.length === 0) {
+      const head = phraseHead(normalized);
+      if (head !== undefined) near = nearSet((member) => isNear(head, member), false);
     }
     // The take-out, over the uncapped set: only when every field the term
     // names, through any measure candidate, filtered or not, is ONE field; and
