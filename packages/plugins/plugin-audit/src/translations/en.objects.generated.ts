@@ -278,6 +278,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Resolved At",
         help: "When the thread was resolved — stamped by the platform, never written by authors"
       },
+      participants: {
+        label: "Participants",
+        help: "Who took part in the thread this top-level comment starts (its author, every replier, everyone mentioned) — stamped by the platform, never written by authors"
+      },
       created_at: {
         label: "Created At"
       },

@@ -278,6 +278,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Résolu le",
         help: "Quand le fil a été résolu — enregistré par la plateforme, jamais saisi par les auteurs"
       },
+      participants: {
+        label: "Participants",
+        help: "Qui prend part au fil que ce commentaire ouvre (son auteur, chaque personne qui répond, chaque personne mentionnée) — enregistré par la plateforme, jamais saisi par les auteurs"
+      },
       created_at: {
         label: "Créé le"
       },

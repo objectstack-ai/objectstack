@@ -278,6 +278,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "解决时间",
         help: "这一串被解决的时间——由平台记录，作者不能填写"
       },
+      participants: {
+        label: "参与人",
+        help: "这一串评论的参与人（发起人、每位回复人、每位被 @ 的人）——由平台记录，作者不能填写"
+      },
       created_at: {
         label: "创建时间"
       },

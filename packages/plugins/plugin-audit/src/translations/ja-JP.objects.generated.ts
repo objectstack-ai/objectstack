@@ -278,6 +278,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "解決日時",
         help: "スレッドが解決された日時。プラットフォームが記録し、作成者は書き込めません"
       },
+      participants: {
+        label: "参加者",
+        help: "このコメントで始まるスレッドの参加者（投稿者、返信者、メンションされた人）。プラットフォームが記録し、作成者は書き込めません"
+      },
       created_at: {
         label: "作成日時"
       },
