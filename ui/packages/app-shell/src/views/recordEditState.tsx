@@ -29,6 +29,12 @@
  *     tables at all (the card's item 5, see there).
  *   - {@link withDetailWritesWithheld} — ruling A's client half: a locked
  *     record's master-detail children draw no New / Edit / Delete.
+ *
+ * [ADR-0162 D4] A Save whose field draft puts the record into one of its
+ * object's `closedStates` writes the record's update after every line write
+ * (`buildRecordEditBatch`), so the lines never meet a closed record. The
+ * declaration is read off the object definition the page hands its
+ * `RecordContextProvider`: no request.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -53,7 +59,7 @@ import {
   AlertDialogTitle,
   toast,
 } from '@object-ui/components';
-import { useInlineEdit, type RelatedRecordActionsValue } from '@object-ui/react';
+import { useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
 import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
 import { canServeApiOperation } from '@objectstack/spec/data';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
@@ -209,6 +215,9 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
   children,
 }) => {
   const inline = useInlineEdit();
+  // [ADR-0162 D4] The object's `closedStates`, as the page's own object
+  // definition carries it (the `RecordContextProvider` above this controller).
+  const closedStates = (useRecordContext()?.objectSchema as { closedStates?: unknown } | undefined)?.closedStates;
   const tablesRef = useRef(new Map<string, BodyTableEditHandle>());
   const [dirtyTables, setDirtyTables] = useState<ReadonlySet<string>>(() => new Set());
   const [saving, setSaving] = useState(false);
@@ -301,17 +310,20 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
           return snap ? [{ id: h.id, ...snap }] : [];
         })
       : [];
-    const built = buildRecordEditBatch(objectName, String(recordId), draft, tables);
+    const built = buildRecordEditBatch(objectName, String(recordId), draft, tables, { closedStates });
     // objectstack#35940 — the lines the batch skips untouched: never written,
     // and said so once the save has landed (or had nothing else to write).
     const skipped = tables.reduce((n, table) => n + table.rows.filter(isUntouchedNewRow).length, 0);
     const sayWhatWasSkipped = () => {
       if (skipped > 0) toast.info(untouchedNotSaved(skipped));
     };
-    // An untouched record writes no update of its own: op 0 goes when the draft is empty.
+    // An untouched record writes no update of its own: the record's op goes
+    // when the draft is empty. Found by its owner, not by its index: a closing
+    // update is the last op, not op 0.
     const hasDraft = Object.keys(draft).length > 0;
-    const ops = hasDraft ? built.ops : built.ops.slice(1);
-    const owners = hasDraft ? built.owners : built.owners.slice(1);
+    const kept = built.owners.map((owner) => hasDraft || owner.kind !== 'parent');
+    const ops = built.ops.filter((_, i) => kept[i]);
+    const owners = built.owners.filter((_, i) => kept[i]);
     if (ops.length === 0) {
       await finish();
       sayWhatWasSkipped();
@@ -339,7 +351,7 @@ export const RecordEditStateController: React.FC<RecordEditStateControllerProps>
       inline.setSaving(false);
       setSaving(false);
     }
-  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, finish, untouchedNotSaved]);
+  }, [inline, saving, dataSource, objectName, recordId, bodyTablesEditable, closedStates, finish, untouchedNotSaved]);
 
   const cancel = useCallback(() => {
     inline?.cancel();
