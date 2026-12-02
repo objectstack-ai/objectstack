@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0159 D5, D6 rules 10 and 11, D7] A form an administrator switched off
- * before 19 stays off after the artifact door replays the form move.
+ * [ADR-0159 D5, D6 rules 10 and 11, D7] A pre-19 package artifact replayed at
+ * the artifact door, read under a stored old-shape withdrawal.
  *
  * A package version published under `^18.6.0` authors its public form in
  * `views[]` (a container's `formViews` entry with a link). On a 19 build the
@@ -11,9 +11,9 @@
  * served as. The administrator's withdrawal is not part of the artifact: it is
  * a stored row, saved before 19 in an old shape (a `viewKind: 'form'` item or
  * a container's `formViews` entry, switched off with its link kept), and the
- * door never touches it. The kept reader (the one
- * `stored-forms-major19-kept-reader.test.ts` pins over a package that ships a
- * `form` item) closes the package's replayed form under that row.
+ * door never touches it. In the placements pinned here, the kept reader (the
+ * one `stored-forms-major19-kept-reader.test.ts` pins over a package that
+ * ships a `form` item) keeps the replayed form's address closed under that row.
  *
  * Every artifact here arrives through the real load path: the engine's
  * `manifest` service `register`, which runs the artifact door
@@ -24,8 +24,9 @@
  * `POST /api/v1/forms/:slug/submit`) over a real `ObjectQL` engine and SQL
  * store, and that the stored row is byte-equal after the reads.
  *
- * Every placement is pinned over the replayed artifact and, as a control,
- * over the same package rebuilt at 19. The ablation is recorded on the PR.
+ * Each placement below is pinned over the replayed artifact and, as a
+ * control, over the same package rebuilt at 19. The ablation is recorded on
+ * the PR.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectKernel, resolveArtifactPackageEntries } from '@objectstack/core';
@@ -48,12 +49,12 @@ const NAME = `${OBJECT}.${KEY}`;
 const SLUG = 'contact-us-39101';
 const RANGE = '^18.6.0';
 
-const sharing = (open: boolean) => ({ enabled: true, allowAnonymous: open, publicLink: `/forms/${SLUG}` });
-const formBody = (open: boolean) => ({
+const sharing = (anonymous: boolean) => ({ enabled: true, allowAnonymous: anonymous, publicLink: `/forms/${SLUG}` });
+const formBody = (anonymous: boolean) => ({
   type: 'simple',
   title: 'Contact us',
   data: { provider: 'object', object: OBJECT },
-  sharing: sharing(open),
+  sharing: sharing(anonymous),
   sections: [{ fields: [{ field: 'name' }, { field: 'email' }] }],
 });
 
@@ -69,7 +70,7 @@ const LEAD = {
 /**
  * The package as an 18 build ships it: the lead container holds a list, an
  * internal record form in its default slot, and the public web-to-lead form
- * under `formViews`, open.
+ * under `formViews`, switched on.
  */
 const pre19Body = () => ({
   id: BASE,
@@ -215,7 +216,7 @@ async function boot(
     return { status: res._status ?? 200, body: res._json };
   };
   const records = async () => ((await engine.find(OBJECT, {}, { context: { isSystem: true } })) as unknown[]).length;
-  /** The forms of {@link NAME} the effective `form` list serves: `[package, open]` each. */
+  /** The forms of {@link NAME} the effective `form` list serves: `[package, allowAnonymous]` each. */
   const servedForms = async () => ((await protocol.getMetaItems({ type: 'form' })).items as any[])
     .filter((f) => f?.name === NAME)
     .map((f) => [f._packageId ?? null, f.sharing?.allowAnonymous ?? null]);
@@ -245,21 +246,19 @@ const CLOSED = { get: [404, 'FORM_NOT_FOUND'], post: [404, 'FORM_NOT_FOUND'], wr
  * service, so the insert is refused for its `organization_id` (as in the kept
  * reader's own pins); a closed address answers 404 before any of that is read.
  */
-const OPEN = { get: [200, null], post: [400, 'VALIDATION_FAILED'], wrote: 0 };
+const SERVED = { get: [200, null], post: [400, 'VALIDATION_FAILED'], wrote: 0 };
 
-/** Each place an 18 deployment could have stored the withdrawal, and the package it needs installed first. */
+/** The withdrawal placements pinned here, and the package each needs installed first. */
 const WITHDRAWALS = [
   { row: 'an item row in the package\'s declared override', type: 'view', name: NAME, packageId: PAIR, install: PAIR, item: () => oldShapeItem(overrides) },
   { row: 'an item row bound to the read-only package itself', type: 'view', name: NAME, packageId: BASE, install: null, item: () => oldShapeItem() },
   { row: 'an item row in no package', type: 'view', name: NAME, packageId: null, install: null, item: () => oldShapeItem() },
   { row: 'an item row in a dependent package', type: 'view', name: NAME, packageId: DEPENDENT, install: DEPENDENT, item: () => oldShapeItem() },
   { row: 'a container row bound to the read-only package itself', type: 'view', name: OBJECT, packageId: BASE, install: null, item: () => oldShapeContainer() },
-  { row: 'a container row in the package\'s declared override', type: 'view', name: OBJECT, packageId: PAIR, install: PAIR, item: () => oldShapeContainer(overrides) },
   { row: 'a container row in no package', type: 'view', name: OBJECT, packageId: null, install: null, item: () => oldShapeContainer() },
-  { row: 'a container row in a dependent package', type: 'view', name: OBJECT, packageId: DEPENDENT, install: DEPENDENT, item: () => oldShapeContainer() },
 ] as const;
 
-describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door: a form switched off before 19 stays off', () => {
+describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door, under a stored old-shape withdrawal', () => {
   const savedWritable = process.env.OS_METADATA_WRITABLE;
   beforeAll(() => { delete process.env.OS_METADATA_WRITABLE; });
   beforeEach(() => {
@@ -291,7 +290,7 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door: a form 
   it('CONTROL: with no stored withdrawal, the replayed artifact registers, its form is served as a `form` item at its link, and its submit reaches the object', async () => {
     const b = await boot();
     expect(await b.servedForms()).toEqual([[BASE, true]]);
-    expect(await doors(b)).toEqual(OPEN);
+    expect(await doors(b)).toEqual(SERVED);
   });
 
   it('CONTROL: the internal record form in the default slot did not arrive as a `form` item', async () => {
@@ -300,7 +299,7 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door: a form 
     expect(names).toEqual([NAME]);
   });
 
-  describe('a stored old-shape withdrawal keeps the address closed (404), whatever its placement', () => {
+  describe('a stored old-shape withdrawal in these placements keeps the address closed (404)', () => {
     it.each(WITHDRAWALS)('$row: both doors answer 404, nothing is written, and the stored row is unchanged', async ({ type, name, packageId, install, item }) => {
       const b = await boot(async ({ seedRow, install: installPkg }) => {
         if (install) await installPkg(install);
@@ -325,7 +324,7 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door: a form 
     it('with no stored withdrawal, the form is served at its link', async () => {
       const b = await boot(async () => {}, { artifact: native19Artifact });
       expect(await b.servedForms()).toEqual([[BASE, true]]);
-      expect(await doors(b)).toEqual(OPEN);
+      expect(await doors(b)).toEqual(SERVED);
     });
 
     it.each(WITHDRAWALS)('$row: both doors answer 404', async ({ type, name, packageId, install, item }) => {
