@@ -3542,7 +3542,11 @@ export class ObjectStackProtocolImplementation implements
      * reader: **the anonymous form doors' withdrawal judgement**
      * (`form-routes.ts` in `@objectstack/rest`), which reads every body the
      * doors honoured (ADR-0159 D6 rule 10, the kept reader) and is never judged
-     * against a narrower layer than this one.
+     * against a narrower layer than this one. It also holds the form members of
+     * each stored container bound to a package under the names that package's
+     * forms are served under (`storedContainerFormsUnderShippedNames`), so the
+     * kept reader judges every package binding of a stored body alike. Those
+     * items only ever close a form; no other read serves them.
      *
      * ⛔ Never call this from a door that serves a caller a document: every
      * such door serves {@link getMetaItems}.

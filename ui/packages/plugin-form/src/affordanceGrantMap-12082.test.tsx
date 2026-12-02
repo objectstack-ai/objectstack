@@ -651,6 +651,9 @@ const FIELD_WRITE_GATE = 'packages/plugin-form/src/fieldWriteGate.ts';
 const DETAIL_VIEW = 'packages/plugin-detail/src/DetailView.tsx';
 const OBJECT_GRID = 'packages/plugin-grid/src/ObjectGrid.tsx';
 const RECORD_PAGE = 'packages/app-shell/src/views/RecordDetailView.tsx';
+// The record page's discussion unit: its comment and reaction writes, and the
+// map rows it reads before it hands each one out.
+const RECORD_DISCUSSION = 'packages/app-shell/src/views/useRecordDiscussion.ts';
 const RECORD_DETAILS = 'packages/plugin-detail/src/renderers/record-details.tsx';
 const DETAIL_SECTION = 'packages/plugin-detail/src/DetailSection.tsx';
 const HEADER_HIGHLIGHT = 'packages/plugin-detail/src/HeaderHighlight.tsx';
@@ -712,18 +715,18 @@ const WRITE_SITES: Record<string, WriteSite> = {
   // asked of the object it writes. Neither object is in the platform's
   // `everyone` baseline — an application grants them — so a member could be
   // offered a composer whose post the server refused.
-  'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > handleAddComment :: create':
-    mapped(['feedComment'], RECORD_PAGE),
-  'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > handleAddReply :: create':
-    mapped(['feedComment'], RECORD_PAGE),
-  'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > handleEditComment :: update':
-    mapped(['feedCommentEdit'], RECORD_PAGE),
-  'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > handleDeleteComment :: delete':
-    mapped(['feedCommentDelete'], RECORD_PAGE),
-  'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > handleToggleReaction :: update':
-    mapped(['feedReactionColumn'], RECORD_PAGE),
-  'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > handleToggleReaction > write :: create':
-    mapped(['feedReactionAdd'], RECORD_PAGE),
+  'packages/app-shell/src/views/useRecordDiscussion.ts :: useRecordDiscussion > handleAddComment :: create':
+    mapped(['feedComment'], RECORD_DISCUSSION),
+  'packages/app-shell/src/views/useRecordDiscussion.ts :: useRecordDiscussion > handleAddReply :: create':
+    mapped(['feedComment'], RECORD_DISCUSSION),
+  'packages/app-shell/src/views/useRecordDiscussion.ts :: useRecordDiscussion > handleEditComment :: update':
+    mapped(['feedCommentEdit'], RECORD_DISCUSSION),
+  'packages/app-shell/src/views/useRecordDiscussion.ts :: useRecordDiscussion > handleDeleteComment :: delete':
+    mapped(['feedCommentDelete'], RECORD_DISCUSSION),
+  'packages/app-shell/src/views/useRecordDiscussion.ts :: useRecordDiscussion > handleToggleReaction :: update':
+    mapped(['feedReactionColumn'], RECORD_DISCUSSION),
+  'packages/app-shell/src/views/useRecordDiscussion.ts :: useRecordDiscussion > handleToggleReaction > write :: create':
+    mapped(['feedReactionAdd'], RECORD_DISCUSSION),
   'packages/app-shell/src/views/RecordDetailView.tsx :: RecordDetailView > onClick :: delete':
     mapped(['recordDelete'], RECORD_PAGE),
   // Claim on a record sitting in an ownership queue (objectstack ADR-0142 D4).

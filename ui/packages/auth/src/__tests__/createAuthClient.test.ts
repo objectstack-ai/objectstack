@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { organization } from 'better-auth/plugins';
 import { createAuthClient, TokenStorage } from '../createAuthClient';
 
 /**
@@ -708,5 +709,34 @@ describe('createAuthClient — a sign-in refusal carries the body details (objec
       const rejection = await refusalOf({ code: 'BANNED_USER', message: BAN_MESSAGE, details });
       expect(rejection, JSON.stringify(details)).not.toHaveProperty('details');
     }
+  });
+});
+
+// objectstack#39117 — the console's Remove member sends the key better-auth's
+// remove-member endpoint reads. The body is judged by the endpoint's OWN body
+// schema, read off the real `organization()` server plugin rather than copied
+// here, so a rename on either side reds this file.
+describe('createAuthClient — removeMember sends the body remove-member reads (objectstack#39117)', () => {
+  const removeMemberBody = organization().endpoints.removeMember.options.body;
+
+  const sentBody = async (): Promise<Record<string, unknown>> => {
+    const { mockFn, calls } = createMockFetch({ '/organization/remove-member': { body: { member: {} } } });
+    const client = createAuthClient({ baseURL: 'http://localhost/api/auth', fetchFn: mockFn });
+    await client.removeMember({ organizationId: 'org_1', memberIdOrEmail: 'mem_1' });
+    const call = calls.find((c) => c.url.includes('/organization/remove-member'));
+    expect(call?.method).toBe('POST');
+    return JSON.parse(call?.body ?? '{}') as Record<string, unknown>;
+  };
+
+  it('posts memberIdOrEmail and organizationId, and nothing else', async () => {
+    expect(await sentBody()).toEqual({ organizationId: 'org_1', memberIdOrEmail: 'mem_1' });
+  });
+
+  it('the body it sends passes the remove-member endpoint\'s own body schema', async () => {
+    expect(removeMemberBody.safeParse(await sentBody()).success).toBe(true);
+  });
+
+  it('CONTROL: that schema refuses a body keyed memberIdOrUserId', () => {
+    expect(removeMemberBody.safeParse({ organizationId: 'org_1', memberIdOrUserId: 'mem_1' }).success).toBe(false);
   });
 });
