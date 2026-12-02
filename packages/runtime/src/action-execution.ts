@@ -101,7 +101,7 @@ import type { HttpProtocolContext } from './http-dispatcher.js';
 // The ONE admitted sequence every action door shares; `invokeBusinessAction`
 // below is its MCP door (posture `ai`).
 import { addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal } from './action-dispatch.js';
-import { apiActionAttachmentTooLargeError, isAttachmentDisposition, readForwardAttachment, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
+import { apiActionAttachmentTooLargeError, isRelayableAttachmentAnswer, readForwardAttachment, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { admittingCredentialKind, type AdmittingCredentialKind } from './security/admitting-credential.js';
 import {
     ENVIRONMENT_ACTION_COORDINATE,
@@ -2195,8 +2195,8 @@ export function apiActionForwardUnavailableError(
  * The 502 for a target that answered 2xx with something other than JSON (a
  * file, HTML, a stream): the door's answer is a JSON envelope and the console's
  * direct fetch read such a body as `{}` — a silent loss this door refuses by name.
- * [#38894] The REST door relays one such answer instead, a file sent as
- * `Content-Disposition: attachment` (`./action-forward-attachment.ts`).
+ * [#38894] The REST door relays one such answer instead, a non-JSON file
+ * sent as `Content-Disposition: attachment` (`./action-forward-attachment.ts`).
  */
 export function apiActionNonJsonAnswerError(actionName: string, status: number, contentType: string | null): string {
     return (
@@ -2280,12 +2280,14 @@ export function apiActionForwardLoopError(action: any, mark: string): string {
  * is a silent loss, not a result).
  *
  * [#38894, ruling A] One 2xx non-JSON answer is carried: a file the target
- * sent as `Content-Disposition: attachment`, when the door asks for files
+ * sent as `Content-Disposition: attachment` under a `Content-Type` that is
+ * not JSON, with a body (not `204` / `205`), when the door asks for files
  * (`answers.relayAttachment`, the REST door only). It comes back as
  * `attachment`, byte for byte, under the size bound of
  * `./action-forward-attachment.ts`, which also says what is kept of its
- * headers. Every other 2xx non-JSON answer, and every answer at a door that
- * does not ask (MCP, the host door), is the 502 as before.
+ * headers. A JSON answer keeps the JSON path whatever its disposition. Every
+ * other 2xx non-JSON answer, and every non-JSON answer at a door that does
+ * not ask (MCP, the host door), is the 502 as before.
  */
 export async function forwardApiAction(
     inject: (url: string, init: RequestInit) => Promise<Response>,
@@ -2352,10 +2354,10 @@ export async function forwardApiAction(
         )
         : await inject(url, init);
 
-    // [#38894] A file the target answered as an attachment, at a door that
-    // carries files: read as bytes, never decoded as text.
-    if (answers?.relayAttachment === true && res.status >= 200 && res.status < 300
-        && isAttachmentDisposition(res.headers.get('content-disposition'))) {
+    // [#38894] A non-JSON file the target answered as an attachment, at a
+    // door that carries files: read as bytes, never decoded as text. A JSON
+    // answer and a null-body status keep the JSON path below, as before.
+    if (answers?.relayAttachment === true && isRelayableAttachmentAnswer(res)) {
         const attachment = await readForwardAttachment(res);
         if (!attachment) {
             return {

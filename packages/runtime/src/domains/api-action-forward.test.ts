@@ -47,7 +47,9 @@ import {
     API_FORWARD_MARK_HEADER,
     apiForwardAgentOf,
 } from '../action-execution.js';
-import { API_FORWARD_ATTACHMENT_MAX_BYTES, isAttachmentDisposition, readForwardAttachment } from '../action-forward-attachment.js';
+import {
+    API_FORWARD_ATTACHMENT_MAX_BYTES, isAttachmentDisposition, isJsonMediaType, isRelayableAttachmentAnswer, readForwardAttachment,
+} from '../action-forward-attachment.js';
 import { FORWARD_CREDENTIAL_HEADER, redeemForwardCredential } from '@objectstack/rest';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import { ActionActivationProjection } from '@objectstack/objectql';
@@ -145,11 +147,18 @@ function boot(opts: {
         // otherwise the JSON `body` under `application/json`.
         // [#38894] `bytes` is a raw binary body, sent as given.
         const raw = typeof answer.text === 'string' || answer.bytes !== undefined;
-        const payload = answer.bytes !== undefined ? new Uint8Array(answer.bytes)
+        // A null-body status (204 / 205) cannot be built with a body at all.
+        const payload = answer.status === 204 || answer.status === 205 ? null
+            : answer.bytes !== undefined ? new Uint8Array(answer.bytes)
             : raw ? answer.text : JSON.stringify(answer.body ?? { success: true, data: { ok: true } });
         return new Response(payload, {
             status: answer.status ?? 200,
-            headers: [...(raw ? [] : [['content-type', 'application/json'] as [string, string]]), ...(answer.headers ?? [])],
+            headers: [
+                // A caller-given content type replaces the JSON default (never appended beside it).
+                ...(raw || (answer.headers ?? []).some(([k]) => k.toLowerCase() === 'content-type')
+                    ? [] : [['content-type', 'application/json'] as [string, string]]),
+                ...(answer.headers ?? []),
+            ],
         });
     });
     const server = { getRawApp: () => ({ request }) };
@@ -578,7 +587,56 @@ describe('[#38894] a target\'s 2xx `Content-Disposition: attachment` answer: the
 
         expect(res?.result).toBeUndefined();
         expect(statusOf(res)).toBe(502);
+        expect(codeOf(res)).toBe(standardErrorCodeForHttpStatus(502));
         expect(messageOf(res)).toContain(String(API_FORWARD_ATTACHMENT_MAX_BYTES));
+    });
+
+    it('REST: a 2xx JSON answer under an attachment disposition keeps the JSON path, exactly as without the disposition', async () => {
+        // The data export with `format=json` answers this shape: JSON, as `attachment`.
+        for (const type of ['application/json; charset=utf-8', 'application/vnd.api+json']) {
+            const rows = { success: true, data: [{ id: 1 }, { id: 2 }] };
+            const withDisposition = bootFile({ status: 200, body: rows, headers: [['content-type', type], ['content-disposition', 'attachment; filename="rows.json"']] });
+            const without = bootFile({ status: 200, body: rows, headers: [['content-type', type]] });
+
+            const res: any = await withDisposition.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+            const control: any = await without.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+            expect(res?.result, type).toBeUndefined();
+            expect(statusOf(res)).toBe(200);
+            expect(res?.response?.body?.data).toEqual([{ id: 1 }, { id: 2 }]);
+            expect(res?.response, type).toEqual(control?.response);
+        }
+    });
+
+    it('REST: a 204 / 205 under an attachment disposition has no file to relay and answers as without the disposition, never a throw', async () => {
+        for (const status of [204, 205]) {
+            const withDisposition = bootFile({ status, headers: [['content-disposition', 'attachment; filename="empty.pdf"']] });
+            const without = bootFile({ status });
+
+            const res: any = await withDisposition.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+            const control: any = await without.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+            expect(res?.result, String(status)).toBeUndefined();
+            expect(statusOf(res)).toBe(200);
+            expect(res?.response, String(status)).toEqual(control?.response);
+        }
+    });
+
+    it('isRelayableAttachmentAnswer: a 2xx non-JSON attachment with a body, and nothing else', () => {
+        const at = (status: number, headers: Record<string, string>) =>
+            isRelayableAttachmentAnswer(new Response(status === 204 || status === 205 ? null : 'x', { status, headers }));
+        const ATT = 'attachment; filename="a.pdf"';
+        expect(at(200, { 'content-type': 'application/pdf', 'content-disposition': ATT })).toBe(true);
+        expect(at(201, { 'content-disposition': ATT })).toBe(true);
+        expect(at(200, { 'content-type': 'application/json', 'content-disposition': ATT })).toBe(false);
+        expect(at(200, { 'content-type': 'application/problem+json', 'content-disposition': ATT })).toBe(false);
+        expect(at(204, { 'content-disposition': ATT })).toBe(false);
+        expect(at(205, { 'content-disposition': ATT })).toBe(false);
+        expect(at(200, { 'content-type': 'application/pdf', 'content-disposition': 'inline' })).toBe(false);
+        expect(at(404, { 'content-type': 'application/pdf', 'content-disposition': ATT })).toBe(false);
+        expect(isJsonMediaType('Application/JSON ; charset=utf-8')).toBe(true);
+        expect(isJsonMediaType('text/json')).toBe(false);
+        expect(isJsonMediaType(null)).toBe(false);
     });
 
     it('isAttachmentDisposition reads the disposition type alone, case-insensitively (RFC 6266)', () => {

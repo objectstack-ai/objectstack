@@ -2223,9 +2223,10 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // [#38894, ruling A] The `/actions` door's answer: a file an api
             // action's target sent as an attachment comes back from the domain
             // as a `Response` (`HttpDispatcherResult.result`), written here as
-            // it is, status, headers and bytes, after the security headers, so
-            // the target's own `X-Content-Type-Options` / `Cache-Control` stand.
-            // `sendResult` writes every other answer as JSON, as before.
+            // it is, status, headers and bytes. The security headers are
+            // written on it too (a relayed file keeps the CSP and
+            // `X-Frame-Options` every other answer carries). `sendResult` writes
+            // every other answer as JSON, as before.
             const sendActionResult = async (result: HttpDispatcherResult, res: any): Promise<void> => {
                 if (result.handled && result.result instanceof Response) {
                     if (securityHeaders) for (const [k, v] of Object.entries(securityHeaders)) res.header(k, v);

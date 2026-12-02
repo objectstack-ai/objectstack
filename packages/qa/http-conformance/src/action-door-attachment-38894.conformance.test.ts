@@ -44,6 +44,7 @@ const DISPOSITION = 'attachment; filename="invoice.pdf"; filename*=UTF-8\'\'%E5%
 const ACTIONS = [
     { name: 'download_pdf', label: 'Download', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/file` },
     { name: 'download_csv', label: 'CSV', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/csv` },
+    { name: 'export_json', label: 'JSON export', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/json` },
     {
         name: 'download_gated', label: 'Gated', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/file`,
         requiredPermissions: ['c38894_download'],
@@ -138,7 +139,9 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
         init: (c: any) => c.registerService('auth', { api: { getSession: async () => ({ user: { id: 'u_member' } }) } }),
     } as any);
     kernel.use(new HonoServerPlugin({ port: 0 }));
-    if (shape === 'self-hosted') kernel.use(createDispatcherPlugin({ prefix: API, securityHeaders: false }));
+    // The standalone transport with its default security headers on: a relayed
+    // file carries them as every other answer does.
+    if (shape === 'self-hosted') kernel.use(createDispatcherPlugin({ prefix: API }));
     const target: Plugin = {
         name: 'com.test.c38894-target',
         version: '0.0.0',
@@ -153,6 +156,13 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
                 res.header('Cache-Control', 'no-store');
                 res.header('X-Content-Type-Options', 'nosniff');
                 await res.send(PDF);
+            });
+            // The data export's `format=json` shape: JSON under an attachment disposition.
+            server.post(`${API}/c38894/json`, async (_req, res) => {
+                calls++;
+                res.status(200);
+                res.header('Content-Disposition', 'attachment; filename="rows.json"');
+                res.json({ success: true, data: [{ id: 1 }, { id: 2 }] });
             });
             server.post(`${API}/c38894/csv`, async (_req, res) => {
                 calls++;
@@ -209,6 +219,21 @@ describe.each(['self-hosted', 'catch-all'] as const)('[#38894] the REST action d
         expect(res.headers.get('content-disposition')).toBe(DISPOSITION);
         expect(res.headers.get('cache-control')).toBe('no-store');
         expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+        if (shape === 'self-hosted') {
+            // The dispatcher's security headers ride the file as every answer.
+            expect(res.headers.get('content-security-policy')).toContain("default-src 'none'");
+            expect(res.headers.get('x-frame-options')).toBe('DENY');
+        }
+    });
+
+    it('a 2xx JSON answer under an attachment disposition keeps the JSON path: the envelope, never a file', async () => {
+        const res = await door.send(`${API}/actions/${OBJECT}/export_json`, call());
+        expect(res.headers.get('content-disposition')).toBeNull();
+        expect(res.headers.get('content-type')).toContain('application/json');
+        const body = (await res.json()) as any;
+        expect(res.status, JSON.stringify(body)).toBe(200);
+        expect(body.success).toBe(true);
+        expect(body.data).toEqual([{ id: 1 }, { id: 2 }]);
     });
 
     it('a 2xx non-JSON answer that is not an attachment still answers the door\'s 502', async () => {
@@ -229,6 +254,7 @@ describe.each(['self-hosted', 'catch-all'] as const)('[#38894] the REST action d
         const body = (await res.json()) as any;
         expect(res.status, JSON.stringify(body)).toBe(403);
         expect(body.success).toBe(false);
+        expect(body.error.code).toBe('PERMISSION_DENIED');
         expect(door.targetCalls()).toBe(before);
     });
 });

@@ -7,9 +7,19 @@
  * The action doors answer JSON envelopes, and a target that answered `2xx`
  * with anything else was refused as the door's own `502`
  * (`apiActionNonJsonAnswerError`, `action-execution.ts`). The ruling keeps
- * that refusal for every answer but one: a `2xx` that carries
+ * that refusal for every answer but one: a `2xx` NON-JSON answer that carries
  * `Content-Disposition: attachment` (RFC 6266) is a file the target meant the
- * caller to save, and the REST door relays it byte for byte.
+ * caller to save, and the REST door relays it byte for byte
+ * ({@link isRelayableAttachmentAnswer}).
+ *
+ * ## What stays exactly as before
+ *
+ * - **A JSON answer, whatever its disposition.** A target that answers
+ *   `application/json` or a `+json` type under `attachment` (the data export
+ *   with `format=json` is one) keeps the JSON path: parsed, enveloped, its
+ *   `data` unwrapped. Only an answer the door used to refuse `502` changes.
+ * - **A null-body status** (`204`, `205`): there is no file to relay, and the
+ *   answer takes the JSON path as it always did (an empty body is `null`).
  *
  * ## What is relayed
  *
@@ -53,10 +63,13 @@ export const API_FORWARD_ATTACHMENT_HEADERS: readonly string[] = [
     'x-content-type-options',
 ];
 
+/** The `2xx` statuses that carry no body (RFC 9110): no file to relay. */
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205]);
+
 /** A target's `2xx` file answer, as the REST door relays it. */
 export interface ApiActionAttachmentAnswer {
     status: number;
-    bytes: Uint8Array;
+    bytes: Uint8Array<ArrayBuffer>;
     /** {@link API_FORWARD_ATTACHMENT_HEADERS}, lower-case, each only when the target sent it. */
     headers: Record<string, string>;
 }
@@ -70,6 +83,30 @@ export interface ApiActionAttachmentAnswer {
 export function isAttachmentDisposition(value: string | null | undefined): boolean {
     if (typeof value !== 'string') return false;
     return value.split(';', 1)[0].trim().toLowerCase() === 'attachment';
+}
+
+/**
+ * `true` when a `Content-Type` value names JSON: `application/json`, or any
+ * `+json` structured-syntax type (RFC 6839). Parameters are ignored; an
+ * absent value is not JSON.
+ */
+export function isJsonMediaType(value: string | null | undefined): boolean {
+    if (typeof value !== 'string') return false;
+    const media = value.split(';', 1)[0].trim().toLowerCase();
+    return media === 'application/json' || media.endsWith('+json');
+}
+
+/**
+ * `true` for the one answer the REST door relays as a file: a `2xx` status
+ * that carries a body, a `Content-Disposition` of type `attachment`, and a
+ * `Content-Type` that is not JSON. Every other answer takes the path it took
+ * before.
+ */
+export function isRelayableAttachmentAnswer(res: Response): boolean {
+    return res.status >= 200 && res.status < 300
+        && !NULL_BODY_STATUSES.has(res.status)
+        && isAttachmentDisposition(res.headers.get('content-disposition'))
+        && !isJsonMediaType(res.headers.get('content-type'));
 }
 
 /**
@@ -139,8 +176,6 @@ export function apiActionAttachmentResponse(
         else headers.set(name, value);
     }
     for (const [name, value] of Object.entries(file.headers)) headers.set(name, value);
-    // A copy the Response owns, over a plain `ArrayBuffer`.
-    const body = new Uint8Array(file.bytes.byteLength);
-    body.set(file.bytes);
-    return new Response(body, { status: file.status, headers });
+    // The read's own buffer, not a copy: nothing else holds it.
+    return new Response(file.bytes, { status: file.status, headers });
 }
