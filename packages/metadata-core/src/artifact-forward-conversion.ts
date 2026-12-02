@@ -196,8 +196,19 @@
  * refused. Over a 19 body there is no view form to move, so the replay is a
  * no-op. A form the move leaves in place (a disagreeing binding, a non-object
  * `data`, a key a `form` item cannot carry, a taken name) stays in `views[]`
- * and meets the strict parse — this door has no TODO channel, and the loud
+ * and meets the strict parse — this door surfaces no TODO, and the loud
  * refusal is the right direction for a form the command could not move either.
+ *
+ * The translation tails of a deleted form. The companion moves a form's
+ * `title` and `submitBehavior` tails only to a `forms[]` item; for a form the
+ * move deleted it finds none, leaves the tail under `objects.OBJECT._views.KEY`
+ * and reports it, asking for the tail to be deleted. The strict parse refuses
+ * that tail on 19, so this door does what the report asks, within one replay
+ * of one root: it deletes the tails the companion reported left in place
+ * whose form the same replay's move deleted (read off the move's `(removed)`
+ * notices), with one notice per tail (`deleteTailsOfDeletedForms`). A tail
+ * whose form the move left in `views[]`, or whose form the root never served,
+ * is untouched and meets the strict parse.
  *
  * What it does NOT touch: stored rows. This door rewrites the artifact in
  * memory, at each read, and writes nothing; the stored-row seam still refuses
@@ -252,6 +263,7 @@ import { createRequire } from 'node:module';
 // surface speaks {@link ArtifactConversionNotice}, a structural mirror pinned
 // against the real thing in this module's test.
 import { ALL_CONVERSIONS, applyConversions } from '@objectstack/spec';
+import { projectViewForms } from '@objectstack/spec/ui';
 import { resolveDeclaredRange, type ProtocolHandshakeManifest } from './protocol-handshake.js';
 
 /**
@@ -639,16 +651,30 @@ export function applyArtifactForwardConversions<T>(
   // run over every root this definition carries: its own collections first,
   // then each `packages[i].manifest` body (see "Reach" in the module doc). A
   // body's notice is located under its package, so a boot log names the body.
-  const replay = (root: Record<string, unknown>, at: string): Record<string, unknown> =>
-    applyConversions(root, {
+  const replay = (root: Record<string, unknown>, at: string): Record<string, unknown> => {
+    const surface = (n: ArtifactConversionNotice): void => {
+      const notice = at === '' ? n : locateUnder(n, at);
+      notices.push(notice);
+      options.onNotice?.(notice);
+    };
+    // What this root's replay of the form move deleted, and which form tails
+    // its translation companion left behind: both read off the entries' own
+    // channels (see `deleteTailsOfDeletedForms`).
+    const deletedAt: string[] = [];
+    const tailsLeftAt = new Set<string>();
+    const converted = applyConversions(root, {
       includeRetired: true,
       excludeConversionIds,
       onNotice: (n) => {
-        const notice = at === '' ? n : locateUnder(n, at);
-        notices.push(notice);
-        options.onNotice?.(notice);
+        if (n.conversionId === FORM_MOVE_ID && n.to === REMOVED) deletedAt.push(n.path);
+        surface(n);
+      },
+      onTodo: (t) => {
+        if (t.conversionId === FORM_TAILS_ID) tailsLeftAt.add(t.path);
       },
     });
+    return deleteTailsOfDeletedForms(root, converted, deletedAt, tailsLeftAt, surface);
+  };
   const converted = replayPackageBodies(replay(definition as Record<string, unknown>, ''), replay) as T;
 
   return { definition: converted, verdict, authoredFloor, runtimeSpecVersion, notices, replayedRetirements };
@@ -697,4 +723,144 @@ function locateUnder(notice: ArtifactConversionNotice, at: string): ArtifactConv
     path,
     message: notice.message.replace(` at ${notice.path}: `, () => ` at ${path}: `),
   };
+}
+
+/** The major-19 form move and its translation companion (ADR-0159 D7, D8). */
+const FORM_MOVE_ID = 'view-forms-to-form-items';
+const FORM_TAILS_ID = 'translation-view-form-tails-to-forms';
+/** The `to` of a notice for a site the conversion deleted. */
+const REMOVED = '(removed)';
+/** The keys under `_views.KEY` only a form carries (the companion's own pair). */
+const FORM_TAIL_KEYS = ['title', 'submitBehavior'] as const;
+
+/**
+ * The names of the forms this root's replay of the form move deleted.
+ *
+ * Read off the move's own notices: each `(removed)` notice names the view it
+ * was emitted for (`views[i]`, or a slot of it). The view's forms, as the
+ * input served them (`projectViewForms`), that stand nowhere in the converted
+ * root — neither a `forms[]` item nor still projected by a view — are the
+ * ones that notice deleted. A form moved out of the same container is a
+ * `forms[]` item, and a form left in it is still projected, so neither is
+ * counted.
+ */
+function formsTheMoveDeleted(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  deletedAt: readonly string[],
+): Set<string> {
+  const deleted = new Set<string>();
+  if (deletedAt.length === 0 || !Array.isArray(before.views)) return deleted;
+  const standing = new Set<string>();
+  for (const form of Array.isArray(after.forms) ? after.forms : []) {
+    if (isRecord(form) && typeof form.name === 'string') standing.add(form.name);
+  }
+  for (const view of Array.isArray(after.views) ? after.views : []) {
+    for (const form of projectViewForms(view).forms) standing.add(form.name);
+  }
+  for (const site of deletedAt) {
+    const index = /^views\[(\d+)\]/.exec(site);
+    if (!index) continue;
+    for (const form of projectViewForms(before.views[Number(index[1])]).forms) {
+      if (!standing.has(form.name)) deleted.add(form.name);
+    }
+  }
+  return deleted;
+}
+
+/**
+ * Delete the translation tails of the forms this root's replay deleted.
+ *
+ * When the form move deletes an internal record form, the translation
+ * companion finds no `forms[]` item of that name, leaves the tail under
+ * `objects.OBJECT._views.KEY` and reports it ("if the form was an internal
+ * record form the move deleted, delete these tails"). The strict parse
+ * refuses that tail on 19, so left alone it would refuse the artifact the
+ * replay just made readable. This does what the report asks, and only that:
+ * a tail is deleted when the companion reported it left in place AND its form
+ * is one the same replay's move deleted. A tail whose form the move left in
+ * `views[]`, or whose form this root never served (another package's), is
+ * untouched and stays with the strict parse. One notice per deleted tail.
+ * Copy-on-write: `after` comes back by reference when nothing is deleted.
+ */
+function deleteTailsOfDeletedForms(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  deletedAt: readonly string[],
+  tailsLeftAt: ReadonlySet<string>,
+  surface: (notice: ArtifactConversionNotice) => void,
+): Record<string, unknown> {
+  if (tailsLeftAt.size === 0 || !Array.isArray(after.translations)) return after;
+  const deleted = formsTheMoveDeleted(before, after, deletedAt);
+  if (deleted.size === 0) return after;
+  const conversion = ALL_CONVERSIONS.find((c) => c.id === FORM_TAILS_ID);
+  if (!conversion) return after;
+  const retiresIn = conversion.toMajor + 1;
+  const removedAt = (path: string): void =>
+    surface({
+      code: 'OS_METADATA_CONVERTED',
+      conversionId: conversion.id,
+      surface: conversion.surface,
+      toMajor: conversion.toMajor,
+      retiresIn,
+      from: path,
+      to: REMOVED,
+      path,
+      message:
+        `[protocol] converted ${conversion.surface} at ${path}: `
+        + `'${path}' → '${REMOVED}' (deprecated; ADR-0087 conversion '${conversion.id}', retires from the load path `
+        + `in protocol ${retiresIn}). The form it translated was an internal record form the replay deleted.`,
+    });
+
+  const pruneData = (data: Record<string, unknown>, path: string): Record<string, unknown> => {
+    if (!isRecord(data.objects)) return data;
+    let objectsChanged = false;
+    const nextObjects: Record<string, unknown> = { ...data.objects };
+    for (const [object, objectData] of Object.entries(data.objects)) {
+      if (!isRecord(objectData) || !isRecord(objectData._views)) continue;
+      const views: Record<string, unknown> = { ...objectData._views };
+      let viewsChanged = false;
+      for (const [key, entry] of Object.entries(objectData._views)) {
+        if (!isRecord(entry)) continue;
+        const at = `${path}.objects.${object}._views.${key}`;
+        const name = key.startsWith(`${object}.`) ? key : `${object}.${key}`;
+        if (!tailsLeftAt.has(at) || !deleted.has(name)) continue;
+        const left: Record<string, unknown> = { ...entry };
+        for (const tail of FORM_TAIL_KEYS) {
+          if (left[tail] === undefined) continue;
+          delete left[tail];
+          removedAt(`${at}.${tail}`);
+        }
+        if (Object.keys(left).length === 0) delete views[key];
+        else views[key] = left;
+        viewsChanged = true;
+      }
+      if (!viewsChanged) continue;
+      const nextObject: Record<string, unknown> = { ...objectData };
+      if (Object.keys(views).length === 0) delete nextObject._views;
+      else nextObject._views = views;
+      nextObjects[object] = nextObject;
+      objectsChanged = true;
+    }
+    return objectsChanged ? { ...data, objects: nextObjects } : data;
+  };
+
+  // Both authored shapes, walked as the companion walks them: a bare item
+  // (groups at its top level) and a bundle entry (locale → data).
+  let touched = false;
+  const translations = after.translations.map((entry: unknown, i: number) => {
+    if (!isRecord(entry)) return entry;
+    const path = `translations[${i}]`;
+    let next = pruneData(entry, path);
+    for (const [locale, data] of Object.entries(next)) {
+      if (!isRecord(data) || !isRecord(data.objects)) continue;
+      const pruned = pruneData(data, `${path}.${locale}`);
+      if (pruned === data) continue;
+      next = next === entry ? { ...entry } : next;
+      next[locale] = pruned;
+    }
+    if (next !== entry) touched = true;
+    return next;
+  });
+  return touched ? { ...after, translations } : after;
 }
