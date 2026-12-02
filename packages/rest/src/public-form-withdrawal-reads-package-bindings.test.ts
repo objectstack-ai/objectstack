@@ -37,12 +37,12 @@ const NAME = `${OBJECT}.${KEY}`;
 const SLUG = 'contact-us-bindings';
 const RANGE = '^18.6.0';
 
-const sharing = (open: boolean) => ({ enabled: true, allowAnonymous: open, publicLink: `/forms/${SLUG}` });
-const formBody = (open: boolean) => ({
+const sharing = (anonymous: boolean, enabled = true) => ({ enabled, allowAnonymous: anonymous, publicLink: `/forms/${SLUG}` });
+const formBody = (anonymous: boolean, enabled = true) => ({
   type: 'simple',
   title: 'Contact us',
   data: { provider: 'object', object: OBJECT },
-  sharing: sharing(open),
+  sharing: sharing(anonymous, enabled),
   sections: [{ fields: [{ field: 'name' }, { field: 'email' }] }],
 });
 
@@ -55,7 +55,11 @@ const LEAD = {
   },
 };
 
-/** The package's body before its form moved to `forms:` (the old-shape rows below copy its form). */
+/**
+ * The package as a build before 19 ships it: the lead container holds a list,
+ * an internal record form in its default slot, and the public web-to-lead
+ * form under `formViews`, open.
+ */
 const pre19Body = () => ({
   id: BASE,
   name: 'pre19-leads',
@@ -71,6 +75,16 @@ const pre19Body = () => ({
     form: { type: 'simple', sections: [{ fields: [{ field: 'name' }] }] },
     formViews: { [KEY]: formBody(true) },
   }],
+});
+
+/**
+ * That package's release artifact (ADR-0130 D4), registered through the
+ * engine's `manifest` service: its artifact door replays the form move, so the
+ * package serves the public form as a `form` item.
+ */
+const pre19Artifact = () => ({
+  id: BASE, name: 'pre19-leads', version: '6.7.0', type: 'app', engines: { protocol: RANGE },
+  packages: [{ manifest: pre19Body() }],
 });
 
 /**
@@ -92,17 +106,30 @@ const native19Artifact = () => ({
   }],
 });
 
+/** Each artifact the package arrives as. */
+const ARTIFACTS = [
+  { artifact: 'the replayed artifact of a build before 19', build: pre19Artifact },
+  { artifact: 'the artifact of a 19 build', build: native19Artifact },
+] as const;
+
+/** Each switch a withdrawal sets, its link kept, and how the stored row spells it. */
+const ARMS = [
+  { arm: 'allowAnonymous: false', anonymous: false, enabled: true, mark: '\\"allowAnonymous\\":false' },
+  { arm: 'enabled: false', anonymous: true, enabled: false, mark: '\\"enabled\\":false' },
+] as const;
+type Arm = (typeof ARMS)[number];
+
 const overrides = { overrides: { package: BASE, basedOn: '6.7.0' } };
-/** A stored old-shape item row: the form switched off, its link kept. */
-const oldShapeItem = (extra: Record<string, unknown> = {}) => ({
+/** A stored old-shape item row: the form withdrawn by `arm`, its link kept. */
+const oldShapeItem = (arm: Arm, extra: Record<string, unknown> = {}) => ({
   name: NAME, object: OBJECT, viewKind: 'form', label: 'Contact us',
-  config: formBody(false),
+  config: formBody(arm.anonymous, arm.enabled),
   ...extra,
 });
-/** A stored old-shape container row whose `formViews` entry of the key is switched off. */
-const oldShapeContainer = (extra: Record<string, unknown> = {}) => ({
+/** A stored old-shape container row whose `formViews` entry of the key is withdrawn by `arm`. */
+const oldShapeContainer = (arm: Arm, extra: Record<string, unknown> = {}) => ({
   name: OBJECT, object: OBJECT,
-  formViews: { [KEY]: formBody(false) },
+  formViews: { [KEY]: formBody(arm.anonymous, arm.enabled) },
   ...extra,
 });
 
@@ -130,7 +157,7 @@ type ManifestService = { register(artifact: unknown, options?: { source?: 'code'
 const kernels: ObjectKernel[] = [];
 
 /**
- * A deployment with the sys-metadata store, the pre-19 artifact registered
+ * A deployment with the sys-metadata store, the package's artifact registered
  * through the engine's `manifest` service, and the stored rows `seed` writes as
  * they sit at rest. `seedFirst` writes them before the artifact registers (a
  * restart: the rows were there first); otherwise after it (the dependent
@@ -222,16 +249,19 @@ const OPEN = { get: [200, null], post: [400, 'VALIDATION_FAILED'], wrote: 0 };
 
 /** Each place a deployment could hold the withdrawal, and the package it needs installed first. */
 const WITHDRAWALS = [
-  { row: 'an item row in the package\'s declared override', type: 'view', name: NAME, packageId: PAIR, install: PAIR, item: () => oldShapeItem(overrides) },
-  { row: 'an item row bound to the package itself', type: 'view', name: NAME, packageId: BASE, install: null, item: () => oldShapeItem() },
-  { row: 'an item row in no package', type: 'view', name: NAME, packageId: null, install: null, item: () => oldShapeItem() },
-  { row: 'an item row in a dependent package', type: 'view', name: NAME, packageId: DEPENDENT, install: DEPENDENT, item: () => oldShapeItem() },
-  { row: 'a container row bound to the package itself', type: 'view', name: OBJECT, packageId: BASE, install: null, item: () => oldShapeContainer() },
-  { row: 'a container row in the package\'s declared override', type: 'view', name: OBJECT, packageId: PAIR, install: PAIR, item: () => oldShapeContainer(overrides) },
-  { row: 'a container row in the package\'s pair, no override block', type: 'view', name: OBJECT, packageId: PAIR, install: PAIR, item: () => oldShapeContainer() },
-  { row: 'a container row in no package', type: 'view', name: OBJECT, packageId: null, install: null, item: () => oldShapeContainer() },
-  { row: 'a container row in a dependent package', type: 'view', name: OBJECT, packageId: DEPENDENT, install: DEPENDENT, item: () => oldShapeContainer() },
+  { row: 'an item row in the package\'s declared override', type: 'view', name: NAME, packageId: PAIR, install: PAIR, item: (arm: Arm) => oldShapeItem(arm, overrides) },
+  { row: 'an item row bound to the package itself', type: 'view', name: NAME, packageId: BASE, install: null, item: (arm: Arm) => oldShapeItem(arm) },
+  { row: 'an item row in no package', type: 'view', name: NAME, packageId: null, install: null, item: (arm: Arm) => oldShapeItem(arm) },
+  { row: 'an item row in a dependent package', type: 'view', name: NAME, packageId: DEPENDENT, install: DEPENDENT, item: (arm: Arm) => oldShapeItem(arm) },
+  { row: 'a container row bound to the package itself', type: 'view', name: OBJECT, packageId: BASE, install: null, item: (arm: Arm) => oldShapeContainer(arm) },
+  { row: 'a container row in the package\'s declared override', type: 'view', name: OBJECT, packageId: PAIR, install: PAIR, item: (arm: Arm) => oldShapeContainer(arm, overrides) },
+  { row: 'a container row in the package\'s pair, no override block', type: 'view', name: OBJECT, packageId: PAIR, install: PAIR, item: (arm: Arm) => oldShapeContainer(arm) },
+  { row: 'a container row in no package', type: 'view', name: OBJECT, packageId: null, install: null, item: (arm: Arm) => oldShapeContainer(arm) },
+  { row: 'a container row in a dependent package', type: 'view', name: OBJECT, packageId: DEPENDENT, install: DEPENDENT, item: (arm: Arm) => oldShapeContainer(arm) },
 ] as const;
+
+/** Each placement under each arm. */
+const CELLS = WITHDRAWALS.flatMap((w) => ARMS.map((a) => ({ ...w, arm: a.arm, mark: a.mark, item: () => w.item(a) })));
 
 describe('[ADR-0159 D6 rule 10, D7] withdrawal reads in every package binding', () => {
   const savedWritable = process.env.OS_METADATA_WRITABLE;
@@ -251,57 +281,59 @@ describe('[ADR-0159 D6 rule 10, D7] withdrawal reads in every package binding', 
     }
   });
 
-  it('CONTROL: with no stored withdrawal, the form is served at its link and its submit reaches the object', async () => {
-    const b = await boot();
-    expect(await b.servedForms()).toEqual([[BASE, true]]);
-    expect(await doors(b)).toEqual(OPEN);
-  });
-
-  describe('a stored old-shape withdrawal answers 404 on both doors, whatever its binding', () => {
-    it.each(WITHDRAWALS)('$row: both doors answer 404, nothing is written, and the stored row is unchanged', async ({ type, name, packageId, install, item }) => {
-      const b = await boot(async ({ seedRow, install: installPkg }) => {
-        if (install) await installPkg(install);
-        await seedRow(type, name, packageId, item());
-      });
-      const stored = await b.rows();
-      expect(await doors(b)).toEqual(CLOSED);
-      expect(await b.rows()).toBe(stored);
-      expect(stored).toContain('\\"allowAnonymous\\":false');
-    });
-
-    it.each(WITHDRAWALS.filter((w) => w.install === null))('$row, stored before the package registers: both doors answer 404, and the stored row is unchanged', async ({ type, name, packageId, item }) => {
-      const b = await boot(async ({ seedRow }) => seedRow(type, name, packageId, item()), { seedFirst: true });
-      const stored = await b.rows();
-      expect(await doors(b)).toEqual(CLOSED);
-      expect(await b.rows()).toBe(stored);
-    });
-  });
-
-  describe('CONTROL: what stays open', () => {
-    it.each([PAIR, DEPENDENT])('a container row in %s whose entry keeps the form open: the form is served', async (packageId) => {
-      const b = await boot(async ({ seedRow, install }) => {
-        await install(packageId);
-        await seedRow('view', OBJECT, packageId, { name: OBJECT, object: OBJECT, formViews: { [KEY]: formBody(true) } });
-      });
-      expect(await doors(b)).toEqual(OPEN);
-    });
-
-    it.each([PAIR, DEPENDENT])('a container row in %s that switches off an entry under another key: the form is served', async (packageId) => {
-      const b = await boot(async ({ seedRow, install }) => {
-        await install(packageId);
-        await seedRow('view', OBJECT, packageId, { name: OBJECT, object: OBJECT, formViews: { other_key: formBody(false) } });
-      });
-      expect(await doors(b)).toEqual(OPEN);
-    });
-
-    it.each([PAIR, DEPENDENT])('a switched-off container row in %s is not served by the `view` or `form` lists', async (packageId) => {
-      const b = await boot(async ({ seedRow, install }) => {
-        await install(packageId);
-        await seedRow('view', OBJECT, packageId, oldShapeContainer());
-      });
-      const views = ((await b.protocol.getMetaItems({ type: 'view' })).items as any[]).map((v) => v?.name).sort();
-      expect(views).toEqual([`${OBJECT}.default`]);
+  describe.each(ARTIFACTS)('the package as $artifact', ({ build }) => {
+    it('CONTROL: with no stored withdrawal, the form is served at its link and its submit reaches the object', async () => {
+      const b = await boot(async () => {}, { artifact: build });
       expect(await b.servedForms()).toEqual([[BASE, true]]);
+      expect(await doors(b)).toEqual(OPEN);
+    });
+
+    describe('a stored old-shape withdrawal answers 404 on both doors, whatever its binding', () => {
+      it.each(CELLS)('$row, withdrawn by `$arm`: both doors answer 404, nothing is written, and the stored row is unchanged', async ({ type, name, packageId, install, item, mark }) => {
+        const b = await boot(async ({ seedRow, install: installPkg }) => {
+          if (install) await installPkg(install);
+          await seedRow(type, name, packageId, item());
+        }, { artifact: build });
+        const stored = await b.rows();
+        expect(await doors(b)).toEqual(CLOSED);
+        expect(await b.rows()).toBe(stored);
+        expect(stored).toContain(mark);
+      });
+
+      it.each(CELLS.filter((w) => w.install === null))('$row, withdrawn by `$arm`, stored before the package registers: both doors answer 404, and the stored row is unchanged', async ({ type, name, packageId, item }) => {
+        const b = await boot(async ({ seedRow }) => seedRow(type, name, packageId, item()), { seedFirst: true, artifact: build });
+        const stored = await b.rows();
+        expect(await doors(b)).toEqual(CLOSED);
+        expect(await b.rows()).toBe(stored);
+      });
+    });
+
+    describe('CONTROL: what stays open', () => {
+      it.each([PAIR, DEPENDENT])('a container row in %s whose entry keeps the form open: the form is served', async (packageId) => {
+        const b = await boot(async ({ seedRow, install }) => {
+          await install(packageId);
+          await seedRow('view', OBJECT, packageId, { name: OBJECT, object: OBJECT, formViews: { [KEY]: formBody(true) } });
+        }, { artifact: build });
+        expect(await doors(b)).toEqual(OPEN);
+      });
+
+      it.each([PAIR, DEPENDENT])('a container row in %s that withdraws an entry under another key: the form is served', async (packageId) => {
+        const b = await boot(async ({ seedRow, install }) => {
+          await install(packageId);
+          await seedRow('view', OBJECT, packageId, { name: OBJECT, object: OBJECT, formViews: { other_key: formBody(false) } });
+        }, { artifact: build });
+        expect(await doors(b)).toEqual(OPEN);
+      });
+
+      it.each([PAIR, DEPENDENT])('a withdrawn container row in %s is not served by the `view` or `form` lists', async (packageId) => {
+        const b = await boot(async ({ seedRow, install }) => {
+          await install(packageId);
+          await seedRow('view', OBJECT, packageId, oldShapeContainer(ARMS[0]));
+        }, { artifact: build });
+        const views = ((await b.protocol.getMetaItems({ type: 'view' })).items as any[]).map((v) => v?.name).sort();
+        expect(views).toEqual([`${OBJECT}.default`]);
+        expect(await b.servedForms()).toEqual([[BASE, true]]);
+      });
     });
   });
 });
