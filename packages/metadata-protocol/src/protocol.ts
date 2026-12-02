@@ -3545,8 +3545,9 @@ export class ObjectStackProtocolImplementation implements
      * against a narrower layer than this one. It also holds the form members of
      * each stored container bound to a package under the names that package's
      * forms are served under (`storedContainerFormsUnderShippedNames`), so the
-     * kept reader judges every package binding of a stored body alike. Those
-     * items only ever close a form; no other read serves them.
+     * kept reader judges every package binding of a stored container named
+     * after its object alike. Those items only ever close a form; no other read
+     * serves them.
      *
      * ⛔ Never call this from a door that serves a caller a document: every
      * such door serves {@link getMetaItems}.

@@ -152,9 +152,9 @@ export async function getViewItemsWithStoredForms(
     // (`storedContainerFormsUnderShippedNames`), read through the same scope's
     // stored rows. Only added, never served; a name the read already holds at
     // the same package is not added twice.
-    const held = new Set(answer.items.map((item: any) => `${item?._packageId ?? ''}\u0000${String(item?.name)}`));
-    const more = (await storedContainerFormsUnderShippedNames(scoped, request))
-        .filter((item) => !held.has(`${String(item._packageId)}\u0000${String(item.name)}`));
+    const heldKey = (item: any): string => `${typeof item?._packageId === 'string' ? item._packageId : ''}\u0000${String(item?.name)}`;
+    const held = new Set(answer.items.map(heldKey));
+    const more = (await storedContainerFormsUnderShippedNames(scoped, request)).filter((item) => !held.has(heldKey(item)));
     return more.length === 0 ? answer : { ...answer, items: [...answer.items, ...more] };
 }
 
