@@ -6557,7 +6557,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       standsBetween: (node) => standsBetweenSteps(stamp, flow, node),
     }));
     if (REACHED_AN_END.has(status)) {
-      const open = await openBranch();
+      // [Seat's confirmed reading of ruling 7329430078] A refusal after the
+      // latest request was rejected is an approver's decision, not an
+      // approval with an approver missing: rejected stays rejected.
+      const open = latest?.status === 'rejected' ? undefined : await openBranch();
       return { answer: 'read', over: true, children, ...(open !== undefined ? { endedWhy: openBranchWhy(runId, status, open), endedAt } : {}) };
     }
     if (!stop) {
