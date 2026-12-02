@@ -12,7 +12,7 @@ import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { requiredOneOf } from '../shared/refinement-projection';
 import { checkAiChatNavParams, checkAppSingleAiChatEntry } from './ai-chat-nav-params.zod';
-import { checkAppNavGroupRenamedFrom, refuseSelfGroupRenamedFrom } from './app-nav-group-renamed-from';
+import { checkAppNavGroupRenamedFrom } from './app-nav-group-renamed-from';
 
 /*
  * ── Unknown-key strictness (#4001 app step, PR B) ───────────────────────────
@@ -1184,7 +1184,7 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
     SeparatorNavItemSchema,
     GroupNavItemSchema.extend({
       children: z.array(NavigationItemSchema).describe('Child navigation items'),
-    }).strict().superRefine(refuseSelfGroupRenamedFrom),
+    }).strict(),
     // The members are lazySchema Proxies and a superRefine-wrapped variant, so
     // the array is widened for the discriminator-typed overload; runtime
     // discrimination works on all of them (asserted in app.test.ts).

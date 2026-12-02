@@ -703,6 +703,7 @@
     "ui/GroupNavItem:id",
     "ui/GroupNavItem:label",
     "ui/GroupNavItem:order",
+    "ui/GroupNavItem:renamedFrom",
     "ui/GroupNavItem:requiredPermissions",
     "ui/GroupNavItem:requiresObject",
     "ui/GroupNavItem:requiresService",

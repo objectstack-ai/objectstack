@@ -2,7 +2,7 @@
 
 /**
  * [#39053] The `renamedFrom` refusals of a navigation group
- * (`GroupNavItemSchema`) and of a whole app (`AppSchema`).
+ * (`GroupNavItemSchema.renamedFrom`), judged on the whole app (`AppSchema`).
  *
  * `renamedFrom` lists the group ids a group took over, so a
  * `navigationContributions[]` entry that still names a retired id lands in
@@ -13,15 +13,24 @@
  * rules that make each entry honest. Its own module, and not re-exported from
  * `ui/index.ts`: the public surface is the key itself.
  *
- * Two rules one group can judge alone ({@link refuseSelfGroupRenamedFrom}):
- * an entry is not the group's own id, and no entry repeats. Three rules only
- * the app can judge ({@link checkAppNavGroupRenamedFrom}): an entry is not an
- * id an entry of the app still declares (a live id was never renamed away
- * from, and the resolver would never reach the alias — an exact id wins), no
- * two groups claim the same old id (the resolver could not say which one a
- * contribution meant), and no group inside `areas[].navigation` declares the
- * key (contributions fold into the app's `navigation` only, so the alias
- * there would never be read).
+ * Five rules, all judged by {@link checkAppNavGroupRenamedFrom} on the whole
+ * app: an entry is not the group's own id, no entry of one list repeats, an
+ * entry is not an id an entry of the app still declares (a live id was never
+ * renamed away from, and the resolver would never reach the alias — an exact
+ * id wins), no two groups claim the same old id (the resolver could not say
+ * which one a contribution meant), and no group inside `areas[].navigation`
+ * declares the key (contributions fold into the app's `navigation` only, so
+ * the alias there would never be read).
+ *
+ * ⚠️ Why the two per-group rules are not a refinement on the group branch of
+ * `NavigationItemSchema`: a refinement there is a NEW site in
+ * `dropped-refinements.baseline.json` under every schema that embeds a nav
+ * item, and that ledger only shrinks. `AppSchema`
+ * already carries refinements at its root, so judging all five there adds no
+ * site. What that leaves unjudged is a group contributed through
+ * `navigationContributions[]` — and for it both per-group rules are harmless:
+ * its own id is found by the exact pass first, and a repeat names the same
+ * group twice.
  */
 
 import { z } from 'zod';
@@ -36,39 +45,6 @@ const GROUP_RENAMED_FROM_PRESCRIPTION =
   + "one lands here: each once, never the group's own id, never an id another entry of the app still declares, "
   + 'never an old id another group also claims, and only on groups in the app\'s `navigation` (contributions '
   + 'never fold into `areas`).';
-
-/**
- * The two `renamedFrom` rules one group can judge alone: an entry is not the
- * group's own id, and no entry repeats. One located issue per offending entry
- * at `['renamedFrom', i]`. Entries failing the id grammar are the grammar's to
- * refuse and are skipped here.
- */
-export function refuseSelfGroupRenamedFrom(group: unknown, ctx: z.RefinementCtx): void {
-  if (!group || typeof group !== 'object') return;
-  const { id, renamedFrom } = group as { id?: unknown; renamedFrom?: unknown };
-  if (!Array.isArray(renamedFrom)) return;
-  const own = typeof id === 'string' ? id : '<unnamed>';
-  const seen = new Set<string>();
-  renamedFrom.forEach((entry: unknown, i: number) => {
-    if (!isNavId(entry)) return;
-    const refuse = (reason: string): void => {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['renamedFrom', i],
-        message: `Navigation group \`${own}\` declares \`renamedFrom\` entry '${entry}', ${reason} ${GROUP_RENAMED_FROM_PRESCRIPTION}`,
-      });
-    };
-    if (entry === id) {
-      refuse("which is the group's own id: a group is not renamed from itself.");
-      return;
-    }
-    if (seen.has(entry)) {
-      refuse('which an earlier entry of the same list already names.');
-      return;
-    }
-    seen.add(entry);
-  });
-}
 
 /** One nav node met on the walk, with the path the issue is located at. */
 interface WalkedNode {
@@ -89,8 +65,10 @@ function walkNav(items: unknown, path: (string | number)[], into: WalkedNode[]):
 }
 
 /**
- * The three `renamedFrom` rules only the whole app can judge — see the module
- * docblock. Located at `[...path to the group, 'renamedFrom', i]`.
+ * The five `renamedFrom` rules — see the module docblock. Located at
+ * `[...path to the group, 'renamedFrom', i]` (an `areas` group at
+ * `[...path, 'renamedFrom']`). Entries failing the id grammar are the
+ * grammar's to refuse and are skipped here.
  */
 export function checkAppNavGroupRenamedFrom(app: unknown, ctx: z.RefinementCtx): void {
   if (!app || typeof app !== 'object') return;
@@ -120,15 +98,25 @@ export function checkAppNavGroupRenamedFrom(app: unknown, ctx: z.RefinementCtx):
   for (const { node, path } of nodes) {
     if (node.type !== 'group' || !Array.isArray(node.renamedFrom)) continue;
     const own = typeof node.id === 'string' ? node.id : '<unnamed>';
+    const seen = new Set<string>();
     node.renamedFrom.forEach((entry: unknown, i: number) => {
-      if (!isNavId(entry) || entry === node.id) return; // the grammar's, or the group rule's
+      if (!isNavId(entry)) return;
       const at = [...path, 'renamedFrom', i];
+      if (entry === node.id) {
+        issue(at, `Navigation group \`${own}\` declares \`renamedFrom\` entry '${entry}', which is the group's own id: a group is not renamed from itself.`);
+        return;
+      }
+      if (seen.has(entry)) {
+        issue(at, `Navigation group \`${own}\` declares \`renamedFrom\` entry '${entry}', which an earlier entry of the same list already names.`);
+        return;
+      }
+      seen.add(entry);
       if (liveIds.has(entry)) {
         issue(at, `Navigation group \`${own}\` declares \`renamedFrom\` entry '${entry}', but this app still declares a navigation entry with that id, so nothing was renamed away from it and a contribution naming it lands on that entry's id, never here.`);
         return;
       }
       const earlier = claimedBy.get(entry);
-      if (earlier !== undefined && earlier !== own) {
+      if (earlier !== undefined) {
         issue(at, `Navigation group \`${own}\` declares \`renamedFrom\` entry '${entry}', which group \`${earlier}\` already claims, so a contribution naming it could not say which group it meant.`);
         return;
       }
