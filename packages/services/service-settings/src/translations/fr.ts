@@ -18,7 +18,7 @@ export const fr: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'Envoi des e-mails',
+      title: 'Canal e-mail',
       description: 'Configuration SMTP et du fournisseur d’e-mails transactionnels.',
       groups: {
         provider: { title: 'Fournisseur', description: 'Choisissez comment ce système envoie les e-mails sortants.' },
@@ -59,7 +59,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     sms: {
-      title: 'Envoi des SMS',
+      title: 'Canal SMS',
       description: 'Configuration du fournisseur SMS pour la connexion par OTP, les invitations et les notifications.',
       groups: {
         provider: { title: 'Fournisseur', description: 'Choisissez comment ce système envoie les SMS sortants.' },
@@ -125,7 +125,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     company: {
-      title: 'Entreprise',
+      title: 'Informations sur l’entreprise',
       description: 'Identité de l’entité juridique — raison sociale, adresse, identifiants fiscaux et contact principal.',
       groups: {
         identity: { title: 'Identité' },
@@ -159,7 +159,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     localization: {
-      title: 'Localisation',
+      title: 'Langue et région',
       description: 'Fuseau horaire, langue, pays, devise et exercice fiscal par défaut.',
       groups: {
         region: { title: 'Région' },
@@ -234,7 +234,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     auth: {
-      title: 'Authentification',
+      title: 'Méthodes de connexion',
       description: 'Connexion, inscription et réglages des fonctions d’authentification intégrées.',
       groups: {
         email_password: {
@@ -498,7 +498,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'IA et Embedder',
+      title: 'Service de modèles d’IA',
       description: 'Fournisseur LLM, modèle et identifiants utilisés par le service d’IA de la plateforme.',
       groups: {
         provider: { title: 'Fournisseurs',
@@ -740,7 +740,7 @@ export const fr: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: 'Cycle de vie des données',
+      title: 'Conservation des données',
       description: 'Durée de conservation des données système : surcharger les fenêtres de rétention, plafonner le nombre de lignes par table et être alerté quand une table grossit de façon inattendue. La plateforme les applique lors de son nettoyage périodique.',
       keys: {
         enabled: {

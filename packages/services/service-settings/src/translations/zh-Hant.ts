@@ -12,7 +12,7 @@ export const zhHant: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: '郵件投遞',
+      title: '郵件通道',
       description: 'SMTP 與交易郵件服務商設定。',
       groups: {
         provider: { title: '服務商', description: '選擇本系統如何寄出外寄郵件。' },
@@ -45,7 +45,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     sms: {
-      title: '簡訊投遞',
+      title: '簡訊通道',
       description: '用於 OTP 登入、邀請與通知的簡訊服務商設定。',
       groups: {
         provider: { title: '服務商', description: '選擇本系統如何寄出外寄簡訊。' },
@@ -92,7 +92,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     company: {
-      title: '公司',
+      title: '公司資訊',
       description: '法律實體資訊——登記名稱、地址、稅籍編號與主要聯絡人。',
       groups: {
         identity: { title: '主體資訊' },
@@ -120,7 +120,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     localization: {
-      title: '在地化',
+      title: '語言與地區',
       description: '預設時區、語言、國家／地區、貨幣與會計年度。',
       groups: {
         region: { title: '區域' },
@@ -192,7 +192,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     auth: {
-      title: '驗證',
+      title: '登入方式',
       description: '登入、註冊以及內建驗證功能的控制項。',
       groups: {
         email_password: { title: '電子郵件與密碼', description: '控制本機電子郵件／密碼登入與自助註冊。' },
@@ -346,7 +346,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'AI 與 Embedder',
+      title: 'AI 模型服務',
       description: '平台 AI 服務使用的 LLM 提供者、模型與憑證。',
       groups: {
         provider: { title: '提供者',
@@ -507,7 +507,7 @@ export const zhHant: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: '資料生命週期',
+      title: '資料保留',
       description: '系統資料保留多久：覆寫保留期、為每張資料表設定列數上限，並在資料表意外成長時發出警示。平台會在週期性清理時套用這些設定。',
       keys: {
         enabled: { label: '執行生命週期原則', help: '週期性清理的總開關。關閉 = 已宣告的保留期／TTL／輪替原則不再執行（資料會再度無限成長）。' },

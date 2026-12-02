@@ -145,8 +145,9 @@ describe('#33933 — knowledge settings are contributed by the mounted knowledge
     expect(entries).toHaveLength(1);
     expect(entries[0].id).toBe('nav_settings_knowledge');
     expect(knowledgeEntries(bare.registered)).toHaveLength(0);
-    // Non-vacuity: the bare tree is a real Setup tree with its AI entry.
-    expect(configurationEntries(bare.registered).some((i) => i.id === 'nav_settings_ai')).toBe(true);
+    // Non-vacuity: the bare tree is a real Setup tree with its Language &
+    // Region entry (the AI entry moved to Apps & AI, #39057).
+    expect(configurationEntries(bare.registered).some((i) => i.id === 'nav_settings_localization')).toBe(true);
   });
 });
 

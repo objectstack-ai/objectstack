@@ -18,7 +18,7 @@ export const esES: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'Envío de correo',
+      title: 'Canal de correo',
       description: 'Configuración de SMTP y del proveedor de correo transaccional.',
       groups: {
         provider: { title: 'Proveedor', description: 'Elige cómo envía correo saliente este sistema.' },
@@ -92,7 +92,7 @@ export const esES: PlatformTranslationData = {
     },
 
     auth: {
-      title: 'Autenticación',
+      title: 'Métodos de inicio de sesión',
       description: 'Inicio de sesión, registro y controles de las funciones de autenticación integradas.',
       groups: {
         email_password: {
@@ -269,7 +269,7 @@ export const esES: PlatformTranslationData = {
     },
 
     sms: {
-      title: 'Envío de SMS',
+      title: 'Canal de SMS',
       description: 'Configuración del proveedor de SMS para inicio de sesión con OTP, invitaciones y notificaciones.',
       groups: {
         provider: { title: 'Proveedor', description: 'Elige cómo envía este sistema los SMS salientes.' },
@@ -305,7 +305,7 @@ export const esES: PlatformTranslationData = {
     },
 
     company: {
-      title: 'Empresa',
+      title: 'Información de la empresa',
       description: 'Identidad de la entidad legal: nombre registrado, dirección, identificadores fiscales y contacto principal.',
       groups: {
         identity: { title: 'Identidad' },
@@ -334,7 +334,7 @@ export const esES: PlatformTranslationData = {
     },
 
     localization: {
-      title: 'Localización',
+      title: 'Idioma y región',
       description: 'Zona horaria, idioma, país, moneda y año fiscal predeterminados.',
       groups: {
         region: { title: 'Región' },
@@ -427,7 +427,7 @@ export const esES: PlatformTranslationData = {
     },
 
     ai: {
-      title: 'IA y Embedder',
+      title: 'Servicio de modelos de IA',
       description:
         'Proveedor de LLM, modelo y credenciales usados por el servicio de IA de la plataforma.',
       groups: {
@@ -596,7 +596,7 @@ export const esES: PlatformTranslationData = {
     },
 
     lifecycle: {
-      title: 'Ciclo de vida de los datos',
+      title: 'Retención de datos',
       description: 'Cuánto tiempo se conservan los datos del sistema: sustituye las ventanas de retención, limita el número de filas por tabla y recibe una alerta cuando una tabla crece de forma inesperada. La plataforma los aplica en su barrido de limpieza periódico.',
       keys: {
         enabled: {

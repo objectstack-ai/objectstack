@@ -13,8 +13,8 @@
 //     which lands in Studio — and none of the authoring actions;
 //   - opened with no `face`, it is the development surface with every action.
 //
-// So Setup ships exactly one entry to the list, `nav_packages` in `group_apps`,
-// and it names the administration face. It is UNFILTERED (no `source`): the
+// So Setup ships exactly one entry to the list, `nav_packages` (Installed Apps)
+// in `group_apps_ai`, and it names the administration face. It is UNFILTERED (no `source`): the
 // marketplace-filtered "Installed Apps" entry that
 // `@objectstack/cloud-connection` used to contribute retired with this card,
 // and seeing only marketplace installs is the page's own Source filter
@@ -85,11 +85,11 @@ describe('Setup opens the package list on its administration face; Studio keeps 
     expect(isPackagesDoor({ type: 'component', componentRef: 'metadata:directory' })).toBe(false);
   });
 
-  it('Setup ships exactly one package-list entry: `nav_packages` in `group_apps`, administration face, unfiltered', () => {
+  it('Setup ships exactly one package-list entry: `nav_packages` in `group_apps_ai`, administration face, unfiltered', () => {
     const items = setupItems();
     // Control: the walk reads the real Setup shell and its contributions. The
-    // shell's anchor is `group_apps_ai`, which took `group_apps` over through
-    // `renamedFrom` (#39053); the contribution below still names the old id.
+    // contribution names the shell's anchor `group_apps_ai` directly (#39057),
+    // not the retired `group_apps` it took over through `renamedFrom` (#39053).
     expect(items.some((i) => i.id === 'group_apps_ai')).toBe(true);
     expect(items.some((i) => i.id === 'nav_users')).toBe(true);
 
@@ -106,16 +106,21 @@ describe('Setup opens the package list on its administration face; Studio keeps 
     // Never the development surface.
     expect(items.filter(isDevelopmentDoor)).toEqual([]);
 
-    const appsGroup = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_apps');
-    expect(appsGroup.flatMap((c) => (c.items as NavItem[]).map((i) => i.id))).toEqual(['nav_packages']);
+    const appsGroup = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_apps_ai');
+    const appsItems = appsGroup.flatMap((c) => c.items as NavItem[]);
+    expect(appsItems.map((i) => i.id)).toContain('nav_packages');
+    expect(appsItems.filter(isPackagesDoor).map((i) => i.id)).toEqual(['nav_packages']);
+    expect(SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_apps')).toEqual([]);
   });
 
   it('the entry is gated like Setup\'s other administration entries', () => {
     const entry = setupItems().find((i) => i.id === 'nav_packages');
-    const settingsHub = setupItems().find((i) => i.id === 'nav_settings_hub');
-    // Control: the pattern it follows is the one the hub carries today.
-    expect(settingsHub?.requiredPermissions).toEqual(['manage_platform_settings']);
-    expect(entry?.requiredPermissions).toEqual(settingsHub?.requiredPermissions);
+    // The "All Settings" entry this used to follow left the navigation
+    // (#39057); Public Forms carries the same administration gate.
+    const publicForms = setupItems().find((i) => i.id === 'nav_public_forms');
+    // Control: the pattern it follows is the one Public Forms carries today.
+    expect(publicForms?.requiredPermissions).toEqual(['manage_platform_settings']);
+    expect(entry?.requiredPermissions).toEqual(publicForms?.requiredPermissions);
   });
 
   // The declared `@objectstack/studio` app, for a host that loads it. Not the

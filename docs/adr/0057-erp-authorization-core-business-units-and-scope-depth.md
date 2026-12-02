@@ -386,7 +386,7 @@ open/paid resolver seam). It did **not** settle how the three org-shaped objects
 - `sys_team` (better-auth) — the **flat collaboration grouping**.
 
 Left unaddressed, all three land flat in the Setup `group_people_org` menu
-(`packages/platform-objects/src/apps/setup-nav.contributions.ts#group_people_org`) and read as three
+(`packages/platform-objects/src/apps/setup.app.ts#group_people_org`) and read as three
 competing "organisation" concepts — the ambiguity is sharpest in a single-tenant install,
 where `sys_organization` is a single, un-creatable row. This addendum closes that gap. One
 decision per gap (ADR-0049 discipline); no model change, only surfacing + one denormalised

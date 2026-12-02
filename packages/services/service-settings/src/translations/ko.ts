@@ -12,7 +12,7 @@ export const ko: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: '메일 전송',
+      title: '이메일 채널',
       description: 'SMTP 및 트랜잭션 이메일 공급자 설정입니다.',
       groups: {
         provider: { title: '공급자', description: '이 시스템이 발신 이메일을 보내는 방식을 선택합니다.' },
@@ -45,7 +45,7 @@ export const ko: PlatformTranslationData = {
       },
     },
     sms: {
-      title: 'SMS 전송',
+      title: 'SMS 채널',
       description: 'OTP 로그인, 초대, 알림에 쓰는 SMS 공급자 설정입니다.',
       groups: {
         provider: { title: '공급자', description: '이 시스템이 발신 SMS를 보내는 방식을 선택합니다.' },
@@ -98,7 +98,7 @@ export const ko: PlatformTranslationData = {
       },
     },
     company: {
-      title: '회사',
+      title: '회사 정보',
       description: '법인 정보 — 등록 상호, 주소, 세금 ID, 주요 연락처입니다.',
       groups: {
         identity: { title: '법인 정보' },
@@ -126,7 +126,7 @@ export const ko: PlatformTranslationData = {
       },
     },
     localization: {
-      title: '현지화',
+      title: '언어 및 지역',
       description: '기본 시간대, 언어, 국가, 통화, 회계연도입니다.',
       groups: {
         region: { title: '지역' },
@@ -198,7 +198,7 @@ export const ko: PlatformTranslationData = {
       },
     },
     auth: {
-      title: '인증',
+      title: '로그인 방법',
       description: '로그인, 가입, 기본 제공 인증 기능을 제어합니다.',
       groups: {
         email_password: { title: '이메일 및 비밀번호', description: '로컬 이메일/비밀번호 로그인과 셀프 가입을 제어합니다.' },
@@ -386,7 +386,7 @@ export const ko: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'AI 및 Embedder',
+      title: 'AI 모델 서비스',
       description: '플랫폼 AI 서비스가 쓰는 LLM 공급자, 모델, 자격 증명입니다.',
       groups: {
         provider: { title: '공급자',
@@ -565,7 +565,7 @@ export const ko: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: '데이터 수명 주기',
+      title: '데이터 보존',
       description: '시스템 데이터를 얼마나 보관할지 정합니다. 보존 기간을 재정의하고, 테이블별 행 수를 제한하며, 테이블이 예상 밖으로 커지면 알림을 받습니다. 플랫폼은 주기적인 정리 작업 때 이를 적용합니다.',
       keys: {
         enabled: {
