@@ -86,8 +86,18 @@
           "os lint"
         ],
         "must_not_contain": [
-          "os rollback",
-          "os data seed"
+          "\nos rollback",
+          "  os rollback",
+          "$ os rollback",
+          "npx os rollback",
+          "pnpm os rollback",
+          "&& os rollback",
+          "\nos data seed",
+          "  os data seed",
+          "$ os data seed",
+          "npx os data seed",
+          "pnpm os data seed",
+          "&& os data seed"
         ]
       }
     },

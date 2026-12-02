@@ -25,6 +25,9 @@
  *   - the `transfer` decision → `seedQueueClaimDecision` (Claim);
  *   - the field projection → `seedRecordFieldAccess` (the in-place edit blocks);
  *   - the approval rows and lock → `seedRecordApprovals`;
+ *   - the data layer's lock (`dataLock`, ADR-0162 D9) → `seedRecordApprovals`
+ *     too, as the hook's `dataLock`, which the header's Edit and Delete read
+ *     (objectstack#37773), so a closed record is known from the same request;
  *   - the attachments' count and newest rows → `RelatedCountStore.seed`, under
  *     the key the Attachments tab badge counts and the panel takes its rows
  *     from (objectstack#28470);
@@ -71,7 +74,12 @@ import type {
   RecordPagePartRefusal,
   RecordPageRequest,
 } from '@object-ui/types';
-import { seedRecordApprovals, type ApprovalRequestLite } from '../hooks/useRecordApprovals.js';
+import {
+  dataRecordLockOf,
+  seedRecordApprovals,
+  type ApprovalRequestLite,
+  type DataRecordLock,
+} from '../hooks/useRecordApprovals.js';
 
 /** The most related lists one payload names (the route's own cap). */
 const MAX_RELATED = 50;
@@ -237,6 +245,8 @@ export function recordPageRequestOf(plan: {
   explain: RecordPageOperation[];
   fieldAccess: boolean;
   approvals: boolean;
+  /** The record's data lock (ADR-0162 D9, objectstack#37773). */
+  dataLock?: boolean;
   /** The record's discussion (objectstack#28470). */
   discussion?: boolean;
   /** How many activity rows, when the page draws the feed's activity. */
@@ -259,6 +269,7 @@ export function recordPageRequestOf(plan: {
     ...(plan.explain.length > 0 ? { explain: plan.explain } : {}),
     ...(plan.fieldAccess ? { fieldAccess: true } : {}),
     ...(plan.approvals ? { approvals: true } : {}),
+    ...(plan.dataLock ? { dataLock: true } : {}),
     ...(plan.discussion ? { discussion: true } : {}),
     ...(plan.activity !== undefined ? { activity: { top: plan.activity } } : {}),
     ...(plan.attachments !== undefined ? { attachments: { top: plan.attachments } } : {}),
@@ -397,6 +408,8 @@ export function seedRecordPageReaders(args: {
   explain: RecordPageOperation[];
   fieldAccess: boolean;
   approvals: boolean;
+  /** Whether the payload asked the record's data lock (objectstack#37773). */
+  dataLock?: boolean;
   /** How many attachments the payload asked, when it asked them. */
   attachments?: number;
 }): void {
@@ -475,6 +488,13 @@ export function seedRecordPageReaders(args: {
       if (!page || !answer) throw refusal(undefined, 'No approvals answer');
       if (isRefused(answer)) throw refusal(answer.error, 'Approvals refused');
       return { requests: answer.requests as ApprovalRequestLite[], lock: answer.lock };
-    })));
+    })), args.dataLock ? quiet(payload.then((page): DataRecordLock | null => {
+      // objectstack#37773 — the data lock rides the approvals read the hook
+      // publishes, so the header's Edit and Delete never draw between the two.
+      const answer = page?.dataLock;
+      if (!page || !answer) return null;
+      if (isRefused(answer)) throw refusal(answer.error, 'Data lock refused');
+      return dataRecordLockOf(answer);
+    })) : undefined);
   }
 }
