@@ -35,7 +35,13 @@
 // threads statement on SQLite AND PostgreSQL, the row-scoped member, the
 // member with no read, and two users through one engine — each request plans
 // its own scope under its own context, never a scope kept from another
-// request. The PostgreSQL cell runs where `OS_TEST_POSTGRES_URL` is set (it
+// request; the keyset walking two threads stored one microsecond apart (on
+// PostgreSQL, where the column keeps microseconds and every read hands back
+// milliseconds) across a page edge, each answered once; and the reply count
+// and latest repliers taken from the stored thread root on that driver —
+// replies microseconds past their millisecond, three deep — the same before
+// the backfill (no reply stamped) and after it. The PostgreSQL cell runs
+// where `OS_TEST_POSTGRES_URL` is set (it
 // creates a database of its own there and drops it) and is a named skip
 // otherwise; no CI job provisions that variable for this suite, so it is
 // red-capable and un-run in CI, and the PR that landed this file names its
@@ -46,7 +52,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
-import { AuditPlugin, queryCommentThreads } from '@objectstack/plugin-audit';
+import { AuditPlugin, backfillCommentParticipants, queryCommentThreads } from '@objectstack/plugin-audit';
 import { SecurityPlugin, securityDefaultPermissionSets } from '@objectstack/plugin-security';
 import { ObjectKernel, assembleExecutionContext, resolveAuthzContext, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
@@ -658,6 +664,72 @@ for (const cell of CELLS) {
         expect(accountReads).toHaveLength(1);
         expect(accountReads[0].query?.limit ?? 0).toBeLessThanOrEqual(2);
       }, 120_000);
+
+      /** A stored creation time, written past the engine: microseconds on PostgreSQL, the millisecond on SQLite. */
+      const stampCreatedAt = async (id: string, pgText: string, sqliteText: string) => {
+        if (cell.id === 'pg') await driver.execute(`update ${COMMENT} set created_at = '${pgText}' where id = '${id}'`);
+        else await driver.execute(`update ${COMMENT} set created_at = '${sqliteText}' where id = '${id}'`);
+      };
+
+      it('two threads stored one microsecond apart, across a page edge: both answered, once each', async () => {
+        await ql.insert(ACCOUNT, { id: 'acc_micro', name: 'micro', region: 'NA', status: 'micro', secret: 'x' }, { context: SYS_ORG } as never);
+        const ids: string[] = [];
+        for (const body of ['x', 'y']) {
+          const row = await ql.insert(COMMENT, { thread_id: `${ACCOUNT}:acc_micro`, author_id: ALICE, body }, { context: { ...SYS_ORG, userId: ALICE } } as never);
+          ids.push(String(row.id));
+        }
+        // One microsecond apart inside one millisecond, as a database default stamps them.
+        await stampCreatedAt(ids[0], '2022-01-01 00:00:00.000500+00', '2022-01-01T00:00:00.000Z');
+        await stampCreatedAt(ids[1], '2022-01-01 00:00:00.000501+00', '2022-01-01T00:00:00.000Z');
+        const walked: string[] = [];
+        let cursor: string | undefined;
+        for (let i = 0; i < 5; i++) {
+          const answer = await read(ALICE, { filter: { status: 'micro' }, limit: 1, ...(cursor ? { cursor } : {}) });
+          walked.push(...threadIds(answer));
+          if (!answer.nextCursor) break;
+          cursor = answer.nextCursor;
+        }
+        expect([...walked].sort()).toEqual([...ids].sort());
+        expect(new Set(walked).size).toBe(walked.length);
+      });
+
+      it('reply count and latest repliers from the stored thread root, three deep and microseconds past the millisecond: the same before and after the backfill', async () => {
+        await ql.insert(ACCOUNT, { id: 'acc_counted', name: 'counted', region: 'NA', status: 'counted', secret: 'x' }, { context: SYS_ORG } as never);
+        const post = async (by: string, parent?: string) =>
+          String(
+            (
+              await ql.insert(
+                COMMENT,
+                { thread_id: `${ACCOUNT}:acc_counted`, author_id: by, body: 'text', ...(parent ? { parent_id: parent } : {}) },
+                { context: { ...SYS_ORG, userId: by } } as never,
+              )
+            ).id,
+          );
+        const top = await post(ALICE);
+        const r1 = await post(BOB, top);
+        const r2 = await post(CAROL, r1);
+        const r3 = await post(ALICE, r2);
+        await stampCreatedAt(r1, '2022-02-01 00:00:01.000100+00', '2022-02-01T00:00:01.000Z');
+        await stampCreatedAt(r2, '2022-02-01 00:00:02.000200+00', '2022-02-01T00:00:02.000Z');
+        await stampCreatedAt(r3, '2022-02-01 00:00:03.000300+00', '2022-02-01T00:00:03.000Z');
+        const answer = async (userId: string) =>
+          (await read(userId, { filter: { status: 'counted' } })).threads.map((x) => [String(x.comment.id), x.replyCount, x.repliers.map((r: Row) => r.id)]);
+        const expected = [[top, 3, [ALICE, CAROL, BOB]]];
+        expect(await answer(ALICE)).toEqual(expected);
+        expect(await answer(BOB)).toEqual(expected);
+
+        // A database written before the column: no reply stamped. The count holds.
+        await driver.execute(`update ${COMMENT} set thread_root_id = null where record_id = 'acc_counted'`);
+        expect(await answer(ALICE)).toEqual(expected);
+        expect(await answer(BOB)).toEqual(expected);
+
+        const report = await backfillCommentParticipants(ql as any, { info() {}, warn() {} }, { apply: true });
+        expect(report.failures).toBe(0);
+        expect(report.roots).toBeGreaterThanOrEqual(3);
+        const stored = (await ql.find(COMMENT, { where: { id: { $in: [r1, r2, r3] } }, fields: ['id', 'thread_root_id'], context: SYS_ORG } as never)) as Row[];
+        expect(stored.map((r) => r.thread_root_id)).toEqual([top, top, top]);
+        expect(await answer(ALICE)).toEqual(expected);
+      });
     },
   );
 }
