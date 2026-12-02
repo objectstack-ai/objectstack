@@ -10,11 +10,18 @@
  * objectui#11266 — one `ObjectFormSchema.subforms[].columns` entry is the spec's
  * `InlineGridColumnSchema`, by reference.
  *
- * `@objectstack/spec` 17.6.0 judges `FormViewSchema.subforms[].columns` with its
+ * `@objectstack/spec` 17.6.0 judged `FormViewSchema.subforms[].columns` with its
  * closed inline grid column schema (objectstack#20927). The mirror held
  * `z.array(z.any())` there, so `objectui validate` accepted a column with an
  * undeclared key, and a typed `currency` column carrying `scale`, both of which
- * `os validate` refuses. Two authoring doors gave two verdicts on one document.
+ * `os validate` refused. Two authoring doors gave two verdicts on one document.
+ *
+ * `@objectstack/spec` 19.0.0 retired the form's `subforms` (objectstack#38140):
+ * a spec form that authors the key is refused whole, whatever its columns say.
+ * The `ObjectForm` block keeps its `subforms` prop, and this mirror keeps the
+ * column schema by reference, so the spec door that still judges a column is
+ * the column schema itself, the one its surviving carriers (a field group's
+ * inline columns, the master-detail page block's `details`) take by reference.
  *
  * An authored document reaches `subforms` through the object-view `form` slot:
  * `subforms` is a form-VIEW member, which the `object-form` row refuses in its
@@ -34,7 +41,9 @@
  *     field-name string is refused at the column. A column `{ name }` is
  *     accepted: the lit control.
  *   - ONE VERDICT ACROSS THE TWO DOORS: each probe column gets the verdict the
- *     spec's own `FormViewSchema` gives it, read live in the same run.
+ *     spec's own `InlineGridColumnSchema` gives it, read live in the same run.
+ *   - THE SPEC FORM NO LONGER CARRIES THE KEY: `FormViewSchema` refuses a form
+ *     that authors `subforms`, at `subforms`, whatever the column.
  *
  * ⛔ Not refused here, and pinned as ACCEPTED so that reaching for it is a
  * deliberate change: a `scale` on an identity-only column (`{ name, scale }`)
@@ -96,7 +105,7 @@ const flatWith = (column: unknown) => ({
   mode: 'create',
   subforms: [{ childObject: CHILD, columns: [column] }],
 });
-/** The spec's form view with the same subform: the other door's verdict. */
+/** The spec's form view with the same subform: refused whole since 19.0.0. */
 const specFormViewWith = (column: unknown) => ({
   type: 'simple',
   subforms: [{ childObject: CHILD, columns: [column] }],
@@ -194,9 +203,13 @@ describe('objectui#11266 — `subforms[].columns` is the spec\'s `InlineGridColu
     ['an identity-only column with `scale`', IDENTITY_ONLY_WITH_SCALE, true],
     ['a bare field-name string', BARE_STRING, false],
   ] as const)('one verdict across the two doors: %s', (_label, column, expected) => {
-    // The other door, read live: the spec's form view judging the same column.
-    const spec = SpecFormViewSchema.safeParse(specFormViewWith(column));
+    // The other door, read live: the spec's column schema judging the same column.
+    const spec = SpecInlineGridColumnSchema.safeParse(column);
     expect(spec.success).toBe(expected);
     expect(safeValidateSchema(viewWith(column)).success).toBe(spec.success);
+    // The spec's form is no carrier any more: it refuses the key, not the column.
+    const form = SpecFormViewSchema.safeParse(specFormViewWith(column));
+    expect(form.success).toBe(false);
+    expect(form.error!.issues.map((i) => i.path)).toEqual([['subforms']]);
   });
 });
