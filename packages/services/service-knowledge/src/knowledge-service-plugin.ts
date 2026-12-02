@@ -1620,8 +1620,9 @@ function registerSyncStateObject(ctx: PluginContext, version: string): boolean {
     description: 'Registers sys_knowledge_sync_state (one row per knowledge source: last build, failed syncs) and its Setup entry.',
     objects: [SysKnowledgeSyncState],
     navigationContributions: [
-      // After the Knowledge settings entry (priority 110, same group).
-      { app: 'setup', group: 'group_configuration', priority: 111, items: [knowledgeSyncStateNavItem()] },
+      // [#39058] After the Knowledge settings entry (priority 250, same group:
+      // Apps & AI, named directly).
+      { app: 'setup', group: 'group_apps_ai', priority: 251, items: [knowledgeSyncStateNavItem()] },
     ],
   });
   return true;

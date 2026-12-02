@@ -446,14 +446,28 @@ export class MessagingServicePlugin implements Plugin {
                 ChannelAccount,
                 ChannelUserLink,
             ],
+            // [#39058, epic #39050 row 8] Both entries sit in Notifications,
+            // named directly: the retired `group_configuration` id reaches
+            // Company Settings through `renamedFrom`, and the epic's table puts
+            // them here, so the two are split around platform-objects' entries:
+            // Notification Templates first (100), then Email Channel and SMS
+            // Channel (200), Notification Preferences (300), Delivery Log (400).
+            // Both groups are ungated, so who sees them does not change.
             navigationContributions: [
                 {
                     app: 'setup',
-                    group: 'group_configuration',
-                    priority: 120,
+                    group: 'group_notifications',
+                    priority: 100,
+                    items: [
+                        { id: 'nav_notification_templates', type: 'object', label: 'Notification Templates', objectName: 'sys_notification_template', icon: 'file-text', requiresObject: 'sys_notification_template' },
+                    ],
+                },
+                {
+                    app: 'setup',
+                    group: 'group_notifications',
+                    priority: 300,
                     items: [
                         { id: 'nav_notification_preferences', type: 'object', label: 'Notification Preferences', objectName: 'sys_notification_preference', icon: 'bell-ring', requiresObject: 'sys_notification_preference' },
-                        { id: 'nav_notification_templates', type: 'object', label: 'Notification Templates', objectName: 'sys_notification_template', icon: 'file-text', requiresObject: 'sys_notification_template' },
                     ],
                 },
             ],

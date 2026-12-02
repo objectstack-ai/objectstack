@@ -47,15 +47,36 @@
  * neither entry may sit where nobody passes. In Account it fills
  * `grp_account_ai_assistant`, a group of its own that `ACCOUNT_APP` declares
  * expanded right after Inbox, never inside the collapsed Developer group. In
- * Setup it joins `group_overview`, the top group, behind System Overview,
- * never near the bottom among the datasource and connector screens. Both
- * anchors are empty slots in their app definitions, and the nav filter drops an
- * empty group, so an opted-out deployment still shows neither. The Console's
- * avatar menu adds a third door, drawn only while the served Account app
- * carries this page.
+ * Setup it is the last entry of Apps & AI (`group_apps_ai`, #39058, epic
+ * #39050 rows 2 and 3), right after AI Model Service, in an expanded group —
+ * never near the bottom among the datasource and connector screens. The
+ * account anchor is an empty slot in its app definition, and the nav filter
+ * drops an empty group, so an opted-out deployment shows neither entry. The
+ * Console's avatar menu adds a third door, drawn only while the served Account
+ * app carries this page.
+ *
+ * ## The Setup entry's gate (#39058)
+ *
+ * The Setup entry is served to holders of `manage_platform_settings`, the
+ * audience it has had since it sat in the Integrations group: first that
+ * group's gate, then `group_overview`'s, which carried the same one (#30895).
+ * `group_overview` retired with no successor (#39053), and `group_apps_ai`
+ * carries no gate (its Installed Apps and AI Model Service entries gate
+ * themselves), so the entry carries the gate itself:
+ * {@link CONNECT_AGENT_SETUP_CAPABILITY}. Without it the entry would reach
+ * every holder of `setup.access`, which the organization administrator's
+ * default set includes. The Account entry stays ungated: there the page is the
+ * person's own.
  */
 
 import type { Page } from '@objectstack/spec/ui';
+
+/**
+ * The capability the Setup entry is gated on — the gate `group_overview`
+ * carried, held on the entry now that the group it sits in carries none
+ * (#39058; see "The Setup entry's gate" above).
+ */
+export const CONNECT_AGENT_SETUP_CAPABILITY = 'manage_platform_settings';
 
 export const CONNECT_AGENT_PAGE: Page = {
   name: 'connect_agent',
@@ -113,13 +134,14 @@ export const CONNECT_AGENT_UI_BUNDLE = {
   // any in-place consumer edit would leak across them.
   navigationContributions: [
     {
-      // The top group. `group_overview` carries the same
-      // `manage_platform_settings` gate `group_integrations` did, so who sees
-      // the entry does not move; only where it sits. Priority 110 orders it
-      // behind System Overview (`SETUP_NAV_CONTRIBUTIONS`, 100).
+      // Apps & AI, named directly (#39058): `group_overview` retired with no
+      // successor, so a contribution naming it fell to the top level. Priority
+      // 400 orders it after AI Model Service (`SETUP_NAV_CONTRIBUTIONS`, 300),
+      // the group's last entry in the epic's table. The entry carries the gate
+      // the retired group gave it: the group carries none.
       app: 'setup',
-      group: 'group_overview',
-      priority: 110,
+      group: 'group_apps_ai',
+      priority: 400,
       items: [
         {
           id: 'nav_connect_agent',
@@ -127,6 +149,7 @@ export const CONNECT_AGENT_UI_BUNDLE = {
           pageName: 'connect_agent',
           label: 'Connect an AI Assistant',
           icon: 'bot',
+          requiredPermissions: [CONNECT_AGENT_SETUP_CAPABILITY],
         },
       ],
     },

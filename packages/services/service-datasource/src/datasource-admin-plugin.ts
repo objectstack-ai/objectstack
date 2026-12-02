@@ -692,7 +692,7 @@ export class DatasourceAdminServicePlugin implements Plugin {
     ctx.registerService('datasource-admin', this.service);
 
     // Setup-app nav (ADR-0029 D7): datasources are a *capability* this plugin
-    // owns, so it contributes its own entry into the `group_integrations` slot
+    // owns, so it contributes its own entry into the `group_integrations_dev` slot
     // (core setup-nav must not fill capability-owned slots). datasource is a
     // metadata type, so the entry opens the generic metadata-admin engine route
     // rather than a bespoke page or an object view.
@@ -706,12 +706,16 @@ export class DatasourceAdminServicePlugin implements Plugin {
           type: 'plugin',
           scope: 'system',
           name: 'Datasource Navigation',
-          description: 'Contributes the Datasources entry to the Setup app Integrations group.',
+          description: 'Contributes the Datasources entry to the Setup app Integrations & Developer group.',
           navigationContributions: [
             {
+              // [#39058] Named directly (epic #39050 ruling D1; the retired
+              // `group_integrations` reaches the group only through
+              // `renamedFrom`, which warns). 105: first after platform-objects'
+              // API Keys and OAuth Applications (100), as the epic's table lists.
               app: 'setup',
-              group: 'group_integrations',
-              priority: 100,
+              group: 'group_integrations_dev',
+              priority: 105,
               items: [
                 {
                   id: 'nav_datasources',
