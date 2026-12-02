@@ -442,7 +442,7 @@ describe('[#38894] a target\'s 2xx `Content-Disposition: attachment` answer: the
         ai: { exposed: true, description: 'Print the lead.' },
     };
     const GATED_PRINT = { ...PRINT_LEAD, name: 'print_lead_gated', requiredPermissions: ['lead_print'] };
-    const bootFile = (answer: Parameters<typeof boot>[0]['answer'], opts: Parameters<typeof boot>[0] = {}) =>
+    const bootFile = (answer: NonNullable<Parameters<typeof boot>[0]>['answer'], opts: Parameters<typeof boot>[0] = {}) =>
         boot({ ...opts, answer, extraActions: [PRINT_LEAD, GATED_PRINT] });
     const runViaMcp = async (h: ReturnType<typeof boot>, name: string, input: any = {}) => {
         const deps: any = {
