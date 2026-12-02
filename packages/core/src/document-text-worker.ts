@@ -3,12 +3,12 @@
 import { performance } from 'node:perf_hooks';
 import { parentPort } from 'node:worker_threads';
 
-import { extractDocument, preloadPdfReader, type CpuBudget } from './file-content.js';
-import type { ExtractionWorkerMessage, ExtractionWorkerRequest } from './file-extraction-pool.js';
+import { extractDocument, preloadPdfReader, type CpuBudget } from './document-text.js';
+import type { ExtractionWorkerMessage, ExtractionWorkerRequest } from './document-text-pool.js';
 
 /**
- * [#31828] The `read_file` extraction worker: one job at a time, a PDF's or a
- * Word document's text, read by the same extractors the in-process path runs
+ * [#31828] The document extraction worker (`@objectstack/core/document-text`):
+ * one job at a time, a PDF's or a Word document's text, read by the same extractors the in-process path runs
  * (`extractDocument`), so a worker's answer is the in-process answer.
  *
  *  - Each page (PDF) or each 64 paragraphs (Word) is sent back as it is read,
@@ -22,7 +22,8 @@ import type { ExtractionWorkerMessage, ExtractionWorkerRequest } from './file-ex
  *    (`performance.eventLoopUtilization()`), which a worker that does nothing
  *    else spends only on this job.
  *  - An extractor that throws answers `failed` and the worker stays usable;
- *    `read_file` answers its could-not-read sentence, as in-process.
+ *    the caller's promise rejects, as in-process (`read_file` answers its
+ *    could-not-read sentence).
  *  - `unpdf` stays a dynamic import (never loaded with the package), and the
  *    worker loads and sets it up before it says it is ready (`preloadPdfReader`), so the
  *    load is part of the worker's start and never of a job's ceiling.

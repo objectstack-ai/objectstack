@@ -5,7 +5,7 @@ import { defineConfig, type Options } from 'tsup';
 import { dropSourcesContent } from '../../scripts/tsup-drop-sources-content.mjs';
 
 /**
- * `@objectstack/core` ships three entry points:
+ * `@objectstack/core` ships four entry points:
  * - `index.ts` — full microkernel (Node-only; pulls in plugin sandbox,
  *   filesystem helpers, etc).
  * - `logger.ts` — tiny browser-safe logger reused by `@objectstack/client`
@@ -14,8 +14,18 @@ import { dropSourcesContent } from '../../scripts/tsup-drop-sources-content.mjs'
  * - `egress.ts` — the outbound-request guard (Node-only; loads `undici`), kept
  *   off the main entry so a kernel that makes no tenant-aimed requests never
  *   loads the HTTP client.
+ * - `document-text.ts` — the bounded document text extractor (Node-only;
+ *   loads `unpdf` on the first PDF), shared by MCP `read_file` and any AI
+ *   service, kept off the main entry for the same reason.
+ *
+ * Plus one entry that is no export: `document-text-worker.ts`, the
+ * extractor's `worker_threads` entry. The pool starts it from
+ * `new URL('./document-text-worker.js' | '.cjs', import.meta.url)`, so it must
+ * sit beside `document-text` in both formats, carries its own copy of the
+ * extractor (`splitting: false`), and needs no declaration.
  */
-const ENTRY_NAMES = ['index', 'logger', 'egress'] as const;
+const ENTRY_NAMES = ['index', 'logger', 'egress', 'document-text'] as const;
+const WORKER_ENTRY = 'src/document-text-worker.ts';
 const emitDts = !process.env.OS_SKIP_DTS;
 
 const shared: Options = {
@@ -64,9 +74,18 @@ const shared: Options = {
 export default defineConfig([
   {
     ...shared,
+    entry: [...shared.entry as string[], WORKER_ENTRY],
     clean: true,
     dts: false,
     format: ['esm', 'cjs'],
+    // LOAD-BEARING for the worker pool: without it esbuild EMPTIES
+    // `import.meta` in the CJS build, the pool cannot find the worker entry
+    // beside `document-text.cjs`, and every CJS caller extracts in-process.
+    // `shims` rewrites `import.meta.url` there to a `__filename`-derived URL
+    // (the same reason `packages/mcp/tsup.config.ts` carries it). Need-based:
+    // nothing else in this package reads `import.meta`, `__dirname` or
+    // `__filename`, so the other entries are untouched.
+    shims: true,
     onSuccess: emitDts
       ? async () => {
           await Promise.all(
