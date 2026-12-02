@@ -8,6 +8,7 @@
 
 import remarkCjkFriendly from "remark-cjk-friendly/parseOnly";
 import type { CjkPlugin, PluginConfig } from "streamdown";
+import { AnswerDiagram } from "./chat/answerDiagram";
 
 /**
  * Emphasis next to CJK full-width punctuation.
@@ -40,5 +41,19 @@ const CJK_EMPHASIS: CjkPlugin = {
   remarkPluginsAfter: [],
 };
 
+/**
+ * ```mermaid blocks draw as `AnswerDiagram`: a diagram sized for an answer
+ * column, opened full size on demand (see that component's header). A custom
+ * renderer, not streamdown's own `mermaid` plugin, so the chat owns the
+ * block's layout, gestures and download, and nothing here leans on
+ * streamdown's internal markup.
+ */
+const DIAGRAM_RENDERERS: PluginConfig["renderers"] = [
+  { language: "mermaid", component: AnswerDiagram },
+];
+
 /** The streamdown plugins every chat markdown surface renders with. */
-export const CHAT_MARKDOWN_PLUGINS: PluginConfig = { cjk: CJK_EMPHASIS };
+export const CHAT_MARKDOWN_PLUGINS: PluginConfig = {
+  cjk: CJK_EMPHASIS,
+  renderers: DIAGRAM_RENDERERS,
+};
