@@ -400,9 +400,12 @@ export interface ISharingService {
    * (Salesforce Read/Write cannot delete; Dataverse `Delete` is a distinct
    * privilege; Odoo splits `write`/`unlink`). `allow` is ownership (widened by
    * write DEPTH), the `modifyAllRecords` super-user bypass, or system context
-   * ONLY; `abstain` covers exactly the rows {@link checkEdit} abstains on, so
-   * the two gates agree about which objects sharing enforces on and disagree
-   * only about the verb.
+   * ONLY; `abstain` covers the rows {@link checkEdit} abstains on except one
+   * class: on an object that declares `public_read_write` and carries an owner
+   * column, edit is open (`checkEdit` abstains) while delete follows the
+   * record's owner, so this gate answers `allow` / `deny` there (ruling of
+   * record 7288570890). Everywhere else the two gates agree about which
+   * objects sharing enforces on and disagree only about the verb.
    */
   checkDelete(
     object: string,

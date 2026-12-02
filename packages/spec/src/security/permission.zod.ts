@@ -709,7 +709,10 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * Bypasses Sharing Rules and Ownership checks — as RECORD SHARING computes
    * them, i.e. on every object `ISharingService` enforces on, which is any
    * object carrying an owner field (the common case, and the one this bit is
-   * granted for).
+   * granted for). On a `public_read_write` object sharing enforces nothing on
+   * EDIT (everyone edits), and its DELETE is answered by ownership like any
+   * owned object's, so this bit deletes there too (ruling of record
+   * 7288570890).
    * Equivalent to Microsoft Dataverse "Organization" level write access.
    *
    * [#6698] It is NOT a bypass of every ownership check the platform runs. On
