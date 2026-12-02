@@ -843,9 +843,10 @@ overrides:
   #     dependents' declared ranges, and each selector sits at the major
   #     boundary per this block's header rule:
   #     ws GHSA-37g9-w4hg-h9qr (fixed 8.23.0) — one copy, 8.22.0, under
-  #       @libsql/isomorphic-ws (driver-turso, knowledge-turso) and jsdom.
+  #       @libsql/isomorphic-ws (driver-turso, knowledge-turso) and happy-dom.
   #     cross-spawn GHSA-ghv9-86vm-4v8m (fixed 7.1.0; Windows batch files
-  #       only) — one copy, 7.0.6, under eslint and other dev tooling.
+  #       only) — one copy, 7.0.6, under eslint, @modelcontextprotocol/sdk
+  #       and @ai-sdk/mcp (their stdio transports spawn through it).
   #     minimatch GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
   #       GHSA-hqmv-qgp3-jx75 (fixed 11.0.8) — one flagged copy, 11.0.3,
   #       under @typescript-eslint/typescript-estree; the 11.x line sat
