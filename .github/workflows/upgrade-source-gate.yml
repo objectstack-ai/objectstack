@@ -89,7 +89,7 @@ jobs:
       - name: Build the framework the fixture depends on
         run: |
           FILTERS=$(node -p '
-            const pkg = require("./packages/qa/upgrade-source/.fixture-18.6.0/package.json");
+            const pkg = require("./packages/qa/upgrade-source/fixture-18.6.0/package.json");
             const names = [pkg.dependencies, pkg.devDependencies]
               .flatMap((deps) => Object.keys(deps ?? {}))
               .filter((name) => name.startsWith("@objectstack/"));

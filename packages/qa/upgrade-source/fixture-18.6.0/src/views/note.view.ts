@@ -1,5 +1,5 @@
 import * as UI from '@objectstack/spec/ui';
-import { Note } from '../objects/note.object.js';
+import { Note } from '../objects/note.js';
 
 /**
  * Note Views

@@ -6,13 +6,13 @@ anywhere.
 
 | Path | What it is |
 |---|---|
-| `.fixture-18.6.0/` | An 18.6.0 project shaped like a user's (see below). Never edited to suit 19: it is the "before". |
+| `fixture-18.6.0/` | An 18.6.0 project shaped like a user's (see below). Never edited to suit 19: it is the "before". |
 | `fixture-db-18.6.0/` | The SQLite database the **published** 18.6.0 CLI wrote for that project, as SQL text, with `manifest.json` (what was put in it, and what 18.6.0 served) and `provenance.json` (the command, the versions, the hashes). |
 | `generate-fixture-db.mjs` | The generator behind `fixture-db-18.6.0/`. Run it again rather than editing its output. |
-| `.helper-wiring/` | The second wiring: the same sources behind `composeStacks(createCrmStack(…))`, the shape a larger app (HotCRM) takes. It is an overlay laid over a copy of the fixture. |
+| `helper-wiring/` | The second wiring: the same sources behind `composeStacks(createCrmStack(…))`, the shape a larger app (HotCRM) takes. It is an overlay laid over a copy of the fixture (its `package.json` is the fixture's under another name). |
 | `run.mjs` | The walk and its assertions (`--self-test` covers its pure judgements). The header lists every step. |
 
-## Why here, and why the two source trees are dot-directories
+## Why here, and why the object files are not named `*.object.ts`
 
 The fixture's `.ts` files are 18.6.0 sources, and this checkout's 19 spec
 refuses them (`view.list.bulkActions`), which is the point. So nothing in this
@@ -20,14 +20,18 @@ repository may type-check or import them:
 
 - `packages/` is outside the root type-check program (`tsconfig.json` excludes
   it), and this directory has no `package.json`, so it is not a workspace member.
-- Tests and gates that walk the tree for source files (a sweep that imports every
-  `*.object.ts` under `packages/`, the type-check coverage walk) skip
-  dot-directories, as they skip `node_modules` and `dist`. So the two source
-  trees are `.fixture-18.6.0/` and `.helper-wiring/`. A name without the dot is
-  imported by those sweeps as if it were code this repository ships, and fails
-  there.
+  `fixture-18.6.0/` and `helper-wiring/` each carry a `package.json` (the
+  helper's is the fixture's under another name): the type-check coverage walk
+  skips a directory with one as another project's, which is what each of them is.
+- Two `platform-objects` sweeps import every `*.object.ts` under `packages/` as
+  code this repository ships; only the scaffolding templates are excluded, by
+  name. So the fixture's object files are `src/objects/account.ts`, `contact.ts`
+  and `note.ts`, and the barrel imports them by those names. `os migrate meta`
+  never reads a file name: the wiring and every metadata shape are as 18.6.0
+  wrote them. ⛔ Do not use a dot-directory instead: `check-affected-docs` pins
+  that no tracked `.ts` under `packages/**` lives in one.
 
-`.fixture-18.6.0/package.json` pins `18.6.0`, and the runner moves those pins to
+`fixture-18.6.0/package.json` pins `18.6.0`, and the runner moves those pins to
 the checkout's version, as a user's upgrade does.
 
 ## The fixture

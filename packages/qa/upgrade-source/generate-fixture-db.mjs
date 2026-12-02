@@ -34,7 +34,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE = resolve(HERE, '.fixture-18.6.0');
+const FIXTURE = resolve(HERE, 'fixture-18.6.0');
 const OUT = resolve(HERE, 'fixture-db-18.6.0');
 const PUBLISHED = '18.6.0';
 
@@ -178,7 +178,7 @@ async function main() {
     writeFileSync(join(OUT, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     const pnpmVersion = spawnSync('pnpm', ['--version'], { encoding: 'utf8' }).stdout.trim();
     const provenance = {
-      what: 'The SQLite database a 18.6.0 install of .fixture-18.6.0/ wrote, populated over HTTP, dumped to SQL text.',
+      what: 'The SQLite database a 18.6.0 install of fixture-18.6.0/ wrote, populated over HTTP, dumped to SQL text.',
       packages: `published ${PUBLISHED} (npm registry): @objectstack/cli ${cliPkg.version}, @objectstack/spec ${specPkg.version}`,
       scaffold: `npx create-objectstack@${PUBLISHED} crm18 --skip-skills, then the metadata authored with that install's \`os generate\` and edited by hand; see ../README.md`,
       command: 'node packages/qa/upgrade-source/generate-fixture-db.mjs',

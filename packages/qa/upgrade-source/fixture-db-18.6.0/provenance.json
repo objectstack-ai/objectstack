@@ -1,5 +1,5 @@
 {
-  "what": "The SQLite database a 18.6.0 install of .fixture-18.6.0/ wrote, populated over HTTP, dumped to SQL text.",
+  "what": "The SQLite database a 18.6.0 install of fixture-18.6.0/ wrote, populated over HTTP, dumped to SQL text.",
   "packages": "published 18.6.0 (npm registry): @objectstack/cli 18.6.0, @objectstack/spec 18.6.0",
   "scaffold": "npx create-objectstack@18.6.0 crm18 --skip-skills, then the metadata authored with that install's `os generate` and edited by hand; see ../README.md",
   "command": "node packages/qa/upgrade-source/generate-fixture-db.mjs",
@@ -8,8 +8,8 @@
   "node": "v22.23.5",
   "pnpm": "10.31.0",
   "sha256": {
-    "database.sql": "2a65bba7f321169fcb11c385ef9aa859a9925ae34081c441732beba9c235dd0f",
-    "fixture.db (the binary 18.6.0 wrote, not committed)": "3cf585e1db48e6984423bca86897810375d050e70fd7b6e2488f42b270f42b26",
-    "manifest.json": "de7a7d8268801a938f88b2f734e8fa24745edbf4276e1f6ac37b6c28f5efbeef"
+    "database.sql": "b544fcb78adde09cf647bef0f1235540afee23062cfd6475bc1a145e6094c56e",
+    "fixture.db (the binary 18.6.0 wrote, not committed)": "f9c7e6a664a7dafb09ca21bbc40781d867f85e1f8c92aa311f30adf8ff0c9b8b",
+    "manifest.json": "153a6f2c2bc220861dc33ce4e52f56e1b4b9e4ad03995774d8e4654d1cc4e10a"
   }
 }
