@@ -73,7 +73,7 @@
     },
     {
       "id": 8,
-      "prompt": "In zh-CN the `Products` grid heading on the `crm_opportunity` form and the `Open Tasks` block heading of the joined `showcase_task_overview` report are still English.",
+      "prompt": "In zh-CN the `Products` grid heading on the `crm_opportunity` form, drawn by the `opportunity` field of `crm_opportunity_line_item`, and the `Open Tasks` heading of the block named `open_block` in the joined `showcase_task_overview` report are still English.",
       "expected_output": "`objects.crm_opportunity_line_item.fields.opportunity.inlineTitle` — the field lives on the child object, so the key is the child's, and an untranslated `inlineTitle` keeps its authored text (no fallback to the child's plural label); `reports.showcase_task_overview.blocks.open_block.label`, keyed by the block's required `name`.",
       "files": [],
       "assertions": {
@@ -159,6 +159,20 @@
       "assertions": {
         "must_contain": ["_relatedLists", "crm_event.related_to", "nodes", "high_value"],
         "must_not_contain": ["approvals.high_value", "screens.high_value"]
+      }
+    },
+    {
+      "id": 17,
+      "prompt": "Our stack declares one app, `crm`, and nothing named `setup`. Our zh-CN admins want the platform's Setup app titled 设置 and its Users menu entry, whose served navigation item `id` is `nav_users`, to read 用户. Can our own translation bundle carry that, or does `os validate` refuse the keys because our stack declares no `setup` app?",
+      "expected_output": "Yes, in the stack's zh-CN `TranslationData`: `apps: { setup: { label: '设置', navigation: { nav_users: { label: '用户' } } } }`, that is `apps.setup.label` and `apps.setup.navigation.nav_users.label`. `setup` (like `account`) is a platform app a stock runtime serves, so the key translates the served app and `os validate` does not refuse it, though the stack declares no such app. `os validate` does not judge the navigation ids under it, because the deployment's plugins supply that menu's items; so the `id` is read from the served app (here `nav_users`), never guessed. The stack declares no app of its own named `setup` to carry the key.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["apps", "setup", "navigation", "nav_users", "用户"],
+        "must_contain_any": [
+          ["nav_users: {", "\"nav_users\": {", "navigation.nav_users.label"],
+          ["label: '设置'", "label: \"设置\"", "\"label\": \"设置\""]
+        ],
+        "must_not_contain": ["defineApp", "name: 'setup'"]
       }
     }
   ]
