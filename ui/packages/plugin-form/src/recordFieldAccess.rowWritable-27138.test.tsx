@@ -26,6 +26,9 @@
  * `AppContent` passes for a record a pending approval locks) → read-only, the
  * record page's lock sentence, no Save — on a data source without the record
  * projection too.
+ * And under the host's closed lock (`lockedBy: 'closed'`, what `AppContent`
+ * passes for a record in one of its object's closed states, ADR-0162) →
+ * read-only, the record page's closed sentence, no Save (objectstack#38997).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, waitFor, cleanup } from '@testing-library/react';
@@ -160,6 +163,25 @@ describe("[#27138] the console's edit dialog under the host's approval lock", ()
     await waitFor(() => expect(locked()).toEqual({ title: true, summary: true }));
     expect(notice()?.getAttribute('data-affordance')).toBe('approval');
     expect(notice()?.textContent).toBe('This record has a pending approval request; editing is locked');
+    expect(saveButtons()).toBe(0);
+  });
+});
+
+describe("[#38997] the console's edit dialog under the host's closed lock (ADR-0162)", () => {
+  it.each([
+    ['a writable row', { ...PROJECTION, writable: true }],
+    ['a data source without the record projection', null],
+  ])('on %s, a closed record is drawn read-only with the closed sentence and no Save', async (_label, access) => {
+    const ds = makeDS(access);
+    render(
+      <MePermissionsProvider initialPermissions={principal(true)}>
+        <ModalForm schema={schema('modal')} dataSource={ds as any} lockedBy="closed" />
+      </MePermissionsProvider>,
+    );
+    await drawn();
+    await waitFor(() => expect(locked()).toEqual({ title: true, summary: true }));
+    expect(notice()?.getAttribute('data-affordance')).toBe('closed');
+    expect(notice()?.textContent).toBe("This record is closed, so it can't be changed.");
     expect(saveButtons()).toBe(0);
   });
 });

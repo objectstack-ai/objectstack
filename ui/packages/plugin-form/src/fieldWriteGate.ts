@@ -281,9 +281,10 @@ function managedModeLocked(
  * THIS record refusing the update while the object allows it (objectstack#27138)
  * — `record` when the server's record projection answered `writable: false`
  * (sharing, ownership, row-level security), `approval` when the host reported
- * a pending approval that locks the record.
+ * a pending approval that locks the record, `closed` when the host reported
+ * the record closed (ADR-0162: a closed state of its object holds).
  */
-export type ClosedFormAffordance = 'create' | 'edit' | 'record' | 'approval';
+export type ClosedFormAffordance = 'create' | 'edit' | 'record' | 'approval' | 'closed';
 
 /**
  * The row reasons `RecordFieldAccessScope` (`@object-ui/permissions`) answers
@@ -294,6 +295,7 @@ export type ClosedFormAffordance = 'create' | 'edit' | 'record' | 'approval';
 const ROW_REFUSALS: ReadonlyMap<string, ClosedFormAffordance> = new Map<string, ClosedFormAffordance>([
   ['record-not-writable', 'record'],
   ['record-locked-by-approval', 'approval'],
+  ['record-closed', 'closed'],
 ]);
 
 /**
@@ -302,7 +304,7 @@ const ROW_REFUSALS: ReadonlyMap<string, ClosedFormAffordance> = new Map<string, 
  * nothing on the form the server would accept (objectstack#27138).
  */
 export function closedForRecord(affordance: ClosedFormAffordance | undefined): boolean {
-  return affordance === 'record' || affordance === 'approval';
+  return affordance === 'record' || affordance === 'approval' || affordance === 'closed';
 }
 
 /**
@@ -313,7 +315,7 @@ export function closedForRecord(affordance: ClosedFormAffordance | undefined): b
  *
  * It is {@link managedModeLocked}, the very predicate {@link gateFormFields}
  * disables every drawn field on, read for its reason: `create` for a create
- * form, `edit` for an edit form, and `record` / `approval` for an edit form
+ * form, `edit` for an edit form, and `record` / `approval` / `closed` for an edit form
  * whose own row refuses the update (the reason the scoped `check` gave). The
  * locked form's notice
  * (`ClosedAffordanceNotice`) and the wizard's navigation gate read THIS, not a
