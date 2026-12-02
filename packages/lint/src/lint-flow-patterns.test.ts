@@ -1055,8 +1055,12 @@ describe('flow-branch-label-unmatched (#4414)', () => {
 });
 
 describe('flow-decision-unconditional-branch (#4414)', () => {
-  // The actual hole: `e_no` has no condition and no `isDefault`, so it is
-  // traversed on every pass — the abort screen AND the wizard behind it.
+  // The actual hole: `e_no` has no condition and no `isDefault`, so the
+  // decision does not exclude it: the engine takes it AFTER `e_yes`'s branch,
+  // not instead of it — the abort step AND then the wizard behind it. (With
+  // `abort` a `screen`, as in this fixture, the run parks there and `e_no` is
+  // never taken, which the flow schema refuses; the rule reads the edges only
+  // and reports either way.)
   it('flags an unconditional out-edge alongside a guarded one', () => {
     const fnds = lintFlowPatterns(guardFlow()).filter(
       (f) => f.rule === FLOW_DECISION_UNCONDITIONAL_BRANCH,
