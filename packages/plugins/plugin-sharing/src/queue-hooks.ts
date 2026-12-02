@@ -12,7 +12,17 @@
  * rule's target, an approver's value and a sharing recipient's value all carry
  * it verbatim. Authoring a queue in Setup is a plain data insert, so the guard
  * is a hook on the table rather than a check inside a service method nobody
- * calls. A declaration that arrives OVER an existing row (a package installed
+ * calls.
+ *
+ * The SHAPE of a `sys_queue` name is not judged here: `sys_queue` declares it
+ * as its `queue_name_shape` format rule (`objects/sys-queue.object.ts`), which
+ * the engine evaluates on every insert and update after the `beforeInsert` /
+ * `beforeUpdate` hooks and words in the caller's locale from the bundle's
+ * `_validations` entry. A hook refusal here would answer first, in English,
+ * so this guard steps aside for a string the rule will refuse, and for an
+ * absent name, which `required` refuses the same way. What only the runtime
+ * knows stays here: a declared queue's name, and a value that is not text at
+ * all. A declaration that arrives OVER an existing row (a package installed
  * after the organization authored the name) is not a write this guard sees: it
  * is reported at boot by {@link reportShadowedAuthoredQueues}, loudly, and the
  * declared queue answers for the name.
@@ -42,6 +52,7 @@ import type { FieldErrorCode } from '@objectstack/spec/api';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
+import { QUEUE_NAME_PATTERN } from './objects/sys-queue.object.js';
 import {
   QUEUE_ACTIVATION_TYPE,
   QUEUE_MEMBER_OBJECT,
@@ -56,7 +67,7 @@ export const QUEUE_GUARD_PACKAGE = 'plugin-sharing:queue-guard';
 /** Package id of the queue-recipient recompute hooks. */
 export const QUEUE_RECIPIENT_RECOMPUTE_PACKAGE = 'plugin-sharing:queue-recipient-recompute';
 
-const QUEUE_NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
+const QUEUE_NAME_RE = new RegExp(QUEUE_NAME_PATTERN);
 
 interface MinimalEngine {
   registerHook(
@@ -105,13 +116,18 @@ export function bindQueueGuards(engine: MinimalEngine, queues: Pick<OwnershipQue
     if (!isRecord(data)) return;
     if (!insert && !Object.prototype.hasOwnProperty.call(data, 'name')) return;
     const name = data.name;
-    if (typeof name !== 'string' || !QUEUE_NAME_PATTERN.test(name)) {
+    // Absent: `required` refuses it. A string of the wrong shape: the declared
+    // `queue_name_shape` rule refuses it. Both answer after this hook, in the
+    // caller's locale.
+    if (name === undefined || name === null || name === '') return;
+    if (typeof name !== 'string') {
       throw new QueueValidationError({
         field: 'name',
         code: 'invalid_format',
         message: `A queue name is a machine name — lowercase letters, digits and underscores, starting with a letter (got ${JSON.stringify(name)}). Records, assignment rules, approvals and sharing rules refer to the queue by it.`,
       });
     }
+    if (!QUEUE_NAME_RE.test(name)) return;
     if (queues.isDeclaredQueueName(name)) {
       throw new QueueValidationError({
         field: 'name',
@@ -128,7 +144,7 @@ export function bindQueueGuards(engine: MinimalEngine, queues: Pick<OwnershipQue
     if (!isRecord(data)) return;
     if (!insert && !Object.prototype.hasOwnProperty.call(data, 'queue')) return;
     const queue = data.queue;
-    if (typeof queue !== 'string' || !QUEUE_NAME_PATTERN.test(queue)) {
+    if (typeof queue !== 'string' || !QUEUE_NAME_RE.test(queue)) {
       throw new QueueValidationError({
         field: 'queue',
         code: 'invalid_format',

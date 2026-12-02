@@ -3,6 +3,15 @@
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 
 /**
+ * The shape of a queue's machine name: a lowercase letter, then lowercase
+ * letters, digits and underscores. The `queue_name_shape` rule judges a
+ * `sys_queue` row's `name` with it, and `queue-hooks.ts` judges a
+ * `sys_queue_member` row's `queue` with the same binding, so the two cannot
+ * drift.
+ */
+export const QUEUE_NAME_PATTERN = '^[a-z][a-z0-9_]*$';
+
+/**
  * sys_queue — an organization's own ownership queue (ADR-0142 D1).
  *
  * A queue is a named set of people that records of any `ownership: 'user'`
@@ -19,6 +28,18 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *
  * ⛔ Not the job queue. `sys_job_queue` and the `queue` kernel service are a
  * queue of WORK; this is a queue of PEOPLE.
+ *
+ * ## The display name first, the API name second
+ *
+ * A create form lists the fields in their declared order, so `label` (the
+ * name people read) is declared first and `name` second, labelled as the API
+ * name it is — the shape the platform's other name/label pairs take (the
+ * Console's object and field designers say "API Name"). The machine-name RULE
+ * is unchanged (ADR-0142 D1): its shape is the declared `queue_name_shape`
+ * rule below, so the refusal reads in the caller's language through the
+ * bundle's `_validations` entry, as `sys_work_calendar`'s `code` does; the
+ * one-namespace half (a declared queue's name) stays in `queue-hooks.ts`,
+ * because only the runtime registry can answer it.
  *
  * @namespace sys
  */
@@ -48,20 +69,20 @@ export const SysQueue = ObjectSchema.create({
   },
 
   fields: {
+    label: Field.text({
+      label: 'Display Label',
+      required: true,
+      maxLength: 200,
+      group: 'Identity',
+    }),
+
     name: Field.text({
-      label: 'Name',
+      label: 'API Name',
       required: true,
       maxLength: 100,
       description:
         'Identifies the queue everywhere it is used — on records, in assignment rules, approvals and sharing ' +
         'rules. Lowercase letters, digits and underscores only.',
-      group: 'Identity',
-    }),
-
-    label: Field.text({
-      label: 'Display Label',
-      required: true,
-      maxLength: 200,
       group: 'Identity',
     }),
 
@@ -71,6 +92,19 @@ export const SysQueue = ObjectSchema.create({
       group: 'Identity',
     }),
   },
+
+  validations: [
+    {
+      type: 'format',
+      name: 'queue_name_shape',
+      field: 'name',
+      regex: QUEUE_NAME_PATTERN,
+      severity: 'error',
+      message:
+        'The API name must start with a lowercase letter and use only lowercase letters, digits and underscores, ' +
+        'such as after_sales. Records, assignment rules, approvals and sharing rules refer to the queue by it.',
+    },
+  ],
 
   indexes: [
     { fields: ['name'], unique: 'organization' },
