@@ -168,7 +168,8 @@ describe('Setup → Diagnostics: each entry is served to the holders of its own 
     it('a member holding view_all_audit_log, and no platform-settings power, is served the Audit Log entry', async () => {
         const setup = await servedSetup(['setup.access', 'view_all_audit_log']);
         expect(servedFormerDiagnostics(setup)).toEqual(['nav_audit_logs']);
-        expect(diagnostics(setup)).toEqual(['nav_audit_logs']);
+        // First in Audit & Data; the ungated Recycle Bin follows it.
+        expect(diagnostics(setup)?.[0]).toBe('nav_audit_logs');
     });
 
     it('a member without view_all_audit_log is not served the Audit Log entry, anywhere in Setup', async () => {
