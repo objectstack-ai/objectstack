@@ -978,7 +978,7 @@ export async function runSetSsoGroupsClaim(
 // The edit bridge writes through the vendor's own `/sso/update-provider` (so
 // its provider-access check, plugin-auth's held-caller refusal and the domain
 // check run), from the flat fields the two `sys_sso_provider` edit actions
-// post. Measured on the installed `@better-auth/sso` 1.7.12: the vendor merges
+// post. Measured on the then-installed `@better-auth/sso` 1.7.12: the vendor merges
 // an update member by member (`mergeSAMLConfig` / `mergeOIDCConfig`:
 // `updates.X ?? current.X`; `idpMetadata` and `spMetadata` shallow-merged),
 // and replaces only `mapping` whole. So the bridge sends exactly the members
@@ -1268,7 +1268,7 @@ export async function runSsoProviderDeleteImpact(
 // ── The attribute mapping (who a sign-in resolves to) ───────────────────────
 //
 // `@better-auth/sso` reads the user's email and name off the IdP's answer
-// through the provider's own `mapping` (measured on 1.7.12, `dist/index.mjs`):
+// through the provider's own `mapping` (measured on the then-installed 1.7.12, `dist/index.mjs`):
 //
 //  - SAML: email = attribute `mapping.email` (default `email`), else the
 //    NameID; name = `mapping.firstName` (default `givenName`) + `mapping.lastName`

@@ -35,7 +35,7 @@
  * card): an account keyed on a NameID is still found by the email a sign-in
  * resolves to, the way any account is.
  *
- * ## How it reaches the vendor (measured on `@better-auth/sso` 1.7.12)
+ * ## How it reaches the vendor (measured on the then-installed `@better-auth/sso` 1.7.12)
  *
  * The vendor's SAML mapping has no member for the account key (its
  * `samlMappingSchema` is strict: `email`, `emailVerified`, `name`,

@@ -32,6 +32,14 @@
  *  2. `updateMemberRole` — `const isUpdatingCreator =
  *                       toBeUpdatedMember.role.split(",").includes(creatorRole);` (`:288`)
  *  3. `organization/leave` — `if (member.role.split(",").includes(creatorRole))`   (`:420`)
+ *
+ * Re-read 2026-12-02 out of better-auth 1.7.29: all three branches now read the
+ * column through the vendor's `parseRoleList` (`plugins/organization/roles.mjs`:
+ * split on commas, trim each name, drop empty ones) — `:192`, `:286` and `:418`.
+ * So upstream closed the WHITESPACE half of the disagreement; the CASE half is
+ * still open (no lower-casing anywhere), and the canonicalisation still closes
+ * it. The predicate is now assembled from the vendor's `parseRoleList` source
+ * plus the branch's own call, both extracted from the installed files.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -89,14 +97,29 @@ const require_ = createRequire(join(PKG, 'probe.js'));
 const VENDOR_DIST = dirname(require_.resolve('better-auth'));
 const CRUD_MEMBERS = join(VENDOR_DIST, 'plugins', 'organization', 'routes', 'crud-members.mjs');
 const VENDOR_SOURCE = readFileSync(CRUD_MEMBERS, 'utf8');
+const ROLES_FILE = join(VENDOR_DIST, 'plugins', 'organization', 'roles.mjs');
+const ROLES_SOURCE = readFileSync(ROLES_FILE, 'utf8');
+
+/** The vendor's `parseRoleList` function, as source text, out of the installed file. */
+const PARSE_ROLE_LIST_SOURCE = (() => {
+  const match = ROLES_SOURCE.match(/function parseRoleList\(roles\) \{[\s\S]*?\n\}/);
+  if (!match) {
+    throw new Error(
+      `[#8317] could not find parseRoleList in ${ROLES_FILE}. better-auth changed how the ` +
+        `organization plugin reads a role column — re-read it and update this extraction.`,
+    );
+  }
+  return match[0];
+})();
 
 interface VendorBranch {
   /** The route whose owner-test this is. */
   branch: string;
   /**
-   * Matches the branch's owner-test in the vendor source. Capture groups
-   * concatenate, after a leading `role`, into a JS expression over one role
-   * value — so the predicate under test is assembled from vendor BYTES.
+   * Matches the branch's owner-test in the vendor source. Group 1 is the
+   * function the branch reads the column through and group 2 the test applied
+   * to its result; they assemble, around `role`, into a JS expression over one
+   * role value — so the predicate under test is assembled from vendor BYTES.
    */
   pattern: RegExp;
 }
@@ -104,18 +127,18 @@ interface VendorBranch {
 const VENDOR_BRANCHES: readonly VendorBranch[] = [
   {
     branch: 'removeMember — only an owner may remove an owner',
-    // `const roles = toBeRemovedMember.role.split(",");` … `if (roles.includes(creatorRole)) {`
+    // `const roles = parseRoleList(toBeRemovedMember.role);` … `if (roles.includes(creatorRole)) {`
     pattern:
-      /const roles = toBeRemovedMember\.role(\.split\(","\));[\s\S]{0,200}?if \(roles(\.includes\(creatorRole\))\)/,
+      /const roles = (parseRoleList)\(toBeRemovedMember\.role\);[\s\S]{0,200}?if \(roles(\.includes\(creatorRole\))\)/,
   },
   {
     branch: 'updateMemberRole — creator protection',
     pattern:
-      /const isUpdatingCreator = toBeUpdatedMember\.role(\.split\(","\)\.includes\(creatorRole\));()/,
+      /const isUpdatingCreator = (parseRoleList)\(toBeUpdatedMember\.role\)(\.includes\(creatorRole\));/,
   },
   {
     branch: 'organization/leave — last-owner count',
-    pattern: /\n\tif \(member\.role(\.split\(","\)\.includes\(creatorRole\))\) \{()/,
+    pattern: /\n\tif \((parseRoleList)\(member\.role\)(\.includes\(creatorRole\))\) \{/,
   },
 ];
 
@@ -144,8 +167,8 @@ function vendorOwnerTest(branch: VendorBranch): (role: unknown, creatorRole: str
         `it must identify exactly one branch.`,
     );
   }
-  const expression = `role${match[1] ?? ''}${match[2] ?? ''}`;
-  return new Function('role', 'creatorRole', `return ${expression};`) as (
+  const expression = `${match[1]}(role)${match[2]}`;
+  return new Function('role', 'creatorRole', `${PARSE_ROLE_LIST_SOURCE}\nreturn ${expression};`) as (
     role: unknown,
     creatorRole: string,
   ) => boolean;
@@ -164,20 +187,36 @@ describe('#8317 — the vendor predicates this card is about', () => {
     }
   });
 
-  it('still reads the column raw — no trim, no lower-case (the defect itself)', () => {
+  it('trims each role name but still does not lower-case it (the defect that remains)', () => {
     for (const branch of VENDOR_BRANCHES) {
       const source = VENDOR_SOURCE.match(branch.pattern)?.[0] ?? '';
-      expect(source, branch.branch).toContain('split(",")');
+      expect(source, branch.branch).toContain('parseRoleList(');
       expect(source.toLowerCase(), branch.branch).not.toContain('tolowercase');
     }
+    expect(PARSE_ROLE_LIST_SOURCE).toContain('.trim()');
+    expect(PARSE_ROLE_LIST_SOURCE.toLowerCase()).not.toContain('tolowercase');
   });
 });
 
 /** The spellings that produce the inversion, and the canonical one. */
 const NON_CANONICAL = ['Owner', ' owner', 'OWNER', 'owner ', ' Owner '] as const;
+/** The ones that still invert on better-auth 1.7.29: a case difference. */
+const CASE_VARIANTS = ['Owner', 'OWNER', ' Owner '] as const;
+/** The ones better-auth 1.7.29 closed itself: padding only, read through `parseRoleList`. */
+const PADDING_ONLY = [' owner', 'owner '] as const;
 
 describe('#8317 — the inversion, reproduced against the real vendor predicates', () => {
-  it.each([...NON_CANONICAL])(
+  it.each([...PADDING_ONLY])(
+    'stored %o: since better-auth 1.7.29 both sides already read an owner (the vendor trims)',
+    (stored) => {
+      expect(orgRoleGrade(stored)).toBe(3);
+      for (const branch of VENDOR_BRANCHES) {
+        expect(vendorOwnerTest(branch)(stored, CREATOR_ROLE), branch.branch).toBe(true);
+      }
+    },
+  );
+
+  it.each([...CASE_VARIANTS])(
     'stored %o: our ladder says owner, all three vendor branches say plain member',
     (stored) => {
       // ObjectStack's side — the #5942 grade ladder.
@@ -544,17 +583,18 @@ describe('#8317 — the one-off convergent pass', () => {
 // ---------------------------------------------------------------------------
 
 describe('#8317 keeps #8289 decoupled', () => {
-  it('leaves the remove-member guard reproducing the vendor asymmetry byte-for-byte', () => {
-    // #8289's guard splits the TARGET's roles without `trim()` and the
-    // CALLER's with it, on purpose, so its refusal set is the vendor's. This
-    // card does not correct it: after canonicalisation the two populations
-    // agree by construction, which is the point. If someone "cleans it up",
-    // this pin says so.
-    expect(targetCarriesCreatorRole(' owner', 'owner')).toBe(false);
+  it("keeps the remove-member guard's role reading equal to the vendor's, value for value", () => {
+    // #8289's guard must refuse exactly what the vendor refuses. Up to 1.7.12
+    // that meant copying an asymmetry (the TARGET split without `trim()`, the
+    // CALLER with it).
+    // Since better-auth 1.7.29 the vendor reads BOTH sides through
+    // `parseRoleList`, so the guard does too: a padded owner is an owner on
+    // either side. The loop below is what keeps the guard equal to the vendor.
+    expect(targetCarriesCreatorRole(' owner', 'owner')).toBe(true);
     expect(callerCarriesCreatorRole(' owner', 'owner')).toBe(true);
     // …and the guard's target half still matches the vendor's, value for value.
     const vendorRemoveMember = vendorOwnerTest(VENDOR_BRANCHES[0]);
-    for (const stored of ['owner', 'Owner', ' owner', 'owner,admin', 'member']) {
+    for (const stored of ['owner', 'Owner', ' owner', 'owner ', 'owner,admin', 'admin, owner', 'owner,', 'member']) {
       expect(targetCarriesCreatorRole(stored, 'owner'), stored).toBe(
         vendorRemoveMember(stored, 'owner'),
       );

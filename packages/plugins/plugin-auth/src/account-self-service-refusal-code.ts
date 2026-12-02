@@ -7,7 +7,7 @@
  * ## The defect, at the seam
  *
  * better-auth (`dist/api/routes/update-user.mjs`, measured against the
- * installed `1.7.12`) refuses three conditions on these two doors with
+ * then-installed `1.7.12`) refuses three conditions on these two doors with
  * `APIError.fromStatus("BAD_REQUEST", { message })` — a message and no `code`:
  *
  *     POST /change-email  {"newEmail": <the caller's own address>}

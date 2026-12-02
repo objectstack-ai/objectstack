@@ -92,6 +92,7 @@
 
 import type { StandardErrorCode } from '@objectstack/spec/api';
 import { DIRECTORY_MANAGED_SOURCE } from './scim-identity-source.js';
+import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers.js';
 
 /**
  * The ADR-0112 code every SSO-only refusal carries: the cloud-managed
@@ -297,7 +298,7 @@ export async function resolveResetDoorUserId(
     const phoneNumber = ctx.body?.phoneNumber;
     const otp = ctx.body?.otp;
     if (typeof phoneNumber !== 'string' || !phoneNumber || typeof otp !== 'string' || !otp) return none;
-    const row = await internal.findVerificationValue(`${phoneNumber}-request-password-reset`);
+    const row = await internal.findVerificationValue(phoneResetCodeIdentifier(phoneNumber));
     if (!isLive(row) || typeof row?.value !== 'string') return none;
     const [stored, rawAttempts] = row.value.split(':');
     const attempts = Number(rawAttempts ?? 0);

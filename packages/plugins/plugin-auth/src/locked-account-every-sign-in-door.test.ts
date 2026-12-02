@@ -928,10 +928,13 @@ describe('where the endpoint context does not reach the database hooks (the WebC
 });
 
 describe('the address-change confirmation opened without a session', () => {
-  const confirmationUrl = async () => {
+  const confirmationUrl = async (userId: string) => {
     const { createEmailVerificationToken } = await import('better-auth/api');
+    // better-auth 1.7.29 binds a change-email token to its account (`userId`)
+    // and refuses one without it as INVALID_TOKEN, as `/change-email` mints it.
     const token = await createEmailVerificationToken(SECRET, PLAIN.email, 'plain-moved@example.com', 3600, {
       requestType: 'change-email-verification',
+      userId,
     });
     return `/verify-email?token=${token}`;
   };
@@ -942,20 +945,21 @@ describe('the address-change confirmation opened without a session', () => {
     const reference = await passwordSignInAnswer(rig, PLAIN.email);
     const rowsBefore = rig.sessionRows(rig.plainId);
 
-    const res = await rig.get(await confirmationUrl());
+    const res = await rig.get(await confirmationUrl(rig.plainId));
 
     expect(await answerOf(res)).toEqual(reference);
     expect(rig.sessionRows(rig.plainId), 'no session row was written').toBe(rowsBefore);
     expect(rig.userRow(PLAIN.email).email).toBe(PLAIN.email);
   }, 60_000);
 
-  it('CONTROL: an unlocked account confirms the change and is signed in', async () => {
+  it('CONTROL: an unlocked account confirms the change; since better-auth 1.7.29 the link signs nobody in', async () => {
     const rig = await arrange();
     const rowsBefore = rig.sessionRows(rig.plainId);
 
-    const res = await rig.get(await confirmationUrl());
+    const res = await rig.get(await confirmationUrl(rig.plainId));
 
     expect(res.status, await res.clone().text()).toBe(200);
-    expect(rig.sessionRows(rig.plainId)).toBe(rowsBefore + 1);
+    expect(rig.userRow('plain-moved@example.com')?.email).toBe('plain-moved@example.com');
+    expect(rig.sessionRows(rig.plainId)).toBe(rowsBefore);
   }, 60_000);
 });

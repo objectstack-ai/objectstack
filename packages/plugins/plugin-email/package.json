@@ -31,7 +31,7 @@
     "@objectstack/objectql": "workspace:*",
     "@objectstack/platform-objects": "workspace:*",
     "@objectstack/spec": "workspace:*",
-    "nodemailer": "^10.1.4"
+    "nodemailer": "^10.6.2"
   },
   "devDependencies": {
     "@objectstack/driver-sql": "workspace:*",

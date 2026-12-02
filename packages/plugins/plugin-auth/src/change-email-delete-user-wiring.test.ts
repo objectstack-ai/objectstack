@@ -37,6 +37,8 @@ import type { IEmailService, SendEmailResult, SendTemplateInput } from '@objects
 import { AuthManager } from './auth-manager';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import { CREDENTIALS_NAME_DIFFERENT_ACCOUNTS_CODE } from './one-account-per-request';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Harness
@@ -267,7 +269,7 @@ describe('#7735 — POST /change-email is wired, and confirmed by email', () => 
     expect(userRows(engine).map((r) => r.email)).toEqual(['before@example.com']);
   });
 
-  it('applies the change when the emailed link is followed, and marks the new address verified', async () => {
+  it('applies the change when the emailed link is followed; from an unverified address the new one stays unverified', async () => {
     const engine = createMemoryEngine();
     const email = createRecordingEmailService();
     const manager = makeManager(engine, email.service);
@@ -295,7 +297,11 @@ describe('#7735 — POST /change-email is wired, and confirmed by email', () => 
 
     const user = userRows(engine)[0]!;
     expect(user.email).toBe('new@example.com');
-    expect(user.email_verified).toBeTruthy();
+    // better-auth 1.7.29: a change-email link verifies the new address only
+    // when the address being left was verified ("it verifies the new email
+    // only if the current one was verified", vendor changelog). This account
+    // started unverified, so the new address is unverified too.
+    expect(user.email_verified).toBeFalsy();
   });
 
   it('without an email transport it refuses for the HONEST reason, not CHANGE_EMAIL_DISABLED', async () => {
@@ -437,7 +443,8 @@ describe('#8019 — change-email notifies the previous address without gating on
     const applied = await manager.handleRequest(new Request(verificationUrl!, { headers: { cookie } }));
     expect([200, 302]).toContain(applied.status);
     expect(userRows(engine)[0]!.email).toBe('new@example.com');
-    expect(userRows(engine)[0]!.email_verified).toBeTruthy();
+    // Unverified before, unverified after (better-auth 1.7.29, see above).
+    expect(userRows(engine)[0]!.email_verified).toBeFalsy();
   });
 
   it('a notice that CANNOT be delivered still does not block the change', async () => {

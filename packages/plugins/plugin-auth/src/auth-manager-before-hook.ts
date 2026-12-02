@@ -99,6 +99,9 @@ import { refuseSsoDiscoveryHostNotPublic, ssoDiscoveryCompanionContext } from '.
 import { declareSsoDiscoveryReadsOf, judgeSsoDiscoveryUrl } from './sso-discovery-egress.js';
 import { snapshotRoleChangeGrants, UPDATE_MEMBER_ROLE_PATH } from './role-change-granted-set.js';
 import { refuseVisitorResendWithoutLiveTransport } from './visitor-verification-resend.js';
+import { refuseBlankInvitationRoleAtTheDoor } from './invite-role-not-found-code.js';
+import { refuseChangeEmailLinkForLockedAccount } from './change-email-link-lockout.js';
+import { refuseSessionlessChangeEmailLinkForSecondFactor } from './change-email-link-second-factor.js';
 
 /**
  * Every client an `/oauth2/authorize` request names, for the ADR-0069 D5.1
@@ -278,6 +281,13 @@ export async function globalBeforeHook(
   // the endpoint context does not reach the database hooks. Lockout on only;
   // see `auth-manager-sign-in-lockout.ts`.
   await recordLockoutRequest.call(this, ctx);
+  // ADR-0069 D2: a change-email link no longer opens a session (better-auth
+  // 1.7.29), so a locked account's link is refused here instead of at
+  // session creation (`change-email-link-lockout.ts`).
+  await refuseChangeEmailLinkForLockedAccount.call(this, ctx);
+  // The same link opened with no session no longer meets the second-factor
+  // challenge; an enrolled account is asked to sign in first.
+  await refuseSessionlessChangeEmailLinkForSecondFactor.call(this, ctx);
 
   // ── A credential change ends access issued before it ──────────
   // An email-change link, a verification link that signs its holder in and
@@ -895,7 +905,7 @@ export async function globalBeforeHook(
     // reason the audience refusal above is — and STRICTLY after it.
     //
     // Same shield, its other arm. `shouldReturnGenericDuplicateResponse`
-    // (better-auth 1.7.12 sign-up.mjs:155) is on whenever
+    // (the then-installed better-auth 1.7.12 sign-up.mjs:155) is on whenever
     // `requireEmailVerification` is on OR `autoSignIn === false`, and it
     // guards TWO sites: the 403 catch at :227 (what the audience block
     // above steps around) and the duplicate pre-check at :192–204. On
@@ -980,6 +990,12 @@ export async function globalBeforeHook(
       code: CLOUD_MANAGED_REFUSAL_CODE,
     });
   }
+
+  // ── #29158: a blank invitation role, refused on the raw body ──
+  // better-auth 1.7.29 normalizes the role list before
+  // `beforeCreateInvitation` sees it, so the blank-entry refusal is asked
+  // here, ahead of that normalization (`invite-role-not-found-code.ts`).
+  await refuseBlankInvitationRoleAtTheDoor(ctx);
 
   // ── #27862: read the member's org-admin grants before a role change ──
   // The after hook compares them with what the change left held and names

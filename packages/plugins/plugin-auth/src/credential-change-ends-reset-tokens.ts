@@ -24,7 +24,7 @@
  *  - the emailed link, `/request-password-reset`: a row keyed
  *    `reset-password:TOKEN` whose value is the user's id;
  *  - the texted code, `/phone-number/request-password-reset`: the row keyed
- *    `PHONE-request-password-reset` for the phone number the user holds — the
+ *    `phone-number-reset-PHONE` (`vendor-phone-code-identifiers.ts`) for the phone number the user holds — the
  *    reset door finds its user by that number.
  *
  * Both are matched as the vendor stores them, with a plain identifier. A
@@ -88,12 +88,11 @@
 
 import { SystemObjectName } from '@objectstack/spec/system';
 import { reattachInternalFieldsOnRead, type InternalFieldResolvingEngine } from './internal-field-readback.js';
+import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers.js';
 
 /** The identifier prefix of an emailed reset link's row (better-auth `/request-password-reset`). */
 export const RESET_LINK_IDENTIFIER_PREFIX = 'reset-password:';
 
-/** The identifier suffix of a texted reset code's row, after the phone number. */
-export const RESET_CODE_IDENTIFIER_SUFFIX = '-request-password-reset';
 
 /** better-auth's cache key prefix for a verification value in `secondaryStorage`. */
 const CACHE_KEY_PREFIX = 'verification:';
@@ -164,7 +163,7 @@ export async function endOutstandingResetTokens(
     fields: ['id', 'phone_number'],
   })) as { phone_number?: unknown } | null;
   const phone = typeof user?.phone_number === 'string' && user.phone_number.length > 0 ? user.phone_number : undefined;
-  const codeIdentifier = phone ? `${phone}${RESET_CODE_IDENTIFIER_SUFFIX}` : undefined;
+  const codeIdentifier = phone ? phoneResetCodeIdentifier(phone) : undefined;
 
   const cacheKeys: string[] = [];
   if (options.cache) {

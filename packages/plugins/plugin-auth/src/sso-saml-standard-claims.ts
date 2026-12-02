@@ -33,7 +33,7 @@
  * the first one made (and is judged by the platform's linking rules there,
  * `implicit-account-linking.ts`), instead of making another account.
  *
- * ## How it reaches the vendor (measured on `@better-auth/sso` 1.7.12)
+ * ## How it reaches the vendor (measured on the then-installed `@better-auth/sso` 1.7.12)
  *
  * The vendor reads ONE attribute name per member (`attr(mapping.email ||
  * "email") || extract.nameID`) off the provider's `samlConfig.mapping`, which
