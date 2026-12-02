@@ -158,8 +158,10 @@ const stripKeys = (
  * carriers — a relationship field's `inlineColumns`
  * ({@link fieldColumnListsCanonicalized}) and a form view's `subforms[].columns`
  * ({@link formViewSubformColumnsCanonicalized}) — so the two conversions cannot
- * drift on what they rewrite, as the two carriers cannot on what they accept
- * (both reference `InlineGridColumnSchema`).
+ * drift on what they rewrite, as the two carriers could not on what they
+ * accepted (both referenced `InlineGridColumnSchema` until protocol 19 retired
+ * the form's `subforms`, ADR-0049; the protocol-19 `form-view-subforms-removed`
+ * now deletes the list the form-view entry respells).
  *
  * `{ field: 'x' }` → `{ name: 'x' }`, every other key kept. An entry already
  * carrying `name` is left alone — rewriting a live key on the strength of a

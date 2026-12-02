@@ -20,7 +20,7 @@ import { type Dict, isDict, respellInlineGridColumns } from '../shared.js';
  * half of the #20901 closure of the form-view carrier (protocol 18).
  *
  * `FormViewSchema.subforms[].columns` was `z.array(z.any())` through 17.5.0 and
- * now references `InlineGridColumnSchema`, whose alias table refuses `field`
+ * at protocol 18 referenced `InlineGridColumnSchema`, whose alias table refuses `field`
  * with a prescription naming `name`. That is the break a relationship field's
  * `inlineColumns` took in #9227, and the respelling is the same one: it runs
  * through {@link respellInlineGridColumns}, shared with
@@ -40,7 +40,10 @@ import { type Dict, isDict, respellInlineGridColumns } from '../shared.js';
  * stored-row seam wraps a `view` row as `{ views: [row] }` in any of those
  * spellings — and the assembled-manifest `viewItems` channel
  * ({@link ASSEMBLED_VIEW_ITEMS_KEY}) carries the last two. A list payload is
- * never judged. `FormViewSchema` is the only schema that declares `subforms`.
+ * never judged. At protocol 18 `FormViewSchema` was the only schema that
+ * declared `subforms`. Protocol 19 retired the key (ADR-0049): the parse
+ * refuses it, and `form-view-subforms-removed` deletes the list this entry
+ * respells, so a replay from 17 respells a column and then drops it.
  *
  * `retiredFromLoadPath`: the parse refuses `field` with the prescription, so a
  * live author is taught rather than rewritten. The entry exists so stored rows
