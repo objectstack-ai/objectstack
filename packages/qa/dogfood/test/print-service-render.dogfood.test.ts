@@ -3,8 +3,8 @@
 // The print service end to end, on a real showcase boot: `PrintServicePlugin`
 // mints a session for the requesting user (`IAuthService.mintPrincipalSession`),
 // headless Chromium loads the REAL console with only that session, prints the
-// invoice's print page, and the PDF is archived on the invoice as the requester
-// — on BOTH placements:
+// invoice's print page, and the PDF is handed back to the requester, with
+// nothing stored — on BOTH placements:
 //
 //  - **local** — `chromiumPath`, the plugin launches the executable;
 //  - **remote** — `browserEndpoint`: this test spawns the same executable with
@@ -14,10 +14,9 @@
 // Per placement it pins:
 //  - the console booted under the requester, never the system (every
 //    `get-session` the browser made answered the requester);
-//  - a real PDF archived as one `sys_attachment` on the invoice, with
-//    `sys_file.owner_id` and `sys_attachment.uploaded_by` the requester;
+//  - a real PDF handed back, and no `sys_attachment` written on the invoice;
 //  - the minted session gone after the print — after a success and after a
-//    forced failure (the archive's byte store refusing after the render);
+//    forced failure (a render whose page never loads);
 //  - the minted cookie in no refusal message;
 //  - a project printed on a print page that is NOT its object's default record
 //    page (the brief of `print-named-page.fixture.ts`, saved through the
@@ -40,7 +39,7 @@ import { fileURLToPath } from 'node:url';
 import type { VerifyStack } from '@objectstack/verify';
 import { StorageServicePlugin } from '@objectstack/service-storage';
 import { AuditPlugin } from '@objectstack/plugin-audit';
-import type { IAuthService, IDataEngine, IStorageService, PrincipalSession } from '@objectstack/spec/contracts';
+import type { IAuthService, IDataEngine, PrincipalSession } from '@objectstack/spec/contracts';
 import { bootShowcase } from './showcase-boot.js';
 import { PROJECT_BRIEF_PAGE } from './print-named-page.fixture.js';
 import { createConsoleStaticPlugin } from '../../../cli/src/utils/console.js';
@@ -139,6 +138,8 @@ for (const placement of ['local', 'remote'] as const) {
     const sessionUsers: Array<string | null> = [];
     /** Each session the plugin minted: its cookie, captured to prove it is gone afterwards. Never printed. */
     const minted: Array<PrincipalSession['cookie']> = [];
+    /** While set, the door the browser reaches drops every connection: the render fails at its first load. */
+    let dropConnections = false;
 
     beforeAll(async () => {
       const port = await freePort();
@@ -158,6 +159,10 @@ for (const placement of ['local', 'remote'] as const) {
       // The real HTTP door the browser reaches: every request handed to the
       // booted stack as it arrives, every answer handed back as it is.
       server = createServer(async (req, res) => {
+        if (dropConnections) {
+          req.socket.destroy();
+          return;
+        }
         const chunks: Buffer[] = [];
         for await (const c of req) chunks.push(c as Buffer);
         const headers: Record<string, string> = {};
@@ -225,26 +230,23 @@ for (const placement of ['local', 'remote'] as const) {
       expect(print.status()).toMatchObject({ state: 'ready', placement });
     });
 
-    it('prints the invoice through the real console as the requester, archives it as theirs, and the session is gone', async () => {
+    it('prints the invoice through the real console as the requester, hands the PDF back, stores nothing, and the session is gone', async () => {
       const token = await stack.signIn();
       const ctx = await stack.contextFor(token);
       const invoice = await newInvoice(`INV-RENDER-${placement}`, 'admin@objectos.ai');
       sessionUsers.length = 0;
       minted.length = 0;
 
-      const out = await print.printRecordToFile({ app: APP, object: 'showcase_invoice', recordId: invoice, page: PAGE }, ctx);
+      const out = await print.printRecordToPdf({ app: APP, object: 'showcase_invoice', recordId: invoice, page: PAGE }, ctx);
 
       // The console booted under the requester, and only them.
       expect(sessionUsers.length).toBeGreaterThan(0);
       expect(new Set(sessionUsers)).toEqual(new Set([ctx.userId]));
-      // A real PDF, archived on the invoice as the requester's.
-      const file = await ql.findOne('sys_file', { where: { id: out.fileId } }, { context: SYS });
-      const attachment = await ql.findOne('sys_attachment', { where: { id: out.attachmentId } }, { context: SYS });
-      expect(file).toMatchObject({ status: 'committed', mime_type: 'application/pdf', owner_id: ctx.userId });
-      expect(attachment).toMatchObject({ parent_object: 'showcase_invoice', parent_id: invoice, file_id: out.fileId, uploaded_by: ctx.userId });
-      const bytes = await stack.kernel.getService<IStorageService>('storage').download(String(file!.key));
-      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
-      expect(bytes.byteLength).toBe(out.size);
+      // A real PDF, handed back; nothing stored on the invoice.
+      expect(Buffer.from(out.pdf).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(out.pdf.byteLength).toBe(out.size);
+      expect(out.contentType).toBe('application/pdf');
+      expect(await ql.find('sys_attachment', { where: { parent_id: invoice } }, { context: SYS })).toEqual([]);
       // The minted session is gone.
       expect(minted).toHaveLength(1);
       expect(await opensASession(minted[0]!)).toEqual([401, 'UNAUTHENTICATED']);
@@ -258,38 +260,33 @@ for (const placement of ['local', 'remote'] as const) {
       sessionUsers.length = 0;
       minted.length = 0;
 
-      const out = await print.printRecordToFile(
+      const out = await print.printRecordToPdf(
         { app: APP, object: 'showcase_project', recordId: projectId, page: PROJECT_BRIEF_PAGE.name },
         ctx,
       );
 
       expect(new Set(sessionUsers)).toEqual(new Set([ctx.userId]));
-      const file = await ql.findOne('sys_file', { where: { id: out.fileId } }, { context: SYS });
-      const attachment = await ql.findOne('sys_attachment', { where: { id: out.attachmentId } }, { context: SYS });
-      expect(file).toMatchObject({ status: 'committed', mime_type: 'application/pdf', owner_id: ctx.userId });
-      expect(attachment).toMatchObject({ parent_object: 'showcase_project', parent_id: projectId, uploaded_by: ctx.userId });
-      const bytes = await stack.kernel.getService<IStorageService>('storage').download(String(file!.key));
-      expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(Buffer.from(out.pdf).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(await ql.find('sys_attachment', { where: { parent_id: projectId } }, { context: SYS })).toEqual([]);
       expect(minted).toHaveLength(1);
       expect(await opensASession(minted[0]!)).toEqual([401, 'UNAUTHENTICATED']);
     }, 120_000);
 
-    it('a print that fails after the render still revokes the session, stores nothing, and names no credential', async () => {
+    it('a print whose render fails still revokes the session, stores nothing, and names no credential', async () => {
       const token = await stack.signIn();
       const ctx = await stack.contextFor(token);
       const invoice = await newInvoice(`INV-RENDER-FAIL-${placement}`, 'admin@objectos.ai');
       minted.length = 0;
-      // Force the failure after the render: the archive's byte store refuses the upload once.
-      const storage = stack.kernel.getService<IStorageService>('storage');
-      const upload = storage.upload.bind(storage);
-      storage.upload = async () => {
-        storage.upload = upload;
-        throw new Error('forced byte-store failure');
-      };
+      // Force the render to fail: the door the browser loads the console from drops every connection.
+      dropConnections = true;
+      let r: Refusal;
+      try {
+        r = await refusalOf(print.printRecordToPdf({ app: APP, object: 'showcase_invoice', recordId: invoice, page: PAGE }, ctx));
+      } finally {
+        dropConnections = false;
+      }
 
-      const r = await refusalOf(print.printRecordToFile({ app: APP, object: 'showcase_invoice', recordId: invoice, page: PAGE }, ctx));
-
-      expect(r.message).toContain('forced byte-store failure');
+      expect(r.status, r.message).toBeGreaterThanOrEqual(500);
       expect(minted).toHaveLength(1);
       expect(r.message).not.toContain(minted[0]!.value);
       expect(await opensASession(minted[0]!)).toEqual([401, 'UNAUTHENTICATED']);

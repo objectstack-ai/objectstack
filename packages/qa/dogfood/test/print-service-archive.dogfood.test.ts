@@ -2,10 +2,13 @@
 //
 // The print service on a real showcase boot: `PrintServicePlugin` composed
 // explicitly beside the real storage and audit plugins, and its refusal chain
-// and archive judged by the REAL services a deployment composes — the
-// metadata service's pages and objects, the data engine's row-level security
-// read as the caller, and `file-attachments`' one writer of `sys_file` and
-// `sys_attachment`.
+// and its answer judged by the REAL services a deployment composes — the
+// metadata service's pages and objects, and the data engine's row-level
+// security read as the caller.
+//
+// A print hands the PDF back and stores nothing (the maintainer's
+// print-download ruling): the file-attachments service is composed here and
+// never written through, so `sys_file` and `sys_attachment` stay as they were.
 //
 // Two layers, on the same boot:
 //
@@ -13,25 +16,24 @@
 //    so, and a print is refused `503` after the principal check and before any
 //    page is read.
 //  - **The service over the real kernel services**, with the two parts that
-//    need a browser or the auth mint stood in by recording doubles: the page,
-//    record and files refusals in the ruled order, and a successful archive —
-//    the PDF lands as one committed `sys_file` and one `sys_attachment` on the
-//    invoice, in the caller's organization, with the session revoked after it.
-//    The engine itself is pinned against a real Chromium on both placements in
-//    `@objectstack/service-print`'s own suite; the console route it loads is
-//    the console's.
+//    need a browser or the auth mint stood in by recording doubles: the page
+//    and record refusals in the ruled order, and a successful print — the PDF
+//    handed back under the invoice's display name, with the session revoked
+//    after it, and no row written. The engine itself is pinned against a real
+//    Chromium on both placements in `@objectstack/service-print`'s own suite;
+//    the console route it loads is the console's.
 //
 // The boot keeps the showcase's own default profile, as `objectstack serve`
 // wires it, and the member holds the app's `showcase_contributor`. The showcase's print page is `showcase_invoice_document`, the invoice's
-// default record page; `showcase_invoice` declares `enable.files` for it, and
-// its select RLS (`owner == current_user.email`) is what hides another user's
-// invoice from a contributor.
+// default record page; its select RLS (`owner == current_user.email`) is what
+// hides another user's invoice from a contributor. The app's `showcase_auditor`
+// reads every invoice and edits none: read access is the whole permission a
+// print asks, so the auditor prints.
 //
 // A second member, `print-attacher`, holds the contributor's set plus the one
 // grant an app ships when it lets members attach files: `sys_attachment`
-// read and create, and nothing on `sys_file`. Their print archives as THEIR
-// write — the attachment names them — while `sys_file` stays unreadable to
-// them through the data engine.
+// read and create, and nothing on `sys_file`. Their print writes nothing
+// either: the grant is never used by a print.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -51,12 +53,7 @@ import {
   type IPrintService,
   type PrintEngine,
 } from '../../../services/service-print/src/print-service.js';
-import {
-  FILE_ATTACHMENT_SERVICE,
-  type IAuthService,
-  type IDataEngine,
-  type IFileAttachmentService,
-} from '@objectstack/spec/contracts';
+import type { IAuthService, IDataEngine } from '@objectstack/spec/contracts';
 
 const SYS = { isSystem: true } as const;
 const PAGE = 'showcase_invoice_document';
@@ -73,6 +70,14 @@ const attacherSet = PermissionSetSchema.parse({
 interface Refusal {
   code: unknown;
   status: unknown;
+}
+
+/** How many `sys_file` and `sys_attachment` rows exist: a print changes neither. */
+async function storedRows(ql: IDataEngine): Promise<{ files: number; attachments: number }> {
+  return {
+    files: (await ql.find('sys_file', {}, { context: SYS })).length,
+    attachments: (await ql.find('sys_attachment', {}, { context: SYS })).length,
+  };
 }
 
 async function refusalOf(p: Promise<unknown>): Promise<Refusal> {
@@ -163,7 +168,6 @@ describe('print service on a real showcase boot', () => {
       },
       driver: { placement: 'local', probe: async () => ({ version: 'stand-in' }), renderPdf },
       getEngine: () => stack.kernel.getService<PrintEngine>('objectql'),
-      getAttachments: () => stack.kernel.getService<IFileAttachmentService>(FILE_ATTACHMENT_SERVICE),
       getMinter: () => ({ mint }),
     });
     await service.probe();
@@ -192,11 +196,11 @@ describe('print service on a real showcase boot', () => {
 
     it('refuses a print 503 for a signed-in user, and 403 for the system context first', async () => {
       const ctx = await stack.contextFor(memberToken);
-      expect(await refusalOf(plugin.printRecordToFile(request(ownInvoice), ctx))).toEqual({
+      expect(await refusalOf(plugin.printRecordToPdf(request(ownInvoice), ctx))).toEqual({
         code: 'SERVICE_UNAVAILABLE',
         status: 503,
       });
-      expect(await refusalOf(plugin.printRecordToFile(request(ownInvoice), SYS))).toEqual({
+      expect(await refusalOf(plugin.printRecordToPdf(request(ownInvoice), SYS))).toEqual({
         code: 'PERMISSION_DENIED',
         status: 403,
       });
@@ -204,13 +208,13 @@ describe('print service on a real showcase boot', () => {
   });
 
   describe('the service over the real kernel services', () => {
-    it('is ready once the archive, metadata and data services are found', () => {
+    it('is ready once the metadata and data services are found', () => {
       expect(service.status()).toMatchObject({ state: 'ready' });
     });
 
     it('an unknown page: RESOURCE_NOT_FOUND / 404', async () => {
       const ctx = await stack.contextFor(memberToken);
-      expect(await refusalOf(service.printRecordToFile(request(ownInvoice, 'showcase_no_such_page'), ctx))).toEqual({
+      expect(await refusalOf(service.printRecordToPdf(request(ownInvoice, 'showcase_no_such_page'), ctx))).toEqual({
         code: 'RESOURCE_NOT_FOUND',
         status: 404,
       });
@@ -220,7 +224,7 @@ describe('print service on a real showcase boot', () => {
       const ctx = await stack.contextFor(memberToken);
       const [task] = await ql.find('showcase_task', { limit: 1 }, { context: SYS });
       expect(
-        await refusalOf(service.printRecordToFile(request(String(task.id), 'showcase_task_detail', 'showcase_task'), ctx)),
+        await refusalOf(service.printRecordToPdf(request(String(task.id), 'showcase_task_detail', 'showcase_task'), ctx)),
       ).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
     });
 
@@ -231,7 +235,7 @@ describe('print service on a real showcase boot', () => {
       expect(await ql.findOne('showcase_invoice', { where: { id: othersInvoice } }, { context: SYS })).not.toBeNull();
       mint.mockClear();
       renderPdf.mockClear();
-      expect(await refusalOf(service.printRecordToFile(request(othersInvoice), ctx))).toEqual({
+      expect(await refusalOf(service.printRecordToPdf(request(othersInvoice), ctx))).toEqual({
         code: 'RECORD_NOT_FOUND',
         status: 404,
       });
@@ -239,82 +243,64 @@ describe('print service on a real showcase boot', () => {
       expect(renderPdf).not.toHaveBeenCalled();
     });
 
-    it('a reader who can read the invoice but may not attach to it: refused with the archive’s own answer, before any mint or render', async () => {
+    it('a reader who can read the invoice but may not edit it prints it: read access is the whole permission', async () => {
       const ctx = await stack.contextFor(auditorToken);
-      // Control: the auditor really reads the invoice, so this is the attach rule and not the read.
+      // Controls: the auditor really reads the invoice, and really may not edit it.
       expect(await ql.findOne('showcase_invoice', { where: { id: ownInvoice } }, { context: ctx })).not.toBeNull();
+      // (the edit is refused or reaches no row: either way the invoice is unchanged).
+      await ql.update('showcase_invoice', { id: ownInvoice, name: 'INV-PRINT-OWN-EDITED' }, { context: ctx }).catch(() => undefined);
+      expect((await ql.findOne('showcase_invoice', { where: { id: ownInvoice } }, { context: SYS }))?.name).toBe('INV-PRINT-OWN');
+      const before = await storedRows(ql);
       mint.mockClear();
       renderPdf.mockClear();
-      // The auditor holds attachment create through the member baseline (the
-      // storage service's own set, `attachment-member-grant.ts`), so the
-      // insert passes the object grant and the attach rule answers: the
-      // auditor may read the invoice but not edit it. Asked before the render.
-      expect(await refusalOf(service.printRecordToFile(request(ownInvoice), ctx))).toEqual({
-        code: 'ATTACHMENT_PARENT_ACCESS',
-        status: 403,
-      });
-      expect(mint).not.toHaveBeenCalled();
-      expect(renderPdf).not.toHaveBeenCalled();
+      const out = await service.printRecordToPdf(request(ownInvoice), ctx);
+      expect(Buffer.from(out.pdf).equals(PDF)).toBe(true);
+      expect(out).toMatchObject({ size: PDF.byteLength, filename: 'INV-PRINT-OWN.pdf', contentType: 'application/pdf' });
+      expect(mint).toHaveBeenCalledWith(ctx, 60);
+      expect(renderPdf).toHaveBeenCalledTimes(1);
+      expect(await storedRows(ql)).toEqual(before);
     });
 
-    it('archives the PDF as one committed sys_file and one sys_attachment, both naming the requester', async () => {
+    it('hands the PDF back under the invoice’s display name and writes no sys_file and no sys_attachment', async () => {
       const ctx = await stack.contextFor(adminToken);
+      const before = await storedRows(ql);
       mint.mockClear();
       revoke.mockClear();
-      const out = await service.printRecordToFile(request(ownInvoice), ctx);
+      const out = await service.printRecordToPdf(request(ownInvoice), ctx);
       expect(mint).toHaveBeenCalledWith(ctx, 60);
       expect(renderPdf).toHaveBeenCalledWith(
         expect.objectContaining({ url: `http://127.0.0.1:1/_console/apps/showcase/showcase_invoice/record/${ownInvoice}` }),
       );
       expect(revoke).toHaveBeenCalledTimes(1);
       // No filename in the request: the PDF is named from the invoice's display name (ADR-0079), its number.
-      expect(out).toMatchObject({ size: PDF.byteLength, filename: 'INV-PRINT-OWN.pdf' });
-
-      const file = await ql.findOne('sys_file', { where: { id: out.fileId } }, { context: SYS });
-      expect(file).toMatchObject({ status: 'committed', mime_type: 'application/pdf', size: PDF.byteLength, scope: 'attachments' });
-      const attachment = await ql.findOne('sys_attachment', { where: { id: out.attachmentId } }, { context: SYS });
-      expect(attachment).toMatchObject({ parent_object: 'showcase_invoice', parent_id: ownInvoice, file_id: out.fileId });
-      // Attached AS THE CALLER: both rows name the requester.
-      expect(file!.owner_id).toBe(ctx.userId);
-      expect(attachment!.uploaded_by).toBe(ctx.userId);
+      expect(out).toMatchObject({ size: PDF.byteLength, filename: 'INV-PRINT-OWN.pdf', contentType: 'application/pdf' });
+      expect(Buffer.from(out.pdf).equals(PDF)).toBe(true);
+      expect(out).not.toHaveProperty('attachmentId');
+      expect(out).not.toHaveProperty('fileId');
+      expect(await storedRows(ql)).toEqual(before);
+      expect(
+        await ql.find('sys_attachment', { where: { parent_object: 'showcase_invoice', parent_id: ownInvoice } }, { context: SYS }),
+      ).toEqual([]);
     });
 
-    it('a second print of the same invoice carries the same name and is a second attachment: neither replaces the other', async () => {
+    it('two prints of the same invoice answer the same name and still write nothing', async () => {
       const ctx = await stack.contextFor(adminToken);
-      const first = await service.printRecordToFile(request(ownInvoice), ctx);
-      const second = await service.printRecordToFile(request(ownInvoice), ctx);
+      const before = await storedRows(ql);
+      const first = await service.printRecordToPdf(request(ownInvoice), ctx);
+      const second = await service.printRecordToPdf(request(ownInvoice), ctx);
       expect(second.filename).toBe(first.filename);
-      expect(second.fileId).not.toBe(first.fileId);
-      expect(second.attachmentId).not.toBe(first.attachmentId);
-      const named = await ql.find(
-        'sys_attachment',
-        { where: { parent_object: 'showcase_invoice', parent_id: ownInvoice, file_name: first.filename } },
-        { context: SYS },
-      );
-      const ids = named.map((row) => String(row.id));
-      expect(ids).toEqual(expect.arrayContaining([first.attachmentId, second.attachmentId]));
-      for (const fileId of [first.fileId, second.fileId]) {
-        expect(await ql.findOne('sys_file', { where: { id: fileId } }, { context: SYS })).toMatchObject({ status: 'committed' });
-      }
+      expect(await storedRows(ql)).toEqual(before);
     });
 
-    it('a member who may attach files archives their own invoice: the attachment is their write, and sys_file stays unreadable to them', async () => {
+    it('a member who may attach files prints their own invoice: the grant goes unused, nothing is written', async () => {
       const ctx = await stack.contextFor(attacherToken);
       // Preconditions: the member reads their invoice, and is refused a read of `sys_file`.
       expect(await ql.findOne('showcase_invoice', { where: { id: attacherInvoice } }, { context: ctx })).not.toBeNull();
       expect(await refusalOf(ql.find('sys_file', { limit: 1 }, { context: ctx }))).toEqual({ code: 'PERMISSION_DENIED', status: 403 });
-      const out = await service.printRecordToFile(request(attacherInvoice), ctx);
-      const file = await ql.findOne('sys_file', { where: { id: out.fileId } }, { context: SYS });
-      expect(file).toMatchObject({ status: 'committed', mime_type: 'application/pdf', scope: 'attachments', owner_id: ctx.userId });
-      const attachment = await ql.findOne('sys_attachment', { where: { id: out.attachmentId } }, { context: SYS });
-      expect(attachment).toMatchObject({
-        parent_object: 'showcase_invoice', parent_id: attacherInvoice, file_id: out.fileId, uploaded_by: ctx.userId,
-      });
-      // Still not readable after the archive: the print widened no read.
-      expect(await refusalOf(ql.findOne('sys_file', { where: { id: out.fileId } }, { context: ctx }))).toEqual({
-        code: 'PERMISSION_DENIED',
-        status: 403,
-      });
+      const before = await storedRows(ql);
+      const out = await service.printRecordToPdf(request(attacherInvoice), ctx);
+      expect(out.filename).toBe('INV-PRINT-ATTACHER.pdf');
+      expect(await storedRows(ql)).toEqual(before);
     });
 
     it('control: the same member’s own sys_attachment insert, naming a file they own and cannot read, is refused reference_not_found', async () => {
@@ -366,11 +352,10 @@ describe('print service on a real showcase boot', () => {
           },
         },
         getEngine: () => stack.kernel.getService<PrintEngine>('objectql'),
-        getAttachments: () => stack.kernel.getService<IFileAttachmentService>(FILE_ATTACHMENT_SERVICE),
         getMinter: () => minter,
       });
       await real.probe();
-      await real.printRecordToFile(request(ownInvoice), ctx);
+      await real.printRecordToPdf(request(ownInvoice), ctx);
       expect((duringRender as { user?: { id?: string } } | null)?.user?.id).toBe(ctx.userId);
       const after = await asSession(seenCookie!);
       expect([after.status, ((await after.json()) as { error?: { code?: string } }).error?.code]).toEqual([401, 'UNAUTHENTICATED']);
