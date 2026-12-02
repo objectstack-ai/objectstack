@@ -101,6 +101,14 @@ export function legacyOrganizationRowsRead(
     table: string,
     context?: unknown,
 ): { driver: unknown; options: { transaction?: unknown } } {
+    // A structural cast: nothing compiles against the engine's own `txStore`
+    // and `isClosedUnitHandle`. A rename there falls back to the read with no
+    // handle; the two SQLite pins of
+    // `packages/runtime/src/form-save-legacy-organization-transaction.integration.test.ts`
+    // ("a published form save into a pair completes while a legacy
+    // organization row is stored", "a form draft saved into a pair and then
+    // published completes with the organization column on disk") are what
+    // would time out.
     const e = engine as AmbientTransactionEngine | null | undefined;
     const driver = e?.getDriverForObject?.(table);
     const closed = (handle: unknown): boolean =>

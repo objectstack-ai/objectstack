@@ -8438,7 +8438,12 @@ export function expandViewContainer(object: string, container: any): ExpandedVie
 /** A served view item: a list (ADR-0159 D7). */
 export type ServedViewItem = ExpandedViewItem & { viewKind: 'list' };
 
-/** Whether an expanded or stored view item is one a `view` read serves: a list (ADR-0159 D7). */
+/**
+ * Whether an expanded or stored view body is one a `view` read serves
+ * (ADR-0159 D7): everything except a `viewKind: 'form'` item. A list passes,
+ * and so does a stored old-shape container, which carries no `viewKind` and is
+ * served by name as stored.
+ */
 export function isServedViewItem(item: unknown): boolean {
   return !!item && typeof item === 'object' && (item as { viewKind?: unknown }).viewKind !== 'form';
 }

@@ -389,14 +389,17 @@ function projectedServed(item: Record<string, unknown>, packageId: string | unde
 export type StoredShapeReading = 'major-19' | 'before-the-switch';
 
 /**
- * [ADR-0159 D7] The by-name `view` answer a `view` read serves: a list, or no
- * `item`, which both transports answer `404`: the answer of a name the served
- * `view` list does not hold (`servedViewList`, `protocol-meta-list-reads.ts`).
- * A stored old-shape form row at the name is not rewritten and not refused: it
- * is left out of this served answer alone, and every reader of stored forms
- * reads it raw ({@link storedViewRowHoldings}, `getViewItemsWithStoredForms`,
- * the layered read). A new envelope: the answer it came from may be a cached
- * one and is never mutated.
+ * [ADR-0159 D7] The by-name `view` answer a `view` read serves: every item
+ * but a `viewKind: 'form'` one ({@link isServedViewItem}), for which it
+ * answers no `item`, which both transports answer `404`: the answer of a name
+ * the served `view` list does not hold (`servedViewList`,
+ * `protocol-meta-list-reads.ts`). So a list passes, and so does a stored
+ * old-shape container, which is served by name as stored, its form members
+ * included. A stored `viewKind: 'form'` row at the name is not rewritten and
+ * not refused: it is left out of this served answer alone, and every reader
+ * of stored forms reads it raw ({@link storedViewRowHoldings},
+ * `getViewItemsWithStoredForms`, the layered read). A new envelope: the
+ * answer it came from may be a cached one and is never mutated.
  */
 export function servedViewItemAnswer<T>(answer: T): T {
     const item = (answer as { item?: unknown } | null | undefined)?.item;
