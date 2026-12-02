@@ -114,11 +114,20 @@ function heldSlug(body: Dict): string | undefined {
  * over-read only keeps a form (moved instead of deleted), while a missed
  * target would delete a form an action opens. An interpolated target names no
  * form statically and keeps none.
+ *
+ * Each object is walked once from the shallowest depth it is reached at, so a
+ * graph that refers back to itself (a boot definition's live `plugins[]`)
+ * costs one pass, and the targets found are exactly those within the depth
+ * bound.
  */
 function formActionTargets(stack: Dict): Set<string> {
   const out = new Set<string>();
+  const walkedAt = new WeakMap<object, number>();
   const walk = (value: unknown, depth: number): void => {
     if (depth > 40 || value === null || typeof value !== 'object') return;
+    const seen = walkedAt.get(value);
+    if (seen !== undefined && seen <= depth) return;
+    walkedAt.set(value, depth);
     if (Array.isArray(value)) {
       for (const v of value) walk(v, depth + 1);
       return;
