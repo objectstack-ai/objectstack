@@ -31,16 +31,34 @@ name: Upgrade Source Gate
 
 on:
   pull_request:
+    # Every input the walk runs through, by the step that reads it. A step's
+    # code missing here lets a PR change what the walk asserts without the walk
+    # running on it.
     paths:
-      # The source migration and its writer.
+      # `os migrate meta` (--write, --stored), `os migrate apply`, `os migrate
+      # protocol`, the source writer, and the schema migration they share.
       - 'packages/cli/**/migrate*'
       - 'packages/cli/**/migrate*/**'
       - 'packages/cli/src/utils/authored-source-*'
-      # The ADR-0087 conversion entries and the chain that replays them.
+      - 'packages/cli/src/utils/schema-migrate.ts'
+      # `os validate` / `os build`, and the protocol-range check both run.
+      - 'packages/cli/src/commands/validate.ts'
+      - 'packages/cli/src/commands/build.ts'
+      - 'packages/cli/src/commands/compile.ts'
+      - 'packages/cli/src/utils/protocol-version-gap.ts'
+      # The ADR-0087 conversion table (its entries, `conversions/entries/NN/*`)
+      # and the migration chain and registry that replay it.
+      - 'packages/spec/src/conversions/**'
       - 'packages/spec/src/**/migrations/**'
+      # The stored-row conversion `--stored` and the boot apply to sys_metadata.
+      - 'packages/metadata-protocol/src/stored-migration.ts'
+      - 'packages/metadata-protocol/src/protocol-stored-*'
       # The template a user's project starts from.
       - 'packages/cli/src/commands/init.ts'
       - 'packages/create-objectstack/**'
+      # How the walk installs this checkout: the packer and the workspace setup.
+      - 'scripts/publish-smoke-pack.mjs'
+      - '.github/actions/setup-workspace/**'
       # The gate itself.
       - 'packages/qa/upgrade-source/**'
       - '.github/workflows/upgrade-source-gate.yml'
@@ -107,7 +125,11 @@ jobs:
       # the 18.6.0 database (migrate apply, the protocol-19 switch, --stored),
       # the boot and its reads, then the helper-built wiring. The summary lists
       # every assertion, and names the card each red waits on.
+      # GITHUB_TOKEN reads (only) the state of each card an expected red waits
+      # on: a red is excused only while its card reads open.
       - name: Walk the v18 → v19 upgrade
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: node packages/qa/upgrade-source/run.mjs --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/upgrade-source"
 
       - name: Upload the walk's logs
