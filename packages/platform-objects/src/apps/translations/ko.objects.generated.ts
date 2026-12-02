@@ -3368,7 +3368,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "레이블",
-        help: "Studio에 표시되는 사람이 읽을 수 있는 이름"
+        help: "App Studio에 표시되는 사람이 읽을 수 있는 이름"
       },
       category: {
         label: "범주",
@@ -3421,7 +3421,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "관리 주체",
-        help: "레코드 출처: platform = 프레임워크 기본 제공 / package = 앱/패키지에서 선언(선언된 email_template 메타데이터에서 부팅 시 시드) / admin = Studio에서 생성.",
+        help: "레코드 출처: platform = 프레임워크 기본 제공 / package = 앱/패키지에서 선언(선언된 email_template 메타데이터에서 부팅 시 시드) / admin = App Studio에서 생성.",
         options: {
           platform: "플랫폼",
           package: "패키지",

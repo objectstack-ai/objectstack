@@ -3368,7 +3368,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "表示名",
-        help: "Studio に表示される表示名"
+        help: "App Studio に表示される表示名"
       },
       category: {
         label: "カテゴリー",
@@ -3421,7 +3421,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "管理者",
-        help: "レコードの出所: platform = フレームワーク組み込み / package = アプリ／パッケージで宣言（宣言された email_template メタデータから起動時にシード）/ admin = Studio で作成。",
+        help: "レコードの出所: platform = フレームワーク組み込み / package = アプリ／パッケージで宣言（宣言された email_template メタデータから起動時にシード）/ admin = App Studio で作成。",
         options: {
           platform: "プラットフォーム",
           package: "パッケージ",

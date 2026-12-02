@@ -78,7 +78,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       relatedLists: {
         label: "Abas da página do registro",
-        helpText: "As abas da página do registro depois da visão geral, em ordem. Cada entrada é o nome de um objeto filho (por exemplo task), object.field quando esse filho tem mais de uma relação com este objeto, uma aba integrada (sys_attachment, sys_approval_request, sys_activity) ou uma entrada com título e colunas próprios, definida nas configurações do objeto no Studio. Assim que algo é listado, uma lista relacionada que nenhuma entrada nomeia não mostra aba, inclusive uma lista que outro pacote adiciona, até que este objeto a nomeie; os anexos só aparecem quando listados. Vazio: todas as listas aparecem na ordem padrão. Um nome que não corresponde a nenhuma relação que aponte para este objeto é recusado ao salvar o objeto."
+        helpText: "As abas da página do registro depois da visão geral, em ordem. Cada entrada é o nome de um objeto filho (por exemplo task), object.field quando esse filho tem mais de uma relação com este objeto, uma aba integrada (sys_attachment, sys_approval_request, sys_activity) ou uma entrada com título e colunas próprios, definida nas configurações do objeto no App Studio. Assim que algo é listado, uma lista relacionada que nenhuma entrada nomeia não mostra aba, inclusive uma lista que outro pacote adiciona, até que este objeto a nomeie; os anexos só aparecem quando listados. Vazio: todas as listas aparecem na ordem padrão. Um nome que não corresponde a nenhuma relação que aponte para este objeto é recusado ao salvar o objeto."
       },
       pinOverview: {
         label: "Pin Overview",
@@ -3019,7 +3019,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variáveis",
-        description: "Variáveis declaradas. Exibidas como dicas no Studio e validadas por sendTemplate() quando obrigatórias."
+        description: "Variáveis declaradas. Exibidas como dicas no App Studio e validadas por sendTemplate() quando obrigatórias."
       },
       delivery_overrides: {
         label: "Substituições de entrega",
@@ -3385,7 +3385,7 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "Rótulo",
-        helpText: "Nome de exibição na interface do Studio"
+        helpText: "Nome de exibição mostrado no App Studio"
       },
       description: {
         label: "Descrição",

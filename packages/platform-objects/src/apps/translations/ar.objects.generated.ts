@@ -3368,7 +3368,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "التسمية",
-        help: "اسم مقروء يظهر في Studio"
+        help: "اسم مقروء يظهر في App Studio"
       },
       category: {
         label: "الفئة",
@@ -3421,7 +3421,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "جهة الإدارة",
-        help: "مصدر السجل: platform = مدمج في إطار العمل / package = مُعلَن من تطبيق أو حزمة (يُزرع عند الإقلاع من البيانات الوصفية email_template المُعلَنة) / admin = أُنشئ في Studio.",
+        help: "مصدر السجل: platform = مدمج في إطار العمل / package = مُعلَن من تطبيق أو حزمة (يُزرع عند الإقلاع من البيانات الوصفية email_template المُعلَنة) / admin = أُنشئ في App Studio.",
         options: {
           platform: "المنصّة",
           package: "الحزمة",

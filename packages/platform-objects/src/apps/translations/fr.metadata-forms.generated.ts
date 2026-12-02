@@ -78,7 +78,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       relatedLists: {
         label: "Onglets de la page d’enregistrement",
-        helpText: "Les onglets de la page d’enregistrement après la vue d’ensemble, dans l’ordre. Chaque entrée est un nom d’objet enfant (par ex. task), object.field lorsque cet enfant a plus d’une relation avec cet objet, un onglet intégré (sys_attachment, sys_approval_request, sys_activity) ou une entrée avec son propre titre et ses propres colonnes, définie dans les paramètres de l’objet de Studio. Dès qu’un élément est listé, une liste associée qu’aucune entrée ne nomme n’affiche aucun onglet, y compris une liste ajoutée par un autre paquet, jusqu’à ce que cet objet la nomme ; les pièces jointes ne s’affichent que si elles sont listées. Vide : toutes les listes s’affichent dans l’ordre par défaut. Un nom qui ne correspond à aucune relation pointant vers cet objet est refusé à l’enregistrement de l’objet."
+        helpText: "Les onglets de la page d’enregistrement après la vue d’ensemble, dans l’ordre. Chaque entrée est un nom d’objet enfant (par ex. task), object.field lorsque cet enfant a plus d’une relation avec cet objet, un onglet intégré (sys_attachment, sys_approval_request, sys_activity) ou une entrée avec son propre titre et ses propres colonnes, définie dans les paramètres de l’objet d’App Studio. Dès qu’un élément est listé, une liste associée qu’aucune entrée ne nomme n’affiche aucun onglet, y compris une liste ajoutée par un autre paquet, jusqu’à ce que cet objet la nomme ; les pièces jointes ne s’affichent que si elles sont listées. Vide : toutes les listes s’affichent dans l’ordre par défaut. Un nom qui ne correspond à aucune relation pointant vers cet objet est refusé à l’enregistrement de l’objet."
       },
       pinOverview: {
         label: "Pin Overview",
@@ -3019,7 +3019,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variables",
-        description: "Variables déclarées. Affichées comme indications dans Studio et validées par sendTemplate() lorsqu’elles sont obligatoires."
+        description: "Variables déclarées. Affichées comme indications dans App Studio et validées par sendTemplate() lorsqu’elles sont obligatoires."
       },
       delivery_overrides: {
         label: "Remplacements d’envoi",
@@ -3385,7 +3385,7 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "Libellé",
-        helpText: "Nom affiché dans l’interface Studio"
+        helpText: "Nom affiché dans App Studio"
       },
       description: {
         label: "Description",
