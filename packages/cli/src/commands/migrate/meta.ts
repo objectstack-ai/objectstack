@@ -39,6 +39,7 @@ import {
 import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
+import { ownFieldRowNarrowingSites, printOwnFieldRowNarrowing, type OwnFieldRowNarrowingSite } from '../../utils/own-field-row-narrowing.js';
 import type { StoredMigrationReport } from '@objectstack/metadata-protocol';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -1057,6 +1058,8 @@ export interface MigrationReport {
   elapsed: string;
   /** The per-site edits the protocol-19 form move left ({@link formMoveSites}); absent or empty when none. */
   formMoveSites?: readonly FormMoveSite[];
+  /** The own field rows beside Modify All protocol 19 narrows ({@link ownFieldRowNarrowingSites}); absent or empty when none. */
+  ownFieldRowNarrowing?: readonly OwnFieldRowNarrowingSite[];
   /** The committed access matrix's drift `os build` will report, and whose sources it is about; absent when none. */
   accessMatrix?: { drift: AccessMatrixDrift; subject: AccessMatrixDriftSubject };
 }
@@ -1309,6 +1312,8 @@ export function printMigrationReport(report: MigrationReport): void {
   if (result.applied.length > 0) printAppliedEdits(result, report.write !== undefined);
   // ②b The sites the protocol-19 form move left in place or owes an edit.
   printFormMoveSites(report.formMoveSites ?? []);
+  // ②c The own field rows beside Modify All the `viewAllFields: true` above does not keep.
+  printOwnFieldRowNarrowing(report.ownFieldRowNarrowing ?? []);
 
   // Per-hop checkpoints.
   if (report.step) {
@@ -1563,6 +1568,8 @@ export default class MigrateMeta extends Command {
       const result = applyMetaMigrationsToPackages(normalized, fromMajor, toMajor);
       // [ADR-0159, #37112] The per-site edits the protocol-19 form move leaves.
       const formSites = formMoveSites(normalized, fromMajor, toMajor);
+      // The own field rows beside Modify All that protocol 19 narrows (named, never rewritten).
+      const ownRowSites = ownFieldRowNarrowingSites(normalized, fromMajor, toMajor);
 
       // Prove the migrated stack is schema-valid — the "generated, provably valid
       // diff" the consumer agent reviews (ADR-0087 D3/D5).
@@ -1630,6 +1637,8 @@ export default class MigrateMeta extends Command {
               // Only when the run crosses into protocol 19 and the form move
               // left a site: without one the payload is what it always was.
               ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),
+              // Only when the run crosses into protocol 19 and an own field row narrows.
+              ...(ownRowSites.length > 0 ? { ownFieldRowNarrowing: ownRowSites } : {}),
               hops: flags.step
                 ? result.hops.map((h) => ({
                     toMajor: h.toMajor,
@@ -1688,6 +1697,7 @@ export default class MigrateMeta extends Command {
         ...(range ? { range } : {}),
         elapsed: timer.display(),
         formMoveSites: formSites,
+        ownFieldRowNarrowing: ownRowSites,
         ...(matrixDrift
           ? {
               accessMatrix: {

@@ -32,7 +32,6 @@ vi.mock('playwright-core', () => {
 });
 
 const { PrintServicePlugin, PRINT_SERVICE } = await import('./print-service-plugin.js');
-const { FILE_ATTACHMENT_SERVICE } = await import('@objectstack/spec/contracts');
 
 const TOKEN = 'minted-token-for-the-revoke-log-pin';
 const USER = { userId: 'usr_alice', tenantId: 'org_1', principalKind: 'human' } as ExecutionContext;
@@ -64,16 +63,6 @@ describe('PrintServicePlugin wires its logger into the service', () => {
           },
         },
       ],
-      [
-        FILE_ATTACHMENT_SERVICE,
-        {
-          attachFile: async () => {
-            throw new Error('the system verb must not be used');
-          },
-          assertMayAttach: async () => undefined,
-          attachFileAs: async (input: { data: Buffer }) => ({ fileId: 'file_1', attachmentId: 'att_1', size: input.data.byteLength }),
-        },
-      ],
     ]);
     const ctx = {
       logger: {
@@ -93,12 +82,13 @@ describe('PrintServicePlugin wires its logger into the service', () => {
     const plugin = new PrintServicePlugin({ chromiumPath: '/staged/chromium', consoleUrl: 'http://127.0.0.1:3000/_console' });
     await plugin.init(ctx);
     await plugin.start(ctx);
-    const print = services.get(PRINT_SERVICE) as { printRecordToFile: Function; status: Function };
+    // No file-attachments service is composed: a print stores nothing, so it needs none.
+    const print = services.get(PRINT_SERVICE) as { printRecordToPdf: Function; status: Function };
     expect(print.status()).toMatchObject({ state: 'ready' });
 
-    const out = await print.printRecordToFile({ app: 'app', object: 'invoice', recordId: 'inv_1', page: 'invoice_print' }, USER);
+    const out = await print.printRecordToPdf({ app: 'app', object: 'invoice', recordId: 'inv_1', page: 'invoice_print' }, USER);
 
-    expect(out).toMatchObject({ fileId: 'file_1' });
+    expect(Buffer.from(out.pdf).toString()).toBe('%PDF-1.4 staged');
     const errors = logged.filter((l) => l.level === 'error');
     expect(errors).toHaveLength(1);
     expect(errors[0]!.message).toMatch(/fingerprint [0-9a-f]{12}/);

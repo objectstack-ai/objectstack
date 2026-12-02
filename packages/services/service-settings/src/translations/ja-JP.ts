@@ -18,7 +18,7 @@ export const jaJP: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'メール配信',
+      title: 'メールチャネル',
       description: 'SMTP およびトランザクションメールプロバイダー設定。',
       groups: {
         provider: { title: 'プロバイダー', description: 'このシステムの送信方法を選択します。' },
@@ -92,7 +92,7 @@ export const jaJP: PlatformTranslationData = {
     },
 
     auth: {
-      title: '認証',
+      title: 'サインイン方法',
       description: 'サインイン、登録、組み込み認証機能の制御。',
       groups: {
         email_password: {
@@ -269,7 +269,7 @@ export const jaJP: PlatformTranslationData = {
     },
 
     sms: {
-      title: 'SMS 配信',
+      title: 'SMS チャネル',
       description: 'OTP サインイン、招待、通知に使う SMS プロバイダー設定。',
       groups: {
         provider: { title: 'プロバイダー', description: 'このシステムが送信 SMS をどう送るかを選択します。' },
@@ -305,7 +305,7 @@ export const jaJP: PlatformTranslationData = {
     },
 
     company: {
-      title: '会社',
+      title: '会社情報',
       description: '法人としてのアイデンティティ — 登記名、住所、税務 ID、主担当者。',
       groups: {
         identity: { title: 'アイデンティティ' },
@@ -334,7 +334,7 @@ export const jaJP: PlatformTranslationData = {
     },
 
     localization: {
-      title: 'ローカリゼーション',
+      title: '言語と地域',
       description: '既定のタイムゾーン、言語、国、通貨、会計年度。',
       groups: {
         region: { title: '地域' },
@@ -426,7 +426,7 @@ export const jaJP: PlatformTranslationData = {
     },
 
     ai: {
-      title: 'AI と Embedder',
+      title: 'AI モデルサービス',
       description:
         'プラットフォームの AI サービスが使用する LLM プロバイダー、モデル、認証情報。',
       groups: {
@@ -595,7 +595,7 @@ export const jaJP: PlatformTranslationData = {
     },
 
     lifecycle: {
-      title: 'データライフサイクル',
+      title: 'データ保持',
       description: 'システムデータを保持する期間：保持期間の上書き、テーブルごとの行数上限、テーブルが想定外に増えたときのアラート。プラットフォームは定期クリーンアップの実行時にこれらを適用します。',
       keys: {
         enabled: {

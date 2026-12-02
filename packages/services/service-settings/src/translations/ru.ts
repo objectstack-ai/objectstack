@@ -18,7 +18,7 @@ export const ru: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'Доставка почты',
+      title: 'Канал электронной почты',
       description: 'Настройка SMTP и провайдера транзакционной почты.',
       groups: {
         provider: { title: 'Провайдер', description: 'Выберите, как эта система отправляет исходящую почту.' },
@@ -59,7 +59,7 @@ export const ru: PlatformTranslationData = {
       },
     },
     sms: {
-      title: 'Доставка SMS',
+      title: 'Канал SMS',
       description: 'Настройка SMS-провайдера для входа по OTP, приглашений и уведомлений.',
       groups: {
         provider: { title: 'Провайдер', description: 'Выберите, как эта система отправляет исходящие SMS.' },
@@ -125,7 +125,7 @@ export const ru: PlatformTranslationData = {
       },
     },
     company: {
-      title: 'Компания',
+      title: 'Сведения о компании',
       description: 'Сведения о юридическом лице — зарегистрированное наименование, адрес, налоговые номера и основной контакт.',
       groups: {
         identity: { title: 'Реквизиты' },
@@ -159,7 +159,7 @@ export const ru: PlatformTranslationData = {
       },
     },
     localization: {
-      title: 'Локализация',
+      title: 'Язык и регион',
       description: 'Часовой пояс, язык, страна, валюта и финансовый год по умолчанию.',
       groups: {
         region: { title: 'Регион' },
@@ -234,7 +234,7 @@ export const ru: PlatformTranslationData = {
       },
     },
     auth: {
-      title: 'Аутентификация',
+      title: 'Способы входа',
       description: 'Вход, регистрация и встроенные функции аутентификации.',
       groups: {
         email_password: {
@@ -498,7 +498,7 @@ export const ru: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'ИИ и Embedder',
+      title: 'Сервис моделей ИИ',
       description: 'Провайдер LLM, модель и учётные данные для службы ИИ платформы.',
       groups: {
         provider: { title: 'Провайдеры',
@@ -740,7 +740,7 @@ export const ru: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: 'Жизненный цикл данных',
+      title: 'Хранение данных',
       description: 'Сколько хранятся системные данные: переопределение сроков хранения, лимиты строк для таблиц и оповещения о неожиданном росте таблицы. Платформа применяет это при периодической очистке.',
       keys: {
         enabled: {

@@ -5,8 +5,8 @@
 //
 // `POST /api/v1/print/records` (`@objectstack/service-print`'s door, which the
 // showcase composes) refuses a print asked from an impersonation session:
-// a printed PDF is rendered and archived as the session's user, and in an
-// impersonation session that user is not the one asking. The door recognises
+// a printed PDF is rendered under a session minted for the session's user,
+// and in an impersonation session that user is not the one asking. The door recognises
 // such a session by the mark the auth service writes on it — better-auth's
 // admin plugin sets `impersonatedBy` on the session it mints, which
 // `@objectstack/plugin-auth` stores as `sys_session.impersonated_by` — read

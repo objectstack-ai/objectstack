@@ -8,6 +8,7 @@ import type { PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
 import { principalSessionMinterOf } from './principal-session.js';
 import {
+  PRINT_FILENAME_MAX_CHARS,
   PRINT_RENDER_TIMEOUT_MS,
   PRINT_SESSION_TTL_SECONDS,
   PrintService,
@@ -40,9 +41,6 @@ interface Harness {
   driver: { probe: ReturnType<typeof vi.fn>; renderPdf: ReturnType<typeof vi.fn> };
   mint: ReturnType<typeof vi.fn>;
   revoke: ReturnType<typeof vi.fn>;
-  attachFile: ReturnType<typeof vi.fn>;
-  systemAttachFile: ReturnType<typeof vi.fn>;
-  assertMayAttach: ReturnType<typeof vi.fn>;
   findOne: ReturnType<typeof vi.fn>;
   metadataGet: ReturnType<typeof vi.fn>;
   loggerError: ReturnType<typeof vi.fn>;
@@ -56,11 +54,7 @@ interface Setup {
   readError?: unknown;
   probeError?: Error;
   renderError?: unknown;
-  attachError?: unknown;
   noMint?: boolean;
-  noAttachments?: boolean;
-  noCallerAttach?: boolean;
-  attachRefusal?: Error;
   revokeError?: Error;
 }
 
@@ -92,14 +86,6 @@ async function harness(setup: Setup = {}): Promise<Harness> {
       return PDF;
     }),
   };
-  const attachFile = vi.fn(async (input: { data: Buffer }, _context?: unknown) => {
-    if (setup.attachError) throw setup.attachError;
-    return { fileId: 'file_1', attachmentId: 'att_1', size: input.data.byteLength };
-  });
-  const systemAttachFile = vi.fn();
-  const assertMayAttach = vi.fn(async () => {
-    if (setup.attachRefusal) throw setup.attachRefusal;
-  });
   const findOne = vi.fn(async () => {
     if (setup.readError) throw setup.readError;
     return 'record' in setup ? setup.record : { id: 'inv_1' };
@@ -119,17 +105,11 @@ async function harness(setup: Setup = {}): Promise<Harness> {
           getObject: () => ('object' in setup ? setup.object : { name: 'invoice', enable: { files: true } }),
         },
       }) as never,
-    getAttachments: () =>
-      setup.noAttachments
-        ? undefined
-        : ((setup.noCallerAttach
-            ? { attachFile: systemAttachFile }
-            : { attachFile: systemAttachFile, attachFileAs: attachFile, assertMayAttach }) as never),
     getMinter: () => (setup.noMint ? undefined : minter),
     logger: { error: loggerError },
   });
   await service.probe();
-  return { service, driver, mint, revoke, attachFile, systemAttachFile, assertMayAttach, findOne, metadataGet, loggerError };
+  return { service, driver, mint, revoke, findOne, metadataGet, loggerError };
 }
 
 /** The refusal's ADR-0112 envelope: `code` and `status`. */
@@ -143,12 +123,10 @@ async function refusalOf(p: Promise<unknown>): Promise<{ code: unknown; status: 
   throw new Error('expected a refusal, the call resolved');
 }
 
-/** Nothing was minted, rendered or stored. */
+/** Nothing was minted or rendered. */
 function expectNothingStarted(h: Harness): void {
   expect(h.mint).not.toHaveBeenCalled();
   expect(h.driver.renderPdf).not.toHaveBeenCalled();
-  expect(h.attachFile).not.toHaveBeenCalled();
-  expect(h.systemAttachFile).not.toHaveBeenCalled();
 }
 
 describe('PrintService — the principal (step ①)', () => {
@@ -165,7 +143,7 @@ describe('PrintService — the principal (step ①)', () => {
   for (const [label, context] of cases) {
     it(`refuses ${label}: PERMISSION_DENIED / 403, before anything is minted or launched`, async () => {
       const h = await harness();
-      const r = await refusalOf(h.service.printRecordToFile(REQUEST, context as ExecutionContext));
+      const r = await refusalOf(h.service.printRecordToPdf(REQUEST, context as ExecutionContext));
       expect([r.code, r.status]).toEqual(['PERMISSION_DENIED', 403]);
       expectNothingStarted(h);
       expect(h.findOne).not.toHaveBeenCalled();
@@ -174,7 +152,7 @@ describe('PrintService — the principal (step ①)', () => {
 
   it('a principal refusal wins over an absent engine (the ruled order)', async () => {
     const h = await harness({ placement: { state: 'unconfigured', reason: 'none' } });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, { isSystem: true } as ExecutionContext));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, { isSystem: true } as ExecutionContext));
     expect([r.code, r.status]).toEqual(['PERMISSION_DENIED', 403]);
   });
 });
@@ -182,7 +160,7 @@ describe('PrintService — the principal (step ①)', () => {
 describe('PrintService — the engine (step ②)', () => {
   it('no placement configured: SERVICE_UNAVAILABLE / 503 naming the reason; the page is never read', async () => {
     const h = await harness({ placement: { state: 'unconfigured', reason: 'Set OS_PRINT_CHROMIUM_PATH.' } });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expect(r.message).toContain('OS_PRINT_CHROMIUM_PATH');
     expect(h.metadataGet).not.toHaveBeenCalled();
@@ -191,7 +169,7 @@ describe('PrintService — the engine (step ②)', () => {
 
   it('a misconfigured placement: SERVICE_UNAVAILABLE / 503', async () => {
     const h = await harness({ placement: { state: 'misconfigured', placement: 'remote', reason: 'bad endpoint' } });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expectNothingStarted(h);
   });
@@ -199,39 +177,36 @@ describe('PrintService — the engine (step ②)', () => {
   it('an unreachable engine is probed once more per call, then refused 503', async () => {
     const h = await harness({ probeError: new Error('connect ECONNREFUSED') });
     expect(h.service.status()).toMatchObject({ state: 'unavailable', placement: 'local' });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expect(h.driver.probe).toHaveBeenCalledTimes(2);
     expectNothingStarted(h);
   });
 
-  it('an unreachable engine is re-probed only AFTER step 5: an unknown page is refused 404 with no browser started', async () => {
+  it('an unreachable engine is re-probed only AFTER step 4: an unknown page is refused 404 with no browser started', async () => {
     const h = await harness({ probeError: new Error('connect ECONNREFUSED'), page: undefined });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['RESOURCE_NOT_FOUND', 404]);
     expect(h.driver.probe).toHaveBeenCalledTimes(1); // the boot probe alone
     expectNothingStarted(h);
   });
 
-  it('an unreachable engine is re-probed only AFTER step 5: an attach refusal wins with no browser started', async () => {
-    const h = await harness({
-      probeError: new Error('connect ECONNREFUSED'),
-      attachRefusal: refusalError('ATTACHMENT_PARENT_ACCESS', 403, 'no edit'),
-    });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect([r.code, r.status]).toEqual(['ATTACHMENT_PARENT_ACCESS', 403]);
+  it('an unreachable engine is re-probed only AFTER step 4: an unreadable record wins with no browser started', async () => {
+    const h = await harness({ probeError: new Error('connect ECONNREFUSED'), record: null });
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['RECORD_NOT_FOUND', 404]);
     expect(h.driver.probe).toHaveBeenCalledTimes(1);
     expectNothingStarted(h);
   });
 
-  it('an engine that answers its re-probe after step 5 serves the print', async () => {
+  it('an engine that answers its re-probe after step 4 serves the print', async () => {
     const h = await harness({ probeError: new Error('connect ECONNREFUSED') });
     h.driver.probe.mockResolvedValueOnce({ version: '141.0.7390.37' });
-    const out = await h.service.printRecordToFile(REQUEST, USER);
-    expect(out.fileId).toBe('file_1');
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out.pdf).toBe(PDF);
     expect(h.driver.probe).toHaveBeenCalledTimes(2);
     const order = (fn: ReturnType<typeof vi.fn>): number => fn.mock.invocationCallOrder[fn.mock.invocationCallOrder.length - 1]!;
-    expect(order(h.assertMayAttach)).toBeLessThan(order(h.driver.probe));
+    expect(order(h.findOne)).toBeLessThan(order(h.driver.probe));
     expect(order(h.driver.probe)).toBeLessThan(order(h.mint));
   });
 
@@ -239,18 +214,11 @@ describe('PrintService — the engine (step ②)', () => {
     const h = await harness({ noMint: true });
     expect(h.service.status()).toMatchObject({ state: 'unavailable', version: '141.0.7390.37' });
     expect(h.service.status().reason).toContain('mintPrincipalSession');
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expectNothingStarted(h);
   });
 
-  it('no file-attachments service: unavailable, 503', async () => {
-    const h = await harness({ noAttachments: true });
-    expect(h.service.status().reason).toContain('file-attachments');
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
-    expectNothingStarted(h);
-  });
 
   it('a ready engine reports its placement and version', async () => {
     const h = await harness();
@@ -261,8 +229,31 @@ describe('PrintService — the engine (step ②)', () => {
 describe('PrintService — the page (step ③)', () => {
   it('a malformed request: VALIDATION_ERROR / 400', async () => {
     const h = await harness();
-    for (const bad of [{ ...REQUEST, app: '' }, { ...REQUEST, recordId: 7 }, { ...REQUEST, filename: '' }]) {
-      const r = await refusalOf(h.service.printRecordToFile(bad as PrintRecordRequest, USER));
+    for (const bad of [
+      { ...REQUEST, app: '' },
+      { ...REQUEST, recordId: 7 },
+      { ...REQUEST, filename: '' },
+      { ...REQUEST, filename: `${'n'.repeat(PRINT_FILENAME_MAX_CHARS)}.pdf` },
+    ]) {
+      const r = await refusalOf(h.service.printRecordToPdf(bad as PrintRecordRequest, USER));
+      expect([r.code, r.status]).toEqual(['VALIDATION_ERROR', 400]);
+    }
+    expectNothingStarted(h);
+  });
+
+  it('a filename at the bound prints; one past it, or one holding a lone UTF-16 surrogate, is refused before anything starts', async () => {
+    const atBound = `${'n'.repeat(PRINT_FILENAME_MAX_CHARS - 4)}.pdf`;
+    expect(Array.from(atBound)).toHaveLength(PRINT_FILENAME_MAX_CHARS);
+    const ok = await harness();
+    expect((await ok.service.printRecordToPdf({ ...REQUEST, filename: atBound }, USER)).filename).toBe(atBound);
+    // A paired surrogate (one astral character) is well-formed and prints: the
+    // control for the lone-surrogate refusal below.
+    const astral = await harness();
+    expect((await astral.service.printRecordToPdf({ ...REQUEST, filename: 'Q\u{1F600}.pdf' }, USER)).filename).toBe('Q\u{1F600}.pdf');
+
+    const h = await harness();
+    for (const filename of [`n${atBound}`, '\ud83d.pdf', 'a\udc00.pdf']) {
+      const r = await refusalOf(h.service.printRecordToPdf({ ...REQUEST, filename }, USER));
       expect([r.code, r.status]).toEqual(['VALIDATION_ERROR', 400]);
     }
     expectNothingStarted(h);
@@ -270,7 +261,7 @@ describe('PrintService — the page (step ③)', () => {
 
   it('an unknown page: RESOURCE_NOT_FOUND / 404, and the record is never read', async () => {
     const h = await harness({ page: undefined });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['RESOURCE_NOT_FOUND', 404]);
     expect(h.findOne).not.toHaveBeenCalled();
     expectNothingStarted(h);
@@ -290,7 +281,7 @@ describe('PrintService — the page (step ③)', () => {
   for (const [label, page] of invalid) {
     it(`${label}: VALIDATION_ERROR / 400, and the record is never read`, async () => {
       const h = await harness({ page });
-      const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+      const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
       expect([r.code, r.status]).toEqual(['VALIDATION_ERROR', 400]);
       expect(h.findOne).not.toHaveBeenCalled();
       expectNothingStarted(h);
@@ -301,80 +292,58 @@ describe('PrintService — the page (step ③)', () => {
 describe('PrintService — the record, read as the caller (step ④)', () => {
   it('reads the record with the caller’s own context, never a system one', async () => {
     const h = await harness();
-    await h.service.printRecordToFile(REQUEST, USER);
+    await h.service.printRecordToPdf(REQUEST, USER);
     expect(h.findOne).toHaveBeenCalledWith('invoice', { where: { id: 'inv_1' } }, { context: USER });
   });
 
   it('a record the caller cannot see: RECORD_NOT_FOUND / 404', async () => {
     const h = await harness({ record: null });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['RECORD_NOT_FOUND', 404]);
     expectNothingStarted(h);
   });
 
   it('a read refused 403 answers the same 404, so the answer discloses nothing', async () => {
     const h = await harness({ readError: refusalError('PERMISSION_DENIED', 403, 'no read on invoice') });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['RECORD_NOT_FOUND', 404]);
     expectNothingStarted(h);
   });
 
   it('a read that fails for another reason is not disguised', async () => {
     const h = await harness({ readError: refusalError('DATABASE_ERROR', 500, 'down') });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['DATABASE_ERROR', 500]);
     expectNothingStarted(h);
   });
 });
 
-describe('PrintService — the files opt-in (step ⑤)', () => {
-  it('an object without enable.files: FILES_DISABLED / 403, before any render', async () => {
+describe('PrintService — read access is the whole permission; nothing is stored', () => {
+  it('composes no file-attachments service and is ready without one', async () => {
+    const h = await harness();
+    expect(h.service.status()).toEqual({ state: 'ready', placement: 'local', version: '141.0.7390.37' });
+  });
+
+  it('an object that does not enable files prints: the files opt-in belongs to attachments, and a print makes none', async () => {
     const h = await harness({ object: { name: 'invoice', enable: {} } });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect([r.code, r.status]).toEqual(['FILES_DISABLED', 403]);
-    expectNothingStarted(h);
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out.pdf).toBe(PDF);
   });
 
-  for (const [label, refusal] of [
-    ['the attach rule refuses (no edit access)', ['ATTACHMENT_PARENT_ACCESS', 403]],
-    ['the caller may not create attachments at all', ['PERMISSION_DENIED', 403]],
-  ] as const) {
-    it(`${label}: the archive's own refusal, ${refusal[0]} / ${refusal[1]}, before any mint or render`, async () => {
-      const h = await harness({ attachRefusal: refusalError(refusal[0], refusal[1], label) });
-      const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-      expect([r.code, r.status]).toEqual([...refusal]);
-      expect(h.assertMayAttach).toHaveBeenCalledWith('invoice', 'inv_1', USER);
-      expect(h.assertMayAttach.mock.calls[0]![2]).toBe(USER);
-      expectNothingStarted(h);
-    });
-  }
-
-  it('a files refusal wins over the attach rule (the ruled order)', async () => {
-    const h = await harness({ object: { enable: {} }, attachRefusal: refusalError('ATTACHMENT_PARENT_ACCESS', 403, 'x') });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect(r.code).toBe('FILES_DISABLED');
-    expect(h.assertMayAttach).not.toHaveBeenCalled();
-  });
-
-  it('an archive that can only attach as the system: unavailable, 503 — never a system-attributed PDF', async () => {
-    const h = await harness({ noCallerAttach: true });
-    expect(h.service.status().reason).toContain('attachFileAs');
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
-    expectNothingStarted(h);
-  });
-
-  it('an unreadable record wins over a files refusal (the ruled order)', async () => {
-    const h = await harness({ record: null, object: { enable: {} } });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect(r.code).toBe('RECORD_NOT_FOUND');
+  it('a caller who can read the record prints it; edit access is never asked', async () => {
+    // The harness's engine answers the caller's own read and offers nothing
+    // else: no attach rule, no edit check, no write verb of any kind.
+    const h = await harness();
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out).toEqual({ pdf: PDF, size: PDF.byteLength, filename: 'invoice_print-inv_1.pdf', contentType: 'application/pdf' });
+    expect(h.findOne).toHaveBeenCalledTimes(1);
   });
 });
 
-describe('PrintService — mint, render, archive, revoke', () => {
-  it('mints for the caller with the TTL, renders the record URL with the cookie, archives the PDF', async () => {
+describe('PrintService — mint, render, revoke', () => {
+  it('mints for the caller with the TTL, renders the record URL with the cookie, and hands the PDF back', async () => {
     const h = await harness();
-    const out = await h.service.printRecordToFile(REQUEST, USER);
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
     expect(h.mint).toHaveBeenCalledWith(USER, PRINT_SESSION_TTL_SECONDS);
     // The request's own context, unchanged — the very object the caller passed, never one assembled.
     expect(h.mint.mock.calls[0]![0]).toBe(USER);
@@ -386,29 +355,14 @@ describe('PrintService — mint, render, archive, revoke', () => {
       cookie: expect.objectContaining({ value: COOKIE_VALUE }),
       timeoutMs: PRINT_RENDER_TIMEOUT_MS,
     });
-    expect(h.attachFile).toHaveBeenCalledWith(
-      {
-        parentObject: 'invoice',
-        parentId: 'inv_1',
-        organizationId: 'org_1',
-        filename: 'invoice_print-inv_1.pdf',
-        mimeType: 'application/pdf',
-        data: PDF,
-      },
-      USER,
-    );
-    // Archived AS THE CALLER: the caller's own context, and never the system verb.
-    expect(h.attachFile.mock.calls[0]![1]).toBe(USER);
-    expect(h.systemAttachFile).not.toHaveBeenCalled();
-    expect(h.assertMayAttach).toHaveBeenCalledWith('invoice', 'inv_1', USER);
     expect(h.revoke).toHaveBeenCalledTimes(1);
-    expect(out).toEqual({ fileId: 'file_1', attachmentId: 'att_1', size: PDF.byteLength, filename: 'invoice_print-inv_1.pdf' });
+    expect(out).toEqual({ pdf: PDF, size: PDF.byteLength, filename: 'invoice_print-inv_1.pdf', contentType: 'application/pdf' });
   });
 
   it('a print page that is not the default record page prints on the console’s named record-page route', async () => {
     const named = { ...PRINT_PAGE, name: 'invoice_document', isDefault: undefined };
     const h = await harness({ page: named });
-    const out = await h.service.printRecordToFile({ ...REQUEST, page: 'invoice_document' }, USER);
+    const out = await h.service.printRecordToPdf({ ...REQUEST, page: 'invoice_document' }, USER);
     expect(h.driver.renderPdf).toHaveBeenCalledWith({
       url: `${CONSOLE}/apps/showcase/invoice/record/inv_1/page/invoice_document`,
       cookie: expect.objectContaining({ value: COOKIE_VALUE }),
@@ -420,48 +374,39 @@ describe('PrintService — mint, render, archive, revoke', () => {
 
   it('the default record page keeps the plain record route; every segment of the named route is encoded', async () => {
     const h = await harness({ page: { ...PRINT_PAGE, name: 'doc/1', isDefault: false } });
-    await h.service.printRecordToFile({ ...REQUEST, recordId: 'inv 1', page: 'doc/1' }, USER);
+    await h.service.printRecordToPdf({ ...REQUEST, recordId: 'inv 1', page: 'doc/1' }, USER);
     expect(h.driver.renderPdf.mock.calls[0]![0].url).toBe(`${CONSOLE}/apps/showcase/invoice/record/inv%201/page/doc%2F1`);
     const d = await harness();
-    await d.service.printRecordToFile(REQUEST, USER);
+    await d.service.printRecordToPdf(REQUEST, USER);
     expect(d.driver.renderPdf.mock.calls[0]![0].url).toBe(`${CONSOLE}/apps/showcase/invoice/record/inv_1`);
   });
 
-  it('the mint happens only after every refusal check, and the revoke after the archive', async () => {
+  it('the mint happens only after every refusal check, and the revoke after the render', async () => {
     const h = await harness();
-    await h.service.printRecordToFile(REQUEST, USER);
+    await h.service.printRecordToPdf(REQUEST, USER);
     const order = (fn: ReturnType<typeof vi.fn>): number => fn.mock.invocationCallOrder[0]!;
     expect(order(h.findOne)).toBeLessThan(order(h.mint));
     expect(order(h.mint)).toBeLessThan(order(h.driver.renderPdf));
-    expect(order(h.driver.renderPdf)).toBeLessThan(order(h.attachFile));
-    expect(order(h.attachFile)).toBeLessThan(order(h.revoke));
+    expect(order(h.driver.renderPdf)).toBeLessThan(order(h.revoke));
   });
 
-  it('a caller with no organization archives in none', async () => {
+  it('a caller with no organization prints, under the filename the request names', async () => {
     const h = await harness();
-    await h.service.printRecordToFile({ ...REQUEST, filename: 'copy.pdf' }, { userId: 'usr_alice' } as ExecutionContext);
-    expect(h.attachFile).toHaveBeenCalledWith(expect.objectContaining({ organizationId: null, filename: 'copy.pdf' }), expect.anything());
+    const out = await h.service.printRecordToPdf({ ...REQUEST, filename: 'copy.pdf' }, { userId: 'usr_alice' } as ExecutionContext);
+    expect(out.filename).toBe('copy.pdf');
   });
 
   it('a failed render still revokes the session, and the failure is passed on unchanged', async () => {
     const h = await harness({ renderError: refusalError('TIMEOUT', 504, 'the print page did not load') });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['TIMEOUT', 504]);
     expect(h.revoke).toHaveBeenCalledTimes(1);
-    expect(h.attachFile).not.toHaveBeenCalled();
   });
 
-  it('a refused archive still revokes the session', async () => {
-    const h = await harness({ attachError: refusalError('PAYLOAD_TOO_LARGE', 413, 'too large') });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
-    expect([r.code, r.status]).toEqual(['PAYLOAD_TOO_LARGE', 413]);
-    expect(h.revoke).toHaveBeenCalledTimes(1);
-  });
-
-  it('a revoke that fails after a committed archive: the caller still gets the success, and the failure is logged at error by fingerprint', async () => {
+  it('a revoke that fails after a rendered PDF: the caller still gets the PDF, and the failure is logged at error by fingerprint', async () => {
     const h = await harness({ revokeError: new Error(`session store down while revoking ${TOKEN}`) });
-    const out = await h.service.printRecordToFile(REQUEST, USER);
-    expect(out).toMatchObject({ fileId: 'file_1', attachmentId: 'att_1' });
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
+    expect(out.pdf).toBe(PDF);
     expect(h.revoke).toHaveBeenCalledTimes(1);
     expect(h.loggerError).toHaveBeenCalledTimes(1);
     const line = String(h.loggerError.mock.calls[0]![0]);
@@ -476,7 +421,7 @@ describe('PrintService — mint, render, archive, revoke', () => {
       renderError: refusalError('TIMEOUT', 504, 'the print page did not load'),
       revokeError: new Error('session store down'),
     });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['TIMEOUT', 504]);
     expect(h.loggerError).toHaveBeenCalledTimes(1);
     expect(String(h.loggerError.mock.calls[0]![0])).not.toContain(TOKEN);
@@ -485,7 +430,7 @@ describe('PrintService — mint, render, archive, revoke', () => {
   it('a mint refusal is passed on, and nothing is rendered', async () => {
     const h = await harness();
     h.mint.mockRejectedValueOnce(refusalError('PERMISSION_DENIED', 403, 'banned'));
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['PERMISSION_DENIED', 403]);
     expect(h.driver.renderPdf).not.toHaveBeenCalled();
     expect(h.revoke).not.toHaveBeenCalled();
@@ -493,7 +438,7 @@ describe('PrintService — mint, render, archive, revoke', () => {
 
   it('the minted credential appears in no refusal message', async () => {
     const h = await harness({ renderError: refusalError('INTERNAL_ERROR', 500, 'engine crashed') });
-    const r = await refusalOf(h.service.printRecordToFile(REQUEST, USER));
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect(r.message).not.toContain(COOKIE_VALUE);
     expect(r.message).not.toContain(TOKEN);
   });
@@ -507,19 +452,17 @@ describe('PrintService — the default file name (the record’s display name, A
     fields: { number: { type: 'text' }, total: { type: 'currency' } },
   };
 
-  /** The name a print with no `filename` archives `record` under, on an object `object`. */
+  /** The name a print with no `filename` offers `record`'s PDF under, on an object `object`. */
   async function defaultName(record: Record<string, unknown>, object: unknown = INVOICE): Promise<string> {
     const h = await harness({ object, record: { id: 'inv_1', ...record } });
-    const out = await h.service.printRecordToFile(REQUEST, USER);
-    expect(h.attachFile.mock.calls[0]![0].filename).toBe(out.filename);
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
     return out.filename;
   }
 
   it('names the PDF from the record’s display name, read once, from the row the caller’s own read answered', async () => {
     const h = await harness({ object: INVOICE, record: { id: 'inv_1', number: 'INV-0001' } });
-    const out = await h.service.printRecordToFile(REQUEST, USER);
+    const out = await h.service.printRecordToPdf(REQUEST, USER);
     expect(out.filename).toBe('INV-0001.pdf');
-    expect(h.attachFile).toHaveBeenCalledWith(expect.objectContaining({ filename: 'INV-0001.pdf' }), USER);
     expect(h.findOne).toHaveBeenCalledTimes(1);
     expect(h.findOne.mock.calls[0]![2].context).toBe(USER);
   });
@@ -531,7 +474,7 @@ describe('PrintService — the default file name (the record’s display name, A
 
   it('an explicit filename wins unchanged, display name or not', async () => {
     const h = await harness({ object: INVOICE, record: { id: 'inv_1', number: 'INV-0001' } });
-    const out = await h.service.printRecordToFile({ ...REQUEST, filename: 'a/b: raw.PDF' }, USER);
+    const out = await h.service.printRecordToPdf({ ...REQUEST, filename: 'a/b: raw.PDF' }, USER);
     expect(out.filename).toBe('a/b: raw.PDF');
   });
 
@@ -559,6 +502,10 @@ describe('PrintService — the default file name (the record’s display name, A
     expect(await defaultName({ number: '../..secret' })).toBe('_..secret.pdf');
     expect(await defaultName({ number: '...hidden' })).toBe('hidden.pdf');
     expect(await defaultName({ number: 'Quote 7.PDF' })).toBe('Quote 7.pdf');
+  });
+
+  it('a display value holding a lone UTF-16 surrogate keeps it as U+FFFD, so the download header can carry it', async () => {
+    expect(await defaultName({ number: 'Q\ud83d-7' })).toBe('Q\uFFFD-7.pdf');
   });
 
   it('a long name is cut to 100 characters before .pdf, never inside a character', async () => {

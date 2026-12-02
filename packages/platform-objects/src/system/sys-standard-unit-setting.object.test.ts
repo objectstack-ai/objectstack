@@ -145,8 +145,9 @@ describe('sys_standard_unit_setting — declaration (ADR-0158 U6, Open item 10)'
   });
 
   describe('Setup', () => {
-    const configuration = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_configuration');
-    const items = (configuration?.items ?? []) as any[];
+    // Currency & Units since Setup was regrouped (epic #39050, #39057).
+    const currencyUnits = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_currency_units');
+    const items = (currencyUnits?.items ?? []) as any[];
 
     it('lists the settings directly under the units of measure, opening the all-settings view', () => {
       const at = items.findIndex((i) => i.id === 'nav_standard_unit_settings');
@@ -154,7 +155,7 @@ describe('sys_standard_unit_setting — declaration (ADR-0158 U6, Open item 10)'
       expect(items[at - 1].id).toBe('nav_units_of_measure');
       expect(items[at]).toMatchObject({
         type: 'object',
-        label: 'Standard Unit Settings',
+        label: 'Standard Unit Decimals',
         objectName: 'sys_standard_unit_setting',
         viewName: 'all_settings',
       });

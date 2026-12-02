@@ -12,7 +12,7 @@ export const de: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'E-Mail-Versand',
+      title: 'E-Mail-Kanal',
       description: 'Konfiguration von SMTP und dem Anbieter für Transaktions-E-Mails.',
       groups: {
         provider: { title: 'Anbieter', description: 'Legen Sie fest, wie dieses System ausgehende E-Mails versendet.' },
@@ -53,7 +53,7 @@ export const de: PlatformTranslationData = {
       },
     },
     sms: {
-      title: 'SMS-Versand',
+      title: 'SMS-Kanal',
       description: 'SMS-Anbieterkonfiguration für die Anmeldung per OTP, Einladungen und Benachrichtigungen.',
       groups: {
         provider: { title: 'Anbieter', description: 'Legen Sie fest, wie dieses System ausgehende SMS versendet.' },
@@ -119,7 +119,7 @@ export const de: PlatformTranslationData = {
       },
     },
     company: {
-      title: 'Unternehmen',
+      title: 'Unternehmensinformationen',
       description: 'Angaben zur juristischen Person — eingetragener Name, Anschrift, Steuernummern und Hauptansprechpartner.',
       groups: {
         identity: { title: 'Identität' },
@@ -153,7 +153,7 @@ export const de: PlatformTranslationData = {
       },
     },
     localization: {
-      title: 'Lokalisierung',
+      title: 'Sprache und Region',
       description: 'Standard-Zeitzone, -Sprache, -Land, -Währung und Geschäftsjahr.',
       groups: {
         region: { title: 'Region' },
@@ -228,7 +228,7 @@ export const de: PlatformTranslationData = {
       },
     },
     auth: {
-      title: 'Authentifizierung',
+      title: 'Anmeldemethoden',
       description: 'Anmeldung, Registrierung und integrierte Authentifizierungsfunktionen.',
       groups: {
         email_password: {
@@ -489,7 +489,7 @@ export const de: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'KI und Embedder',
+      title: 'KI-Modelldienst',
       description: 'LLM-Anbieter, Modell und Anmeldedaten für den KI-Dienst der Plattform.',
       groups: {
         provider: { title: 'Anbieter',
@@ -731,7 +731,7 @@ export const de: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: 'Datenlebenszyklus',
+      title: 'Datenaufbewahrung',
       description: 'Wie lange Systemdaten aufbewahrt werden: Aufbewahrungsfenster überschreiben, Zeilenanzahl pro Tabelle begrenzen und benachrichtigt werden, wenn eine Tabelle unerwartet wächst. Die Plattform wendet dies bei ihrer periodischen Bereinigung an.',
       keys: {
         enabled: {

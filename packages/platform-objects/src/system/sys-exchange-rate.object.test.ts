@@ -145,13 +145,13 @@ describe('sys_exchange_rate — declaration (multi-currency M1-1)', () => {
   });
 
   describe('Setup', () => {
-    const configuration = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_configuration');
-    const items = (configuration?.items ?? []) as any[];
+    // Currency & Units since Setup was regrouped (epic #39050, #39057).
+    const currencyUnits = SETUP_NAV_CONTRIBUTIONS.find((c) => c.group === 'group_currency_units');
+    const items = (currencyUnits?.items ?? []) as any[];
 
-    it('lists the rates directly under Localization, opening the all-rates view', () => {
+    it('lists the rates first in Currency & Units, opening the all-rates view', () => {
       const at = items.findIndex((i) => i.id === 'nav_exchange_rates');
-      expect(at).toBeGreaterThan(0);
-      expect(items[at - 1].id).toBe('nav_settings_localization');
+      expect(at).toBe(0);
       expect(items[at]).toMatchObject({
         type: 'object',
         objectName: 'sys_exchange_rate',

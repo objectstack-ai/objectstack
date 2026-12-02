@@ -55,13 +55,14 @@ describe('Setup ships no packaged-automation page (ADR-0146 D4 as amended, D11)'
     expect(items.filter((i) => i.componentRef === 'automation:packaged-actions')).toEqual([]);
   });
 
-  // The retired entries sat in `group_apps`. Since objectstack#36834 that group
-  // carries Setup's Packages entry, so the pin reads what is left there: no
-  // contribution emptied into a shell, and nothing but `nav_packages`
-  // (`setup-packages-door.test.ts` pins that entry itself).
-  it('no contribution is an empty group_apps shell left behind', () => {
-    const apps = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_apps');
+  // The retired entries sat in `group_apps`, which `group_apps_ai` took over
+  // (#39053); since objectstack#36834 it carries Setup's Installed Apps entry,
+  // and since #39057 the AI Model Service entry too. The pin reads what is left
+  // there: no contribution emptied into a shell, and only those two entries
+  // (`setup-packages-door.test.ts` pins the first itself).
+  it('no contribution is an empty group_apps_ai shell left behind', () => {
+    const apps = SETUP_NAV_CONTRIBUTIONS.filter((c) => c.group === 'group_apps_ai');
     expect(apps.filter((c) => (c.items ?? []).length === 0)).toEqual([]);
-    expect(apps.flatMap((c) => (c.items as NavItem[]).map((i) => i.id))).toEqual(['nav_packages']);
+    expect(apps.flatMap((c) => (c.items as NavItem[]).map((i) => i.id))).toEqual(['nav_packages', 'nav_settings_ai']);
   });
 });

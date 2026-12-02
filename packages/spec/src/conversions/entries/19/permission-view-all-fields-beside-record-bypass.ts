@@ -28,7 +28,8 @@ import { isDict } from '../shared.js';
  * Every `objects` entry of every permission set, the `'*'` entry included,
  * that carries `viewAllRecords: true` or `modifyAllRecords: true` and has no
  * `viewAllFields` key gets `viewAllFields: true`, so a source written while the
- * bits read every field keeps every read they cast. An entry whose author
+ * bits read every field keeps the reads they cast, except the two losses
+ * listed below. An entry whose author
  * already wrote `viewAllFields` — either value — has spoken and is left alone,
  * which is also what makes a second replay a no-op.
  *
@@ -78,8 +79,9 @@ const permissionViewAllFieldsBesideRecordBypass: MetadataConversion = {
   summary:
     "object-permission entry ('*' included) with 'viewAllRecords: true' or 'modifyAllRecords: true' and no "
     + "'viewAllFields': 'viewAllFields: true' written beside it (from protocol 19 View All and Modify All widen "
-    + 'records only and cast no field vote; the bit keeps every field read they cast. Modify All\'s edit vote '
-    + 'is not kept, and the set\'s own readable: false rows now bind)',
+    + 'records only and cast no field vote; the bit keeps the field reads they cast, except a field the set\'s '
+    + 'own readable: false row hides beside Modify All, which that row now binds. Modify All\'s edit vote is not '
+    + 'kept)',
   apply(stack, emit) {
     return mapCollection(stack, 'permissions', (ps, path) => {
       const objects = (ps as { objects?: unknown }).objects;

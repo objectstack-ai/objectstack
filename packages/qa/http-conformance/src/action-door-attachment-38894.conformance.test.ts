@@ -23,6 +23,14 @@
  * answers `502`; a caller the door refuses gets the refusal and the target is
  * never called. The door's gates and the MCP door's `502` are pinned over
  * fakes in `packages/runtime/src/domains/api-action-forward.test.ts`.
+ *
+ * The print action end to end: the real `PrintServicePlugin` mounts its door
+ * (`POST /api/v1/print/records`, `service-print`'s own route), and a declared
+ * print action shaped as an app declares one (`recordIdParam` plus
+ * `bodyExtra`) reaches it through the REST action door. Only the renderer is
+ * replaced (`printRecordToPdf` on the composed service, since no browser runs
+ * here): the route's own answer, `Content-Type` and `Content-Disposition`
+ * included, is what arrives.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -32,6 +40,7 @@ import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
 import { createDispatcherPlugin } from '@objectstack/runtime';
 import { createHonoApp } from '@objectstack/hono';
+import { PrintServicePlugin, type IPrintService, type PrintRecordRequest } from '@objectstack/service-print';
 import type { IHttpServer } from '@objectstack/spec/contracts';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -40,8 +49,18 @@ const API = '/api/v1';
 const OBJECT = 'c38894_doc';
 const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a, 0xc3, 0x28, 0x7f]);
 const DISPOSITION = 'attachment; filename="invoice.pdf"; filename*=UTF-8\'\'%E5%8F%91%E7%A5%A8.pdf';
+const PRINT_ENV_KEYS = ['OS_PRINT_CHROMIUM_PATH', 'OS_PRINT_BROWSER_ENDPOINT', 'OS_PRINT_CONSOLE_URL'];
+/** The print action's constant body fields, as the showcase's Generate PDF declares them. */
+const PRINT_BODY = { app: 'com.test.c38894', object: OBJECT, page: 'c38894_doc_print' };
+/** The name the stub print gives its PDF, and the disposition the print route writes for it. */
+const PRINT_FILENAME = '发票 INV-1.pdf';
+const PRINT_DISPOSITION = 'attachment; filename="__ INV-1.pdf"; filename*=UTF-8\'\'%E5%8F%91%E7%A5%A8%20INV-1.pdf';
 
 const ACTIONS = [
+    {
+        name: 'print_pdf', label: 'Generate PDF', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/print/records`,
+        execution: 'perRecord', recordIdParam: 'recordId', bodyExtra: PRINT_BODY,
+    },
     { name: 'download_pdf', label: 'Download', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/file` },
     { name: 'download_csv', label: 'CSV', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/csv` },
     { name: 'export_json', label: 'JSON export', objectName: OBJECT, type: 'api', method: 'POST', target: `${API}/c38894/json` },
@@ -127,10 +146,15 @@ interface Door {
     kernel: LiteKernel;
     send: (path: string, init?: RequestInit) => Promise<Response>;
     targetCalls: () => number;
+    /** Every print the composed print service was asked for, with the caller it ran as. */
+    prints: Array<{ request: PrintRecordRequest; userId: unknown }>;
+    /** A record of {@link OBJECT} to print. */
+    recordId: string;
 }
 
 async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
     let calls = 0;
+    const prints: Door['prints'] = [];
     const kernel = new LiteKernel();
     kernel.use(new ObjectQLPlugin());
     // Every request is a signed-in member (the transport is under test, not sign-in).
@@ -172,7 +196,17 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
         },
     };
     kernel.use(target);
+    // The real print door, mounted on `http.server` at `kernel:ready`.
+    kernel.use(new PrintServicePlugin());
     await kernel.bootstrap();
+
+    // No browser runs here: the composed service's renderer is replaced, and
+    // everything around it (the print route, its answer and headers) is real.
+    const print = kernel.getService<IPrintService>('print');
+    print.printRecordToPdf = async (request, context) => {
+        prints.push({ request, userId: context.userId });
+        return { pdf: PDF, size: PDF.byteLength, filename: PRINT_FILENAME, contentType: 'application/pdf' };
+    };
 
     const ql = kernel.getService<ObjectQL>('objectql');
     const driver = new SqliteWasmDriver({ filename: ':memory:' });
@@ -182,6 +216,7 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
     await ql.syncObjectSchema(OBJECT);
     for (const o of authzResolverObjects) ql.registry.registerObject(o.def as never, o.owner);
     await installDefaultOrganization(ql as never);
+    const recordId = String(((await ql.insert(OBJECT, { title: 'INV-1' })) as { id: unknown }).id);
 
     let send: Door['send'];
     if (shape === 'catch-all') {
@@ -192,7 +227,7 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
         const base = `http://127.0.0.1:${server.getPort!()}`;
         send = (path, init) => fetch(`${base}${path}`, init);
     }
-    return { kernel, send, targetCalls: () => calls };
+    return { kernel, send, targetCalls: () => calls, prints, recordId };
 }
 
 const call = (body: unknown = {}): RequestInit => ({
@@ -203,9 +238,36 @@ const call = (body: unknown = {}): RequestInit => ({
 
 describe.each(['self-hosted', 'catch-all'] as const)('[#38894] the REST action door relays an attachment on the %s transport', (shape) => {
     let door: Door;
-    beforeAll(async () => { door = await boot(shape); }, BOOT_TIMEOUT);
+    const savedEnv: Record<string, string | undefined> = {};
+    beforeAll(async () => {
+        for (const k of PRINT_ENV_KEYS) {
+            savedEnv[k] = process.env[k];
+            delete process.env[k];
+        }
+        door = await boot(shape);
+    }, BOOT_TIMEOUT);
     afterAll(async () => {
         await Promise.race([door?.kernel.shutdown(), new Promise<void>((resolve) => setTimeout(resolve, 10_000))]);
+        for (const k of PRINT_ENV_KEYS) {
+            if (savedEnv[k] === undefined) delete process.env[k];
+            else process.env[k] = savedEnv[k];
+        }
+    });
+
+    it('a declared print action answers the print route\'s PDF as an attachment', async () => {
+        const before = door.prints.length;
+        const res = await door.send(`${API}/actions/${OBJECT}/print_pdf`, call({ recordId: door.recordId }));
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        expect(res.status, new TextDecoder().decode(bytes)).toBe(200);
+        expect(bytes).toEqual(PDF);
+        expect(res.headers.get('content-type')).toBe('application/pdf');
+        expect(res.headers.get('content-disposition')).toBe(PRINT_DISPOSITION);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+        // The route printed exactly the request the declaration assembles, as the caller.
+        expect(door.prints.slice(before)).toEqual([
+            { request: { ...PRINT_BODY, recordId: door.recordId }, userId: 'u_member' },
+        ]);
     });
 
     it('a 2xx attachment arrives with identical bytes, status and file headers', async () => {

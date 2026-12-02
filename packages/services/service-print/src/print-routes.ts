@@ -26,23 +26,21 @@ import {
   inProcessSessionReadInput,
   resolveThrownHttpError,
   sendError,
-  sendOk,
   sendServerFault,
 } from '@objectstack/types';
-import type { IPrintService, PrintedRecordFile, PrintRecordRequest } from './print-service.js';
+import { toWellFormedText, type IPrintService, type PrintedRecordPdf, type PrintRecordRequest } from './print-service.js';
 
 /**
  * The print door: `POST /api/v1/print/records`, the one HTTP route of
- * `@objectstack/service-print`. A user prints a record from the console (a
- * declared `type: 'api'` action whose `target` is this path) and the record's
- * print page is rendered and archived on the record, as that user, by the
- * in-process `print` service (`IPrintService.printRecordToFile`).
+ * `@objectstack/service-print`. The record's print page is rendered as the
+ * caller by the in-process `print` service (`IPrintService.printRecordToPdf`)
+ * and the PDF is answered as a download. A print stores nothing: no file and no
+ * attachment. Keeping the PDF on the record is a separate, explicit act.
  *
  * The door adds no print rule of its own beyond who may ask. It resolves the
  * caller, refuses the callers it must, and hands the service the request and
  * the caller's execution context. The service decides everything about the
- * page, the record and the file, and it is the one writer of the attachment:
- * the door never attaches anything, so a print stores exactly one file.
+ * page, the record and the PDF.
  *
  * ## The request
  *
@@ -69,9 +67,9 @@ import type { IPrintService, PrintedRecordFile, PrintRecordRequest } from './pri
  *     every other door gives it.
  *  4. **An impersonation session** — an administrator signed in as the user
  *     through the auth service's impersonation: `PERMISSION_DENIED` / `403`,
- *     saying so. A print is rendered and archived as the session's user, so
- *     printing under an impersonation would put a file on the record in that
- *     user's name for something they never asked for. The session the request
+ *     saying so. A print mints a session in the session user's own name and
+ *     renders the page as them, so printing under an impersonation would sign
+ *     that user in for something they never asked for. The session the request
  *     resolved through is the one read, and the mark is the one the auth
  *     service writes on it (`session.impersonatedBy`, stored as
  *     `sys_session.impersonated_by`). Only a session credential can carry it:
@@ -85,9 +83,12 @@ import type { IPrintService, PrintedRecordFile, PrintRecordRequest } from './pri
  *
  * ## What the door answers
  *
- *  - **Success:** `201` with `{ fileId, attachmentId, size, filename }`, the
- *    file the service stored. The attachment is the service's, written as the
- *    caller, so `sys_file.owner_id` and `sys_attachment.uploaded_by` name them.
+ *  - **Success:** `200` with the PDF itself as the body, never a JSON envelope:
+ *    `Content-Type: application/pdf`, `Content-Disposition: attachment` with
+ *    the file name in both the ASCII `filename=` and the RFC 5987
+ *    `filename*=UTF-8''…` forms ({@link pdfContentDisposition}), and
+ *    `Cache-Control: no-store`, since the document is what this one user may
+ *    read. A browser saves it as a download.
  *  - **A refusal the service declares** (`code` and `status` on the thrown
  *    error, ADR-0112) is relayed with that `code` and `status` unchanged. A
  *    4xx carries the service's own message. A 5xx carries this door's own
@@ -108,12 +109,11 @@ import type { IPrintService, PrintedRecordFile, PrintRecordRequest } from './pri
  * ## What is not recorded
  *
  * The door writes no audit row of its own. A print signs a session in and out
- * for the caller, which the auth service records as it records any sign-in,
- * and the archive names the caller on both rows it writes. That is the whole
- * attribution a print gets.
+ * for the caller, which the auth service records as it records any sign-in.
+ * That is the whole attribution a print gets.
  */
 
-/** The route the door is mounted at. Not configurable: the console's declared actions name it. */
+/** The route the door is mounted at. Not configurable: callers name it, and the runtime dispatcher's `/print` domain forwards to it. */
 export const PRINT_RECORDS_ROUTE = '/api/v1/print/records';
 
 /** The body fields the door reads: exactly {@link PrintRecordRequest}'s. */
@@ -187,9 +187,9 @@ async function handlePrintRecord(req: IHttpRequest, res: IHttpResponse, deps: Pr
       res,
       403,
       'PERMISSION_DENIED',
-      'This print was refused because the session is an impersonation: a printed PDF is rendered and archived as ' +
-        'the signed-in user, and in an impersonation session that user is not the one asking. Stop impersonating, ' +
-        'or ask the user to print the record themselves.',
+      'This print was refused because the session is an impersonation: a printed PDF is rendered under a session ' +
+        'minted for the signed-in user, and in an impersonation session that user is not the one asking. Stop ' +
+        'impersonating, or ask the user to print the record themselves.',
     );
     return;
   }
@@ -214,14 +214,47 @@ async function handlePrintRecord(req: IHttpRequest, res: IHttpResponse, deps: Pr
     return;
   }
 
-  let printed: PrintedRecordFile;
+  let printed: PrintedRecordPdf;
   try {
-    printed = await deps.print.printRecordToFile(request, context);
+    printed = await deps.print.printRecordToPdf(request, context);
   } catch (err) {
     relayPrintFailure(res, err, requestLocaleOf(req));
     return;
   }
-  sendOk(res, printed, 201);
+  sendPdf(res, printed);
+}
+
+/**
+ * Answer the printed PDF as a download: the bytes as the body, typed
+ * `application/pdf`, offered under the print's file name, never cached.
+ */
+function sendPdf(res: IHttpResponse, printed: PrintedRecordPdf): void {
+  res
+    .status(200)
+    .header('Content-Type', printed.contentType)
+    .header('Content-Disposition', pdfContentDisposition(printed.filename))
+    .header('Cache-Control', 'no-store')
+    .header('X-Content-Type-Options', 'nosniff');
+  res.send(printed.pdf);
+}
+
+/**
+ * The `Content-Disposition` value a print is downloaded under: `attachment`,
+ * an ASCII `filename=` fallback (every character outside printable ASCII, and
+ * `"` and `\`, become `_`, so the quoted string cannot be broken out of), and
+ * the RFC 5987 `filename*=UTF-8''…` form a browser prefers, which keeps a
+ * non-ASCII name such as `报价单.pdf` intact. The same spelling the storage
+ * service's stored-bytes doors write.
+ *
+ * Total: a lone UTF-16 surrogate, which `encodeURIComponent` throws on, is
+ * written as U+FFFD first ({@link toWellFormedText}). A request's own name
+ * holding one is refused before the render; this covers every other name.
+ */
+export function pdfContentDisposition(filename: string): string {
+  const name = toWellFormedText(filename);
+  const asciiFallback = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
 /**
