@@ -52,6 +52,8 @@ export * from './router.zod';
 export * from './odata.zod';
 export * from './batch.zod';
 export * from './record-page.zod';
+// The comment threads read a list page's comment panel asks (`POST /api/v1/comments/threads/query`).
+export * from './comment-threads.zod';
 export * from './record-lock.zod';
 export * from './app-bundle.zod';
 export * from './http-cache.zod';
