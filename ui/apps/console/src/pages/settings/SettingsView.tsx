@@ -314,8 +314,9 @@ type PreSaveBlock = { key: string; rule: 'required' | 'format' | 'json'; type: s
  *
  * - Visibility is the same `evalVisibility` reading the page renders by, over
  *   the live values (draft over stored): a hidden key is not checked.
- * - The value judged is the effective one: the draft's when the key is in it,
- *   the stored value otherwise. A set secret reads back as the mask, so it
+ * - The value judged is the one the row shows (`liveValues`): the draft's when
+ *   the key is in it, the stored value otherwise, unset for a default the
+ *   server states is not in use. A set secret reads back as the mask, so it
  *   counts as filled.
  * - A locked row is not checked. An env lock reads back as `locked: true` with
  *   the environment's value in `value`, and the row's control is disabled, so
@@ -334,7 +335,7 @@ function preSaveBlocks(
     if (!evalVisibility(spec.visible, liveValues)) continue;
     const resolved = values[key];
     if (resolved?.locked) continue;
-    let effective = key in draft ? draft[key] : resolved?.value;
+    let effective = liveValues[key];
     // A `json` key's draft is judged as the value its text parses to, and
     // only the draft: a value already stored is not this save's to block.
     if (spec.type === 'json' && key in draft) {
@@ -528,11 +529,19 @@ export function SettingsView() {
   const judgedAddress =
     judgedRead && judgedRead.namespace === namespace ? judgedRead.judged : null;
 
-  /** Effective live values for visibility expressions. */
+  /**
+   * The values the page shows, draft over stored: what the rows read, what
+   * `visible` is judged against, and what a save is checked on. A key still at
+   * its manifest default while the server states nothing is in use for it
+   * (`live`, `source: 'none'`) shows as unset (objectstack#39044): that default
+   * is not what runs, as mail's `smtp` on the development log is not.
+   */
   const liveValues = useMemo(() => {
     const v: Record<string, unknown> = {};
     if (!payload) return v;
-    for (const [k, r] of Object.entries(payload.values)) v[k] = r.value;
+    for (const [k, r] of Object.entries(payload.values)) {
+      v[k] = r.source === 'default' && payload.live?.[k]?.source === 'none' ? undefined : r.value;
+    }
     return { ...v, ...draft };
   }, [payload, draft]);
 
@@ -904,7 +913,7 @@ export function SettingsView() {
           .map((spec, idx) => {
             const key = spec.key;
             const resolved = key ? values[key] : undefined;
-            const current = key ? (key in draft ? draft[key] : resolved?.value) : undefined;
+            const current = key ? liveValues[key] : undefined;
             return (
               <SettingsField
                 key={(key ?? `_layout_${idx}`) + idx}
