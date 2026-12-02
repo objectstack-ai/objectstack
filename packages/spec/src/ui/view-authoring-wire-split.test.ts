@@ -137,7 +137,10 @@ describe('`ViewItemSchema` is the authoring gate and is now strict', () => {
     expect(msg).toContain('config');
   });
 
-  it('an undeclared key is rejected on BOTH arms, at the arm where it lives', () => {
+  // [ADR-0159 D7] The item had a list arm and a form arm until protocol 19.
+  // The form arm is gone: a form record is refused whole at `viewKind`, with
+  // the D7 prescription, before any key inside it is judged.
+  it('an undeclared key is rejected on the list arm; a form record is refused whole at `viewKind`', () => {
     expect(reject(ViewItemSchema, { ...RECORD, notAViewItemKey: 1 })).toContain('notAViewItemKey');
     expect(
       reject(ViewItemSchema, {
@@ -147,7 +150,7 @@ describe('`ViewItemSchema` is the authoring gate and is now strict', () => {
         config: { type: 'simple', sections: [{ fields: ['name'] }] },
         notAViewItemKey: 1,
       }),
-    ).toContain('notAViewItemKey');
+    ).toContain("`view.viewKind: 'form'` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)");
   });
 
   it('the wire keys are rejected HERE, each with the prescription for its layer', () => {
@@ -173,13 +176,15 @@ describe('`ViewItemSchema` is the authoring gate and is now strict', () => {
       label: 'All Leads',
       config: { type: 'grid', columns: [], data: { provider: 'object', object: 'crm_lead' } },
     });
-    accept(ViewItemSchema, {
+    // [ADR-0159 D7] The form body this emitter also wrote is refused since
+    // protocol 19: a form is created as a `form` item (`forms:`), not a view.
+    expect(ViewItemSchema.safeParse({
       name: 'crm_lead.intake',
       object: 'crm_lead',
       viewKind: 'form',
       label: 'Intake',
       config: { type: 'tabbed', data: { provider: 'object', object: 'crm_lead' }, sections: [] },
-    });
+    }).success).toBe(false);
   });
 
   it('the two nested console-decorated blocks now reject `id` at their own path', () => {
@@ -378,19 +383,20 @@ describe('`stripViewConsoleDecorations`, the write-path mirror of `stripReadDeco
 // 5. The two landmines the ruling named
 // ===========================================================================
 describe('landmine 1: `/api/v1/meta/types/view` must still get an `anyOf`', () => {
-  it('the REGISTERED schema converts to a four-member `anyOf`, through the preprocess', () => {
+  // [ADR-0159 D7] Four members until protocol 19; the form overlay left.
+  it('the REGISTERED schema converts to a three-member `anyOf`, through the preprocess', () => {
     // Studio's SchemaForm is built from this. `z.preprocess` makes the root a
     // pipe; a pipe converts to its output side, so the union survives — but
     // that is a fact about zod, so it is asserted rather than assumed.
     const json = z.toJSONSchema(getMetadataTypeSchema('view')!, { unrepresentable: 'any' }) as Record<string, unknown>;
     expect(Array.isArray(json.anyOf)).toBe(true);
-    expect((json.anyOf as unknown[]).length).toBe(4);
+    expect((json.anyOf as unknown[]).length).toBe(3);
   });
 
   it('converts in the INPUT direction too — the form is built from what an author sends', () => {
     const json = z.toJSONSchema(ViewMetadataSchema, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
     expect(Array.isArray(json.anyOf)).toBe(true);
-    expect((json.anyOf as unknown[]).length).toBe(4);
+    expect((json.anyOf as unknown[]).length).toBe(3);
   });
 
   it('the emitted schema does NOT advertise `id` on a filter/sort row', () => {
@@ -414,13 +420,15 @@ describe('landmine 1: `/api/v1/meta/types/view` must still get an `anyOf`', () =
     for (const io of ['output', 'input'] as const) {
       const json = z.toJSONSchema(getMetadataTypeSchema('view')!, { unrepresentable: 'any', io }) as Record<string, unknown>;
       const members = json.anyOf as Array<Record<string, unknown>>;
-      expect(members).toHaveLength(4);
-      // Member 1 is the discriminated ViewItem record (a nested union); members
-      // 2-4 are plain objects. A degraded emission loses exactly this shape.
+      // [ADR-0159 D7] Four until protocol 19; the form overlay left.
+      expect(members).toHaveLength(3);
+      // Member 1 is the discriminated ViewItem record (a nested union, one arm
+      // since protocol 19); members 2-3 are plain objects. A degraded emission
+      // loses exactly this shape.
       expect(Array.isArray(members[0]!.oneOf ?? members[0]!.anyOf)).toBe(true);
       for (const member of members.slice(1)) expect(member.type).toBe('object');
       // The form needs real property sets, not an empty permissive schema.
-      expect(Object.keys((members[3]!.properties ?? {}) as object).length).toBeGreaterThan(10);
+      expect(Object.keys((members[2]!.properties ?? {}) as object).length).toBeGreaterThan(10);
     }
   });
 });

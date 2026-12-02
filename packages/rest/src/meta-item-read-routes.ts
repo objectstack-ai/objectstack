@@ -756,15 +756,16 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         // but the `sortability` beside it follows that
                         // caller's own field permission, which the
                         // protocol's validator does not hash either.
-                        // [#21476] Same move for a `view`: its body can carry
-                        // the public-form intake reason, which derives from
-                        // the posture and the bound object, and the
+                        // [#21476] Same move for a `form` item: its body can
+                        // carry the public-form intake reason, which derives
+                        // from the posture and the bound object, and the
                         // protocol's validator hashes neither. With no reason
-                        // the folded ETag is byte-identical, so a view's
-                        // `304` answers exactly as before.
-                        // [ADR-0159] And for a `form` item, the type a public
-                        // form moves to: the same reason, from its own `sharing`.
-                        const intakeFolds = metaType === 'view' || metaType === 'form';
+                        // the folded ETag is byte-identical, so its `304`
+                        // answers exactly as before.
+                        // [ADR-0159 D7] A `form` item only: a `view` holds
+                        // lists only since protocol 19, so its read states no
+                        // intake reason and has none to fold.
+                        const intakeFolds = metaType === 'form';
                         // [#22639] And for the two types this arm serves that
                         // the per-caller read gate judges — a list view (one
                         // refused whole, a container pruned) and an object
@@ -943,7 +944,7 @@ export function registerMetaItemReadRoutes(this: MetaItemReadRouteHost, scope: M
                         let intakeFingerprint = '';
                         if (intakeFolds) {
                             const warnings = await this.anonymousFormIntakeWarnings(
-                                environmentId, req, p, cachedDocument, metaType === 'form' ? 'form' : 'view',
+                                environmentId, req, p, cachedDocument, 'form',
                             );
                             cachedDocument = stampAnonymousFormIntakeWarnings(cachedDocument, warnings);
                             intakeFingerprint = anonymousFormIntakeFingerprint(warnings);

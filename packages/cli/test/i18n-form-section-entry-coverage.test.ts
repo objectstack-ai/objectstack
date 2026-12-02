@@ -2,27 +2,42 @@
 //
 // A form section entry's override copy — the `label`, `placeholder` and
 // `helpText` an entry object authors over the object field it renders — is
-// translated through `objects.<object>._sections.<section>.fields.<field>`
-// (`translateView` overlays it onto the served section's entries). The walker
-// emits that slot for every authored string of a form view's named sections,
-// so `os i18n extract` scaffolds it and the coverage gate reports a locale
-// that leaves one untranslated.
+// translated at the form's own node,
+// `forms.<form name>.sections.<section>.fields.<field>`, and at the
+// object-level default `objects.<object>._sections.<section>.fields.<field>`
+// for each key that node lacks (ADR-0159 D8). The walker emits the form's slot
+// for every authored string of a `forms[]` item's named sections, with the
+// object-level slot as its fallback, so `os i18n extract` scaffolds it and the
+// coverage gate reports a locale that leaves one untranslated at both.
+//
+// Under protocol 18 the form was held in a view and the walker emitted the
+// object-level slot alone. A view holds lists only now, and the walker reads
+// no form out of one.
 
 import { describe, it, expect } from 'vitest';
 import { collectExpectedEntries, extractTranslations } from '../src/utils/i18n-bundle-extract';
 import { computeI18nCoverage } from '../src/utils/i18n-coverage';
-import { ObjectTranslationDataSchema } from '@objectstack/spec/system';
+import { ObjectTranslationDataSchema, TranslationDataSchema } from '@objectstack/spec/system';
 
 const entryKeys = (config: any) =>
   collectExpectedEntries(config)
     .map((e) => e.path.join('.'))
-    .filter((p) => p.includes('._sections.') && p.includes('.fields.'));
+    .filter((p) => (p.includes('._sections.') || p.startsWith('forms.')) && p.includes('.fields.'));
 
-const caseForm = (sections: unknown[]) => ({
-  type: 'simple',
-  data: { provider: 'object', object: 'crm_case' },
-  sections,
-});
+const FORM = 'crm_case.support';
+const supportSections = [
+  {
+    name: 'submitter',
+    label: 'About you',
+    fields: [
+      { field: 'contact_name', label: 'Your name', placeholder: 'Jane Doe', helpText: 'As on your ID' },
+      { field: 'contact_email', label: 'Your email' },
+      'subject',
+    ],
+  },
+  // No `name`: its entries have no address.
+  { label: 'Details', fields: [{ field: 'subject', label: 'What happened' }] },
+];
 
 const config = (translations: unknown[] = []) => ({
   i18n: { defaultLocale: 'en', supportedLocales: ['en', 'zh-CN'] },
@@ -38,23 +53,9 @@ const config = (translations: unknown[] = []) => ({
   views: [
     {
       list: { type: 'grid', name: 'all_cases', label: 'All Cases', data: { provider: 'object', object: 'crm_case' } },
-      formViews: {
-        support: caseForm([
-          {
-            name: 'submitter',
-            label: 'About you',
-            fields: [
-              { field: 'contact_name', label: 'Your name', placeholder: 'Jane Doe', helpText: 'As on your ID' },
-              { field: 'contact_email', label: 'Your email' },
-              'subject',
-            ],
-          },
-          // No `name`: its entries have no address.
-          { label: 'Details', fields: [{ field: 'subject', label: 'What happened' }] },
-        ]),
-      },
     },
   ],
+  forms: [{ name: FORM, object: 'crm_case', type: 'simple', sections: supportSections }],
   pages: [{
     name: 'case_record',
     type: 'record',
@@ -70,37 +71,59 @@ const config = (translations: unknown[] = []) => ({
   translations,
 });
 
-describe('i18n walker — a form section entry\'s copy, `_sections.<section>.fields.<field>`', () => {
-  it('emits one slot per AUTHORED entry string of a named form-view section', () => {
+describe('i18n walker — a form section entry\'s copy, `forms.<form>.sections.<section>.fields.<field>`', () => {
+  it('emits one slot per AUTHORED entry string of a named form section', () => {
     expect(entryKeys(config()).sort()).toEqual([
-      'objects.crm_case._sections.submitter.fields.contact_email.label',
-      'objects.crm_case._sections.submitter.fields.contact_name.helpText',
-      'objects.crm_case._sections.submitter.fields.contact_name.label',
-      'objects.crm_case._sections.submitter.fields.contact_name.placeholder',
+      `forms.${FORM}.sections.submitter.fields.contact_email.label`,
+      `forms.${FORM}.sections.submitter.fields.contact_name.helpText`,
+      `forms.${FORM}.sections.submitter.fields.contact_name.label`,
+      `forms.${FORM}.sections.submitter.fields.contact_name.placeholder`,
     ]);
   });
 
-  it('seeds each slot with the authored string, under the `section` bucket', () => {
+  it('seeds each slot with the authored string, with the object-level slot as its fallback', () => {
     const at = (p: string) => collectExpectedEntries(config()).find((e) => e.path.join('.') === p);
-    expect(at('objects.crm_case._sections.submitter.fields.contact_name.placeholder'))
-      .toMatchObject({ sourceValue: 'Jane Doe', inline: 'Jane Doe', source: 'section', objectName: 'crm_case' });
+    const slot = at(`forms.${FORM}.sections.submitter.fields.contact_name.placeholder`);
+    expect(slot).toMatchObject({ sourceValue: 'Jane Doe', inline: 'Jane Doe', objectName: 'crm_case' });
+    expect(slot?.fallbackPath?.join('.')).toBe('objects.crm_case._sections.submitter.fields.contact_name.placeholder');
+  });
+
+  it('a form held in a view (the protocol-18 shape) emits no entry slot under either address', () => {
+    // The parse refuses the container's `formViews` slot at its own key; the
+    // walker reads no form out of it.
+    const old = {
+      ...config(),
+      forms: [],
+      views: [{
+        list: { type: 'grid', name: 'all_cases', label: 'All Cases', data: { provider: 'object', object: 'crm_case' } },
+        formViews: { support: { type: 'simple', data: { provider: 'object', object: 'crm_case' }, sections: supportSections } },
+      }],
+    };
+    expect(entryKeys(old)).toEqual([]);
   });
 
   it('`os i18n extract` writes a skeleton the translation schema accepts', () => {
-    const node: any = extractTranslations(config(), { locales: ['en'] }).bundles.en?.objects?.crm_case;
-    expect(node?._sections?.submitter?.fields?.contact_name).toEqual({
+    const bundle: any = extractTranslations(config(), { locales: ['en'] }).bundles.en;
+    expect(bundle?.forms?.[FORM]?.sections?.submitter?.fields?.contact_name).toEqual({
       label: 'Your name', placeholder: 'Jane Doe', helpText: 'As on your ID',
     });
-    const parsed = ObjectTranslationDataSchema.safeParse(node);
+    const object = ObjectTranslationDataSchema.safeParse(bundle?.objects?.crm_case);
+    expect(object.success, JSON.stringify(object.error?.issues)).toBe(true);
+    const parsed = TranslationDataSchema.safeParse(bundle);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
   });
 
   it('the coverage gate reports an authored entry string a supported locale leaves untranslated', () => {
+    const entryIssue = (i: { locale: string; key: string }) =>
+      i.locale === 'zh-CN' && i.key.includes('.fields.') && (i.key.includes('._sections.') || i.key.startsWith('forms.'));
     const missing = computeI18nCoverage(config([{ 'zh-CN': { objects: { crm_case: { label: '工单' } } } }]))
-      .issues.filter((i) => i.locale === 'zh-CN' && i.key.includes('.fields.') && i.key.includes('._sections.'))
+      .issues.filter(entryIssue)
       .map((i) => i.key)
       .sort();
+    expect(missing).toHaveLength(4);
     expect(missing).toEqual(entryKeys(config()).sort());
+    // Translated at the object-level default, the address the same copy had
+    // under protocol 18: the form's slot counts as covered.
     const covered = computeI18nCoverage(config([{
       'zh-CN': {
         objects: {
@@ -117,7 +140,7 @@ describe('i18n walker — a form section entry\'s copy, `_sections.<section>.fie
           },
         },
       },
-    }])).issues.filter((i) => i.locale === 'zh-CN' && i.key.includes('.fields.') && i.key.includes('._sections.'));
+    }])).issues.filter(entryIssue);
     expect(covered).toEqual([]);
   });
 });

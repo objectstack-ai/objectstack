@@ -18,6 +18,11 @@
  * Each judges bodies through THE projection ({@link projectViewForms}), never
  * by re-reading `formViews` by hand; the old-shape row removal names a stored
  * row's forms as the `form` read names them ({@link storedViewRowHoldings}).
+ *
+ * [ADR-0159 D7] Since protocol 19 no door admits an old-shape `view` body and
+ * no read serves one. These judgements still read the stored rows of those
+ * shapes, raw: a row stored before the upgrade stands until the stored-form
+ * ceremony or a `form` write at its address moves it.
  */
 
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
@@ -114,11 +119,13 @@ export function formHeldSlug(form: unknown): string | undefined {
  *
  * A form holds an address while its `sharing.publicLink` names it, switched on
  * or off: a switched-off form that keeps its link still holds it. "Another
- * form" is judged over the effective `form` read, so a projected old-shape
- * form holding the slug counts. A write that leaves the form closed is never
- * refused, so switching off either form of a clashing pair saves. ⛔ A
- * refusal on the new type only: an old-shape `view` write keeps today's
- * first-match behaviour.
+ * form" is judged over the effective `form` read WITH the forms of the stored
+ * old-shape rows (`'before-the-switch'`, `StoredShapeReading`): since
+ * protocol 19 such a form is served nowhere, and it still holds the address
+ * its link names, so a form a stored old-shape body switched off is not
+ * written over by another form opened on its address. A write that leaves the
+ * form closed is never refused, so switching off either form of a clashing
+ * pair saves.
  *
  * `409`, code {@link FORM_ADDRESS_TAKEN}, with the holding form as `holder`
  * (`{ name, packageId }`), answered as `details.holder`.
@@ -135,7 +142,9 @@ export async function formAddressClashRefusal(
     const slug = anonymousFormIntakeSlug((item as { sharing?: unknown }).sharing);
     if (slug === null) return undefined;
     const pkg = isPackageless(packageId) ? undefined : packageId as string;
-    const forms = await readEffectiveForms(host, { type: 'form' }, 'execution');
+    // [ADR-0159 D7] An identification read of the stored old shapes, never a
+    // served one: who holds the address, the stored old-shape rows included.
+    const forms = await readEffectiveForms(host, { type: 'form' }, 'execution', 'before-the-switch');
     const holder = forms.find((form) => {
         const f = form as { name?: unknown; _packageId?: unknown; overrides?: { package?: unknown } };
         if (formHeldSlug(form) !== slug) return false;

@@ -290,22 +290,43 @@ export const NOTIFICATION_EVENT_MIGRATION_ID = 'adr-0030-notification-event';
  * `viewKind: 'form'` item) has moved to a `form` row or been removed as an
  * internal record form.
  *
- * Written by `os migrate protocol --to 19 --apply` ONLY, and only after the
- * stored-form ceremony committed (`applyStoredFormsOf`,
- * `@objectstack/metadata-protocol`) AND a re-run of its census
- * (`listStoredFormsOf`) found the deployment can switch with nothing left to
- * move or remove: `verified_at` is then set. ⛔ A run the precheck holds writes
- * nothing, this row included: the ceremony is all or nothing with the switch
- * (ruling record 7142585849, item 2), and a row recording a failed attempt is a
- * write before the switch verdict.
+ * It has two writers and no third:
  *
- * It is the switch's record, not a gate: no boot reads it in this release (the
- * boot guard is a separate decision). `details` carries the census counts of
- * the verifying run and the rows the ceremony wrote.
+ *  1. `os migrate protocol --to 19 --apply`, only after the stored-form
+ *     ceremony committed (`applyStoredFormsOf`,
+ *     `@objectstack/metadata-protocol`) AND a re-run of its census
+ *     (`listStoredFormsOf`) found the deployment can switch with nothing left
+ *     to move or remove: `verified_at` is then set, and `applied_at` with it.
+ *     On a datastore with no `sys_metadata` table there is no stored row to
+ *     move and no ceremony to run: the command records the row on the census
+ *     alone, verified, and leaves `applied_at` unset. ⛔ A run the precheck
+ *     holds writes nothing, this row included: the ceremony is all or nothing
+ *     with the switch (ruling record 7142585849, item 2), and a row recording
+ *     a failed attempt is a write before the switch verdict.
+ *  2. A boot, on a datastore it observed being CREATED FROM EMPTY (ruling
+ *     record 7308112533): the store's BIRTH MARKER, verified, `applied_at`
+ *     unset, with `details.birth` = `{ protocol, platformVersion, createdAt }`
+ *     naming the protocol major the store was born on, the platform version
+ *     that created it and when. It claims no ceremony ran: it records that
+ *     none was owed, because a store with no prior data holds no stored form.
+ *     Written by the form-type-switch boot guard of `os serve` and by the
+ *     birth half every CLI data and schema boot composes
+ *     (`@objectstack/runtime`). ⛔ Never for a store that was found rather
+ *     than created: a database an earlier release created runs the command
+ *     once, even when it holds no stored form.
  *
- * ⛔ Not a member of {@link CREATION_ATTESTED_MIGRATION_IDS}: a datastore born
- * empty holds no old-shape row, but a row claiming the ceremony ran where none
- * did would read as the switch it records.
+ * The served boot reads it (ruling record 7303149461): `os serve` refuses to
+ * start on a datastore whose row is absent or not verified, names
+ * `os migrate protocol --to 19`, and no variable, flag or config key skips the
+ * check. Only `verified_at` and `blocking` are decided on
+ * ({@link isDataMigrationFlagVerified}); `details` is provenance: the
+ * command's row carries the census counts of the verifying run and the rows
+ * the ceremony wrote, the birth marker carries `details.birth`.
+ *
+ * ⛔ Not a member of {@link CREATION_ATTESTED_MIGRATION_IDS}: those rows are
+ * written by `attestFreshDatastore` in one uniform shape once the seed has
+ * settled, and this row is judged before any plugin writes and must say which
+ * of its two writers wrote it.
  */
 export const FORM_TYPE_SWITCH_MIGRATION_ID = 'adr-0159-form-type-switch';
 

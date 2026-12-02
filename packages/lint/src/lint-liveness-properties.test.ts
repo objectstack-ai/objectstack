@@ -291,21 +291,51 @@ describe('lintLivenessProperties', () => {
   // (the strict parse refuses them as unknown keys). The 17.x list tombstones
   // (`filterableFields`, `pageName`, `tabs`) still carry `dead` rows, so one of
   // them is the positive this case keeps.
+  //
+  // [ADR-0159 D7] Protocol 19 refuses a form a view holds at parse, so the form
+  // half rides as the `form` item it became under `forms:` (its `data` binding
+  // lifted to `object`); the pin below holds the 18 spelling to its refusal.
   it('retired view keys are graded dead while their tombstone stands; the corrected live key stays silent', () => {
     const findings = lintLivenessProperties({
       views: [{
         object: 'task',
         list: { type: 'grid', responsive: { breakpoint: 'md' }, filterableFields: ['title'] },
-        form: {
-          type: 'wizard',
-          sections: [{ fields: ['title'] }],
-          data: { provider: 'object', object: 'task' },
-          defaultSort: [{ field: 'created_at' }],
-        },
+      }],
+      forms: [{
+        name: 'task.form',
+        object: 'task',
+        type: 'wizard',
+        sections: [{ fields: ['title'] }],
+        defaultSort: [{ field: 'created_at' }],
       }],
     });
     expect(ruleOf(findings, 'list.filterableFields')).toBe(LIVENESS_DEAD_PROPERTY);
     expect(ruleOf(findings, 'list.responsive')).toBeUndefined();
+    expect(ruleOf(findings, 'form.defaultSort')).toBeUndefined();
+    expect(paths(findings).some((m) => m.includes('form.data'))).toBe(false);
+  });
+
+  // [ADR-0159 D7] The 18 spelling of the case above, the form held by the
+  // view: the parse refuses it with a prescription naming `forms:`, and handed
+  // an unparsed stack the rule grades the retired `form` member dead as a
+  // whole (its row carries no children, so no `form.*` key is graded).
+  it('a form held by the view is refused at parse, the prescription naming `forms:`; the rule grades the member dead', () => {
+    const view = {
+      object: 'task',
+      list: { type: 'grid', columns: ['title'] },
+      form: {
+        type: 'wizard',
+        sections: [{ fields: ['title'] }],
+        data: { provider: 'object', object: 'task' },
+        defaultSort: [{ field: 'created_at' }],
+      },
+    };
+    const parsed = ViewSchema.safeParse(view);
+    expect(parsed.success).toBe(false);
+    const refusal = parsed.error?.issues.find((issue) => issue.path.join('.') === 'form');
+    expect(refusal?.message, JSON.stringify(parsed.error?.issues)).toContain('forms:');
+    const findings = lintLivenessProperties({ views: [view] });
+    expect(ruleOf(findings, 'form')).toBe(LIVENESS_DEAD_PROPERTY);
     expect(ruleOf(findings, 'form.defaultSort')).toBeUndefined();
     expect(paths(findings).some((m) => m.includes('form.data'))).toBe(false);
   });

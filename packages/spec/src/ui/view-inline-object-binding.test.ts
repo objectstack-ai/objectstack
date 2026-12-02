@@ -87,13 +87,14 @@ describe('the runtime write door refuses the unbound inline view config', () => 
     };
     // The union envelope other consumers key on (ADR-0112 at the issue level).
     expect(root.code).toBe('invalid_union');
-    expect(root.errors).toHaveLength(4);
+    // [ADR-0159 D7] Three members since the form overlay was retired in protocol 19.
+    expect(root.errors).toHaveLength(3);
     // Branch 2 is the listOverlay the body claims (`type: 'grid'`); #7510's
-    // focusing mutes the other three, so the author reads ONLY the binding
+    // focusing mutes the other two, so the author reads ONLY the binding
     // prescription, at the paths of the keys to add.
     const claimed = root.errors[2]!;
     expect(claimed.map((i) => i.path)).toEqual([['object'], ['viewKind']]);
-    for (const index of [0, 1, 3]) {
+    for (const index of [0, 1]) {
       expect(root.errors[index]).toHaveLength(1);
       expect(root.errors[index]![0]!.message).toContain('this body reads as `listOverlay`');
     }
@@ -200,8 +201,9 @@ describe('the emitted contract declares what it enforces', () => {
       const json = z.toJSONSchema(door(), { unrepresentable: 'any', io }) as {
         anyOf?: Array<{ required?: string[] }>;
       };
-      expect(json.anyOf).toHaveLength(4);
-      for (const member of [json.anyOf![2]!, json.anyOf![3]!]) {
+      // [ADR-0159 D7] One inline arm since the form overlay was retired in protocol 19.
+      expect(json.anyOf).toHaveLength(3);
+      for (const member of [json.anyOf![2]!]) {
         expect(member.required ?? []).toEqual(expect.arrayContaining(['object', 'viewKind']));
       }
     }

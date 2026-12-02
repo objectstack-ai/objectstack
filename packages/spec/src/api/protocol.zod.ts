@@ -3318,6 +3318,12 @@ export const GetUiViewRequestSchema = lazySchema(() => z.object({
 
 /**
  * Get UI View Response
+ *
+ * For `type: 'list'` the answer is a view (`ViewSchema`). For `type: 'form'`
+ * it is the form scaffold `{ object, form }`, its `form` a form body
+ * (`FormViewSchema`): the {@link GetUiViewResponse} type is the union of the
+ * two. [ADR-0159 D7] A view holds lists only since @objectstack/spec 19, so
+ * the scaffold is typed on its own; the answer is the same as before.
  */
 export const GetUiViewResponseSchema = lazySchema(() => ViewSchema);
 
@@ -5170,9 +5176,11 @@ export type GetMetaItemCachedResponse = z.input<typeof GetMetaItemCachedResponse
 /** Post-parse shape of {@link GetMetaItemCachedResponse} — defaults applied, transforms run (ADR-0122). */
 export type GetMetaItemCachedResponseParsed = z.infer<typeof GetMetaItemCachedResponseSchema>;
 export type GetUiViewRequest = z.input<typeof GetUiViewRequestSchema>;
-export type GetUiViewResponse = z.input<typeof GetUiViewResponseSchema>;
+/** [ADR-0159 D7] The form scaffold `getUiView` answers for `type: 'form'`. */
+export type GetUiViewFormScaffold = { object: string; form: z.input<typeof FormViewSchema> };
+export type GetUiViewResponse = z.input<typeof GetUiViewResponseSchema> | GetUiViewFormScaffold;
 /** Post-parse shape of {@link GetUiViewResponse} — defaults applied, transforms run (ADR-0122). */
-export type GetUiViewResponseParsed = z.infer<typeof GetUiViewResponseSchema>;
+export type GetUiViewResponseParsed = z.infer<typeof GetUiViewResponseSchema> | { object: string; form: z.infer<typeof FormViewSchema> };
 
 type AnalyticsQueryRequest = z.infer<typeof AnalyticsQueryRequestSchema>;
 type AnalyticsResultResponse = z.infer<typeof AnalyticsResultResponseSchema>;

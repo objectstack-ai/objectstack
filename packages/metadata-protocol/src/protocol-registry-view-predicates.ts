@@ -37,6 +37,7 @@
  * not move.
  */
 
+import { expandViewContainer } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 
 /**
@@ -50,6 +51,7 @@ export interface RegistryViewPredicatesHost {
     readonly engine: ObjectStackProtocolImplementation['engine'];
     readonly environmentId: ObjectStackProtocolImplementation['environmentId'];
     readonly expandRuntimeViewContainer: ObjectStackProtocolImplementation['expandRuntimeViewContainer'];
+    readonly lookupArtifactItem: ObjectStackProtocolImplementation['lookupArtifactItem'];
     readonly runtimeViewContainerObject: ObjectStackProtocolImplementation['runtimeViewContainerObject'];
     readonly runtimeViewContainerPackage: ObjectStackProtocolImplementation['runtimeViewContainerPackage'];
     readonly shippedViewContainerOf: ObjectStackProtocolImplementation['shippedViewContainerOf'];
@@ -81,14 +83,41 @@ export function runtimeViewContainerObject(container: Record<string, any>): stri
 
 /** The body of `ObjectStackProtocolImplementation#copiesOwnShippedViewContainer`; the method's docblock there is its contract. */
 export function copiesOwnShippedViewContainer(
-    this: Pick<RegistryViewPredicatesHost, 'runtimeViewContainerObject' | 'shippedViewContainerOf'>,
+    this: Pick<RegistryViewPredicatesHost, 'lookupArtifactItem' | 'runtimeViewContainerObject' | 'shippedViewContainerOf'>,
     type: string,
     object: string,
     container: Record<string, any>,
     ownPackageId: string | undefined,
 ): boolean {
     const shipped = this.shippedViewContainerOf(type, container.name, ownPackageId);
-    return shipped !== undefined && this.runtimeViewContainerObject(shipped) === object;
+    if (shipped !== undefined && this.runtimeViewContainerObject(shipped) === object) return true;
+    return shipsAFormOfTheCopy.call(this, object, container, ownPackageId);
+}
+
+/**
+ * [ADR-0159 D7] From protocol 19 a package ships each form it used to ship in
+ * a view container as a `form` item, under the name the container served it
+ * under (`<object>.<key>`). A stored copy one of whose form members expands
+ * to a form `ownPackageId` ships, bound to the same object, is that package's
+ * copy too: it expands to the package's names, so a stored copy's withdrawal
+ * keeps closing the copying package's form after the 19 switch. Counts only
+ * which names the package ships; every other judgement is unchanged.
+ */
+function shipsAFormOfTheCopy(
+    this: Pick<RegistryViewPredicatesHost, 'lookupArtifactItem'>,
+    object: string,
+    container: Record<string, any>,
+    ownPackageId: string | undefined,
+): boolean {
+    if (ownPackageId === undefined) return false;
+    for (const member of expandViewContainer(object, container)) {
+        if (member.viewKind !== 'form') continue;
+        const form = this.lookupArtifactItem('form', String(member.name), ownPackageId) as
+            | { _packageId?: unknown; object?: unknown }
+            | undefined;
+        if (form?._packageId === ownPackageId && form.object === object) return true;
+    }
+    return false;
 }
 
 /** The body of `ObjectStackProtocolImplementation#isAnotherPackagesObject`; the method's docblock there is its contract. */

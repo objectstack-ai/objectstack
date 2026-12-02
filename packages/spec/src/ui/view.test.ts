@@ -42,11 +42,12 @@ import {
   type HttpRequest,
   defineView,
   defineMetadataForm,
-  ViewItemSchema,
   ViewMetadataSchema,
   VIEW_METADATA_MEMBERS,
   TreeConfigSchema,
+  FormSchema,
 } from './view.zod';
+import { RETIRED_VIEW_FORM_DOORS, expectRetiredViewFormDoorRefuses } from './retired-view-form-doors.testkit';
 
 import {
   exportNamesOf,
@@ -952,11 +953,14 @@ describe('FormViewSchema', () => {
       expect(issueAt(r, 'groups.0.visibleWhen')?.message).toMatch(/no predicate slot/);
     });
 
-    it('covers the runtime-overlay door for step KEYS (the pane precedent\'s reach)', () => {
-      const r = VIEW_METADATA_MEMBERS.formOverlay.safeParse({
-        type: 'wizard',
+    // [ADR-0159 D7] This case read the flattened form overlay member until
+    // protocol 19. That member left with the form arm; the door a form body is
+    // judged through now is the `form` item, and the step-key refusal reaches it.
+    it('covers the `form` item door for step KEYS (the pane precedent\'s reach)', () => {
+      const r = FormSchema.safeParse({
+        name: 'crm_lead.wiz',
         object: 'crm_lead',
-        viewKind: 'form',
+        type: 'wizard',
         sections: [{ label: 'Step', collapsible: true, fields: ['name'] }],
       });
       expect(r.success).toBe(false);
@@ -1006,16 +1010,15 @@ describe('FormViewSchema', () => {
         expect(issueAt(r, 'sections')?.message).toMatch(/empty/);
       });
 
-      it('the flattened runtime overlay stays EXEMPT — a partial patch is its contract, and the union corpus pins it accepted', () => {
-        // `{ type: 'wizard' }` beside the required binding, `sections` supplied
-        // by the shadowed base view — the `overlay.form.identity` shape the
-        // #7025 corpus pins as ACCEPTED. Moving that membership needs its own
-        // ruling (#7741's precedent); this pin keeps the D7 refusal off it.
-        expect(VIEW_METADATA_MEMBERS.formOverlay.safeParse({
-          type: 'wizard',
-          object: 'crm_lead',
-          viewKind: 'form',
-        }).success).toBe(true);
+      // [ADR-0159 D7] Until protocol 19 the flattened form overlay was EXEMPT
+      // here: a partial patch was its contract. The overlay is refused whole
+      // since protocol 19, at `viewKind`, with the retirement prescription,
+      // never with the wizard's step refusal.
+      it('the flattened runtime overlay is refused whole at `viewKind`, never with the step refusal', () => {
+        const door = RETIRED_VIEW_FORM_DOORS.find((d) => d.name === 'flattened form overlay')!;
+        expectRetiredViewFormDoorRefuses(door, { type: 'wizard' });
+        const r = door.parse({ type: 'wizard' });
+        expect(JSON.stringify(r.error?.issues)).not.toMatch(/must declare its steps/);
       });
 
       it('…but the ViewItem record door carries a COMPLETE view, so D7 fires there', () => {
@@ -1101,22 +1104,27 @@ describe('FormViewSchema — the `groups` legacy alias folds onto `sections`', (
   });
 
   describe('every parse door inherits the fold (one declaration, not per-door)', () => {
-    it('ViewSchema.form', () => {
-      const parsed = ViewSchema.parse({ form: { type: 'simple', groups: [S('Account')] } });
-      expect(has(parsed.form, 'groups')).toBe(false);
-      expect(parsed.form?.sections?.map((s) => s.label)).toEqual(['Account']);
+    // [ADR-0159 D7] Until protocol 19 the fold was pinned at four view-held
+    // doors (`ViewSchema.form`, `.formViews.*`, the `form` record arm and the
+    // flattened form overlay) and at `defineView` and the container member.
+    // A view holds lists only since protocol 19: each of those doors refuses
+    // the WHOLE form at its own key, and the fold is pinned where a form body
+    // is judged now, the `form` item.
+    for (const door of RETIRED_VIEW_FORM_DOORS) {
+      it(`${door.name} refuses the form whole (protocol 19)`, () => {
+        expectRetiredViewFormDoorRefuses(door, { type: 'simple', groups: [S('Account')] });
+      });
+    }
+
+    it('defineView (the authored container door) refuses `form` (protocol 19)', () => {
+      expect(() => defineView({ form: { type: 'simple', groups: [S('Account')] } } as never))
+        .toThrow(/`view\.form` was removed in @objectstack\/spec 19\.0\.0/);
     });
 
-    it('ViewSchema.formViews.*', () => {
-      const parsed = ViewSchema.parse({ formViews: { edit: { type: 'simple', groups: [S('Account')] } } });
-      expect(has(parsed.formViews?.edit, 'groups')).toBe(false);
-      expect(parsed.formViews?.edit?.sections?.map((s) => s.label)).toEqual(['Account']);
-    });
-
-    it('defineView (the authored container door)', () => {
-      const view = defineView({ form: { type: 'simple', groups: [S('Account')] } });
-      expect(has(view.form, 'groups')).toBe(false);
-      expect(view.form?.sections?.map((s) => s.label)).toEqual(['Account']);
+    it('ViewMetadataSchema — the container member refuses `form` (protocol 19)', () => {
+      const r = ViewMetadataSchema.safeParse({ form: { type: 'simple', groups: [S('Account')] } });
+      expect(r.success).toBe(false);
+      expect(JSON.stringify(r.error?.issues)).toContain('`view.form` was removed in @objectstack/spec 19.0.0');
     });
 
     it('defineMetadataForm (the metadata-admin form door)', () => {
@@ -1125,30 +1133,9 @@ describe('FormViewSchema — the `groups` legacy alias folds onto `sections`', (
       expect(form.sections?.map((s) => s.label)).toEqual(['Account']);
     });
 
-    it('ViewItemSchema — the standalone `form` record arm', () => {
-      const parsed = ViewItemSchema.parse({
-        name: 'crm_account.edit',
-        object: 'account',
-        viewKind: 'form',
-        config: { type: 'simple', groups: [S('Account')] },
-      });
-      const config = (parsed as { config: Record<string, unknown> }).config;
-      expect(has(config, 'groups')).toBe(false);
-      expect((config.sections as Array<{ label?: string }>).map((s) => s.label)).toEqual(['Account']);
-    });
-
-    it('ViewMetadataSchema — the container member', () => {
-      const parsed = ViewMetadataSchema.parse({ form: { type: 'simple', groups: [S('Account')] } }) as {
-        form?: Record<string, unknown>;
-      };
-      expect(has(parsed.form, 'groups')).toBe(false);
-      expect((parsed.form?.sections as Array<{ label?: string }>).map((s) => s.label)).toEqual(['Account']);
-    });
-
-    it('ViewMetadataSchema — the FLATTENED form-overlay member (`.extend()` inherits the fold)', () => {
-      // [#7741] the overlay arm requires the `object` + `viewKind` binding.
-      const parsed = ViewMetadataSchema.parse({
-        viewKind: 'form',
+    it('FormSchema — the `form` item, where a form body is judged since protocol 19', () => {
+      const parsed = FormSchema.parse({
+        name: 'account.edit',
         object: 'account',
         type: 'simple',
         groups: [S('Account')],
@@ -1159,6 +1146,31 @@ describe('FormViewSchema — the `groups` legacy alias folds onto `sections`', (
   });
 });
 
+/**
+ * [ADR-0159 D7] A container that still carries a view-held form, typed as the
+ * pre-19 container was, so the rewritten cases keep their authored fixtures.
+ */
+type OldShapeView = Omit<View, 'form' | 'formViews'> & { form?: FormView; formViews?: Record<string, FormView> };
+
+/**
+ * [ADR-0159 D7] The major's answer to a pre-19 container: its lists parse on
+ * their own, and the whole container is refused at each view-held form key,
+ * with that key's D7 prescription.
+ */
+function expectListsParseAndFormsRefused(view: OldShapeView): void {
+  const { form, formViews, ...lists } = view;
+  expect(() => ViewSchema.parse(lists)).not.toThrow();
+  const r = ViewSchema.safeParse(view);
+  expect(r.success).toBe(false);
+  for (const [key, present] of [['form', form], ['formViews', formViews]] as const) {
+    if (present === undefined) continue;
+    const issue = r.error?.issues.find((i) => i.path.length === 1 && i.path[0] === key);
+    expect(issue?.message, JSON.stringify(r.error?.issues)).toMatch(
+      new RegExp(`^\`view\\.${key}\` was removed in @objectstack/spec 19\\.0\\.0 \\(ADR-0159 D7\\)`),
+    );
+  }
+}
+
 describe('ViewSchema', () => {
   it('should accept minimal view schema', () => {
     const view: View = {};
@@ -1166,8 +1178,9 @@ describe('ViewSchema', () => {
     expect(() => ViewSchema.parse(view)).not.toThrow();
   });
 
-  it('should accept view with default list and form', () => {
-    const view: View = {
+  // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of view with default list and form and refuses its view-held form (protocol 19)', () => {
+    const view: OldShapeView = {
       list: {
         columns: ['name', 'status'],
       },
@@ -1178,7 +1191,7 @@ describe('ViewSchema', () => {
       },
     };
 
-    expect(() => ViewSchema.parse(view)).not.toThrow();
+    expectListsParseAndFormsRefused(view);
   });
 
   it('should accept view with named list views', () => {
@@ -1207,8 +1220,9 @@ describe('ViewSchema', () => {
     expect(() => ViewSchema.parse(view)).not.toThrow();
   });
 
-  it('should accept view with named form views', () => {
-    const view: View = {
+  // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of view with named form views and refuses its view-held form (protocol 19)', () => {
+    const view: OldShapeView = {
       form: {
         type: 'simple',
         sections: [{ fields: ['name'] }],
@@ -1228,12 +1242,13 @@ describe('ViewSchema', () => {
       },
     };
 
-    expect(() => ViewSchema.parse(view)).not.toThrow();
+    expectListsParseAndFormsRefused(view);
   });
 
   describe('Real-World View Examples', () => {
-    it('should accept CRM opportunity views', () => {
-      const opportunityViews: View = {
+    // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of CRM opportunity views and refuses its view-held form (protocol 19)', () => {
+      const opportunityViews: OldShapeView = {
         list: {
           type: 'grid',
           columns: ['name', 'account_name', 'amount', 'stage', 'close_date'],
@@ -1288,11 +1303,12 @@ describe('ViewSchema', () => {
         },
       };
 
-      expect(() => ViewSchema.parse(opportunityViews)).not.toThrow();
+      expectListsParseAndFormsRefused(opportunityViews);
     });
 
-    it('should accept project task views with calendar and gantt', () => {
-      const taskViews: View = {
+    // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of project task views with calendar and gantt and refuses its view-held form (protocol 19)', () => {
+      const taskViews: OldShapeView = {
         list: {
           columns: ['subject', 'status', 'priority', 'assigned_to', 'due_date'],
         },
@@ -1338,7 +1354,7 @@ describe('ViewSchema', () => {
         },
       };
 
-      expect(() => ViewSchema.parse(taskViews)).not.toThrow();
+      expectListsParseAndFormsRefused(taskViews);
     });
   });
 });
@@ -2042,8 +2058,9 @@ describe('Enhanced FormViewSchema with Complex Fields', () => {
 });
 
 describe('Real-World Enhanced View Examples', () => {
-  it('should accept CRM account view with enhanced columns', () => {
-    const accountViews: View = {
+  // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of CRM account view with enhanced columns and refuses its view-held form (protocol 19)', () => {
+    const accountViews: OldShapeView = {
       list: {
         type: 'grid',
         columns: [
@@ -2094,11 +2111,12 @@ describe('Real-World Enhanced View Examples', () => {
       },
     };
 
-    expect(() => ViewSchema.parse(accountViews)).not.toThrow();
+    expectListsParseAndFormsRefused(accountViews);
   });
 
-  it('should accept project management view with all enhancements', () => {
-    const projectViews: View = {
+  // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of project management view with all enhancements and refuses its view-held form (protocol 19)', () => {
+    const projectViews: OldShapeView = {
       list: {
         type: 'grid',
         columns: [
@@ -2157,7 +2175,7 @@ describe('Real-World Enhanced View Examples', () => {
       },
     };
 
-    expect(() => ViewSchema.parse(projectViews)).not.toThrow();
+    expectListsParseAndFormsRefused(projectViews);
   });
 });
 
@@ -3107,8 +3125,9 @@ describe('Airtable-style ListView enhancements', () => {
     expect(() => ListViewSchema.parse(airtableView)).not.toThrow();
   });
 
-  it('should accept complete Airtable-style View container with multiple view types', () => {
-    const views: View = {
+  // [ADR-0159 D7] Accepted whole until protocol 19; a view holds lists only now.
+  it('accepts the lists of complete Airtable-style View container with multiple view types and refuses its view-held form (protocol 19)', () => {
+    const views: OldShapeView = {
       list: {
         type: 'grid',
         columns: [
@@ -3168,7 +3187,7 @@ describe('Airtable-style ListView enhancements', () => {
       },
     };
 
-    expect(() => ViewSchema.parse(views)).not.toThrow();
+    expectListsParseAndFormsRefused(views);
   });
 });
 
@@ -3282,24 +3301,24 @@ describe('defineView', () => {
     expect(result.list?.columns).toEqual(['name', 'status']);
   });
 
-  it('should return a parsed view with form config', () => {
-    const result = defineView({
+  // [ADR-0159 D7] defineView returned a parsed `form` until protocol 19; it
+  // refuses the key now, with the D7 prescription naming `forms:`.
+  it('refuses a view with form config (protocol 19)', () => {
+    expect(() => defineView({
       form: {
         type: 'simple',
         sections: [{ fields: ['name', 'email'] }],
       },
-    });
-    expect(result.form).toBeDefined();
-    expect(result.form?.type).toBe('simple');
+    } as never)).toThrow(/`view\.form` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/);
   });
 
-  it('should return a parsed view with list and form', () => {
-    const result = defineView({
+  it('refuses a view with list and form, and returns the list alone (protocol 19)', () => {
+    expect(() => defineView({
       list: { type: 'kanban', columns: ['name'] },
       form: { type: 'tabbed', sections: [{ fields: ['name'] }] },
-    });
+    } as never)).toThrow(/`view\.form` was removed/);
+    const result = defineView({ list: { type: 'kanban', columns: ['name'] } });
     expect(result.list?.type).toBe('kanban');
-    expect(result.form?.type).toBe('tabbed');
   });
 
   it('should accept named list views', () => {
@@ -4583,7 +4602,11 @@ describe("ListViewSchema — the RETIRED `page` view type", () => {
   // match the list arm and have its `sections` stripped. The page mount was the
   // one view type that made `columns: []` look like a wart worth relaxing; it
   // is gone, and the property it would have broken is pinned here regardless.
-  it('still tells a flattened FORM overlay apart from a list overlay', () => {
+  //
+  // [ADR-0159 D7] Since protocol 19 the form overlay member is gone, so the
+  // property is: a flattened FORM body never matches the list arm with its
+  // `sections` stripped. It is refused whole, at `viewKind`.
+  it('still never lets a flattened FORM overlay pass as a list overlay', () => {
     const form = ViewMetadataSchema.safeParse({
       name: 'crm_lead.edit',
       object: 'crm_lead',
@@ -4591,8 +4614,8 @@ describe("ListViewSchema — the RETIRED `page` view type", () => {
       type: 'simple',
       sections: [{ label: 'Basics', fields: [{ field: 'name' }] }],
     });
-    expect(form.success).toBe(true);
-    expect((form as { data: { sections?: unknown[] } }).data.sections).toHaveLength(1);
+    expect(form.success).toBe(false);
+    expect(JSON.stringify(form.error?.issues)).toContain("`view.viewKind: 'form'` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)");
   });
 
   // `page` was never a visualization users could switch to, and it must not

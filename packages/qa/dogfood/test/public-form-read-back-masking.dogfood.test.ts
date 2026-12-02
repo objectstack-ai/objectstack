@@ -33,7 +33,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { bootStack } from '@objectstack/verify';
-import { defineStack, defineView } from '@objectstack/spec';
+import { defineForm, defineStack, defineView } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { definePermissionSet } from '@objectstack/spec/security';
 
@@ -62,21 +62,21 @@ const PfmaskTicket = ObjectSchema.create({
 const data = { provider: 'object' as const, object: TICKET };
 const PfmaskTicketViews = defineView({
   list: { label: 'Tickets', type: 'grid', data, columns: [{ field: 'subject' }] },
-  formViews: {
-    intake: {
-      type: 'simple',
-      data,
-      sections: [
-        {
-          name: 'intake',
-          label: 'Intake',
-          columns: 1,
-          fields: [{ field: 'subject', required: true }, { field: 'pfmask_code' }],
-        },
-      ],
-      sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
+});
+/** The public form, a `form` item (ADR-0159): `OBJECT.KEY`, bound by `object`. */
+const PfmaskTicketIntakeForm = defineForm({
+  name: `${TICKET}.intake`,
+  object: TICKET,
+  type: 'simple',
+  sections: [
+    {
+      name: 'intake',
+      label: 'Intake',
+      columns: 1,
+      fields: [{ field: 'subject', required: true }, { field: 'pfmask_code' }],
     },
-  },
+  ],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
 });
 
 /** The guest set the form-submit route's grant context names, declared by the stack. */
@@ -99,12 +99,14 @@ const noGuestSetStack = defineStack({
   manifest: manifest('no-guest-set', 'One object with two masked fields behind an anonymous form; no guest set.'),
   objects: [PfmaskTicket],
   views: [PfmaskTicketViews],
+  forms: [PfmaskTicketIntakeForm],
 });
 
 const guestSetStack = defineStack({
   manifest: manifest('guest-set', 'One object with two masked fields behind an anonymous form, and a guest set.'),
   objects: [PfmaskTicket],
   views: [PfmaskTicketViews],
+  forms: [PfmaskTicketIntakeForm],
   permissions: [PfmaskGuestSet],
 });
 

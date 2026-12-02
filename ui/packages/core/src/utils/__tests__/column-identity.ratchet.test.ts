@@ -113,8 +113,9 @@ interface Entry {
  *
  * PR1 recorded 24 family members; two of those were mis-triaged and are
  * reclassified here after reading what they actually feed:
- *  - `ViewPreview.tsx` converts a ViewItem FORM section into `object-form`'s
+ *  - `ViewPreview.tsx` converted a ViewItem FORM section into `object-form`'s
  *    runtime shape (`field` -> `name`) — the #3090 two-layer join, not a column.
+ *    (That read left with the form route in objectstack#37112.)
  *  - `SchemaForm.tsx` renders an arbitrary metadata ARRAY into a summary string
  *    and guesses at a display key; the entries are validations/actions/whatever
  *    the JSON schema declares, so there is no column vocabulary to converge.
@@ -146,20 +147,19 @@ const INVENTORY: Record<string, Entry> = {
     why: 'BOTH halves of resolveActionParams\' pair, each mirrored on purpose. `defaultFromRowKey` (objectui#10277) names the row key a `defaultFromRow` param seeds from, so the `$select` harvest can ask for it: `field ?? name`, because row data is keyed by object field, the precedence `rowValueKey` reads. `undoableWrittenKeys` (objectui#10404) names the key a param\'s collected value is WRITTEN under, whose prior value the Undo capture then looks up on the row: `name ?? field`, the precedence `paramName` reads. Two concepts, as in the file they mirror. Deliberately NOT `columnIdentity()`: that reader also accepts `fieldName` and treats an empty string as absent, so it would harvest keys the runtime never looks up.',
   },
 
-  // ── the form cluster — settled the other way (#3090) (2) ─────────────────
+  // ── the form cluster — settled the other way (#3090) (1) ─────────────────
   // `plugin-form/src/ObjectForm.tsx` left this list in objectui#10475: its one
   // read was `SimpleObjectForm`'s own section-entry join (`field ?? name`),
   // deleted when that arm moved onto `buildSectionFields`, so the scanner no
   // longer matches the file and it is no longer residue.
+  // `app-shell/src/views/metadata-admin/previews/ViewPreview.tsx` left it in
+  // objectstack#37112: its one read was `toFormFieldEntry`, the form route's
+  // section-entry adapter, deleted with that route when `@objectstack/spec` 19
+  // retired the form family from `view` (ADR-0159 D7).
   'plugin-form/src/sectionFields.ts': {
     count: 1,
     verdict: 'form-cluster',
     why: 'The #3090 hub itself. #3090 established that spec FormField (`field`) and runtime FormField (`name`) are two LAYERS, and since objectui#10475 this file is the only place every `object-form` arm joins them (`sectionEntryName`, `normalizeSectionField`), the default arm included. Those spell the join as separate `typeof` tests, which the scanner does not match; the one line it does match is `warnOnMixedVocabulary`\'s guard, which compares the two keys to warn when an authored entry carries both.',
-  },
-  'app-shell/src/views/metadata-admin/previews/ViewPreview.tsx': {
-    count: 1,
-    verdict: 'form-cluster',
-    why: 'Re-triaged in PR2: `toFormFieldEntry` adapts a ViewItem FORM section to what `object-form` selects by (`name`), which is the #3090 join — not a list column. Converging it onto `columnIdentity` would be a category error.',
   },
 
   // ── not identity reads (3) ───────────────────────────────────────────────
@@ -263,8 +263,10 @@ describe('column identity dual-read ratchet (#3104)', () => {
     // objectui#12105 retired plugin-grid's hand-mapped `toBulkParam`, whose
     // param-name read now comes from the shared resolver's `paramName`; 10
     // since objectstack#37682 deleted the chat's change card, whose row-name
-    // fallback was the `unrelated` entry in `ChatbotEnhanced.tsx`.
-    expect(sum(() => true)).toBe(10);
+    // fallback was the `unrelated` entry in `ChatbotEnhanced.tsx`; 9 since
+    // objectstack#37112 deleted `ViewPreview.tsx`'s form route, whose
+    // section-entry adapter was a `form-cluster` entry.
+    expect(sum(() => true)).toBe(9);
   });
 
   it('records a precedence for every read left in the family', () => {

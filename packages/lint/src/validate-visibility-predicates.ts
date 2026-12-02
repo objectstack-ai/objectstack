@@ -97,12 +97,11 @@
  *   from the caller (`opts.layer`, default `'runtime'`) only where it does not —
  *   see §Which layer a site is on (#7815).
  *
- * Scope: `views` — every form view reachable from a `views[]` entry (the entry
- * itself when it IS a form view, plus the container's `form` and each
- * `formViews.<key>`), through the shared `view-walk.ts` ladder (#6381; see
- * {@link formViewSites} for why reading only the first shape left this rule
- * reporting clean on real metadata, and why `listViews.<key>` is filtered out
- * rather than absent) — and `pages`, through the shared `walkPageComponents`
+ * Scope ([ADR-0159 D9]): every `forms[]` item, and a `views[]` entry that IS a
+ * bare form view (the metadata-editing form shape), through the shared
+ * `view-walk.ts` walk ({@link formItemSites}, {@link formViewSites}; a view
+ * container holds lists only, and `listViews.<key>` is filtered out rather
+ * than absent) — and `pages`, through the shared `walkPageComponents`
  * traversal. Data-field `visibleWhen` is already covered by
  * `validate-expressions` and is not re-checked here.
  *
@@ -513,8 +512,8 @@
  * advisory that is wrong on correct metadata, at the publish door, for a whole
  * surface class — and nothing goes red, which is what made it survive.
  *
- * Derived per SITE rather than per stack because one `views[]` entry can carry
- * both kinds (`formViews.<key>` sub-containers each declare their own `data`),
+ * Derived per SITE rather than per stack because one stack carries both kinds
+ * (each form declares its own `data`),
  * and it is derived from the same `schemaIdOf` call that decides `literalRhs`,
  * so the layer verdict and the right-hand-slot stand-down can never disagree
  * about which surface they are on — the reason `schemaIdOf` is shared in the
@@ -563,7 +562,7 @@ import { collectionEntries } from './collection-entries.js';
 import type { UserTextParams } from './finding-user-text.js';
 import { walkPageComponents } from './page-walk.js';
 import { COMPREHENSION_MACROS, bareRhsOnlyIdentifiers, schemaIdOf } from './predicate-rhs-position.js';
-import { formViewSites } from './view-walk.js';
+import { formItemName, formItemSites, formViewSites, type ViewSite } from './view-walk.js';
 
 export const VISIBILITY_ROOT_MISLAYERED = 'visibility-root-mislayered';
 export const VISIBILITY_BARE_IDENTIFIER = 'visibility-bare-identifier';
@@ -657,11 +656,11 @@ export interface VisibilityFinding {
 }
 
 /**
- * The element's owning surface, as the user sentence names it: the view or
- * page, by the name the finding's `where` already shows.
+ * The element's owning surface, as the user sentence names it: the form, view
+ * or page, by the name the finding's `where` already shows.
  */
 interface VisibilitySubject {
-  surface: 'view' | 'page';
+  surface: 'form' | 'view' | 'page';
   name: string;
 }
 
@@ -1684,17 +1683,31 @@ export function validateVisibilityPredicates(
   const declaredLayer: VisibilityLayer = opts.layer ?? 'runtime';
   const findings: VisibilityFinding[] = [];
 
-  // ── Views: every reachable form view's sections / groups, and their fields ──
+  // ── Forms: every form's sections / groups, and their fields ──
+  //
+  // [ADR-0159 D9] A form is a `forms[]` item; a `views[]` entry that is a bare
+  // form view (the metadata-editing form shape) is judged beside them.
+  const formSites: Array<{ site: ViewSite; where: string; subject: VisibilitySubject }> = [];
+  for (const site of formItemSites(stack)) {
+    const name = formItemName(site);
+    formSites.push({ site, where: `form "${name}"`, subject: { surface: 'form', name } });
+  }
   for (const { rec: view, path: viewPath } of collectionEntries(stack.views, 'views')) {
     // A container names itself with `name`, or binds with `object` — and an
     // artifact-emitted one may carry neither, so the path is the last resort.
     const viewName = typeof view.name === 'string' ? view.name
       : typeof view.object === 'string' ? view.object
         : viewPath;
-    const viewSubject: VisibilitySubject = { surface: 'view', name: viewName };
-
     for (const site of formViewSites(view, viewPath)) {
-      const where = site.surface ? `view "${viewName}" · ${site.surface}` : `view "${viewName}"`;
+      formSites.push({
+        site,
+        where: site.surface ? `view "${viewName}" · ${site.surface}` : `view "${viewName}"`,
+        subject: { surface: 'view', name: viewName },
+      });
+    }
+  }
+  {
+    for (const { site, where, subject: viewSubject } of formSites) {
       // A `{ provider: 'schema', schemaId }` data source is a METADATA-EDITING
       // form — the surface the console renders through its own predicate
       // evaluator, whose right-hand slot is a literal slot (objectui#4049).

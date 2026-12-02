@@ -38,7 +38,7 @@ import { applyConversionsToStoredItem } from '../conversions/stored';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack } from '../stack.zod';
 import { PageComponentSchema, PageSchema, type PageComponent } from './page.zod';
-import { FormFieldSchema, FormSectionSchema, ViewSchema, type FormFieldInput, type FormSection } from './view.zod';
+import { FormFieldSchema, FormSectionSchema, FormViewSchema, ViewSchema, type FormFieldInput, type FormSection } from './view.zod';
 
 const VIEW_CONVERSION = 'view-visibleOn-to-visibleWhen';
 const PAGE_CONVERSION = 'page-component-visibility-to-visibleWhen';
@@ -57,6 +57,9 @@ const legacyView = () => ({
     }],
   },
 });
+
+/** [ADR-0159 D7] The same form as a `form` item: how a form is authored since protocol 19. */
+const legacyForm = () => ({ name: 'crm_lead.form', object: 'crm_lead', ...legacyView().form });
 
 /** A page written before 18: one component gated through `visibility`. */
 const legacyPage = () => ({
@@ -103,10 +106,23 @@ describe('visibility alias keys retirement — the type channel', () => {
 });
 
 describe('visibility alias keys retirement — the authoring funnel refuses, the stored seam converts', () => {
-  it('an authored legacy view reaches defineStack as written and is refused at both keys', () => {
+  it('[ADR-0159 D7] an authored legacy view-held form is refused at the container key since 19', () => {
     let refusal: unknown;
     try {
       defineStack({ views: [legacyView()] } as never);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
+    const issues = (refusal as { issues: Issue[] }).issues;
+    expect(issues.map((i) => i.path.join('.'))).toEqual(['views.0.form']);
+    expect(issues[0]!.message).toMatch(/^`view\.form` was removed in @objectstack\/spec 19\.0\.0/);
+  });
+
+  it('an authored legacy form reaches defineStack as written and is refused at both keys', () => {
+    let refusal: unknown;
+    try {
+      defineStack({ forms: [legacyForm()] } as never);
     } catch (error) {
       refusal = error;
     }
@@ -140,7 +156,7 @@ describe('visibility alias keys retirement — the authoring funnel refuses, the
     expect(stack).toEqual(input);
   });
 
-  it('a STORED view row written with `visibleOn` loads, renamed, and parses', () => {
+  it('a STORED view row written with `visibleOn` loads, renamed, and its form body parses', () => {
     const notices: string[] = [];
     const row = applyConversionsToStoredItem('view', legacyView(), { onNotice: (n) => notices.push(`${n.conversionId} ${n.path}`) });
     expect(notices).toEqual([
@@ -148,7 +164,10 @@ describe('visibility alias keys retirement — the authoring funnel refuses, the
       `${VIEW_CONVERSION} views[0].form.sections[0].fields[1].visibleWhen`,
     ]);
     expect(JSON.stringify(row)).not.toContain('visibleOn');
-    expect(ViewSchema.safeParse(row).success).toBe(true);
+    // [ADR-0159 D7] The replayed row still holds a view-held form, which the 19 door refuses;
+    // its replayed form body is what the form view door accepts.
+    expect(ViewSchema.safeParse(row).success).toBe(false);
+    expect(FormViewSchema.safeParse((row as { form: unknown }).form).success).toBe(true);
   });
 
   it('a STORED page row written with `visibility` loads, renamed, and parses', () => {

@@ -87,31 +87,8 @@ export const FORM_SECTION_GROUP_UNKNOWN_EXPLANATION: RuleExplanation = {
   covers: 'how a form section inherits a field group',
   paragraphs: [
     ...SECTION_GROUP_REFERENCE,
-    'On a form view the reference is a section\'s `group`, in `sections` and in the legacy `groups` ' +
-      'alias alike, resolved against the object the form binds (its own `objectName`, `object` or ' +
-      '`data.object`, else its container\'s, else the container\'s list binding).',
-  ],
-};
-
-export const FORM_VIEW_INTERNAL_NOT_LOADED_EXPLANATION: RuleExplanation = {
-  rule: 'form-view-internal-not-loaded',
-  covers: 'why an internal create or edit form no longer loads',
-  paragraphs: [
-    'The Console\'s record create and edit surfaces — the create dialog, the full-page create, a create ' +
-      'or edit an action opens, and the edit dialog — lay a record out by its object\'s field groups ' +
-      '(`fieldGroups`) and follow the rules declared on its fields: `required`, `requiredWhen`, ' +
-      '`visibleWhen`, `readonlyWhen`, and `showOnCreate` for a field a create should not ask for. They no ' +
-      'longer load an object\'s internal form view, so its sections, tabs, wizard steps, subforms, ' +
-      '`modalSize`, `buttons`, `layout` and `defaults` steer nothing.',
-    'The forms reported are the ones those surfaces used to load: a view container\'s default `form`, ' +
-      'its `formViews.default` and `formViews.create`, and a stored form view item that is the default ' +
-      '(`isDefault`) or is named `<object>.create`. A form shared publicly (`sharing.enabled: true`) keeps ' +
-      'loading at its own link and is never reported; neither is a form view under any other name, which ' +
-      'an action of type `form` opens by that name. Nor is a default or create form that an action of type ' +
-      '`form` opens by name: its `target` equals the name the form is served under (`<object>.form` for a ' +
-      'container\'s default form, `<object>.create` for its `formViews.create`), so it keeps loading there.',
-    'The rule is a warning: the declared form still parses, installs and runs, and changes nothing. To ' +
-      'clear it, move the sections into the object\'s field groups, put each required and show/hide rule ' +
-      'on its field (a create-time default goes on the field\'s `defaultValue`), and delete the form.',
+    'On a form the reference is a section\'s `group`, in `sections` and in the legacy `groups` ' +
+      'alias alike, resolved against the object the form binds: a `forms:` item\'s own `object` ' +
+      '(or `objectName` / `data.object`).',
   ],
 };

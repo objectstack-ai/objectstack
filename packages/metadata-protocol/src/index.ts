@@ -350,6 +350,8 @@ export type { ServedOverrideEntry } from './protocol-served-overrides.js';
 export type { PackagelessOverlayCensus, PackagelessOverlayMigration } from './protocol-packageless-overlay-migration.js';
 // [ADR-0159 D7, card ⑤a] The stored-form ceremony's census and precheck: `os migrate stored-forms` prints them.
 export { listStoredFormsOf } from './protocol-stored-form-migration.js';
+// [ADR-0159 D7] The census's own identification reading, for tests of the census alone (⛔ not a served read).
+export { censusFormsServedBeforeTheSwitchOf } from './protocol-stored-form-migration.js';
 export type {
     StoredFormAddress,
     StoredFormAddressPlan,

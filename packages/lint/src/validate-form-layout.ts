@@ -46,14 +46,13 @@
  * that actually misrenders, and a positive control proving the probe fires on
  * it.
  *
- * Scope: every form view reachable from a `views[]` entry — the entry itself
- * when it IS a bare form view, plus the container's default `form` and each
- * `formViews.<key>`, plus [#29309] a form ViewItem's `config`, through the
- * shared `view-walk.ts` ladder (#6381; see
- * {@link formViewSites} for why reading only the first shape left the rules
- * reporting clean on real app metadata, #6251). Forms embedded inside page
- * component trees are a follow-up — the walk deliberately stays shallow so it
- * never guesses at an arbitrary component's object binding.
+ * Scope ([ADR-0159 D9]): every `forms[]` item, the one place an app authors a
+ * form from protocol 19, plus a `views[]` entry that IS a bare form view —
+ * both through the shared `view-walk.ts` walk ({@link formItemSites},
+ * {@link formViewSites}). A view container holds lists only, so no form is
+ * read out of one. Forms embedded inside page component trees are a
+ * follow-up — the walk deliberately stays shallow so it never guesses at an
+ * arbitrary component's object binding.
  */
 
 import { collectionEntries } from './collection-entries.js';
@@ -66,7 +65,7 @@ import {
   indexObjectFieldGroups,
   sectionGroupRefs,
 } from './object-field-groups.js';
-import { formViewSites, viewObjectName } from './view-walk.js';
+import { formItemName, formItemSites, formViewSites, viewObjectName } from './view-walk.js';
 import { objectsAsServed, recordsOf } from './object-graph.js';
 
 export const FORM_FIELD_UNKNOWN = 'form-field-unknown';
@@ -85,9 +84,9 @@ export interface FormLayoutFinding {
   severity: FormLayoutSeverity;
   /** Diagnostic rule id, e.g. `form-field-unknown`. */
   rule: string;
-  /** Human-readable location, e.g. `view "contract_form" · formViews.create`. */
+  /** Human-readable location, e.g. `form "contract.intake"`. */
   where: string;
-  /** Config path, e.g. `views[2].formViews.create.sections[0].fields[3]`. */
+  /** Config path, e.g. `forms[2].sections[0].fields[3]`. */
   path: string;
   /** What is wrong. */
   message: string;
@@ -116,7 +115,7 @@ function strName(v: unknown): string | undefined {
  * the distinction is worth keeping straight where this rule reads it: strict
  * `ViewSchema` refuses a `views[]` entry carrying root `sections` — measured,
  * `unrecognized_keys` naming `sections` — so on a parsed `defineStack` config
- * only the container rungs can fire. But this rule is registered
+ * only the `forms[]` items can fire. But this rule is registered
  * `input: 'parsed'`, and `os lint` never parses: `runAuthoringRules` hands
  * `parsed` rules the NORMALIZED stack, where a raw (non-`defineStack`) config's
  * root `sections` is still present and still the author's mistake to hear about.
@@ -174,6 +173,18 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
   // [#13855] object name → its declared field-group keys, for `section.group`.
   const objectFieldGroups = indexObjectFieldGroups(stack);
 
+  // One judged form: the record, where it is, the name findings call it by and
+  // the object it binds.
+  interface JudgedForm { view: AnyRec; path: string; name: string; where: string; objName: string | undefined }
+  const judged: JudgedForm[] = [];
+
+  // [ADR-0159 D9] `forms[]` items: a form carries its own `object`, so its
+  // binding needs no fallback.
+  for (const site of formItemSites(stack)) {
+    const name = formItemName(site);
+    judged.push({ view: site.view, path: site.path, name, where: `form "${name}"`, objName: viewObjectName(site.view) });
+  }
+
   for (const { rec: view, path: viewPath } of collectionEntries(stack.views, 'views')) {
     // A container names itself with `name`, or binds with `object` — and an
     // artifact-emitted one may carry neither, so the path is the last resort.
@@ -182,42 +193,33 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
     // [#16168] A container whose object lives on the LIST block
     // (`list.data.object`, `list.object` or `list.objectName` — any anchor
     // `viewObjectName` reads) has no `object` / `objectName` / `data.object` of
-    // its own, so `containerObject` above is `undefined` and every site under it
-    // — including the container's own default `form` — was unreferenceable.
-    // Same third rung `validate-translatable-sections.ts:178-179` already
-    // carries for its own sites.
+    // its own, so `containerObject` above is `undefined`. Same third rung
+    // `validate-translatable-sections.ts` carries for its own sites.
     const listBinding = isRec(view.list) ? viewObjectName(view.list) ?? containerObject : undefined;
-
-    // [#29309] A stored form ViewItem (`{ name, object, viewKind: 'form',
-    // config }`, the shape Studio saves through `PUT /meta/view`) keeps its form
-    // under `config`, a rung the shared container walk does not carry. Read
-    // here, beside the container rungs: the runtime publish gate hands this
-    // rule the written body as authored, so without this rung a Studio form was
-    // judged on no save and no publish. Keyed on `viewKind: 'form'` only — a
-    // list item's `config` is a list view and carries no sections. The rung is
-    // this rule's, not `view-walk.ts`'s: adding it there would change the
-    // verdicts of the other walkers, which a fix here may not do.
-    const sites: Array<{ view: AnyRec; path: string; surface: string }> = formViewSites(view, viewPath);
-    if (view.viewKind === 'form' && isRec(view.config)) {
-      sites.push({ view: view.config, path: `${viewPath}.config`, surface: 'config' });
+    for (const site of formViewSites(view, viewPath)) {
+      judged.push({
+        view: site.view,
+        path: site.path,
+        name: viewName,
+        where: site.surface ? `view "${viewName}" · ${site.surface}` : `view "${viewName}"`,
+        // The base rung is the shared `viewObjectName` (#6662); this FALLBACK
+        // is deliberately NOT folded into the shared walker, because the
+        // consumers compose it differently (see `view-walk.ts`).
+        objName: viewObjectName(site.view) ?? containerObject ?? listBinding,
+      });
     }
+  }
 
-    for (const site of sites) {
-      // A sub-container declares its own binding (`form.data.object`) and
-      // otherwise inherits the container's, then the container's list-bound
-      // object as a last resort (#16168) — the resolution order every other
-      // view-walking rule in this package uses. The base rung is the shared
-      // `viewObjectName` (#6662); this FALLBACK is deliberately NOT folded into
-      // the shared walker, because the consumers compose it differently (see
-      // `view-walk.ts`) and a refactor that changes a verdict is a failed
-      // refactor.
-      const objName = viewObjectName(site.view) ?? containerObject ?? listBinding;
+  {
+    for (const site of judged) {
+      const viewName = site.name;
+      const objName = site.objName;
+      const where = site.where;
       // Only reference-check when the bound object resolves; otherwise we can't.
       const known = objName ? objectFields.get(objName) : undefined;
-      const where = site.surface ? `view "${viewName}" · ${site.surface}` : `view "${viewName}"`;
 
-      // `sections` (canonical) and `groups` (legacy alias → sections,
-      // `view.zod.ts:1624`) both hold FormSection objects. Reading both is what
+      // `sections` (canonical) and `groups` (legacy alias → sections) both
+      // hold FormSection objects. Reading both is what
       // #6248 does on this surface, for the same reason: a rule that judges only
       // the canonical spelling is silent on the legacy one, which is exactly the
       // half-coverage this issue is about.
@@ -239,7 +241,7 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
           ...checkSectionGroupRefs(groupRefs, objName, objectFieldGroups, where, FORM_SECTION_GROUP_UNKNOWN)
             .map((finding) => ({
               ...finding,
-              userTextParams: { view: viewName, object: objName ?? '', group: groupAt.get(finding.path) ?? '' },
+              userTextParams: { form: viewName, object: objName ?? '', group: groupAt.get(finding.path) ?? '' },
             })),
         );
 
@@ -264,7 +266,7 @@ export function validateFormLayout(stack: AnyRec): FormLayoutFinding[] {
                 hint:
                   `Fix the field name, or add "${fname}" to ${objName}. Section field ` +
                   `references must match the object's field names exactly.`,
-                userTextParams: { view: viewName, object: objName ?? '', field: fname },
+                userTextParams: { form: viewName, object: objName ?? '', field: fname },
               });
             }
           }

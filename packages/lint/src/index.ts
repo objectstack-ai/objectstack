@@ -324,13 +324,6 @@ export {
   FORM_SECTION_GROUP_UNKNOWN,
 } from './validate-form-layout.js';
 export type { FormLayoutFinding, FormLayoutSeverity } from './validate-form-layout.js';
-// #36425 — an app still declaring an internal create / edit form, which the
-// Console no longer loads. Advisory.
-export {
-  validateInternalFormViews,
-  FORM_VIEW_INTERNAL_NOT_LOADED,
-} from './validate-internal-form-views.js';
-export type { InternalFormViewFinding } from './validate-internal-form-views.js';
 // [ADR-0159 card ②] The `form` type's authoring rules: the public-address
 // refusal (gating), the consumer-less advisory and the object binding.
 export {

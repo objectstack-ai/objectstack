@@ -6,8 +6,8 @@
  *
  * `@objectstack/spec/ui` exports both `ViewItemSchema` (the first-class
  * per-view record this admin authors — `{ name, object, viewKind, config }`,
- * ADR-0017) and `ViewSchema` (the aggregated container — `{ list, form,
- * listViews, formViews }`), and the backend serves both.
+ * ADR-0017) and `ViewSchema` (the aggregated container — `{ list,
+ * listViews }` since spec 19, ADR-0159 D7), and the backend serves both.
  *
  * The validator used to name only the container. That looked fine because the
  * container was non-strict: a ViewItem's `viewKind` / `config` were silently
@@ -22,6 +22,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// `clientValidation` reaches `celAuthoring`'s dynamic `@objectstack/formula`,
+// `@objectstack/lint` and `@object-ui/core` imports; their first load is paid
+// here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/lint';
+import '@object-ui/core';
 import { validateMetadataDraft } from './clientValidation';
 
 /** What `anchors.ts`'s `createBuildBody` emits for a default list view. */

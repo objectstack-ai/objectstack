@@ -41,16 +41,16 @@
  * (`protocol-meta-list-reads.ts`, `isAggregatedViewContainer`). So the
  * type-change half reads `config` and the item's own root, and nothing else.
  *
- * The `form` listing (ADR-0159) serves the authored `form` items and, marked
- * by `PROJECTED_FORM_SOURCE_KEY`, the forms it projects out of old-shape
- * `view` rows. A projected form is the `view` listing's item already, named
- * there, so only the authored items are read. The form-layout judge walks
- * `views[]` alone, so each authored form is put before the judges in the
- * stored form view item shape that judge reads (`{ name, object, viewKind:
- * 'form', config }`, the shape Studio saves through `PUT /meta/view`), and a
- * finding on it is named as the `form` it is, at its own path. The form also
- * stays in `forms[]`, so a judge that comes to read `forms[]` itself names the
- * same positions, and the two are one entry.
+ * The `form` listing (ADR-0159) serves the `form` items. [ADR-0159 D7] Since
+ * protocol 19 neither listing serves a form out of a stored old-shape `view`
+ * row: the `view` listing holds lists only and the `form` listing projects
+ * none, so a form such a row still holds is shown by no served item and is
+ * named nowhere. The form-layout judge walks `views[]` alone, so each form is
+ * put before the judges in the form view item shape that judge reads
+ * (`{ name, object, viewKind: 'form', config }`), and a finding on it is named
+ * as the `form` it is, at its own path. The form also stays in `forms[]`, so a
+ * judge that comes to read `forms[]` itself names the same positions, and the
+ * two are one entry.
  *
  * ## How it reaches the judges
  *
@@ -66,7 +66,7 @@
 
 import type { FieldStillShownBy } from '@objectstack/spec/api';
 import { filterOperatorFieldTypeFit } from '@objectstack/spec/data';
-import { PROJECTED_FORM_SOURCE_KEY, isViewFilterOrGroup } from '@objectstack/spec/ui';
+import { isViewFilterOrGroup } from '@objectstack/spec/ui';
 
 /** One destructive-change finding as `detectDestructiveObjectChanges` produces it. */
 export interface DestructiveFinding {
@@ -128,8 +128,6 @@ export async function withStillShownBy(
         const lists = await Promise.all(wanted.map(([, type]) => listServed(type)));
         stack = { objects: [], views: [], datasets: [], dashboards: [], pages: [], flows: [], reports: [], forms: [] };
         wanted.forEach(([collection], i) => { stack[collection] = lists[i] ?? []; });
-        // A projected form is the `view` listing's item, named there.
-        stack.forms = stack.forms.filter((form) => isRecord(form) && !(PROJECTED_FORM_SOURCE_KEY in form));
     } catch (error) {
         // Not computed, said once: the refusal itself stands unchanged.
         console.warn(
@@ -234,7 +232,7 @@ function removalSurfaces(
     const withAll: AnyRec = { ...nextBody, name: str(nextBody.name) ?? objectName, fields: restored };
 
     const others = stack.objects.filter((o) => !(isRecord(o) && o.name === objectName));
-    // Each authored form, as the form view item the form-layout judge reads,
+    // Each form, as the form view item the form-layout judge reads,
     // after the served views; `formOf` maps its position back to the form.
     const formOf = new Map<unknown, string>();
     const formViews: AnyRec[] = [];

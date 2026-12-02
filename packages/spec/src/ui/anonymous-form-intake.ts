@@ -88,13 +88,17 @@ export function anonymousFormIntakeSlug(sharing: unknown): string | null {
 
 /**
  * The object an open form candidate submits into: the form's own `data.object`,
- * else the view's `list.data.object`, `form.data.object` and `object`. The one
- * rung order both anonymous doors and the authoring lint resolve by.
+ * else the body's `form.data.object` and `object`. The one rung order the
+ * projection of a stored old-shape body resolves by.
+ *
+ * [ADR-0159 D7] A form no longer reads its binding off a list: the rung that
+ * read the container's `list.data.object` left with the old shapes in
+ * @objectstack/spec 19. A `form` item names its object itself (`object`).
  */
 export function anonymousFormObjectName(view: unknown, form: unknown): string | undefined {
   const v = (view && typeof view === 'object' ? view : {}) as Record<string, any>;
   const f = (form && typeof form === 'object' ? form : {}) as Record<string, any>;
-  return f.data?.object ?? v.list?.data?.object ?? v.form?.data?.object ?? v.object;
+  return f.data?.object ?? v.form?.data?.object ?? v.object;
 }
 
 /** Every form candidate of a `view` body that is open to anonymous intake, in scan order. */

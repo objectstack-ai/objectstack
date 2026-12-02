@@ -99,9 +99,9 @@ export const SCHEMAS: Record<string, SchemaInfo> = {
   // view's own keys are shown inside the example's slots.
   view: {
     name: 'View (container)',
-    description: 'Per-object container holding that object\'s views. It is NOT a single view: the container\'s own keys are `list`, `form`, `listViews` and `formViews`, and a single view\'s keys (type, columns, filter, sort, …) go INSIDE one of those slots. List views render as grid / kanban / gallery / calendar / timeline / gantt / map / chart / tree / page; form views as simple / tabbed / wizard.',
+    description: 'Per-object container holding that object\'s list views. It is NOT a single view: the container\'s own keys are `list` and `listViews`, and a single view\'s keys (type, columns, filter, sort, …) go INSIDE one of those slots. List views render as grid / kanban / gallery / calendar / timeline / gantt / map / chart / tree / page. A view holds lists only: a form is its own item, written with defineForm() under the stack\'s `forms:`.',
     required: [
-      { name: 'list | form | listViews | formViews', type: 'at least one slot', description: 'A container must register at least one view — defineView() refuses one that registers none, and a flat view literal parses to an empty container. `list` / `form` are the object\'s default views; `listViews` / `formViews` are Record<string, View> maps of additional NAMED views.' },
+      { name: 'list | listViews', type: 'at least one slot', description: 'A container must register at least one view — defineView() refuses one that registers none, and a flat view literal parses to an empty container. `list` is the object\'s default list view; `listViews` is a Record<string, View> map of additional NAMED list views.' },
     ],
     optional: [
       { name: 'name', type: 'string', description: 'Item name — supplied by the metadata door; for an object-scoped container it is the object name' },

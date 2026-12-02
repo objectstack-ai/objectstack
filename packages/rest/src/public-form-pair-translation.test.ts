@@ -1,18 +1,22 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// `GET /forms/:slug` translates a public form view that a `.custom` pair
-// overrides (ADR-0146 D2) in the same label order the `/meta/view` reads serve
+// `GET /forms/:slug` translates a public form that a `.custom` pair
+// overrides (ADR-0146 D2) in the same label order the `/meta/form` reads serve
 // it in (ruling record 6631250894, restated by 6942920667): a translation the
 // pair ships, then the override's own text, then the base's translation.
 //
 // The ORDER is `@objectstack/spec/system`'s (`labelCatalogs`), and the pair's
 // translations are the protocol's to answer (`servedOverrideBaseOf` +
 // `getPairTranslationBundle`, asked through `pairTranslationBundleOf`). What is
-// pinned here is the ROUTE's half: that the view it serves is handed the
+// pinned here is the ROUTE's half: that the form it serves is handed the
 // pair's translations beside its packaged base, so the anonymous visitor reads
 // the text the authenticated `/meta` reader reads.
 //
-// Every cell carries a CONTROL leg through `GET /meta/view/:name` on the same
+// From protocol 19 the form is a `form` item (ADR-0159 D7) and its strings
+// live under `forms.NAME` (ADR-0159 D8; the `objects.OBJECT._views` form tails
+// are no longer read).
+//
+// Every cell carries a CONTROL leg through `GET /meta/form/:name` on the same
 // fixture. The pair rank needs the override envelope the read stamped on the
 // served document (`_packageId` = the base, `overrides.package` = the base); a
 // fixture that lost it would leave both surfaces on the override's own text,
@@ -25,7 +29,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { SchemaRegistry, assertEngineFindOnePredicate } from '@objectstack/objectql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
-import { expandViewContainer } from '@objectstack/spec/ui';
 import { RestServer } from './rest-server.js';
 
 // Pay the first transform of the dist-resolved workspace dep the handlers reach
@@ -62,47 +65,36 @@ const ticketObject = {
     },
 };
 
-/** The `defineView` container as the code package ships it: one public form under `formViews.contact`. */
-const ticketContainer = () => ({
+/** The packaged form as the code package ships it (`forms:`): one public `form` item, `OBJECT.KEY`. */
+const shippedFormItem = (): any => ({
+    name: VIEW,
     object: OBJ,
-    formViews: {
-        contact: {
-            type: 'simple',
-            title: TITLE_EN,
-            data: { provider: 'object', object: OBJ },
-            sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
-            sections: [
-                { name: 'about', label: ABOUT_EN, description: ABOUT_DESC_EN, fields: ['subject'] },
-                { name: 'details', label: 'Details', fields: ['email'] },
-            ],
-        },
-    },
+    type: 'simple',
+    title: TITLE_EN,
+    sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
+    sections: [
+        { name: 'about', label: ABOUT_EN, description: ABOUT_DESC_EN, fields: ['subject'] },
+        { name: 'details', label: 'Details', fields: ['email'] },
+    ],
 });
-
-/** The packaged form item as the boot registers it (`expandViewContainer`). */
-const shippedFormItem = (): any => {
-    const item = expandViewContainer(OBJ, ticketContainer()).find((v) => v.name === VIEW);
-    if (!item) throw new Error(`fixture missing ${VIEW}`);
-    return item;
-};
 
 /** The deployment's code catalog: `en` repeats the shipped strings, `zh-CN` translates them. */
 const CODE_CATALOG: Record<string, Record<string, any>> = {
     en: {
         objects: {
             [OBJ]: {
-                _views: { contact: { title: TITLE_EN } },
                 _sections: { about: { label: ABOUT_EN, description: ABOUT_DESC_EN } },
             },
         },
+        forms: { [VIEW]: { title: TITLE_EN } },
     },
     'zh-CN': {
         objects: {
             [OBJ]: {
-                _views: { contact: { title: TITLE_ZH } },
                 _sections: { about: { label: ABOUT_ZH, description: ABOUT_DESC_ZH } },
             },
         },
+        forms: { [VIEW]: { title: TITLE_ZH } },
     },
 };
 
@@ -110,10 +102,10 @@ const CODE_CATALOG: Record<string, Record<string, any>> = {
 const PAIR_ZH_DATA = {
     objects: {
         [OBJ]: {
-            _views: { contact: { title: TITLE_PAIR_ZH } },
             _sections: { about: { label: ABOUT_PAIR_ZH } },
         },
     },
+    forms: { [VIEW]: { title: TITLE_PAIR_ZH } },
 };
 
 /** Deep merge, `top` over `under`, of two translation-data groups. */
@@ -143,15 +135,15 @@ function createMockServer() {
 }
 
 interface Seed {
-    /** Seed the pair's declared override of the form view. */
+    /** Seed the pair's declared override of the form. */
     readonly override: boolean;
     /** Seed the pair's own zh-CN translation of the text its override wrote. */
     readonly pairZh: boolean;
 }
 
 /**
- * The REAL protocol over a real `SchemaRegistry`, the container registered the
- * way the boot registers a `defineView` container, and the `.custom` pair's
+ * The REAL protocol over a real `SchemaRegistry`, the form registered the way
+ * the boot registers a package's `forms:`, and the `.custom` pair's
  * rows seeded the way Studio's Customize publishes them: the override row bound
  * to the pair (`package_id: <base>.custom`) declaring
  * `overrides: { package: <base> }`, and the pair's translation an active
@@ -163,26 +155,31 @@ function makeHost(seed: Seed) {
     const registry = new SchemaRegistry({ multiTenant: false });
     registry.logLevel = 'silent';
     registry.registerObject(ticketObject as any, BASE_PKG);
-    const container = ticketContainer();
-    registry.registerItem('view', { name: OBJ, ...container }, 'name', BASE_PKG);
-    for (const item of expandViewContainer(OBJ, container)) registry.registerItem('view', item, 'name', BASE_PKG);
+    // [ADR-0146 D3] The pair is read off the installed manifests: the base and its `.custom` pair.
+    registry.installPackage({ id: BASE_PKG, name: 'helpdesk', version: '1.0.0', type: 'app', namespace: 'helpdesk' } as never, 'code');
+    registry.installPackage({
+        id: PAIR_PKG, name: 'helpdesk (custom)', version: '0.1.0', type: 'module', namespace: 'helpdesk_custom', dependencies: { [BASE_PKG]: '^1' },
+    } as never, 'authored');
+    registry.registerItem('form', shippedFormItem(), 'name', BASE_PKG);
 
     const rows: Record<string, unknown>[] = [];
     if (seed.override) {
         const shipped = shippedFormItem();
         const overridden = {
             ...shipped,
-            config: {
-                ...shipped.config,
-                title: TITLE_OV,
-                sections: shipped.config.sections.map((s: any) => (s.name === 'about' ? { ...s, label: ABOUT_OV } : s)),
-            },
+            title: TITLE_OV,
+            sections: shipped.sections.map((s: any) => (s.name === 'about' ? { ...s, label: ABOUT_OV } : s)),
             overrides: { package: BASE_PKG, basedOn: '1.0.0' },
         };
         rows.push({
-            id: 'ov_form', type: 'view', name: VIEW, package_id: PAIR_PKG, organization_id: null, state: 'active',
+            id: 'ov_form', type: 'form', name: VIEW, package_id: PAIR_PKG, organization_id: null, state: 'active',
             metadata: JSON.stringify(overridden),
         });
+        // A `form` is sealed (ADR-0131 D6): the reads serve a pair's declared
+        // override from the registry slot the read-side hydrator lays the
+        // published row into, wearing the base's envelope. This harness runs
+        // no hydrator, so the slot is laid here, as the hydrator lays it.
+        registry.registerItem('form', { ...overridden, _packageId: BASE_PKG }, 'name', PAIR_PKG);
     }
     if (seed.pairZh) {
         rows.push({
@@ -251,58 +248,58 @@ function makeHost(seed: Seed) {
         return body;
     };
     /** The two strings a reader sees, plus the about section's description (a string the override left alone). */
-    const strings = (config: any) => ({
-        title: config?.title,
-        about: config?.sections?.find((s: any) => s?.name === 'about')?.label,
-        aboutDescription: config?.sections?.find((s: any) => s?.name === 'about')?.description,
+    const strings = (form: any) => ({
+        title: form?.title,
+        about: form?.sections?.find((s: any) => s?.name === 'about')?.label,
+        aboutDescription: form?.sections?.find((s: any) => s?.name === 'about')?.description,
     });
     return {
         protocol,
         /** `GET /forms/:slug` — the anonymous visitor's read. */
         form: async (locale: string) => strings((await run('/api/v1/forms/:slug', { slug: SLUG }, locale))?.form),
-        /** `GET /meta/view/:name` — the CONTROL leg: the authenticated read of the same document. */
-        meta: async (locale: string) => strings((await run('/api/v1/meta/:type/:name', { type: 'view', name: VIEW }, locale))?.item?.config),
+        /** `GET /meta/form/:name` — the CONTROL leg: the authenticated read of the same document. */
+        meta: async (locale: string) => strings((await run('/api/v1/meta/:type/:name', { type: 'form', name: VIEW }, locale))?.item),
     };
 }
 
-describe('GET /forms/:slug serves a .custom pair override of the form view in the ruled label order', () => {
-    it('the view the route matches carries the override envelope the pair rank reads', async () => {
-        // The route matches its form in `getMetaItems({ type: 'view' })`; the pair
+describe('GET /forms/:slug serves a .custom pair override of the form in the ruled label order', () => {
+    it('the form the route matches carries the override envelope the pair rank reads', async () => {
+        // The route matches its form in `getMetaItems({ type: 'form' })`; the pair
         // rank reads `servedOverrideBaseOf` off that served document.
         const { protocol } = makeHost({ override: true, pairZh: true });
-        const views: any[] = ((await protocol.getMetaItems({ type: 'view' } as never)) as any).items;
-        const served = views.find((v) => v?.name === VIEW);
+        const forms: any[] = ((await protocol.getMetaItems({ type: 'form' } as never)) as any).items;
+        const served = forms.find((v) => v?.name === VIEW);
         expect(served?._packageId).toBe(BASE_PKG);
         expect(served?.overrides?.package).toBe(BASE_PKG);
-        expect(protocol.servedOverrideBaseOf('view', served)).toBe(BASE_PKG);
+        expect(protocol.servedOverrideBaseOf('form', served)).toBe(BASE_PKG);
     });
 
     it('zh-CN: a translation the pair ships beats the override\'s own text, as /meta serves it', async () => {
         const host = makeHost({ override: true, pairZh: true });
         const expected = { title: TITLE_PAIR_ZH, about: ABOUT_PAIR_ZH, aboutDescription: ABOUT_DESC_ZH };
         // CONTROL: the authenticated read of the same document reads the pair's rank.
-        expect(await host.meta('zh-CN'), '/meta/view zh-CN').toEqual(expected);
+        expect(await host.meta('zh-CN'), '/meta/form zh-CN').toEqual(expected);
         expect(await host.form('zh-CN'), '/forms zh-CN').toEqual(expected);
     });
 
     it('en: the pair ships no en row, so both surfaces serve the override\'s own text', async () => {
         const host = makeHost({ override: true, pairZh: true });
         const expected = { title: TITLE_OV, about: ABOUT_OV, aboutDescription: ABOUT_DESC_EN };
-        expect(await host.meta('en'), '/meta/view en').toEqual(expected);
+        expect(await host.meta('en'), '/meta/form en').toEqual(expected);
         expect(await host.form('en'), '/forms en').toEqual(expected);
     });
 
     it('zh-CN with no pair translation: the override\'s own text beats the base\'s translation on both surfaces', async () => {
         const host = makeHost({ override: true, pairZh: false });
         const expected = { title: TITLE_OV, about: ABOUT_OV, aboutDescription: ABOUT_DESC_ZH };
-        expect(await host.meta('zh-CN'), '/meta/view zh-CN').toEqual(expected);
+        expect(await host.meta('zh-CN'), '/meta/form zh-CN').toEqual(expected);
         expect(await host.form('zh-CN'), '/forms zh-CN').toEqual(expected);
     });
 
     it('zh-CN with no override: the base\'s form reads the base\'s translation on both surfaces', async () => {
         const host = makeHost({ override: false, pairZh: false });
         const expected = { title: TITLE_ZH, about: ABOUT_ZH, aboutDescription: ABOUT_DESC_ZH };
-        expect(await host.meta('zh-CN'), '/meta/view zh-CN').toEqual(expected);
+        expect(await host.meta('zh-CN'), '/meta/form zh-CN').toEqual(expected);
         expect(await host.form('zh-CN'), '/forms zh-CN').toEqual(expected);
     });
 });

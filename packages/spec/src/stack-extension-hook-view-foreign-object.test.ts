@@ -9,9 +9,11 @@
  *   build, even when the stack extends that object through `objectExtensions`.
  *   ADR-0130 §1.5 records that refusal as deliberate: "the split must follow
  *   hook ownership". A hook on an object the stack defines is accepted;
- * - a top-level view whose `list` or `form` data source is an object the stack
- *   does not define is refused the same way, extended or not. A view on an
- *   object the stack defines is accepted.
+ * - a top-level view whose `list` data source is an object the stack does not
+ *   define is refused the same way, extended or not. A view on an object the
+ *   stack defines is accepted. ([ADR-0159 D7] A view's `form` was judged here
+ *   too until protocol 19; a view holds lists only now, and a view carrying a
+ *   `form` is refused at the schema parse, before any cross-reference.)
  *
  * Both refusals come from `validateCrossReferences` in `stack.zod.ts`, which
  * keeps exactly what it accepts and refuses; only the guidance text names it.
@@ -65,10 +67,15 @@ describe('defineStack and a top-level view whose data source is an object outsid
     expect(err.message).toContain(`View[0].list references object '${FOREIGN}'`);
   });
 
-  it('refuses a view whose `form` reads an object the stack only extends', () => {
-    const err = refusalOf({ manifest, objects: [OWN], objectExtensions: extendsForeign, views: [formView(FOREIGN)] });
-    expect(err).toMatchObject({ code: 'STACK_CROSS_REFERENCE_INVALID', status: 422 });
-    expect(err.message).toContain(`View[0].form references object '${FOREIGN}'`);
+  // [ADR-0159 D7] Refused as a cross-reference until protocol 19. The view's
+  // `form` is tombstoned now, so the refusal moves earlier, to the schema
+  // parse, and carries the D7 prescription whatever object the form reads.
+  it('refuses a view whose `form` reads an object the stack only extends — at the schema parse since protocol 19', () => {
+    for (const object of [FOREIGN, OWN.name]) {
+      const err = refusalOf({ manifest, objects: [OWN], objectExtensions: extendsForeign, views: [formView(object)] });
+      expect(err).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
+      expect(err.message).toContain('`view.form` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)');
+    }
   });
 
   it('accepts a view on an object the stack defines (the control)', () => {

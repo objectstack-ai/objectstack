@@ -29,7 +29,10 @@ describe('validateViewContainers (defineView container shape guardrail)', () => 
     expect(findings).toHaveLength(0);
   });
 
-  it('passes a container with only named listViews / formViews', () => {
+  // The second container holds only a retired slot (protocol 19 refuses
+  // `formViews` at the parse, with its prescription). Authored here on purpose:
+  // this rule must not also call it an empty container.
+  it('passes a container with only named listViews, and does not call one that holds only a retired form slot empty', () => {
     const findings = validateViewContainers({
       views: [
         { listViews: { urgent: { type: 'grid', columns: ['title'] } } },
@@ -146,8 +149,7 @@ describe('[#22161] one-line verdicts — view-container-shape', () => {
         + 'schema, this rule and the registration loop all refuse it.',
       'Flat list-view object is not a view container: its single-view keys sit where the container slots '
         + 'belong, so the stack schema and the registration loop refuse it.',
-      'View container defines no views — all of `list` / `form` / `listViews` / `formViews` are absent or '
-        + 'empty, so nothing registers.',
+      'View container defines no views — `list` and `listViews` are both absent or empty, so nothing registers.',
     ]);
   });
 
@@ -168,7 +170,8 @@ describe('[#22161] one-line verdicts — view-container-shape', () => {
     expect(entry, 'no `os explain view-container-shape` entry').toBeDefined();
     const text = entry!.paragraphs.join('\n');
     for (const fact of [
-      '`{ list, form, listViews, formViews }`',
+      '`{ list, listViews }`',
+      'refused by the parse at that key',
       'no switcher entry',
       '`ViewSchema` is strict',
       '`isViewContainerShaped`, 422 `INVALID_METADATA`',

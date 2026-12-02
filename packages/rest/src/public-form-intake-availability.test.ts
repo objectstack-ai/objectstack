@@ -14,7 +14,6 @@ import { RestServer } from './rest-server';
 
 // [#10126] Pay the first transform of these dist-resolved workspace deps at
 // MODULE LOAD rather than inside a clocked `it()` body.
-import { projectedFormsOf } from '@objectstack/spec/ui';
 // …and `@objectstack/objectql`, which `rest-server.ts`'s meta-object routes reach
 // through a dynamic import inside a handler (`check:test-source-alias`).
 import '@objectstack/objectql';
@@ -39,14 +38,11 @@ function mockRes() {
   return res;
 }
 
-/** A flattened `viewKind: 'form'` item, as the protocol serves it. */
-const formView = (allowAnonymous = true) => ({
-  name: 'contact', object: 'inquiry', viewKind: 'form', _diagnostics: { valid: true },
-  config: {
-    data: { object: 'inquiry' },
-    sections: [{ fields: ['name', 'email'] }],
-    sharing: { enabled: true, allowAnonymous, publicLink: `/forms/${SLUG}` },
-  },
+/** [ADR-0159 D7] A `form` item, as the protocol serves it on 19: the body at the top level, bound by `object`. */
+const formItem = (allowAnonymous = true) => ({
+  name: 'contact', object: 'inquiry', _diagnostics: { valid: true },
+  sections: [{ fields: ['name', 'email'] }],
+  sharing: { enabled: true, allowAnonymous, publicLink: `/forms/${SLUG}` },
 });
 
 /** The bound object as the doors read it: the registry injects `organization_id`. */
@@ -72,20 +68,20 @@ interface Setup { tenancy: Tenancy; tenancyDisabled?: boolean; allowAnonymous?: 
 function build(setup: Setup) {
   const createData = vi.fn().mockResolvedValue({ object: 'inquiry', id: 'rec_1', record: {} });
   const getMetaItems = vi.fn(async (req: { type: string }) => {
-    if (req.type === 'view') return [formView(setup.allowAnonymous ?? true)];
-    // [ADR-0159 D5] The `form` read, as the protocol serves it for an old-shape-only fixture: the projection of the views.
-    if (req.type === 'form') return projectedFormsOf([formView(setup.allowAnonymous ?? true)]);
+    // [ADR-0159 D7] A `view` read serves lists only, and this fixture holds none.
+    if (req.type === 'view') return [];
+    if (req.type === 'form') return [formItem(setup.allowAnonymous ?? true)];
     if (req.type === 'object') return [inquiryObject(setup.tenancyDisabled ?? false)];
     return [];
   });
   const getMetaItemCached = vi.fn(async (_req: { cacheRequest: { ifNoneMatch?: string } }) => ({
-    data: formView(setup.allowAnonymous ?? true), etag: { value: 'v1', weak: false }, notModified: false,
+    data: formItem(setup.allowAnonymous ?? true), etag: { value: 'v1', weak: false }, notModified: false,
   }));
   const protocol: any = {
     getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '' } }),
     getMetaTypes: vi.fn().mockResolvedValue([]),
     getMetaItems,
-    getMetaItem: vi.fn(async ({ type, name }: any) => ({ type, name, item: formView(setup.allowAnonymous ?? true) })),
+    getMetaItem: vi.fn(async ({ type, name }: any) => ({ type, name, ...(type === 'form' ? { item: formItem(setup.allowAnonymous ?? true) } : {}) })),
     getMetaItemCached: setup.cached ? getMetaItemCached : undefined,
     createData,
   };
@@ -122,7 +118,7 @@ function build(setup: Setup) {
     post: () => drive(find('POST', '/api/v1/forms/:slug/submit'), 'POST'),
     async adminRead(headers: Record<string, string> = {}) {
       const res = mockRes();
-      await find('GET', '/api/v1/meta/:type/:name').handler({ params: { type: 'view', name: 'contact' }, query: {}, headers } as any, res);
+      await find('GET', '/api/v1/meta/:type/:name').handler({ params: { type: 'form', name: 'contact' }, query: {}, headers } as any, res);
       return res;
     },
   };
@@ -210,7 +206,7 @@ describe('[#21476] the administrator\'s read names why intake is unavailable', (
       const diagnostics = res.body.item._diagnostics;
       expect(diagnostics.valid).toBe(true);
       expect(diagnostics.warnings).toHaveLength(1);
-      expect(diagnostics.warnings[0].path).toBe('config.sharing');
+      expect(diagnostics.warnings[0].path).toBe('sharing');
       const message: string = diagnostics.warnings[0].message;
       for (const named of [`/forms/${SLUG}`, "'inquiry'", "'organization_id'", "'isolated'", 'tenancy: { enabled: false }']) {
         expect(message).toContain(named);

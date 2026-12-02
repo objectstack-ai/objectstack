@@ -10,7 +10,7 @@ description: One flat, grouped field set gives both the create form and the edit
 
 ## Recommended solution
 
-**Author one field set on the object. Group it with `fieldGroups`, and mark the fields a create should not ask for with `showOnCreate: false`.** The Console's create and edit forms both come from that one set. They load no `form` item: a form is served only where a form action or a public link names it, so there is no create or edit form to author. An app that still declares an internal form inside its view container installs and runs, that form changes nothing on create or edit, and `os validate` reports it as `form-view-internal-not-loaded`.
+**Author one field set on the object. Group it with `fieldGroups`, and mark the fields a create should not ask for with `showOnCreate: false`.** The Console's create and edit forms both come from that one set. They load no `form` item: a form is served only where a form action or a public link names it, so there is no create or edit form to author. A view holds lists only since protocol 19, so a form inside a view container is refused at parse; `os migrate meta --from 18` deletes an old create or edit form that nothing else opens and that declares no `overrides`, rather than moving it, and reports each one it deletes. A `form` item with no public link that no `type: 'form'` action opens changes nothing on create or edit either, and `os validate` reports it as `form-consumer-less`.
 
 ### 1. Put the intent on the fields
 

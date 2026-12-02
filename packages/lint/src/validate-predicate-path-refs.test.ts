@@ -249,26 +249,39 @@ describe('validatePredicatePathRefs — deliberate boundaries', () => {
 });
 
 describe('validatePredicatePathRefs — traversal reach', () => {
-  it('reaches `formViews.<key>` and the container `form` (#6381 ladder)', () => {
+  it('reaches the entry\'s own rung; a container\'s retired `form` and `formViews` slots are none (#6381 ladder, ADR-0159 D7)', () => {
     const bad = { fields: [{ field: 'x', visibleWhen: "data.tpye == 'a'" }] };
+    const schemaBound = { data: { provider: 'schema', schemaId: 'demo' }, sections: [bad] };
     const findings = validatePredicatePathRefs(
       {
         views: [
-          {
-            name: 'demo',
-            form: { data: { provider: 'schema', schemaId: 'demo' }, sections: [bad] },
-            formViews: {
-              edit: { data: { provider: 'schema', schemaId: 'demo' }, sections: [bad] },
-            },
-          },
+          // The retired slots: refused by the parse at their own keys, and no
+          // rung of the walk.
+          { name: 'demo', form: schemaBound, formViews: { edit: schemaBound } },
+          // The one rung left: the entry itself, a schema-bound form view.
+          { name: 'demo_form', ...schemaBound },
         ],
       },
       { resolveSchema },
     );
     expect(findings.map((f) => f.path)).toEqual([
-      'views[0].form.sections[0].fields[0].visibleWhen',
-      'views[0].formViews.edit.sections[0].fields[0].visibleWhen',
+      'views[1].sections[0].fields[0].visibleWhen',
     ]);
+  });
+
+  it('judges no `forms[]` item: a form item binds an object by `object`, never a schema', () => {
+    // A form item declares no `data` (the spec refuses the key by name), so it
+    // names no schema a `data.` path could be resolved against. Paired with the
+    // same section on a schema-bound form view, which is judged.
+    const bad = { fields: [{ field: 'x', visibleWhen: "data.tpye == 'a'" }] };
+    const findings = validatePredicatePathRefs(
+      {
+        forms: [{ name: 'demo.intake', object: 'demo', sections: [bad] }],
+        views: [{ name: 'demo_form', data: { provider: 'schema', schemaId: 'demo' }, sections: [bad] }],
+      },
+      { resolveSchema },
+    );
+    expect(findings.map((f) => f.path)).toEqual(['views[0].sections[0].fields[0].visibleWhen']);
   });
 
   it('does not read the retired `visibleOn` key; the same value under `visibleWhen` is judged (#23543 F4)', () => {
@@ -499,8 +512,11 @@ describe('registry wiring', () => {
     // page write draws nothing from it, and the declaration keeps the family on
     // one type set. #28663 — and `app`, for the same reason: the family's
     // sibling judges a nav entry's `visible`, this rule judges nothing there.
+    // [ADR-0159 D9] — and `form` in place of `view`: the sibling judges a form
+    // item's predicates, this rule judges no form item, and a view holds lists
+    // only, so neither has anything to judge on a view write.
     expect([...entry!.surfaces]).toEqual(['cli', 'runtime-publish']);
-    expect([...entry!.runtimeTypes!]).toEqual(['view', 'page', 'app']);
+    expect([...entry!.runtimeTypes!]).toEqual(['form', 'page', 'app']);
     expect(entry!.surfaceReason).toBeUndefined();
   });
 });

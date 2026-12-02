@@ -26,6 +26,12 @@
  */
 
 import { describe, it, expect } from 'vitest';
+// `clientValidation` reaches `celAuthoring`'s dynamic `@objectstack/formula`,
+// `@objectstack/lint` and `@object-ui/core` imports; their first load is paid
+// here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula';
+import '@objectstack/lint';
+import '@object-ui/core';
 import { validateMetadataDraft } from './clientValidation';
 
 const EDIT = { mode: 'edit' } as const;
@@ -701,20 +707,38 @@ describe('view nested union — the sole-candidate rule (objectui#3678)', () => 
   });
 
   it('descends more than one level when each level has a sole candidate', async () => {
-    // `sections[].fields[]` is `string | FormField`. This is the reach #3678's
-    // own scope paragraph did not expect: it read this union as rejecting
-    // wholesale, which it does for a scalar element but not for an object one.
+    // `gantt.tooltipFields` is `string[] | { field, … }[]`, a union whose
+    // object member holds a second one. This is the reach #3678's own scope
+    // paragraph did not expect: it read such a union as rejecting wholesale,
+    // which it does for a scalar element but not for an object one.
+    //
+    // The vehicle was a form view's `sections[].fields[]` (`string | FormField`)
+    // until `@objectstack/spec` 19 retired the form family from `view`
+    // (ADR-0159 D7); the last case of this `describe` pins what that body
+    // answers now.
+    const issues = await bothGates(
+      withConfig({
+        type: 'gantt',
+        gantt: { startDateField: 'start', endDateField: 'end', titleField: 'name', tooltipFields: [{}] },
+      }),
+    );
+    expect(issues).toEqual([
+      {
+        path: 'config.gantt.tooltipFields.0.field',
+        message: 'Invalid input: expected string, received undefined',
+      },
+    ]);
+  });
+
+  it('a `viewKind: \'form\'` body is refused at `viewKind` on both gates, before any of its sections is read', async () => {
+    // The retired vehicle of the case above. The family is a tombstone, so the
+    // one issue is the family's and nothing under `config.sections` is judged.
     const issues = await bothGates({
       ...AUTHORABLE_ITEM,
       viewKind: 'form',
       config: { type: 'simple', sections: [{ fields: [{}] }] },
     });
-    expect(issues).toEqual([
-      {
-        path: 'config.sections.0.fields.0.field',
-        message: 'Invalid input: expected string, received undefined',
-      },
-    ]);
+    expect(issues.map((i) => i.path)).toEqual(['viewKind']);
   });
 
   // ── MAINTAINED: the cells this rule must stay out of ─────────────────────
@@ -871,10 +895,13 @@ describe('view verdict parity — sole-candidate bodies (objectui#3678)', () => 
  * the input's type, so an enum member handed an object is counted as a
  * candidate even though it never looked inside either.
  *
- * Measured over 51 shapes, the whole `view` family produces `invalid_value` at
+ * Measured over 51 shapes, the whole `view` family produced `invalid_value` at
  * a member's own root at exactly TWO union sites — `columns[].summary`
- * (`enum | {type, field}`) and `sections[].columns` (`enum | 1 | 2 | 3 | 4`) —
- * and re-qualifying it is a TRADE on the first of them, not an improvement:
+ * (`enum | {type, field}`) and `sections[].columns` (`enum | 1 | 2 | 3 | 4`).
+ * The second left `view` with the form family in `@objectstack/spec` 19
+ * (ADR-0159 D7; its case below pins the `viewKind` refusal that replaced it),
+ * so the first is the one site a view has. Re-qualifying the predicate is a
+ * TRADE on that first site, not an improvement:
  * the object-valued shapes gain a named `…summary.type`, the scalar-valued
  * shapes lose the enum's option list and collapse to `Invalid input`. #3694
  * therefore changed no behaviour. This block is the measurement made durable.
@@ -987,22 +1014,24 @@ describe('view nested union — the `invalid_value` qualification, measured (obj
 
   // ── The OTHER `invalid_value` site, and why it never moves ───────────────
 
-  it('`sections[].columns` — all five members answer `invalid_value`, and no cell claims it either way', async () => {
-    // `enum('1'|'2'|'3'|'4') | 1 | 2 | 3 | 4`. Every member rejects the value
-    // as a whole, so today k=5 (the content rule's cell, which declines a
-    // five-member union) and under a widened predicate k=0 (the empty cell).
-    // Different cell, same silence — which is why the second `invalid_value`
-    // site contributes nothing to the trade above. Measured, not assumed.
+  it('`sections[].columns` left the view with the form family: its body is refused at `viewKind`, whatever the value', async () => {
+    // `enum('1'|'2'|'3'|'4') | 1 | 2 | 3 | 4` was the second `invalid_value`
+    // site under a view: every member rejected the value as a whole, so k=5
+    // (the content rule's cell, which declines a five-member union) and under
+    // a widened predicate k=0 (the empty cell). Different cell, same silence.
+    //
+    // `@objectstack/spec` 19 retired the form family from `view` (ADR-0159
+    // D7), so no view body reaches that union: the family is refused first,
+    // and the one issue is at `viewKind` for every value. The union lives on
+    // under the `form` type, which this gate does not judge here.
     for (const value of ['bogus', 7, {}, null]) {
       const label = JSON.stringify(value);
-      expect(
-        await bothGates({
-          ...AUTHORABLE_ITEM,
-          viewKind: 'form',
-          config: { type: 'simple', sections: [{ fields: ['a'], columns: value }] },
-        }),
-        label,
-      ).toEqual([{ path: 'config.sections.0.columns', message: 'Invalid input' }]);
+      const issues = await bothGates({
+        ...AUTHORABLE_ITEM,
+        viewKind: 'form',
+        config: { type: 'simple', sections: [{ fields: ['a'], columns: value }] },
+      });
+      expect(issues.map((i) => i.path), label).toEqual(['viewKind']);
     }
   });
 

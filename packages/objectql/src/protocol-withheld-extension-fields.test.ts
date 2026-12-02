@@ -103,10 +103,9 @@ async function boot() {
         // A code-registered view that never passed a write door, with a typo'd column: the read still warns on it.
         typo: { label: 'Typo', type: 'grid', data: { provider: 'object', object: O }, columns: [{ field: 'name' }, { field: 'crm_projcet' }] },
       },
-      formViews: {
-        main: { type: 'simple', data: { provider: 'object', object: O }, sections: [{ label: 'Main', columns: 2, fields: ['name', 'crm_project'] }] },
-      },
     }],
+    // A form is its own type on major 19 (ADR-0159 D7): the App ships it under `forms:`.
+    forms: [{ name: 'crm_expense.main', object: O, label: 'Main', type: 'simple', sections: [{ label: 'Main', columns: 2, fields: ['name', 'crm_project'] }] }],
   } as any);
   engine.registerApp({
     id: P, name: 'projects', version: '1.0.0', namespace: 'crm', type: 'app', dependencies: { [Q]: '^1.0.0' },
@@ -237,15 +236,14 @@ describe('[#34901] a view over a field a disabled package contributes', () => {
     const { registry, protocol } = await boot();
     registry.disablePackage(P);
     const form = async (field: string) => {
-      const { _packageId, _provenance, _diagnostics, ...body } = (await protocol.getMetaItem({ type: 'view', name: FORM })).item;
-      const config = { ...body.config, sections: [{ label: 'Main', columns: 2, fields: ['name', field] }] };
-      return { ...body, config, overrides: { package: Q, basedOn: '1.0.0' } };
+      const { _packageId, _provenance, _diagnostics, ...body } = (await protocol.getMetaItem({ type: 'form', name: FORM })).item;
+      return { ...body, sections: [{ label: 'Main', columns: 2, fields: ['name', field] }], overrides: { package: Q, basedOn: '1.0.0' } };
     };
     const advised = (result: any) => ((result?.advisories ?? []) as any[]).map((a) => `${a.rule}@${a.path}`);
-    const saved = await protocol.saveMetaItem({ type: 'view', name: FORM, item: await form('crm_project'), packageId: PAIR });
+    const saved = await protocol.saveMetaItem({ type: 'form', name: FORM, item: await form('crm_project'), packageId: PAIR });
     expect(saved.success).toBe(true);
     expect(advised(saved).filter((a) => a.startsWith('form-field-unknown'))).toEqual([]);
-    const typo = await protocol.saveMetaItem({ type: 'view', name: FORM, item: await form('crm_projcet'), packageId: PAIR });
+    const typo = await protocol.saveMetaItem({ type: 'form', name: FORM, item: await form('crm_projcet'), packageId: PAIR });
     expect(advised(typo).filter((a) => a.startsWith('form-field-unknown')), 'control: the position is judged').toHaveLength(1);
   });
 });
@@ -283,12 +281,12 @@ describe('[#34901 L2 S1] a served view judges the withheld field as the save doo
 
   it('a form section naming the withheld field reads back with no form-field-unknown; with P on there was none either', async () => {
     const { registry, protocol } = await boot();
-    const on = (await protocol.getMetaItem({ type: 'view', name: FORM })).item;
-    expect(on.config.sections[0].fields, 'precondition: the form names it').toContain('crm_project');
+    const on = (await protocol.getMetaItem({ type: 'form', name: FORM })).item;
+    expect(on.sections[0].fields, 'precondition: the form names it').toContain('crm_project');
     expect(warningsOf(on).filter((w) => w.includes('crm_project'))).toEqual([]);
 
     registry.disablePackage(P);
-    const off = (await protocol.getMetaItem({ type: 'view', name: FORM })).item;
+    const off = (await protocol.getMetaItem({ type: 'form', name: FORM })).item;
     expect(warningsOf(off).filter((w) => w.includes('crm_project'))).toEqual([]);
   });
 });

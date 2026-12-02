@@ -32,10 +32,13 @@ export const VIEW_KEY_COLLISION_EXPLANATION: RuleExplanation = {
   rule: 'view-key-collision',
   covers: 'what a renamed view key does to its references',
   paragraphs: [
-    'List and form views share one `OBJECT.KEY` namespace when a view container is expanded. A ' +
-      'colliding key is renamed — `OBJECT.KEY` becomes `OBJECT.KEY_2` — so the registry key stays ' +
-      'unique, and every reference to the requested name resolves to the OTHER view: a ' +
-      '`type: \'form\'` action target and a navigation `viewName` alike.',
+    'The list views of a view container share one `OBJECT.KEY` namespace when it is expanded, and ' +
+      'the default `list` claims `OBJECT.default`. A colliding key is renamed — `OBJECT.KEY` becomes ' +
+      '`OBJECT.KEY_2` — so the registry key stays unique, and every reference to the requested name ' +
+      'resolves to the OTHER view: a navigation `viewName`, or a `type: \'form\'` action target that ' +
+      'names the list by mistake.',
+    'A view holds lists only from protocol 19: a form is a `form` item under `forms:`, keyed by its ' +
+      'own `name`, so no form takes part in this namespace and no rename here moves a form.',
     'A warning, not an error: the rename alone breaks something only when the name is referenced, ' +
       'and a reference that lands on the wrong kind of view is reported on its own, by ' +
       '`view-ref-form-target-kind` or `view-ref-nav-view-missing`.',

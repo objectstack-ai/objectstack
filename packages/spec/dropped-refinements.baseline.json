@@ -3,7 +3,7 @@
   "measured": {
     "zod": "4.4.3",
     "publishedSchemasWithDroppedRefinements": 284,
-    "droppedRefinementSites": 1262,
+    "droppedRefinementSites": 1242,
     "refinementSitesThatDidProject": 728,
     "refinementSitesWithNoJsonFormToCompare": 0
   },
@@ -249,7 +249,6 @@
         "manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "manifest.translations.element.valueType.flows.valueType.successMessage",
-        "manifest.views.element.form",
         "manifest.views.element.list",
         "manifest.views.element.list.bulkActionDefs.element",
         "manifest.views.element.list.emptyState.link.url",
@@ -448,7 +447,6 @@
         "data.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "data.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "data.options[1].manifest.translations.element.valueType.flows.valueType.successMessage",
-        "data.options[1].manifest.views.element.form",
         "data.options[1].manifest.views.element.list",
         "data.options[1].manifest.views.element.list.bulkActionDefs.element",
         "data.options[1].manifest.views.element.list.emptyState.link.url",
@@ -502,10 +500,6 @@
     },
     "api/GetUiViewResponse": {
       "sites": [
-        "form",
-        "form.sections.element",
-        "form.subforms.element.columns.element",
-        "form.submitBehavior.options[1].url",
         "list",
         "list.bulkActionDefs.element",
         "list.emptyState.link.url",
@@ -634,7 +628,6 @@
         "options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "options[1].manifest.translations.element.valueType.flows.valueType.successMessage",
-        "options[1].manifest.views.element.form",
         "options[1].manifest.views.element.list",
         "options[1].manifest.views.element.list.bulkActionDefs.element",
         "options[1].manifest.views.element.list.emptyState.link.url",
@@ -744,7 +737,6 @@
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.description",
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.screens.valueType.title",
         "data.packages.element.options[1].manifest.translations.element.valueType.flows.valueType.successMessage",
-        "data.packages.element.options[1].manifest.views.element.form",
         "data.packages.element.options[1].manifest.views.element.list",
         "data.packages.element.options[1].manifest.views.element.list.bulkActionDefs.element",
         "data.packages.element.options[1].manifest.views.element.list.emptyState.link.url",
@@ -2315,10 +2307,6 @@
     },
     "ui/View": {
       "sites": [
-        "form",
-        "form.sections.element",
-        "form.subforms.element.columns.element",
-        "form.submitBehavior.options[1].url",
         "list",
         "list.bulkActionDefs.element",
         "list.emptyState.link.url",
@@ -2356,11 +2344,7 @@
         "options[0].config.gantt.groupByField",
         "options[0].config.grouping.fields.element.field",
         "options[0].config.kanban.groupByField",
-        "options[0].config.timeline.groupByField",
-        "options[1].config",
-        "options[1].config.sections.element",
-        "options[1].config.subforms.element.columns.element",
-        "options[1].config.submitBehavior.options[1].url"
+        "options[0].config.timeline.groupByField"
       ]
     },
     "ui/ViewItemWire": {
@@ -2373,11 +2357,7 @@
         "options[0].config.gantt.groupByField",
         "options[0].config.grouping.fields.element.field",
         "options[0].config.kanban.groupByField",
-        "options[0].config.timeline.groupByField",
-        "options[1].config",
-        "options[1].config.sections.element",
-        "options[1].config.subforms.element.columns.element",
-        "options[1].config.submitBehavior.options[1].url"
+        "options[0].config.timeline.groupByField"
       ]
     },
     "ui/ViewTab": {
