@@ -2,10 +2,8 @@
 //
 // A metadata item read by name stays inside the metadata root: the by-name
 // door `GET /meta/:type/:name` answers the ordinary 404 for a name that would
-// leave the type directory, on the runtime dispatcher (whose `:name` arrives
-// percent-encoded and is decoded there) and on `RestServer`'s registered
-// handler (whose `:name` arrives decoded). A readable JSON file sits beside
-// the root; its marker must appear in no answer.
+// leave the type directory, on the runtime dispatcher and on `RestServer`'s
+// registered handler.
 //
 // CONTROL: a file under `ROOT/view/` is served by the same door on both
 // transports, so the rig is proven to reach the filesystem read at all.

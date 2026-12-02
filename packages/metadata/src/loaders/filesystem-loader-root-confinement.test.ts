@@ -4,9 +4,8 @@
  * A metadata file read or written by name stays inside the loader's root,
  * under its own type directory.
  *
- * Every case plants a readable file OUTSIDE `ROOT/TYPE/` and asks for it by a
- * name or type the caller controls; the loader must answer the ordinary miss
- * (or refuse the write) without that file ever being read. The controls hold
+ * A name or type that would leave `ROOT/TYPE/` gets the ordinary miss, and a
+ * by-name write with one is refused. The controls hold
  * the legitimate shapes next to them: a flat name, and a compound name that
  * addresses a nested file under the type directory.
  */

@@ -7,9 +7,8 @@ import * as path from 'node:path';
  * the pair cannot name a file there.
  *
  * THE RULE: a metadata file read or written by name stays inside the loader's
- * root, under its own type directory. `type` and `name` arrive from callers
- * (a request path among them), so they are never trusted to be path-shaped
- * the way the layout means:
+ * root, under its own type directory. `type` and `name` arrive from callers,
+ * so they are checked rather than trusted:
  *
  * - neither may be empty, carry a NUL, a backslash, an absolute spelling, or
  *   a `.` / `..` segment;
