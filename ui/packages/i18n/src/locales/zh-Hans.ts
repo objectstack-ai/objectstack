@@ -2595,6 +2595,7 @@ const zh = {
       enterApplyTheme: '应用主题',
       enterOpen: '打开',
       currentPage: '当前页面',
+      formerName: '原名 {{keyword}}',
     },
     ai: {
       pendingDrafts: {

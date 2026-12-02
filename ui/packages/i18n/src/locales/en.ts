@@ -3058,6 +3058,7 @@ const en = {
       enterApplyTheme: 'Apply theme',
       enterOpen: 'Open',
       currentPage: 'Current page',
+      formerName: 'Formerly {{keyword}}',
     },
     ai: {
       pendingDrafts: {

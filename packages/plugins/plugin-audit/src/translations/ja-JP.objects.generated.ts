@@ -282,6 +282,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "参加者",
         help: "このコメントで始まるスレッドの参加者（投稿者、返信者、メンションされた人）。プラットフォームが記録し、作成者は書き込めません"
       },
+      thread_root_id: {
+        label: "スレッドの起点",
+        help: "この返信が属するトップレベルのコメント（どのスレッドにも属さない場合は自身の ID、トップレベルのコメントでは空）。プラットフォームが記録し、作成者は書き込めません"
+      },
       created_at: {
         label: "作成日時"
       },

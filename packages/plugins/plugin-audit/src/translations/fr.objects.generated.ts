@@ -282,6 +282,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Participants",
         help: "Qui prend part au fil que ce commentaire ouvre (son auteur, chaque personne qui répond, chaque personne mentionnée) — enregistré par la plateforme, jamais saisi par les auteurs"
       },
+      thread_root_id: {
+        label: "Racine du fil",
+        help: "Le commentaire de premier niveau auquel appartient cette réponse (son propre id si elle n’appartient à aucun fil ; vide sur un commentaire de premier niveau) — enregistré par la plateforme, jamais écrit par les auteurs"
+      },
       created_at: {
         label: "Créé le"
       },

@@ -413,22 +413,29 @@ const BaseNavItemSchema = z.object({
    * {@link NAV_ITEM_ALIASES}, and for `aliases` by {@link navItemSurface} (on
    * a `group`, a prescription naming both `keywords` and `renamedFrom`).
    *
-   * ## Planned, not yet read
+   * ## Read by the command palette
    *
-   * No console reads it yet. Its reader is the command palette card (#39055),
-   * which matches a query against these words, resolved for the current
-   * locale, and shows 「原名 X」 when the match came through one. The liveness
-   * row is `liveness/app.json` → `navigation.children.keywords` (`planned`).
-   * When the palette ships, the `[PLANNED — not yet read]` marker leaves this
-   * describe and the row flips to `live`.
+   * `translateApp` serves the entry's match set for the reader's locale: these
+   * source words plus that locale's bundle `keywords`, never one in place of
+   * the other (the add rule, #39055). The console's command palette matches a
+   * query against them as well as the label and machine name, and shows
+   * 「原名 X」 when the match came only through one. The liveness row is
+   * `liveness/app.json` → `navigation.children.keywords` (`live`).
+   *
+   * Read on the six kinds the palette offers: `object`, `dashboard`, `page`,
+   * `report`, `component` and `url`; and on a `group`, whose keywords (a
+   * renamed group's old name) find the visible entries under it. An `action`
+   * or `doc` entry accepts the key (it sits on the shared base) but nothing
+   * reads it there yet (#39168).
    */
   keywords: navKeywordsSchema().optional().describe(
-    '[PLANNED — not yet read] Search aliases: other words a person may type to find this entry, such as its old '
+    'Search aliases: other words a person may type to find this entry, such as its old '
     + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
     + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
-    + 'characters; at most 20. The command palette is its reader; '
-    + 'until it ships, nothing reads the key.',
+    + 'characters; at most 20. The command palette reads it on object, dashboard, page, report, component and '
+    + 'url entries, and on a group, whose keywords find the entries under it; an action or doc entry accepts it, '
+    + 'but nothing reads it there yet.',
   ),
 
   /** Icon name (Lucide) */

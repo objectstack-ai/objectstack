@@ -1022,12 +1022,17 @@ const DATE_TEXT_COMPARISON_OPS: ReadonlySet<string> = new Set([...ORDERING_OPS, 
  * gate asks for it, so its answer is the one it gave before (see
  * {@link firstTypeMismatch}'s `options`).
  */
-function comparesDateTextAgainstUndeclared(source: string, env: Environment, macroElements = true): boolean {
+function comparesDateTextAgainstUndeclared(
+  source: string,
+  env: Environment,
+  macroElements = true,
+  scope: 'record' | 'flattened' = 'record',
+): KeptDateTextComparison | null {
   let ast: unknown;
   try {
     ast = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).ast;
   } catch {
-    return true;
+    return {};
   }
   /** The CEL type `node` checks to on its own, or `undefined` when it does not check. */
   const typeOf = (node: unknown): string | undefined => {
@@ -1095,21 +1100,41 @@ function comparesDateTextAgainstUndeclared(source: string, env: Environment, mac
   };
   /** An element of the list `receiver` computes: `receiver[0]`. */
   const elementOf = (receiver: unknown): CelNode => ({ op: '[]', args: [receiver, { op: 'value', args: 0n }] });
-  let found = false;
+  // [#38959 item 4] The comparison that keeps the verdict is reported, so the
+  // operator, operands and counterpart named are its own, never the Timestamp
+  // typing's first fault elsewhere in the source (`'Due: ' + record.due_date
+  // == 'x' && record.due_date < record.title` names `<`, not `+`).
+  let kept: KeptDateTextComparison | null = null;
+  /** A side's type as the Timestamp typing spells it: a date field's text is a Timestamp there. */
+  const spelled = (t: string | undefined): string =>
+    t === DATE_TEXT_CEL_TYPE ? 'google.protobuf.Timestamp' : t ?? 'dyn';
   const visit = (v: unknown, bound: ReadonlyMap<string, CelNode>): void => {
-    if (found) return;
+    if (kept) return;
     if (Array.isArray(v)) { for (const child of v) visit(child, bound); return; }
     if (!isCelNode(v)) return;
     if (DATE_TEXT_COMPARISON_OPS.has(v.op) && Array.isArray(v.args) && v.args.length === 2) {
       // Without `macroElements` a macro variable proves nothing, as before #38959.
-      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { found = true; return; }
+      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { kept = { operator: v.op }; return; }
       const [sa, sb] = (v.args as unknown[]).map((operand) => substitute(operand, bound));
       const [a, b] = [sa.node, sb.node];
       const [ta, tb] = [typeOf(a), typeOf(b)];
       // A macro variable whose element does not check proves nothing: keep the verdict.
-      if ((sa.read && ta === undefined) || (sb.read && tb === undefined)) { found = true; return; }
-      if ((ta === DATE_TEXT_CEL_TYPE && !declared(b, tb)) || (tb === DATE_TEXT_CEL_TYPE && !declared(a, ta))) {
-        found = true;
+      if ((sa.read && ta === undefined) || (sb.read && tb === undefined)) {
+        kept = { operator: v.op, operands: `${spelled(ta)} ${v.op} ${spelled(tb)}` };
+        return;
+      }
+      const dateFirst = ta === DATE_TEXT_CEL_TYPE && !declared(b, tb);
+      if (dateFirst || (tb === DATE_TEXT_CEL_TYPE && !declared(a, ta))) {
+        const [other, otherType] = dateFirst ? [b, tb] : [a, ta];
+        // The counterpart is named only where it is a text field read; a
+        // computed text (`isoDate(today())`, `upper(…)`) or a macro's element
+        // is no reference to parse.
+        const read = otherType === 'string' ? typedFieldRef(other, scope) : null;
+        kept = {
+          operator: v.op,
+          operands: `${spelled(ta)} ${v.op} ${spelled(tb)}`,
+          ...(read ? { counterpart: read.written } : {}),
+        };
         return;
       }
     }
@@ -1125,7 +1150,21 @@ function comparesDateTextAgainstUndeclared(source: string, env: Environment, mac
     visit(v.args, bound);
   };
   visit(ast, new Map());
-  return found;
+  return kept;
+}
+
+/**
+ * [#38959 item 4] The comparison {@link comparesDateTextAgainstUndeclared}
+ * found keeping the #32595 verdict, as written: its `operator`, its
+ * `operands` spelled as the Timestamp typing spells them, and `counterpart`,
+ * the text field read it orders the date against (`record.title`, `title`),
+ * present only where the counterpart is one. Every member is absent where no
+ * comparison is reported (an unparseable source keeps the verdict unnamed).
+ */
+interface KeptDateTextComparison {
+  readonly operator?: string;
+  readonly operands?: string;
+  readonly counterpart?: string;
 }
 
 /**
@@ -1431,6 +1470,25 @@ export function firstTypeMismatch(
    */
   root?: 'record' | 'previous';
   category: 'date-arith' | 'type-mismatch';
+  /**
+   * [#38959] Set when the `type-mismatch` is the ordering of a date field's
+   * text against a text counterpart no declared text names (#32595,
+   * {@link comparesDateTextAgainstUndeclared}): the verdict stands, but the
+   * run answers that comparison as a text comparison and does not fault, so
+   * `validate.ts` serves it under its own code (`date-text-ordering`), not a
+   * `type-mismatch*` sentence that says the expression faults.
+   */
+  dateTextOrdering?: true;
+  /**
+   * [#38959 item 4] With `dateTextOrdering`, the comparison that keeps the
+   * verdict, as written — its operator, its operands and its text counterpart
+   * ({@link KeptDateTextComparison}). `operator`, `operands` and `field` above
+   * are the Timestamp typing's first fault, which a mixed source need not
+   * place on that comparison (`'Due: ' + record.due_date == 'x' &&
+   * record.due_date < record.title` faults first on `+`), and `field` keeps the
+   * grade it gives (#30025), so the sentence reads this instead.
+   */
+  ordering?: KeptDateTextComparison;
 } | null {
   if (typeof source !== 'string' || !source.trim()) return null;
   // An all-`dyn` record can never fault an overload — skip the parse entirely.
@@ -1481,17 +1539,22 @@ export function firstTypeMismatch(
    * the mismatch kept is the ordering, not a fault the run meets.
    */
   let keptOrdering = false;
+  let kept: KeptDateTextComparison | null = null;
   const confirmAgainstDateText = (
     m: RegExpExecArray,
     recordRoots?: Readonly<Record<string, FieldCelType>>,
     keepUndeclared = true,
   ): RegExpExecArray | null => {
     keptOrdering = false;
+    kept = null;
     if (!DATE_CEL_TYPES.has(m[1]) && !DATE_CEL_TYPES.has(m[3])) return m;
     const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots);
     const r = unsoundOverload(dateTextEnv);
     if (r && textOrBool(r)) return r[1] === DATE_TEXT_CEL_TYPE || r[3] === DATE_TEXT_CEL_TYPE ? m : r;
-    keptOrdering = keepUndeclared && comparesDateTextAgainstUndeclared(source, dateTextEnv, options.macroElements ?? true);
+    kept = keepUndeclared
+      ? comparesDateTextAgainstUndeclared(source, dateTextEnv, options.macroElements ?? true, scope)
+      : null;
+    keptOrdering = kept !== null;
     return keptOrdering ? m : null;
   };
   try {
@@ -1515,6 +1578,7 @@ export function firstTypeMismatch(
       return {
         operator, operands, celType, category: 'type-mismatch',
         field: offendingField(source, bareTypes, celType, scope),
+        ...(keptOrdering ? { dateTextOrdering: true as const, ordering: kept ?? {} } : {}),
       };
     }
     // [#29959] A flattened condition reads the same field as `record.<field>`
@@ -1559,14 +1623,16 @@ export function firstTypeMismatch(
     // Not for the kept ordering of a date against a text field, which the run
     // answers: the name is what proves the read a record's under
     // `bareNamesUnproven` (#30025), and an index read takes no part in that
-    // verdict (#32595, the question item 4 of #38959 leaves open), so only a
-    // member read is named there, as before #38959, and
-    // `record.due_date > record['title']` keeps the warning it had.
+    // verdict (#32595, which stands; item 4 of #38959 gave it its own code,
+    // `date-text-ordering`), so only a member read is named there, as before
+    // #38959, and `record.due_date > record['title']` keeps the warning grade
+    // it had.
     const read = offendingRecordRead(source, fieldCelTypes, celType, !keptOrdering);
     return {
       operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`, celType, category: 'type-mismatch',
       field: read?.field ?? null,
       ...(read ? { root: read.root } : {}),
+      ...(keptOrdering ? { dateTextOrdering: true as const, ordering: kept ?? {} } : {}),
     };
   } catch {
     // A parse/other fault is the syntax checker's job (celEngine.compile); this

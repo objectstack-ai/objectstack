@@ -87,7 +87,9 @@ import { fetchPackages, type PkgEntry } from '../views/studio-design/packages-io
 import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/studioScope.js';
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
-import { flattenNavigation, useAppReportEntries } from '../views/appReportIndex.js';
+import { flattenNavigationWithGroups, useAppReportEntries } from '../views/appReportIndex.js';
+import { navEntryKeywords, paletteNavEntryHit } from './paletteNavKeywords.js';
+import { PaletteNavEntryText } from './PaletteNavEntryText.js';
 import { useServedApps } from '../hooks/useLauncherApps.js';
 import { servedObjectLabel } from '../hooks/servedObjectLabel.js';
 import {
@@ -370,8 +372,11 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // then flattened. Filtering the flattened leaves by their own `visible`
   // alone, as this once did, offered an entry the sidebar hides by
   // `requiredPermissions`, by a runtime-capability gate, or by its group's
-  // `visible`, and opened it empty.
-  const navItems = gates ? flattenNavigation(navEntriesShownToMember(activeApp?.navigation || [], gates)) : [];
+  // `visible`, and opened it empty. Each entry keeps the groups it sits in,
+  // shown before it as 「分组 › 页面」 (objectstack#39055).
+  const navLeaves = gates ? flattenNavigationWithGroups(navEntriesShownToMember(activeApp?.navigation || [], gates)) : [];
+  const navItems = navLeaves.map((leaf) => leaf.item);
+  const navGroups = new Map(navLeaves.map((leaf) => [leaf.item, leaf.groups]));
 
   // The entries the palette shows for the query: a navigation entry or app by
   // its label and its machine name, a built-in command by its label and its
@@ -380,8 +385,30 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // (it found "Field Zoo" for `zzzz`) no longer decides what shows
   // (objectui#11812).
   const matches = (...terms: Array<string | undefined>) => matchesPaletteQuery(inputValue, terms);
+  // objectstack#39055 — a navigation entry is also found by its `keywords`,
+  // served already merged for the viewer's locale; only when its own terms
+  // miss, and then the row names the keyword that found it. The groups it
+  // sits in find it too, by their label or their `keywords` (a renamed
+  // group's old name), so a group hit lists the visible entries under it.
+  const navKeywordHits = new Map<NavigationItem, string>();
+  const matchesNav = (item: NavigationItem, ...terms: Array<string | undefined>) => {
+    const groups = (navGroups.get(item) ?? []).map((group) => ({
+      terms: [navLabel(group)],
+      keywords: navEntryKeywords(group as { keywords?: unknown }),
+    }));
+    const hit = paletteNavEntryHit(inputValue, terms, navEntryKeywords(item as { keywords?: unknown }), groups);
+    if (hit.keyword !== undefined) navKeywordHits.set(item, hit.keyword);
+    return hit.found;
+  };
+  const navEntryText = (item: NavigationItem) => (
+    <PaletteNavEntryText
+      label={navLabel(item)}
+      groups={(navGroups.get(item) ?? []).map((group) => navLabel(group))}
+      keyword={navKeywordHits.get(item)}
+    />
+  );
   const navOfType = (type: string, nameKey: string) =>
-    navItems.filter((item) => item.type === type && matches(navLabel(item), item[nameKey]));
+    navItems.filter((item) => item.type === type && matchesNav(item, navLabel(item), item[nameKey]));
   const objectItems = navOfType('object', 'objectName');
   const dashboardItems = navOfType('dashboard', 'dashboardName');
   const pageItems = navOfType('page', 'pageName');
@@ -395,8 +422,8 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // An entry that resolves to no address (`#`) opens nothing and is skipped.
   const addressItems = navItems.filter(
     (item) =>
-      ((item.type === 'component' && matches(navLabel(item), item.componentRef)) ||
-        (item.type === 'url' && matches(navLabel(item)))) &&
+      ((item.type === 'component' && matchesNav(item, navLabel(item), item.componentRef)) ||
+        (item.type === 'url' && matchesNav(item, navLabel(item)))) &&
       resolveHref(item, baseUrl, templateContext).href !== '#',
   );
   // objectui#13020 — the app's reports beyond its navigation: the ones it
@@ -784,7 +811,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                     onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                   >
                     <ObjectIconTile glyph={Icon} color={color} className="mr-2" />
-                    <span>{navLabel(item)}</span>
+                    {navEntryText(item)}
                   </CommandItem>
                 );
               })}
@@ -802,7 +829,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
                   <LayoutDashboard className="mr-2 h-4 w-4" />
-                  <span>{navLabel(item)}</span>
+                  {navEntryText(item)}
                 </CommandItem>
               ))}
           </CommandGroup>
@@ -819,7 +846,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
                   <FileText className="mr-2 h-4 w-4" />
-                  <span>{navLabel(item)}</span>
+                  {navEntryText(item)}
                 </CommandItem>
               ))}
             {/* objectstack#39038 — component and url entries, drawn with their own icon as the sidebar draws them. */}
@@ -832,7 +859,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   onSelect={() => openNavEntry(item)}
                 >
                   <Icon className="mr-2 h-4 w-4" />
-                  <span>{navLabel(item)}</span>
+                  {navEntryText(item)}
                 </CommandItem>
               );
             })}
@@ -850,7 +877,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   onSelect={() => leaveTo(resolveHref(item, baseUrl, templateContext).href)}
                 >
                   <BarChart3 className="mr-2 h-4 w-4" />
-                  <span>{navLabel(item)}</span>
+                  {navEntryText(item)}
                 </CommandItem>
               ))}
             {appReports.map((entry) => (

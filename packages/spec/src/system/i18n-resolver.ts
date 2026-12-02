@@ -92,6 +92,7 @@ import { flowScreenFieldOptionKey } from '../automation/flow-screen-option-key.j
 import { pageComponentSlotPositions } from '../ui/component.zod.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
+import { mergeNavKeywords } from './i18n-nav-keywords.js';
 
 import type {
   PlatformTranslationBundle,
@@ -2205,6 +2206,13 @@ function packagedNavNodes(base: Record<string, unknown> | undefined): (id: strin
  * reads only the pair's translations and otherwise keeps its own text; a
  * string it left alone takes the pair's translation, then the base's. No base
  * supplied: the catalog applies to every string, as before.
+ *
+ * ## A navigation node's `keywords` — the add rule
+ *
+ * A node's search aliases are its own source-language `keywords` plus the
+ * reader's locale's `apps.<app>.navigation.<id>.keywords`, never one in place
+ * of the other ({@link mergeNavKeywords}), so the served app already carries
+ * the match set the command palette reads.
  */
 export function translateApp<T extends AppLike>(
   doc: T,
@@ -2232,6 +2240,12 @@ export function translateApp<T extends AppLike>(
       const changed = valueOverridesPackagedBase(packagedNode(node.id), 'label', node.label);
       const translated = lookupNavLabel(catalogFor(catalogs, changed), appName, node.id, opts);
       if (translated) next.label = translated;
+      const navId = node.id;
+      const keywords = mergeNavKeywords(
+        node.keywords,
+        localeChain(opts).map((code) => pickData(catalogs.unchanged, code)?.apps?.[appName]?.navigation?.[navId]),
+      );
+      if (keywords) next.keywords = keywords;
     }
     if (Array.isArray(node.children)) {
       next.children = node.children.map(translateNav);
