@@ -19,10 +19,12 @@ can do either one alone. A platform move does not rewrite your app, and
 republishing your app does not move the runtime.
 
 <Callout type="info">
-**The short version.** Moving the runtime forward one major keeps working with
-metadata authored against the previous major — the loader converts it as it
-reads. Falling **two** majors behind is what breaks, because the conversion
-window is one major wide. See [when a platform move forces an app
+**The short version.** Moving the runtime across a major moves your app too.
+Before it loads anything, the runtime checks the protocol range your manifest
+declares and refuses one that does not admit its major: a 19 runtime refuses
+`engines: { protocol: '^18' }` with `OS_PROTOCOL_INCOMPATIBLE`. Run
+`os migrate meta --from N` and move the range together with the runtime. See
+[when a platform move forces an app
 move](#when-a-platform-move-forces-an-app-move).
 </Callout>
 
@@ -220,19 +222,28 @@ manifest: {
 }
 ```
 
-The load path then converts old metadata shapes to the canonical current shape
-as it reads them, emitting a deprecation notice per conversion. **That window is
-exactly one major wide.** Metadata authored against the previous major loads and
-runs; a shape retired one major further back is *rejected*, and the rejection
-carries the fix — the old spelling, the new spelling, and the command that
-lists every site to edit.
+**A range that does not admit the runtime's major is refused there, whole.** A
+protocol-19 runtime refuses a manifest that still declares `'^18'` with
+`OS_PROTOCOL_INCOMPATIBLE` and the step `os migrate meta --from 18` (registered
+as `protocol-18-range-refused`), and nothing of the package loads. From the
+first 19 release after `19.0.0-next.3`, `os validate` and `os build` refuse it
+the same way, so the refusal comes before the deploy, not at the boot. A
+package that declares no range is loaded with a warning and no check.
+
+Past the handshake, the load path converts the old metadata shapes the
+release carries a conversion for, emitting a deprecation notice per
+conversion, and *rejects* a retired shape with its fix — the old spelling, the
+new spelling, and the command that lists every site to edit. A major can
+retire a shape the previous major still wrote: protocol 19 refuses several
+18.x keys at parse ([the v19 list](/docs/releases/v19#migrated-for-you)).
 
 The practical consequence:
 
-- **One major behind** — it runs. You will see conversion notices in the boot
-  log. Migrate at your convenience.
-- **Two or more majors behind** — the load rejects the retired shapes. The
-  metadata half is no longer optional, and it is the next section.
+- **One major behind** — the runtime refuses it as it stands. Run
+  `os migrate meta --from N` (the major you wrote against), declare the new
+  range, and fix what `os validate` refuses.
+- **Two or more majors behind** — the same command replays every step between,
+  in one pass. The metadata half is the next section.
 
 ## The metadata app
 
