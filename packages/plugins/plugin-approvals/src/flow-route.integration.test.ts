@@ -1088,7 +1088,7 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     return { record, result };
   };
   const requests = async (recordId: string): Promise<any[]> =>
-    (await engine.find('sys_approval_request', { where: { record_id: recordId }, context: SYSTEM } as any)) as any[];
+    (await engine.find('sys_approval_request', { where: { record_id: recordId }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
   const decidePending = async (svc: ApprovalService, recordId: string, nodeId: string, decider: string) => {
     const [row] = (await requests(recordId)).filter((r) => r.flow_node_id === nodeId && r.status === 'pending');
     expect(row, `${nodeId} is pending`).toBeDefined();
