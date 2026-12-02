@@ -13,15 +13,15 @@
  *    `sharing.publicLink` names it, switched on or off. A refusal on the new
  *    type only: two old-shape forms on one slug keep today's first-match
  *    behaviour, and a closed authored form is never refused.
- *  - `form-consumer-less` (advisory, D1; the successor of
- *    `form-view-internal-not-loaded` for `form` items): an authored `form`
- *    with no public link that no `type: 'form'` action targets steers
+ *  - `form-consumer-less` (advisory, D1; it succeeds
+ *    `form-view-internal-not-loaded`, retired with protocol 19): an authored
+ *    `form` with no public link that no `type: 'form'` action targets steers
  *    nothing. ⛔ Not raised for an item that declares `overrides`: an
  *    override with no link over a base form that has a consumer is what keeps
  *    that address closed, and a warning that it steers nothing would invite
  *    its removal (the base is not in the stack, so its consumers cannot be
  *    read here; the rule stays silent rather than guess). ⛔ No advisory for
- *    an old shape: `form-view-internal-not-loaded` stays the only one (D5).
+ *    an old shape: the spec refuses one at the parse, with its prescription.
  *  - `form-object-outside-closure` / `form-object-unknown` (gating, D2): a
  *    `form`'s `object` judged where a list view's object is judged
  *    (`validateListViewFieldRefs`): under a stated package closure, or

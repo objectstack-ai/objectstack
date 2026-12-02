@@ -31,6 +31,17 @@ import {
   type OrganizationOwnershipApplyReport,
 } from './organization-ownership-apply.js';
 
+// Pay the first load of what the source under test reaches through dynamic
+// `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/runtime';
+import '@objectstack/service-datasource';
+
 let dir: string;
 let primary: Database.Database;
 let telemetry: Database.Database;
@@ -115,7 +126,7 @@ async function apply(warnings: string[] = []): Promise<OrganizationOwnershipAppl
       },
     },
     templates: { async find() { return undefined; } },
-    views: { async list() { return []; } },
+    forms: { async list() { return []; } },
     lock: { async verdict() { return { editable: true }; } },
     columnDrops,
     ledger: ledger(),

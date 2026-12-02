@@ -1,17 +1,25 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #29196 — a form view naming a field its object lacks reads with the lint's
+ * #29196 — a form naming a field its object lacks reads with the lint's
  * `form-field-unknown` warning in its `_diagnostics`.
  *
  * ## The defect, measured on `origin/main` before this file was written
  *
- * The body below is QA's reproduction (a stored form `ViewItem`, one section
- * naming `no_such_field`). It saved as a draft, published, and both its draft
- * read and its active read answered `_diagnostics: { valid: true }`: the door
- * judged the Zod shape only, and `validateFormLayout`, the rule that says such
- * a field "is silently skipped and never renders on the form", ran only in the
+ * QA's reproduction was a stored form `ViewItem`, one section naming
+ * `no_such_field`. It saved as a draft, published, and both its draft read and
+ * its active read answered `_diagnostics: { valid: true }`: the door judged
+ * the Zod shape only, and `validateFormLayout`, the rule that says such a
+ * field "is silently skipped and never renders on the form", ran only in the
  * CLI.
+ *
+ * ## Protocol 19 (ADR-0159)
+ *
+ * A form is a `form` item, its sections at the top level; a view holds lists
+ * only, and the `view` door refuses a form authored in one. Every form below
+ * is authored as a `form` item and read through the `form` door, which carries
+ * the same two warnings the `view` read carried for a form before 19. The
+ * list-view cases at the end stay on the `view` door.
  *
  * ## What is pinned
  *
@@ -20,7 +28,7 @@
  * - The draft read and the active read both carry one `warnings[]` entry,
  *   located at the field reference and worded exactly as `validateFormLayout`
  *   words it (compared against the rule run in the same test).
- * - The field set is the one the door resolves for the view's object
+ * - The field set is the one the door resolves for the form's object
  *   (`registry.getObject`, the served object with its extensions): a field the
  *   resolver knows is not reported.
  * - A form naming only real fields, and a form whose object does not resolve,
@@ -184,36 +192,36 @@ function makeStubEngine() {
 }
 const PKG = 'app.tasks';
 
-/** QA's reproduction shape: a stored form `ViewItem`, sections under `config`. */
+/** QA's reproduction as protocol 19 authors it: a `form` item, sections at the top level. */
 function formItem(name: string, object: string, fields: string[]) {
     return {
         name,
         object,
-        viewKind: 'form',
-        isDefault: true,
-        config: {
-            type: 'tabbed',
-            data: { provider: 'object', object },
-            sections: [{ name: 'overview', label: 'Overview', columns: 2, fields }],
-        },
+        type: 'tabbed',
+        sections: [{ name: 'overview', label: 'Overview', columns: 2, fields }] as Array<Record<string, unknown>>,
     };
 }
 
 type Diagnostics = { valid: boolean; errors?: unknown[]; warnings?: Array<{ path: string; message: string }> };
 
-async function readDiagnostics(protocol: ObjectStackProtocolImplementation, name: string, state: 'draft' | 'active') {
-    const read: any = await protocol.getMetaItem({ type: 'view', name, state, packageId: PKG } as any);
+async function readDiagnostics(
+    protocol: ObjectStackProtocolImplementation,
+    name: string,
+    state: 'draft' | 'active',
+    type: 'form' | 'view' = 'form',
+) {
+    const read: any = await protocol.getMetaItem({ type, name, state, packageId: PKG } as any);
     return read.item._diagnostics as Diagnostics;
 }
 
 /** The lint's own words for the item, from the rule itself — the one spelling. */
 function lintMessages(item: ReturnType<typeof formItem>, object: Record<string, unknown>) {
-    return validateFormLayout({ objects: [object], views: [{ name: item.name, object: item.object, form: item.config }] })
+    return validateFormLayout({ objects: [object], forms: [item] })
         .filter((f) => f.rule === FORM_FIELD_UNKNOWN)
         .map((f) => f.message);
 }
 
-describe('a form view naming a field its object lacks reads with the lint warning (#29196)', () => {
+describe('a form naming a field its object lacks reads with the lint warning (#29196)', () => {
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -230,32 +238,40 @@ describe('a form view naming a field its object lacks reads with the lint warnin
         expect(expected).toHaveLength(1);
         expect(expected[0]).toContain('"no_such_field"');
 
-        const saved: any = await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
+        const saved: any = await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
         expect(saved).toMatchObject({ success: true, state: 'draft' });
 
-        const warning = { path: 'config.sections.0.fields.1', message: expected[0] };
+        const warning = { path: 'sections.0.fields.1', message: expected[0] };
         expect(await readDiagnostics(protocol, item.name, 'draft')).toEqual({ valid: true, warnings: [warning] });
 
-        const published: any = await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any);
+        const published: any = await protocol.publishMetaItem({ type: 'form', name: item.name, packageId: PKG } as any);
         expect(published).toMatchObject({ success: true });
 
         expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({ valid: true, warnings: [warning] });
     });
 
-    it('a view container\'s named form is judged on the same door, located under its own key', async () => {
-        const { engine } = makeStubEngine();
+    it('a view container\'s named form is refused at the view door, and the same form as a form item is judged on the form door, located under its own key', async () => {
+        const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        const container = {
-            name: 'task',
-            object: 'task',
-            formViews: { edit: { type: 'simple', sections: [{ name: 'main', fields: ['no_such_field', 'title'] }] } },
-        };
+        const edit = { type: 'simple', sections: [{ name: 'main', fields: ['no_such_field', 'title'] }] };
+        const container = { name: 'task', object: 'task', formViews: { edit } };
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: container.name, item: container, packageId: PKG, mode: 'draft' });
-        const draft = await readDiagnostics(protocol, container.name, 'draft');
+        // Protocol 19: a view holds lists only. The container is refused with
+        // the prescription naming `forms:`, and no row is written.
+        const refused = await (protocol as any)
+            .saveMetaItem({ type: 'view', name: container.name, item: container, packageId: PKG, mode: 'draft' })
+            .catch((e: any) => e);
+        expect(refused).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(JSON.stringify(refused.issues ?? refused.details ?? refused.message)).toContain('forms');
+        expect(rows.size).toBe(0);
+
+        // The form the container held, authored where 19 authors it.
+        const form = { name: 'task.edit', object: 'task', ...edit };
+        await (protocol as any).saveMetaItem({ type: 'form', name: form.name, item: form, packageId: PKG, mode: 'draft' });
+        const draft = await readDiagnostics(protocol, form.name, 'draft');
 
         expect(draft.valid).toBe(true);
-        expect(draft.warnings).toEqual([{ path: 'formViews.edit.sections.0.fields.0', message: expect.stringContaining('"no_such_field"') }]);
+        expect(draft.warnings).toEqual([{ path: 'sections.0.fields.0', message: expect.stringContaining('"no_such_field"') }]);
     });
 
     it('control: a form naming only fields the served object has (an extension field among them) reads { valid: true }', async () => {
@@ -263,10 +279,10 @@ describe('a form view naming a field its object lacks reads with the lint warnin
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('task.form', 'task', ['title', 'status', 'region__c']);
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
+        await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
         expect(await readDiagnostics(protocol, item.name, 'draft')).toEqual({ valid: true });
 
-        await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any);
+        await protocol.publishMetaItem({ type: 'form', name: item.name, packageId: PKG } as any);
         expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({ valid: true });
     });
 
@@ -275,7 +291,7 @@ describe('a form view naming a field its object lacks reads with the lint warnin
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('ghost.form', 'ghost', ['no_such_field']);
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
+        await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
         expect(await readDiagnostics(protocol, item.name, 'draft')).toEqual({ valid: true });
     });
 });
@@ -291,18 +307,20 @@ describe('a form view naming a field its object lacks reads with the lint warnin
 // `advisories` key at all (`validateFormLayout` was CLI-only in
 // `AUTHORING_RULES`). The publish gate's universe holds the bound object with
 // its extension fields on both doors that run rules (see `servedTask`), so the
-// rule is crossed to `runtimeTypes: ['view']`. A draft save runs no registry
-// rule (#4463 D1), so it carries no advisory; its read does.
+// rule is crossed to the runtime gate: `runtimeTypes: ['form']` from protocol
+// 19, where a form is a `form` item (it was `['view']` while a view held
+// forms). A draft save runs no registry rule (#4463 D1), so it carries no
+// advisory; its read does.
 // ---------------------------------------------------------------------------
 
-/** A view container whose named form `edit` carries the given sections. */
-function formContainer(sections: Array<Record<string, unknown>>) {
-    return { name: 'task', object: 'task', formViews: { edit: { type: 'simple', sections } } };
+/** The form `task.edit` carrying the given sections: the form a container's `formViews.edit` was before 19. */
+function editForm(sections: Array<Record<string, unknown>>) {
+    return { name: 'task.edit', object: 'task', type: 'simple', sections };
 }
 
-/** The lint's findings on a container, from the rule itself — the one spelling. */
-function lintFindings(container: Record<string, unknown>) {
-    return validateFormLayout({ objects: [servedTask], views: [container] });
+/** The lint's findings on a form item, from the rule itself — the one spelling. */
+function lintFindings(form: Record<string, unknown>) {
+    return validateFormLayout({ objects: [servedTask], forms: [form] });
 }
 
 type Advisory = { rule: string; path: string; message: string; hint: string; severity: string };
@@ -328,18 +346,16 @@ describe('form-section-group-unknown on the read, and both findings on save and 
         const item = formItem('task.form', 'task', ['title']);
         // A group-referencing section takes its presentation from the group,
         // so it carries no `name` / `label` of its own (the save refuses both).
-        (item.config as { sections: unknown[] }).sections = [{ group: 'no_such_group' }];
-        const expected = validateFormLayout({
-            objects: [servedTask],
-            views: [{ name: item.name, object: item.object, form: item.config }],
-        }).filter((f) => f.rule === FORM_SECTION_GROUP_UNKNOWN);
+        item.sections = [{ group: 'no_such_group' }];
+        const expected = validateFormLayout({ objects: [servedTask], forms: [item] })
+            .filter((f) => f.rule === FORM_SECTION_GROUP_UNKNOWN);
         expect(expected).toHaveLength(1);
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
-        const warning = { path: 'config.sections.0.group', message: expected[0].message };
+        await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
+        const warning = { path: 'sections.0.group', message: expected[0].message };
         expect(await readDiagnostics(protocol, item.name, 'draft')).toEqual({ valid: true, warnings: [warning] });
 
-        const published: any = await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any);
+        const published: any = await protocol.publishMetaItem({ type: 'form', name: item.name, packageId: PKG } as any);
         expect(published).toMatchObject({ success: true });
         expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({ valid: true, warnings: [warning] });
     });
@@ -347,14 +363,14 @@ describe('form-section-group-unknown on the read, and both findings on save and 
     it('an active save naming an unknown field and an unknown group answers both as warnings, and the write lands', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        const container = formContainer([
+        const form = editForm([
             { name: 'main', fields: ['no_such_field', 'title'] },
             { group: 'no_such_group' },
         ]);
-        const expected = lintFindings(container);
+        const expected = lintFindings(form);
         expect(expected.map((f) => f.rule).sort()).toEqual([FORM_FIELD_UNKNOWN, FORM_SECTION_GROUP_UNKNOWN]);
 
-        const saved: any = await (protocol as any).saveMetaItem({ type: 'view', name: container.name, item: container, packageId: PKG });
+        const saved: any = await (protocol as any).saveMetaItem({ type: 'form', name: form.name, item: form, packageId: PKG });
         expect(saved).toMatchObject({ success: true });
         const advisories = formLayoutAdvisories(saved);
         expect(advisories.map((a) => a.severity)).toEqual(['warning', 'warning']);
@@ -363,7 +379,7 @@ describe('form-section-group-unknown on the read, and both findings on save and 
 
         // One finding, once: the active read carries each as a warning, and
         // the read runs no runtime advisory of its own.
-        const read = await readDiagnostics(protocol, container.name, 'active');
+        const read = await readDiagnostics(protocol, form.name, 'active');
         expect(read.valid).toBe(true);
         expect(read.warnings?.map((w) => w.message).sort()).toEqual(expected.map((f) => f.message).sort());
     });
@@ -371,16 +387,16 @@ describe('form-section-group-unknown on the read, and both findings on save and 
     it('a publish of a draft naming an unknown field answers it as a warning, and is not refused', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        const container = formContainer([{ name: 'main', fields: ['title', 'no_such_field'] }]);
-        const expected = lintFindings(container);
+        const form = editForm([{ name: 'main', fields: ['title', 'no_such_field'] }]);
+        const expected = lintFindings(form);
         expect(expected.map((f) => f.rule)).toEqual([FORM_FIELD_UNKNOWN]);
 
-        const saved: any = await (protocol as any).saveMetaItem({ type: 'view', name: container.name, item: container, packageId: PKG, mode: 'draft' });
+        const saved: any = await (protocol as any).saveMetaItem({ type: 'form', name: form.name, item: form, packageId: PKG, mode: 'draft' });
         expect(saved).toMatchObject({ success: true, state: 'draft' });
         // D1: a draft save runs no registry rule, so it carries no advisory.
         expect(formLayoutAdvisories(saved)).toEqual([]);
 
-        const published: any = await protocol.publishMetaItem({ type: 'view', name: container.name, packageId: PKG } as any);
+        const published: any = await protocol.publishMetaItem({ type: 'form', name: form.name, packageId: PKG } as any);
         expect(published).toMatchObject({ success: true });
         expect(formLayoutAdvisories(published).map(({ rule, message, hint, severity }) => ({ rule, message, hint, severity })))
             .toEqual([{ rule: FORM_FIELD_UNKNOWN, message: expected[0].message, hint: expected[0].hint, severity: 'warning' }]);
@@ -389,33 +405,35 @@ describe('form-section-group-unknown on the read, and both findings on save and 
     it('control: a form naming only real fields (an extension field among them) and a declared group answers no advisory', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
-        const container = formContainer([
+        const form = editForm([
             { name: 'main', fields: ['title', 'status', 'region__c'] },
             { group: 'details' },
         ]);
-        expect(lintFindings(container)).toEqual([]);
+        expect(lintFindings(form)).toEqual([]);
 
-        const saved: any = await (protocol as any).saveMetaItem({ type: 'view', name: container.name, item: container, packageId: PKG });
+        const saved: any = await (protocol as any).saveMetaItem({ type: 'form', name: form.name, item: form, packageId: PKG });
         expect(saved).toMatchObject({ success: true });
         expect(formLayoutAdvisories(saved)).toEqual([]);
-        expect(await readDiagnostics(protocol, container.name, 'active')).toEqual({ valid: true });
+        expect(await readDiagnostics(protocol, form.name, 'active')).toEqual({ valid: true });
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: 'task', item: container, packageId: PKG, mode: 'draft' });
-        const published: any = await protocol.publishMetaItem({ type: 'view', name: 'task', packageId: PKG } as any);
+        await (protocol as any).saveMetaItem({ type: 'form', name: form.name, item: form, packageId: PKG, mode: 'draft' });
+        const published: any = await protocol.publishMetaItem({ type: 'form', name: form.name, packageId: PKG } as any);
         expect(published).toMatchObject({ success: true });
         expect(formLayoutAdvisories(published)).toEqual([]);
     });
 });
 
 // ---------------------------------------------------------------------------
-// #29309 — the Studio-saved form ViewItem on the save and publish answers.
+// #29309 — the Studio-saved form on the save and publish answers.
 //
 // Measured on a real showcase boot before the lint's view walk learned the
-// `config` rung: `PUT /meta/view/showcase_account.probe_e` (a `viewKind: 'form'`
-// item naming `no_such_field`) answered no advisory, while its read warned.
+// item rung: `PUT /meta/view/showcase_account.probe_e` (then a
+// `viewKind: 'form'` item naming `no_such_field`) answered no advisory, while
+// its read warned. From protocol 19 the item is a `form` item on the `form`
+// door, and both answers are pinned there.
 // ---------------------------------------------------------------------------
 
-describe('a form ViewItem is judged on save and publish too (#29309)', () => {
+describe('a form item is judged on save and publish too (#29309)', () => {
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -428,27 +446,25 @@ describe('a form ViewItem is judged on save and publish too (#29309)', () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('task.form', 'task', ['title', 'no_such_field']);
-        const expected = validateFormLayout({
-            objects: [servedTask],
-            views: [{ name: item.name, object: item.object, form: item.config }],
-        }).filter((f) => f.rule === FORM_FIELD_UNKNOWN);
+        const expected = validateFormLayout({ objects: [servedTask], forms: [item] })
+            .filter((f) => f.rule === FORM_FIELD_UNKNOWN);
         expect(expected).toHaveLength(1);
         const want = [{ rule: FORM_FIELD_UNKNOWN, message: expected[0].message, hint: expected[0].hint, severity: 'warning' }];
         const pick = (r: any) => formLayoutAdvisories(r).map(({ rule, message, hint, severity }) => ({ rule, message, hint, severity }));
 
-        const saved: any = await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG });
+        const saved: any = await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG });
         expect(saved).toMatchObject({ success: true });
         expect(pick(saved)).toEqual(want);
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
-        const published: any = await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any);
+        await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
+        const published: any = await protocol.publishMetaItem({ type: 'form', name: item.name, packageId: PKG } as any);
         expect(published).toMatchObject({ success: true });
         expect(pick(published)).toEqual(want);
 
-        // Once on the read, at the same `config` path #29196 pinned.
+        // Once on the read, at the same path #29196 pins.
         expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({
             valid: true,
-            warnings: [{ path: 'config.sections.0.fields.1', message: expected[0].message }],
+            warnings: [{ path: 'sections.0.fields.1', message: expected[0].message }],
         });
     });
 
@@ -457,7 +473,7 @@ describe('a form ViewItem is judged on save and publish too (#29309)', () => {
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('task.form', 'task', ['title', 'region__c']);
 
-        const saved: any = await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG });
+        const saved: any = await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG });
         expect(saved).toMatchObject({ success: true });
         expect(formLayoutAdvisories(saved)).toEqual([]);
         expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({ valid: true });
@@ -465,7 +481,7 @@ describe('a form ViewItem is judged on save and publish too (#29309)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// #29435 — the layered read (`?layers=true`) of the same form view.
+// #29435 — the layered read (`?layers=true`) of the same form.
 //
 // Measured on `origin/main` `7dae3b3c` before the fix: `getMetaItemLayered`
 // computed its `_diagnostics` with `computeMetadataDiagnostics` alone, so a
@@ -475,12 +491,12 @@ describe('a form ViewItem is judged on save and publish too (#29309)', () => {
 // when no draft is pending.
 // ---------------------------------------------------------------------------
 
-async function readLayeredDiagnostics(protocol: ObjectStackProtocolImplementation, name: string) {
-    const read: any = await protocol.getMetaItemLayered({ type: 'view', name, packageId: PKG });
+async function readLayeredDiagnostics(protocol: ObjectStackProtocolImplementation, name: string, type: 'form' | 'view' = 'form') {
+    const read: any = await protocol.getMetaItemLayered({ type, name, packageId: PKG });
     return read._diagnostics as Diagnostics;
 }
 
-describe('the layered read of a form view carries the same form-layout warnings (#29435)', () => {
+describe('the layered read of a form carries the same form-layout warnings (#29435)', () => {
     let warn: ReturnType<typeof vi.spyOn>;
     beforeEach(() => {
         warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -489,19 +505,19 @@ describe('the layered read of a form view carries the same form-layout warnings 
         warn.mockRestore();
     });
 
-    it('a published form view naming an unknown field warns at the same path as getMetaItem', async () => {
+    it('a published form naming an unknown field warns at the same path as getMetaItem', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('task.form', 'task', ['title', 'no_such_field']);
         const expected = lintMessages(item, servedTask);
         expect(expected).toHaveLength(1);
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
-        await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any);
+        await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
+        await protocol.publishMetaItem({ type: 'form', name: item.name, packageId: PKG } as any);
 
         const single = await readDiagnostics(protocol, item.name, 'active');
         const layered = await readLayeredDiagnostics(protocol, item.name);
-        expect(layered).toEqual({ valid: true, warnings: [{ path: 'config.sections.0.fields.1', message: expected[0] }] });
+        expect(layered).toEqual({ valid: true, warnings: [{ path: 'sections.0.fields.1', message: expected[0] }] });
         expect(layered).toEqual(single);
     });
 
@@ -510,8 +526,8 @@ describe('the layered read of a form view carries the same form-layout warnings 
         const protocol = new ObjectStackProtocolImplementation(engine);
         const item = formItem('task.form', 'task', ['title', 'status', 'region__c']);
 
-        await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
-        await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any);
+        await (protocol as any).saveMetaItem({ type: 'form', name: item.name, item, packageId: PKG, mode: 'draft' });
+        await protocol.publishMetaItem({ type: 'form', name: item.name, packageId: PKG } as any);
 
         expect(await readLayeredDiagnostics(protocol, item.name)).toEqual({ valid: true });
     });
@@ -575,10 +591,10 @@ function makeListViewEngine(codeViews: Record<string, Record<string, unknown>> =
     return { ...stub, objects };
 }
 
-async function readAllThree(protocol: ObjectStackProtocolImplementation, name: string) {
-    const active: any = await protocol.getMetaItem({ type: 'view', name } as any);
-    const scoped: any = await protocol.getMetaItem({ type: 'view', name, packageId: PKG } as any);
-    const layered: any = await protocol.getMetaItemLayered({ type: 'view', name } as any);
+async function readAllThree(protocol: ObjectStackProtocolImplementation, name: string, type: 'form' | 'view' = 'view') {
+    const active: any = await protocol.getMetaItem({ type, name } as any);
+    const scoped: any = await protocol.getMetaItem({ type, name, packageId: PKG } as any);
+    const layered: any = await protocol.getMetaItemLayered({ type, name } as any);
     return [active.item._diagnostics, scoped.item._diagnostics, layered._diagnostics] as Diagnostics[];
 }
 
@@ -634,14 +650,14 @@ describe('a list view column naming a field its object lacks reads with the lint
 
         await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
         expect(await protocol.publishMetaItem({ type: 'view', name: item.name, packageId: PKG } as any)).toMatchObject({ success: true });
-        expect(await readDiagnostics(protocol, item.name, 'active')).toEqual({ valid: true });
+        expect(await readDiagnostics(protocol, item.name, 'active', 'view')).toEqual({ valid: true });
 
         // The object drops `total_cost` (renamed by a later release of its package).
         const renamed = { ...aiTraces, fields: { model: aiTraces.fields.model, cost: aiTraces.fields.total_cost } };
         objects.ai_traces = renamed;
         const want = { valid: true, warnings: [{ path: 'config.columns.1.field', message: listViewFindings(item, renamed)[0].message }] };
-        expect(await readDiagnostics(protocol, item.name, 'active')).toEqual(want);
-        expect(await readLayeredDiagnostics(protocol, item.name)).toEqual(want);
+        expect(await readDiagnostics(protocol, item.name, 'active', 'view')).toEqual(want);
+        expect(await readLayeredDiagnostics(protocol, item.name, 'view')).toEqual(want);
     });
 
     it('a user filter field the ADR-0047 reference check already reports as an error is not repeated as a warning', async () => {
@@ -677,7 +693,7 @@ describe('a list view column naming a field its object lacks reads with the lint
 
         const draft: any = await (protocol as any).saveMetaItem({ type: 'view', name: item.name, item, packageId: PKG, mode: 'draft' });
         expect(draft).toMatchObject({ success: true, state: 'draft' });
-        expect(await readDiagnostics(protocol, item.name, 'draft')).toEqual({
+        expect(await readDiagnostics(protocol, item.name, 'draft', 'view')).toEqual({
             valid: false,
             errors: [{ path: 'config.columns.1.field', message: finding.message, code: LIST_VIEW_FIELD_UNKNOWN }],
         });
@@ -705,20 +721,26 @@ describe('a list view column naming a field its object lacks reads with the lint
         for (const diagnostics of await readAllThree(protocol, ghost.name)) expect(diagnostics).toEqual({ valid: true });
     });
 
-    it('control: a container\'s form warnings are unchanged beside a valid list', async () => {
+    it('control: a form\'s warnings are unchanged beside a valid list of the same object', async () => {
+        // Protocol 19: the package ships the list in a `view` container and
+        // the form as a `form` item beside it.
         const container = {
             name: 'task',
             object: 'task',
             list: { type: 'grid', columns: [{ field: 'title' }, { field: 'region__c' }] },
-            formViews: { edit: { type: 'simple', sections: [{ name: 'main', fields: ['no_such_field', 'title'] }] } },
         };
+        const form = editForm([{ name: 'main', fields: ['no_such_field', 'title'] }]);
         const { engine } = makeListViewEngine({ task: container });
+        const { getItem, listItems } = engine.registry;
+        engine.registry.getItem = (type: string, name: string) => (type === 'form' && name === form.name ? form : getItem(type, name));
+        engine.registry.listItems = (type: string) => (type === 'form' ? [form] : listItems(type));
         const protocol = new ObjectStackProtocolImplementation(engine);
 
-        const formOnly = lintFindings({ name: container.name, object: container.object, formViews: container.formViews })
-            .filter((f) => f.rule === FORM_FIELD_UNKNOWN);
+        const formOnly = lintFindings(form).filter((f) => f.rule === FORM_FIELD_UNKNOWN);
         expect(formOnly).toHaveLength(1);
-        const want = { valid: true, warnings: [{ path: 'formViews.edit.sections.0.fields.0', message: formOnly[0].message }] };
-        for (const diagnostics of await readAllThree(protocol, container.name)) expect(diagnostics).toEqual(want);
+        const want = { valid: true, warnings: [{ path: 'sections.0.fields.0', message: formOnly[0].message }] };
+        for (const diagnostics of await readAllThree(protocol, form.name, 'form')) expect(diagnostics).toEqual(want);
+        // The list beside it reads clean: the form's finding is the form's.
+        for (const diagnostics of await readAllThree(protocol, container.name)) expect(diagnostics).toEqual({ valid: true });
     });
 });

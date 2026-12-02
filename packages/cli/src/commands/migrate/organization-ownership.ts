@@ -937,7 +937,7 @@ export default class OrganizationOwnershipCeremony extends Command {
             };
           },
         },
-        // [ADR-0146 D1, D3] A withdrawal onto a read-only package's view goes
+        // [ADR-0146 D1, D3] A withdrawal onto a read-only package's item goes
         // into its `.custom` pair: the save door's own writability predicate,
         // and the ensure door, in process.
         pairs: protocolCustomizationPairs({
@@ -952,13 +952,15 @@ export default class OrganizationOwnershipCeremony extends Command {
             (engine.registry as { getPackage?(id: string): { manifest?: { version?: unknown } } | undefined } | undefined)
               ?.getPackage?.(packageId)?.manifest?.version,
         }),
-        views: {
-          // The env-wide view list, exactly as the anonymous form doors read it.
+        forms: {
+          // [ADR-0159 D7] The env-wide `form` list the anonymous form doors
+          // offer their candidates from: since protocol 19 a form is its own
+          // item, and the served views hold lists only.
           list: async () => {
             if (typeof protocol?.getMetaItems !== 'function') {
               throw new Error('no metadata protocol is composed on this stack');
             }
-            const result = await protocol.getMetaItems({ type: 'view' });
+            const result = await protocol.getMetaItems({ type: 'form' });
             const items = Array.isArray(result) ? result : (result?.items ?? []);
             return items.filter((i): i is Record<string, unknown> => !!i && typeof i === 'object');
           },

@@ -81,17 +81,14 @@ import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { findHierarchyScopeGrants, type TenancyPosture } from '@objectstack/spec/security';
 // [#21476] The ONE answer to "can this open public form take anonymous intake
 // on this posture, and why not" — the same export both anonymous form doors and
-// the administrator's read of the view call (`@objectstack/rest`), so the
+// the administrator's read of the form call (`@objectstack/rest`), so the
 // advisory below is raised exactly when the doors withhold the form, at the
 // location and in the words the admin read uses.
 import {
-    anonymousFormIntakeCandidates,
     anonymousFormIntakeSlug,
     anonymousFormIntakeUnavailability,
     anonymousFormIntakeUnavailableMessage,
     anonymousFormIntakeUnavailableRemedy,
-    anonymousFormObjectName,
-    anonymousFormSharingPath,
     // [#29025] The one judge of an undeclared flow cycle (ADR-0044), the
     // function the engine's registration calls.
     findUndeclaredFlowCycle,
@@ -423,17 +420,23 @@ export function findPlatformScheduleOrgGaps(args: {
 export const PUBLIC_FORM_INTAKE_UNAVAILABLE = 'public-form-intake-unavailable';
 
 /**
- * Judge one about-to-be-published `view` body: one `warning` per open public
- * form whose object cannot take anonymous intake on `tenancyPostureInForce`.
+ * Judge one about-to-be-published `form` body: one `warning` when it is an
+ * open public form whose object cannot take anonymous intake on
+ * `tenancyPostureInForce`.
  *
  * PURE — the posture arrives as an argument and the object schemas come from
  * the resolution universe the gate already holds (`objects`, the live universe
  * plus this batch's pending drafts). It reads no service, no store and no
  * environment.
  *
- * The location is the form's `sharing` as `anonymousFormSharingPath` places it,
- * under the write's own root: a `view` write is the sole member of its
- * snapshot collection, so `views[0]` IS this write (`RuntimeAuthoringIssue.path`).
+ * The location is the form's `sharing` under the write's own root: a `form`
+ * write is the sole member of its snapshot collection, so `forms[0]` IS this
+ * write (`RuntimeAuthoringIssue.path`).
+ *
+ * [ADR-0159 D7] Only a `form` write is judged. From protocol 19 a `view` holds
+ * lists only, and a `view` body that holds a form is refused at the spec parse
+ * the save door runs before this gate, so no `view` write reaches here with a
+ * form to judge.
  */
 export function findPublicFormIntakeGaps(args: {
     /** Singular metadata type of the item being written. */
@@ -448,55 +451,27 @@ export function findPublicFormIntakeGaps(args: {
     tenancyPostureInForce?: TenancyPosture;
 }): RuntimeAuthoringIssue[] {
     if (!isRec(args.body)) return [];
-    // [ADR-0159 D6 rule 9] A `form` write is judged as the same form in a
-    // `view` write is: the form itself is its one candidate, at `forms[0]`.
-    if (args.type === 'form') {
-        const form = args.body;
-        const slug = anonymousFormIntakeSlug(form.sharing);
-        const object = typeof form.object === 'string' && form.object ? form.object : undefined;
-        if (slug === null || object === undefined) return [];
-        const unavailable = anonymousFormIntakeUnavailability(
-            object,
-            args.tenancyPostureInForce,
-            (): unknown => args.objects.find((o) => isRec(o) && o.name === object),
-        );
-        if (!unavailable) return [];
-        const formName = typeof form.name === 'string' && form.name ? form.name : args.name;
-        return [{
-            severity: 'warning',
-            rule: PUBLIC_FORM_INTAKE_UNAVAILABLE,
-            where: `form "${formName}" · public form "/forms/${slug}"`,
-            path: 'forms[0].sharing',
-            message: anonymousFormIntakeUnavailableMessage(slug, unavailable),
-            hint: anonymousFormIntakeUnavailableRemedy(unavailable),
-        }];
-    }
-    if (args.type !== 'view') return [];
-    const view = args.body;
-    const candidates = anonymousFormIntakeCandidates(view);
-    if (candidates.length === 0) return [];
-
-    const viewName = typeof view.name === 'string' && view.name ? view.name : args.name;
-    const issues: RuntimeAuthoringIssue[] = [];
-    for (const candidate of candidates) {
-        const object = anonymousFormObjectName(view, candidate.form);
-        if (!object) continue;
-        const unavailable = anonymousFormIntakeUnavailability(
-            object,
-            args.tenancyPostureInForce,
-            (): unknown => args.objects.find((o) => isRec(o) && o.name === object),
-        );
-        if (!unavailable) continue;
-        issues.push({
-            severity: 'warning',
-            rule: PUBLIC_FORM_INTAKE_UNAVAILABLE,
-            where: `view "${viewName}" · public form "/forms/${candidate.slug}"`,
-            path: `views[0].${anonymousFormSharingPath(view, candidate)}`,
-            message: anonymousFormIntakeUnavailableMessage(candidate.slug, unavailable),
-            hint: anonymousFormIntakeUnavailableRemedy(unavailable),
-        });
-    }
-    return issues;
+    // [ADR-0159 D6 rule 9] The form itself is its one candidate, at `forms[0]`.
+    if (args.type !== 'form') return [];
+    const form = args.body;
+    const slug = anonymousFormIntakeSlug(form.sharing);
+    const object = typeof form.object === 'string' && form.object ? form.object : undefined;
+    if (slug === null || object === undefined) return [];
+    const unavailable = anonymousFormIntakeUnavailability(
+        object,
+        args.tenancyPostureInForce,
+        (): unknown => args.objects.find((o) => isRec(o) && o.name === object),
+    );
+    if (!unavailable) return [];
+    const formName = typeof form.name === 'string' && form.name ? form.name : args.name;
+    return [{
+        severity: 'warning',
+        rule: PUBLIC_FORM_INTAKE_UNAVAILABLE,
+        where: `form "${formName}" · public form "/forms/${slug}"`,
+        path: 'forms[0].sharing',
+        message: anonymousFormIntakeUnavailableMessage(slug, unavailable),
+        hint: anonymousFormIntakeUnavailableRemedy(unavailable),
+    }];
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1745,7 +1720,7 @@ export function evaluateRuntimeAuthoringGate(args: {
     const rulesRun = [
         ...result.rulesRun,
         ...(args.type === 'flow' ? [FLOW_UNDECLARED_CYCLE, PLATFORM_SCHEDULE_CREATE_RECORD_ORG_MISSING] : []),
-        ...(args.type === 'view' || args.type === 'form' ? [PUBLIC_FORM_INTAKE_UNAVAILABLE] : []),
+        ...(args.type === 'form' ? [PUBLIC_FORM_INTAKE_UNAVAILABLE] : []),
         ...(args.type === 'permission' && args.hierarchyResolverMounted !== undefined
             ? [HIERARCHY_SCOPE_CAPABILITY_REQUIRED]
             : []),

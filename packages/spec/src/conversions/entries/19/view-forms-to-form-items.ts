@@ -37,8 +37,10 @@ import { type Dict, isDict } from '../shared.js';
  *    after the delete arm below, so an internal record form of a taken name
  *    is deleted rather than left.
  * 2. **Deleted and reported per form** when it is an internal record form,
- *    by ADR-0159 D1's three-part test and ⛔ not by
- *    `form-view-internal-not-loaded`'s `sharing.enabled` test: it sits in a
+ *    by ADR-0159 D1's three-part test and ⛔ not by a `sharing.enabled`
+ *    test (the one the 18 lint rule on internal form views judged by; that
+ *    rule is retired with protocol 19, and its successor on `form` items is
+ *    `form-consumer-less`): it sits in a
  *    record-form slot (the container's default `form`, `formViews.default`,
  *    `formViews.create`, an item with `isDefault: true` or named
  *    `OBJECT.create`), declares no `sharing.publicLink`, no `type: 'form'`

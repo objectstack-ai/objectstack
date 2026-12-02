@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { viewContainerSites, formViewSites, viewObjectName } from './view-walk.js';
+import { viewContainerSites, formViewSites, formItemSites, formItemName, viewObjectName } from './view-walk.js';
 import { validateVisibilityPredicates } from './validate-visibility-predicates.js';
 import { validateFormLayout } from './validate-form-layout.js';
 import { validateTranslatableSections } from './validate-translatable-sections.js';
@@ -16,21 +16,32 @@ describe('viewContainerSites — the ladder (#6381)', () => {
       name: 'case_views',
       sections: [],
       list: { type: 'grid' },
-      form: { sections: [] },
       listViews: { all: { type: 'grid' }, mine: { type: 'grid' } },
-      formViews: { edit: { sections: [] }, create: { sections: [] } },
     };
 
     // Order is contract, not accident: findings are emitted in walk order, so
-    // `self → form → listViews.* → formViews.*` is what both consumers'
-    // pinned output orders depend on.
+    // `self → listViews.*` is what the consumers' pinned output orders depend
+    // on.
     expect(viewContainerSites(view, 'views[0]')).toEqual([
       { view, path: 'views[0]', surface: '', kind: 'self' },
-      { view: view.form, path: 'views[0].form', surface: 'form', kind: 'form' },
       { view: (view.listViews as AnyRec).all, path: 'views[0].listViews.all', surface: 'listViews.all', kind: 'listView' },
       { view: (view.listViews as AnyRec).mine, path: 'views[0].listViews.mine', surface: 'listViews.mine', kind: 'listView' },
-      { view: (view.formViews as AnyRec).edit, path: 'views[0].formViews.edit', surface: 'formViews.edit', kind: 'formView' },
-      { view: (view.formViews as AnyRec).create, path: 'views[0].formViews.create', surface: 'formViews.create', kind: 'formView' },
+    ]);
+  });
+
+  it('a container\'s retired `form` and `formViews` slots are no rung (ADR-0159 D7)', () => {
+    // Protocol 19 refuses both keys at the parse, with a prescription naming
+    // `forms:`. A raw source that still carries them is walked for its lists
+    // alone; the forms are read where they live now (`formItemSites`).
+    const view: AnyRec = {
+      name: 'case_views',
+      form: { sections: [{ label: 'Basics' }] },
+      listViews: { all: { type: 'grid' } },
+      formViews: { edit: { sections: [{ label: 'Basics' }] } },
+    };
+    expect(viewContainerSites(view, 'views[0]').map((s) => [s.kind, s.path])).toEqual([
+      ['self', 'views[0]'],
+      ['listView', 'views[0].listViews.all'],
     ]);
   });
 
@@ -49,17 +60,16 @@ describe('viewContainerSites — the ladder (#6381)', () => {
   });
 
   it('skips a rung that is not a record (string / array / number / null)', () => {
-    const sites = viewContainerSites(
-      { form: 'nope', formViews: ['nope'], listViews: 42, list: null },
-      'views[0]',
-    );
-    expect(sites.map((s) => s.kind)).toEqual(['self']);
+    for (const listViews of ['nope', ['nope'], 42, null]) {
+      const sites = viewContainerSites({ listViews, list: null }, 'views[0]');
+      expect(sites.map((s) => s.kind), JSON.stringify(listViews)).toEqual(['self']);
+    }
   });
 
   it('skips a non-record sub-entry but keeps its record siblings', () => {
     const ok = { sections: [] };
-    const sites = viewContainerSites({ formViews: { bad: null, ok } }, 'views[0]');
-    expect(sites.map((s) => s.path)).toEqual(['views[0]', 'views[0].formViews.ok']);
+    const sites = viewContainerSites({ listViews: { bad: null, ok } }, 'views[0]');
+    expect(sites.map((s) => s.path)).toEqual(['views[0]', 'views[0].listViews.ok']);
     expect(sites[1].view).toBe(ok);
   });
 
@@ -68,18 +78,44 @@ describe('viewContainerSites — the ladder (#6381)', () => {
   });
 });
 
-describe('formViewSites — the form-carrying subset', () => {
+describe('formItemSites — the `forms[]` items (ADR-0159 D9)', () => {
+  it('yields one site per item, in collection order, at the item itself', () => {
+    const intake = { name: 'crm_case.intake', object: 'crm_case', sections: [] };
+    const survey = { name: 'crm_case.survey', object: 'crm_case', sections: [] };
+    expect(formItemSites({ forms: [intake, survey] })).toEqual([
+      { view: intake, path: 'forms[0]', surface: '', kind: 'form' },
+      { view: survey, path: 'forms[1]', surface: '', kind: 'form' },
+    ]);
+  });
+
+  it('reads a name-keyed map too, at a path an author can look up', () => {
+    const sites = formItemSites({ forms: { 'crm_case.intake': { object: 'crm_case', sections: [] } } });
+    expect(sites.map((s) => [s.kind, s.path, formItemName(s)])).toEqual([
+      ['form', 'forms.crm_case.intake', 'crm_case.intake'],
+    ]);
+  });
+
+  it('skips an entry that is not a record, and a stack with no `forms`', () => {
+    const ok = { name: 'crm_case.intake', object: 'crm_case' };
+    expect(formItemSites({ forms: [null, 'nope', ok] }).map((s) => s.view)).toEqual([ok]);
+    expect(formItemSites({})).toEqual([]);
+    expect(formItemSites({ forms: 42 })).toEqual([]);
+  });
+
+  it('names an item by its `name`, else by its path', () => {
+    expect(formItemSites({ forms: [{ object: 'crm_case' }] }).map(formItemName)).toEqual(['forms[0]']);
+  });
+});
+
+describe('formViewSites — the form-carrying subset of a `views[]` entry', () => {
   const view: AnyRec = {
-    form: { sections: [] },
+    sections: [],
     listViews: { all: { sections: [] } },
-    formViews: { edit: { sections: [] } },
   };
 
-  it('is the ladder minus `listViews.*`, order preserved', () => {
+  it('is the ladder minus `listViews.*`: the entry itself', () => {
     expect(formViewSites(view, 'views[0]').map((s) => [s.kind, s.path])).toEqual([
       ['self', 'views[0]'],
-      ['form', 'views[0].form'],
-      ['formView', 'views[0].formViews.edit'],
     ]);
   });
 
@@ -94,7 +130,7 @@ describe('formViewSites — the form-carrying subset', () => {
 });
 
 /**
- * The property this convergence buys: ONE ladder, THREE consumers.
+ * The property this convergence buys: ONE walk, THREE consumers.
  *
  * Each rung below is fed to all three rules at once. Break a rung in
  * `view-walk.ts` and every column of the table that depends on it goes red
@@ -128,14 +164,30 @@ describe('one ladder, three consumers (#6381)', () => {
     ],
   });
 
-  const rungs: Array<{ rung: string; view: AnyRec; sitePath: string }> = [
-    { rung: 'the entry itself (bare form view)', view: { object: 'crm_case', ...body() }, sitePath: 'views[0]' },
-    { rung: 'the container default `form` (#5415)', view: { object: 'crm_case', form: body() }, sitePath: 'views[0].form' },
-    { rung: '`formViews.<key>`', view: { object: 'crm_case', formViews: { edit: body() } }, sitePath: 'views[0].formViews.edit' },
+  const rungs: Array<{ rung: string; stack: AnyRec; sitePath: string }> = [
+    {
+      rung: 'the entry itself (bare form view)',
+      stack: { objects, views: [{ name: 'case_views', object: 'crm_case', ...body() }], translations },
+      sitePath: 'views[0]',
+    },
+    {
+      rung: 'a `forms[]` item (ADR-0159 D9)',
+      stack: { objects, forms: [{ name: 'crm_case.edit', object: 'crm_case', ...body() }], translations },
+      sitePath: 'forms[0]',
+    },
+    {
+      rung: 'a `forms[]` item beside a list-only container, at its own index',
+      stack: {
+        objects,
+        views: [{ name: 'case_views', object: 'crm_case', list: { type: 'grid' } }],
+        forms: [{ name: 'crm_case.form', object: 'crm_case', sections: [] }, { name: 'crm_case.edit', object: 'crm_case', ...body() }],
+        translations,
+      },
+      sitePath: 'forms[1]',
+    },
   ];
 
-  for (const { rung, view, sitePath } of rungs) {
-    const stack = { objects, views: [{ name: 'case_views', ...view }], translations };
+  for (const { rung, stack, sitePath } of rungs) {
 
     it(`all three rules reach ${rung}`, () => {
       const visibility = validateVisibilityPredicates(stack);
@@ -237,9 +289,8 @@ describe('viewObjectName — the base binding ladder (#6662)', () => {
 /**
  * The property this convergence buys: ONE base ladder, THREE binding consumers.
  *
- * The stack below binds its view through the DEEPEST rung only
- * (`data.object`) — the rung a hand-written ladder is likeliest to drop, and the
- * one the canonical container shape actually uses. All three rules must resolve
+ * The stack below binds its form through the item's own `object`, the one
+ * binding a `form` item carries (ADR-0159 D2). All three rules must resolve
  * `crm_case` from it, and each is asserted through an observable that only
  * exists when the binding resolved:
  *
@@ -258,17 +309,13 @@ describe('viewObjectName — the base binding ladder (#6662)', () => {
 describe('one base ladder, three binding consumers (#6662)', () => {
   const objects = [{ name: 'crm_case', fields: { subject: { type: 'text' } } }];
 
-  /** A container whose ONLY binding is the deepest rung, on the container itself. */
-  const container = (data: unknown) => ({
-    name: 'case_views',
-    ...(data === undefined ? {} : { data }),
-    formViews: {
-      edit: {
-        sections: [
-          { name: 'basics', label: 'Basics', fields: ['ghost_field'] },
-        ],
-      },
-    },
+  /** A form item whose ONLY binding is its own `object`, the rung a `form` item binds by. */
+  const container = (object: string | undefined) => ({
+    name: 'crm_case.edit',
+    ...(object === undefined ? {} : { object }),
+    sections: [
+      { name: 'basics', label: 'Basics', fields: ['ghost_field'] },
+    ],
   });
 
   const translations = [
@@ -281,13 +328,13 @@ describe('one base ladder, three binding consumers (#6662)', () => {
     },
   ];
 
-  const bound = { objects, views: [container({ provider: 'object', object: 'crm_case' })], translations };
-  const unbound = { objects, views: [container(undefined)], translations };
+  const bound = { objects, forms: [container('crm_case')], translations };
+  const unbound = { objects, forms: [container(undefined)], translations };
 
   it('validate-form-layout resolves it — and reference-checks against it', () => {
     const findings = validateFormLayout(bound);
     expect(findings.map((f) => f.path)).toEqual([
-      'views[0].formViews.edit.sections[0].fields[0]',
+      'forms[0].sections[0].fields[0]',
     ]);
     expect(findings[0].message).toContain('crm_case');
 
@@ -302,31 +349,31 @@ describe('one base ladder, three binding consumers (#6662)', () => {
     // nameless section the rule does report.
     const nameless = {
       objects,
-      views: [
+      forms: [
         {
-          name: 'case_views',
-          data: { provider: 'object', object: 'crm_case' },
-          formViews: { edit: { sections: [{ label: 'Basics' }] } },
+          name: 'crm_case.edit',
+          object: 'crm_case',
+          sections: [{ label: 'Basics' }],
         },
       ],
       translations,
     };
     const findings = validateTranslatableSections(nameless);
-    expect(findings.map((f) => f.path)).toEqual(['views[0].formViews.edit.sections[0]']);
+    expect(findings.map((f) => f.path)).toEqual(['forms[0].sections[0]']);
     expect(findings[0].where).toContain('object "crm_case"');
 
     // Negative half: strip the binding and the rule has no object to judge
     // against, so it reports nothing at all.
     const stripped = {
       ...nameless,
-      views: [{ name: 'case_views', formViews: { edit: { sections: [{ label: 'Basics' }] } } }],
+      forms: [{ name: 'crm_case.edit', sections: [{ label: 'Basics' }] }],
     };
     expect(validateTranslatableSections(stripped)).toEqual([]);
   });
 
   it('validate-translation-references resolves it — and files sections under it', () => {
-    // Accepted: `basics` is declared on a form bound to `crm_case` by the
-    // deepest rung, so the bundle translating it names something that renders.
+    // Accepted: `basics` is declared on a form bound to `crm_case` by its own
+    // `object`, so the bundle translating it names something that renders.
     expect(validateTranslationReferences(bound)).toEqual([]);
 
     // Negative half: with the binding gone the section is filed under no

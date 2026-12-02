@@ -538,13 +538,8 @@ const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
     key: 'titleFormat',
     why: "`[DEPRECATED → nameField (ADR-0079)]` render-only title template the server cannot return or query, deliberately not offered to new authors; its own describe prescribes the migration — a single-field title to `nameField`, a composite title that import, sort or search must match to a stored computed field (a non-formula field with an `expression`) designated as `nameField`, a text formula staying legal for display only — and every target is authorable",
   },
-  {
-    kind: 'omit',
-    type: 'view',
-    path: ROOT_PATH,
-    key: 'groups',
-    why: '`[LEGACY ALIAS → sections]` accepted for back-compat and folded onto `sections` at parse (`sections` wins when both are present), deliberately not offered to new authors',
-  },
+  // [ADR-0159 D7] The `view` form's `groups` omit left in protocol 19: it was
+  // a key of the form overlay member, and a view holds lists only now.
 
   // Renderer-owned vocabulary — a key is admitted here only when all three
   // hold: its `describe()` says the spec declares no vocabulary for its value;

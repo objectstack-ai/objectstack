@@ -13,6 +13,7 @@ export default defineConfig({
       // which derives the population from `@objectstack/core`'s own `exports` map.
       { find: /^@objectstack\/core\/logger$/, replacement: path.resolve(__dirname, '../core/src/logger.ts') },
       { find: '@objectstack/core/egress', replacement: path.resolve(__dirname, '../core/src/egress.ts') },
+      { find: /^@objectstack\/core\/document-text$/, replacement: path.resolve(__dirname, '../core/src/document-text.ts') },
       { find: '@objectstack/core', replacement: path.resolve(__dirname, '../core/src/index.ts') },
       // #9457: ONE anchored rule for every `@objectstack/spec` namespace, in place
       // of the hand-maintained list of the subpaths this package's tests happened

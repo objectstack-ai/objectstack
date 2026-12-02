@@ -159,6 +159,28 @@ export {
   organizationOwnershipRefusalMessage,
 } from './organization-ownership-boot-guard.js';
 export type { OrganizationOwnershipBootGuardOptions, OrganizationOwnershipMarkerState } from './organization-ownership-boot-guard.js';
+// [ADR-0159 D7] The protocol-19 boot refusal `os serve` composes, and the birth
+// half every CLI data and schema boot composes beside it.
+export {
+  FormTypeSwitchBootGuardPlugin,
+  FormTypeSwitchBirthMarkerPlugin,
+  FORM_TYPE_SWITCH_BOOT_GUARD_PLUGIN_NAME,
+  FORM_TYPE_SWITCH_BIRTH_MARKER_PLUGIN_NAME,
+  FORM_TYPE_SWITCH_PROTOCOL_MAJOR,
+  recordFormTypeSwitchBirth,
+  FormTypeSwitchBootRefusal,
+  FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE,
+  assertFormTypeSwitched,
+  assertFormTypeSwitchGuardNotReplaced,
+  isFormTypeSwitchBootRefusal,
+  formTypeSwitchRefusalMessage,
+} from './form-type-switch-boot-guard.js';
+export type {
+  FormTypeSwitchBirthMarker,
+  FormTypeSwitchBootGuardOptions,
+  FormTypeSwitchMarkerState,
+  FormTypeSwitchRefusalReason,
+} from './form-type-switch-boot-guard.js';
 export { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 export type { DefaultDatasourceDefinition, DefaultDatasourcePluginOptions } from './default-datasource-plugin.js';
 export { AppPlugin, collectBundleHooks, collectBundleFunctions, collectBundleFunctionEntries, collectBundleActions } from './app-plugin.js';

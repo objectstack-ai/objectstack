@@ -285,9 +285,6 @@ export interface MetadataResourceConfig {
    * AND after every save-refresh, so the editor always sees the canonical
    * draft shape. Must be a pure function and a no-op for shapes it does
    * not recognise. Pair with {@link fromDraft} for the save round-trip.
-   *
-   * Example: `view` unwraps an expanded ViewItem's `config` into the
-   * `{ list | form }` family key the View inspector reads.
    */
   toDraft?: (item: Record<string, unknown>) => Record<string, unknown>;
 
@@ -307,7 +304,7 @@ export interface MetadataResourceConfig {
    * just describes the simplified create-time input.
    *
    * Use this for wrapper types like `view` whose top-level schema has
-   * no flat identity fields (only `{list,form,listViews,formViews}`):
+   * no flat identity fields (only `{list,listViews}`):
    * a `createSchema` lets us ask for `{name,label,object}` up front,
    * then `createBuildBody` wraps them into the right nested shape.
    */

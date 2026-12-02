@@ -17,7 +17,9 @@
  *    raises the judge's issue exactly when `unclaimedTopLevel` lists the item,
  *    and the metadata door refuses exactly those;
  *  - view containers, body shape by top-level shape: a container is claimed by
- *    the object it binds to however the binding is spelled.
+ *    the object it binds to however the binding is spelled;
+ *  - [ADR-0159 D7] the container that bound through a `form` alone: protocol
+ *    19 refuses the shape, and no stamp on it is registered at the boot.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -192,7 +194,6 @@ describe('[ADR-0010 · ADR-0130 D4] a view container is claimed by the object it
     const shapes: Record<string, Record<string, unknown>> = {
         'own object': { object: 'probe_thing', list: listOf('probe_thing') },
         'list binding only': { list: listOf('probe_thing') },
-        'form binding only': { form: { type: 'simple', data: { provider: 'object', object: 'probe_thing' }, sections: [{ fields: ['title'] }] } },
         'another object, list binding only': { list: listOf('probe_other') },
         'another object, own object': { object: 'probe_other', list: listOf('probe_other') },
     };
@@ -206,5 +207,42 @@ describe('[ADR-0010 · ADR-0130 D4] a view container is claimed by the object it
         expect(await bootRefusesStamp(stack)).toBe(listed);
         // Claimed exactly when both bind the same object.
         expect(listed).toBe(body.startsWith('another') !== top.startsWith('another'));
+    });
+
+    /**
+     * [ADR-0159 D7] Protocol 19: a `view` holds lists only, so the container
+     * that bound its object through a `form` alone is no longer a shape either
+     * door takes. The build door refuses it at the `form` key before any stamp
+     * is judged, wherever it sits.
+     */
+    const FORM_ONLY = { form: { type: 'simple', data: { provider: 'object', object: 'probe_thing' }, sections: [{ fields: ['title'] }] } };
+    const buildRefusalsAt = (stack: unknown): string[] => {
+        const result = ObjectStackDefinitionSchema.safeParse(stack);
+        return result.success ? [] : result.error.issues.map((i) => i.path.join('.'));
+    };
+
+    it.each([...Object.keys(shapes), 'form binding only'])('body container (form binding only) × top-level container (%s): the artifact is refused at both doors', async (top) => {
+        const artifact = artifactOf({ views: [FORM_ONLY] });
+        const { stack } = withTopLevel(artifact, 'views', [{ ...(shapes[top] ?? FORM_ONLY), _packageId: FOREIGN }]);
+        expect(buildRefusalsAt(stack)).toContain('packages.0.manifest.views.0.form');
+        // The boot does not read a claim out of a package entry it cannot take.
+        expect(() => unclaimedTopLevel(stack)).toThrowError(expect.objectContaining({ code: 'INVALID_ARTIFACT_PACKAGE_ENTRY' }));
+        await expect(MetadataPlugin.registerUnclaimedTopLevel(
+            { register: () => undefined, warn: () => undefined },
+            stack,
+            { door: 'config', label: 'probe' },
+        )).rejects.toMatchObject({ code: 'INVALID_ARTIFACT_PACKAGE_ENTRY' });
+    });
+
+    it.each(Object.keys(shapes))('body container (%s) × top-level container (form binding only), stamped foreign: the build door refuses the shape, and the boot waves no stamp through', async (body) => {
+        const artifact = artifactOf({ views: [shapes[body]] });
+        const { stack, at } = withTopLevel(artifact, 'views', [{ ...FORM_ONLY, _packageId: FOREIGN }]);
+        // The build door: the removed key, not a stamp verdict.
+        expect(buildRefusalsAt(stack)).toEqual([`views.${at}.form`]);
+        // The boot still reads which object the refused shape names, so a
+        // foreign stamp on it is judged as before and never registered.
+        const listed = bootListsResidual(stack, 'views', at);
+        expect(await bootRefusesStamp(stack)).toBe(listed);
+        expect(listed).toBe(body.startsWith('another'));
     });
 });

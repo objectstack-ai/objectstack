@@ -4784,6 +4784,18 @@ const fr = {
       more_one: '+{{count}} autre',
       more_many: '+{{count}} autres',
       more_other: '+{{count}} autres',
+      hintPublish: 'Rien n\'est encore publié. Publiez un brouillon ici, ou vérifiez les brouillons dans App Studio.',
+      publish: 'Publier',
+      publishing: 'Publication…',
+      publishAria: 'Publier le brouillon {{name}}',
+      published: 'Publié',
+      publishConflict: 'Modifié depuis ce tour, non publié. Vérifiez-le dans App Studio.',
+      publishInStudio: 'Publiez ce brouillon dans App Studio.',
+      publishNeedsVerdict: 'Aucun verdict n\'a été lu pour ce brouillon : il ne peut pas être publié ici.',
+      publishBlocked: 'Corrigez les problèmes avant de publier.',
+      publishRefusedCode: 'Non publié ({{code}}) : {{message}}',
+      publishRefused: 'Non publié : {{message}}',
+      publishRefusedBare: 'Non publié.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

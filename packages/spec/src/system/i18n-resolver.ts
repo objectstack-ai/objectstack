@@ -1674,48 +1674,12 @@ function translateFormSectionEntries(
 }
 
 /**
- * A served form view's translated `title` (`FormViewSchema.title`, at
- * `config.title`), read from `objects.<object>._views.<viewKey>.title` —
- * the SAME `_views` node, object and view key the view's own `label` is read
- * from ({@link lookupViewText}), so the two strings of one view share one
- * address and never a second key convention.
- *
- * Returns `title` itself (the same value) when nothing applies, so the caller
- * can tell "unchanged" by identity:
- *
- *  - only an AUTHORED title is translated — a non-empty string, which is all
- *    `FormViewSchema.title` admits. A form without one gains none, so its
- *    heading keeps falling back to the object label (the anonymous form
- *    page's `label ?? form.title ?? objectSchema.label`);
- *  - an explicit override beats the catalog (ADR-0029 D9.2a): when the
- *    packaged view's `config` is known and its `title` differs from the
- *    served one, the served title was authored on top of the package, and the
- *    catalog — the translation of the PACKAGED title — does not overwrite it;
- *  - a missing key keeps the authored title.
- */
-function translateFormTitle(
-  title: unknown,
-  catalogs: LabelCatalogs,
-  objectName: string,
-  viewKey: string,
-  opts: ResolveOptions | undefined,
-  packagedConfig: Record<string, unknown> | undefined,
-): unknown {
-  if (typeof title !== 'string' || title.length === 0) return title;
-  const catalog = catalogFor(catalogs, valueOverridesPackagedBase(packagedConfig, 'title', title));
-  return lookupViewText(catalog, objectName, viewKey, 'title', opts) ?? title;
-}
-
-/**
  * A form's translated thank-you panel (`FormViewSchema.submitBehavior`) — the
  * ONE comparison both of its carriers run, each supplying its own address as
  * `lookup`:
  *
- *  - a served form view, at `config.submitBehavior`, read from
- *    `objects.<object>._views.<viewKey>.submitBehavior.{title,message}` — the
- *    same `_views` node {@link translateFormTitle} reads the form's heading
- *    from, one level down, the way the authored copy sits one level down
- *    ({@link translateView});
+ *  - a `form` item, at `submitBehavior`, read from
+ *    `forms.<name>.submitBehavior.{title,message}` ({@link translateForm});
  *  - a page `object-form` component, at `properties.submitBehavior` (the form
  *    view's member by reference), read from
  *    `pages.<page>.components.<id>.submitBehavior.{title,message}`
@@ -1761,25 +1725,6 @@ function translateFormSubmitBehavior(
 
 /** The two strings a thank-you panel authors, and so the two its translation carries. */
 type SubmitBehaviorCopyKey = 'title' | 'message';
-
-/**
- * One string off a view's `_views.<viewKey>.submitBehavior` node, across the
- * locale chain — `undefined` when no locale carries it.
- */
-function lookupSubmitBehaviorText(
-  bundle: TranslationBundle | undefined,
-  objectName: string,
-  viewKey: string,
-  attr: SubmitBehaviorCopyKey,
-  opts: ResolveOptions | undefined,
-): string | undefined {
-  if (!bundle) return undefined;
-  for (const code of localeChain(opts)) {
-    const candidate = pickData(bundle, code)?.objects?.[objectName]?._views?.[viewKey]?.submitBehavior?.[attr];
-    if (typeof candidate === 'string' && candidate.length > 0) return candidate;
-  }
-  return undefined;
-}
 
 /**
  * Apply the active locale to a view metadata document by overwriting `label`
@@ -1836,51 +1781,13 @@ function lookupSubmitBehaviorText(
  * diverged. No base supplied is the pre-#20731 behaviour, unchanged: the
  * catalog applies.
  *
- * ## [#23632] A form view's `sections` are translated HERE too
+ * ## [ADR-0159 D7] A view is a list
  *
- * A served form view carries its sections at `config.sections` — the form arm
- * of `ViewItemSchema` nests the whole `FormViewSchema` under `config`, as the
- * list arm nests its `bulkActionDefs` — and each section's heading and
- * description are addressed at `objects.<object>._sections.<name>`, the
- * convention `TranslationDataSchema` declares, the i18n extractor scaffolds and
- * objectui's form renderers resolve client-side. A caller that cannot load the
- * bundle itself — the anonymous public form — had no exported reading of that
- * key, so its section titles stayed in the source language beside translated
- * field labels. {@link translateFormSections} is that reading, on the same
- * locale chain and the same override rule as every other string here; a
- * container's form slot receives it through the same `config` projection its
- * bulk-action defs do.
- *
- * A section's entries override an object field's `label`, `placeholder` and
- * `helpText` for that form alone, and those three are addressed under the
- * same node, at `objects.<object>._sections.<name>.fields.<field>` — so an
- * entry's copy is served in the reader's language beside its section heading,
- * by the same reading and the same rules.
- *
- * ## A form view's `title` is translated HERE too
- *
- * A served form view carries its heading at `config.title`
- * (`FormViewSchema.title`), and it is addressed at
- * `objects.<object>._views.<viewKey>.title` — the view's own `_views` node,
- * beside its `label`, not the `label` key itself: a view item's `label` names
- * the view and a container's form entries carry none, while `title` is what
- * the form draws, so they are two strings with two keys. Before this the
- * title had no key, and the anonymous public form — whose visitor cannot load
- * the bundle — served it in the authoring language beside translated section
- * headings and field labels. {@link translateFormTitle} applies it, on the
- * same locale chain and the same override rule as every other string here.
- *
- * ## …and its thank-you panel
- *
- * The confirmation a form shows after a submit is its `submitBehavior`'s
- * `title` and `message` when the `kind` is `'thank-you'`, served at
- * `config.submitBehavior` and addressed at
- * `objects.<object>._views.<viewKey>.submitBehavior` — nested the way the
- * authored copy is nested, so the panel's heading never shares a key with the
- * form's own `title`. Before this the panel had no key, and a public form
- * read in another language confirmed the submit in the authoring language
- * under a translated heading. {@link translateFormSubmitBehavior} applies it,
- * by the same rules.
+ * A view serves lists only since @objectstack/spec 19: a form is a `form`
+ * item, translated by {@link translateForm} from `forms.<name>`. The form
+ * strings a view used to carry under `config` (`sections`, `title`,
+ * `submitBehavior`) and their `_views.<viewKey>.title` / `.submitBehavior`
+ * tails are no longer read here.
  */
 export function translateView<T extends ViewLike>(
   view: T,
@@ -1907,7 +1814,7 @@ export function translateView<T extends ViewLike>(
   const objectName = viewObjectName(view);
   if (config && typeof config === 'object' && catalogs.unchanged && objectName) {
     // The base's own `config` — `{}` when the base is known but carries none,
-    // so every def and section on the served view then counts as authored.
+    // so every def on the served view then counts as authored.
     const packagedConfig = base === undefined ? undefined : asRecord(base.config) ?? {};
     const defs = translateBulkActionDefs(
       config.bulkActionDefs,
@@ -1917,42 +1824,7 @@ export function translateView<T extends ViewLike>(
       opts,
       packagedConfig,
     );
-    const sections = translateFormSections(
-      config.sections,
-      catalogs,
-      formSectionObjectName(config, objectName),
-      opts,
-      packagedConfig,
-    );
-    const title = translateFormTitle(
-      config.title,
-      catalogs,
-      objectName,
-      viewTranslationKey(view, objectName),
-      opts,
-      packagedConfig,
-    );
-    const viewKey = viewTranslationKey(view, objectName);
-    const submitBehavior = translateFormSubmitBehavior(
-      config.submitBehavior,
-      catalogs,
-      (catalog, attr) => lookupSubmitBehaviorText(catalog, objectName, viewKey, attr, opts),
-      packagedConfig,
-    );
-    if (
-      defs !== config.bulkActionDefs
-      || sections !== config.sections
-      || title !== config.title
-      || submitBehavior !== config.submitBehavior
-    ) {
-      config = {
-        ...config,
-        ...(defs !== config.bulkActionDefs ? { bulkActionDefs: defs } : {}),
-        ...(sections !== config.sections ? { sections } : {}),
-        ...(title !== config.title ? { title } : {}),
-        ...(submitBehavior !== config.submitBehavior ? { submitBehavior } : {}),
-      };
-    }
+    if (defs !== config.bulkActionDefs) config = { ...config, bulkActionDefs: defs };
   }
 
   return {
@@ -1994,12 +1866,10 @@ function lookupFormText(
 /**
  * [ADR-0159 D8] Apply the active locale to a `form` item.
  *
- * Every string reads `forms.<name>` FIRST. The form tails a form defined in a
- * view had under `objects.<object>._views.<key>` (`title`, and the thank-you
- * panel's `submitBehavior`) are the declared fallback, read when the family
- * has no value, so a bundle written for the old shape keeps translating the
- * same form. `label` and `description` read `forms.<name>` only: under
- * `_views.<key>` they are the view's own strings, never a form's. Section
+ * Every string reads `forms.<name>`. The form tails a form defined in a view
+ * had under `objects.<object>._views.<key>` (`title`, and the thank-you
+ * panel's `submitBehavior`) were tombstoned in @objectstack/spec 19 and are
+ * no longer read: the 19 conversion moves them to `forms.<name>`. Section
  * copy reads `forms.<name>.sections.<section>` first and keeps
  * `objects.<object>._sections.<section>` as its object-level default, key by
  * key ({@link translateFormSections}). The override rule is the view's:
@@ -2016,7 +1886,6 @@ export function translateForm<T extends FormLike>(
   const catalogs = labelCatalogs(bundle, opts);
   const name = form.name;
   const objectName = form.object;
-  const key = name.startsWith(`${objectName}.`) ? name.slice(objectName.length + 1) : name;
   const own = (attr: 'label' | 'description'): string | undefined => {
     const value = form[attr];
     if (typeof value !== 'string' || value.length === 0) return undefined;
@@ -2027,15 +1896,12 @@ export function translateForm<T extends FormLike>(
   let title: unknown = form.title;
   if (typeof form.title === 'string' && form.title.length > 0) {
     const catalog = catalogFor(catalogs, valueOverridesPackagedBase(base, 'title', form.title));
-    title = lookupFormText(catalog, name, ['title'], opts)
-      ?? lookupViewText(catalog, objectName, key, 'title', opts)
-      ?? form.title;
+    title = lookupFormText(catalog, name, ['title'], opts) ?? form.title;
   }
   const submitBehavior = translateFormSubmitBehavior(
     form.submitBehavior,
     catalogs,
-    (catalog, attr) => lookupFormText(catalog, name, ['submitBehavior', attr], opts)
-      ?? lookupSubmitBehaviorText(catalog, objectName, key, attr, opts),
+    (catalog, attr) => lookupFormText(catalog, name, ['submitBehavior', attr], opts),
     base,
   );
   const sections = catalogs.unchanged
@@ -2207,8 +2073,9 @@ const METADATA_DOCUMENT_TRANSLATORS: Readonly<Record<string, MetadataDocumentTra
   // mapping by label from `GET /meta/mapping`, so registering here (and in
   // the name list) is the whole wiring.
   mapping: translateMapping,
-  // [ADR-0159 D8] A `form` item: `forms.<name>` first, its old-shape `_views`
-  // tails as the declared fallback.
+  // [ADR-0159 D8] A `form` item, translated from `forms.<name>`. The fallback
+  // read of its old-shape `_views` tails left with their tombstones in
+  // protocol 19.
   form: translateForm,
 } satisfies Record<(typeof TRANSLATED_METADATA_TYPE_NAMES)[number], MetadataDocumentTranslator>;
 

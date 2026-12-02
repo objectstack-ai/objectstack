@@ -1435,8 +1435,11 @@ export function overrideWriteVerdict(
             // [ADR-0159 D4, D7-b] …and, for a `form`, a base that ships the form
             // as an OLD SHAPE: the `view` artifacts of the name read through the
             // projection (the expanded `viewKind: 'form'` items a container
-            // registers, a form `view` item). Until card ④ every first-party form
-            // is an old shape, and its `form` override switches it off.
+            // registers, a form `view` item). An identification read, kept on
+            // protocol 19: a host that registers a package past the strict
+            // parse still holds such an artifact, no read serves it, and the
+            // `form` override that switches it off is admitted over it as
+            // `os validate` admits it (`validate-form-override-base`).
             ...((PLURAL_TO_SINGULAR[request.type] ?? request.type) === 'form'
                 ? this.shippedArtifactsOf('view', request.name)
                     .filter((a) => projectViewForms(a).forms.some((form) => form.name === request.name))

@@ -91,14 +91,16 @@ const permissionSet = (key: 'allowRestore' | 'allowPurge') => ({
   objects: { acme_ticket: { allowRead: true, allowEdit: true, [key]: false } },
 });
 
-/** A schema-bound form view: its predicates resolve against `FieldSchema`. */
+/**
+ * A schema-bound form view: its predicates resolve against `FieldSchema`. It is
+ * the entry itself — the one rung the predicate-path rule walks from protocol
+ * 19, where a view container holds no form (ADR-0159 D7).
+ */
 const formView = (visibleWhen: string) => ({
   name: 'acme_field_editor',
   label: 'Field editor',
-  form: {
-    data: { provider: 'schema', schemaId: 'field' },
-    sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
-  },
+  data: { provider: 'schema', schemaId: 'field' },
+  sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen }] }],
 });
 
 type Finding = { rule: string; severity: string; userTextParams?: Record<string, string> };
@@ -338,10 +340,27 @@ describe('connector, permission and form advisories user text · from the runtim
     expect(issue.userMessage).toContain('権限セット「acme_support_agent」は、オブジェクト「acme_ticket」に対してまだ「allowPurge: false」');
   });
 
-  it('a view write\'s unquoted-word advisory renders a valid userMessage', () => {
-    const result = runRuntimeAuthoringRules({ type: 'view', item: formView('data.type == active'), context: { objects: [] } });
-    const advisory = result.advisories.find((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);
-    expect(advisory, JSON.stringify(result.advisories)).toBeDefined();
+  it('the unquoted-word advisory renders a valid userMessage; no write door returns it from protocol 19', () => {
+    // Under protocol 18 a `view` write carried a schema-bound form in its
+    // container slot and the gate returned this advisory. A view holds lists
+    // only now (the parse refuses a `views[]` entry's root `sections` and the
+    // retired slots alike), and a `form` item binds an object, never a schema,
+    // so the rule judges nothing either door hands it (ADR-0159 D7, D9).
+    const onView = runRuntimeAuthoringRules({ type: 'view', item: formView('data.type == active'), context: { objects: [] } });
+    const onForm = runRuntimeAuthoringRules({
+      type: 'form',
+      item: { name: 'acme_field.editor', object: 'acme_field', sections: [{ label: 'Main', fields: [{ field: 'name', visibleWhen: 'data.type == active' }] }] },
+      context: { objects: [] },
+    });
+    for (const result of [onView, onForm]) {
+      expect([...result.advisories, ...result.errors].filter((f) => f.rule === PREDICATE_RHS_PATH_SHAPED)).toEqual([]);
+    }
+
+    // The sentence itself still renders, from the finding the check commands
+    // report on a source that carries the schema-bound form view.
+    const advisory = validatePredicatePathRefs({ views: [formView('data.type == active')] })
+      .find((f) => f.rule === PREDICATE_RHS_PATH_SHAPED);
+    expect(advisory).toBeDefined();
     expect(advisory!.userTextParams).toEqual({ view: 'acme_field_editor', word: 'active', op: '==' });
 
     const issue = issueOf(advisory!, ['fr-FR']);

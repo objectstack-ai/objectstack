@@ -7,7 +7,7 @@ import {
   useLayoutEffect,
   type ReactNode,
 } from 'react';
-import { expandViewContainer } from '@objectstack/spec/ui';
+import { expandServedViewContainer } from '@objectstack/spec/ui';
 import { ActiveOrganizationStorage, TokenStorage, useAuth } from '@object-ui/auth';
 import {
   isMetaItemAbsentError,
@@ -532,18 +532,18 @@ function isNamedItem(item: unknown): item is { name: string } {
  *  1. Independent **ViewItem** — the RECORD gate (ADR-0017, "Object has-many
  *     View"): one first-class metadata record per named view, as authored by
  *     `defineViewItem` or written through the runtime `/meta` seam.
- *       { name: '<object>.<key>', object, viewKind: 'list' | 'form',
+ *       { name: '<object>.<key>', object, viewKind: 'list',
  *         label, isDefault?, config: { type, data, columns, … } }
- *     `viewKind` is the family discriminant and the view body lives under
- *     `config`. We route `viewKind: 'list'` items into `listViews` and
- *     `viewKind: 'form'` items into `formViews` — so FORM-family views never
- *     surface in the list-view switcher (which only reads `listViews`).
+ *     The view body lives under `config`, and every item is routed into
+ *     `listViews`. A view item is a list: `@objectstack/spec` 19 retired the
+ *     `form` member of `viewKind` (ADR-0159 D7), a form is a `form` metadata
+ *     item, and the `view` read serves lists only.
  *
- *  2. Aggregated **container** `{ list?, form?, listViews?, formViews? }` keyed
+ *  2. Aggregated **container** `{ list?, listViews? }` keyed
  *     by the bare object name — the STACK gate's packaging shape: what
  *     `defineView` emits and what a stack carries in
  *     `defineStack({ views: [...] })`. The spec treats it as first class
- *     (`isAggregatedViewContainer` / `expandViewContainer` in
+ *     (`isAggregatedViewContainer` / `expandServedViewContainer` in
  *     `@objectstack/spec/ui`), so it is NOT legacy and this branch is NOT dead
  *     code — delete it and stack-packaged views stop reaching the renderer.
  *     A container is served UNEXPANDED on purpose (the platform's write
@@ -553,7 +553,9 @@ function isNamedItem(item: unknown): item is { name: string } {
  *     (objectui#3770). Both gates therefore produce the same canonical
  *     `<object>.<key>` ids — including the default `list`'s implicit
  *     `<object>.default` — and the container inherits the composer's folding and
- *     collision-renaming rules for free.
+ *     collision-renaming rules for free. The served expansion is the one read
+ *     here (ADR-0159 D7): a stored container that still names the retired
+ *     `form` / `formViews` members contributes its lists and nothing else.
  *     When an object already has expanded ViewItems the container is skipped for
  *     THAT object: it restates the same identities, and the ViewItem rows are
  *     the authoritative ones (the runtime heals personalization overlays onto
@@ -563,29 +565,31 @@ function isNamedItem(item: unknown): item is { name: string } {
  */
 interface ViewBucket {
   primary?: any;
-  form?: any;
   listViews: Record<string, any>;
-  formViews: Record<string, any>;
 }
 
 /**
- * Is this row BOUND to an object — either persisted ViewItem spelling?
+ * Is this row a view item BOUND to an object — either persisted ViewItem spelling?
  *
  * This answers binding only ("does it belong in an object's bucket?"). WHERE
  * its body lives is a separate question with a separate answer, {@link
  * viewItemBody} — and conflating the two is exactly what silently ate a flat
  * overlay's author-written `columns` (objectui#8411).
  *
- * `viewKind && object` is sound for binding, and that is measured against
- * `ViewMetadataSchema` (@objectstack/spec 17.3.0) rather than assumed: both
+ * `viewKind: 'list'` with an `object` is sound for binding, and that is
+ * measured against `ViewMetadataSchema` rather than assumed: both
  * ViewItem-family members carry both keys, so neither can be dropped to widen
  * this. A body with a nested `config` but no `viewKind` is refused by the
- * record member's `viewKind` discriminator ("No matching discriminator"), and a
- * flat overlay without `object` is refused as well. The aggregated container
- * carries neither key and still falls through to the stack gate below.
+ * record member's `viewKind` discriminator, and a flat overlay without `object`
+ * is refused as well. The aggregated container carries neither key and still
+ * falls through to the stack gate below.
+ *
+ * `list` is the one member `ViewKindSchema` holds since `@objectstack/spec` 19
+ * (ADR-0159 D7). A row of any other family is no view item: the `view` read
+ * serves none, and one handed in here binds to no object.
  */
 function isViewItem(view: any): boolean {
-  return !!view && typeof view === 'object' && !!view.viewKind && !!view.object;
+  return !!view && typeof view === 'object' && view.viewKind === 'list' && !!view.object;
 }
 
 /**
@@ -622,32 +626,21 @@ function viewItemBody(view: any): Record<string, any> {
 
 /**
  * Route ONE view identity into its object's bucket — shared by both gates: the
- * record gate's stored ViewItems and the views `expandViewContainer` materialises
- * out of a stack-packaged container. Both shapes are
+ * record gate's stored ViewItems and the views `expandServedViewContainer`
+ * materialises out of a stack-packaged container. Both shapes are
  * `{ name, object, viewKind, label?, isDefault?, config }`, so both are keyed by
  * the canonical `<object>.<key>` name the composer owns.
  *
  * The body is resolved by {@link viewItemBody} — a record's nested `config` is
- * flattened to the legacy NamedListView/FormView shape the renderer consumes
- * (type/data/columns/sections at top level), and a flat overlay is already in
+ * flattened to the NamedListView shape the renderer consumes
+ * (type/data/columns at top level), and a flat overlay is already in
  * that shape — the item-level label/isDefault ride along and `name` is stamped
  * with the id so primary-view promotion (which matches on `list.name`) finds
  * this entry by its listViews key.
- * FORM-family views land in `formViews` only, never in the list-view switcher.
  *
- * `bucket.form` is set ONLY from a form item that carries `isDefault`
- * (objectui#11539). No record create or edit reads it any more
- * (objectstack-ai/objectstack#36425): those lay out by the object's field
- * groups. It stays merged so the served object still says what it declares.
- * `@objectstack/spec` `ViewSchema` calls a container's `form` its "Default form view" and `formViews`
- * "Additional named form views", and the served rows say which one is default:
- * `OBJECT.form` alone carries `isDefault`. There is no "first form wins"
- * fallback, so arrival order decides nothing: a default arriving after a named
- * form still takes `.form`, and a named form arriving after the default does
- * not displace it. A container with no `form` serves its named forms with no
- * `isDefault`, and `.form` stays unset. A named form —
- * which can be a public anonymous intake form or a wizard — is reached only by
- * its name, through `formViews`.
+ * Every identity routed here is a list (ADR-0159 D7): a form is a `form`
+ * metadata item, read by its own name through `/meta/form`, and no object
+ * carries one merged from a `view`.
  */
 function applyViewItem(bucket: ViewBucket, view: any): void {
   const key = view.name || `${view.object}.${view.viewKind}`;
@@ -658,13 +651,8 @@ function applyViewItem(bucket: ViewBucket, view: any): void {
     label: view.label ?? (body as any).label,
     isDefault: !!view.isDefault,
   };
-  if (view.viewKind === 'form') {
-    bucket.formViews[key] = entry;
-    if (view.isDefault) bucket.form = entry;
-  } else {
-    bucket.listViews[key] = entry;
-    if (view.isDefault) bucket.primary = entry;
-  }
+  bucket.listViews[key] = entry;
+  if (view.isDefault) bucket.primary = entry;
 }
 
 export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
@@ -682,15 +670,15 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     if (isViewItem(view)) {
       // The canonical `<object>.<key>` name doubles as the view id, so
       // `/view/<name>` URLs resolve directly against the switcher tab ids.
-      applyViewItem((byObject[view.object] ||= { listViews: {}, formViews: {} }), view);
+      applyViewItem((byObject[view.object] ||= { listViews: {} }), view);
       continue;
     }
-    // ── Stack gate: aggregated container ({ list, form, listViews, formViews }) ──
-    const objName = view?.name || view?.list?.data?.object || view?.form?.data?.object;
+    // ── Stack gate: aggregated container ({ list, listViews }) ──
+    const objName = view?.name || view?.list?.data?.object;
     if (!objName) continue;
     // Expanded ViewItems supersede the bare container for this object.
     if (hasViewItems.has(objName)) continue;
-    const bucket = (byObject[objName] ||= { listViews: {}, formViews: {} });
+    const bucket = (byObject[objName] ||= { listViews: {} });
     // Ask the composer which views this container declares and what each one's
     // runtime identity is (objectui#3770) — the default `list` implicitly claims
     // `<object>.default`, and a `listViews` entry that merely restates it folds
@@ -698,7 +686,7 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     // per @objectstack/spec ViewSchema (below) AND is mirrored into `listViews`
     // under that identity, so consumers that only iterate `listViews` still see
     // it and consumers honoring `obj.list` dedup by the same id.
-    for (const item of expandViewContainer(objName, view)) {
+    for (const item of expandServedViewContainer(objName, view)) {
       applyViewItem(bucket, item);
     }
   }
@@ -706,23 +694,16 @@ export function mergeViewsIntoObjects(objects: any[], views: any[]): any[] {
     const extra = byObject[obj.name];
     if (!extra) return obj;
     // `listViews` is canonical (#5362; @objectstack/spec declares only camelCase). The
-    // `list_views` / `form_views` legs are compatibility READS for stored pre-settlement
+    // `list_views` leg is a compatibility READ for stored pre-settlement
     // documents (that stock has never been censused: objectstack#7917). Never WRITE snake keys
     // — the merge below emits camelCase only.
     const existingListViews = obj.listViews || obj.list_views || {};
-    const existingFormViews = obj.formViews || obj.form_views || {};
     const merged: any = {
       ...obj,
       listViews: { ...extra.listViews, ...existingListViews },
     };
-    if (Object.keys(extra.formViews).length || Object.keys(existingFormViews).length) {
-      merged.formViews = { ...extra.formViews, ...existingFormViews };
-    }
     if (extra.primary && !obj.list) {
       merged.list = extra.primary;
-    }
-    if (extra.form && !obj.form) {
-      merged.form = extra.form;
     }
     return merged;
   });
@@ -926,7 +907,7 @@ function itemNames(items: readonly unknown[]): string[] {
 /** The object a view document belongs to, as `mergeViewsIntoObjects` reads it. */
 function viewObjectName(view: any): string | undefined {
   if (isViewItem(view)) return view.object;
-  const name = view?.name || view?.list?.data?.object || view?.form?.data?.object;
+  const name = view?.name || view?.list?.data?.object;
   return typeof name === 'string' && name ? name : undefined;
 }
 

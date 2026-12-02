@@ -16,7 +16,7 @@ import { ConsoleFormOwnerLine } from '../views/consoleFormOwnerLine.js';
 import { Empty, EmptyTitle, EmptyDescription, Button, DataErrorState, cn } from '@object-ui/components';
 import { toast } from 'sonner';
 import { useActionRunner, useGlobalUndo, useMutationInvalidationBridge, notifyDataChanged, FilterScopeProvider, resolveApprovalLock, claimAnswerWarnings, toastRecordSave, type AnswerWarningClaim, type AnsweredLoadFailure, type RecordSaveFeedback } from '@object-ui/react';
-import { useRecordApprovals, openApprovalOf } from '../hooks/useRecordApprovals.js';
+import { useRecordApprovals, openApprovalOf, recordClosedByLock } from '../hooks/useRecordApprovals.js';
 import { useObjectTranslation, useObjectLabel, recordSaveMessage as buildRecordSaveMessage } from '@object-ui/i18n';
 import type { AppAccessVerdict, ConnectionState } from '@object-ui/data-objectstack';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
@@ -1079,6 +1079,15 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     openApproval: openApprovalOf(formApprovals),
     recordStatus: undefined,
   }).locked;
+  // objectstack#38997 (ADR-0162) — a CLOSED record (a closed state of its
+  // object holds, its own or its master's), from the same hook's data lock
+  // read (`recordClosedByLock`, the record page's rule), so the dialog asks
+  // nothing of its own: on a record page it joins the page's payload answer.
+  // It opens read-only with the record page's closed sentence; a record both
+  // closed and held reads as closed, as on the record page.
+  const formLockedBy: 'closed' | 'approval' | undefined = recordClosedByLock(formApprovals)
+    ? 'closed'
+    : formApprovalLocked ? 'approval' : undefined;
 
   // objectstack-ai/objectstack#26172 — a record save names the record it wrote
   // (`ux-conventions.write-feedback`): `Task "Quarterly review" created`. The
@@ -1774,7 +1783,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             <ConsoleFormOwnerLine>
             <LazyModalForm
               key={`${formObjectDef.name}:${editingRecord?.id || 'new'}`}
-              lockedBy={formApprovalLocked ? 'approval' : undefined}
+              lockedBy={formLockedBy}
               schema={{
                 type: 'object-form',
                 formType: 'modal',

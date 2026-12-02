@@ -4692,6 +4692,18 @@ const de = {
       more: '+{{count}} weitere',
       more_one: '+{{count}} weiterer',
       more_other: '+{{count}} weitere',
+      hintPublish: 'Noch ist nichts veröffentlicht. Veröffentlichen Sie einen Entwurf hier oder prüfen Sie die Entwürfe in App Studio.',
+      publish: 'Veröffentlichen',
+      publishing: 'Wird veröffentlicht…',
+      publishAria: 'Den Entwurf {{name}} veröffentlichen',
+      published: 'Veröffentlicht',
+      publishConflict: 'Seit diesem Schritt geändert, nicht veröffentlicht. Prüfen Sie ihn in App Studio.',
+      publishInStudio: 'Veröffentlichen Sie diesen Entwurf in App Studio.',
+      publishNeedsVerdict: 'Für diesen Entwurf wurde kein Urteil gelesen, daher kann er hier nicht veröffentlicht werden.',
+      publishBlocked: 'Beheben Sie die Probleme vor dem Veröffentlichen.',
+      publishRefusedCode: 'Nicht veröffentlicht ({{code}}): {{message}}',
+      publishRefused: 'Nicht veröffentlicht: {{message}}',
+      publishRefusedBare: 'Nicht veröffentlicht.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

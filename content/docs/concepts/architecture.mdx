@@ -230,8 +230,9 @@ Kernel **orchestrates** these rules at runtime, independent of the data structur
 // src/views/customer.view.ts
 import { defineView } from '@objectstack/spec';
 
-// A view is authored with defineView({ list, form }); the list/form configs
-// are nested, and the data source declares which object the view reads.
+// A view container holds lists only: the list config is nested under `list`,
+// and the data source declares which object the view reads. A form is its
+// own `form` item, named OBJECT.KEY (see the next example).
 export const CustomerView = defineView({
   list: {
     type: 'grid',

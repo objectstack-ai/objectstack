@@ -48,6 +48,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Paid during collection, not inside a clocked case: `plugin.ts` `import()`s it in a function body (`scripts/check-test-source-alias.mjs`).
+import '@objectstack/metadata-fs';
 import { MetadataPlugin } from './plugin.js';
 
 const logger = vi.hoisted(() => ({
@@ -74,11 +76,10 @@ const objectOnlyContainer = {
     object: 'crm_lead',
     list: { label: 'All Leads', type: 'grid', columns: [{ field: 'name' }, { field: 'company' }] },
     listViews: { hot: { label: 'Hot Leads', type: 'grid', columns: [{ field: 'name' }] } },
-    formViews: { edit: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } },
 };
 
 /** What `objectOnlyContainer` expands to, sorted — the whole expected answer. */
-const EXPANDED = ['crm_lead.default', 'crm_lead.edit', 'crm_lead.hot'];
+const EXPANDED = ['crm_lead.default', 'crm_lead.hot'];
 
 /** The pre-existing shape: the binding lives only in `list.data.object`. */
 const listDataObjectContainer = {
@@ -88,7 +89,6 @@ const listDataObjectContainer = {
         columns: [{ field: 'name' }],
         data: { provider: 'object', object: 'crm_account' },
     },
-    formViews: { edit: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } },
 };
 
 function fakeCtx() {
@@ -141,9 +141,9 @@ describe('#13912 artifact door — a container binds by its own top-level `objec
             const item = (await plugin.manager.get('view', name)) as any;
             expect(item, `expanded view '${name}' should register`).toBeDefined();
             expect(item.object).toBe('crm_lead');
-            expect(item.viewKind === 'list' || item.viewKind === 'form').toBe(true);
+            expect(item.viewKind).toBe('list');
         }
-        // One container + three expanded items.
+        // One container + its two expanded lists.
         expect(total).toBe(1 + EXPANDED.length);
     });
 
@@ -205,9 +205,27 @@ describe('#13912 artifact door — a container binds by its own top-level `objec
         expect(await plugin.manager.get('view', 'crm_account')).toBeDefined();
         expect(names(await plugin.manager.getViewsByObject('crm_account'))).toEqual([
             'crm_account.default',
-            'crm_account.edit',
         ]);
-        expect(total).toBe(3);
+        expect(total).toBe(2);
+    });
+
+    // [ADR-0159 D7] Since @objectstack/spec 19 a container holds lists only.
+    // The door does not replay the form move (the switch owns it), so a
+    // container that still holds a form is refused by the strict parse, located
+    // at the member, and nothing of the artifact registers.
+    it.each([
+        ['formViews', { ...objectOnlyContainer, formViews: { edit: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } } }],
+        ['form', { ...objectOnlyContainer, form: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } }],
+    ] as const)('a container that still holds `%s` is refused at the door, located at the member', async (member, container) => {
+        const plugin = newPlugin();
+        const definition = JSON.parse(JSON.stringify({ manifest: MANIFEST, views: [container] }));
+        const err: any = await plugin._parseAndRegisterArtifact(fakeCtx(), definition, 'fixture-13912-form')
+            .then(() => undefined, (e: unknown) => e);
+        expect(err?.name).toBe('ZodError');
+        const refused = (err.issues as any[]).map((issue) => [issue.path.join('.'), String(issue.message).split(' was removed')[0]]);
+        expect(refused).toEqual([[`views.0.${member}`, `\`view.${member}\``]]);
+        expect(await plugin.manager.get('view', 'crm_lead')).toBeUndefined();
+        expect(await plugin.manager.get('view', 'crm_lead.default')).toBeUndefined();
     });
 
     it('CONTROL: a container with no derivable binding at all is still skipped', async () => {

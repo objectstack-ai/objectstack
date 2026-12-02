@@ -4,8 +4,8 @@
 //
 // A pure `(stack) => Finding[]` rule (ADR-0019), run from `os validate`. It
 // catches the container that registers ZERO views: `ViewSchema` is a container
-// (`{ list, form, listViews, formViews }`) whose slots are all optional, so a
-// container with none of them set is schema-valid, the loader finds nothing to
+// (`{ list, listViews }`) whose slots are both optional, so a
+// container with neither set is schema-valid, the loader finds nothing to
 // expand, and the Console silently renders no view (no switcher entry). The
 // third-party 15.1 evaluation hit exactly this via the old docs.
 //
@@ -66,6 +66,10 @@ export const VIEW_CONTAINER_SHAPE = 'view-container-shape';
 
 type AnyRec = Record<string, unknown>;
 
+// [ADR-0159 D7] `form` and `formViews` are retired slots from protocol 19: the
+// parse refuses each at its own key, with its prescription. They stay in this
+// list and in the count below so a raw config that still holds one is not
+// also called an empty container here.
 const CONTAINER_SLOT_KEYS = ['list', 'form', 'listViews', 'formViews'] as const;
 
 /** Coerce an array-or-name-keyed-map collection to indexed entries. */
@@ -162,10 +166,10 @@ export function validateViewContainers(stack: Record<string, unknown>): ViewCont
       message: looksFlat
         ? 'Flat list-view object is not a view container: its single-view keys sit where the '
           + 'container slots belong, so the stack schema and the registration loop refuse it.'
-        : 'View container defines no views — all of `list` / `form` / `listViews` / '
-          + '`formViews` are absent or empty, so nothing registers.',
+        : 'View container defines no views — `list` and `listViews` are both absent or '
+          + 'empty, so nothing registers.',
       hint: 'Wrap every view in a defineView container: defineView({ list: { type, data, '
-        + 'columns, ... }, listViews: { ... }, formViews: { ... } }). See '
+        + 'columns, ... }, listViews: { ... } }). See '
         + 'examples/app-showcase/src/ui/views/task.view.ts.',
     });
   }

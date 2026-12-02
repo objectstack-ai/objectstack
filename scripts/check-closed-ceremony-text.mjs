@@ -31,11 +31,13 @@
  * every `CHANGELOG.md` (release-owned).
  */
 
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+import { gitFreeEnv } from './git-env.mjs';
 import { isEntrypoint } from './invoked-as.mjs';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -78,8 +80,29 @@ export function findingsIn(text) {
   return out;
 }
 
-function trackedFiles() {
-  return execFileSync('git', ['ls-files', '-z', '--', ...ROOT_DIR_WATCH_HINTS.map((h) => h.replace(/\/\*\*$/, ''))], { cwd: ROOT, encoding: 'utf8' })
+/**
+ * The stdout ceiling the listing below is spawned with — the value and name
+ * `scripts/pm/dispatch-gates.mjs` gave its own git reads.
+ *
+ * `execFileSync`'s default is 1 MiB; past it node kills the child and throws
+ * `ENOBUFS`, so the gate dies instead of answering. This population's listing
+ * grows with every path added under `packages/`, `content/docs/` and
+ * `.changeset/`, and it reached the default: one added changeset put it over
+ * and red-flagged every PR that carried one. 64 MiB is headroom for a listing
+ * many times this tree's; the bound stays finite so a runaway child is still
+ * stopped. Raising it changes no verdict on a tree that already fit — only
+ * whether a larger tree gets one.
+ */
+export const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+
+/** The tracked paths under the walk roots, read NUL-separated. `cwd`/`env` exist for the self-test's fixture index. */
+export function trackedFiles({ cwd = ROOT, env = process.env } = {}) {
+  return execFileSync('git', ['ls-files', '-z', '--', ...ROOT_DIR_WATCH_HINTS.map((h) => h.replace(/\/\*\*$/, ''))], {
+    cwd,
+    env,
+    encoding: 'utf8',
+    maxBuffer: GIT_MAX_BUFFER_BYTES,
+  })
     .split('\0')
     .filter(Boolean);
 }
@@ -177,6 +200,44 @@ function selfTest() {
 
   // The tree: a non-empty population.
   t('the population on this tree is not empty', sweep().scanned > 0);
+
+  // The listing past spawn's default 1 MiB stdout buffer. The fixture is an
+  // index alone — `update-index --index-info` stages paths with no files on
+  // disk — sized past 1 MiB, under a walk root so the pathspec keeps it. The
+  // CONTROL reads the same listing with the default buffer and must die with
+  // ENOBUFS, so the pass below cannot come from a fixture that never reached
+  // the size.
+  const bufTmp = mkdtempSync(join(tmpdir(), 'closed-ceremony-maxbuffer-'));
+  try {
+    const env = gitFreeEnv();
+    const init = spawnSync('git', ['init', '-q', '.'], { cwd: bufTmp, env, encoding: 'utf8' });
+    t('fixture: git init', init.status === 0);
+    const EMPTY_BLOB = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
+    const paths = Array.from({ length: 16000 }, (_, i) =>
+      `packages/fixture-${String(i).padStart(5, '0')}/src/a-long-enough-module-name-for-a-wide-listing.ts`);
+    const staged = spawnSync('git', ['update-index', '--index-info'], {
+      cwd: bufTmp,
+      env,
+      encoding: 'utf8',
+      input: paths.map((p) => `100644 ${EMPTY_BLOB} 0\t${p}`).join('\n') + '\n',
+    });
+    t('fixture: git update-index', staged.status === 0);
+    const listingBytes = paths.reduce((n, p) => n + Buffer.byteLength(p) + 1, 0);
+    t('the fixture listing is past the 1 MiB default buffer', listingBytes > 1024 * 1024);
+    const atDefault = spawnSync('git', ['ls-files', '-z', '--', 'packages'], { cwd: bufTmp, env, encoding: 'utf8' });
+    t('CONTROL: the same listing read with the default buffer dies with ENOBUFS', atDefault.error?.code === 'ENOBUFS');
+    let listed = null;
+    try {
+      listed = trackedFiles({ cwd: bufTmp, env });
+    } catch {
+      listed = null;
+    }
+    t('trackedFiles reads the whole listing instead of dying with ENOBUFS', listed?.length === paths.length);
+    t('…first and last path included', listed?.[0] === paths[0] && listed?.at(-1) === paths.at(-1));
+    t('the ceiling stays finite and above this fixture', Number.isFinite(GIT_MAX_BUFFER_BYTES) && GIT_MAX_BUFFER_BYTES > listingBytes);
+  } finally {
+    rmSync(bufTmp, { recursive: true, force: true });
+  }
 
   if (failures.length) {
     for (const f of failures) console.error(`  ✗ ${f}`);

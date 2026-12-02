@@ -14,8 +14,9 @@
  * source. The readings are the rendered DOM.
  *
  * The cases:
- *   - authored: the label is the preview's heading, on the list and the form
- *     route alike;
+ *   - authored: the label is the preview's heading. A draft that names the
+ *     retired form family (ADR-0159 D7) has no route of its own: its label is
+ *     the same heading on the one route there is;
  *   - absent: no heading is drawn, and nothing stands in for the label (the
  *     heading set is the authored one minus the label);
  *   - locale map: the label resolves in the designer `locale`, never as
@@ -110,7 +111,7 @@ describe('ViewPreview shows the view label as its heading (objectui#11027)', () 
     expect(document.body.textContent).not.toContain('[object Object]');
   });
 
-  it('renders the label on the form route too', () => {
+  it('renders the label of a draft that names the retired form family too: there is one route', () => {
     render(
       <SchemaRendererProvider dataSource={createDataSource()}>
         <ViewPreview

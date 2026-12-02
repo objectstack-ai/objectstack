@@ -3479,11 +3479,10 @@ const SAME_STACK_ENTRY_IDENTITY = Object.freeze({
     subject: (object) => `View container '${object}'`,
     consequence: () =>
       'The runtime files a `views` container under the object it binds to (`object`, else ' +
-      '`list.data.object`, else `form.data.object`, else its `name`), so these entries occupy one ' +
+      '`list.data.object`, else its `name`), so these entries occupy one ' +
       'registry slot and only the last of them is kept in it.',
     remedy: () =>
-      'Keep one container per object: merge their `list`, `form`, `listViews` and `formViews` into a ' +
-      'single entry.',
+      'Keep one container per object: merge their `list` and `listViews` into a single entry.',
   },
   apis: {
     identity: readEntryName,
@@ -5074,9 +5073,9 @@ function collectExtensionPlacementErrors(config: ObjectStackDefinition): string[
  *
  * - a relationship field's `inlineColumns` — the field sits on the CHILD
  *   object, so a column names a field of the object that owns the field;
- * - a form view's `subforms[].columns` (the container's `form` and each
- *   `formViews` entry) — a column names a field of the subform's
- *   `childObject`;
+ * - a `form` item's `subforms[].columns` — a column names a field of the
+ *   subform's `childObject` (ADR-0159: a form is a `form` item; the view
+ *   container's `form` and `formViews` were retired in protocol 19);
  * - [#20928] an `object-master-detail-form` page block's `details[].columns`,
  *   wherever the block sits on a page ({@link forEachPageComponent}) — a column
  *   names a field of the detail entry's `childObject`;
@@ -5133,20 +5132,14 @@ function collectHydratedInlineColumnErrors(config: ObjectStackDefinition): strin
     }
   }
 
-  for (const [i, view] of (config.views ?? []).entries()) {
-    const forms: Array<[where: string, form: unknown]> = [];
-    if (view.form) forms.push([`View[${i}].form`, view.form]);
-    for (const [key, form] of Object.entries(view.formViews ?? {})) {
-      forms.push([`View[${i}].formViews.${key}`, form]);
-    }
-    for (const [where, form] of forms) {
-      const subforms = isRecord(form) ? form.subforms : undefined;
-      if (!Array.isArray(subforms)) continue;
-      subforms.forEach((subform: unknown, j: number) => {
-        if (!isRecord(subform) || typeof subform.childObject !== 'string') return;
-        judge(subform.columns, subform.childObject, `${where}.subforms[${j}].columns`);
-      });
-    }
+  for (const [i, form] of (config.forms ?? []).entries()) {
+    const where = isRecord(form) && typeof form.name === 'string' ? `Form '${form.name}'` : `Form[${i}]`;
+    const subforms = isRecord(form) ? form.subforms : undefined;
+    if (!Array.isArray(subforms)) continue;
+    subforms.forEach((subform: unknown, j: number) => {
+      if (!isRecord(subform) || typeof subform.childObject !== 'string') return;
+      judge(subform.columns, subform.childObject, `${where}.subforms[${j}].columns`);
+    });
   }
 
   // [#20928] The page carriers: `properties` is an open record the stack's
@@ -6490,9 +6483,6 @@ function validateCrossReferences(
 
       if (view.list?.data) {
         checkViewData(view.list.data, `View[${i}].list`);
-      }
-      if (view.form?.data) {
-        checkViewData(view.form.data, `View[${i}].form`);
       }
     }
   }

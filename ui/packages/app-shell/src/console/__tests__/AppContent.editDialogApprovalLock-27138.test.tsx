@@ -23,6 +23,11 @@
  *     → `'approval'`; it declares `lockRecord: false` → no lock;
  *   - CONTROL no approval running → no lock;
  *   - CONTROL a create dialog asks nothing and is not locked.
+ *
+ * objectstack#38997 (ADR-0162) — the same hook's data lock answering
+ * `lockReason: 'closed_state'` → `lockedBy: 'closed'`, also when an approval
+ * holds the record as well (closed wins, as on the record page); no read of
+ * its own beyond the hook's.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -131,7 +136,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 import { AppContent } from '../AppContent';
 import { __resetRecordApprovalsStore } from '../../hooks/useRecordApprovals';
 
-type Approvals = { requests: any[]; lock: boolean };
+type Approvals = { requests: any[]; lock: boolean; closed?: boolean };
 
 /** What the approvals routes answer; set per test. */
 let served: Approvals = { requests: [], lock: false };
@@ -143,7 +148,12 @@ const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
   // objectstack#37773 — the dialog's lock is the data layer's one lock read
   // (`/data/:object/:id/lock`), answering `lockReason: 'approval'` here.
   const body = /\/data\/[^/]+\/[^/]+\/lock$/.test(url)
-    ? { success: true, data: served.lock ? { locked: true, lockSource: 'record', lockReason: 'approval' } : { locked: false } }
+    ? {
+        success: true,
+        data: served.closed
+          ? { locked: true, lockSource: 'record', lockReason: 'closed_state' }
+          : served.lock ? { locked: true, lockSource: 'record', lockReason: 'approval' } : { locked: false },
+      }
     : url.includes('/approvals/records/')
     ? { success: true, data: { locked: served.lock } }
     : url.includes('/approvals/requests?')
@@ -236,5 +246,32 @@ describe('[#27138] the console edit dialog reads the approvals record lock', () 
     await new Promise((r) => setTimeout(r, 20));
     expect(lastModal().lockedBy).toBeUndefined();
     expect(approvalReads(fetchSpy)).toEqual([]);
+  });
+});
+
+describe('[#38997] the console edit dialog reads the closed lock (ADR-0162)', () => {
+  it.each([
+    ['a closed record', { requests: [], lock: false, closed: true }],
+    ['a closed record an approval also holds (closed wins)', { requests: [PENDING], lock: true, closed: true }],
+  ])('%s: the dialog is handed the closed lock', async (_label, approvals) => {
+    serveApprovals(approvals);
+    openAt('/apps/crm/crm_contract?form=r1');
+    await waitFor(() => expect(lastModal()?.schema?.mode).toBe('edit'));
+    await waitFor(() => expect(lastModal().lockedBy).toBe('closed'));
+  });
+
+  it('a closed record adds no read: the same three lock-ish reads as an open one', async () => {
+    const fetchSpy = serveApprovals({ requests: [], lock: false, closed: true });
+    openAt('/apps/crm/crm_contract?form=r1');
+    await waitFor(() => expect(lastModal()?.lockedBy).toBe('closed'));
+    await new Promise((r) => setTimeout(r, 20));
+    const lockishReads = fetchSpy.mock.calls
+      .map(([u]) => new URL(String(u), 'http://x').pathname)
+      .filter((u) => u.includes('/approvals/') || u.endsWith('/lock'));
+    expect(lockishReads.sort()).toEqual([
+      '/api/v1/approvals/records/crm_contract/r1/lock',
+      '/api/v1/approvals/requests',
+      '/api/v1/data/crm_contract/r1/lock',
+    ]);
   });
 });
