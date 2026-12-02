@@ -1700,6 +1700,15 @@ export class AnalyticsServicePlugin implements Plugin {
         const homeAmountField = recordCurrencyField !== undefined
           ? f.currencyConfig?.homeAmount?.field
           : undefined;
+        // …and the declared mode, ONLY when a `currencyConfig` is declared: a
+        // `summary` is money only by that declaration (`CurrencyConfigSchema`:
+        // "Absent: dynamic mode, and no currency on a summary"), and the two
+        // keys above answer the same for a `dynamic` summary and one that
+        // declares nothing. A declared config with no mode is `dynamic`, the
+        // schema's default, compared as the keys above are rather than parsed.
+        const declaredCurrencyMode = f.currencyConfig != null && typeof f.currencyConfig === 'object'
+          ? (f.currencyConfig.currencyMode ?? 'dynamic')
+          : undefined;
         // [ADR-0158 U7 R1] …and a quantity's `unitField` ONLY under
         // `unitMode: 'record'` on a `number`, the one shape the spec reads it
         // under: the cube door's record-unit judgment groups by it.
@@ -1714,6 +1723,7 @@ export class AnalyticsServicePlugin implements Plugin {
           defaultCurrency: fixedCurrency,
           currencyField: recordCurrencyField,
           homeAmountField,
+          currencyMode: declaredCurrencyMode,
           unitField: recordUnitField,
         };
       },
