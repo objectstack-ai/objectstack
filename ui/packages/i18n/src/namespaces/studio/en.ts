@@ -2861,6 +2861,8 @@ const STUDIO_EN: Record<string, string> = {
     'A save notice in this flow comes after a subflow that can pause, so this flow does not start. Move the save notice ahead of that step, or use a notify step.',
   'engine.studio.auto.unboundCause.suspending_subflow_in_region':
     'A subflow inside a loop, parallel branch or error handler calls a flow that can pause, so this flow does not start. Move that call onto the main path of the flow.',
+  'engine.studio.auto.unboundCause.suspending_subflow_on_branch':
+    'A subflow that calls a flow that can pause sits on a branch that runs beside another pausing step, or before other branches of the same step, so work would be lost when it pauses. This flow does not start. Chain those steps onto one branch, or make that branch the last one taken.',
   'engine.studio.auto.unboundCause.retried_callout_in_subflow':
     'This flow runs after a record is saved, and a subflow it calls retries a call to an outside service, so a save could wait through every retry. This flow does not start. In that subflow, send the request in the background or remove the retry.',
   'engine.studio.auto.unboundCause.missing_trigger':
