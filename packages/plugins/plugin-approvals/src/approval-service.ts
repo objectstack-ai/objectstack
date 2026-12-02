@@ -182,7 +182,7 @@ import { consolePageLink, type ConsolePageComposer } from './public-base-url.js'
 import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
 import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
-import { approvalStepLabels, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
+import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
 import {
   approvalMessageKey,
@@ -2271,15 +2271,20 @@ interface RunsRead {
  *  - `cut`: the run's step log does not name every child run it started;
  *  - `no_row`: the run has no row, and no run that was read speaks for it;
  *  - `tree`: the approval's runs number more than one judgement reads (on
- *    the run that carries the record).
+ *    the run that carries the record);
+ *  - `body`: the run ended without completing, and the flow body it ran
+ *    cannot be read, so whether a branch of it was open cannot be told.
  *
  * Spelled with spaces, kind first: it is compared as a whole and never
  * parsed, and it is not of the `<type>:<value>` shape this package keeps for
  * approver addresses.
  */
-function stoodState(kind: 'pause_gone' | 'on_ended' | 'own_node' | 'cut' | 'no_row' | 'tree', runId: string, on?: string): string {
+function stoodState(kind: 'pause_gone' | 'on_ended' | 'own_node' | 'cut' | 'no_row' | 'tree' | 'body', runId: string, on?: string): string {
   return on === undefined ? `${kind} ${runId}` : `${kind} ${runId} ${on}`;
 }
+
+/** What the fan-out judge answers where the run's flow body cannot be read ({@link ApprovalService} `placeApprovalRun`). */
+const BLIND: unique symbol = Symbol('flow body cannot be read');
 
 /** The instant of an ISO date, or `NaN`. */
 function instantOf(v: unknown): number {
@@ -6552,10 +6557,36 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // completing, a refusing `end` included, while a branch of a fan-out from
     // which a step can still follow had not finished: the approval ended
     // between two steps (approval-fanout-judge.ts).
-    const openBranch = async () => (status === 'completed' || answered ? undefined : openBranchAtEnd({
-      steps, late: (s) => loggedAfterEnd(s, ended), body: await runFlowBody(automation, flow), takenLabel: approvalStepLabels(approval, runId),
-      standsBetween: (node) => standsBetweenSteps(stamp, flow, node),
-    }));
+    //
+    // [#38988, S5 of delta review 7333739245] Where the body cannot be read,
+    // a branch that has logged nothing since the end is not seen, so the
+    // answer is that it cannot be told (`BLIND`), never nothing open.
+    const openBranch = async (): Promise<string | typeof BLIND | undefined> => {
+      if (status === 'completed' || answered) return undefined;
+      const body = await runFlowBody(automation, flow);
+      const open = openBranchAtEnd({
+        steps, late: (s) => loggedAfterEnd(s, ended), body, takenLabel: approvalStepLabels(approval, runId),
+        standsBetween: (node) => standsBetweenSteps(stamp, flow, node),
+      });
+      return open === undefined && !flowBodyReadable(body) ? BLIND : open;
+    };
+    // The rule for a run that cannot be read (rulings A3 and B2 on #37767):
+    // within the age bound nothing is concluded; past it, and where the
+    // judgement before read the same ({@link stoodState}), the run has
+    // stopped at the step last decided, and a step that can follow it was
+    // not asked.
+    const blind = (): ApprovalRunRead => {
+      const what = `its run '${runId}' ended ${status}, and the flow it ran cannot be read, so whether a branch of it from which a step can follow was still open cannot be told`;
+      const stood = stands(stoodState('body', runId));
+      if (!aged) return { answer: 'undetermined', why: `${what}; within the age bound nothing is concluded from it.` };
+      if (!stood) {
+        return { answer: 'undetermined', why: `${what}; the judgement before this one did not read the same, and the next judgement places it if it still reads so.` };
+      }
+      const step = String(latest.flow_node_id ?? latest.current_step ?? '');
+      return step && standsBetweenSteps(stamp, flowNameOfProcess(latest.process_name) ?? flow, step)
+        ? { answer: 'read', over: true, children, endedWhy: `${what}; past the age bound it has stopped at the step '${step}' last decided, between two steps.`, ...(endedAt ? { endedAt } : {}) }
+        : { answer: 'read', over: true, children };
+    };
     if (REACHED_AN_END.has(status)) {
       // [Seat's confirmed reading of ruling 7329430078] On the refused arm
       // only: a run refused after the latest request was rejected keeps
@@ -6564,6 +6595,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // out arms below: there a stop between two steps already put a rejected
       // approval back before the fan-out judge, and the judge keeps that.
       const open = latest?.status === 'rejected' ? undefined : await openBranch();
+      if (open === BLIND) return blind();
       return { answer: 'read', over: true, children, ...(open !== undefined ? { endedWhy: openBranchWhy(runId, status, open), endedAt } : {}) };
     }
     if (!stop) {
@@ -6573,6 +6605,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       return { answer: 'read', over: true, endedWhy: `its run '${runId}' ended ${status} at node '${stop}', between two steps.`, endedAt, children };
     }
     const open = await openBranch();
+    if (open === BLIND) return blind();
     if (open !== undefined) return { answer: 'read', over: true, endedWhy: openBranchWhy(runId, status, open), endedAt, children };
     return { answer: 'read', over: true, children };
   }

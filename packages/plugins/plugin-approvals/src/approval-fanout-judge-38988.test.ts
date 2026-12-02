@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { approvalStepLabels, openBranchAtEnd, runFlowBody, type FanOutEdge, type FanOutStep } from './approval-fanout-judge.js';
+import { approvalStepLabels, flowBodyReadable, openBranchAtEnd, runFlowBody, type FanOutEdge, type FanOutStep } from './approval-fanout-judge.js';
 
 const e = (source: string, target: string, extra: Partial<Record<keyof FanOutEdge, unknown>> = {}): FanOutEdge => ({ source, target, ...extra });
 const ok = (nodeId: string, extra: Record<string, unknown> = {}): FanOutStep => ({ nodeId, status: 'success', ...extra });
@@ -128,6 +128,30 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
       expect(openBranchAtEnd({ steps: [...base, { nodeId: 'late2', status: 'skipped' }], late: isLate, body, standsBetween: sb }), `${JSON.stringify(extra)}: passed over`).toBeUndefined();
       expect(openBranchAtEnd({ steps: [...base, failed('late2')], late: isLate, body, standsBetween: sb }), `${JSON.stringify(extra)}: ran and ended`).toBeUndefined();
     }
+  });
+
+  it('a target only one label names is evidence only where no other logged node could have run it', () => {
+    const conditions = [{ label: 'high', expression: 'true' }, { label: 'low', expression: 'false' }];
+    const nodes = [{ id: 'dec', type: 'decision', config: { conditions } }];
+    const decEdges = [e('dec', 'prep', { label: 'high' }), e('dec', 'audit', { label: 'low' }), e('prep', 'second')];
+    const steps = [ok('fork'), ok('dec', { nodeType: 'decision' }), failed('audit')];
+    // `fork` runs `audit` beside `dec`: the logged `audit` may be the sibling's, so both labels are read.
+    const sibling = { nodes, edges: [e('fork', 'audit'), e('fork', 'dec'), ...decEdges] };
+    expect(openBranchAtEnd({ steps, late: isLate, body: sibling, standsBetween: between('prep') })).toBe('prep');
+    // A fault edge into it counts as another route as well.
+    const faulted = { nodes, edges: [e('fork', 'dec'), e('fork', 'x'), e('x', 'audit', { type: 'fault' }), ...decEdges] };
+    expect(openBranchAtEnd({ steps: [ok('fork'), failed('x'), ok('dec', { nodeType: 'decision' }), failed('audit')], late: isLate, body: faulted, standsBetween: between('prep') })).toBe('prep');
+    // Only `dec` leads to `audit`: the logged `audit` shows `low`, and `high` is not read.
+    const alone = { nodes, edges: [e('fork', 'note'), e('fork', 'dec'), ...decEdges] };
+    expect(openBranchAtEnd({ steps: [ok('fork'), ok('note'), ok('dec', { nodeType: 'decision' }), failed('audit')], late: isLate, body: alone, standsBetween: between('prep') })).toBeUndefined();
+  });
+
+  it('flowBodyReadable: a body with an edge to follow, and nothing else', () => {
+    expect(flowBodyReadable({ edges: [e('a', 'b')] })).toBe(true);
+    expect(flowBodyReadable({ edges: [e('a', 'b', { type: 'fault' })] })).toBe(false);
+    expect(flowBodyReadable({ edges: [] })).toBe(false);
+    expect(flowBodyReadable({})).toBe(false);
+    expect(flowBodyReadable(null)).toBe(false);
   });
 
   it('a group of which no target was logged was not taken', () => {

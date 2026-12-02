@@ -40,8 +40,12 @@ import { APPROVAL_BRANCH_LABELS } from '@objectstack/spec/automation';
  *    approval step or a `decision` that declares `conditions` does (any other
  *    node, a custom one included, is read as choosing none, which errs toward
  *    open). On a node that chooses one, with no label recorded, a group is
- *    read as taken on a target the run logged after the visit that no other
- *    group names; where none is, every group is read (not recorded, so open).
+ *    read as taken on a target that no other group of the node names, logged
+ *    after the visit, where no other node with an edge into that target (nor
+ *    another visit of this one) was logged before it: then only this visit
+ *    can have run it. A target another logged route could have reached, a
+ *    sibling branch running the same node, is no evidence. Where no group is
+ *    shown so, every group is read (not recorded, so open).
  *
  * **A fan-out** is a visit whose edges that run together, as read above,
  * number two or more. Each of its branches is read to its frontier: a target
@@ -52,18 +56,26 @@ import { APPROVAL_BRANCH_LABELS } from '@objectstack/spec/automation';
  *
  * **Read off the log**, too: a step the run logged at the top level after its
  * end is a branch that was open at it ({@link FanOutInput.late}). This half
- * also answers where the flow's body cannot be read.
+ * also answers where the flow's body cannot be read, but only for a branch
+ * that has logged a step since the end: a branch that has logged nothing is
+ * seen through the body alone. So where the body cannot be read
+ * ({@link flowBodyReadable}) and this half finds nothing, the caller cannot
+ * tell whether a branch was open, and must not read it as nothing open.
  *
  * An open branch counts where its frontier node stands between two steps
  * ({@link FanOutInput.standsBetween}, the set the approval was stamped with):
  * a step can still follow it. The read is over the top level of the run, as
  * the routed-failure reading is: a region's branches are the region's.
  *
- * Where it still infers: the label of a node other than an approval step,
- * and of an approval step with no request row (an empty slate it approved of
- * itself), is read off which targets the run logged; the flow body is the
- * one the engine holds under the run's key now, and a body changed since the
- * run was started may name other edges (the stamped set is what the judge
+ * Where it still infers: the label of a `decision` that declares
+ * `conditions`, and of an approval step with no request row (an empty slate
+ * it approved of itself), is read off which targets the run logged, as
+ * above; on a node that chose a label the judge could not read, its
+ * conditional and default edges are all read as undecided, though the
+ * engine walked only the edges of the label it chose and logged no
+ * `skipped` step for the rest (toward open); the flow body is the one the
+ * engine holds under the run's key now, and a body changed since the run
+ * was started may name other edges (the stamped set is what the judge
  * counts by either way).
  *
  * Pure: the caller hands it the run's steps, which of them were logged after
@@ -123,6 +135,16 @@ function choosesALabel(step: FanOutStep, node: unknown): boolean {
   return Array.isArray(conditions) && conditions.length > 0;
 }
 
+/**
+ * Whether `body` names edges the judge can follow: where it does not, the
+ * flow's body cannot be read, and {@link openBranchAtEnd} sees a branch only
+ * once it has logged a step after the run's end.
+ */
+export function flowBodyReadable(body: FanOutInput['body']): boolean {
+  return Array.isArray(body?.edges)
+    && (body!.edges as FanOutEdge[]).some((e) => e?.type !== 'fault' && typeof e?.target === 'string' && e.target !== '');
+}
+
 /** The label of an edge, or {@link NO_LABEL}. */
 function labelOf(edge: FanOutEdge): string {
   return typeof edge.label === 'string' && edge.label !== '' ? edge.label : NO_LABEL;
@@ -142,9 +164,9 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
     if (topLevel(s) && late(s) && standsBetween(s.nodeId)) return s.nodeId;
   }
 
-  const edges = (Array.isArray(body?.edges) ? (body!.edges as FanOutEdge[]) : [])
-    .filter((e) => e.type !== 'fault' && typeof e.target === 'string' && e.target !== '');
-  if (edges.length === 0) return undefined;
+  if (!flowBodyReadable(body)) return undefined;
+  const every = (body!.edges as FanOutEdge[]).filter((e) => !!e && typeof e.target === 'string' && e.target !== '');
+  const edges = every.filter((e) => e.type !== 'fault');
   const nodes = Array.isArray(body?.nodes) ? (body!.nodes as Array<{ id?: unknown }>) : [];
   const nodeOf = (id: string) => nodes.find((n) => !!n && n.id === id);
   /** The node each step logged by the run's end stands for, or `undefined` (late or nested). */
@@ -155,6 +177,19 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
       if (inRun[k] === node && (!ran || steps[k].status !== 'skipped')) return k;
     }
     return -1;
+  };
+
+  /**
+   * Whether the step at `k` for `target` can only have come from the visit at
+   * `visit`: no other top-level step logged before it ran a node with an edge
+   * (of any kind, `fault` included) into `target`.
+   */
+  const onlyFrom = (target: string, visit: number, k: number): boolean => {
+    const into = new Set(every.filter((e) => e.target === target).map((e) => e.source));
+    for (let j = 0; j < k; j++) {
+      if (j !== visit && topLevel(steps[j]) && steps[j].status !== 'skipped' && into.has(steps[j].nodeId)) return false;
+    }
+    return true;
   };
 
   /** What follows the visit of `node` at `visit` (see the module docblock). */
@@ -178,7 +213,11 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
       && choosesALabel(steps[visit], nodeOf(node))) {
       const owners = new Map<string, number>();
       for (const targets of all) for (const t of new Set(targets)) owners.set(t, (owners.get(t) ?? 0) + 1);
-      const shown = all.filter((targets) => targets.some((t) => owners.get(t) === 1 && after(t, visit, true) >= 0));
+      const shown = all.filter((targets) => targets.some((t) => {
+        if (owners.get(t) !== 1) return false;
+        const k = after(t, visit, true);
+        return k >= 0 && onlyFrom(t, visit, k);
+      }));
       if (shown.length > 0) taken = shown;
     }
     return { together: [...new Set(taken.flat())], sequential };
