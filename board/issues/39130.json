@@ -1,0 +1,34 @@
+{
+  "number": 39130,
+  "kind": "pull_request",
+  "title": "test(plugin-security): declare a 30 s timeout on the 1,005-row semi-join case",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T12:05:43Z",
+  "updated_at": "2026-12-02T13:00:51Z",
+  "closed_at": "2026-12-02T13:00:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T13:00:49Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39130",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBUpUruj5F8gSvY4jwfexV7Q)_\n\nFixes #39127\n\n## 维护者速读\n- 用户无感:只改了一条测试的超时设置,产品行为不变。\n- 为了让合并队列不再因这条慢用例超时而把无关的 PR 踢出队列。\n- 出错最坏情况是这条用例在更慢的机器上仍超时,可直接撤回。\n- 无需操作。\n\n## What changes\n- `packages/plugins/plugin-security/src/comment-read-scope-semi-join.integration.test.ts`: the \"no cap on the planned path\" case now declares a 30 s timeout as `it`'s third argument, with a one-line comment. Row count (1,005) and every assertion are unchanged; no other case touched.\n\n## Tests\n- Local, file alone, before: that case passed in 2382 ms (default 5 s timeout); after: `Test Files 1 passed (1) · Tests 7 passed | 7 skipped (14)` (the 7 skipped are the live-postgres cells, gated on `OS_TEST_POSTGRES_URL`).\n- Headroom: 2.4 s idle vs the 5 s default that the loaded merge-group shard overran; 30 s is more than 12x the idle time.\n\n## Acceptance notes\n- Test-only diff, nothing published: `skip-changeset`.\n- The merge-group run that includes plugin-security going green is the card's second done-criterion and can only be read there.\n\n## Verification\nRun `pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/comment-read-scope-semi-join.integration.test.ts` (build the dependency closure first); expect 7 passed, 7 skipped.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhdHJJKEk4qyMAEUoz\n"
+}

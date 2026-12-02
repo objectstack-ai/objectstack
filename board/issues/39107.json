@@ -1,0 +1,32 @@
+{
+  "number": 39107,
+  "kind": "issue",
+  "title": "flow value envelopes: a false macro type-mismatch switches off the date-text check, so a value that faults on every matching row registers clean",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T08:50:20Z",
+  "updated_at": "2026-12-02T09:21:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39107",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — the contract review of PR #39072 (record 7339916410, M1). The seat ruled option (a) on #38959 (claim amendment there): PR #39072 keeps this gate's current answer, and the shape is carried here. ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：流程的\"赋值表达式\"里，如果前半段用宏遍历日期字段（如 `[record.due_date].exists(d, d > '2026-01-01')`），检查会误以为类型不匹配，结果把\"日期文本运算\"检查一并关掉了。后半段那些运行时必然出错的写法因此被放过，流程照常注册。\n- 用户看到的：流程注册成功，每次条件为真时运行出错。\n- 要你做什么：**要**。修它会让\"今天已能注册的已存流程\"在加载时被拒（收窄存量元数据），需要你同意走收窄路线（宣告 BREAKING、迁移说明），或者选择只在发布时报错、加载时仍放行。\n\n## What is measured\n\n- On a record-triggered flow, as an assignment value, with `validateExpression('value', …, { flowValueEnvelope: true })`:\n  - `[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'`\n  - `[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')`\n- On main both pass, `os validate` is clean, and `registerFlow` registers the flow. Each faults on every row where the macro answers true.\n- With #38959's macro element typing applied (PR #39072 before the seat's option (a)), the same values became `date-text-call-value-run-may-fail` / `date-text-arithmetic-value-run-may-fail`, and `registerFlow` refused them at registration.\n- Mechanism (read): `flowValueEnvelopeDateTextIssue` (`packages/formula/src/validate.ts:1037`) stands down when `firstTypeMismatch` finds a mismatch. The macro variable's false mismatch is what switches it off.\n\n## Expected\n\nThe maintainer chooses one of:\n- (A) refuse at publish and at registration, as a declared narrowing with a migration;\n- (B) refuse at publish only, and log at registration so stored flows keep loading.\n\nThen pin the envelope door and a registration reading.\n\nDedupe: #38959 / PR #39072 (the parent), #39104 (a different Timestamp shape).\n\nGrading: area:workflow · Bug · Suggested-grade: p2 · reach: measured at `validateExpression`, `os validate` and `registerFlow`."
+}

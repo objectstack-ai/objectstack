@@ -2,7 +2,7 @@
   "number": 39073,
   "kind": "pull_request",
   "title": "docs(skills): objectstack-i18n eval 12 forbids the nested key a wrong answer writes",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -12,7 +12,6 @@
   },
   "labels": [
     "documentation",
-    "pm:awaiting-merge",
     "size/s",
     "tooling"
   ],
@@ -22,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-02T07:18:15Z",
-  "updated_at": "2026-12-02T08:11:26Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-02T08:30:35Z",
+  "closed_at": "2026-12-02T08:29:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-02T08:29:26Z",
   "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39073",

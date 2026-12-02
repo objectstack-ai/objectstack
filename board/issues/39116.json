@@ -1,0 +1,36 @@
+{
+  "number": 39116,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the command palette offers create-as only for the page's own object, when the query finds nothing else",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T10:08:39Z",
+  "updated_at": "2026-12-02T11:00:35Z",
+  "closed_at": "2026-12-02T11:00:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T11:00:32Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39116",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBLG265nPSasYMMTgKjN4W36)_\nFixes #39038\nClause-②: no\nMetadata-protocol: none\nRuling-ref: maintainer ruling recorded as comment 7340468629 on the card, option A — 「A 只给当前页对象」: a create-as row shows only for the current page's object, and only when the query finds nothing else.\n\n## 维护者速读\n\n- 管理员和用户在 ⌘K 里输入词时，「新建『输入的词』为…」只在对象列表或记录页出现，而且只针对当前这个对象；搜到页面或其他条目时不再出现。系统设置里搜「邮件」「时区」「审计」不再冒出「新建为业务单元/共享规则/队列」。\n- 属于「系统设置导航两层十组」专题的第一行（⌘K 能搜到设置页并去掉无意义的新建行），这是该行的第二部分，前一部分已合并。\n- 若出错，最坏是某个对象页上该出现的「新建为…」没出现，用户仍可用列表的新建按钮或输入「新建」；可直接撤回。\n- 无。\n\n## What changes\n\nPer the ruling (option A), the second half of the card: the \"Create 'words' as OBJECT\" rows.\n\n- `paletteCreate.ts`: new `paletteCreateAsTargets(targets, currentObjectName, queryFindsEntry)`. A create-as row is offered only for the object of the page the palette was opened on (`routeObjectName`: its list, a named view, a record page), when the member may create one seeded with the words, and never while the query finds an entry of its own. `CREATE_AS_MAX` (three rows, any page) is deleted; it had no other user.\n- `CommandPalette.tsx`: `queryFindsEntry` is true when the query found a navigation entry of any type (including the component/url entries from the first half), an app report, an app to switch to, a theme or full-search command, or a \"New OBJECT\" entry. The route object is read once and fed to both the create targets and the create-as rule.\n- Unchanged: the \"New OBJECT\" entries (found by \"new\" or an object's name, every creatable object of the app), record hits, the preview pane.\n- Off an object's page (an app home, a dashboard, Setup's overview) no create-as row is offered: CRM home loses its create-as rows, as the ruling states.\n\n## Tests\n\n- `CommandPalette.setupPages-39038.test.tsx`, new describe: on Setup's dashboard 时区, 邮件, 审计 show no create row; on a business-unit list 华东区 offers exactly 「Create \"华东区\" as 业务单元」; on that list 邮件 finds 邮件投递 and offers no create row; CONTROL: 业务单元 still finds 「New 业务单元」.\n- Same file, the first review's optional nit: a `_self` url entry with an `https://` address opens through `window.location.assign`, not `window.open`, and the router location does not move.\n- `CommandPalette.previewCreate-36286.test.tsx`: the three assertions the earlier create-from-typed-text card pinned are rewritten to the ruling, none deleted: on the Customer list 'Zhang San' offers `create as customer` only (was customer and contact); on `/apps/crm` it offers no create row (was contact and customer); 'contact' on `/apps/crm` offers `create new contact` and no create-as (was `create as customer`). One CONTROL added: on the Customer list 'contacts' finds the Contacts entry and no create-as row. The earlier card's own acceptance (on the Customer list an unknown name offers 新建『某某』为客户, Enter opens the form seeded) still holds.\n\nAblation, one run: `CommandPalette.tsx` and `paletteCreate.ts` restored to `origin/main` 4b8a67d8, with the scheme branch of `openNavEntry` disabled → 7 of 52 red across the two files (the scheme pin, the two create-row cases of the new describe, the three rewritten assertions and the new CONTROL); restored with `git restore --source=HEAD --staged --worktree`, status clean.\n\n<details><summary>Readings</summary>\n\nAll under `bash scripts/pm/os-verify-lock.sh`, head `1f5a644e`, verdict lines quoted.\n\n- `cd ui && pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/chrome/` → `Test Files 30 passed (30)`, `Tests 213 passed (213)`, `VERDICT command-exit 0`.\n- `pnpm --filter @object-ui/app-shell run type-check` (`tsc --noEmit` and `tsc -p tsconfig.test.json`) → `VERDICT command-exit 0`.\n- Ablation run → `Tests 7 failed | 45 passed (52)`.\n\n</details>\n\n## Acceptance notes\n\n- This PR carries the finished change from the backup branch `claude/issue-39038-palette-setup-pages-wip` (change commit `946592b4`, cherry-picked onto `origin/main`, byte-identical to that branch's tip for the four palette files), plus the scheme pin and this changeset.\n- `doc` and `action` navigation entries still do not count as entries the palette finds (it does not match them at all, as before) — noted in the first half, not filed.\n\n## Verification\n\nRead first (by risk): `paletteCreateAsTargets` in `paletteCreate.ts` (the whole rule); the `queryFindsEntry` list in `CommandPalette.tsx` (which finds suppress the row); the three rewritten assertions in `CommandPalette.previewCreate-36286.test.tsx`.\n\nTwo-minute check: `OS_PORT=3000 pnpm dev`, open Setup, press ⌘K and type 时区: no 「新建…为…」 row. Open a business-unit list, press ⌘K and type a new name: one row, 「新建「…」为业务单元」.\n\n<details><summary>Gates</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 38 commands on tree `1f5a644e`; each run with its exit code captured before any pipe; `--ran` → `Run reconciliation — 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN`. All 38 exit 0 (`check:query-options-erasure` first stopped by my own 300 s timeout, re-run alone → exit 0 in 393 s). `pnpm --dir ui exec vitest run --maxWorkers=2 scripts/` → `Test Files 172 passed | 2 skipped (174)`. `overlap-check` → `VERDICT clean exit 0` against `origin/main` 634c5982 (5 newer commits, none in the touched files). Type-check lanes, artifact rosters and the repo-wide lint are CI's.\n\n</details>\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzeZMKeDN64azVSgNLF\n"
+}

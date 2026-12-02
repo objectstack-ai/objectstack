@@ -1,0 +1,37 @@
+{
+  "number": 39117,
+  "kind": "issue",
+  "title": "Console Members page: Remove member sends memberIdOrUserId but remove-member reads memberIdOrEmail, so every removal fails with 400",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "priority:p1"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T10:11:42Z",
+  "updated_at": "2026-12-02T13:35:45Z",
+  "closed_at": "2026-12-02T13:33:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39117",
+  "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ①: a reproduced product defect.\n- Source: the first `checklist-test` run of cloud's core-function P0 items (cloud#4874, PR objectstack-ai/cloud#5369), item `identity.org-member-lifecycle-smoke`, clause 7. Reproduced twice in headless Chrome.\n- The seat checked the source on objectstack `main` `1f929816`.\n\nGrade: priority:p1 · bug. A core function (organization members) cannot be used from the console, and the product has no workaround.\n\n## 维护者速读\n\n- **用户能看到**：组织管理员在控制台成员页点「移除成员」并确认后，页面弹出一段英文校验错误，成员没有被移除。\n- **为什么要紧**：组织与成员是核心功能。移除不掉的人仍然保有组织和环境的访问权限。\n- **改法**：只改前端，把字段名改成服务端要的那个。不在服务端加别名，先守接口约定。修复可以直接撤回。\n- **要你做什么**：无。\n\n## Reproduction\n\n1. Boot any stack with the console and sign in as an organization owner.\n2. Open the organization's Members page, open a member row's menu, click Remove member, then confirm.\n3. The console sends `POST /api/v1/auth/organization/remove-member` with `{organizationId, memberIdOrUserId}`.\n4. The server answers 400 `VALIDATION_ERROR` naming `body.memberIdOrEmail` as missing. The toast shows that text, and the `sys_member` row stays.\n\nThe same request carrying `memberIdOrEmail` answers 200 and removes the member.\n\n## Where\n\n- `ui/packages/auth/src/createAuthClient.ts` around :1353 (`removeMember`), plus `AuthContext.ts` :241, `AuthProvider.tsx` :1128 and `types.ts`.\n- `ui/packages/app-shell/src/console/organizations/manage/MembersPage.tsx` :130.\n- `packages/client` already sends `memberIdOrEmail` (`packages/client/src/index.ts` around :4771).\n\n## Acceptance\n\n- Remove member succeeds from the console Members page.\n- A test pins the request body field the client sends.\n\nDedupe: objectstack `remove-member memberIdOrEmail` 0."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39113,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): withdrawal reads in every package binding",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T09:53:08Z",
+  "updated_at": "2026-12-02T13:32:26Z",
+  "closed_at": "2026-12-02T13:32:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T13:32:23Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39113",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBNhux6rbqDUoGzg2Mq1nWur)_\nFixes #39111\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 公开表单入口读取“撤下”记录的方式在各软件包绑定下统一，普通用户无感。\n- 这是老软件包表单迁移那张卡（#39101）的配套后续修复。\n- 只影响公开表单入口的判断，不改任何列表或编辑入口；有问题可直接撤回本 PR。\n- 无。\n\n## What changes\n\n- `@objectstack/metadata-protocol`: the read the public form doors judge stored withdrawals against (`getViewItemsWithStoredForms`, a server-only extension with that one reader) covers every package binding of a stored body. It only adds to what that judgement reads.\n- Nothing else is served differently: the `view` list, the `form` read, the by-name reads and the authoring doors are unchanged.\n- The read keeps its one-reading shape: inside a form request it reads through the request's scope, and outside one through the call's own scope, so the stored `view` rows are still read once per call (`public-form-reads-once-37709.test.ts` stays green unchanged).\n\n## Why\n\nThe maintainer-directed follow-up to #39101. The cases are held by the seat and handed to the card thread; this PR states them only as tests.\n\n## Tests\n\n- New `packages/rest/src/public-form-withdrawal-reads-package-bindings.test.ts`: a real `ObjectKernel` + `ObjectQLPlugin` + `SqlDriver` (better-sqlite3), the package registered through the engine's `manifest` service, both public form doors (`GET /api/v1/forms/:slug`, `POST /api/v1/forms/:slug/submit`) read for status, `code`, record count and stored-row bytes. Nine bindings, the restart order for the bindings that need no install, and controls for what stays open. 20 tests, all green at d6729bec.\n- Ablation (rebuild + on-disk proof, `scripts/ablation-replace.mjs` and `scripts/ablation-dist-preflight.mjs`): the added read replaced by an empty list, marker proven in `dist/` → 3 of 20 red (the three cells this change is for); restored, marker proven absent → 20 of 20 green.\n- `pnpm --filter @objectstack/rest test`: 449 of 450 files green at the first push; the one red file (`public-form-reads-once-37709.test.ts`, its no-reading control counting one extra `view` row read) is fixed by the call-local scope and re-run green.\n- `pnpm --filter @objectstack/metadata-protocol test`: 380 of 381 files green; the red file (`protocol.org-scoped-write-refused.test.ts`, 4 cells pinning the exact names this read returns for a copy on another package's object) updated to the widened read and re-run green (318 of 318).\n- The other readers of the widened read re-run after the last source change: rest `data-write-summary-recompute-other-doors`, `public-form-option-subset`, `rest-write-route-hook-refusal-sentence.ledger`, `public-form-required`, `public-form-file-field` (797 of 797).\n- `pnpm --filter @objectstack/metadata-protocol typecheck`, `pnpm --filter @objectstack/rest typecheck`: exit 0. `eslint --no-inline-config` over the changed files: exit 0. `node scripts/check-nul-bytes.mjs`: OK.\n\n## Acceptance notes\n\n- Draft on purpose: the second half of the cases needs #39101's artifact door on `main`. After #39101 merges, this branch merges `main` and adds those cells to the same test file, with the ablation re-read.\n- `protocol.org-scoped-write-refused.test.ts` is edited beyond the claim's file list: it pins the exact names the widened read returns, so the pin moves with the read. Reported to the seat.\n- The added items carry no `isDefault`, so no default is read from them.\n\n## Verification\n\n`pnpm --filter @objectstack/rest exec vitest run src/public-form-withdrawal-reads-package-bindings.test.ts` → 20 passed (after `pnpm --filter '@objectstack/rest^...' build`).\n"
+}

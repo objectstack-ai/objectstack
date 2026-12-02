@@ -1,0 +1,34 @@
+{
+  "number": 39126,
+  "kind": "issue",
+  "title": "Approvals: the flow that owns an approval step cannot refuse a decision before it is recorded, so its rule answers 500 RESUME_FAILED and leaves the request decided",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T10:57:38Z",
+  "updated_at": "2026-12-02T13:53:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39126",
+  "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ①: a reproduced defect, filed under cross-repo rule 1.\n- Source: objectstack-ai/cloud#4639, measured in the cloud dev report 7343189093 on cloud's isolated control-plane suite at framework pin `8a7e65b4`.\n- The cloud half landed in PR objectstack-ai/cloud#5376 (`Part of`).\n\nGrade: priority:p3 · bug. Only a platform-level decider reaches it, and only on requests opened before cloud#4299.\n\n## 维护者速读\n\n- **问题**：审批引擎先把「已批准 / 已拒绝」写进申请记录，再恢复流程。流程里的规则这时才拒绝，于是接口返回 500，申请却已经显示「已决定」，提交人也收不到任何通知。云端的市场包审核就遇到了这种情况：组织管理员被引擎放行，去批准了一条旧的审核申请。\n- **两种改法，选其一**：\n  - **A**：让拥有审批步骤的服务挂一个检查，在记录决定之前先判。被拒绝时返回 403，什么都不写。\n  - **B**：给管理员一个取消待审申请的入口：取消、清掉审批人索引、结束流程，不恢复执行。\n- **要你做什么**：二选一，或交给框架席位判断。\n\n## Reproduction (cloud's isolated suite, pin `8a7e65b4`)\n\n1. Take a request whose slate has no `platform_admin` slot, i.e. one opened before cloud adopted that approver type. The tenant override arm is still open on it.\n2. An organization administrator is let in by the override, and `decideNode` records the decision.\n3. The resume reaches the owning flow's finalize, which refuses.\n4. The door answers 500 `RESUME_FAILED`. The row reads approved, the subject is unchanged, and the submitter is told nothing, because `notifyDecisionOutcome` runs after a resume that threw.\n\n## Acceptance\n\n- **With A:** a refused decision answers 4xx with the flow's `userMessage`, and the row stays pending.\n- **With B:** a cancelled request leaves the approver index, its run ends cancelled, and no branch runs.\n\nDedupe: objectstack `decideNode pre-record refusal`, `cancel pending approval request without resume` 0."
+}

@@ -2,8 +2,8 @@
   "number": 38922,
   "kind": "issue",
   "title": "cli: `os migrate meta --from 18 --write` on the 18.6.0 showcase writes 6 files, fails its own re-check and restores all of them (exit 1), protocol range included: independent edits are all-or-nothing",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-justin"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T13:21:06Z",
-  "updated_at": "2026-12-01T14:05:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T11:31:48Z",
+  "closed_at": "2026-12-02T11:30:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38922",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect, reproduced through the public entry (`os migrate meta --write`) · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:cli · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18.x app whose views name actions that the writer cannot place, measured on the 18.6.0 showcase · evidence: measured.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · C2\n\n## Business reason\n\nThis is the GA upgrade path. The build error for `view.list.bulkActions` (#38550) sends every 18 user to `os migrate meta --from 18 --write`. On a real app the command now does nothing at all: it writes, its self-check disagrees, and it puts every file back. The user is left with 138 mechanical edits to make by hand from an index-keyed list, and also loses the one edit that worked, the root manifest's `engines.protocol` move to `'^19'`, which the v19 page step 2 says `--write` makes.\n\n## Reproduction (measured 2026-12-01, framework `ea6e312a`, all packages from npm)\n\n1. Take the 18.6.0 showcase standalone: swap `workspace:*` for `18.6.0`, install with pnpm. It validates, builds and boots on 18.\n2. Bump every `@objectstack/*` pin to `19.0.0-next.3`, reinstall.\n3. `npx os migrate meta --from 18` lists 138 mechanical changes (116 action-location renames, 17 bulk-action moves, 5 `viewAllFields` additions) and 85 manual.\n4. `npx os migrate meta --from 18 --write`: **exit 1**. It wrote 6 files, re-ran the chain over them, the result did not match, and it restored all 6. Net 0 written; `engines.protocol` stays `'^18'`.\n\nMechanism, as the run reads it: a view written as a literal names actions that are not themselves literals the writer can place (built by a helper, or the action name appears twice in `src`). The writer removes the view's `bulkActions`; the re-run then can no longer derive the matching `selection` additions on those actions from the rewritten sources, so the self-check fails and the whole write is undone.\n\nAfter applying all 138 edits by hand, the replay (`--from 18 --to 19`) reports `applied: 0`, so the conversions themselves are right.\n\n## Expected\n\n1. Edits that do not depend on each other are not undone together. The `engines.protocol` rewrite and the action-location renames stand on their own and stay written.\n2. A `bulkActions` removal is written only together with the `selection` additions it pairs with; if those cannot be written, the removal is not written either, and the output names that pair (view, actions, files).\n3. A partial write says so on its first line (\"wrote N of M; these K were left because …\") and exits non-zero only for what it could not do, not by discarding what it did.\n\n## Reader\n\nThe domain:cli lane dev who owns `os migrate meta`'s source writer and its post-write re-check. Acceptance pins: a fixture shaped like the showcase (a literal view naming helper-built actions) keeps its independent edits and the protocol range after `--write`; the paired removal is either written whole or skipped and named.\n\n## Dedupe\n\nSearches (open and closed):\n- `\"migrate meta\" rollback` → 83 hits, none on the writer's rollback;\n- `\"migrate meta\" restored` → 322 hits; nearest is #38319 (closed, helper diagnostics wording);\n- `\"migrate meta\" selection bulkActions` → 7 hits: #38879 (open, the writer cannot locate `exportsOf(…)` / helper-built sources and writes 0 without trying) and #36496 (closed, the retirement itself).\n\n#38879 is the sibling: there the writer never writes; here it writes and then throws everything away. Different step of the same command, filed separately so each has its own acceptance; triage may fold them.\n\nRelated: #38550, #38879, #38907 (section B)."

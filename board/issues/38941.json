@@ -14,20 +14,18 @@
     "area:ai",
     "bug",
     "domain:skills",
-    "pm:dispatched",
+    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T13:54:58Z",
-  "updated_at": "2026-12-02T07:47:15Z",
+  "updated_at": "2026-12-02T11:55:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 9,
+  "comments": 11,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38941",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYpeFRehysGs7m1en9T` (GA test 3 of #38907, eval-run record #38938), which made no GitHub write.\n\nFiling gate: ① an instrument defect (false red) with named cases and a measured reproduction · Source: fleet.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01; GA focus)\nGrading: area:ai · Bug · false red: a correct with-skill answer fails, which bends the parity reading of #34770 and the GA reading of #38907 · reach: shipped `skills/*/evals/*.json` read by the skill-evals runner, one round · evidence: measured (one round); the answer readings are the runner's, since the per-turn answers stayed in its container.\n\n## Cases\n**A. A forbidden literal the bundle itself writes, or that a right answer writes while warning against it**\n- objectstack-automation `flows-triggers-approvals.json` #5, forbids `label: 'error'`. SKILL.md writes it: \"A `label: 'error'` alone does nothing\".\n- same file #7, forbids `current_user.positions`. SKILL.md writes it: \"never on `current_user.positions`\".\n- same file #11, forbids `runAs: 'system'`. The prompt asks for it, and the bundle writes it on 14 lines, so an answer that refuses it names it. (The missing tokens of #11 are a skill-text gap on the automation card from the same round.)\n- objectstack-data `objects-fields-relationships.json` #13, forbids `ownership: 'user'`. The data SKILL.md owner row writes it as the default: \"the platform's `owner_id` (`ownership: 'user'`, the default)\".\n- objectstack-formula `cel-predicates-formulas.json` #7, forbids `label(`. Formula SKILL.md writes it on 4 lines.\n- objectstack-formula same file #4, forbids `new Date(`. The runner reads the answer as naming it while warning against it.\n- objectstack-platform `config-plugins-ops.json` #5, forbids `os rollback`. The runner reads the answer as saying it was removed.\n- objectstack-i18n `bundles-locales-coverage.json` #12, forbids `error: {`. The runner reads the answer as naming the trap.\n\n**B. A forbidden token that also matches a legitimate key**\n- objectstack-data `hooks-security-seeds-datasources.json` #16, forbids `permissions:`, which also matches the stack key `defineStack({ permissions })`. The answer used it that way.\n\n**C. A required single spelling**\n- objectstack-automation `flows-triggers-approvals.json` #15 requires `once per run`. The answer made the \"evaluated once per run, before recipients fan out\" point in other words.\n- objectstack-automation `integrations-declared.json` #1 requires `/connection`. The answer read `references/integration-recipes.md` and described the right flow without the path literal.\n\n## Business reason\nThese eval cases are the instrument for skill parity (#34770) and for the GA reading of the six rewritten skills (#38907, test 3). In this round 11 of the 34 with-skill failures are of this kind. Two of the seven failures new against #37235 (flows #7, objects #13) are in this family, so the parity verdict reads worse than the skill text is.\n\n## Who acts\nThe `domain:skills` lane seat, in one PR on the five eval files named above. Each case is narrowed to a shape only the wrong answer writes, or moved to an any-of form for spelling. `check-skill-eval-tokens` stays green, and each changed case is re-run once with the skill.\n\n## Acceptance notes\n- Each case listed passes for an answer that is right, and still fails for the wrong shape its `expected_output` names.\n- objects #13 is settled together with the data SKILL.md owner row: either the row stops writing `ownership: 'user'`, or the case forbids a narrower shape.\n\n## Duplicate search\n- `eval forbids literal must_not_contain`: 22 hits; same family, all closed: #38458 (platform case 20), #38782 (upgrade cases 2–4), #35095, #33588. Open: #35769 (sweep card, no such row) and #34770 (the router rewrite).\n- `eval case forbids answer warns`: 23 hits; none open on these cases.\n- `skill-evals must_not_contain negation`: 2 hits; #26515 (closed, automation cases 5, 7, 8 of an older file), #34996 (open, the ask skill).\n- Open eval-case cards on other cases, not these: #38823 (data, `closedStates`), #38892 (ui, case 24).\n\nDedupe: none open on these cases."

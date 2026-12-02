@@ -1,0 +1,34 @@
+{
+  "number": 39112,
+  "kind": "pull_request",
+  "title": "docs: quote the header os migrate meta prints now, not Applied (checklist + retired-key comment)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T09:27:08Z",
+  "updated_at": "2026-12-02T10:25:38Z",
+  "closed_at": "2026-12-02T10:25:36Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T10:25:36Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39112",
+  "body": "Refs #38879\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改内部 QA 清单与一处代码注释的措辞。\n- 配合 `os migrate meta` 已改的输出表头,让清单与注释说真话。\n- 写错只会让测试员按旧表头找不到文字,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n- `docs/qa/platform-checklist/areas/cli.json`: the steps and verifies that quoted the `Applied <N> mechanical change(s):` block (dry-run items) now name `Would apply <N> mechanical change(s) (a dry run: ...`; \"listed under Applied\" becomes \"listed under Would apply\"; the dry run's count is called the Would-apply count. The `restored` / exit-1 sentence on the WRITE MODE verify is untouched (#38922 owns it).\n- `packages/spec/src/shared/retired-key.ts`: doc comment quotes `Would apply N mechanical change(s)`; nothing else changed.\n- `.changeset/applied-wording-followup-38879.md`: patch for `@objectstack/spec` (the docblock rides into the shipped d.ts).\n\n## Tests\n- `node scripts/check-platform-checklist.mjs`: exit 0 (450 items).\n- `check-comment-mask-adoption`, `check-issue-citations`, `check-adr-links`, `check-drift-comment`, `check-empty-changeset`: exit 0.\n\n## Acceptance notes\n- No generator copies the docblock (grep of the quoted comment: only the source and past CHANGELOGs).\n"
+}

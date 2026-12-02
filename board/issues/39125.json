@@ -1,0 +1,39 @@
+{
+  "number": 39125,
+  "kind": "pull_request",
+  "title": "feat(spec): a navigation item declares search aliases, keywords, per locale (#39052)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "protocol:ui",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T10:47:57Z",
+  "updated_at": "2026-12-02T13:52:06Z",
+  "closed_at": "2026-12-02T13:52:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T13:52:03Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39125",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBRhuueAw7j7Ct7czr14SiEz)_\n\nFixes #39052\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — the key is `planned` (nothing reads it until the command palette #39055 ships), so no skill teaches it yet; the reference is `content/docs/ui/apps.mdx` (updated here)\n\nBranch: `claude/project-thread-0cmqba`, restarted from `main` at cef9a803a after #39092 (PR 1 of this thread) merged.\n\n## 维护者速读\n\n- 导航项新增可选键 `keywords: string[]`（spec 加宽），用于搜索别名，例如改名后的旧名；separator 不接受。\n- 翻译包导航节点 `apps.<app>.navigation.<id>.keywords` 按语言给出别名，和 `label` 同一个 id；未知键在两处仍然拒绝。\n- 键名用 `keywords` 而不是 `aliases`（AI 契约里 `aliases` 是退役键改名表）；`aliases` / `synonyms` 会提示“是否想写 `keywords`”。\n- 目前没有读取方：liveness 台账记为 `planned`，消费方是命令面板卡 #39055，不对作者告警；贡献 `group` 的示例改为新分组 `group_integrations_dev`。\n\n## What changes\n\n- **`packages/spec/src/ui/app.zod.ts`**\n  - `keywords` on the shared nav base, beside `label`, so the nine branches that spread it carry it. Each keyword is one trimmed, non-empty word or phrase of at most 60 characters, at most 20 per entry, refused rather than trimmed (the dataset synonym's rule, ADR-0149 D1). The describe starts `[PLANNED — not yet read]`.\n  - `synonyms`, `searchTerms` and `searchKeywords` point at `keywords` on every branch; `aliases` does too, except on a `group`, which answers it with a prescription naming both keys it can mean there (`keywords`, or `renamedFrom` for retired group ids).\n  - The separator's prescription list gains `keywords`, so a separator refuses it with \"not a separator key\", not a rename.\n  - The navigation contribution's `group` describe and `@example` name `group_integrations_dev` (ruling D1) instead of the retired `group_integrations`.\n- **`packages/spec/src/system/translation.zod.ts`**: the navigation node accepts `keywords` beside `label`, under the same value rule, with the four alias spellings. The node still owes its `label`. The shape is shared, so both translation doors (file bundle and registered `translation` item) take it.\n- **Liveness**: `liveness/app.json` → `navigation.children.keywords` is `planned`, consumer #39055 (read points `CommandPalette.tsx` and `appReportIndex.ts#flattenNavigation`), `authorWarn` off. `liveness/translation.json`'s `apps` row (not drilled below the record value) gets a sentence pointing at that row.\n- **Regenerated** by `check:generated --fix`: `content/docs/references/ui/app.mdx`, `packages/spec/docs/references/**`, `authorable-surface/ui.json`, `liveness/state-counts/app.md`.\n- **Docs**: `content/docs/ui/apps.mdx` adds `keywords` to the common-properties table and one sentence on the per-locale bundle entry.\n- **objectui** (Claim amendments on #39052):\n  - `ui/packages/types/src/zod/app.zod.ts` declares `keywords` on its nav mirror, so `objectui validate` keeps the key instead of stripping it (`navigation-spec-parity.test.ts` holds the doc arm to the spec's keys).\n  - `ui/packages/app-shell/src/views/metadata-admin/inspectors/nav-target.ts` adds `keywords` to `NAV_ENTRY_BASE_KEYS`, so a change of entry type keeps it; the 11790 test fixture carries a value for it.\n- **Checklist anchor** (amendment 7344320317): `docs/qa/platform-checklist/areas/dashboards.json` cited `setup-nav.contributions.ts#nav_system_overview`, which #39092 moved into `setup.app.ts`; repointed, with the two steps' prose. `check:platform-checklist` in full mode was red on `main` since #39092 (the PR lane runs it scoped).\n- **Changeset**: `@objectstack/spec` minor, `@object-ui/types` and `@object-ui/app-shell` patch.\n\n## Tests\n\n`packages/spec/src/ui/app-nav-keywords.test.ts` (new, 38 cases):\n- every one of the nine branches accepts and keeps `keywords`, and still parses without it;\n- the real door (`AppSchema`), nested under a group, and a navigation contribution item;\n- an empty string, a non-string and a bare string are refused;\n- a separator refuses it with its prescription;\n- an unknown key is still refused, and the four alias spellings point at `keywords` on every branch;\n- the translation nav node, at both doors, read back through the inferred `TranslationData` type; the node still owes `label`, an unknown key is still refused, and an empty alias is refused;\n- the ledger row is `planned`, names #39055, and has no `authorWarn`;\n- the `group` describe names `group_integrations_dev`, not `group_integrations`.\n\n## Acceptance notes\n\n- Both places accept the key and an unknown key is still refused: pinned above.\n- The ledger lists the key and names its consumer: `navigation.children.keywords`, consumer #39055.\n- The `group` example uses a new id, and the generated artifacts are rebuilt (`check:generated` green after `--fix`).\n- No Setup or Studio nav editor offers a `keywords` input yet; that belongs to the cards that author or read the key (#39057, #39055).\n- Per-locale on purpose (the card's \"aliases follow the current locale\"), unlike dataset synonyms. Whether a locale's list replaces or adds to the source-language `keywords` is left to the reader, #39055; `translateApp` swaps only `label` today, so #39055 either resolves the bundle entry itself or adds that leg.\n- D4's 业务单元 aliases (部门 / 组织架构 / 事业部) are the platform-items card's (#39057), not this one.\n\n## Verification\n\n- `packages/spec` `vitest run src/ui src/system src/shared`: 321 files, 10808 tests, green (new file 41).\n- `ui` `packages/types/` plus `packages/app-shell/.../inspectors/`: 13847 pass, 1 skipped.\n- `check:test-typecheck` clean; `check:generated` green after `--fix`; `check:doc-authoring` green.\n- `node scripts/pm/dispatch-gates.mjs --ran` on head 44e94e43c: 123 derived, 123 run, 0 not-measured, all exit 0, in one full run after `pnpm build`.\n- Reviews: L2 at `CONTRACT_REVIEW_TIER` 7344994866 (PASS, S1/S2 should-fix) and delta 7345414177 (PASS, S1/S2 closed); L1 7345119048 (REWORK) and delta 7346207294 (ACCEPT).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfhZDUp9rF94Nz3frb\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfhZDUp9rF94Nz3frb -->\n"
+}

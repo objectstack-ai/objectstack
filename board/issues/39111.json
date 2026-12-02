@@ -1,0 +1,34 @@
+{
+  "number": 39111,
+  "kind": "issue",
+  "title": "Forms: withdrawal reads follow-up from #39101 (scope held by the seat)",
+  "state": "open",
+  "state_reason": "reopened",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T09:15:45Z",
+  "updated_at": "2026-12-02T13:53:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39111",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ③ maintainer-directed (seat thread, 2026-12-02: 「39101 先放行，再修复」「修复你也同步派发」), filed by the carrier seat. Grading: area:build · domain:server · Bug · p1 · evidence: measured by zone osa-build during #39101.\nDedupe: none open.\n\n## What\n\nA follow-up to #39101 on how the public form doors read form withdrawals. The scope, the measured cases and the acceptance cells are held by the seat and are handed to the card thread directly. They are not written on this card or on its PR.\n\n## Done when\n\n- The cases the seat hands over are green on `main`, with an ablation, and every existing withdrawal pin stays green.\n- The PR body and changeset describe the change in neutral terms.\n- Developed in a seat card thread; L2 at CONTRACT_REVIEW_TIER, L1 by osa-L1-a."
+}

@@ -1,0 +1,36 @@
+{
+  "number": 39132,
+  "kind": "pull_request",
+  "title": "test(cli): list and drive os migrate protocol in the --json stdout purity family",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/xs",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T12:37:25Z",
+  "updated_at": "2026-12-02T13:32:26Z",
+  "closed_at": "2026-12-02T13:32:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T13:32:23Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39132",
+  "body": "Fixes #39051\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改了命令行工具的一项夜间测试,产品行为不变。\n- 为什么做:夜间测试在主干上一直是红的——新加的「协议切换」迁移命令有机器可读输出,却没被纳入「输出必须纯净」的测试名单。\n- 出错会怎样:只影响夜间测试结论,不碰任何用户数据,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`packages/cli/test/json-stdout-purity.e2e.test.ts`: `os migrate protocol` boots the shared stack and declares a `--json` flag, so the file's source discovery adds it to the family; it was not in `FAMILY`, which is why every nightly run on `main` reds \"is exactly the set listed here\". It is now listed **and driven**: `['--to', '19']` (`--to` is required; without it the run stops at flag parsing and never boots). The face driven is the default preview (no `--apply`: `deferSchemaDdl` + `readOnlyProbe`, nothing written), which on the fixture is the empty census with `canSwitch: true`.\n\nThe producer needed no change: driven by hand on the test's own fixture, `os migrate protocol --json --to 19` exits 0, stdout is exactly one JSON document, and `[StandaloneStack] no compiled artifact`, `Bootstrap complete` and `Graceful shutdown complete` all land on stderr. No test was renamed, skipped or deleted.\n\n## Tests\n\n<details><summary>OS_TEST_TIERS=nightly — json-stdout-purity.e2e.test.ts at 11c2a4b0</summary>\n\n```\nOS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run --maxWorkers=2 test/json-stdout-purity.e2e.test.ts\n Test Files  1 passed (1)\n      Tests  125 passed (125)\nos-verify-lock: VERDICT command-exit 0\n```\n\n125 = 41 FAMILY members x 3 per-member pins + 2 family pins; the family-equality pin passing means the discovered set now equals the listed set, `migrate protocol` included.\n</details>\n\n## Acceptance notes\n\n- The other nightly-tier files in `packages/cli` (the package's nightly population) were not run locally: the full population does not fit the container's foreground limit. NOT MEASURED locally; the nightly run on `main` after merge is the reading.\n- `skip-changeset`: the diff touches only `packages/cli/test/**`; `@objectstack/cli` publishes `dist`, `README.md`, `CHANGELOG.md` only, so nothing published changes.\n\n## Verification\n\nFiles to read first: `packages/cli/test/json-stdout-purity.e2e.test.ts` (the one new `FAMILY` entry and its comment).\n\nTwo-minute check: `OS_TEST_TIERS=nightly pnpm --filter @objectstack/cli exec vitest run test/json-stdout-purity.e2e.test.ts` — expect `125 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaQsbKBMQtm6Tpsamd\n"
+}

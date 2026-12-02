@@ -2,7 +2,7 @@
   "number": 39095,
   "kind": "pull_request",
   "title": "fix(metadata): a metadata file read stays inside the loader's root",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": true,
   "author": {
@@ -20,9 +20,13 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-02T08:19:42Z",
-  "updated_at": "2026-12-02T08:21:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T10:12:48Z",
+  "closed_at": "2026-12-02T10:12:48Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 1,
   "locked": false,

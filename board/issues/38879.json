@@ -2,8 +2,8 @@
   "number": 38879,
   "kind": "issue",
   "title": "cli: `os migrate meta --write` writes 0 edits on the stock create-objectstack wiring (`exportsOf(…)`) and on helper-built stacks (HotCRM 0 of 144), while both outputs say \"Applied N mechanical change(s)\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T09:03:52Z",
-  "updated_at": "2026-12-02T08:24:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T09:21:36Z",
+  "closed_at": "2026-12-02T09:20:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38879",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiling gate: ① product defect, reproduced through the public entry (`os migrate meta`) · Source: maintainer. In the verification seat's session on 2026-12-01 the seat laid out the migrate-tool findings and proposed this card at p1; the maintainer answered 「立卡 p1」.\n\nGrading: area:build · domain:cli · Bug · **p1** (maintainer's word). This is the default upgrade path to 19.0.0 GA. Every project scaffolded from the official template meets it on its first protocol-19 removal.\n\n## Business reason\n\n#38550 (in 19.0.0-next.3) made `view.list.bulkActions` a build error whose message says: run `os migrate meta --from 18`, and `--write` applies the edits it can prove. On the template's own wiring, and on our largest real app, `--write` proves none. Every user upgrading to 19 hand-edits what the tool promised to do. The dry run's \"Applied\" wording also makes it easy to believe the edits were made, and then the build fails again.\n\n## Reproduction (measured 2026-12-01)\n\n**1. Stock scaffold.** Evidence: smoke record #38847, cell U, from npm.\n- `npm create objectstack@19.0.0-next.2`. Add one list view with `list: { bulkActions: ['flag_company'] }` and the action. Bump every `@objectstack/*` to `19.0.0-next.3` and reinstall.\n- `npx objectstack migrate meta --from 18` lists 3 mechanical changes.\n- `--write` exits 0 with \"Wrote 0 of 3 mechanical change(s) into 0 file(s)\" and \"3 mechanical change(s) left for you to apply by hand\". Each one reads `not written [helper]: the value is built by exportsOf(…), not written as a literal`. `objectstack.config.ts` is the template's own `exportsOf(views)` / `exportsOf(actions)`.\n- **Control:** the same sources, with `views: [views.company, views.contact]` and `actions: [actions.flagCompany]` written as literals, give \"Wrote 3 of 3 mechanical change(s) into 2 file(s)\" and \"Re-ran the chain over the written sources: no mechanical change remains\". So the conversions are right, and only locating the source files fails.\n\n**2. HotCRM v7** (`objectstack-ai/hotcrm` `afae64b5`), on objectstack main `0fc9eab9` workspace packages. Evidence: eval-run #38830, section Migration.\n- `npx objectstack migrate meta --from 18` lists 144 mechanical changes: 8 `bulkActions` removals, 3 action `locations` additions and 131 `viewAllFields` additions, plus 85 manual notices.\n- `--write` exits 0 with \"Wrote 0 of 144 … into 0 file(s)\". All 144 read `not written [helper]: which input of composeStacks(…) built package 6 is unknown: input 0, before it, is not read as a stack literal (the value is built by createHotCrmServiceStack(…), not written as a literal)`.\n- The 11 bulk-action edits were applied by hand across 6 files, and the build then passed.\n\n**3. Wording.** The dry run (no `--write`) prints \"Applied N mechanical change(s)\". The `--write` run prints \"Applied\" above its \"Wrote 0 of N\".\n\n## Expected\n\n1. `--write` follows the template's `exportsOf(…)` wiring (and a stack built by `defineStack`/`composeStacks` helpers wherever their inputs resolve to module exports) to the source files, and writes the edits it can prove there. At minimum it must do this for the stock `create-objectstack` template: the path the error message sends every user down.\n2. If a wiring cannot be followed, the first line of the output says so: \"0 of N written — your stack is built by X; apply these by hand\", with the file and line of each edit.\n3. The dry run says \"Would apply N\" (or \"N to apply\"), never \"Applied\".\n\n## Reader\n\nThe domain:cli lane dev who owns `os migrate meta`'s source writer (the `not written [helper]` path; see #38319 for the helper diagnostics landed earlier). Acceptance pins:\n- the scaffold reproduction above writes 3 of 3 with the template's own `exportsOf` wiring;\n- a `composeStacks` / helper-built fixture shaped like HotCRM's writes its provable edits, or names each edit's file and line;\n- a dry-run output test that never prints \"Applied\".\n\n## Dedupe\n\nSearches (open and closed):\n- `\"migrate meta\" exportsOf` → 0 cards;\n- `\"migrate meta\" \"not written\"` → 2 closed: #38319 and its twin #38320, diagnostics wording for the helper case and not the write itself;\n- `\"migrate meta\" composeStacks` → #22289, closed, a load refusal on composeStacks, a different mechanism.\n\nNo open card covers it. Related and closed: #22256 (`--write` skips conversions the load already applied), #22144 (published skills overstating what `--write` strips).\n\nRelated: #38550 (the retirement that sends users here), #38847 cell U, #38830 Migration, and the sibling card on prerelease starting points filed in the same pass."

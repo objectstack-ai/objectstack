@@ -1,0 +1,32 @@
+{
+  "number": 39104,
+  "kind": "issue",
+  "title": "flow expressions: a Timestamp minus date-text whose left operand is not a direct call (a ternary, a sum, an index) publishes clean and faults on every row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T08:49:10Z",
+  "updated_at": "2026-12-02T09:04:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39104",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the contract review of PR #39072 (record 7339916410, ③ \"item 3\"), widening the #38959 dev's item-3 disposition. ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：流程表达式里\"当前时间减去一个存成文本的日期字段\"，只有写成 `now() - 字段` 才能正常算；写成三元、加法或下标形式（如 `(条件 ? now() : today()) - 字段`）时，发布检查不报，运行时每一行都会出错。\n- 用户看到的：流程发布成功，运行到这个表达式时失败。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured\n\n- On PR #39072's merge base and head alike, `validateExpression` reports these clean, and each faults on every row because there is no overload for Timestamp minus text:\n  - `(status == 'open' ? now() : today()) - record.picked_up_at > duration('1h')`\n  - `(now() + duration('1h')) - record.picked_up_at > duration('1h')`\n  - `[now()][0] - record.picked_up_at > duration('1h')`\n- `now() - record.picked_up_at > duration('1h')` is also clean, and it evaluates.\n- Mechanism (read): the evaluator coerces date text against a Timestamp only when the left operand is a direct call, and the check does not model that limit. #38959's item 3 recorded the nullable-ternary case (`dyn()`) as accepted fail-open. The review shows the shape is wider: no `null` and no `dyn` are needed.\n\n## Expected\n\nEither the evaluator's coercion looks through any Timestamp-typed left operand, so all four spellings evaluate, or the check refuses the spellings the evaluator cannot answer. Pin each spelling, and state which side the fix lands on.\n\nDedupe: searched `Timestamp minus text`, `date-text coercion ternary`, `now() minus date text`. Only #38959 is related (item 3, recorded as accepted fail-open for the `dyn()` case).\n\nGrading: area:workflow · Bug · Suggested-grade: p2 · reach: measured at `validateExpression` and the evaluator."
+}

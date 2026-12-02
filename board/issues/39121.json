@@ -1,0 +1,32 @@
+{
+  "number": 39121,
+  "kind": "issue",
+  "title": "Approvals: an approval step in a child run of an already-failed parent run still opens a request",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T10:31:51Z",
+  "updated_at": "2026-12-02T11:05:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39121",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ\n\n**Follow-up from #38985 phase 2 (PR #39064),** escalated by contract review 7338436183 (③, \"an approval step inside a child run of a parent that already failed … escalated to the seat for a follow-up card\") and routed by seat ruling 7338495013.\n\n## What happens\n\nPR #39064 makes an approval step refuse to open a request when **its own run** has already ended and has logged a step after that end (a late fan-out branch). The check reads `$runId`, the step's own run. A step inside a **child run** (a `subflow` body or a `map` item) whose **parent** run has already failed reads the child's run, which is live or has no entry, so the step opens a request as it did before #39064: the approver is notified and the record goes `pending` for a run tree that can never resume, until the dead-run sweep recalls it (every 5 minutes by default, never on a host with no job service).\n\nThe shape: a parent flow fans out; one branch fails and ends the parent run; another branch is inside a `subflow` (or `map`) whose child run reaches an approval step after that.\n\n## Status\n\n- **Derived by reading, not measured.** No cell covers it. The first step is a measurement on the real engine (the #39064 test file `approval-node-ended-run-38985.test.ts` has the harness).\n- Fail-open today: no wrong refusal and no new outcome versus `main`; the cost is the orphan request and notice until the sweep, the same class #38985 closed for top-level runs.\n- A fix would read the root run (`automation.rootRunOf(context)`, already passed to `abandonAtRefusedStep` since #39064) as well as the step's own run.\n\n## Rulings that govern\n\n- 7329430078 (maintainer): a failed fan-out ends abandoned, never approved.\n- 7338495013 / 7338562363 (seat): the refusal puts the record back to `recalled` on every object, through `abandonAtRefusedStep`.\n\nCited record: 7338436183. Related: N7 in 7342528286 (a parent that routes a child's failure down a `fault` edge and goes on)."
+}

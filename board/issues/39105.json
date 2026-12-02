@@ -1,0 +1,32 @@
+{
+  "number": 39105,
+  "kind": "issue",
+  "title": "flow condition checks: residual verdict gaps left by #38959 — a literal-element macro, the optional index, and mixed date arithmetic",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T08:49:37Z",
+  "updated_at": "2026-12-02T12:04:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39105",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (product defects with a named landing point and measured reproductions; one mechanism family, so one card) · Source: fleet — the contract review of PR #39072 (record 7339916410, nits N1 and N5). ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：#38959 修完后，流程条件检查还剩几处判错：一处会误拒能正常运行的写法，几处该报错的只给警告或报错名称不准。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured (at PR #39072's head)\n\n1. `['2026-01-01'].exists(x, due_date > x)` is refused `type-mismatch-run-fails`, yet it evaluates. The element substitution loses the literal's type. This is an over-refusal.\n2. `record[?'title'].orValue('') > 5` is newly judged, but the verdict names no field, and it is only a warning on the `unproven` arm.\n3. `title > 5 && due_date + copies > 5` stays a warning: the date part alone is unjudged.\n4. `title > 5 && due_date + 1 > 5` takes `date-text-arithmetic-run-may-fail`, where the date part alone takes `date-arithmetic-run-may-fail`.\n\n## Expected\n\nItem 1 is clean, because it evaluates. Items 2–4 take the verdict and the field name their member or standalone spelling takes. Pin each one.\n\nDedupe: #38959 / PR #39072 (the parent; these are its review's residuals); #39099 (a date ordered against a number) is a different shape.\n\nGrading: area:workflow · Bug · Suggested-grade: p3 · reach: measured at `validateExpression`."
+}

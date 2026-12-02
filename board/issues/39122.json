@@ -1,0 +1,32 @@
+{
+  "number": 39122,
+  "kind": "issue",
+  "title": "Approvals: on more than one replica, an approval step can refuse a live restored run (terminal ring entry outranks the restore)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T10:32:26Z",
+  "updated_at": "2026-12-02T11:05:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39122",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ\n\n**Follow-up from #38985 phase 2 (PR #39064),** nit N1 of contract review 7338436183, routed by seat ruling 7338495013.\n\n## What happens\n\nSince PR #39064 an approval step refuses to open a request when `getRun` answers a terminal status **and** a step logged after the run's `completedAt`. One read can refuse a **live restored** run, and it takes three things at once:\n\n1. more than one replica;\n2. a stranded run whose failed resume was itself a fan-out with a late step;\n3. the restore taken on a different replica than the one that ran that resume.\n\nOn the replica that ran the resume, the in-memory ring's last entry for the run is the terminal one; `getRun` answers it without asking the store, and that entry's step array kept growing with the late branch. So after the restore on another replica, the resume landing on this one reads \"ended, with a late step\" and refuses.\n\n## Root cause\n\nThe engine's rule that a terminal ring entry is never outranked (`packages/services/service-automation`), outside #39064's diff. It already misreads such a run for every other reader of `getRun`, not only the approval step.\n\n## Status\n\n- **Derived by reading, not measured.** No cell covers it; a measurement needs a two-replica harness (or two engine instances over one store).\n- Single-replica restored continuations are pinned green in #39064 (`restored-approval-continuation.test.ts` PIN 7/8, `stranded-resubmit-second-door.test.ts` A/C).\n\nCited record: 7338436183 (N1)."
+}

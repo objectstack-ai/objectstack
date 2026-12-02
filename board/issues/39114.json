@@ -1,0 +1,31 @@
+{
+  "number": 39114,
+  "kind": "issue",
+  "title": "plugin-email: a log-only transport's send is recorded as sys_email status 'sent' though nothing is delivered",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "pm:dispatched"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T10:06:11Z",
+  "updated_at": "2026-12-02T14:11:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39114",
+  "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ③: cross-repo rule 1. Item 4 of objectstack-ai/cloud#4306, which was filed on the maintainer's 「立卡处理」, is framework code. The cloud dev report 7341923226 on cloud#4306 measured it, read on code at objectstack `main` `7341b89b`.\n\n## 维护者速读\n\n- **问题**：邮件服务用「只写日志、不发信」的通道（默认的日志通道）时，`sys_email` 仍把状态记成「已发送」(`sent`)。运维看日志会以为邮件已送达，实际一封也没发出去。\n- **改法**：日志通道单独记一个状态，或者加一个「是否真的投递」的标记。这会给 spec 的状态词表加一个值（属于扩大），写法需要定。\n- **要你做什么**：定状态的写法，比如新增 `logged`，或加 `delivered: false`。\n\n## Where\n\n- `packages/plugins/plugin-email/src/email-service.ts` around :1483: `deliverNormalized` sets `EmailDeliveryStatus` `'sent'` after any transport `send()` that does not throw.\n- `LogTransport.send` (around :651) answers `logged` and delivers nothing.\n- `packages/spec/src/contracts/email-service.ts` around :158: `EmailDeliveryStatus = 'queued' | 'sent' | 'failed'` has no log-only value.\n- Seam: `spec:EmailDeliveryStatus` to `runtime:EmailService.deliverNormalized`.\n\n## Acceptance\n\n- A send through the log-only transport is recorded with a status, or a flag, that does not read as delivered.\n- Consumers that count `sent` (Setup mail log, cloud's mail views) are checked.\n- A test covers it.\n\nClause-②: yes (widens the `EmailDeliveryStatus` vocabulary)\n\nDedupe: objectstack `LogTransport sent status` 0."
+}

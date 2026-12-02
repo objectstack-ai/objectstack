@@ -1,0 +1,34 @@
+{
+  "number": 39101,
+  "kind": "issue",
+  "title": "老软件包视图里的表单被新框架拒收：HotCRM 6.x/7.0 等已发布版本读不了（挡云端升级）",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T08:35:25Z",
+  "updated_at": "2026-12-02T14:22:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39101",
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud pin round objectstack-ai/cloud#5359 (epic objectstack-ai/cloud#5304, in-app build restart, phase 2), draft PR objectstack-ai/cloud#5362 at pin `78148226`.\n\nGrade: p1 — a blocker carries at least the grade of what it blocks (maintainer ruling 2026-12-01): it blocks the p1 cloud pin round that carries the in-app build fixes (#38984, #38965, #38966, #38983) to staging and the epic's acceptance run 2.\n\n## 维护者速读\n\n- **问题**：#38957 把「视图里的表单」改成墓碑后，框架读老软件包时直接拒收。HotCRM 6.x / 7.0 这类老包里的视图还带表单，升级后云端读不了这些已发布的版本，装了它们的环境开机也可能被拒。\n- **影响**：云端框架版本升不上去，搭建修复进不了 staging；升上去则老版 HotCRM 不可读。\n- **建议**：框架读老包时把视图里的表单按投影读入或转换，不要求老包重发。\n- **不修会怎样**：云端只能停在旧框架版本，或者让老包失效。\n\n## Evidence\n\nAt objectstack `78148226` (contains PR #38957, `feat(spec)!: a view holds lists only`):\n\n- core's strict parse (`resolveArtifactPackageEntries`, the `ViewSchema` tombstone) refuses a package artifact whose body still has a view `form` / `formViews`: `manifest.views.0.form: \\`view.form\\` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)`, code `INVALID_ARTIFACT_PACKAGE_ENTRY`. This covers protocol 18 bodies and `19.0.0-next.2` bodies.\n- The artifact door deliberately does not replay that move: `packages/metadata-core/src/artifact-forward-conversion.ts` `TYPE_MOVES_NOT_REPLAYED_HERE`, whose comment says an installed package keeps its forms in `views[]`, read through the projection. The two contradict each other.\n- Real producer: HotCRM 6.7.0 artifacts (`lead.view.ts` `formViews.web_to_lead`, public `/forms/contact-us`; `case.view.ts` `formViews`), published under `^18.6.0`.\n- Cloud reach, measured: `packages/service-cloud/test/stored-version-forward-conversion.test.ts` (13 tests) and `test/artifact-composed-install.test.ts` (1 test) go red at the new pin; `readStoredVersion` answers `readable: false` for a `^18.6.0` body and a `^19.0.0-next.2` body that carry a view form, so the marketplace serves nothing and the hosted upgrade check answers `installed_record_unreadable`.\n- Not measured: the framework's registration door (objectql `plugin.ts` ~1019–1022) calls the same parse, so an environment booting such an installed artifact is probably refused too (read from code).\n\n## Wanted\n\nFor a pre-19 (and `19.0.0-next.*` before the tombstone) artifact body, a view-held form is read the way the conversion comment promises (through the projection, or replayed to form items at the artifact door), so stored artifacts stay readable without a republish. A test pins a protocol-18 artifact with `formViews` resolving.\n\nPremise re-check: in objectstack, `grep -n \"TYPE_MOVES_NOT_REPLAYED_HERE\" packages/metadata-core/src/artifact-forward-conversion.ts` still hits, and cloud#5362's service-cloud suite still shows the 14 reds."
+}
