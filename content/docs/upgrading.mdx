@@ -313,6 +313,30 @@ It reads **your source** and no database. (Its sibling,
 `os migrate meta --stored`, does the opposite — it rewrites one deployment's
 stored metadata rows and reads no config. The two are mutually exclusive.)
 
+### The stored half
+
+Run `os migrate meta --stored` with the new release's CLI
+against each deployment's database, a dry run first, then `--apply` (with
+`--yes` where no terminal answers its prompt). From the first 19 release after
+`19.0.0-next.3`, the pass judges every stored row it reads the way the runtime
+serves it, and is red while any row would be served invalid: it lists each
+such row with its fix, says the run is not clean until each is fixed, and
+exits `1`:
+
+```text
+✗ 1 row(s) are served INVALID by the runtime on protocol 19.0.0 (it registers them marked invalid and its reads badge them with _diagnostics):
+  • view/lead_grid [env-wide, package=app.crm] id=r_7 — list.bulkActions: …
+      fix: correct the row (sys_metadata id r_7) at the site named and save it again — in Studio, or with PUT /api/v1/meta/view/lead_grid carrying the corrected body — or delete it by name through the metadata API once nothing needs it. Re-run this pass to confirm (protocol 19.0.0).
+```
+
+A Studio-saved list view whose `list` still carries `bulkActions` is judged
+with the actions the deployment declares. Where those actions already carry
+the `selection` location, `--apply` rewrites the row without `bulkActions`.
+Where they do not yet, the row is left as stored, and its TODO names the
+actions and the two fixes: add `'selection'` to their `locations` in the
+package source and deploy it, then re-run the pass, which then rewrites the
+row; or re-save the view without `bulkActions`.
+
 ### What it does not do — read the output
 
 <Callout type="warn">

@@ -57,8 +57,9 @@ the same 102 among those changesets at `6eb23c87`.
 - **Protocol 19.** `PROTOCOL_VERSION` reads `'19.0.0'`, so a runtime from this
   line refuses a manifest whose `engines.protocol` admits 18 and not 19
   (`'^18'`) with `OS_PROTOCOL_INCOMPATIBLE`, before any of its metadata
-  loads; on `main`, `os validate` and `os build` refuse it too. Registered as
-  `protocol-18-range-refused`, on the protocol-19 step.
+  loads; from the cut after `19.0.0-next.3`, `os validate` and `os build`
+  refuse it too. Registered as `protocol-18-range-refused`, on the protocol-19
+  step.
   [#37314](https://github.com/objectstack-ai/objectstack/pull/37314)
 - **67 translation keys retired from `@object-ui/i18n`.** Keys 18.6.0 shipped
   and no code reads any more are gone from every locale; an override of one
@@ -598,7 +599,9 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
 ## Coming from 18.x
 
 Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
-[18.6.0 checklist](/docs/releases/v18/18-6#upgrade-checklist). Then:
+[18.6.0 checklist](/docs/releases/v18/18-6#upgrade-checklist). Where a step
+says "after `next.3`", it describes `main` on 2026-12-02, which ships in the
+cut that follows `19.0.0-next.3`. Then:
 
 1. **Move every pin together, to one exact `19.0.0-next.N`.** Every
    `@objectstack/*` and `@object-ui/*` dependency, with `@objectstack/skills`
@@ -617,14 +620,14 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    literal to rewrite, so there the command writes nothing and lists the range;
    change it by hand in each package manifest. Until the range admits 19, a 19
    runtime refuses the stack before any of it loads
-   (`OS_PROTOCOL_INCOMPATIBLE`), and on `main` so do `os validate` and
+   (`OS_PROTOCOL_INCOMPATIBLE`), and after `next.3` so do `os validate` and
    `os build`, naming `os migrate meta --from 18`; `19.0.0-next.3`'s
    `os validate` and `os build` still pass `'^18'` with a warning.
 
    On `19.0.0-next.3`, `--write` does not follow the `exportsOf(…)` call that
    every `create-objectstack` project wires its collections through, so it
    writes none of such a project's edits and lists each as
-   `not written [helper]`: make them by hand from that list. On `main` it
+   `not written [helper]`: make them by hand from that list. After `next.3` it
    follows that wiring, writes what stands on its own when part of the write
    cannot be made, says `Wrote N of M mechanical change(s)`, and exits `1`
    while it leaves a change or the range for you.
@@ -649,7 +652,7 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    Modify All entry. That moves the matrix, so `os build` stops on
    "Access matrix drift" (`os validate` does not run this gate). Run
    `os build --update-access-matrix`, then review and commit the matrix
-   diff, the review of who can do what. On `main`, `os migrate meta`
+   diff, the review of who can do what. After `next.3`, `os migrate meta`
    lists this drift and prints the same step.
 5. **Remove overrides of the retired translation keys.** An i18next resource
    or Studio catalogue that overrides one of the 67 keys in
@@ -679,6 +682,17 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    Packages or from an app.
    [#37166](https://github.com/objectstack-ai/objectstack/pull/37166),
    [#38318](https://github.com/objectstack-ai/objectstack/pull/38318)
+9. **Check each deployment's stored metadata.** Studio-saved rows are not
+   your sources: run `os migrate meta --stored` with the 19 CLI against the
+   deployment's database, then `--apply`. A stored list view that still
+   carries `bulkActions` is served invalid on 19 until it is rewritten or
+   re-saved without it. On `19.0.0-next.3` the pass tells such a view its
+   actions are "not declared as an action of that object" and stays green;
+   after `next.3` it judges the view with the actions the deployment declares,
+   rewrites it on `--apply` where those actions already carry `selection`,
+   and exits `1` while any stored row would be served invalid, naming the row
+   and its fix ([the stored half](/docs/upgrading#the-stored-half)).
+   [#39136](https://github.com/objectstack-ai/objectstack/pull/39136)
 
 <Callout type="warn">
 **Compiled from the changesets, then walked once.** These steps were compiled
@@ -686,7 +700,7 @@ from the changesets and walked on 2026-12-01 from 18.6.0 to `19.0.0-next.3`,
 over two apps: a blank app given data and Studio customizations, and the
 18.6.0 showcase. Both reached a working 19 with their data and
 customizations, but only after edits this page did not name then; steps 2, 4,
-7 and 8 now carry them. The walk has not been repeated against `main`.
+7, 8 and 9 now carry them. The walk has not been repeated after `next.3`.
 </Callout>
 
 ## How a breaking change lands on this line
