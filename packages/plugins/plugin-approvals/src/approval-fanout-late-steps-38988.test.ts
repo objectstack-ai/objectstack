@@ -140,6 +140,12 @@ const FLOWS = [
   flow('reject_audit', [step('first', 'approver'), mark('notify'), mark('audit'), step('second', 'approver2'), step('third', 'approver2')],
     [edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'audit', 'approve'), edge('first', 'notify', 'reject'),
       edge('notify', 'audit'), edge('audit', 'end'), ...decided('second', 'third'), edge('third', 'end', 'approve'), edge('third', 'end', 'reject')]),
+  // A fan-out whose edges carry labels the node never routes by: `fork` is no
+  // decision and no approval step, so the engine runs both. `note` fails on its
+  // way to the end; `late`, on its way to the second step, is still running.
+  flow('labelled_fork', [step('first', 'approver'), mark('fork'), mark('note'), mark('late'), step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+      edge('fork', 'note', 'notice'), edge('fork', 'late', 'go'), edge('note', 'end'), edge('late', 'second'), ...decided('second', 'end')]),
   // A control: the first step's reject edge reaches `fork`, which fans out
   // to a refusing end and to `late` (on its way to a second step). The run is
   // refused while the branch through `late` was never seen through: an
@@ -461,6 +467,28 @@ describe('[#38988] a fan-out where one branch fails: abandoned, never approved',
       expect((await requestsOn(id)).length).toBe(1);
       const lines = (await timeline(String(first.id))).map((a) => String(a[2] ?? ''));
       expect(lines.some((l) => /did not go on/.test(l)), `${id}: no put-back line`).toBe(false);
+    }
+  });
+
+  it('labels on the edges of a node that routes by none: the engine runs them together, and the branch still running is open', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('note', async () => { await sleep(30); throw new Error('note failed'); });
+    h.during.set('late', async () => { await sleep(150); throw new Error('late failed'); });
+
+    await start('labelled_fork', 'crm_invoice', 'i_lab_rec');
+    await withoutDoor(() => settle(decide('i_lab_rec', 'approve', 'approver')));
+    const rec = await settled('i_lab_rec', 'late');
+    expect(rec.run.status).toBe('failed');
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    await start('labelled_fork', 'crm_invoice', 'i_lab_door');
+    await settle(decide('i_lab_door', 'approve', 'approver'));
+    const door = await settled('i_lab_door', 'late');
+
+    for (const [id, first] of [['i_lab_door', door.first], ['i_lab_rec', rec.first]] as const) {
+      expect(await field('crm_invoice', id), id).toBe('recalled');
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+      expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the open branch is named`).toMatch(/its branch at node 'late'/);
     }
   });
 
