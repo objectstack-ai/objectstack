@@ -4060,6 +4060,7 @@ const ja = {
     accountMenu: 'アカウントメニュー',
     profile: "プロフィール",
     connectAiAssistant: "AI アシスタントを接続",
+    setup: "システム設定",
     logout: "ログアウト",
     preferences: "設定",
     theme: "テーマ",
