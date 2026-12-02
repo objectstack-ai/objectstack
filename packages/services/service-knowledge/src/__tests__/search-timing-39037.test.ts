@@ -33,14 +33,14 @@ const REBUILD = Object.assign(new Error("Knowledge source 's1' needs a rebuild."
 });
 
 /** The fake clock every `performance.now()` of a test reads; a step of work advances it. */
-let clock = 0;
+const clock = { now: 0 };
 const advance = (ms: number): void => {
-  clock += ms;
+  clock.now += ms;
 };
 
 beforeEach(() => {
-  clock = 1_000;
-  vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  clock.now = 1_000;
+  vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
 });
 
 afterEach(() => {
@@ -111,29 +111,32 @@ function store(id: string, opts: StoreOptions = {}): IKnowledgeAdapter {
 }
 
 /**
- * A data engine double: the caller may read the first two records. The read
- * of readable ids takes 2 on the clock, the re-check of hits 3.
+ * A data engine double over the records the caller may read (the first two):
+ * it filters by the `where` it is handed (a value, or `{ $in }`), then holds
+ * the caller's `limit`. A re-check of hits (`id $in`) takes 3 on the clock,
+ * any other read (the caller's readable ids) 2.
  */
-function engine(): IDataEngine {
+function engine(step: (ms: number) => void): IDataEngine {
+  const readable: Array<Record<string, unknown>> = RECORD_IDS.slice(0, 2).map((id) => ({ id, body: 'x' }));
   return {
-    find: async (_object: string, query: { where?: { id?: { $in?: string[] } }; fields?: string[]; limit?: number }) => {
-      const readable = RECORD_IDS.slice(0, 2);
-      if (query?.where?.id?.$in) {
-        advance(3);
-        return query.where.id.$in.filter((id) => readable.includes(id)).map((id) => ({ id, body: 'x' }));
-      }
-      if (query?.fields?.length === 1 && query.fields[0] === 'id') {
-        advance(2);
-        return readable.map((id) => ({ id }));
-      }
-      return [];
+    find: async (_object: string, query: { where?: Record<string, unknown>; limit?: number }) => {
+      const where = query?.where ?? {};
+      step('id' in where ? 3 : 2);
+      const matched = readable.filter((row) =>
+        Object.entries(where).every(([key, value]) => {
+          const among = (value as { $in?: unknown[] } | null)?.$in;
+          return Array.isArray(among) ? among.includes(row[key]) : row[key] === value;
+        }),
+      );
+      const page = typeof query?.limit === 'number' ? matched.slice(0, query.limit) : matched;
+      return page;
     },
   } as unknown as IDataEngine;
 }
 
 function setup(adapters: IKnowledgeAdapter[], sources: KnowledgeSource[], withEngine = true) {
   const logger = { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() };
-  const svc = new KnowledgeService({ logger: logger as never, ...(withEngine ? { dataEngine: engine() } : {}) });
+  const svc = new KnowledgeService({ logger: logger as never, ...(withEngine ? { dataEngine: engine(advance) } : {}) });
   for (const a of adapters) svc.registerAdapter(a.id, a);
   for (const s of sources) svc.registerSource(s);
   return { svc, logger };

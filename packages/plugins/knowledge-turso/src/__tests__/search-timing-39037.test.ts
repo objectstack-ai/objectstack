@@ -63,16 +63,21 @@ function gatedClient() {
   return { client, state };
 }
 
+/** A data engine double for the service's walk and reads: each `where` key a value, `{ $in }` or `{ $gt }`, then the caller's `limit`. */
 function engine(rows: Array<Record<string, unknown>>): IDataEngine {
+  const holds = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
+    Object.entries(where).every(([key, value]) => {
+      const op = value !== null && typeof value === 'object' ? (value as { $in?: unknown[]; $gt?: unknown }) : undefined;
+      if (op === undefined) return row[key] === value;
+      if (op.$in !== undefined) return op.$in.map(String).includes(String(row[key]));
+      if (op.$gt !== undefined) return String(row[key]) > String(op.$gt);
+      return false;
+    });
   return {
     find: async (_object: string, query: { where?: Record<string, unknown>; limit?: number }) => {
-      const where = query?.where ?? {};
-      const byId = (where.id as { $in?: unknown[]; $gt?: unknown } | undefined) ?? {};
-      return rows
-        .filter((r) => (byId.$in === undefined || byId.$in.map(String).includes(String(r.id))))
-        .filter((r) => (byId.$gt === undefined || String(r.id) > String(byId.$gt)))
-        .slice(0, typeof query?.limit === 'number' ? query.limit : undefined)
-        .map((r) => ({ ...r }));
+      const matched = rows.filter((r) => holds(r, query?.where ?? {}));
+      const page = typeof query?.limit === 'number' ? matched.slice(0, query.limit) : matched;
+      return page.map((r) => ({ ...r }));
     },
     count: async () => rows.length,
   } as unknown as IDataEngine;

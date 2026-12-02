@@ -221,8 +221,9 @@ export async function timedSearch<T extends { hits: readonly unknown[]; refused:
         permission_recheck: record.ms.permission_recheck === null ? null : rounded(record.ms.permission_recheck),
       },
     };
-    const log = hosted() ? logger?.info : logger?.debug;
-    log?.call(logger, SEARCH_TIMING_MESSAGE, { [SEARCH_TIMING_FIELD]: line });
+    const meta = { [SEARCH_TIMING_FIELD]: line };
+    if (hosted()) logger?.info?.(SEARCH_TIMING_MESSAGE, meta);
+    else logger?.debug?.(SEARCH_TIMING_MESSAGE, meta);
   }
 }
 
