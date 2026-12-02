@@ -300,12 +300,12 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "대기열",
     description: "배정되지 않은 레코드가 그중 한 사람이 가져갈 때까지 대기하는, 이름이 있는 사람들의 그룹입니다.",
     fields: {
-      name: {
-        label: "이름",
-        help: "대기열이 쓰이는 모든 곳(레코드, 배정 규칙, 승인, 공유 규칙)에서 이 대기열을 식별합니다. 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다."
-      },
       label: {
         label: "표시 이름"
+      },
+      name: {
+        label: "API 이름",
+        help: "대기열이 쓰이는 모든 곳(레코드, 배정 규칙, 승인, 공유 규칙)에서 이 대기열을 식별합니다. 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다."
       },
       description: {
         label: "설명"
@@ -314,6 +314,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "전체"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "API 이름은 영문 소문자로 시작하고 영문 소문자, 숫자, 밑줄만 쓸 수 있습니다(예: after_sales). 레코드, 배정 규칙, 승인, 공유 규칙은 이 이름으로 대기열을 참조합니다."
       }
     }
   },

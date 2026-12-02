@@ -50,6 +50,8 @@ import {
 } from './metadata-client';
 import type { AnalyticsResult, DatasetSelection } from '@objectstack/spec/contracts';
 import type {
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
   DataSource,
   RecordFieldAccess,
   RecordPagePayload,
@@ -8501,6 +8503,28 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const oldest = this.prefetchedRecordPages.keys().next().value as string;
       this.prefetchedRecordPages.delete(oldest);
     }
+  }
+
+  /**
+   * One page of the comment threads on the records a list filter selects
+   * (objectstack#39085): `POST /api/v1/comments/threads/query` through the
+   * client's `comments.queryThreads`. The filter is normalised exactly as
+   * `find` normalises its `$filter` (`translateFilterToAST`: a view rule
+   * list, any-of groups, the object form), so one stored filter means the
+   * same records on both reads; an empty one is no filter, and so is a bare
+   * string, number or boolean, as on `find`'s read. One it refuses throws
+   * before any request, as `find` does: `FilterOperatorError` for an operator
+   * it does not know, `MalformedFilterError` for a rule entry it cannot read
+   * (both `INVALID_FILTER`, `400`). The answer comes back as the route gave it; every refusal
+   * and failure is thrown, so the caller can tell a server that does not
+   * mount the route (`404`, `501`) and a filter it cannot lower (`400`) from
+   * a refused (`401` / `403`) or failed read.
+   */
+  async queryCommentThreads(request: CommentThreadsQueryRequest): Promise<CommentThreadsQueryResponse> {
+    const { filter, ...rest } = request;
+    const lowered = filter === undefined ? undefined : translateFilterToAST(filter);
+    await this.connect();
+    return this.client.comments.queryThreads(lowered === undefined ? rest : { ...rest, filter: lowered });
   }
 
   /** The one round trip behind {@link getRecordPage}, unshared. */

@@ -1,7 +1,14 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import type { IEmailService, SendEmailInput, SendTemplateInput } from './email-service';
+import type {
+  EmailDeliveryStatus,
+  IEmailService,
+  SendEmailInput,
+  SendEmailResult,
+  SendTemplateInput,
+  TransportSendResult,
+} from './email-service';
 
 /**
  * Commit b706af987 (Decision 2 of #11303) — `SendEmailInput` is widened with an
@@ -147,5 +154,37 @@ describe('Email Service Contract — getDefaultFrom (optional configured-sender 
     const noAddress: Member = () => ({ name: 'Acme' });
     expect(typeof wrongType).toBe('function');
     expect(typeof noAddress).toBe('function');
+  });
+});
+
+/**
+ * The `logged` widening: a log-only transport's send is recorded as `logged`,
+ * not `sent`. Two contract facts pinned here:
+ *  - `EmailDeliveryStatus` carries `logged` beside the three it had, and a
+ *    `SendEmailResult` may answer it;
+ *  - `TransportSendResult.outcome` is optional and closed to `'logged'`: a
+ *    transport that answers nothing keeps compiling (its sends read `sent`),
+ *    and no other word is accepted there.
+ */
+describe('Email Service Contract — the logged status', () => {
+  it('EmailDeliveryStatus carries logged, and a SendEmailResult may answer it', () => {
+    const statuses: EmailDeliveryStatus[] = ['queued', 'sent', 'logged', 'failed'];
+    const logged: SendEmailResult = { id: 'e1', status: 'logged', messageId: '<dev-1@objectstack.local>' };
+    expect(statuses).toContain(logged.status);
+
+    // @ts-expect-error `delivered` is not a delivery status
+    const wrong: EmailDeliveryStatus = 'delivered';
+    expect(wrong).toBe('delivered');
+  });
+
+  it('TransportSendResult.outcome is optional and accepts only logged', () => {
+    const real: TransportSendResult = { messageId: '<m@x>' };
+    const logOnly: TransportSendResult = { messageId: '<dev-1@objectstack.local>', outcome: 'logged' };
+    expect(real.outcome).toBeUndefined();
+    expect(logOnly.outcome).toBe('logged');
+
+    // @ts-expect-error a real delivery answers no outcome; `sent` is not one
+    const sent: TransportSendResult = { messageId: '<m@x>', outcome: 'sent' };
+    expect(sent.messageId).toBe('<m@x>');
   });
 });

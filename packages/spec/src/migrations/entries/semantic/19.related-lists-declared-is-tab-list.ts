@@ -43,4 +43,5 @@ export const entry: SemanticMigration = {
     + 'listed related lists and built-in tabs in the listed order, then (if unlisted) approvals when the '
     + 'record has requests and the activity stream last; an object that declares no relatedLists shows '
     + 'the same tabs as before.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

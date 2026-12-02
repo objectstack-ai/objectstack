@@ -101,6 +101,7 @@ import type { HttpProtocolContext } from './http-dispatcher.js';
 // The ONE admitted sequence every action door shares; `invokeBusinessAction`
 // below is its MCP door (posture `ai`).
 import { addressedUnknownNameRefusal, refusalOfThrown, refuseDispatchToDisabledObject, runResolvedAction, type ActionRefusal } from './action-dispatch.js';
+import { apiActionAttachmentTooLargeError, isRelayableAttachmentAnswer, readForwardAttachment, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import { admittingCredentialKind, type AdmittingCredentialKind } from './security/admitting-credential.js';
 import {
     ENVIRONMENT_ACTION_COORDINATE,
@@ -2108,10 +2109,11 @@ export function apiActionOAuthForwardRefusal(action: any, target: string, door: 
 export type ApiActionForwardAnswer = {
     status: number;
     /**
-     * The target's JSON body (`null` for an empty one). A 2xx answer that is
-     * not JSON is turned into the door's own 502 refusal before it gets here
-     * (see {@link forwardApiAction}); a non-2xx non-JSON answer carries its
-     * text as `{ raw }` so the refusal can quote it.
+     * The target's JSON body (`null` for an empty one, and for a relayed
+     * {@link attachment}). A 2xx answer that is not JSON is turned into the
+     * door's own 502 refusal before it gets here (see {@link forwardApiAction});
+     * a non-2xx non-JSON answer carries its text as `{ raw }` so the refusal
+     * can quote it.
      */
     body: any;
     /**
@@ -2119,6 +2121,12 @@ export type ApiActionForwardAnswer = {
      * `set-cookie` is a `string[]` — one line per cookie, never comma-joined.
      */
     headers: Record<string, string | string[]>;
+    /**
+     * [#38894] The target's 2xx `Content-Disposition: attachment` answer, byte
+     * for byte, when the door asked for files (`relayAttachment`). Absent on
+     * every other answer.
+     */
+    attachment?: ApiActionAttachmentAnswer;
 };
 
 /**
@@ -2187,12 +2195,15 @@ export function apiActionForwardUnavailableError(
  * The 502 for a target that answered 2xx with something other than JSON (a
  * file, HTML, a stream): the door's answer is a JSON envelope and the console's
  * direct fetch read such a body as `{}` — a silent loss this door refuses by name.
+ * [#38894] The REST door relays one such answer instead, a non-JSON file
+ * sent as `Content-Disposition: attachment` (`./action-forward-attachment.ts`).
  */
 export function apiActionNonJsonAnswerError(actionName: string, status: number, contentType: string | null): string {
     return (
         `Action '${actionName}' — its target answered HTTP ${status} with ` +
         `${contentType ? `content-type '${contentType}'` : 'no content-type'}, not JSON. The action doors relay JSON ` +
-        `answers only; a target that serves a file or a page is not a \`type: 'api'\` action this door can carry.`
+        `answers, and the REST door also a file the target sends with \`Content-Disposition: attachment\`; a ` +
+        `target that serves any other body or a page is not a \`type: 'api'\` action these doors can carry.`
     );
 }
 
@@ -2264,10 +2275,19 @@ export function apiActionForwardLoopError(action: any, mark: string): string {
  * headers a target like `/admin/impersonate-user` emits — `set-auth-token` /
  * `set-admin-session-token` (the bearer lane) and `Set-Cookie` (the cookie
  * lane). Everything else about the answer stays the target's business. A 2xx
- * answer that is not JSON is refused as 502 here: this door answers JSON
+ * answer that is not JSON is refused as 502 here: the doors answer JSON
  * envelopes (the console's direct fetch read such an answer as `{}`, which
- * is a silent loss, not a result), and a declaration whose target streams a
- * file is not an action this door can carry.
+ * is a silent loss, not a result).
+ *
+ * [#38894, ruling A] One 2xx non-JSON answer is carried: a file the target
+ * sent as `Content-Disposition: attachment` under a `Content-Type` that is
+ * not JSON, with a body (not `204` / `205`), when the door asks for files
+ * (`answers.relayAttachment`, the REST door only). It comes back as
+ * `attachment`, byte for byte, under the size bound of
+ * `./action-forward-attachment.ts`, which also says what is kept of its
+ * headers. A JSON answer keeps the JSON path whatever its disposition. Every
+ * other 2xx non-JSON answer, and every non-JSON answer at a door that does
+ * not ask (MCP, the host door), is the 502 as before.
  */
 export async function forwardApiAction(
     inject: (url: string, init: RequestInit) => Promise<Response>,
@@ -2275,6 +2295,7 @@ export async function forwardApiAction(
     req: ApiActionRequest,
     mark: { objectName: string; actionName: string; target?: string; recordId?: string },
     routing?: { environmentId?: string },
+    answers?: { relayAttachment?: boolean },
 ): Promise<ApiActionForwardAnswer> {
     // A caller whose credential the target's door cannot read (the table,
     // {@link API_FORWARD_DOOR_ACCEPTS}) is refused here, before the target is
@@ -2333,6 +2354,27 @@ export async function forwardApiAction(
         )
         : await inject(url, init);
 
+    // [#38894] A non-JSON file the target answered as an attachment, at a
+    // door that carries files: read as bytes, never decoded as text. A JSON
+    // answer and a null-body status keep the JSON path below, as before.
+    if (answers?.relayAttachment === true && isRelayableAttachmentAnswer(res)) {
+        const attachment = await readForwardAttachment(res);
+        if (!attachment) {
+            return {
+                status: 502,
+                body: {
+                    success: false,
+                    error: {
+                        code: standardErrorCodeForHttpStatus(502),
+                        message: apiActionAttachmentTooLargeError(mark.actionName, res.status),
+                    },
+                },
+                headers: {},
+            };
+        }
+        return { status: res.status, body: null, headers: agent ? {} : apiForwardRelayedHeaders(res), attachment };
+    }
+
     const text = await res.text();
     let body: any;
     let isJson = true;
@@ -2359,9 +2401,14 @@ export async function forwardApiAction(
             headers: {},
         };
     }
-    const relayed: Record<string, string | string[]> = {};
     // [ADR-0090 D10 rule 5] Nothing a target mints reaches an agent caller.
-    if (agent) return { status: res.status, body, headers: relayed };
+    if (agent) return { status: res.status, body, headers: {} };
+    return { status: res.status, body, headers: apiForwardRelayedHeaders(res) };
+}
+
+/** The credential-rotation headers a forward relays to a caller that is not an agent. */
+function apiForwardRelayedHeaders(res: Response): Record<string, string | string[]> {
+    const relayed: Record<string, string | string[]> = {};
     for (const name of API_FORWARD_RELAYED_RESPONSE_HEADERS) {
         const value = res.headers.get(name);
         if (value) relayed[name] = value;
@@ -2374,7 +2421,7 @@ export async function forwardApiAction(
     const cookies: string[] =
         typeof (res.headers as any).getSetCookie === 'function' ? (res.headers as any).getSetCookie() : [];
     if (cookies.length > 0) relayed['set-cookie'] = cookies;
-    return { status: res.status, body, headers: relayed };
+    return relayed;
 }
 
 /**

@@ -45,6 +45,7 @@ import type {
   ApprovalRequestRow,
   ApprovalActionRow,
   ApprovalActionAttachment,
+  ApprovalDecisionAdmission,
   ApprovalDecisionInput,
   ApprovalDecisionResult,
   ApprovalRecallInput,
@@ -68,6 +69,7 @@ import type {
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { FlowInnerRefusalSchema } from '@objectstack/spec/api';
 import { RESUME_AUTHORITY_SERVICE } from '@objectstack/spec/contracts';
+import { DecisionAdmissions } from './decision-admission.js';
 import type { IOwnershipQueueService } from '@objectstack/spec/contracts';
 import type { IWorkCalendarService } from '@objectstack/spec/contracts';
 import {
@@ -3388,6 +3390,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** Attach (or replace) the messaging surface used for thread notifications. */
   attachMessaging(messaging: ApprovalMessagingSurface): void {
     this.messaging = messaging;
+  }
+
+  /**
+   * [Ruling record 7344644972, option A] The decision admissions the services
+   * that own approval steps registered ({@link registerDecisionAdmission}),
+   * asked by `decideNode` and `sendBack` before their first write.
+   */
+  private readonly decisionAdmissions = new DecisionAdmissions();
+
+  /**
+   * Attach the check the service that owns a flow's approval steps runs
+   * before any decision on them is recorded (`IApprovalService`'s
+   * `registerDecisionAdmission`; the rules live in `decision-admission.ts`).
+   */
+  registerDecisionAdmission(admission: ApprovalDecisionAdmission): () => void {
+    return this.decisionAdmissions.register(admission);
   }
 
   /**
@@ -8869,6 +8887,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // resume is just as stuck, and catching it here keeps the tally honest.
     await this.assertRunResumable(runId, requestId);
 
+    // [Ruling record 7344644972, option A] The service that owns this step's
+    // flow judges the decision before any of it is written: a refusal answers
+    // 403 with its userMessage and leaves the request pending, its approver
+    // index unchanged and its run parked. Last of the refusals, for every
+    // verb and the override arm alike.
+    await this.decisionAdmissions.admit(raw, {
+      decision: input.decision, actorId: recordedActor(context), viaOverride, comment: input.comment,
+    }, context);
+
     // Audit the decision first so the quorum/per_group tally below sees it.
     await this.engine.insert('sys_approval_action', await this.actionRow(raw, {
       id: uid('aact'), request_id: requestId, organization_id: org,
@@ -10392,6 +10419,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       priorSendBacks = Array.isArray(siblings) ? siblings.length : 0;
     }
+    // [Ruling record 7344644972, option A] As in decideNode: the owning
+    // service judges the send-back before anything is written. Asked as what
+    // this call will record: a `revise`, or — past the revision budget, where
+    // it records a `reject` and resumes the reject edge — a `reject`. The
+    // override does not reach this door, so it is never `viaOverride`.
+    await this.decisionAdmissions.admit(raw, {
+      decision: priorSendBacks >= maxRevisions ? 'reject' : 'revise',
+      actorId: recordedActor(context), viaOverride: false, comment: input.comment,
+    }, context);
 
     // Audit the revise intent first (audit-first, like decideNode) — on the
     // auto-reject path the trail then reads `revise → reject`, preserving

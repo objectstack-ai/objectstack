@@ -43,4 +43,5 @@ export const entry: SemanticMigration = {
     + 'fields.NAME.lookupFilters[N].value.$record that names a structured field. PUT '
     + '/api/v1/meta/object/NAME?mode=draft&package=PKG with each such path pointing at a single-valued scalar field (or '
     + 'one single-valued hop to one) answers 200, and POST /api/v1/packages/PKG/publish-drafts publishes it.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

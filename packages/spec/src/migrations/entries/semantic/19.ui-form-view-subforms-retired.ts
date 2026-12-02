@@ -42,4 +42,5 @@ export const entry: SemanticMigration = {
     + '`relatedList` and New and Edit on that object draw the table where you want it, or you accept that its '
     + 'rows are entered from the record\'s related list.',
   conversionIds: ['form-view-subforms-removed'],
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'forms'] },
 };

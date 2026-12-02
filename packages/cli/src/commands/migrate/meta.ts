@@ -21,6 +21,7 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@objectstack/spec/system';
 import { loadConfig } from '../../utils/config.js';
+import { printNoneProvenAbsent, printUnansweredRelevance } from '../../utils/migrate-meta-relevance.js';
 import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
 import {
   printHeader,
@@ -1193,7 +1194,12 @@ function absentKeysText(t: MigrationTodo): string {
  */
 function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
   const count = result.absentTodos.length;
-  if (count === 0) return;
+  // Zero is a count too: printed whenever a crossed entry asks, with
+  // why a question stayed open (`utils/migrate-meta-relevance.ts`).
+  if (count === 0) {
+    printNoneProvenAbsent(result);
+    return;
+  }
   if (!all) {
     console.log(
       chalk.dim(
@@ -1204,9 +1210,10 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
     console.log(
       chalk.dim(
         '    Absent is proven over the stack this run loaded; metadata a deployment stores '
-        + '(Studio, the metadata API) is not read here.',
+        + '(Studio, the metadata API), and what an `onEnable` hook registers at start, is not read here.',
       ),
     );
+    printUnansweredRelevance(result);
     console.log('');
     return;
   }
@@ -1215,6 +1222,7 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
     printNotice(t);
     console.log(chalk.dim(`        absent: nothing is declared under ${absentKeysText(t)}`));
   }
+  printUnansweredRelevance(result);
   console.log('');
 }
 
@@ -1615,6 +1623,10 @@ export default class MigrateMeta extends Command {
               // subset the chain proved irrelevant to this stack (ADR-0087 D3),
               // so a machine consumer reads the default list as the difference.
               absentTodos: result.absentTodos,
+              // Only when a relevance question stayed open: those entries (all
+              // still in `todos`) and what the chain could not read, as the
+              // human report's why line prints them.
+              ...(result.unanswered ? { unanswered: result.unanswered } : {}),
               // Only when the run crosses into protocol 19 and the form move
               // left a site: without one the payload is what it always was.
               ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),

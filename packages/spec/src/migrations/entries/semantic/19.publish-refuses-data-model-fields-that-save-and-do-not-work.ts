@@ -33,4 +33,5 @@ export const entry: SemanticMigration = {
     + 'as any warning does.',
   acceptanceCriteria:
     'os validate reports neither error; a publish of every object the package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

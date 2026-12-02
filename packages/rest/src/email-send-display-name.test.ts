@@ -175,7 +175,8 @@ describe('POST /api/v1/email/send — a non-string recipient display name is the
     const out = await post({ ...BASE, to: { address: OK, name: null } });
 
     expect(out.status).toBe(200);
-    expect(out.body.status).toBe('sent');
+    // The `log` provider delivers nothing, so the send answers `logged`, never `sent`.
+    expect(out.body.status).toBe('logged');
   });
 
   it('a string display name still sends (200) — the guard refuses only the non-string shapes', async () => {
@@ -183,7 +184,8 @@ describe('POST /api/v1/email/send — a non-string recipient display name is the
     const out = await post({ ...BASE, to: { address: OK, name: 'Ada' } });
 
     expect(out.status).toBe(200);
-    expect(out.body.status).toBe('sent');
+    // The `log` provider delivers nothing, so the send answers `logged`, never `sent`.
+    expect(out.body.status).toBe('logged');
   });
 });
 
@@ -229,12 +231,13 @@ describe('POST /api/v1/email/send — a non-string subject / text / html is the 
     });
   }
 
-  it('CONTROL — a string subject and body still send (200 sent)', async () => {
+  it('CONTROL — a string subject and body still send (200, `logged` under the log provider)', async () => {
     const { post } = await boot();
     const out = await post({ to: OK, subject: 'x', html: '<p>hello</p>', text: 'hello' });
 
     expect(out.status).toBe(200);
-    expect(out.body.status).toBe('sent');
+    // The `log` provider delivers nothing, so the send answers `logged`, never `sent`.
+    expect(out.body.status).toBe('logged');
   });
 
   it('CONTROL — a `null` text beside a string html still sends, as an absent one does', async () => {
@@ -242,7 +245,8 @@ describe('POST /api/v1/email/send — a non-string subject / text / html is the 
     const out = await post({ to: OK, subject: 'x', html: '<p>hello</p>', text: null });
 
     expect(out.status).toBe(200);
-    expect(out.body.status).toBe('sent');
+    // The `log` provider delivers nothing, so the send answers `logged`, never `sent`.
+    expect(out.body.status).toBe('logged');
   });
 });
 

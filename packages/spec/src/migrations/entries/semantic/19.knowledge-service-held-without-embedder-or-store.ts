@@ -33,4 +33,5 @@ export const entry: SemanticMigration = {
     'On a deployment that should search its knowledge sources, the boot logs no line saying the knowledge service '
     + 'is not enabled, `search_knowledge` is listed on MCP, and a search answers hits. On a deployment that should '
     + 'not, the boot logs that line once and the sources are listed and held.',
+  relevantWhen: { kind: 'stack-declares', keys: ['knowledgeSources', 'requires'] },
 };

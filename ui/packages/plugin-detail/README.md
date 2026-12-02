@@ -1111,6 +1111,37 @@ export function RecordCommentsSwitch() {
 }
 ```
 
+### The list page's comments column (`ViewCommentsPanel`)
+
+`ViewCommentsPanel` (objectstack#39085) is the comment threads of many
+records, for a list page: a host reads them (the console through the data
+source's `queryCommentThreads`, the platform's
+`POST /api/v1/comments/threads/query`) and hands them in as
+`ViewCommentThreadItem`s, newest first, with the state of that read. It is
+presentational and reads no `DiscussionContext` of its own.
+
+- `threads`, `state` (`loading`, `ready`, `denied`, `failed`, `unscoped` for a
+  list filter that cannot be sent, `unavailable` for a server without the
+  read), `onRetry`.
+- `filter` / `onFilterChange`: the same `CommentsFilterMenu` as the record's
+  panel. Not drawn for `denied`, `unscoped` or `unavailable`.
+- `hasMore`, `loadingMore`, `loadMoreFailed`, `onLoadMore`: 「加载更多」, which
+  says Retry after a failed page.
+- `objectIcon` and `onOpenRecord(recordId)`: the record row of each card; its
+  name is a button that opens the record and expands nothing.
+- `expandedIds`, `onExpand(id)` and `renderExpanded(thread)`: the card, or its
+  「N 条回复」, asks to expand; an expanded card draws whatever the host
+  renders for it under the record row. The console renders the record's live
+  discussion there, a `DiscussionContextProvider` around `CommentThread
+  mode="expand"`, so its actions are the record page's.
+- `mentionLabels`: names the cards highlight whole (`@Anna Lee`), longest
+  first; any other `@word` after a space is highlighted as one word.
+  `splitCommentMentions(text, labels)` is that cut, exported for other
+  surfaces.
+- `onClose`: ✕, and Esc inside the column.
+
+There is no comment box: a new thread starts on the record.
+
 ## Reference Rail on an authored page
 
 The "Reference Rail" is a right-hand column of summary cards for related

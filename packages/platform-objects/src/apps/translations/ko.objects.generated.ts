@@ -3315,6 +3315,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "대기 중",
           sent: "보냄",
+          logged: "기록만 됨 (전달 안 됨)",
           failed: "실패"
         }
       },

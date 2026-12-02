@@ -633,6 +633,9 @@ function rowEnvelope(row: Record<string, any>): NormalizedEmailMessage {
  * Development transport — never actually sends. Logs to the provided
  * logger and returns a synthetic Message-ID. Useful for local dev,
  * tests, and "dry run" environments.
+ *
+ * It answers `outcome: 'logged'`, the typed statement that nothing was
+ * delivered, so the service records the row as `logged` rather than `sent`.
  */
 export class LogTransport implements IEmailTransport {
   private counter = 0;
@@ -648,7 +651,7 @@ export class LogTransport implements IEmailTransport {
       hasHtml: !!message.html,
       attachments: message.attachments?.length ?? 0,
     });
-    return { messageId, response: 'logged' };
+    return { messageId, response: 'logged', outcome: 'logged' };
   }
 }
 
@@ -1463,7 +1466,9 @@ export class EmailService implements IEmailService {
   /**
    * Deliver a normalized message through the transport (with retry) and
    * finalize the persisted `sys_email` row (`sent` + message_id + sent_at,
-   * or `failed` + error). Shared by `send()` and `deliverPersistedRow()`.
+   * `logged` + message_id when the transport says it only recorded the
+   * message, or `failed` + error). Shared by `send()` and
+   * `deliverPersistedRow()`.
    */
   private async deliverNormalized(
     rowId: string,
@@ -1480,11 +1485,16 @@ export class EmailService implements IEmailService {
       try {
         const result = await this.options.transport.send(normalized);
         const messageId = result.messageId;
-        const status: EmailDeliveryStatus = 'sent';
+        // The transport's own typed word decides, never its free-form
+        // `response` text: a log-only transport delivered nothing, so the row
+        // must not read `sent`. `logged` keeps the message id (the log line's
+        // correlation key, and what every re-delivery guard reads as "done")
+        // and leaves `sent_at` unset — nothing was sent.
+        const status: EmailDeliveryStatus = result.outcome === 'logged' ? 'logged' : 'sent';
         await this.updateRow(rowId, {
           status,
           message_id: messageId,
-          sent_at: new Date().toISOString(),
+          ...(status === 'sent' ? { sent_at: new Date().toISOString() } : {}),
           attempt_count: priorAttempts + attempt,
         }, object);
         await this.scheduleAttachmentReclaim(rowId, reclaimKeys, object);

@@ -39,4 +39,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'os validate reports none of the three errors; a publish of every seed, flow, action and object the package carries '
     + 'succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['data', 'flows', 'actions', 'objects'] },
 };
