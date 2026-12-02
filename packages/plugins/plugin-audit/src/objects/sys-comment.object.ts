@@ -226,8 +226,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * an aggregate over the replies, taken at read time (see `reply_count` above).
  *
  * - **The value.** On a reply, the id of the top-level comment its `parent_id`
- *   chain reaches within the record's discussion, by the participants rule (at
- *   most 16 hops, so a reply 16 or more levels deep is in no thread). A reply
+ *   chain reaches within the record's discussion, by the participants rule (a
+ *   reply up to 15 levels below it; one 16 or more levels deep is in no thread). A reply
  *   whose chain leaves the discussion or runs past the bound carries its OWN
  *   id: it is in no thread, and no top-level comment has that id. On a
  *   top-level comment it is `null`. A reply that carries `null` has not been

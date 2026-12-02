@@ -109,8 +109,8 @@ import { COMMENT_RESOLVED_FIELD, isReplyRow } from './comment-resolution.js';
  *
  * A thread is a top-level comment and every reply under it: a reply is placed
  * in a thread by following `parent_id` up to its top-level comment within the
- * record's discussion, at most 16 hops (so a reply 16 or more levels deep is
- * in no thread), the rule a thread's participants are kept by
+ * record's discussion, at most 16 hops (so a reply up to 15 levels below it
+ * is in the thread, and one 16 or more levels deep is in none), the rule a thread's participants are kept by
  * (`comment-participants.ts`) and the one the console groups a record's
  * comments by. The platform stores that answer on each reply as
  * `thread_root_id` (the top-level comment's id, or the reply's own id when it
