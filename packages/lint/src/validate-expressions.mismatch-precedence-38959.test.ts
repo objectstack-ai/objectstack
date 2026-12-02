@@ -81,3 +81,61 @@ describe('publish lint: a date-text refusal is not stood down by a mismatch warn
     expect(found[0]).toMatch(/^warning: /);
   });
 });
+
+/**
+ * [#38959 item 4, ruling option A] At the publish lint, a date field ordered
+ * against a text field keeps the grade every flow gave it — an error on a
+ * record-triggered flow and on a sweep of the typed object, a warning on a
+ * sweep of another object — under its own sentence: the comparison evaluates
+ * as a text comparison and does not fault. Where it is the warning a sweep of
+ * another object softens, the flow still gets the note saying why, as it did
+ * when the verdict spoke the `type-mismatch-run-may-fail` sentence.
+ */
+describe('publish lint: a date ordered against a text field keeps its grade under its own sentence (#38959 item 4)', () => {
+  const ORDERING = 'due_date > title';
+  const reminder = { name: 'library_reminder', label: 'Library reminder', fields: { remind_on: { type: 'date', label: 'Remind on' } } };
+  const flow = (name: string, start: Record<string, unknown>) => ({
+    name,
+    label: name,
+    type: start.timeRelative ? 'schedule' : 'autolaunched',
+    status: 'active',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start', config: { objectName: 'library_loan', condition: ORDERING, ...start } },
+      { id: 'end', type: 'end', label: 'End' },
+    ],
+    edges: [{ id: 'e1', source: 'start', target: 'end' }],
+  });
+  const stackOf = (f: Record<string, unknown>) => ({ objects: [loan(), reminder], flows: [f] });
+  const ordering = (name: string, f: Record<string, unknown>) =>
+    findingsAt(stackOf(f), `flow '${name}'`).filter((m) => /^(?:error|warning): (?:date ordered against text|type mismatch) `/.test(m));
+
+  it('a record-triggered flow: still refused, under the sentence that the comparison does not fault', () => {
+    expect(ordering('on_change', flow('on_change', { triggerType: 'record-after-update' }))).toEqual([
+      'error: date ordered against text `google.protobuf.Timestamp > string`',
+    ]);
+    const [issue] = validateStackExpressions(specValid(stackOf(flow('on_change', { triggerType: 'record-after-update' }))))
+      .filter((i) => i.where.includes("flow 'on_change'"));
+    expect(issue.message).toContain('so this comparison evaluates as a text comparison and does not fault');
+    expect(issue.message).not.toMatch(/the expression faults|fails the run/);
+  });
+
+  it('a sweep of the typed object: still refused', () => {
+    const f = flow('sweep_same', { timeRelative: { object: 'library_loan', dateField: 'due_date', offset: { value: -1, unit: 'days' } } });
+    expect(ordering('sweep_same', f)).toEqual(['error: date ordered against text `google.protobuf.Timestamp > string`']);
+  });
+
+  it('a sweep of another object: the warning it was, and the note saying why', () => {
+    const f = flow('sweep_other', { timeRelative: { object: 'library_reminder', dateField: 'remind_on', offset: { value: -1, unit: 'days' } } });
+    expect(ordering('sweep_other', f)).toEqual(['warning: date ordered against text `google.protobuf.Timestamp > string`']);
+    const notes = validateStackExpressions(specValid(stackOf(f))).filter((i) => i.where.endsWith('config.objectName'));
+    expect(notes.map((i) => [i.severity, i.message.slice(0, 60)])).toEqual([
+      ['warning', "this time-relative flow sweeps 'library_reminder' (config.ti"],
+    ]);
+  });
+
+  it('CONTROL: a real type mismatch on the same flow keeps its type-mismatch sentence', () => {
+    const f = { ...flow('on_change', { triggerType: 'record-after-update' }) };
+    (f.nodes[0].config as Record<string, unknown>).condition = 'title > 5';
+    expect(ordering('on_change', f)).toEqual(['error: type mismatch `string > int`']);
+  });
+});
