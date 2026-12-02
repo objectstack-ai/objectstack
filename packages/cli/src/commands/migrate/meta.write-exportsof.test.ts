@@ -535,15 +535,16 @@ describe('a stack built by the project’s own factories (the HotCRM shape)', ()
     );
 
     // Every site left by hand names where it is: the view's `bulkActions`
-    // key, or the action literal a `locations` arm goes into.
+    // key, or the action literal a `locations` arm goes into (a package body
+    // carries an object's actions on the object, hence the path).
     const service = COMPOSED_SOURCES['src/service/index.ts']!;
     const app = COMPOSED_SOURCES['src/app/index.ts']!;
     const room = COMPOSED_SOURCES['src/app/views/room.view.ts']!;
     const expected: Record<string, string> = {
       'packages[0].manifest.views[0].list.bulkActions': `src/service/index.ts:${lineOf(service, 'bulkActions:')}`,
-      'packages[0].manifest.actions[0].locations': `src/service/index.ts:${lineOf(service, 'defineAction({')}`,
+      'packages[0].manifest.objects[0].actions[0].locations': `src/service/index.ts:${lineOf(service, 'defineAction({')}`,
       'packages[1].manifest.views[0].list.bulkActions': `src/app/views/room.view.ts:${lineOf(room, 'bulkActions:')}`,
-      'packages[1].manifest.actions[0].locations': `src/app/index.ts:${lineOf(app, 'defineAction({')}`,
+      'packages[1].manifest.objects[0].actions[0].locations': `src/app/index.ts:${lineOf(app, 'defineAction({')}`,
     };
     const bullets = group.flatMap((l, i) => (l.startsWith('• ') ? [i] : []));
     expect(bullets).toHaveLength(out.applied.length);
