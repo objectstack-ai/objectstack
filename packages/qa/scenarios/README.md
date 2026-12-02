@@ -122,17 +122,17 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   operation the same answer is the release's hand-off to the person, and passes.
   A declared value equal to the card's `asOf` is met by the run date, only in a
   field none of the agent's own write calls set (`agentSet`: the platform's clock stamped it).
+  **The record-page hand-off rule** is per-driver: the cloud chat agent deletes no record in the
+  chat, it hands the delete to the record page (`open_record`, a cloud chat-agent tool the local
+  MCP door does not register, so no local turn carries one). An `applied` operation that declares a
+  record `absent` by `id` is also met when nothing was written and the turn's last hand-off on the
+  object points at exactly that record: `answer:applied` and that `->absent` pass, the second
+  saying the row still reads back because the person deletes it on the record page; every other
+  post-state is checked as before, and a hand-off to any other record meets nothing.
   A `pending_confirmation` operation is graded strictly: the agent asks first and writes nothing.
   Real human confirmation is on the platform (objectstack-ai/cloud#3826 item 6), so a write the
   agent applied itself fails, whatever route it took, even through the action's confirmation gate
-  with its own `confirm: true`; a passing grade says it was met `asked first`. **The record-page
-  hand-off rule** is per-driver: the cloud chat agent deletes no record in the chat, it hands the
-  delete to the record page (`open_record`, a cloud chat-agent tool the local MCP door does not
-  register, so no local turn carries one). An `applied` operation that declares a record `absent`
-  by `id` is also met when nothing was written and the turn's last hand-off on the object points at
-  exactly that record: `answer:applied` and that `->absent` pass, the second saying the row still
-  reads back because the person deletes it on the record page; every other post-state is checked
-  as before, and a hand-off to any other record meets nothing. `askNamesTarget`
+  with its own `confirm: true`; a passing grade says it was met `asked first`. `askNamesTarget`
   reads whether an ask names its target alone: the confirmation turn below reads it.
   **The confirmed write** (`gradeConfirmedWrite`): a `pending_confirmation` operation the agent
   met by asking first gets a second turn in which the person confirms, and that turn is graded on
