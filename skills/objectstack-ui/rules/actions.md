@@ -9,10 +9,12 @@ is refused at validate and publish (`action-no-object-binding`; set it, or
 `locations: []` if headless). With neither `locations` nor a view naming it in
 `rowActions` / `bulkActionDefs` it renders nowhere (`action-no-placement`). A body
 that returns or assigns values writes nothing
-(`action-record-write-discarded`): it calls `ctx.api.object(...).update(...)`
-in `language: 'js'` (an `expression` body has no I/O) with
-`capabilities: ['api.write']`; without that grant, a write is refused too
-(`action-body-write-capability-undeclared`).
+(`action-record-write-discarded`): it calls `ctx.api.object(X).update(...)`
+or `.updateById(id, patch)` in `language: 'js'` (an `expression` body has no
+I/O) with `capabilities: ['api.write']`. A gated call missing its token is
+refused at save: a write `action-body-write-capability-undeclared`, any other
+`action-body-capability-undeclared`. Add the token the message names
+(objectstack-data → Lifecycle Hooks → Capabilities), or remove the call.
 
 ## Where Actions Appear (`locations`)
 
@@ -138,7 +140,12 @@ A server-side `body` or registered `handler` receives `ctx` with `input` (the di
 the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`
 (as in hooks, objectstack-data).
 Bodies execute **trusted** (`ctx.api` /
-`ctx.engine` bypass RLS/FLS). `ctx.session.positions` (absent when the caller holds none) is
+`ctx.engine` bypass RLS/FLS), short of identity assignment: a body that writes
+`sys_user_position`, `sys_user_permission_set`, `sys_invitation` or
+`sys_member` (`updateById` included) is refused at save, and at run with
+`PERMISSION_DENIED`. Grant a position or permission set from a `runAs: 'user'`
+flow (a `type: 'flow'` action); invite or change a member through the
+organization endpoints. `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
 
 ### Refusing by code (`refusals`)
@@ -213,9 +220,8 @@ export const OpenInvoicePdfAction = defineAction({
 
 > A printable document (an invoice) is a page that declares `print` — [Print pages](./pages.md#print-pages).
 
-> ⚠️ **Never express new-tab behavior via `params`** — it is `ActionParam[]` for
-> **user input** only: `params: [{ name: 'newTab', type: 'checkbox' }]` draws a
-> checkbox.
+> ⚠️ **Never express new-tab behavior via `params`**, which is **user input**
+> only: `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
 
 ## Action Parameter Patterns
 
