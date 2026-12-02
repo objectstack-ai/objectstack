@@ -205,11 +205,11 @@
  * old-shape `view` row keeps its own reader — the one the public form doors
  * and the effective `form` list keep for it (ADR-0159 D5, D6 rules 10 and 11).
  *
- * ⛔ The fence: a form an administrator switched off before 19 stays off after
- * the replay. That withdrawal is a stored row, never part of the artifact, and
- * the kept reader closes the package's form under it whether the package
- * ships the form in `views[]` or, replayed, as a `form` item. Pinned over a
- * replayed `^18.6.0` artifact in
+ * An administrator's withdrawal is a stored row, never part of the artifact:
+ * this door neither reads nor writes it, and the public form doors judge the
+ * replayed `form` item against the stored rows exactly as they judge the same
+ * package rebuilt at 19. Pinned over a replayed `^18.6.0` artifact, beside
+ * that rebuilt control, in
  * `packages/rest/src/public-form-39101-artifact-replay-withdrawal.test.ts`.
  *
  * Until the tombstone landed this door refused both ids by name, so that
