@@ -1,0 +1,28 @@
+---
+'@objectstack/core': patch
+'@objectstack/mcp': patch
+---
+
+feat(core): the bounded document text extractor is exported as `@objectstack/core/document-text`
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+The extractor MCP `read_file` reads PDF, Word, text and image files with now lives in `@objectstack/core` and is exported from a Node-only subpath, so a service that depends on the kernel package (an AI service handing a model a document's text instead of the document) uses it without depending on `@objectstack/mcp`:
+
+```ts
+import { extractFileContent, ReadFileExtractionBusyError } from '@objectstack/core/document-text';
+
+const content = await extractFileContent(bytes, mimeType, fileName);
+// { kind: 'text', text, truncated, format, note? } | { kind: 'image', data, mimeType } | { kind: 'none', reason }
+```
+
+It keeps every bound `read_file` had:
+
+- at most 100,000 characters of text (`READ_FILE_TEXT_MAX_CHARS`), 200 PDF pages, a 32 MiB inflated Word body and a 5 MiB image;
+- a CPU-time budget per PDF or Word extraction (`OS_MCP_READ_FILE_CPU_BUDGET_MS`, default 2000 ms), checked between pages and paragraphs, with a wall-clock ceiling of five budgets on a worker;
+- a `worker_threads` pool and a process-wide cap on extractions in flight (`OS_MCP_READ_FILE_MAX_CONCURRENT`, default 4); one more is refused at once with `ReadFileExtractionBusyError` (`SERVICE_UNAVAILABLE`, 503, `retryAfterSeconds`), never queued.
+
+Every caller in one process shares the bounds, the pool and the count, so the cap holds whoever asks. A host that bundles `@objectstack/core` into one file can point the pool at the worker entry it ships with `configureExtractionWorkerEntry`; without one, extraction runs on the request thread under the same two bounds, said once at `warn`.
+
+The subpath is kept off the main entry, so a host that never reads a document never loads `unpdf`, which is now a dependency of `@objectstack/core` instead of `@objectstack/mcp`. `read_file` reads through the shared extractor and answers exactly as before; the two host variables keep their names and defaults.
