@@ -637,6 +637,20 @@ function rangeOutcomeJson(range: RangeOutcome) {
 }
 
 /**
+ * The `--write` group's first line when none of the chain's edits was written:
+ * `0 of N … written`, then what the stack is built by — the distinct calls the
+ * walk could not follow, in first-seen order (each site below still names its
+ * own) — or, when no such call blocked it, that none was traced to a literal.
+ */
+function noneWrittenLine(plan: AuthoredSourceWritePlan, appliedCount: number): string {
+  const builders = [...new Set(plan.manual.flatMap((m) => (m.refusal.builder !== undefined ? [m.refusal.builder] : [])))];
+  const cause = builders.length > 0
+    ? `your stack is built by ${builders.map((b) => `\`${b}\``).join(', ')}, which --write cannot follow to the sources`
+    : 'none of them could be traced to one literal in a project file';
+  return `0 of ${appliedCount} mechanical change(s) written — ${cause}; apply these by hand (each one's file and line, where found, is listed below):`;
+}
+
+/**
  * The `--write` group: what was written where, what was left and why, and
  * whether the re-run over the written sources agreed. Printed after the
  * semantic notices and before the data-migration advice, which stays last.
@@ -666,6 +680,11 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     // #22219: a stack with nothing to convert still owes the range its refusal names.
     printInfo('--write: the chain made no mechanical change here; the declared protocol range is the one edit it owes.');
     console.log('');
+  } else if (plan.written.length === 0) {
+    // Nothing of the chain's was written: the first line of the group says so,
+    // and what the stack is built by, so no "Applied" above it reads as done.
+    console.log(chalk.bold(chalk.yellow(`  ${noneWrittenLine(plan, appliedCount)}`)));
+    console.log('');
   } else {
     // The files holding the chain's edits; a file holding only the range is the range group's.
     const chainFiles = plan.rewrites.filter((r) => plan.written.some((w) => w.file === r.file));
@@ -689,6 +708,12 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
       // The path names its items by position; the line names them as the author does.
       if (m.items) console.log(chalk.dim(`        where ${m.items.map((i) => `${i.at} is \`${i.name}\``).join(', ')}`));
       console.log(chalk.dim(`        not written [${m.refusal.kind}]: ${m.refusal.reason}`));
+      if (m.found) {
+        console.log(chalk.dim(
+          `        found at ${m.found.file}:${m.found.line} — the one project literal whose content matches this site; `
+          + 'edit it there (matched by content, not traced, so --write leaves it)',
+        ));
+      }
     }
     console.log('');
   }
@@ -954,10 +979,18 @@ function judgesByConversion(todos: readonly MigrationTodo[]): ReadonlyMap<string
  * headline, not the entry: ③ still prints that entry in full, in its place, so
  * its `why` and `verify` are found there by the same headline, and ③'s count
  * and lines do not change (ADR-0087 D3, "never silence").
+ *
+ * The header says what the edits ARE to the author's files, never "Applied":
+ * the chain made them in memory, a dry run writes no source, and a `--write`
+ * run may write none of them (⑤ says how many it wrote). Read as done, the
+ * word sent authors straight back to a build that refused the same keys.
  */
-function printAppliedEdits(result: MigrationChainResult): void {
+function printAppliedEdits(result: MigrationChainResult, writing: boolean): void {
   const judges = judgesByConversion(listedTodos(result.todos, result.absentTodos));
-  console.log(chalk.bold(`  Applied ${result.applied.length} mechanical change(s):`));
+  const n = result.applied.length;
+  console.log(chalk.bold(writing
+    ? `  ${n} mechanical change(s) to apply (what --write wrote is reported below):`
+    : `  Would apply ${n} mechanical change(s) (a dry run: no source is written without --write):`));
   let run = 0;
   for (const [i, a] of result.applied.entries()) {
     console.log(`    • ${a.path}: ${chalk.red(a.from)} → ${chalk.green(a.to)} ${chalk.dim(`(${a.conversionId})`)}`);
@@ -1033,7 +1066,8 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
  *
  *  ① the VERDICT and the REFUSALS — whether the migrated stack parses and, when
  *    it does not, every refusal left after the chain: what still blocks it;
- *  ② the APPLIED mechanical edits — the diff the chain has already made, with
+ *  ② the MECHANICAL edits — the diff the chain made in memory, headed as
+ *    edits still to apply to the sources, with
  *    the semantic entry that judges an edit printed beside it, marked review
  *    (see {@link printAppliedEdits});
  *  ③ the SEMANTIC notices — every semantic entry of every hop crossed that the
@@ -1105,7 +1139,7 @@ export function printMigrationReport(report: MigrationReport): void {
   }
 
   // ② The mechanical rewrites (auto-applied), a judged edit's judge beside it.
-  if (result.applied.length > 0) printAppliedEdits(result);
+  if (result.applied.length > 0) printAppliedEdits(result, report.write !== undefined);
   // ②b The sites the protocol-19 form move left in place or owes an edit.
   printFormMoveSites(report.formMoveSites ?? []);
 
