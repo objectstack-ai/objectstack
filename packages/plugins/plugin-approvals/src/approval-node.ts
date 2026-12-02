@@ -28,7 +28,7 @@ import {
 // `IApprovalService.openNodeRequest` declares for its context parameter since
 // commit aa4b90d9a (the full-envelope ruling: no per-site subset contracts).
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { ApprovalRecordRun, ApprovalRootRun, ApprovalService } from './approval-service.js';
+import { RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalRootRun, type ApprovalService } from './approval-service.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
 
 /** Minimal surface of the automation engine this provider depends on. */
@@ -68,6 +68,12 @@ export interface ApprovalAutomationSurface {
    * {@link rootRunOf} is.
    */
   recordRunOf?(context: unknown): ApprovalRecordRun | undefined;
+  /**
+   * [#38985] The run's log entry (`AutomationEngine.getRun`), read for its
+   * `status` alone: a step refuses to open on a run that has already ended
+   * ({@link runEndedAs}). Absent, every step opens as it did before.
+   */
+  getRun?(runId: string): Promise<{ status?: unknown } | null>;
 }
 
 interface MinimalLogger {
@@ -194,6 +200,25 @@ export function registerApprovalNode(
       if (!object) return { success: false, error: `Approval node '${node.id}': no target object in context` };
       if (!recordId) return { success: false, error: `Approval node '${node.id}': no record id in $record` };
 
+      // [#38985, ruling 7329450068] A run that has already ended opens no
+      // request: no row, no notice to the approver, nothing held pending. A
+      // fan-out reaches here so: the engine runs a node's unconditional
+      // out-edges together and does not stop the others when one fails, so a
+      // branch can arrive at this step after the failure ended the run. The
+      // record's outcome is then the fan-out judge's (abandoned, never
+      // approved). Answered as this node answers its other refusals, a failed
+      // step; the run's own status and error stay as the run ended.
+      const endedAs = await runEndedAs(automation, String(runId));
+      if (endedAs) {
+        logger?.info?.('[approvals] approval node opened no request: its run had already ended', {
+          node: node.id, run: String(runId), status: endedAs,
+        });
+        return {
+          success: false,
+          error: `Approval node '${node.id}': its run '${String(runId)}' had already ended ${endedAs}, so no approval request was opened.`,
+        };
+      }
+
       // [ADR-0162 Execution item 7] The run's root run and record run,
       // recorded on the request it opens. An engine that has none for this run
       // (it could not read the run's tree whole: a run parked before runs
@@ -291,6 +316,34 @@ export function registerApprovalNode(
   });
 
   logger?.info?.('[approvals] approval node executor registered');
+}
+
+/**
+ * [#38985] The terminal status `runId` already ended in, or `null` where the
+ * run is live or its status cannot be told.
+ *
+ * Terminal is {@link RUN_STATUS_LIVENESS}'s `terminal`, the classification the
+ * dead-run sweep acts on. Only a terminal answer refuses: `paused` is a run
+ * being resumed onto this step (its entry reads `paused` until the resume
+ * ends), and a restore records `paused` over the strand it repairs, so a
+ * restored continuation opens. An unknown status, no entry, an engine with no
+ * `getRun` or a read that throws all open the step as before: an unreadable
+ * run is not an ended one, and the sweep still recalls a request a dead run
+ * left behind.
+ */
+async function runEndedAs(automation: ApprovalAutomationSurface, runId: string): Promise<string | null> {
+  if (typeof automation.getRun !== 'function') return null;
+  let status: unknown;
+  try {
+    status = (await automation.getRun(runId))?.status;
+  } catch {
+    return null;
+  }
+  return typeof status === 'string'
+    && Object.prototype.hasOwnProperty.call(RUN_STATUS_LIVENESS, status)
+    && RUN_STATUS_LIVENESS[status as keyof typeof RUN_STATUS_LIVENESS] === 'terminal'
+    ? status
+    : null;
 }
 
 /**
