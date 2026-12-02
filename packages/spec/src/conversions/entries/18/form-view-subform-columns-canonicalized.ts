@@ -45,8 +45,9 @@ import { type Dict, isDict, respellInlineGridColumns } from '../shared.js';
  * refuses it, and `form-view-subforms-removed` deletes the list this entry
  * respells, so a replay from 17 respells a column and then drops it.
  *
- * `retiredFromLoadPath`: the parse refuses `field` with the prescription, so a
- * live author is taught rather than rewritten. The entry exists so stored rows
+ * `retiredFromLoadPath`: at 18 the parse refused `field` with the
+ * prescription, so a live author was taught rather than rewritten (from 19 it
+ * refuses the whole key, above). The entry exists so stored rows
  * and assembled artifacts replay clean, and so `os migrate meta` lists the edit.
  * Idempotent by construction: the rewrite leaves no `field` on the entry.
  */

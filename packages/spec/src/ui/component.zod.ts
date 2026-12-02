@@ -7438,9 +7438,9 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * A key nobody reads is not declared.
  *
  * `columns` IS {@link InlineGridColumnSchema}, the same object a relationship
- * field's `inlineColumns` takes: the renderer hydrates an authored list with the same `hydrateColumns` and draws
- * it in the same grid, so every rule the column carries holds here too, with
- * its own prescription. A column that declares no `type` takes it from the
+ * field's `inlineColumns` takes: the renderer hydrates an authored list with
+ * the same `hydrateColumns` and draws it in the same grid, so every rule the
+ * column carries holds here too, with its own prescription. A column that declares no `type` takes it from the
  * child field when the grid hydrates it, which this schema cannot see;
  * `defineStack`'s cross-reference check judges that resolved type
  * (`collectHydratedInlineColumnErrors` in `stack.zod.ts`).
@@ -7461,8 +7461,8 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  *
  * A factory called inside {@link ObjectMasterDetailFormPropsSchema}'s own lazy
  * body, the way a form view's `subforms[]` entry was built inline in its
- * parent's until protocol 19: a standalone `lazySchema` here would be a function-typed proxy that
- * nothing exports, which the schema-graph walks (`alias-integrity.test.ts`)
+ * parent's until protocol 19: a standalone `lazySchema` here would be a
+ * function-typed proxy that nothing exports, which the schema-graph walks (`alias-integrity.test.ts`)
  * never descend into, so its alias table would go unjudged.
  */
 /**
