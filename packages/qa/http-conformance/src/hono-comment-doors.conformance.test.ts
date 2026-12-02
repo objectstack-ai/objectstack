@@ -477,9 +477,10 @@ describe('[#39134] the comment threads read answers on the hosted shape (createH
         }
         // The refusals the card names, each reached at least once.
         expect([...seen].sort()).toEqual(expect.arrayContaining([
+            '400 INVALID_REQUEST',
             '400 VALIDATION_ERROR',
             '400 INVALID_FILTER',
-            '401 UNAUTHORIZED',
+            '401 UNAUTHENTICATED',
             '403 FEEDS_DISABLED',
             '403 PERMISSION_DENIED',
             '404 OBJECT_NOT_FOUND',
