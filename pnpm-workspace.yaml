@@ -78,7 +78,7 @@ onlyBuiltDependencies:
 #     its bin/run.js never lets oclif register tsx. Retire the patch when a
 #     tsx release resolves those three paths itself. Until then the same
 #     exact-version rule as tsup's applies on every tsx bump.
-#   - @better-auth/scim@1.7.12: TEMPORARY, by maintainer ruling record
+#   - @better-auth/scim@1.7.29: TEMPORARY, by maintainer ruling record
 #     6845302116, which sets AGENTS.md's no-temporary-patches rule aside for
 #     this one patch; no other better-auth patch is added here. The vendor's
 #     setNamePart stored a name part and never recomposed name.formatted or
@@ -98,7 +98,7 @@ patchedDependencies:
   # it was keyed unversioned in ui/package.json's ignored `pnpm` field.
   '@radix-ui/react-focus-scope@1.1.16': patches/@radix-ui__react-focus-scope.patch
   # Temporary, ruling record 6845302116; see the note above.
-  '@better-auth/scim@1.7.12': patches/@better-auth__scim@1.7.12.patch
+  '@better-auth/scim@1.7.29': patches/@better-auth__scim@1.7.29.patch
 
 # Type dependencies the packages below leave undeclared. Each one ships `.d.ts`
 # files that `import ... from 'react'` (react-router and next also import
@@ -363,7 +363,7 @@ overrides:
   'tar@>=2.0.0 <8.0.0': '^7.5.11'
   'form-data@<5.0.0': '>=4.0.6'
   'undici@>=7.23.0 <8.0.0': '^7.30.1'
-  'undici@>=8.1.0 <9.0.0': '^8.12.2'
+  'undici@>=8.1.0 <9.0.0': '^8.14.0'
   # better-auth family — kept on one line (see @better-auth/oauth-provider note).
   # Off the 1.7.0-rc.2 prerelease and onto the stable line (#3002). Bounds sit
   # at the MAJOR boundary, so a future advisory lift moves only the TARGET.
@@ -406,8 +406,8 @@ overrides:
   # requires the declared range to be exact and to export what we import).
   # Move all eleven together, in one commit, or better-auth init throws and
   # every auth endpoint 500s.
-  'better-auth@<2.0.0': '1.7.12'
-  '@better-auth/core@<2.0.0': '1.7.12'
+  'better-auth@<2.0.0': '1.7.29'
+  '@better-auth/core@<2.0.0': '1.7.29'
   # scim carries the family's target — see the @better-auth/scim note
   # above. It was held at 1.7.1 EXACT, one deliberate step behind `^1.7.1`,
   # because `^1.7.1` then resolved scim to 1.7.2 while the installed family
@@ -438,15 +438,15 @@ overrides:
   # a lift whose new version drops a symbol `plugin-auth` imports.
   # What stays true: the whole family still moves as ONE line, and a bump that
   # moves scim alone is still the mistake the #3653 ruling named.
-  '@better-auth/scim@<2.0.0': '1.7.12'
-  '@better-auth/oauth-provider@<2.0.0': '1.7.12'
-  '@better-auth/sso@<2.0.0': '1.7.12'
-  '@better-auth/drizzle-adapter@<2.0.0': '1.7.12'
-  '@better-auth/kysely-adapter@<2.0.0': '1.7.12'
-  '@better-auth/memory-adapter@<2.0.0': '1.7.12'
-  '@better-auth/mongo-adapter@<2.0.0': '1.7.12'
-  '@better-auth/prisma-adapter@<2.0.0': '1.7.12'
-  '@better-auth/telemetry@<2.0.0': '1.7.12'
+  '@better-auth/scim@<2.0.0': '1.7.29'
+  '@better-auth/oauth-provider@<2.0.0': '1.7.29'
+  '@better-auth/sso@<2.0.0': '1.7.29'
+  '@better-auth/drizzle-adapter@<2.0.0': '1.7.29'
+  '@better-auth/kysely-adapter@<2.0.0': '1.7.29'
+  '@better-auth/memory-adapter@<2.0.0': '1.7.29'
+  '@better-auth/mongo-adapter@<2.0.0': '1.7.29'
+  '@better-auth/prisma-adapter@<2.0.0': '1.7.29'
+  '@better-auth/telemetry@<2.0.0': '1.7.29'
   'uuid@<12.0.0': '^11.1.1'
   'postcss@<9.0.0': '^8.5.10'
   'cookie@<0.8.0': '^0.7.0'
@@ -831,3 +831,29 @@ overrides:
   #     above is scoped to 8.x so objectui's 7.x line stays its own.
   'body-parser@>=2.0.0 <3.0.0': '^2.4.0'
   'happy-dom@>=17.0.0 <22.0.0': '^21.0.4'
+  # pnpm audit 2026-12-02 (#39068) — seven advisories on main 78148226, every
+  # one naming a fixed version, so this is the "take the fix" path
+  # osv-scanner.toml's header prescribes and NOT an exemption.
+  #   Declared ranges, moved in the manifests rather than pinned here:
+  #     fast-xml-parser GHSA-7cfw-w2rf-f3jc (fixed 5.12.1) — driver-odata
+  #     ^5.12.1, and plugin-auth's exact pin 5.12.1, still the one copy
+  #     @better-auth/sso resolves; glob GHSA-qxr8-q827-836c (fixed 14.0.6) —
+  #     ^14.0.6 in metadata and in objectui's cli.
+  #   Transitive-only, so floored here; each is a dedupe inside its
+  #     dependents' declared ranges, and each selector sits at the major
+  #     boundary per this block's header rule:
+  #     ws GHSA-37g9-w4hg-h9qr (fixed 8.23.0) — one copy, 8.22.0, under
+  #       @libsql/isomorphic-ws (driver-turso, knowledge-turso) and jsdom.
+  #     cross-spawn GHSA-ghv9-86vm-4v8m (fixed 7.1.0; Windows batch files
+  #       only) — one copy, 7.0.6, under eslint and other dev tooling.
+  #     minimatch GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4 and
+  #       GHSA-hqmv-qgp3-jx75 (fixed 11.0.8) — one flagged copy, 11.0.3,
+  #       under @typescript-eslint/typescript-estree; the 11.x line sat
+  #       outside the three minimatch selectors above. The api-extractor
+  #       parent-scoped entry above (^11.0.9) already clears this floor.
+  #   Same card, the patch-level refresh: the better-auth family target
+  #     above moves 1.7.12 -> 1.7.29 (all eleven, one commit), and undici's
+  #     8.x target moves ^8.12.2 -> ^8.14.0 (jsdom's range admits it).
+  'ws@>=8.0.0 <9.0.0': '^8.23.0'
+  'cross-spawn@>=7.0.0 <8.0.0': '^7.1.0'
+  'minimatch@>=11.0.0 <12.0.0': '^11.0.8'
