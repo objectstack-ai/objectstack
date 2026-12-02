@@ -42,7 +42,7 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  * members are near enough to offer is the executor's rule (the note of
  * 2026-11-17): containment of the term, and, for a term near nothing, of
  * its head word, the last word before "by", "per"… that is not a total word
- * such as "total" or 合计.
+ * such as "total" or 合计, put to measures only.
  *
  * {@link readDatasetTerms} adds the amendment note of 2026-12-01: a filtered
  * measure candidate whose aggregated field the term NAMES is taken out of the
@@ -332,7 +332,9 @@ export interface DatasetTermReading {
  * - Near is {@link isNear}: containment either way after normalization, both
  *   sides at least two code points. A term near no member of any dataset
  *   given is read a second time, by its head word ({@link phraseHead}): a
- *   member near the head is near the term. "booking total" is near no
+ *   MEASURE near the head is near the term. The head names the thing
+ *   measured, so the second reading offers no dimension: a head near no
+ *   measure leaves the term with no candidate (rule 4). "booking total" is near no
  *   target of a `Booked amount` measure; its head "booking" is inside that
  *   measure's synonym "bookings", so the measure is offered.
  *   The second reading never adds to the first: a term near any member by
@@ -374,8 +376,11 @@ export function readDatasetTerms(
       [...d.dimensions, ...d.measures].some((m) => matchedOn(normalized, m) !== undefined));
     if (hit) continue;
     // The whole near set, in listing order, uncapped: near the term itself,
-    // or, when the term is near no member at all, near its head word.
-    const nearSet = (test: (member: MatchableMember) => boolean) => {
+    // or, when the term is near no member at all, the MEASURES near its head
+    // word. The head names the thing measured, so a dimension near it is no
+    // reading of the phrase: a head near no measure leaves the term with no
+    // candidate, rule 4's labelled fallback.
+    const nearSet = (test: (member: MatchableMember) => boolean, dimensions: boolean) => {
       const near: Array<{ candidate: DatasetTermCandidate; field?: AggregatedField; filtered?: boolean }> = [];
       for (const dataset of datasets) {
         for (const member of dataset.measures) {
@@ -386,6 +391,7 @@ export function readDatasetTerms(
             filtered: carriesFilter(member),
           });
         }
+        if (!dimensions) continue;
         for (const member of dataset.dimensions) {
           if (!test(member)) continue;
           near.push({ candidate: { term, dataset: dataset.name, member: `dimensions.${member.name}` } });
@@ -393,10 +399,10 @@ export function readDatasetTerms(
       }
       return near;
     };
-    let near = nearSet((member) => isNear(normalized, member));
+    let near = nearSet((member) => isNear(normalized, member), true);
     if (near.length === 0) {
       const head = phraseHead(normalized);
-      if (head !== undefined) near = nearSet((member) => isNear(head, member));
+      if (head !== undefined) near = nearSet((member) => isNear(head, member), false);
     }
     // The take-out, over the uncapped set: only when every field the term
     // names, through any measure candidate, filtered or not, is ONE field; and

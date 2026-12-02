@@ -199,6 +199,8 @@ describe('findDatasetTermCandidates', () => {
  * - a phrase written without spaces (成交合计) loses its generic end word, and
  *   金额 / 合同金额 keep the first reading's answer;
  * - the per-term cap holds for the second reading;
+ * - the second reading offers measures only: "balance due", whose head is
+ *   near a dimension alone, has no candidate and falls back (rule 4);
  * - the 2026-12-01 field take-out still tests the whole term: "hours total"
  *   is asked about a filtered measure its head found, "hours" is answered
  *   from the field.
@@ -318,8 +320,10 @@ describe('[#38953] a phrase near nothing by itself is read by its head word', ()
     // A modifier offers nothing of its own: "billing orders" is read as orders.
     expect(offered(['billing orders'])).toEqual(['billing orders → order_book.measures.order_count']);
     // A word saying what kind of number stays the head: a count, not the booked amount.
-    // (The members "count" is inside, as the single word "count" is offered them.)
-    expect(offered(['booking count'])).toEqual(offered(['count']).map((c) => c.replace(/^count/, 'booking count')));
+    // (The measures "count" is inside, as the single word "count" is offered them.)
+    expect(offered(['booking count'])).toEqual(
+      offered(['count']).filter((c) => c.includes('.measures.')).map((c) => c.replace(/^count/, 'booking count')),
+    );
     expect(offered(['booking count'])).toContain('booking count → order_book.measures.order_count');
     expect(offered(['booking count'])).not.toContain('booking count → order_book.measures.booked_amount');
   });
@@ -365,6 +369,20 @@ describe('[#38953] a phrase near nothing by itself is read by its head word', ()
     expect(out.map((c) => c.member)).toEqual(
       Array.from({ length: LIST_DATASETS_MAX_CANDIDATES_PER_TERM }, (_, i) => `measures.booking_${i}`),
     );
+  });
+
+  it('the head reading offers measures only: a head near a dimension alone leaves the phrase with no candidate (rule 4)', async () => {
+    // "balance due": its head "due" is near only the dimension labelled "Days past due".
+    const out = await ask(['balance due']);
+    expect(out.nextStep!.decision).toBe('no_measure');
+    expect(out.nextStep!.terms).toEqual(['balance due']);
+    expect(out.candidates).toBeUndefined();
+    expect(offered(['balance due'])).toEqual([]);
+    // "order total" keeps the measure its head finds and loses only the dimension; its decision stays candidates_only.
+    expect(offered(['order total'])).toEqual(['order total → order_book.measures.order_count']);
+    expect((await ask(['order total'])).nextStep!.decision).toBe('candidates_only');
+    // The first reading keeps both kinds: a term near a dimension by itself still offers it.
+    expect(offered(['past due'])).toEqual(['past due → receivables_aging.dimensions.aging_bucket']);
   });
 
   it('a phrase whose head names the field a filtered measure aggregates is asked about, the bare word answered from the field', async () => {
