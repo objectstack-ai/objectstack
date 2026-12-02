@@ -3,7 +3,7 @@
 /**
  * Comment-door route-ledger conformance — the package-local guard every
  * `*-route-ledger.ts` pairs with. `registerCommentDoorsRoutes` is a
- * standalone, synchronous function that calls `http.put` and `http.delete` and touches neither
+ * standalone, synchronous function that calls `http.put`, `http.delete` and `http.post` and touches neither
  * argument before a request arrives, so a capturing mock `IHttpServer`
  * enumerates its real surface (the seam the print, storage and settings ledgers
  * use), and the two directions fail here by name on every `pnpm test` of this
@@ -57,5 +57,11 @@ describe('comment-door route ledger ↔ registerCommentDoorsRoutes enumeration',
     expect(live.size).toBeGreaterThan(0);
     expect(live.size).toBe(ledgerKeys().size);
     expect(COMMENT_ROUTE_LEDGER.every((e) => e.disposition === 'sdk' || (e.note ?? '').length > 0)).toBe(true);
+  });
+
+  it('an sdk row names the client method, and the threads read is one', () => {
+    const sdk = COMMENT_ROUTE_LEDGER.filter((e) => e.disposition === 'sdk');
+    expect(sdk.filter((e) => !e.client).map((e) => e.route)).toEqual([]);
+    expect(sdk.map((e) => `${e.route} → ${e.client}`)).toContain('POST /api/v1/comments/threads/query → comments.queryThreads');
   });
 });

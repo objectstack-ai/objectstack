@@ -589,6 +589,17 @@ const ALLOW = {
       "and the node keeps its `ComponentPropsMap['form']` pairing there.",
     issue: 37086,
   },
+  "@object-ui/collaboration:CommentThread": {
+    reason:
+      "Two LAYERS under one name (objectstack#39084): this is the published React COMPONENT " +
+      "that draws one discussion (threadId, comments, currentUser and the reply / resolve " +
+      "callbacks), and the spec's `CommentThread`, added with `POST /api/v1/comments/threads/query`, " +
+      "is one ENTRY of that read's answer (comment, record, replyCount, repliers). A component is " +
+      "not a wire shape, so neither import nor derivation fits. It is a PUBLISHED export of the " +
+      "package, so renaming it changes a public name and belongs to its own card; the list-page " +
+      "comments card that consumes the read imports the spec type under an alias.",
+    issue: 39084,
+  },
   "@object-ui/types:SelectOptionSchema": {
     reason:
       "Spec-derived dialect (objectui#3090): spec keys flow in by reference via " +
