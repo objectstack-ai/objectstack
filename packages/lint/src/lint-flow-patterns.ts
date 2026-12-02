@@ -1236,8 +1236,9 @@ function scanErrorLabelledEdges(
  *      matched"; a condition on the same edge contradicts it (BPMN forbids a
  *      conditional default flow). The condition wins and the marker is inert.
  *  (4) `flow-multiple-default-edges` — two fallbacks out of one node. Both are
- *      traversed when nothing matched, which is a parallel fan-out, not the
- *      exclusive "otherwise" the marker promises.
+ *      traversed when nothing matched, one after the other in declaration
+ *      order (the engine awaits each default edge before the next), which is
+ *      a fan-out, not the exclusive "otherwise" the marker promises.
  *  (5) `flow-inert-node-condition` — `config.condition` on a node that never
  *      reads it. The key is the trigger gate on `start` and dead on every other
  *      builtin, so the predicate reads like a guard and gates nothing.
@@ -1314,8 +1315,8 @@ function scanBranchRouting(
         message:
           `${defaults.length} out-edges are marked \`isDefault: true\` (${defaults
             .map((e) => `'${String(e.target)}'`)
-            .join(', ')}) — a node has at most ONE default path. All of them are traversed together ` +
-          `when no condition matches, which is a parallel fan-out, not an "otherwise".`,
+            .join(', ')}) — a node has at most ONE default path. All of them are traversed ` +
+          `when no condition matches, one after another in declaration order, which is a fan-out, not an "otherwise".`,
         hint:
           `Keep \`isDefault: true\` on the single fallback edge and give the others a \`condition\` ` +
           `(or leave them unconditional if the fan-out really is intended).`,
