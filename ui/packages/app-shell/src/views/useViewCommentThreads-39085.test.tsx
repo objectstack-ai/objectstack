@@ -139,6 +139,46 @@ describe('objectstack#39085 — useViewCommentThreads', () => {
     expect(door.mock.calls[2][0]).toEqual({ object: 'account', filter: { status: 'open' }, limit: 30 });
   });
 
+  it('keeps the cards held past the re-read ceiling, and their cursor, when a comment write is announced', async () => {
+    const all = Array.from({ length: 60 }, (_, i) => served(`c${i}`));
+    const door = vi.fn()
+      .mockResolvedValue({ threads: [], nextCursor: null })
+      .mockResolvedValueOnce({ threads: all.slice(0, 25), nextCursor: 'p2' })
+      .mockResolvedValueOnce({ threads: all.slice(25, 50), nextCursor: 'p3' })
+      .mockResolvedValueOnce({ threads: all.slice(50, 60), nextCursor: 'p4' })
+      .mockResolvedValueOnce({ threads: [{ ...all[0], replyCount: 5 }, ...all.slice(1, 50)], nextCursor: 'fresh' });
+    const { result } = mountHook(door);
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.threads).toHaveLength(50));
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.threads).toHaveLength(60));
+
+    act(() => notifyDataChanged({ objectName: 'sys_comment', recordId: 'c55' }));
+    await waitFor(() => expect(result.current.threads[0].replyCount).toBe(5));
+    expect(door.mock.calls[3][0]).toMatchObject({ limit: 50 });
+    expect(door.mock.calls[3][0].cursor).toBeUndefined();
+    expect(result.current.threads.map((t) => t.id)).toEqual(all.map((t) => t.comment.id));
+    // The next page still follows the last card held.
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(door).toHaveBeenCalledTimes(5));
+    expect(door.mock.calls[4][0]).toMatchObject({ cursor: 'p4' });
+  });
+
+  it('keeps the cards on screen when a re-read fails', async () => {
+    const door = vi.fn()
+      .mockResolvedValueOnce({ threads: [served('c1'), served('c2')], nextCursor: null })
+      .mockRejectedValueOnce(Object.assign(new Error('down'), { httpStatus: 503 }));
+    const { result } = mountHook(door);
+    await waitFor(() => expect(result.current.state).toBe('ready'));
+
+    act(() => notifyDataChanged({ objectName: 'sys_comment' }));
+    await waitFor(() => expect(door).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(result.current.state).toBe('ready');
+    expect(result.current.threads.map((t) => t.id)).toEqual(['c1', 'c2']);
+  });
+
   it('drops the answer to a superseded request', async () => {
     let releaseFirst: (value: unknown) => void = () => {};
     const door = vi.fn()

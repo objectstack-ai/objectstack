@@ -9,9 +9,11 @@
 /**
  * objectstack#39085 — the threads door of the list page's comments column:
  * `queryCommentThreads` hands the request to the client's
- * `comments.queryThreads` (`POST /api/v1/comments/threads/query`) as it is,
- * answers the client's answer, and lets a refusal through as the client threw
- * it, so the column can tell a refused read from a failed one.
+ * `comments.queryThreads` (`POST /api/v1/comments/threads/query`) with its
+ * filter normalised exactly as `find` normalises `$filter` (a filter `find`
+ * refuses is refused here before any request), answers the client's answer,
+ * and lets a refusal through as the client threw it, so the column can tell a
+ * refused read from a failed one.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -32,7 +34,7 @@ function makeDS(queryThreads: (...args: unknown[]) => unknown) {
 }
 
 describe('ObjectStackDataSource.queryCommentThreads (objectstack#39085)', () => {
-  it('sends the request through comments.queryThreads as it is and answers its answer', async () => {
+  it('sends the request through comments.queryThreads and answers its answer', async () => {
     const answer = {
       threads: [{ comment: { id: 'c1', body: 'hi' }, record: { id: 'r1', name: 'Acme' }, replyCount: 2, repliers: [] }],
       nextCursor: 'next',
@@ -43,7 +45,32 @@ describe('ObjectStackDataSource.queryCommentThreads (objectstack#39085)', () => 
 
     await expect(ds.queryCommentThreads(request)).resolves.toBe(answer);
     expect(queryThreads).toHaveBeenCalledTimes(1);
-    expect(queryThreads).toHaveBeenCalledWith(request);
+    const sent = (queryThreads.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    expect(sent).toMatchObject({ object: 'account', showResolved: true, limit: 25 });
+    expect(JSON.stringify(sent.filter)).toContain('open');
+  });
+
+  it('normalises the filter exactly as find does, and sends no filter for an empty one', async () => {
+    const queryThreads = vi.fn(async () => ({ threads: [], nextCursor: null }));
+    const ds = makeDS(queryThreads);
+    // A view rule list in the object form `find` takes as `$filter`.
+    const rules = [{ field: 'amount', operator: 'greater_than_or_equal', value: 10 }, { field: 'stage', operator: 'in', value: ['won', 'lost'] }];
+
+    await ds.queryCommentThreads({ object: 'deal', filter: rules });
+    await ds.queryCommentThreads({ object: 'deal', filter: [] });
+
+    const sent = (queryThreads.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    expect(sent.filter).not.toEqual(rules);
+    expect(JSON.stringify(sent.filter)).toContain('>=');
+    expect((queryThreads.mock.calls[1] as unknown[])[0]).toEqual({ object: 'deal' });
+  });
+
+  it('refuses a filter find refuses before any request', async () => {
+    const queryThreads = vi.fn();
+    const ds = makeDS(queryThreads);
+
+    await expect(ds.queryCommentThreads({ object: 'deal', filter: { name: { $regex: '^A' } } })).rejects.toMatchObject({ code: 'INVALID_FILTER' });
+    expect(queryThreads).not.toHaveBeenCalled();
   });
 
   it('lets a refusal through as the client threw it', async () => {

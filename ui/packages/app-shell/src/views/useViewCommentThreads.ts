@@ -16,7 +16,10 @@
  * changes, the next on 「加载更多」, and the loaded pages again (one request,
  * up to the door's 50) when a comment anywhere is written
  * (`useDataInvalidation('sys_comment')`), so a reply raises a count and a
- * thread resolved under 「显示已解决」 off drops out.
+ * thread resolved under 「显示已解决」 off drops out. Cards held past the
+ * 50th are kept as they were by that re-read (it cannot cover them), and a
+ * failed re-read keeps every card: a reader's own write never drops the card
+ * they are in.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -200,13 +203,19 @@ export function useViewCommentThreads({
     if (!again) {
       setHeld({ key, threads: NO_THREADS, nextCursor: null, state: 'loading', loadingMore: false, loadMoreFailed: false });
     }
+    // Past the door's ceiling a re-read cannot cover every card held: the
+    // cards after the first `limit` stay as they were, with the cursor that
+    // follows them, so a reader writing in a card past the 50th keeps it.
+    const kept = again && prev.threads.length > limit ? prev.threads.slice(limit) : null;
+    const keptCursor = kept && prev ? prev.nextCursor : null;
     door.queryCommentThreads(requestOfRef.current(undefined, limit)).then(
       (answer) => {
         if (seq !== readSeq.current) return;
+        const fresh = mapRef.current(answer?.threads ?? []);
         setHeld({
           key,
-          threads: mapRef.current(answer?.threads ?? []),
-          nextCursor: answer?.nextCursor ?? null,
+          threads: kept ? appendThreads(fresh, kept) : fresh,
+          nextCursor: kept ? keptCursor : answer?.nextCursor ?? null,
           state: 'ready',
           loadingMore: false,
           loadMoreFailed: false,
@@ -214,6 +223,8 @@ export function useViewCommentThreads({
       },
       (err: unknown) => {
         if (seq !== readSeq.current) return;
+        // A failed re-read leaves the cards on screen as they were.
+        if (again) return;
         setHeld({ key, threads: NO_THREADS, nextCursor: null, state: viewCommentsStateOfError(err), loadingMore: false, loadMoreFailed: false });
       },
     );

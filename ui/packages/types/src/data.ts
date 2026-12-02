@@ -774,9 +774,10 @@ export interface DataSource<T = any> {
    * (objectstack#39085): `POST /api/v1/comments/threads/query`, its request
    * and answer the spec's `CommentThreadsQueryRequest` /
    * `CommentThreadsQueryResponse`. The object's own read plans the records,
-   * as the caller, from the filter the request carries — the list's filter in
-   * the syntax `find` sends as `$filter` — so the answer names no thread on a
-   * record the caller cannot open.
+   * as the caller, from the filter the request carries — any filter `find`
+   * takes as `$filter`, which the source normalises exactly as `find` does,
+   * so one stored filter selects the same records on both reads — and the
+   * answer names no thread on a record the caller cannot open.
    *
    * A refused or failed read is thrown, as a read's: the caller tells a
    * server that does not mount the route (`404`, `501`) and a filter it

@@ -8508,15 +8508,21 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   /**
    * One page of the comment threads on the records a list filter selects
    * (objectstack#39085): `POST /api/v1/comments/threads/query` through the
-   * client's `comments.queryThreads`. The request goes out as the caller
-   * wrote it and the answer comes back as the route gave it; every refusal
+   * client's `comments.queryThreads`. The filter is normalised exactly as
+   * `find` normalises its `$filter` (`translateFilterToAST`: a view rule
+   * list, any-of groups, the object form), so one stored filter means the
+   * same records on both reads; an empty one is no filter, and one it
+   * refuses throws its `FilterOperatorError` (`INVALID_FILTER`, `400`) before
+   * any request. The answer comes back as the route gave it; every refusal
    * and failure is thrown, so the caller can tell a server that does not
    * mount the route (`404`, `501`) and a filter it cannot lower (`400`) from
    * a refused (`401` / `403`) or failed read.
    */
   async queryCommentThreads(request: CommentThreadsQueryRequest): Promise<CommentThreadsQueryResponse> {
+    const { filter, ...rest } = request;
+    const lowered = filter === undefined ? undefined : translateFilterToAST(filter);
     await this.connect();
-    return this.client.comments.queryThreads(request);
+    return this.client.comments.queryThreads(lowered === undefined ? rest : { ...rest, filter: lowered });
   }
 
   /** The one round trip behind {@link getRecordPage}, unshared. */
