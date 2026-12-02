@@ -1833,6 +1833,19 @@ ones above: chain the steps onto one branch, make the branch that pauses the
 last one the node takes, or republish the child flow without a step that
 pauses.
 
+**Declined at activation when the child is already registered.** When a
+flow's trigger activates it, the engine asks the same two questions with a
+`subflow` or `map` whose child flow it holds counted as a step that pauses (a
+child reaching an `approval`, `approval_revise`, `screen` or `wait` from its
+start, or calling a flow that does). A flow of either shape still registers and
+saves, but its trigger is not armed: `GET /api/v1/automation/_status` reads
+`bound: false` with `unboundCause: suspending_subflow_on_branch` and a reason
+naming the branching node, the call and where its child pauses, and the engine
+logs one `warn`. The question is asked again whenever a flow its calls reach is
+registered, so the flow arms the moment the shape or the child changes, and a
+child registered after the flow armed is met by the run-time error above. A
+call inside a region body keeps its own cause, `suspending_subflow_in_region`.
+
 ### Batch approval — a `map` node, one item at a time
 
 "Sign off **every** task in the release, in turn" is a **`map` node**: it runs a
