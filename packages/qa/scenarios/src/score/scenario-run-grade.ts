@@ -36,6 +36,7 @@
 import type { ErrorCode } from '@objectstack/spec/api';
 
 import type { Truth } from '../truth.js';
+import { outputJson } from './tool-output-json.js';
 
 /** One number the answer must state. */
 export interface TruthFigure {
@@ -443,19 +444,6 @@ function supportedNumbers(written: readonly number[][], served: ReadonlySet<numb
 
 function isBag(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
-}
-
-/** A tool output as the JSON value it carries (the whole text, else from its first `{`), or `undefined` when it carries none. */
-function outputJson(output: unknown): unknown {
-  if (typeof output !== 'string') return output;
-  for (const text of [output, output.slice(Math.max(0, output.indexOf('{')))]) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      // try the next reading
-    }
-  }
-  return undefined;
 }
 
 /** A coded refusal as the door's envelope states it: its `code`, and its HTTP `status` when it carries one. */
