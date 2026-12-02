@@ -99,7 +99,14 @@ export function diagramTitle(source: string): string | null {
   return title ? title[1].replace(/^["']|["']$/g, "") : null;
 }
 
-const FILE_NAME_UNSAFE = /[\\/:*?"<>|\u0000-\u001f]+/g;
+/** Characters a file system refuses in a name; control characters are dropped separately. */
+const FILE_NAME_UNSAFE = /[\\/:*?"<>|]+/g;
+
+/** The text with every control character (below U+0020) turned into a space. */
+function withoutControlChars(text: string): string {
+  return Array.from(text, (ch) => (ch.charCodeAt(0) < 0x20 ? " " : ch)).join("");
+}
+
 const FILE_NAME_MAX = 24;
 
 /**
@@ -111,7 +118,7 @@ export function diagramFileName(
   fallback: string,
   now: Date = new Date()
 ): string {
-  const cleaned = (title ?? "")
+  const cleaned = withoutControlChars(title ?? "")
     .replace(FILE_NAME_UNSAFE, " ")
     .replace(/\s+/g, " ")
     .trim()
@@ -157,7 +164,7 @@ async function renderDiagram(
  */
 async function diagramPng(source: string): Promise<Blob> {
   const svg = await renderDiagram(source, { dark: false, htmlLabels: false });
-  const box = /viewBox="([\d.\-]+)\s+([\d.\-]+)\s+([\d.]+)\s+([\d.]+)"/.exec(svg);
+  const box = /viewBox="([\d.-]+)\s+([\d.-]+)\s+([\d.]+)\s+([\d.]+)"/.exec(svg);
   const width = box ? Number(box[3]) : 800;
   const height = box ? Number(box[4]) : 600;
   const scale = 2;

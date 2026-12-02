@@ -71,6 +71,7 @@ describe("diagramFileName — short and safe", () => {
 
   it("strips characters a file system refuses and caps the length", () => {
     expect(diagramFileName('a/b:c*"d"', "diagram", now)).toBe("a b c d.png");
+    expect(diagramFileName("a\tb\u0001c", "diagram", now)).toBe("a b c.png");
     expect(diagramFileName("x".repeat(60), "diagram", now)).toBe(`${"x".repeat(24)}.png`);
   });
 
