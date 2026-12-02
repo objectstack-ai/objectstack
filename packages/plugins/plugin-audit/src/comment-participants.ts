@@ -83,7 +83,7 @@ const SYSTEM_CTX = { isSystem: true } as const;
 const SYSTEM_PRESERVING_CTX = { isSystem: true, preserveAudit: true } as const;
 
 /** The columns of a discussion row the rule reads. */
-const DISCUSSION_FIELDS = ['id', 'parent_id', 'author_id', 'mentions', 'created_at', 'updated_at', COMMENT_PARTICIPANTS_COLUMN];
+const DISCUSSION_FIELDS = ['id', 'parent_id', 'author_id', 'mentions', 'created_at', 'updated_at', 'organization_id', COMMENT_PARTICIPANTS_COLUMN];
 
 /** The columns whose change can move a thread's participants. */
 const PARTICIPATION_COLUMNS = ['mentions', 'parent_id', 'thread_id'] as const;
@@ -251,9 +251,10 @@ export async function reconcileCommentThreadParticipants(
     if (!options.apply) continue;
     try {
       if (typeof engine.update !== 'function') throw new Error('the data engine composed here serves no update');
-      // A single-id write, as the platform. `preserveAudit` with the stored
-      // `updated_at` keeps the row's own timestamp: a derived list is not an
-      // edit of the comment.
+      // A single-id write, as the platform, in the comment's own
+      // organization. `preserveAudit` with the stored `updated_at` keeps the
+      // row's own timestamp: a derived list is not an edit of the comment.
+      const organization = idOf(row.organization_id);
       await engine.update(
         COMMENT_OBJECT,
         {
@@ -261,7 +262,7 @@ export async function reconcileCommentThreadParticipants(
           [COMMENT_PARTICIPANTS_COLUMN]: want,
           ...(row.updated_at !== undefined && row.updated_at !== null ? { updated_at: row.updated_at } : {}),
         },
-        { context: SYSTEM_PRESERVING_CTX },
+        { context: organization ? { ...SYSTEM_PRESERVING_CTX, tenantId: organization } : SYSTEM_PRESERVING_CTX },
       );
     } catch (e) {
       result.failures += 1;
