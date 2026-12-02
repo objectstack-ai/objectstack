@@ -124,6 +124,16 @@ export interface NavigationEntryItem {
   /** Icon name (Lucide) */
   icon?: string;
 
+  /**
+   * Search aliases: other words a person may type to find this entry, such as
+   * its old name after a rename. The spec's shared nav-item base member, by
+   * reference (objectstack#39052), so its accept set is the spec's: the console's
+   * command palette reads it (objectstack#39055) and Setup's and the Studio's
+   * nav editor writes it (objectstack#39147). Search only: it changes neither
+   * what the entry shows nor what it opens.
+   */
+  keywords?: NonNullable<SpecObjectNavItem['keywords']>;
+
   // -- Type-specific target fields --
 
   /** Target object name (for type: 'object') */
