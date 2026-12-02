@@ -44,7 +44,9 @@ import { ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
 
 type AnyRec = Record<string, any>;
 
-const GROUP = 'group_diagnostics';
+// [#39053] The served anchor: `group_diagnostics` retired into it through
+// `renamedFrom`, and the contributions below still name the old id.
+const GROUP = 'group_audit_data';
 
 /**
  * The manifests a plugin registers from `init()`, captured off a context that
