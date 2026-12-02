@@ -4146,6 +4146,7 @@ const es = {
     accountMenu: 'Menú de la cuenta',
     profile: "Perfil",
     connectAiAssistant: "Conectar un asistente de IA",
+    setup: "Configuración del sistema",
     logout: "Cerrar sesión",
     preferences: "Preferencias",
     theme: "Tema",
