@@ -278,6 +278,14 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Gelöst am",
         help: "Wann der Thread gelöst wurde – von der Plattform erfasst, nie von Autoren geschrieben"
       },
+      participants: {
+        label: "Beteiligte",
+        help: "Wer an dem Thread beteiligt ist, den dieser Kommentar beginnt (Verfasser, alle Antwortenden, alle Erwähnten) – von der Plattform erfasst, nie von Autoren geschrieben"
+      },
+      thread_root_id: {
+        label: "Thread-Ursprung",
+        help: "Der oberste Kommentar, zu dem diese Antwort gehört (ihre eigene ID, wenn sie zu keinem Thread gehört; leer bei einem obersten Kommentar) – von der Plattform erfasst, nie von Autoren geschrieben"
+      },
       created_at: {
         label: "Erstellt am"
       },

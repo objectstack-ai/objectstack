@@ -1998,6 +1998,13 @@ const en = {
     noUnresolvedComments: "No unresolved comments",
     noCommentsInvolvingMe: "No comments you're part of",
     showAllComments: "Show all comments",
+    viewCommentsEmpty: "No comments on the records in this view",
+    viewCommentsDenied: "You don't have permission to view comments on this object.",
+    viewCommentsLoadFailed: "We couldn't load the comments for this view.",
+    viewCommentsUnscoped: "Comments can't be listed for this view's filter.",
+    viewCommentsUnavailable: "This server can't list the comments of a view.",
+    viewCommentsLoadMore: "Load more",
+    viewCommentsOpenRecord: "Open {{name}}",
     commentResolveFailed: "The thread was not updated. Please try again.",
     pinned: 'Pinned',
     pin: 'Pin',
@@ -2918,6 +2925,8 @@ const en = {
       // The folded card's way back in, on a phone (objectstack#34596).
       continue: 'Continue',
       showList: 'Show list',
+      // objectstack#39042 — the account menu's item that reopens the checklist once the pill has stood aside.
+      accountMenuItem: 'Initial setup',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: 'Organization basics',
@@ -3049,6 +3058,7 @@ const en = {
       enterApplyTheme: 'Apply theme',
       enterOpen: 'Open',
       currentPage: 'Current page',
+      formerName: 'Formerly {{keyword}}',
     },
     ai: {
       pendingDrafts: {

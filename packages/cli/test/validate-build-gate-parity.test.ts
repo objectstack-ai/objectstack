@@ -266,6 +266,22 @@ const SHARED_NON_REGISTRY_GATES: readonly string[] = [
   // per-package walk a registry rule gets sees one at a time without the
   // body's own id. Both doors make the call, right after the parse.
   'findNamespaceAddressLiteralRefusals',
+  // [ADR-0087 D1, ruling record 7337736429] The boot's protocol handshake
+  // (`assertProtocolCompat`, answered through `protocolIncompatibleAnswer`)
+  // over the stack manifest's declared range: both doors exit 1 with
+  // `OS_PROTOCOL_INCOMPATIBLE` where the boot refuses, at their step 1b',
+  // ahead of every other judgement — and, in the build, ahead of every write.
+  // Not a registry rule: it judges against the protocol of the runtime this
+  // CLI boots, not anything in the stack a rule is handed.
+  //
+  // ⭐ This row is a VALIDATE_ONLY_GATES entry CLOSED. That entry read "`os
+  // build` still emits such an artifact … and the boot then refuses it", and
+  // it was right. `compile.ts` now makes the same call, so the row moved here
+  // — deleted there rather than reworded, for the reason the
+  // `runPerPackageAuthoringRules` row above gives. It sits beside the
+  // `checkProtocolVersionGap` advisory, which reads the same range and still
+  // never refuses.
+  'findProtocolRangeRefusal',
 ];
 
 /**
@@ -304,12 +320,15 @@ const BUILD_ONLY_GATES: Readonly<Record<string, string>> = {
  * SHARED_NON_REGISTRY_GATES instead.
  *
  * EMPTY is this ledger's steady state: every row is a gap the build carries.
- * Three rows it has held moved to SHARED_NON_REGISTRY_GATES when `compile.ts`
+ * Rows it has held moved to SHARED_NON_REGISTRY_GATES when `compile.ts`
  * gained the call: `findViewContainerNameRefusals` (#20331 → #20393),
- * `findOverrideDeclarationRefusals` (#28410 → #28643) and
- * `findExtensionFieldSuffixRefusals` (#28564 → #28727). It holds two today,
- * `findFieldPatchTargetRefusals` (#28565) and `findRedeclaredOwnerFieldRefusals`
- * (#30610), whose cards did not name the build.
+ * `findOverrideDeclarationRefusals` (#28410 → #28643),
+ * `findExtensionFieldSuffixRefusals` (#28564 → #28727) and
+ * `findProtocolRangeRefusal` (ruling record 7337736429, validate first, then
+ * the build). Of the rows it still holds, `findFieldPatchTargetRefusals`
+ * (#28565) and `findRedeclaredOwnerFieldRefusals` (#30610) are gaps whose
+ * cards did not name the build; `judgeRestrictionProfile` has no target for
+ * the build to judge against.
  */
 const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
   findFieldPatchTargetRefusals:
@@ -328,12 +347,6 @@ const VALIDATE_ONLY_GATES: Readonly<Record<string, string>> = {
     'restriction profile (`RestrictionProfileSchema`). `os build` names no target — its artifact is the same ' +
     'whichever environment it is deployed to — so there is no profile for it to judge against, and refusing at ' +
     'build would refuse a stack another environment accepts.',
-  findProtocolRangeRefusal:
-    '[ADR-0087 D1, ruling record 7337736429] The boot\'s protocol handshake (`assertProtocolCompat`, answered ' +
-    'through `protocolIncompatibleAnswer`) over the stack manifest\'s declared range: validate exits 1 with ' +
-    '`OS_PROTOCOL_INCOMPATIBLE` where the boot refuses. The ruling named `os validate` only; `os build` still ' +
-    'emits such an artifact with the non-blocking `checkProtocolVersionGap` advisory, and the boot then ' +
-    'refuses it — the build-side gap, reported rather than closed here.',
 };
 
 /**

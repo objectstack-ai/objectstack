@@ -26,7 +26,9 @@ import type { ExtractionWorkerEntry } from './document-text-pool.js';
  * module.
  *
  * What is true of one copy only stays in that copy: whether a worker entry
- * can be found beside it (`document-text-pool.ts`'s `unavailableReason`).
+ * can be found beside it (`document-text-pool.ts`'s `unavailable` verdict).
+ * Each verdict is recorded against `resets`, so a reset through any copy
+ * forgets every copy's verdict: the entry it was reached on is shared.
  *
  * A worker thread has its own `globalThis`, so a pool worker never shares
  * (or counts against) the request threads' state.
@@ -42,9 +44,19 @@ export interface DocumentTextState {
   idle: Worker[];
   /** Workers started since the pool was last reset. */
   started: number;
+  /** Times the pool was reset, through any copy; a copy's "cannot start" verdict counts only while this is unchanged. */
+  resets: number;
 }
 
-const STATE_KEY: unique symbol = Symbol.for('objectstack.core.documentText.state.v1');
+/**
+ * The name of the registered symbol the state lives under. Its suffix is held
+ * to the fingerprint of this shape and of the worker protocol by
+ * `document-text.state-key-39023.test.ts`, which fails when either changes
+ * while the key stays the same.
+ */
+export const DOCUMENT_TEXT_STATE_KEY = 'objectstack.core.documentText.state.v2';
+
+const STATE_KEY: unique symbol = Symbol.for(DOCUMENT_TEXT_STATE_KEY);
 
 /** Marks a `ReadFileExtractionBusyError` from any copy, for its `instanceof`. */
 export const BUSY_ERROR_BRAND: unique symbol = Symbol.for('objectstack.core.documentText.busyError');
@@ -55,4 +67,5 @@ export const documentTextState: DocumentTextState = ((globalThis as Record<symbo
   entryOverride: undefined,
   idle: [],
   started: 0,
+  resets: 0,
 } satisfies DocumentTextState) as DocumentTextState;

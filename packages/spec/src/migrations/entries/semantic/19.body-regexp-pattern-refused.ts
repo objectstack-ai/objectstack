@@ -57,4 +57,5 @@ export const entry: SemanticMigration = {
     + 'objects[N].actions[N].body.source, hooks[N].body.source, hooks[N].handler or jobs[N].body.source. '
     + 'PUT /api/v1/meta/action/NAME or PUT /api/v1/meta/hook/NAME with each such body corrected answers 200, and '
     + 'running it answers the body\'s result instead of the compile failure.',
+  relevantWhen: { kind: 'stack-declares', keys: ['actions', 'objects', 'hooks', 'jobs'] },
 };

@@ -5,7 +5,8 @@
 // ---------------------------------------------------------------------------
 // What this pins
 // ---------------------------------------------------------------------------
-// `SETUP_APP` declares `group_integrations` as an empty anchor (ADR-0029 D7);
+// `SETUP_APP` declares `group_integrations_dev` as an empty anchor (ADR-0029 D7),
+// answering for the retired `group_integrations` through `renamedFrom` (#39053);
 // every entry in it is contributed at runtime by the package that owns the
 // capability, and `SchemaRegistry.applyNavContributions` orders the
 // contributions by their `priority`, lowest first. Today that reads:
@@ -62,6 +63,11 @@ import { SLACK_SETUP_UI_BUNDLE } from '@objectstack/service-messaging';
 type AnyRec = Record<string, any>;
 
 const GROUP = 'group_integrations';
+// [#39053] The served anchor. `group_integrations` retired into it through
+// `renamedFrom`, together with `group_advanced`, so the served group holds the
+// entries of BOTH retired ids until each contributor names the new id. This pin
+// orders the ones contributed under `GROUP`, read in the served group.
+const SERVED_GROUP = 'group_integrations_dev';
 
 /**
  * The group, in the order an administrator reads it. Each inner array is one
@@ -146,7 +152,12 @@ describe('Setup → Integrations: the merged order follows each contributor\'s p
             registry.registerAppNavContribution(contribution as any, packageId);
         }
 
-        const merged = groupChildren(registry.getApp('setup'), GROUP);
+        const underGroup = new Set(
+            contributions
+                .filter(({ contribution }) => contribution.group === GROUP)
+                .flatMap(({ contribution }) => (contribution.items ?? []).map((item: AnyRec) => String(item.id))),
+        );
+        const merged = groupChildren(registry.getApp('setup'), SERVED_GROUP).filter((id) => underGroup.has(id));
 
         // ── The order an administrator reads ──────────────────────────────
         expect(merged).toHaveLength(EXPECTED_TIERS.flat().length);

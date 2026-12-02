@@ -27,4 +27,5 @@ export const entry: SemanticMigration = {
     '`os validate` reports no `form-view-internal-not-loaded` warning, or each one is a form you keep on '
     + 'purpose as inert. Opening New and Edit on each object that had an internal form shows the sections, '
     + 'required fields and create defaults you want, from the field groups and the field rules.',
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'forms'] },
 };

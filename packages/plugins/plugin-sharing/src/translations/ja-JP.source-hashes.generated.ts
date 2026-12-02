@@ -18,12 +18,13 @@
  */
 
 export const jaJPGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_queue._validations.queue_name_shape.message": "f3593f63286bd298",
   "objects.sys_queue._views.all_queues.label": "6d6f653f8264ab17",
   "objects.sys_queue.description": "46f6f4c7eea606fa",
   "objects.sys_queue.fields.description.label": "779a4342c8eb6707",
   "objects.sys_queue.fields.label.label": "c2da0a529641d467",
   "objects.sys_queue.fields.name.help": "dcbe38b864a5e775",
-  "objects.sys_queue.fields.name.label": "5274417ff1ccaf01",
+  "objects.sys_queue.fields.name.label": "7ed889380a8d8b0c",
   "objects.sys_queue.label": "87d4b808a85ea103",
   "objects.sys_queue.pluralLabel": "226d23b8bd681e98",
   "objects.sys_queue_member._views.by_queue.label": "e2fc3d197e62194f",

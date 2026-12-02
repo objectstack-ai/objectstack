@@ -3315,6 +3315,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "in Warteschlange",
           sent: "gesendet",
+          logged: "nur protokolliert (nicht zugestellt)",
           failed: "fehlgeschlagen"
         }
       },

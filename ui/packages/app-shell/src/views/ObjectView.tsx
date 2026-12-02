@@ -40,6 +40,7 @@ import { useServedViewItems } from '../hooks/useServedViewItems.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../hooks/servedObjectLabel.js';
 import type { DataSource } from '@object-ui/types';
 import { MetadataPanel, useMetadataInspector } from './MetadataInspector.js';
+import { useObjectViewComments } from './objectViewComments.js';
 // objectstack#33293: the view config panel loads with the first list, not with
 // the console. Statically, it held the view-variant inspector, `SchemaForm` and
 // the Studio form widgets in the EAGER closure, so a dashboard route downloaded
@@ -1299,6 +1300,22 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // bar above it is not drawn (`ListViewBarHostContext`).
     const [listBarHosted, setListBarHosted] = useState(false);
 
+    // objectstack#39085 — the comments icon in the header's button group and
+    // the column it opens at the page's right (`./objectViewComments.tsx`):
+    // the threads on the records the list's filter selects.
+    const viewComments = useObjectViewComments({
+        dataSource,
+        objectName,
+        objectDef: objectDef as any,
+        objects,
+        layout: listLayoutType,
+        phone,
+        user,
+        confirmHandler,
+        t,
+        onOpenRecord: (recordId: string) => handleRowClick({ id: recordId }),
+    });
+
     // objectstack#25992 slice 11a: the column-declaration flags, the held list refs and
     // `renderListView` moved to `./objectViewListRenderer.tsx`.
     const { renderListView } = useObjectViewListRenderer({
@@ -1381,6 +1398,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         },
         onBulkChangeOwner: bulkChangeOwnerReachable ? openBulkChangeOwner : undefined,
         bulkChangeOwnerOffered,
+        onEffectiveFilterChange: viewComments.onEffectiveFilterChange,
     });
 
     // objectstack#25992 slice 9: the merged views and the plugin's `ObjectViewSchema`
@@ -1468,7 +1486,11 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
         // The object's colour tile, as the desktop page bar draws it (objectstack#35985).
         icon: <ObjectIconTile icon={(objectDef as any)?.icon} color={(objectDef as any)?.color} />,
         title: listTitleOf(objectDef),
+        // objectstack#39086 — the comments icon, before ⋮, opens the view's
+        // threads as a page over the list (`./objectViewComments.tsx`).
         end: (
+            <>
+            {viewComments.phoneButton}
             <ObjectViewMoreMenu
                 description={phoneDescription}
                 importShown={importShown}
@@ -1484,6 +1506,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                 ) : undefined}
                 t={t}
             />
+            </>
         ),
     } : null);
 
@@ -1545,7 +1568,7 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
              {/* objectstack#36113 — the page's first row: while the list's
                  view bar carries the page's acts it draws the object's icon
                  and name alone, ended by the shell's button group. */}
-             <ObjectViewPageHeader {...pageBarProps} hosted={listBarHosted} />
+             <ObjectViewPageHeader {...pageBarProps} hosted={listBarHosted} comments={viewComments.button} />
 
              {/* Floating "+" action button — phone-only counterpart to the
                  PageHeader's primary create action we just hid. Positioned
@@ -1701,6 +1724,10 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
                         </div>
                     </div>
                 </div>
+                {/* objectstack#39085 — the comments column narrows the list. */}
+                {viewComments.column}
+                {/* objectstack#39086 — the phone's comments page, over the list. */}
+                {viewComments.page}
                 {/* Metadata panel only shows for admin users */}
                 <MetadataPanel
                     open={showDebug && isAdmin}

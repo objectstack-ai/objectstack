@@ -364,7 +364,10 @@ describe('#30042 — two key files: the boot takes the one that opens the stored
       live = await boot('os start (two keys)', ['start', '--artifact', './dist/objectstack.json', '--port', KERNEL_ASSIGNED_PORT]);
       const token = await signIn(live, SERVED_PASSWORD);
       const get = await http(live, 'GET', '/api/settings/ai', token);
-      const transcript = live.output().slice(-4000);
+      // The whole boot output: the `using <key>` line is asserted on, and how much
+      // unrelated boot output follows it (navigation-contribution notices, say) is
+      // not this test's subject.
+      const transcript = live.output();
       await stopGroup(live.child);
       live = undefined;
 
@@ -375,7 +378,7 @@ describe('#30042 — two key files: the boot takes the one that opens the stored
       ]).then(
         async (l) => {
           live = l;
-          return `booted: ${l.output().slice(-2000)}`;
+          return `booted: ${l.output()}`;
         },
         (e: unknown) => (e instanceof Error ? e.message : String(e)),
       );

@@ -45,4 +45,5 @@ export const entry: SemanticMigration = {
     + 'none; on an object that declares fieldGroups, a field an extension places shows in the named group '
     + 'right after (before) the named member; an object that declares neither, and an extension that writes '
     + 'no place, shows the same as before.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

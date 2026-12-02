@@ -3315,6 +3315,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "排队中",
           sent: "已发送",
+          logged: "仅记录（未投递）",
           failed: "失败"
         }
       },

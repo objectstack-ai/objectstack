@@ -26,4 +26,5 @@ export const entry: SemanticMigration = {
     'Every hook and `script` action that declares `refusals` saves (`os validate` reports no undeclared-reason issue '
     + 'at `body.source`), and no run of it answers the 500 refusal-list fault: every thrown `reasons` key is a '
     + 'non-empty list of reasons its code declares, with no `reason` beside it.',
+  relevantWhen: { kind: 'stack-declares', keys: ['hooks', 'actions', 'objects'] },
 };

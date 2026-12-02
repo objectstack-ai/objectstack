@@ -20,4 +20,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'Every text hole and $record read that should show a value a run computed reads a variable the run assigned '
     + 'that value to, and a test run of each such flow shows the computed value there.',
+  relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };

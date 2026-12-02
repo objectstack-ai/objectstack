@@ -63,11 +63,12 @@ import '@object-ui/plugin-detail';
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
-type Labels = Record<'org' | 'users' | 'config' | 'localization' | 'mail' | 'diagnostics' | 'audit' | 'bin' | 'mailSecret' | 'help', string>;
+type Labels = Record<'org' | 'users' | 'units' | 'config' | 'localization' | 'mail' | 'diagnostics' | 'audit' | 'bin' | 'mailSecret' | 'help' | 'status', string>;
 
 const ZH: Labels = {
   org: '人员与组织',
   users: '用户',
+  units: '业务单元',
   config: '配置',
   localization: '本地化',
   mail: '邮件投递',
@@ -76,10 +77,12 @@ const ZH: Labels = {
   bin: '回收站',
   mailSecret: '邮件密钥',
   help: '帮助中心',
+  status: '服务状态',
 };
 const EN: Labels = {
   org: 'People & Organization',
   users: 'Users',
+  units: 'Business Units',
   config: 'Configuration',
   localization: 'Localization',
   mail: 'Mail Delivery',
@@ -88,7 +91,24 @@ const EN: Labels = {
   bin: 'Recycle Bin',
   mailSecret: 'Mail Secrets',
   help: 'Help Center',
+  status: 'Service Status',
 };
+
+/** The group each entry sits in: the palette shows an entry under its group path (objectstack#39055). */
+const GROUP_OF: Partial<Record<keyof Labels, keyof Labels>> = {
+  users: 'org',
+  units: 'org',
+  localization: 'config',
+  mail: 'config',
+  mailSecret: 'config',
+  audit: 'diagnostics',
+  bin: 'diagnostics',
+  help: 'diagnostics',
+  status: 'diagnostics',
+};
+
+/** An entry's text as the palette shows it: 「分组 › 页面」. */
+const at = (l: Labels, key: keyof Labels) => `${l[GROUP_OF[key] as keyof Labels]} › ${l[key]}`;
 
 /** Setup's navigation in its own shape: groups of `object`, `url` and `component` entries. */
 function setupApp(l: Labels) {
@@ -100,7 +120,10 @@ function setupApp(l: Labels) {
         id: 'group_people_org',
         type: 'group',
         label: l.org,
-        children: [{ id: 'nav_users', type: 'object', objectName: 'sys_user', label: l.users, icon: 'users' }],
+        children: [
+          { id: 'nav_users', type: 'object', objectName: 'sys_user', label: l.users, icon: 'users' },
+          { id: 'nav_business_units', type: 'object', objectName: 'sys_business_unit', label: l.units, icon: 'network' },
+        ],
       },
       {
         id: 'group_configuration',
@@ -122,24 +145,33 @@ function setupApp(l: Labels) {
           { id: 'nav_recycle_bin', type: 'component', label: l.bin, componentRef: 'data:recycle-bin', icon: 'trash-2' },
           { id: 'nav_packages', type: 'component', label: 'Packages', componentRef: 'developer:packages', params: { face: 'admin' } },
           { id: 'nav_help', type: 'url', label: l.help, url: 'https://help.example.com/setup', target: '_blank' },
+          // An address with a scheme in the same tab (`target` omitted reads `_self`).
+          { id: 'nav_status', type: 'url', label: l.status, url: 'https://status.example.com/setup' },
         ],
       },
     ],
   };
 }
 
-const OBJECTS = [{ name: 'sys_user', label: 'User' }];
+// A business unit takes typed words as its name: the object a "create as" row
+// would seed. The user object has no fields, so it offers no such row.
+const OBJECTS = [
+  { name: 'sys_user', label: 'User' },
+  { name: 'sys_business_unit', label: '业务单元', nameField: 'name', fields: { name: { type: 'text', label: 'Name' } } },
+];
 
 function Probe() {
   const location = useLocation();
   return <span data-testid="location" data-path={location.pathname} data-search={location.search} />;
 }
 
-function mount(labels: Labels, query: string) {
+const DASHBOARD = '/apps/setup/dashboard/system_overview';
+
+function mount(labels: Labels, query: string, path = DASHBOARD) {
   const app = setupApp(labels);
   render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
-      <MemoryRouter initialEntries={['/apps/setup/dashboard/system_overview?palette=1']}>
+      <MemoryRouter initialEntries={[`${path}?palette=1`]}>
         <CommandPaletteProvider>
           <Probe />
           <CommandPalette apps={[app]} activeApp={app} objects={OBJECTS} onAppChange={() => {}} />
@@ -179,33 +211,33 @@ afterEach(() => {
 describe('objectstack#39038 — Setup pages are found by their label', () => {
   it('zh-CN: 邮件 finds 邮件投递, 审计 finds 审计日志, 本地化 finds itself', () => {
     mount(ZH, '邮件');
-    expect(navEntries()).toEqual([ZH.mail]);
+    expect(navEntries()).toEqual([at(ZH, 'mail')]);
     cleanup();
 
     mount(ZH, '审计');
-    expect(navEntries()).toEqual([ZH.audit]);
+    expect(navEntries()).toEqual([at(ZH, 'audit')]);
     cleanup();
 
     mount(ZH, '本地化');
-    expect(navEntries()).toEqual([ZH.localization]);
+    expect(navEntries()).toEqual([at(ZH, 'localization')]);
   });
 
   it('en: mail finds Mail Delivery, audit finds Audit Log, recycle finds Recycle Bin', () => {
     mount(EN, 'mail');
-    expect(navEntries()).toEqual([EN.mail]);
+    expect(navEntries()).toEqual([at(EN, 'mail')]);
     cleanup();
 
     mount(EN, 'audit');
-    expect(navEntries()).toEqual([EN.audit]);
+    expect(navEntries()).toEqual([at(EN, 'audit')]);
     cleanup();
 
     mount(EN, 'recycle');
-    expect(navEntries()).toEqual([EN.bin]);
+    expect(navEntries()).toEqual([at(EN, 'bin')]);
   });
 
   it('a component entry is found by its componentRef too: audit finds 审计日志 under zh-CN', () => {
     mount(ZH, 'audit');
-    expect(navEntries()).toEqual([ZH.audit]);
+    expect(navEntries()).toEqual([at(ZH, 'audit')]);
   });
 
   it('a url entry is not found by its address: setup and apps find no page', () => {
@@ -224,7 +256,7 @@ describe('objectstack#39038 — Setup pages are found by their label', () => {
 
   it('CONTROL: object entries are found as before, and 时区 names no entry', () => {
     mount(ZH, '用户');
-    expect(navEntries()).toEqual([ZH.users]);
+    expect(navEntries()).toEqual([at(ZH, 'users')]);
     cleanup();
 
     mount(ZH, '时区');
@@ -235,7 +267,7 @@ describe('objectstack#39038 — Setup pages are found by their label', () => {
 describe('objectstack#39038 — a found Setup page opens where its sidebar row does', () => {
   it('a url entry: Enter opens its address', () => {
     const input = mount(ZH, '邮件投递');
-    expect(navEntries()).toEqual([ZH.mail]);
+    expect(navEntries()).toEqual([at(ZH, 'mail')]);
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(location()).toBe('/apps/setup/system/settings/mail');
   });
@@ -243,25 +275,75 @@ describe('objectstack#39038 — a found Setup page opens where its sidebar row d
   it('a component entry: its component route, with its params as the query string', () => {
     mount(EN, 'audit log');
     act(() => {
-      fireEvent.click(item(EN.audit));
+      fireEvent.click(item(at(EN, 'audit')));
     });
     expect(location()).toBe('/apps/setup/component/audit/log');
     cleanup();
 
     mount(EN, 'packages');
     act(() => {
-      fireEvent.click(item('Packages'));
+      fireEvent.click(item(`${EN.diagnostics} › Packages`));
     });
     expect(location()).toBe('/apps/setup/component/developer/packages?face=admin');
+  });
+
+  it('a `_self` url entry with a scheme is a document load: the router cannot make it', () => {
+    const assign = vi.fn();
+    vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign } as Location);
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null);
+    mount(EN, 'service status');
+    act(() => {
+      fireEvent.click(item(at(EN, 'status')));
+    });
+    expect(assign).toHaveBeenCalledWith('https://status.example.com/setup');
+    expect(open).not.toHaveBeenCalled();
+    expect(location()).toBe('/apps/setup/dashboard/system_overview');
   });
 
   it('a `_blank` url entry opens in a new tab and leaves the page as it is', () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     mount(ZH, '帮助');
     act(() => {
-      fireEvent.click(item(ZH.help));
+      fireEvent.click(item(at(ZH, 'help')));
     });
     expect(open).toHaveBeenCalledWith('https://help.example.com/setup', '_blank', 'noopener,noreferrer');
     expect(location()).toBe('/apps/setup/dashboard/system_overview');
+  });
+});
+
+describe('objectstack#39038 — no create row a query does not ask for', () => {
+  /** Lets every row the query draws settle. */
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    });
+  const createRows = () => shown('create');
+
+  it('on Setup\'s dashboard, a query that finds no object offers no create row: 时区, 邮件, 审计', async () => {
+    for (const query of ['时区', '邮件', '审计']) {
+      mount(ZH, query);
+      await settle();
+      expect(createRows()).toEqual([]);
+      cleanup();
+    }
+  });
+
+  it('on an object\'s page, words that find nothing are offered as a record of that object, and only that object', async () => {
+    mount(ZH, '华东区', '/apps/setup/sys_business_unit');
+    await settle();
+    expect(createRows()).toEqual(['Create "华东区" as 业务单元']);
+  });
+
+  it('on an object\'s page, words that find a Setup page are a search for it: 邮件 offers no create row', async () => {
+    mount(ZH, '邮件', '/apps/setup/sys_business_unit');
+    await settle();
+    expect(navEntries()).toEqual([at(ZH, 'mail')]);
+    expect(createRows()).toEqual([]);
+  });
+
+  it('CONTROL: a query that names a creatable object still finds its "New" entry', async () => {
+    mount(ZH, '业务单元');
+    await settle();
+    expect(createRows()).toEqual(['New 业务单元']);
   });
 });

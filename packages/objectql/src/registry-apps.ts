@@ -31,8 +31,8 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { formatNavContributionGroupDiagnostic, navContributionGroupDiagnostic, findNavGroup as resolveNavGroup } from './nav-contribution-diagnostics.js';
-import type { NavContributionGroupDiagnostic } from './nav-contribution-diagnostics.js';
+import { formatNavContributionGroupDiagnostic, formatNavGroupClaimConflict, navContributionGroupDiagnostic, navContributionGroupRenamedDiagnostic, NavGroupClaimLedger, findNavGroup as resolveNavGroup } from './nav-contribution-diagnostics.js';
+import type { NavContributionGroupDiagnostic, NavContributionGroupRenamedDiagnostic, NavGroupClaimConflict } from './nav-contribution-diagnostics.js';
 import type { SchemaRegistry } from './registry.js';
 
 /**
@@ -135,12 +135,17 @@ export class AppsFacet {
   }
 
   /** The body of `SchemaRegistry#applyNavContributions`; the method's docblock there is its contract. */
-  static applyNavContributions(this: Pick<AppsHost, 'appNavContributions' | 'findNavGroup' | 'isPackageDisabled' | 'recordNavGroupMiss'>, app: any): any {
+  static applyNavContributions(this: Pick<AppsHost, 'appNavContributions' | 'findNavGroup' | 'isPackageDisabled' | 'navGroupDiagnostics' | 'recordNavGroupMiss' | 'warn'>, app: any): any {
     const contributions = this.appNavContributions.get(app?.name);
     if (!contributions || contributions.length === 0) return app;
 
     const cloned = structuredClone(app);
     const nav: any[] = Array.isArray(cloned.navigation) ? cloned.navigation : (cloned.navigation = []);
+
+    // [#39108] The app's own groups' `renamedFrom` claims, seeded before any
+    // contribution lands: the spec judges those when the app parses, but a
+    // contributed group is merged in only here, so its claims are judged here.
+    const claims = new NavGroupClaimLedger(String(app.name), nav);
 
     // Lower priority applied first — mirrors object extender ordering.
     const sorted = [...contributions].sort((a, b) => a.priority - b.priority);
@@ -152,11 +157,19 @@ export class AppsFacet {
       // restores them with nothing to invalidate; skipped BEFORE the group
       // lookup, so a disabled contribution is not relocated or diagnosed either.
       if (this.isPackageDisabled(c.packageId)) continue;
+      // [#39108] A contributed group whose `renamedFrom` lists an old id that
+      // another group already claims, or that is a live group id here, is
+      // announced; the items are placed exactly as before.
+      for (const conflict of claims.admit(c.items, c.packageId)) recordNavGroupClaimConflict(this, conflict);
       if (c.group) {
         const group = this.findNavGroup(nav, c.group);
         if (group) {
           if (!Array.isArray(group.children)) group.children = [];
           group.children.push(...c.items);
+          // [#39053] Found under a retired id that this group lists in
+          // `renamedFrom`: the items land where their author meant, and the
+          // contributing package is told to name the new id.
+          if (group.id !== c.group) recordNavGroupRename(this, String(app.name), c, String(group.id));
         } else {
           // [#14553] The relocation itself is UNCHANGED — the fold stays
           // order-independent and contributions into optional groups keep
@@ -213,4 +226,76 @@ export class AppsFacet {
   static getAppNavDiagnostics(this: Pick<AppsHost, 'navGroupDiagnostics'>, appName: string): NavContributionGroupDiagnostic[] {
     return [...(this.navGroupDiagnostics.get(appName)?.values() ?? [])];
   }
+}
+
+/**
+ * [#39053] The retired-id notices already announced, per registry: keyed by
+ * the registry's own `navGroupDiagnostics` map (one per registry, and
+ * collected with it), then by app, then by `packageId|group`.
+ *
+ * ⛔ Not in `navGroupDiagnostics` itself: that map is what
+ * `getAppNavDiagnostics` answers, a published list of RELOCATIONS
+ * (`NavContributionGroupDiagnostic`, `relocated` included), and a reader of
+ * it — the upgrade-impact report — counts every entry as a relocated
+ * contribution. A rename moved nothing.
+ */
+const announcedRenames = new WeakMap<object, Map<string, Map<string, NavContributionGroupRenamedDiagnostic>>>();
+
+/**
+ * [#39053] Record — and, the first time, announce — one contribution that
+ * named a retired group id and landed in `renamedTo`, the group listing that
+ * id in `renamedFrom`.
+ *
+ * Deduplicated per registry for the same reason as `recordNavGroupMiss`: the
+ * fold runs on every read of the app. A module function rather than a facet
+ * method, because a facet method mirrors a `SchemaRegistry` method of the
+ * same name and this one has none.
+ */
+function recordNavGroupRename(
+  host: Pick<AppsHost, 'navGroupDiagnostics' | 'warn'>,
+  appName: string,
+  c: { packageId?: string; group?: string; items: any[] },
+  renamedTo: string,
+): void {
+  const perRegistry = announcedRenames.get(host.navGroupDiagnostics) ?? new Map<string, Map<string, NavContributionGroupRenamedDiagnostic>>();
+  announcedRenames.set(host.navGroupDiagnostics, perRegistry);
+  const perApp = perRegistry.get(appName) ?? new Map<string, NavContributionGroupRenamedDiagnostic>();
+  perRegistry.set(appName, perApp);
+  const key = `${c.packageId ?? ''}|${c.group}`;
+  if (perApp.has(key)) return;
+  const diagnostic = navContributionGroupRenamedDiagnostic({
+    app: appName,
+    group: String(c.group),
+    renamedTo,
+    ...(c.packageId === undefined ? {} : { packageId: c.packageId }),
+    items: c.items,
+  });
+  perApp.set(key, diagnostic);
+  host.warn(formatNavContributionGroupDiagnostic(diagnostic));
+}
+
+/**
+ * [#39108] The `renamedFrom` claim clashes already announced, per registry:
+ * keyed by the registry's own `navGroupDiagnostics` map, like
+ * {@link announcedRenames}, and kept out of it for the same reason — that map
+ * is the published list of relocations, and a clash relocates nothing.
+ */
+const announcedClaimConflicts = new WeakMap<object, Set<string>>();
+
+/**
+ * [#39108] Announce one contributed group's `renamedFrom` clash, once per
+ * registry, app, package, group, old id and far side: the fold runs on every
+ * read of the app.
+ */
+function recordNavGroupClaimConflict(
+  host: Pick<AppsHost, 'navGroupDiagnostics' | 'warn'>,
+  conflict: NavGroupClaimConflict,
+): void {
+  const seen = announcedClaimConflicts.get(host.navGroupDiagnostics) ?? new Set<string>();
+  announcedClaimConflicts.set(host.navGroupDiagnostics, seen);
+  const other = conflict.otherOwner.by === 'app' ? '(app)' : conflict.otherOwner.packageId ?? '';
+  const key = [conflict.app, conflict.packageId ?? '', conflict.group, conflict.renamedFrom, conflict.clash, other, conflict.otherGroup].join('|');
+  if (seen.has(key)) return;
+  seen.add(key);
+  host.warn(formatNavGroupClaimConflict(conflict));
 }

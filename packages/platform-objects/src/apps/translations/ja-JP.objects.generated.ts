@@ -3315,6 +3315,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "キュー済み",
           sent: "送信済み",
+          logged: "ログのみ（未配信）",
           failed: "失敗"
         }
       },

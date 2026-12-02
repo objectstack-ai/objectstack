@@ -67,11 +67,31 @@ function currentSurfaceFloor(): string {
 }
 
 /**
- * [ADR-0159 D7] The door's answer to an artifact that still holds a form in
- * `views[]`, since @objectstack/spec 19: the predicate scan runs first, on the
- * definition as forwarded, and the strict parse then refuses the artifact,
- * located at each form it holds. The notice assertions below read what the
- * scan logged before that refusal.
+ * [ADR-0159 D7] The door's answer to an OLD artifact (its floor inside the
+ * versioned window) that holds its forms in `views[]`: the form move replays
+ * first, so the artifact registers as the 19 package its migrated source
+ * would build, and the predicate scan reads each form where it now stands, a
+ * `forms[]` item named `OBJECT.form`.
+ *
+ * Each view's form is opened by a `type: 'form'` action here, so the move
+ * keeps it. Without one, a default-slot form with no link is an internal
+ * record form, which the move deletes, and there is nothing left to scan.
+ */
+async function ingestReplayed(plugin: any, ctx: any, artifact: any, label: string): Promise<void> {
+    const opened = (artifact.views as any[])
+        .map((view) => view?.form?.data?.object)
+        .filter((object: unknown): object is string => typeof object === 'string')
+        .map((object) => ({ name: `open_${object}_form`, label: 'Open', type: 'form', target: `${object}.form` }));
+    const withActions = { ...artifact, actions: [...(artifact.actions ?? []), ...opened] };
+    const outcome: any = await plugin._parseAndRegisterArtifact(ctx, withActions, label).then((total: number) => total, (e: unknown) => e);
+    expect(typeof outcome, `'${label}' registers: ${String(outcome?.message ?? '')}`).toBe('number');
+}
+
+/**
+ * [ADR-0159 D7] The door's answer to an artifact authored against the current
+ * surface that still holds a form in `views[]`: no window opens, the predicate
+ * scan runs on the definition as given, and the strict parse then refuses the
+ * artifact, located at each form it holds.
  */
 async function ingestRefusedForItsViewForms(plugin: any, ctx: any, artifact: any, label: string): Promise<void> {
     const err: any = await plugin._parseAndRegisterArtifact(ctx, artifact, label).then(() => undefined, (e: unknown) => e);
@@ -142,7 +162,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
         const plugin = newPlugin();
         const ctx = fakeCtx();
 
-        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestReplayed(plugin, ctx, loadFixture(), 'fixture-bare-roots');
 
         const warnings = unboundRootWarnings(ctx);
         expect(warnings).toHaveLength(1);
@@ -166,7 +186,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
         expect(notice).not.toContain('form SECTION');
         // Which view, with the first path as the anchor.
         expect(notice).toContain('1 view(s): crm_lead');
-        expect(notice).toContain('views[0].form.sections[0].fields[4].visibleWhen');
+        expect(notice).toContain('forms[0].sections[0].fields[4].visibleWhen');
         // The consequence in one clause, and the prescription.
         expect(notice).toContain('fails OPEN');
         expect(notice).toContain("'os build'");
@@ -178,9 +198,9 @@ describe('artifact door — unbound form-predicate roots are announced to the op
         const plugin = newPlugin();
         const ctx = fakeCtx();
 
-        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
-        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
-        await ingestRefusedForItsViewForms(plugin, ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestReplayed(plugin, ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestReplayed(plugin, ctx, loadFixture(), 'fixture-bare-roots');
+        await ingestReplayed(plugin, ctx, loadFixture(), 'fixture-bare-roots');
 
         expect(unboundRootWarnings(ctx)).toHaveLength(1);
     });
@@ -219,7 +239,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-record-rooted');
+        await ingestReplayed(plugin, ctx, fixture, 'fixture-record-rooted');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });
@@ -251,7 +271,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
             const plugin = newPlugin();
             const ctx = fakeCtx();
-            await ingestRefusedForItsViewForms(plugin, ctx, fixture, `fixture-cu-${source}`);
+            await ingestReplayed(plugin, ctx, fixture, `fixture-cu-${source}`);
 
             expect(unboundRootWarnings(ctx), source).toEqual([]);
         }
@@ -284,7 +304,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-section-cu');
+        await ingestReplayed(plugin, ctx, fixture, 'fixture-section-cu');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });
@@ -310,7 +330,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-section-bare');
+        await ingestReplayed(plugin, ctx, fixture, 'fixture-section-bare');
 
         const warnings = unboundRootWarnings(ctx);
         expect(warnings).toHaveLength(1);
@@ -345,7 +365,7 @@ describe('artifact door — unbound form-predicate roots are announced to the op
 
         const plugin = newPlugin();
         const ctx = fakeCtx();
-        await ingestRefusedForItsViewForms(plugin, ctx, fixture, 'fixture-literal-control');
+        await ingestReplayed(plugin, ctx, fixture, 'fixture-literal-control');
 
         expect(unboundRootWarnings(ctx)).toEqual([]);
     });

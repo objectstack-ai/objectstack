@@ -2614,12 +2614,15 @@ export function validateStackExpressions(stack: AnyRec): ExprIssue[] {
  */
 export function runStackExpressionPasses(stack: AnyRec, options: StackExpressionOptions): ExprIssue[] {
   const issues: ExprIssue[] = [];
-  // [#30026] How many `type-mismatch-run-may-fail` warnings {@link check} has
+  // [#30026] How many softened flow-condition warnings {@link check} has
   // served: a flow whose own count moved is one an author is told why of,
   // where the reason is the flow's own (the time-relative note in the flow
-  // walk). Only that code: the date verdicts' `-run-may-fail` arm is an error
-  // whatever the outcome, so a sweep of another object does not soften it and
-  // there is nothing to explain.
+  // walk). Two codes are softened that way: `type-mismatch-run-may-fail`, and
+  // (#38959 item 4) a `date-text-ordering` warning at a flow condition, which
+  // is the date-against-text ordering that used to be served as
+  // `type-mismatch-run-may-fail`. No other code is: the date verdicts'
+  // `-run-may-fail` arm is an error whatever the outcome, so a sweep of
+  // another object does not soften it and there is nothing to explain.
   let runMayFailServed = 0;
   // [#22019] See {@link StackExpressionOptions.runtimeWriteType}: on an object
   // write only the passes over the object's own body judge: the field-formula
@@ -3109,7 +3112,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       issues.push({ where, message: e.message, source: e.source, severity: 'error' });
     }
     for (const w of res.warnings) {
-      if (w.code === 'type-mismatch-run-may-fail') runMayFailServed++;
+      if (w.code === 'type-mismatch-run-may-fail' || (w.code === 'date-text-ordering' && scope === 'flattened')) runMayFailServed++;
       issues.push({ where, message: w.message, source: w.source, severity: 'warning' });
     }
     if (objectName && traversalHydration) refuseStoredMetadataBodyHop(where, raw, objectName, 'rule');
@@ -3916,11 +3919,11 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
         message:
           `this time-relative flow sweeps '${sweepObject}' (config.timeRelative.object), so each run's record is a ` +
           `row of '${sweepObject}', while its conditions are checked against the fields of '${startObject}' (the ` +
-          `start node's config.objectName). That is why a type mismatch in its conditions is a warning here and ` +
+          `start node's config.objectName). That is why a type mismatch, or a date ordered against text, in its conditions is a warning here and ` +
           `not a refusal: the names hold a '${sweepObject}' row, not the '${startObject}' fields they were checked ` +
           `against. Set config.objectName to '${sweepObject}', or remove it, as flow-time-relative-object-mismatch ` +
           `asks of this start: the conditions are then checked ` +
-          `against the swept object, and a type mismatch in them is refused, as on a record-triggered flow.`,
+          `against the swept object, and either is refused there, as on a record-triggered flow.`,
         source: startObject,
         severity: 'warning',
         ...(startIndex >= 0 ? { path: `flows[${flowIndex}].nodes[${startIndex}].config.objectName` } : {}),

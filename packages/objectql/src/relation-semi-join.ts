@@ -82,6 +82,20 @@
  * (`relation-filter-lowering.ts`#`relationSemiJoinDriverRefusal`), `INVALID_FILTER` / 400, rather
  * than reaching the driver and failing there as a composition fault.
  *
+ * ## A second in-process consumer: a read scope on a pointer column
+ *
+ * `ObjectQL#planReadScope` hands the same planned read to in-process callers
+ * whose outer column is NOT a declared relation — a platform-stamped text
+ * pointer such as `sys_comment.record_id` — so a server door can scope it by
+ * "the records of P that this caller reads and that match W" in one
+ * statement. It is the read {@link relationSemiJoinServes} and
+ * {@link planRelationSemiJoinLeaf} already govern, entered by name instead of
+ * through a nested-relation condition; its outcomes are the same (a planned
+ * leaf, the capped id read on every fallback, a refusal up front on a driver
+ * without the bit, a refusal past the cap), and no request can spell it: the
+ * method is not a filter operator, and the leaf it returns is this module's.
+ * Its refusals are {@link readScopeDriverRefusal} and {@link readScopeCapError}.
+ *
  * ## Forgery
  *
  * The planned scope lives in a module-private `WeakMap` keyed by the identity
@@ -95,6 +109,7 @@ import { ReadableIds, RLS_DENY_FILTER, type FilterCondition } from '@objectstack
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
 import { isDriverTenantScopedSchema } from './engine-driver-options.js';
 import { isFederatedObject } from './federated-object.js';
+import { invalidFilterError } from './filter-comparand-shape.js';
 
 /**
  * The key of the internal read option that turns a `find` into a PLAN: when
@@ -176,6 +191,39 @@ export function relationSemiJoinServes(this: RelationSemiJoinServesHost, object:
     isDriverTenantScopedSchema(this.getObjectSchema(object)) !== isDriverTenantScopedSchema(targetSchema)
   ) return false;
   return driverCompilesReadableIdsLeaf(this.getDriver(object));
+}
+
+/**
+ * The up-front refusal of `ObjectQL#planReadScope` when the driver of the
+ * read that will carry the comparand (`object`) compiles no semi-join —
+ * `INVALID_FILTER` / 400, before anything is planned or read: the words a
+ * nested-relation condition gets on that driver, for a scope asked for by
+ * name. The route comes first after the reason, as the relation refusals
+ * order theirs (the REST door bounds a 4xx message by truncation).
+ */
+export function readScopeDriverRefusal(object: string, target: string, driverName: string): Error {
+  return invalidFilterError(
+    `planReadScope('${object}'): a read scope over '${target}' cannot run on the driver of '${object}' `
+    + `('${driverName}'), which compiles no semi-join of '${target}'. Read '${target}' yourself, then match `
+    + `the column against its ids with { "$in": [ID, …] }. The scope was NOT applied and nothing was read. `
+    + 'A driver that declares the readableIdsLeaf capability (the SQL drivers, the in-memory driver) '
+    + 'runs it as one statement.',
+  );
+}
+
+/**
+ * The cap refusal of `ObjectQL#planReadScope`: the scope fell back to the id
+ * read and it matched more than `cap` records of `target`, so no comparand is
+ * returned — `INVALID_FILTER` / 400 — rather than a cut-off id list that
+ * would silently drop matching rows.
+ */
+export function readScopeCapError(object: string, target: string, cap: number): Error {
+  return invalidFilterError(
+    `planReadScope('${object}'): the read scope over '${target}' matched more than ${cap} records of `
+    + `'${target}' (the engine's cap) and could not be planned as one statement, so it was NOT applied: `
+    + `a cut-off id list would silently drop matching rows. Narrow the condition, or read '${target}' `
+    + 'yourself page by page and match the column against its ids.',
+  );
 }
 
 /** What a planned related read answered for one leaf. */

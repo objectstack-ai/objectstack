@@ -389,6 +389,23 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
             'REFERENCED (`objlitconst`), not quoted at the stamp — that gate\'s lowercase patterns all ' +
             'need a literal beside the token, so this position is this gate\'s to classify.',
     },
+    // [#39053] The navigation-contribution retired-group-id notice.
+    {
+        code: 'nav_contribution_group_renamed',
+        file: 'packages/objectql/src/nav-contribution-diagnostics.ts',
+        shape: 'objlitconst',
+        door: 'none',
+        verdict: 'foreign-vocabulary',
+        why:
+            'ADR-0112 D6c, on the same four tests as `nav_contribution_group_missing` beside it: it ships ' +
+            'as PAYLOAD of a success (a registry log line, and the `warnings` list of `os build --json` and ' +
+            '`os validate --json`, from runs that exit 0), it describes an ARTIFACT (which app, which ' +
+            'package, which retired group id, which group took it over), its severity is `warning` only, ' +
+            'and no path routes it to `error.code`: the contribution LANDS in the group whose ' +
+            '`renamedFrom` lists the id, so there is no failing request for a catalog to govern. ' +
+            'Lowercase and out of the ledger; reported here because the constant is REFERENCED ' +
+            '(`objlitconst`), not quoted at the stamp.',
+    },
     {
         code: 'TEXT',
         file: 'packages/cli/src/commands/generate.ts',

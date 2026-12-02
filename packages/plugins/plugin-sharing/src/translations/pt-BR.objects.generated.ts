@@ -300,12 +300,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Filas",
     description: "Um grupo nomeado de pessoas em que registros não atribuídos aguardam até que uma delas os assuma.",
     fields: {
-      name: {
-        label: "Nome",
-        help: "Identifica a fila em todos os lugares onde é usada — nos registros, nas regras de atribuição, nas aprovações e nas regras de compartilhamento. Apenas letras minúsculas, dígitos e sublinhados."
-      },
       label: {
         label: "Rótulo de exibição"
+      },
+      name: {
+        label: "Nome da API",
+        help: "Identifica a fila em todos os lugares onde é usada — nos registros, nas regras de atribuição, nas aprovações e nas regras de compartilhamento. Apenas letras minúsculas, dígitos e sublinhados."
       },
       description: {
         label: "Descrição"
@@ -314,6 +314,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "Todos"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "O nome da API deve começar com uma letra minúscula e usar apenas letras minúsculas, dígitos e sublinhados, como after_sales. Registros, regras de atribuição, aprovações e regras de compartilhamento se referem à fila por ele."
       }
     }
   },

@@ -129,6 +129,17 @@ describe('sweepStrandedOutbox — the row nobody was consuming', () => {
     expect(opts.context).toMatchObject({ isSystem: true });
   });
 
+  it('counts a row the live log-only transport finalized `logged` apart from `sent`', async () => {
+    const engine = fakeEngine([{ id: 'row-logged', created_at: ago(min(30)) }]);
+    const service = fakeService({ deliver: (row) => ({ id: String(row.id), status: 'logged', messageId: '<dev-1>' }) });
+    const logger = fakeLogger();
+
+    const res = await sweepStrandedOutbox({ engine, service, logger, now: () => NOW });
+
+    expect(res).toMatchObject({ scanned: 1, sent: 0, logged: 1, failed: 0 });
+    expect(lines(logger.info)[0]).toMatch(/0 sent inline, 1 logged only \(not delivered\), 0 failed/);
+  });
+
   it('says nothing at all when there is nothing stranded (the healthy boot)', async () => {
     const logger = fakeLogger();
     const res = await sweepStrandedOutbox({ engine: fakeEngine([]), service: fakeService(), logger, now: () => NOW });
@@ -414,7 +425,7 @@ describe('failures are loud, counted, and never stop the batch', () => {
     expect(logger.info).toHaveBeenCalledTimes(1);
     const line = lines(logger.info)[0];
     expect(line).toMatch(/outbox sweep — 1 sys_email row\(s\) stranded at 'queued' for over 5m/);
-    expect(line).toMatch(/1 sent inline, 0 failed, 0 skipped\./);
+    expect(line).toMatch(/1 sent inline, 0 logged only \(not delivered\), 0 failed, 0 skipped\./);
     expect(logger.error).not.toHaveBeenCalled();
   });
 });

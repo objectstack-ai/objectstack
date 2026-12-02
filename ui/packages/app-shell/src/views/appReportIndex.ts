@@ -139,21 +139,40 @@ function packageOf(app: unknown): string | undefined {
   return nonEmptyString(id) ? id : undefined;
 }
 
+/** One entry of a flattened navigation tree, with the groups it sits in. */
+export interface NavigationLeaf {
+  /** The entry itself. */
+  item: any;
+  /** The groups above it, outermost first; empty for a top-level entry. */
+  groups: any[];
+}
+
 /**
- * Every entry of a navigation tree, its groups opened at any depth: a group
- * with children stands for them. The ⌘K palette's walk, shared so the palette
- * and the report index read the same navigation.
+ * Every entry of a navigation tree with its group path, its groups opened at
+ * any depth: a group with children stands for them, and each entry keeps the
+ * groups it was under, so the ⌘K palette can show 「分组 › 页面」
+ * (objectstack#39055).
  */
-export function flattenNavigation(items: readonly any[]): any[] {
-  const result: any[] = [];
+export function flattenNavigationWithGroups(items: readonly any[], groups: readonly any[] = []): NavigationLeaf[] {
+  const result: NavigationLeaf[] = [];
   for (const item of items) {
     if (item.type === 'group' && item.children) {
-      result.push(...flattenNavigation(item.children));
+      result.push(...flattenNavigationWithGroups(item.children, [...groups, item]));
     } else {
-      result.push(item);
+      result.push({ item, groups: [...groups] });
     }
   }
   return result;
+}
+
+/**
+ * Every entry of a navigation tree, its groups opened at any depth: a group
+ * with children stands for them. The ⌘K palette's walk
+ * ({@link flattenNavigationWithGroups} without the paths), shared so the
+ * palette and the report index read the same navigation.
+ */
+export function flattenNavigation(items: readonly any[]): any[] {
+  return flattenNavigationWithGroups(items).map((leaf) => leaf.item);
 }
 
 /** The app's served navigation tree, or `undefined` when it serves none. */

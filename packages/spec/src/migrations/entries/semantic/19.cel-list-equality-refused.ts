@@ -56,4 +56,8 @@ export const entry: SemanticMigration = {
     + 'field is a membership test, a null test or a whole-list match, and the condition answers per row. A stored row '
     + 'carrying the shape still loads and is served; its next save through a door that runs the publish lint is '
     + 'refused until it is corrected.',
+  relevantWhen: {
+    kind: 'stack-declares',
+    keys: ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  },
 };

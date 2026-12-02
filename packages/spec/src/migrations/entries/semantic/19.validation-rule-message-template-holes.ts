@@ -32,4 +32,5 @@ export const entry: SemanticMigration = {
     + 'rule\'s `message` (`objects[N].validations[M].message`, `.then.message`, `objectExtensions[N].validations[M]'
     + '.message`) or at a `translations[N].LOCALE.objects.OBJECT._validations.RULE.message`. Trigger each rule whose '
     + 'message you reworded and confirm the refusal reads as intended in every locale the bundle carries.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions', 'translations'] },
 };

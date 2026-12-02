@@ -485,13 +485,19 @@ export function ObjectViewImportExportMenu({
     );
 }
 
-export function ObjectViewPageHeader({ hosted = false, ...props }: ObjectViewPageBarProps & {
+export function ObjectViewPageHeader({ hosted = false, comments, ...props }: ObjectViewPageBarProps & {
     /**
      * objectstack#36113 — the list's view bar carries the page's acts
      * (`ListViewBarHostContext`): this bar is the page's first row, the
      * object's icon and name, and draws none of them.
      */
     hosted?: boolean;
+    /**
+     * objectstack#39085 — the comments icon that opens the page's comments
+     * column, first in the shell's button group; drawn whether or not the
+     * view bar hosts the page's acts.
+     */
+    comments?: ReactNode;
 }) {
     const { objectDef, objectPluralLabel, foldedHeaderActions } = props;
     const actionProps = props;
@@ -521,6 +527,7 @@ export function ObjectViewPageHeader({ hosted = false, ...props }: ObjectViewPag
                  actions={hosted ? undefined : <ObjectViewPageBarActions {...actionProps} />}
                  foldedActions={hosted ? undefined : foldedHeaderActions}
                  compactBelow={hosted ? undefined : LIST_HEADER_COMPACT_WIDTH}
+                 comments={comments}
              />
              </div>
     );

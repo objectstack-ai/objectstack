@@ -51,6 +51,7 @@ import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationEngine, AutomationServicePlugin, InMemorySuspendedRunStore, installBuiltinNodes } from '@objectstack/service-automation';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
+import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { ApprovalService } from './approval-service.js';
 import { ApprovalsServicePlugin } from './approvals-plugin.js';
 import { registerApprovalNode } from './approval-node.js';
@@ -1014,5 +1015,523 @@ describe('[#38875] a branch that parks the run, taken before a sibling, is refus
     });
     expect(out.success).toBe(true);
     expect((await rows('branches_last')).filter((r) => r.state === 'active')).toHaveLength(1);
+  });
+});
+
+/** Holds one `load` of a run until the case lets it go: a remote store's round trip, in flight. */
+class HoldableStore extends InMemorySuspendedRunStore {
+  private held: { runId: string; reached: () => void; open: Promise<void> } | undefined;
+  holdNextLoad(runId: string): { reached: Promise<void>; release: () => void } {
+    let reached!: () => void;
+    let release!: () => void;
+    const reachedP = new Promise<void>((r) => { reached = r; });
+    const open = new Promise<void>((r) => { release = r; });
+    this.held = { runId, reached, open };
+    return { reached: reachedP, release };
+  }
+  override async load(runId: string) {
+    const held = this.held;
+    if (held !== undefined && held.runId === runId) {
+      this.held = undefined;
+      held.reached();
+      await held.open;
+    }
+    return super.load(runId);
+  }
+}
+
+/**
+ * [#38876] A branch whose `subflow` / `map` child parks, where the run cannot
+ * park, fails the run loud at run time — the shapes the two parse rules above
+ * cannot see, because a `subflow` / `map` pauses only when the child flow it
+ * names does (ruling D: not judged by type). The engine half is
+ * `branch-suspension-refusal.ts` in `service-automation`, the region refusal's
+ * twin: the run is failed with a named refusal and each child run a refused
+ * node parked is cancelled.
+ *
+ * Measured before the change on this rig, through `registerFlow` + execute:
+ *  - CONCURRENT, a fan-out to an approval and a `subflow` whose child parks on
+ *    its own approval: two pending requests, two suspensions. Decided parent
+ *    first, the parent completed on its own decision and the work after the
+ *    `subflow` never ran; decided child first, the child's completion consumed
+ *    the parent's approval pause, the parent completed, and the parent's own
+ *    request stayed `pending` with a decision answering `RESUME_TARGET_LOST`.
+ *  - SEQUENTIAL, an earlier true conditioned edge into that `subflow` beside a
+ *    later true conditioned edge to a synchronous step: the child's request
+ *    opened and decided, the run completed, the later step never ran.
+ * Both now fail at execute with the refusal, and no run is left parked.
+ *
+ * ⚠️ Direction, measured: against a `service-automation` dist built without the
+ * change every refusal case below is RED (the run answers `paused`); the
+ * controls are green on both.
+ */
+describe('[#38876] a branch whose subflow child parks, where the run cannot park, fails the run at run time', () => {
+  let engine: ObjectQL;
+  let seq = 0;
+  let now = Date.parse('2026-12-02T09:00:00.000Z');
+
+  // ONE engine for the describe (#38976's lesson: a cold boot per case pushed
+  // the first case past vitest's default on loaded shards). Each case boots its
+  // own AutomationEngine over a fresh suspended-run store and runs its own flow
+  // name on its own record, so the cases share only the object tables.
+  beforeAll(() => boot(), 30_000);
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  async function boot() {
+    engine = new ObjectQL();
+    engine.registerDriver(new SqlDriver({
+      client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true,
+    }), true);
+    await engine.init();
+    for (const def of [sysUser, contract, ...(await packageObjects())]) {
+      engine.registry.registerObject(def as any, 'approvals-branch-pause-test', 'approvals-branch-pause-test');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine);
+    for (const u of USERS) await engine.insert('sys_user', u, { context: SYSTEM } as any);
+  }
+
+  /** A fresh engine with the built-ins, the approval node and `flows` registered: the door a published flow reaches. */
+  const bootEngine = (...flows: any[]) => bootEngineOver(new InMemorySuspendedRunStore(), ...flows);
+  const bootEngineOver = (store: InMemorySuspendedRunStore, ...flows: any[]) => {
+    const svc = new ApprovalService({ engine: engine as any, clock: { now: () => new Date(now += 1000) }, logger: silent });
+    const errors: string[] = [];
+    const automation = new AutomationEngine({ ...silent, error: (m: unknown) => { errors.push(String(m)); } });
+    installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
+    automation.setSuspendedRunStore(store);
+    svc.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, svc, silent);
+    // `delay` finishes after 40 ms: it decides which branch of a fan-out settles first.
+    automation.registerNodeExecutor({
+      type: 'delay',
+      descriptor: defineActionDescriptor({ type: 'delay', version: '1.0.0', name: 'Delay' }),
+      async execute() {
+        await new Promise((r) => setTimeout(r, 40));
+        return { success: true };
+      },
+    } as any);
+    // `gate` waits until the case opens it: it puts a decision inside the window before a late branch settles.
+    let openGate!: () => void;
+    const gateOpen = new Promise<void>((r) => { openGate = r; });
+    automation.registerNodeExecutor({
+      type: 'gate',
+      descriptor: defineActionDescriptor({ type: 'gate', version: '1.0.0', name: 'Gate' }),
+      async execute() {
+        await gateOpen;
+        return { success: true };
+      },
+    } as any);
+    for (const flow of flows) automation.registerFlow(flow.name, flow);
+    return { svc, automation, openGate, errors };
+  };
+  const execute = async (automation: AutomationEngine, flow: string) => {
+    const record = { id: `B_${++seq}`, title: `Contract B${seq}`, amount: 100, route_legal: false, route_finance: false };
+    await engine.insert('crm_contract', record, { context: SYSTEM } as any);
+    const result: any = await automation.execute(flow, { object: 'crm_contract', record, userId: SUBMITTER } as any);
+    return { record, result };
+  };
+  const requests = async (recordId: string): Promise<any[]> =>
+    (await engine.find('sys_approval_request', { where: { record_id: recordId }, context: SYSTEM } satisfies EngineQueryOptions)) as any[];
+  const decidePending = async (svc: ApprovalService, recordId: string, nodeId: string, decider: string) => {
+    const [row] = (await requests(recordId)).filter((r) => r.flow_node_id === nodeId && r.status === 'pending');
+    expect(row, `${nodeId} is pending`).toBeDefined();
+    const out = await svc.decide(row.id, { decision: 'approve', actorId: decider }, asUser(decider));
+    expect([out.finalized, out.resumed], `${decider} approved ${nodeId}`).toEqual([true, true]);
+  };
+  const ranNodes = async (automation: AutomationEngine, runId: string) =>
+    ((await automation.getRun(runId))?.steps ?? []).filter((s) => s.status === 'success').map((s) => s.nodeId);
+  /** The refused run: failed, every run it started cancelled, nothing left parked. */
+  const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+  /**
+   * The refused run: `failed` with `lead`, every run it started no longer parked.
+   * A fan-out answers at its first pause, so a refusal that arrives after it
+   * fails the run that already answered `paused`: read its record once it
+   * leaves `paused` (3 s at most).
+   */
+  const expectRefused = async (automation: AutomationEngine, recordId: string, result: any, lead: string) => {
+    let run: any = result;
+    for (let i = 0; i < 300 && run?.status === 'paused'; i++) {
+      await tick();
+      run = await automation.getRun(result.runId);
+    }
+    expect(run?.status).toBe('failed');
+    expect(run?.error).toContain(lead);
+    const runs = [...new Set((await requests(recordId)).map((r) => String(r.flow_run_id)))];
+    expect(runs.length, 'the requests the run opened before it was refused').toBeGreaterThan(0);
+    for (const runId of runs) {
+      let parked = true;
+      for (let i = 0; i < 300 && parked; i++) {
+        parked = await automation.hasSuspendedRun(runId);
+        if (parked) await tick();
+      }
+      expect(parked, `run ${runId} is not left parked`).toBe(false);
+    }
+    return { runs, error: String(run.error) };
+  };
+
+  /** One approval, run as the `subflow` / `map` body: the child parks on it. */
+  const PARKING_CHILD = {
+    name: 'branch_parking_child', label: 'Parking child', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      step('c_review', 'C', 'u_legal'),
+      { id: 'ok', type: 'end', label: 'Ok' },
+      { id: 'no', type: 'end', label: 'Rejected' },
+    ],
+    edges: [
+      { id: 'c1', source: 'start', target: 'c_review' },
+      { id: 'c2', source: 'c_review', target: 'ok', label: 'approve' },
+      { id: 'c3', source: 'c_review', target: 'no', label: 'reject' },
+    ],
+  };
+  /** A second child that parks on a timer `wait` rather than an approval. */
+  const WAITING_CHILD = {
+    name: 'branch_waiting_child', label: 'Waiting child', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'hold', type: 'wait', label: 'Hold', waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } },
+      { id: 'ok', type: 'end', label: 'Ok' },
+    ],
+    edges: [
+      { id: 'w1', source: 'start', target: 'hold' },
+      { id: 'w2', source: 'hold', target: 'ok' },
+    ],
+  };
+  const call = (id: string, type: 'subflow' | 'map' = 'subflow', child = PARKING_CHILD.name) => ({
+    id, type, label: `Call ${id}`,
+    config: { flowName: child, ...(type === 'map' ? { collection: [1] } : {}) },
+  });
+  const assign = (id: string) => ({ id, type: 'assignment', label: id, config: { assignments: { [`ran_${id}`]: 'yes' } } });
+
+  /** CONCURRENT: `start` fans out to `a_review` and to `sub`, whose child parks; `s_after` follows `sub`. */
+  const fanOutToApprovalAndCall = (name: string, type: 'subflow' | 'map' = 'subflow') => ({
+    name, label: 'Fan out to a call', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      step('a_review', 'A', 'u_mgr'),
+      call('sub', type),
+      assign('s_after'),
+      { id: 'ok', type: 'end', label: 'Ok' },
+      { id: 'no', type: 'end', label: 'Rejected' },
+      { id: 'sub_done', type: 'end', label: 'Sub done' },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'a_review' },
+      { id: 'f2', source: 'start', target: 'sub' },
+      { id: 'f3', source: 'a_review', target: 'ok', label: 'approve' },
+      { id: 'f4', source: 'a_review', target: 'no', label: 'reject' },
+      { id: 'f5', source: 'sub', target: 's_after' },
+      { id: 'f6', source: 's_after', target: 'sub_done' },
+    ],
+  });
+  /** CONCURRENT, no pausing node in the parent at all: two calls whose children both park (an approval, a wait). */
+  const fanOutToTwoCalls = (name: string) => ({
+    name, label: 'Fan out to two calls', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      call('sub_a'),
+      call('sub_b', 'subflow', WAITING_CHILD.name),
+      { id: 'a_done', type: 'end', label: 'A done' },
+      { id: 'b_done', type: 'end', label: 'B done' },
+    ],
+    edges: [
+      { id: 'f1', source: 'start', target: 'sub_a' },
+      { id: 'f2', source: 'start', target: 'sub_b' },
+      { id: 'f3', source: 'sub_a', target: 'a_done' },
+      { id: 'f4', source: 'sub_b', target: 'b_done' },
+    ],
+  });
+  /** SEQUENTIAL: `x1` takes `c1` into `sub` (child parks), then `c2` to `s_sync`; `second` is `c2`'s condition. */
+  const callBeforeConditionedSibling = (name: string, second = 'true', callFirst = true) => {
+    const c1 = { id: 'c1', source: 'x1', target: 'sub', condition: 'true' };
+    const c2 = { id: 'c2', source: 'x1', target: 's_sync', condition: second };
+    return {
+      name, label: 'Call before a sibling', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        assign('x1'),
+        call('sub'),
+        assign('s_sync'),
+        { id: 'ok', type: 'end', label: 'Ok' },
+        { id: 'synced', type: 'end', label: 'Synced' },
+      ],
+      edges: [
+        { id: 'c0', source: 'start', target: 'x1' },
+        ...(callFirst ? [c1, c2] : [c2, c1]),
+        { id: 'c3', source: 'sub', target: 'ok' },
+        { id: 'c4', source: 's_sync', target: 'synced' },
+      ],
+    };
+  };
+  /** SEQUENTIAL: `x1`'s `isDefault` edge into `sub` (no condition held), beside an unconditional edge to `s_sync`. */
+  const defaultCallBesideUnconditional = (name: string) => ({
+    name, label: 'Default call', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      assign('x1'),
+      call('sub'),
+      assign('s_sync'),
+      { id: 'ok', type: 'end', label: 'Ok' },
+      { id: 'synced', type: 'end', label: 'Synced' },
+    ],
+    edges: [
+      { id: 'c0', source: 'start', target: 'x1' },
+      { id: 'c1', source: 'x1', target: 'sub', isDefault: true },
+      { id: 'c2', source: 'x1', target: 's_sync' },
+      { id: 'c3', source: 'sub', target: 'ok' },
+      { id: 'c4', source: 's_sync', target: 'synced' },
+    ],
+  });
+
+  /**
+   * The reviewer's M1: `start` fans out to `a_review` and to `x1`, whose
+   * earlier true edge enters `sub` (child parks) before a later true edge to
+   * `s_sync`. `slowApproval` puts a `delay` in front of `a_review`, so the
+   * refusal on `x1`'s side arrives first.
+   */
+  const approvalBesideSequential = (name: string, slowApproval = false) => ({
+    name, label: 'Approval beside a sequential call', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      ...(slowApproval ? [{ id: 'slow', type: 'delay', label: 'Slow' }] : []),
+      step('a_review', 'A', 'u_mgr'),
+      assign('x1'),
+      call('sub'),
+      assign('s_sync'),
+      { id: 'ok', type: 'end', label: 'Ok' },
+      { id: 'no', type: 'end', label: 'Rejected' },
+      { id: 'sub_done', type: 'end', label: 'Sub done' },
+      { id: 'synced', type: 'end', label: 'Synced' },
+    ],
+    edges: [
+      ...(slowApproval
+        ? [{ id: 'm0', source: 'start', target: 'slow' }, { id: 'm1', source: 'slow', target: 'a_review' }]
+        : [{ id: 'm1', source: 'start', target: 'a_review' }]),
+      { id: 'm2', source: 'start', target: 'x1' },
+      { id: 'c1', source: 'x1', target: 'sub', condition: 'true' },
+      { id: 'c2', source: 'x1', target: 's_sync', condition: 'true' },
+      { id: 'm3', source: 'a_review', target: 'ok', label: 'approve' },
+      { id: 'm4', source: 'a_review', target: 'no', label: 'reject' },
+      { id: 'm5', source: 'sub', target: 'sub_done' },
+      { id: 'm6', source: 's_sync', target: 'synced' },
+    ],
+  });
+
+  /**
+   * The approval rig's re-park and resume-wins shapes: `start` fans out to
+   * `a_review` and, behind a `gate`, to a late branch whose child parks on a
+   * timer. `twoStages` puts `b_review` after `a_review`'s approval, so the
+   * decision on `a_review` parks the run again; `sequential` makes the late
+   * branch the refused sequential shape (`x1`'s true edge into the call before
+   * a true edge to `s_sync`) instead of a call that simply suspends.
+   */
+  const approvalBesideGatedLate = (name: string, twoStages: boolean, sequential: boolean) => ({
+    name, label: 'Approval beside a gated late branch', type: 'autolaunched',
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      step('a_review', 'A', 'u_mgr'),
+      ...(twoStages ? [step('b_review', 'B', 'u_fin')] : []),
+      { id: 'late', type: 'gate', label: 'Late' },
+      ...(sequential ? [assign('x1'), assign('s_sync'), { id: 'synced', type: 'end', label: 'Synced' }] : []),
+      call('sub', 'subflow', WAITING_CHILD.name),
+      { id: 'ok', type: 'end', label: 'Ok' },
+      { id: 'no', type: 'end', label: 'Rejected' },
+      { id: 'sub_done', type: 'end', label: 'Sub done' },
+    ],
+    edges: [
+      { id: 'r1', source: 'start', target: 'a_review' },
+      ...(twoStages
+        ? [
+          { id: 'r2', source: 'a_review', target: 'b_review', label: 'approve' },
+          { id: 'r3', source: 'b_review', target: 'ok', label: 'approve' },
+          { id: 'r4', source: 'b_review', target: 'no', label: 'reject' },
+        ]
+        : [{ id: 'r2', source: 'a_review', target: 'ok', label: 'approve' }]),
+      { id: 'r5', source: 'a_review', target: 'no', label: 'reject' },
+      { id: 'l0', source: 'start', target: 'late' },
+      ...(sequential
+        ? [
+          { id: 'l1', source: 'late', target: 'x1' },
+          { id: 'c1', source: 'x1', target: 'sub', condition: 'true' },
+          { id: 'c2', source: 'x1', target: 's_sync', condition: 'true' },
+          { id: 'c4', source: 's_sync', target: 'synced' },
+        ]
+        : [{ id: 'l1', source: 'late', target: 'sub' }]),
+      { id: 'c3', source: 'sub', target: 'sub_done' },
+    ],
+  });
+  /** Poll until no run is parked (3 s at most); answers what is still parked. */
+  const parkedAfterSettling = async (automation: AutomationEngine) => {
+    let parked = await automation.listSuspendedRunsDurable();
+    for (let i = 0; i < 300 && parked.length > 0; i++) {
+      await tick();
+      parked = await automation.listSuspendedRunsDurable();
+    }
+    return parked;
+  };
+  const LEFT = 'had already left that pause';
+
+  const CONCURRENT = "durable pause on concurrent branches: node 'start' runs its unconditional out-edges together";
+
+  it('CONCURRENT, an approval beside a subflow whose child parks: the run fails naming both, and the child run is cancelled', async () => {
+    const { automation } = bootEngine(PARKING_CHILD, fanOutToApprovalAndCall('branch_fan_out_subflow'));
+    const { record, result } = await execute(automation, 'branch_fan_out_subflow');
+    const { error } = await expectRefused(automation, record.id, result, CONCURRENT);
+    expect(error).toContain("node 'a_review'");
+    expect(error).toContain("node 'sub' (sub-flow 'branch_parking_child')");
+    const [child] = (await requests(record.id)).filter((r) => r.flow_node_id === 'c_review');
+    expect((await automation.getRun(child.flow_run_id))?.status, 'the child run the subflow parked').toBe('cancelled');
+  });
+
+  it('CONCURRENT, the same through a `map`: refused the same way, the item run cancelled', async () => {
+    const { automation } = bootEngine(PARKING_CHILD, fanOutToApprovalAndCall('branch_fan_out_map', 'map'));
+    const { record, result } = await execute(automation, 'branch_fan_out_map');
+    const { error } = await expectRefused(automation, record.id, result, CONCURRENT);
+    expect(error).toContain("node 'sub' (sub-flow 'branch_parking_child')");
+    const [child] = (await requests(record.id)).filter((r) => r.flow_node_id === 'c_review');
+    expect((await automation.getRun(child.flow_run_id))?.status, 'the item run the map parked').toBe('cancelled');
+  });
+
+  it('CONCURRENT, two subflows whose children both park: refused naming both, both child runs cancelled', async () => {
+    const { automation } = bootEngine(PARKING_CHILD, WAITING_CHILD, fanOutToTwoCalls('branch_fan_out_two_calls'));
+    const { record, result } = await execute(automation, 'branch_fan_out_two_calls');
+    const { runs: [approvalChild], error } = await expectRefused(automation, record.id, result, CONCURRENT);
+    expect(error).toContain("(sub-flow 'branch_parking_child')");
+    expect(error).toContain("(sub-flow 'branch_waiting_child')");
+    expect((await automation.getRun(approvalChild))?.status, 'the approval child run').toBe('cancelled');
+    let parked = (await automation.listSuspendedRunsDurable()).map((r) => r.flowName);
+    for (let i = 0; i < 300 && parked.length > 0; i++) {
+      await tick();
+      parked = (await automation.listSuspendedRunsDurable()).map((r) => r.flowName);
+    }
+    expect(parked, 'neither child is left parked, the timer child included').toEqual([]);
+  });
+
+  it('SEQUENTIAL, a true conditioned edge into a subflow whose child parks, before a later true sibling: refused, the sibling named', async () => {
+    const { automation } = bootEngine(PARKING_CHILD, callBeforeConditionedSibling('branch_sequential_conditioned'));
+    const { record, result } = await execute(automation, 'branch_sequential_conditioned');
+    const { runs: [child], error } = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
+    expect(error).toContain("node 'sub' (sub-flow 'branch_parking_child') suspended on that branch");
+    expect(error).toContain("edge 'c2' ('x1' → 's_sync')");
+    expect((await automation.getRun(child))?.status).toBe('cancelled');
+  });
+
+  it('SEQUENTIAL, an isDefault edge into that subflow beside an unconditional sibling: refused, the sibling named', async () => {
+    const { automation } = bootEngine(PARKING_CHILD, defaultCallBesideUnconditional('branch_sequential_default'));
+    const { record, result } = await execute(automation, 'branch_sequential_default');
+    const { error } = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
+    expect(error).toContain("edge 'c2' ('x1' → 's_sync')");
+  });
+
+  it.each([
+    ['the approval parks first, the refusal arrives after and fails the parked run', false],
+    ['the refusal arrives first and fails the run at execute; the approval opens after', true],
+  ] as const)('M1, an approval beside `x1`, whose true edge enters the subflow before a later true edge (%s)', async (_order, slowApproval) => {
+    const name = `branch_m1_${slowApproval ? 'refusal_first' : 'approval_first'}`;
+    const { automation } = bootEngine(PARKING_CHILD, approvalBesideSequential(name, slowApproval));
+    const { record, result } = await execute(automation, name);
+    expect(result.status, 'either the run parked on the approval or it failed at once').toMatch(/^(paused|failed)$/);
+    if (slowApproval) expect(result.status).toBe('failed');
+    else expect(result.status).toBe('paused');
+    await tick(80); // the slow approval opens its request in the refusal-first order
+    const { runs, error } = await expectRefused(automation, record.id, result, "durable pause before a later branch: node 'x1' took edge 'c1'");
+    expect(error).toContain("edge 'c2' ('x1' → 's_sync')");
+    const [child] = (await requests(record.id)).filter((r) => r.flow_node_id === 'c_review');
+    expect((await automation.getRun(child.flow_run_id))?.status, 'the child run the subflow parked').toBe('cancelled');
+    for (const runId of runs) {
+      expect(await ranNodes(automation, runId), 'the later edge never ran').not.toContain('s_sync');
+    }
+  });
+
+  it.each([
+    ['a late branch that suspends', false],
+    ['a late branch refused as sequential', true],
+  ] as const)('RE-PARK: `a_review` approved parks the run at `b_review`, then %s: the run is left there, and `b_review` decides it', async (_late, sequential) => {
+    const name = `branch_repark_${sequential ? 'sequential' : 'concurrent'}`;
+    const { svc, automation, openGate, errors } = bootEngine(WAITING_CHILD, approvalBesideGatedLate(name, true, sequential));
+    const { record, result } = await execute(automation, name);
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'a_review', 'u_mgr');
+    expect((await automation.getRun(result.runId))?.status, 'parked again, at b_review').toBe('paused');
+    openGate();
+    for (let i = 0; i < 300 && !errors.some((m) => m.includes(LEFT)); i++) await tick();
+    expect(errors.filter((m) => m.includes(result.runId)), 'judged once, and the run left alone').toEqual([expect.stringContaining(LEFT)]);
+    expect((await automation.getRun(result.runId))?.status).toBe('paused');
+    await decidePending(svc, record.id, 'b_review', 'u_fin');
+    expect((await automation.getRun(result.runId))?.status, 'b_review\'s decision ends the run').toBe('completed');
+    expect(await parkedAfterSettling(automation), 'the late timer child is not left parked').toEqual([]);
+  });
+
+  it('`b_review` decided while the late watch\'s read of the run is out: the decision waits for it instead of being refused, and resumes the run', async () => {
+    const store = new HoldableStore();
+    const { svc, automation, openGate, errors } = bootEngineOver(store, WAITING_CHILD, approvalBesideGatedLate('branch_decided_in_window', true, false));
+    const { record, result } = await execute(automation, 'branch_decided_in_window');
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'a_review', 'u_mgr');
+    expect((await automation.getRun(result.runId))?.status, 'parked again, at b_review').toBe('paused');
+    const read = store.holdNextLoad(result.runId);
+    openGate();
+    await read.reached; // the watch holds the run's gate, its read of the run is out
+    const [row] = (await requests(record.id)).filter((r) => r.flow_node_id === 'b_review' && r.status === 'pending');
+    expect(row, 'b_review is pending').toBeDefined();
+    const deciding = svc.decide(row.id, { decision: 'approve', actorId: 'u_fin' }, asUser('u_fin'));
+    await tick(50);
+    read.release();
+    const out = await deciding;
+    expect([out.finalized, out.resumed], 'recorded AND resumed').toEqual([true, true]);
+    for (let i = 0; i < 300 && !errors.some((m) => m.includes(LEFT)); i++) await tick();
+    expect(errors.filter((m) => m.includes(result.runId)), 'judged once, and the run left alone').toEqual([expect.stringContaining(LEFT)]);
+    expect((await automation.getRun(result.runId))?.status, 'b_review\'s decision ended the run').toBe('completed');
+    expect(await parkedAfterSettling(automation), 'the late timer child is not left parked').toEqual([]);
+  });
+
+  it('RESUME WINS: `a_review` approved ends the run before the late branch suspends; it stays completed, the late child cancelled', async () => {
+    const { svc, automation, openGate, errors } = bootEngine(WAITING_CHILD, approvalBesideGatedLate('branch_resume_wins', false, false));
+    const { record, result } = await execute(automation, 'branch_resume_wins');
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'a_review', 'u_mgr');
+    expect((await automation.getRun(result.runId))?.status).toBe('completed');
+    openGate();
+    for (let i = 0; i < 300 && !errors.some((m) => m.includes(LEFT)); i++) await tick();
+    expect(errors.filter((m) => m.includes(result.runId))).toEqual([
+      expect.stringContaining('the child run that branch parked was cancelled'),
+    ]);
+    expect((await automation.getRun(result.runId))?.status).toBe('completed');
+    expect(await parkedAfterSettling(automation)).toEqual([]);
+  });
+
+  it('CONTROL: one pausing branch (the subflow) beside a synchronous one parks, and the child\'s decision runs the work after it', async () => {
+    const flow: any = fanOutToApprovalAndCall('branch_fan_out_one_pause');
+    flow.nodes = flow.nodes.map((n: any) => (n.id === 'a_review' ? assign('a_review') : n));
+    flow.edges = flow.edges.filter((e: any) => e.id !== 'f4').map((e: any) => (e.id === 'f3' ? { id: 'f3', source: 'a_review', target: 'ok' } : e));
+    const { svc, automation } = bootEngine(PARKING_CHILD, flow);
+    const { record, result } = await execute(automation, 'branch_fan_out_one_pause');
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'c_review', 'u_legal');
+    const parentRunId = result.runId;
+    expect((await automation.getRun(parentRunId))?.status).toBe('completed');
+    expect(await ranNodes(automation, parentRunId)).toEqual(expect.arrayContaining(['a_review', 'sub', 's_after']));
+  });
+
+  it('CONTROL: the subflow branch taken LAST parks after its sibling has run, and the decision ends the run', async () => {
+    const { svc, automation } = bootEngine(PARKING_CHILD, callBeforeConditionedSibling('branch_sequential_last', 'true', false));
+    const { record, result } = await execute(automation, 'branch_sequential_last');
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'c_review', 'u_legal');
+    const parentRunId = result.runId;
+    expect((await automation.getRun(parentRunId))?.status).toBe('completed');
+    expect(await ranNodes(automation, parentRunId)).toEqual(expect.arrayContaining(['x1', 's_sync', 'sub']));
+  });
+
+  it('CONTROL: a later sibling whose condition does not hold at the pause is no lost branch: the run parks and completes', async () => {
+    const { svc, automation } = bootEngine(PARKING_CHILD, callBeforeConditionedSibling('branch_sequential_untaken', 'false'));
+    const { record, result } = await execute(automation, 'branch_sequential_untaken');
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'c_review', 'u_legal');
+    const parentRunId = result.runId;
+    expect((await automation.getRun(parentRunId))?.status).toBe('completed');
+    expect(await ranNodes(automation, parentRunId)).not.toContain('s_sync');
   });
 });

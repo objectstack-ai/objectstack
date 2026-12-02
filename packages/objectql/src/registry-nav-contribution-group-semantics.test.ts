@@ -67,7 +67,12 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { SchemaRegistry } from './registry.js';
-import { NAV_CONTRIBUTION_GROUP_MISSING } from './nav-contribution-diagnostics.js';
+import {
+  NAV_CONTRIBUTION_GROUP_MISSING,
+  NAV_CONTRIBUTION_GROUP_RENAMED,
+  checkNavContributionGroups,
+  checkNavContributionGroupRenames,
+} from './nav-contribution-diagnostics.js';
 import { ObjectQLPlugin } from './plugin.js';
 import type { ObjectQL } from './engine.js';
 
@@ -611,5 +616,111 @@ describe('navigationContributions — the fold keeps a contributed entry\'s `ord
     expect(forecast).toBeDefined();
     expect(Object.prototype.hasOwnProperty.call(cpq, 'order')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(forecast, 'order')).toBe(false);
+  });
+});
+
+describe('#39053 — a contribution naming a retired group id lands in the group whose `renamedFrom` lists it', () => {
+  /** A host app whose `group_new` took over `group_old` (and `group_older`), beside an unrelated group. */
+  const hostApp = (extraNav: unknown[] = []) => ({
+    name: 'crm_app',
+    label: 'CRM',
+    navigation: [
+      { id: 'sales_group', type: 'group', label: 'Sales', children: [] },
+      { id: 'group_new', type: 'group', label: 'New', renamedFrom: ['group_old', 'group_older'], children: [] },
+      ...extraNav,
+    ],
+  });
+  const cpq = { id: 'nav_cpq', type: 'object', objectName: 'crm_cpq', label: 'cpq' };
+
+  /** Read the app once at `warn`, capturing what the fold printed. */
+  const readAtWarn = (registry: SchemaRegistry) => {
+    const warns: string[] = [];
+    const ow = console.warn;
+    console.warn = (...a: unknown[]) => { warns.push(a.map(String).join(' ')); };
+    let app: { navigation?: NavItem[] };
+    try {
+      app = registry.getApp('crm_app') as { navigation?: NavItem[] };
+    } finally {
+      console.warn = ow;
+    }
+    return { warns, nav: app.navigation ?? [] };
+  };
+
+  const registryWith = (contributionGroup: string, extraNav: unknown[] = []) => {
+    const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
+    registry.logLevel = 'warn';
+    registry.registerApp(hostApp(extraNav), 'com.acme.crm');
+    registry.registerAppNavContribution({ app: 'crm_app', group: contributionGroup, items: [cpq] }, 'com.acme.crm.cpq');
+    return registry;
+  };
+
+  it('the runtime fold puts the items in the renaming group, not at the top level, and warns once naming package, old id and new id', () => {
+    const registry = registryWith('group_older');
+    const first = readAtWarn(registry);
+    expect(idsOf(groupOf(first.nav, 'group_new')?.children)).toEqual(['nav_cpq']);
+    expect(idsOf(first.nav)).toEqual(['sales_group', 'group_new']);
+    expect(first.warns).toHaveLength(1);
+    expect(first.warns[0]).toContain(`[${NAV_CONTRIBUTION_GROUP_RENAMED}]`);
+    expect(first.warns[0]).toContain('"com.acme.crm.cpq"');
+    expect(first.warns[0]).toContain('"group_older"');
+    expect(first.warns[0]).toContain('"group_new"');
+    // Once per process per registry, however often the app is read.
+    expect(readAtWarn(registry).warns).toEqual([]);
+    // Not a relocation: the app-level relocation record stays empty.
+    expect(registry.getAppNavDiagnostics('crm_app')).toEqual([]);
+  });
+
+  it('an exact group id wins over a `renamedFrom` entry, wherever the two sit', () => {
+    // A contributed group whose own id is `group_old` would be refused in an
+    // authored app; reached through a contribution it is still the exact match.
+    const registry = registryWith('group_old', [{ id: 'group_old', type: 'group', label: 'Old', children: [] }]);
+    const { warns, nav } = readAtWarn(registry);
+    expect(idsOf(groupOf(nav, 'group_old')?.children)).toEqual(['nav_cpq']);
+    expect(groupOf(nav, 'group_new')?.children).toEqual([]);
+    expect(warns).toEqual([]);
+  });
+
+  it('an id no group declares or took over is still relocated with the missing-group finding', () => {
+    const registry = registryWith('group_gone');
+    const { warns, nav } = readAtWarn(registry);
+    expect(idsOf(nav)).toEqual(['sales_group', 'group_new', 'nav_cpq']);
+    expect(warns).toHaveLength(1);
+    expect(warns[0]).toContain(`[${NAV_CONTRIBUTION_GROUP_MISSING}]`);
+  });
+
+  it('the compile-time half reports the same finding for the same aim, and nothing for an exact id', () => {
+    const contributions = [
+      { app: 'crm_app', group: 'group_old', items: [cpq], packageId: 'com.acme.crm.cpq' },
+      { app: 'crm_app', group: 'group_new', items: [cpq], packageId: 'com.acme.crm.cpq' },
+    ];
+    const findings = checkNavContributionGroupRenames([hostApp()], contributions);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      code: NAV_CONTRIBUTION_GROUP_RENAMED,
+      severity: 'warning',
+      app: 'crm_app',
+      packageId: 'com.acme.crm.cpq',
+      group: 'group_old',
+      renamedTo: 'group_new',
+      items: ['nav_cpq'],
+    });
+    // The published relocation check keeps its contract: a rename moved
+    // nothing, so it is not in that list (L1 M1 on #39092).
+    expect(checkNavContributionGroups([hostApp()], contributions)).toEqual([]);
+  });
+
+  it('the relocation check and the rename check split one mixed list by what happened to the items', () => {
+    const contributions = [
+      { app: 'crm_app', group: 'group_old', items: [cpq], packageId: 'com.acme.crm.cpq' },
+      { app: 'crm_app', group: 'group_gone', items: [cpq], packageId: 'com.acme.crm.cpq' },
+    ];
+    const relocated = checkNavContributionGroups([hostApp()], contributions);
+    expect(relocated.map((d) => [d.code, d.group, d.relocated])).toEqual([
+      [NAV_CONTRIBUTION_GROUP_MISSING, 'group_gone', ['nav_cpq']],
+    ]);
+    const renamed = checkNavContributionGroupRenames([hostApp()], contributions);
+    expect(renamed.map((d) => [d.code, d.group, d.renamedTo])).toEqual([
+      [NAV_CONTRIBUTION_GROUP_RENAMED, 'group_old', 'group_new'],
+    ]);
   });
 });

@@ -181,7 +181,7 @@ function setupIntegrations(manifests: Array<{ id?: string; navigationContributio
     for (const m of manifests) {
         if (m.id && Array.isArray(m.navigationContributions)) registry.setPackageNavContributions(m.id, m.navigationContributions as any);
     }
-    const group = (registry.getApp('setup') as any)?.navigation?.find((item: any) => item?.id === 'group_integrations');
+    const group = (registry.getApp('setup') as any)?.navigation?.find((item: any) => item?.id === 'group_integrations_dev'); // took `group_integrations` over (#39053)
     return (group?.children ?? []) as Array<{ id: string; componentRef?: string; requiredPermissions?: string[] }>;
 }
 

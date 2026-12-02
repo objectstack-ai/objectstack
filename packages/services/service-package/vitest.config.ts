@@ -42,6 +42,9 @@ export default defineConfig({
       // The install-refusal pins read the boundary's status-to-code mapping
       // (`standardErrorCodeForHttpStatus`) from the source, like the rest.
       { find: /^@objectstack\/spec\/api$/, replacement: path.resolve(__dirname, '../../spec/src/api/index.ts') },
+      // The boot's platform-created-pair line reads the pairing rules
+      // (`customizationBasePackageId`, `customizationNamespace`) from the source.
+      { find: /^@objectstack\/spec\/kernel$/, replacement: path.resolve(__dirname, '../../spec/src/kernel/index.ts') },
     ],
   },
 });

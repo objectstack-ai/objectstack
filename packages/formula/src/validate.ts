@@ -25,6 +25,7 @@ import {
   firstTypeMismatch,
   inferCelType,
   RECORD_ROOT_DATE_TEXT_READ_RE,
+  RECORD_ROOT_READ_RE,
   parseCelToAst,
   parseCelToAstWithReason,
   printCelAst,
@@ -550,6 +551,10 @@ const DATE_FAIL_CLOSED_CLAUSE =
  *    worded for the failed run a fault there is (#29959); a flattened
  *    condition's `record.<field>` / `previous.<field>` read is judged as its
  *    bare name is.
+ *  - `date-text-ordering` (#38959 item 4): the one `type-mismatch` the run
+ *    does not fault on — a date field ordered against a text counterpart no
+ *    declared text names (#32595). Graded as the `type-mismatch` verdict at
+ *    the same site is, under one code whose sentence says what the run does.
  *  - `date-text-arithmetic` / `date-duration-value` (**error**, #28944): what
  *    the Timestamp typing passes, re-checked with a date field declared as the
  *    text the runtime holds — see {@link dateTextIssue}; in a flow condition
@@ -590,17 +595,59 @@ function typeSoundnessIssue(
     if (rootRead && rootRead.root !== undefined) mismatch = rootRead;
     else outcome = undefined;
   }
-  if (!mismatch) {
+  /** The date-text family's verdict with the fields typed by `types`: the bare names, then the record roots. */
+  const dateTextVerdict = (types: Readonly<Record<string, FieldCelType>>) => {
     const bareCelTypes = shadowed
-      ? Object.fromEntries(Object.entries(celFieldTypes).filter(([name]) => !shadowed.has(name)))
-      : celFieldTypes;
+      ? Object.fromEntries(Object.entries(types).filter(([name]) => !shadowed.has(name)))
+      : types;
     // [#34363] The `date` fields (never `datetime`) by name: `timestamp()` faults on their text.
     const dateOnly = new Set(Object.keys(bareCelTypes).filter((name) => fieldTypes[name] === 'date'));
     const bare = dateTextIssue(source, bareCelTypes, scope, role, dateArm(scope, faultOutcome, bareNamesUnproven), dateOnly);
     return bare ?? (scope === 'flattened'
-      ? recordRootDateTextIssue(source, fieldTypes, celFieldTypes, bareCelTypes, role, faultOutcome, bareNamesUnproven)
+      ? recordRootDateTextIssue(source, fieldTypes, types, bareCelTypes, role, faultOutcome, bareNamesUnproven)
       : null);
-  }
+  };
+  if (!mismatch) return dateTextVerdict(celFieldTypes);
+  /**
+   * [#38959] A text/boolean mismatch graded a WARNING (no declared outcome)
+   * never stands a date-text ERROR in the same source down: the more severe
+   * verdict wins. `due_date - borrow_date > duration('1h') && record.title > 5`
+   * faults on the date subtraction on every run, yet the mismatch answered
+   * first and the date-text family was never asked, so the source published
+   * with the warning alone. Asked here with the full field typing, then with
+   * only the date fields typed (every text/boolean field `dyn`): the check
+   * reports its FIRST fault, so a mismatch met first would mask the date-text
+   * fault behind it (`record.title > 5 && due_date - borrow_date > …`). The
+   * `dyn` typing adds no fault the full typing lacks at the same operator, it
+   * only unmasks. Only the date-text family's errors are taken
+   * (`date-text-arithmetic*` / `date-text-call*`), never a computed-type verdict
+   * the masked mismatch could contradict.
+   *
+   * A mismatch graded an error keeps its code and words, except one an index
+   * read alone answers (`record['title'] > 5`, no member read in the source:
+   * the reach `firstTypeMismatch`'s record-root pass gained here). The
+   * date-text family reached the index spelling first (#35295), so it is
+   * asked first there too, and every verdict it gave before keeps its code.
+   */
+  const indexReadOnly = mismatch.root !== undefined && !RECORD_ROOT_READ_RE.test(source);
+  // `always`: asked whatever the grade — the `date-text-ordering` verdict says
+  // its comparison does not fault, so a date-text fault in the same source
+  // (`record.due_date > record.title && record.due_date - record.borrow_date >
+  // duration('1h')`) is the finding, never that sentence.
+  const dateTextOver = <T extends { issue: ExprValidationError; severity: 'error' | 'warning' }>(
+    verdict: T,
+    always = false,
+  ) => {
+    if (verdict.severity !== 'warning' && !indexReadOnly && !always) return verdict;
+    const datesOnly = Object.fromEntries(
+      Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
+    );
+    for (const types of [celFieldTypes, datesOnly]) {
+      const found = dateTextVerdict(types);
+      if (found && found.severity === 'error' && DATE_TEXT_FAMILY_RE.test(found.issue.code)) return found;
+    }
+    return verdict;
+  };
   const reference = mismatch.field
     ? (mismatch.root !== undefined
       ? `${mismatch.root}.${mismatch.field}`
@@ -629,6 +676,39 @@ function typeSoundnessIssue(
           `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
         ),
     };
+  }
+  if (mismatch.dateTextOrdering) {
+    // [#38959 item 4] The date-against-text ordering (#32595) keeps its verdict
+    // and its grade — an error where the site declares its fault outcome, a
+    // warning where the `type-mismatch` verdict there is one — but not the
+    // `type-mismatch*` sentence, which says the expression faults: the run
+    // holds the date field as its text and answers the comparison as a text
+    // comparison. One sentence at every site, so one code.
+    // Its params and sentence are the kept comparison's own, never the
+    // Timestamp typing's first fault: in a mixed source that may sit elsewhere
+    // (`'Due: ' + record.due_date == 'x' && record.due_date < record.title`
+    // faults first on `+`), and the field it names need not be the counterpart
+    // (`record.title == 'a' && record.due_date > isoDate(today())`).
+    const kept = mismatch.ordering ?? {};
+    const operator = kept.operator ?? mismatch.operator;
+    const operands = kept.operands ?? mismatch.operands;
+    const counterpartRef = kept.counterpart;
+    const counterpart = counterpartRef !== undefined ? `\`${counterpartRef}\`, which holds text` : 'a text value';
+    const parse = counterpartRef !== undefined ? `\`date(${counterpartRef})\`` : '`date(…)`';
+    return dateTextOver({
+      severity: outcome !== undefined ? 'error' : 'warning',
+      issue: refusal(
+        'date-text-ordering',
+        { operands, operator, ...(counterpartRef !== undefined ? { reference: counterpartRef } : {}) },
+        source,
+        `date ordered against text \`${operands}\` — \`${operator}\` orders a date field against ` +
+          `${counterpart}. The runtime holds a date field as its text (\`YYYY-MM-DD\`; a datetime as its ISO-8601 ` +
+          `instant), so this comparison evaluates as a text comparison and does not fault: it answers which text ` +
+          `sorts first, character by character, not which date is later. To compare dates, parse the text first ` +
+          `with ${parse}, which reads null where the text is not a date. To compare the texts on purpose, write the ` +
+          `date side as \`string(…)\`.`,
+      ),
+    }, true);
   }
   const heldKind: 'boolean' | 'text' = mismatch.celType === 'bool' ? 'boolean' : 'text';
   const held = heldKind === 'boolean' ? 'a boolean' : 'text';
@@ -659,10 +739,10 @@ function typeSoundnessIssue(
     const arm = outcome === 'run-fails' && scope === 'flattened' && timeRelativeSweep
       ? TYPE_MISMATCH_SWEEP_ARM
       : TYPE_MISMATCH_FAULT_ARMS[outcome];
-    return {
+    return dateTextOver({
       severity: 'error',
       issue: refusal(arm.code, params, source, `${faults}, and here ${arm.clause} ${convert}`),
-    };
+    });
   }
   if (scope === 'flattened') {
     // [#29959] A flattened condition is a flow's, and the engine's
@@ -673,7 +753,7 @@ function typeSoundnessIssue(
     // record, a parent's record or nothing; a node's inert `condition` — so
     // the mismatch stays a warning, worded for the run without naming the
     // flow's kind (the engine's registration log serves it on every flow).
-    return {
+    return dateTextOver({
       severity: 'warning',
       issue: refusal(
         'type-mismatch-run-may-fail',
@@ -684,9 +764,9 @@ function typeSoundnessIssue(
           `${ref ?? 'the field'} holds ${held} there depends on what the run binds, which this check cannot ` +
           `prove here, so this is a warning, not a refusal. ${convert}`,
       ),
-    };
+    });
   }
-  return {
+  return dateTextOver({
     severity: 'warning',
     issue: refusal(
       'type-mismatch',
@@ -701,7 +781,7 @@ function typeSoundnessIssue(
         `against a number. This faults at runtime, so the expression silently evaluates to null ` +
         `(unless the value happens to be numeric). Use a number field, or drop the arithmetic/comparison.`,
     ),
-  };
+  });
 }
 
 /**
@@ -998,7 +1078,10 @@ function flowValueEnvelopeDateTextIssue(
   if (!Object.values(celFieldTypes).includes('timestamp')) return null;
   const tree = ast();
   if (!tree || readRootMembers(tree, ['input']).length > 0) return null;
-  if (firstTypeMismatch(source, celFieldTypes, 'record')) return null;
+  // [#38959] With the macro typing it had before (`macroElements: false`): a
+  // mismatch found there stands this check down, so typing a macro variable as
+  // its element would turn on refusals a stored flow registered without.
+  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: false })) return null;
   const dateOnly = new Set(Object.keys(fieldTypes).filter((name) => fieldTypes[name] === 'date'));
   const found = dateTextIssue(source, celFieldTypes, 'record', 'value', 'value-run-may-fail', dateOnly);
   return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found.issue : null;

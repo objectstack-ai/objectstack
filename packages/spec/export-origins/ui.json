@@ -556,6 +556,7 @@
     "chartAggregateValueKey": "src/ui/chart-aggregate.ts#chartAggregateValueKey (function)",
     "checkAiChatNavParams": "src/ui/ai-chat-nav-params.zod.ts#checkAiChatNavParams (function)",
     "checkAppLandingItems": "src/ui/app.zod.ts#checkAppLandingItems (function)",
+    "checkAppNavGroupRenamedFrom": "src/ui/app-nav-group-renamed-from.ts#checkAppNavGroupRenamedFrom (function)",
     "checkAppSingleAiChatEntry": "src/ui/ai-chat-nav-params.zod.ts#checkAppSingleAiChatEntry (function)",
     "checkDashboardReservedDateRangeGlobalFilters": "src/ui/dashboard.zod.ts#checkDashboardReservedDateRangeGlobalFilters (function)",
     "checkDashboardWidgetChartMeasureArity": "src/ui/dashboard.zod.ts#checkDashboardWidgetChartMeasureArity (function)",

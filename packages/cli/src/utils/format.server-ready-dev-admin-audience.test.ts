@@ -168,8 +168,10 @@ describe('#17081 — the claim and the route are the platform\'s own declaration
     expect(users!.label).toBe('Users');
     // Ungated: an operator holding only `setup.access` still sees the entry.
     expect(users!.requiredPermissions ?? []).toEqual([]);
-    // …and the group anchor it lands in is ungated too.
-    const group = (SETUP_APP.navigation ?? []).find((g) => g.id === 'group_people_org');
+    // …and the group anchor it lands in is ungated too: `group_users_org`, which
+    // took the contribution's `group_people_org` over through `renamedFrom` (#39053).
+    const group = (SETUP_APP.navigation ?? []).find((g) => g.id === 'group_users_org');
+    expect((group as { renamedFrom?: string[] } | undefined)?.renamedFrom).toContain('group_people_org');
     expect(group).toBeDefined();
     expect((group as { requiredPermissions?: string[] }).requiredPermissions ?? []).toEqual([]);
   });

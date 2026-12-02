@@ -184,13 +184,20 @@ export {
 // consumer asks these; it does not re-derive the walk.
 export {
   NAV_CONTRIBUTION_GROUP_MISSING,
+  NAV_CONTRIBUTION_GROUP_RENAMED,
   findNavGroup,
+  resolveNavGroup,
   navContributionGroupDiagnostic,
+  navContributionGroupRenamedDiagnostic,
   formatNavContributionGroupDiagnostic,
   checkNavContributionGroups,
+  checkNavContributionGroupRenames,
 } from './nav-contribution-diagnostics.js';
 export type {
   NavContributionGroupDiagnostic,
+  NavContributionGroupFinding,
+  NavContributionGroupRenamedDiagnostic,
+  NavGroupResolution,
   NavGroupHostApp,
   NavGroupContribution,
 } from './nav-contribution-diagnostics.js';
@@ -271,6 +278,10 @@ export type { DatasourceDef } from './engine.js';
 // refuses the filter rather than truncate it, and its words name this number.
 // Exported so a caller running the two-step route itself can page by it.
 export { RELATION_FILTER_ID_CAP } from './relation-filter-lowering.js';
+// What `ObjectQL#planReadScope` takes besides the two object names, and the `$in`
+// comparand it answers, so an in-process caller can name both (the comment threads
+// read in plugin-audit plans and places one per request).
+export type { PlanReadScopeOptions, ReadScopeComparand } from './engine-query-lowering.js';
 // [ADR-0155 D4, plan step 5] The seam's recognition of D4's two classes and
 // its reader of a driver's `fixedReadLeaves` declaration, so an evaluator that
 // declines before it compiles (the analytics native compiler) asks the seam

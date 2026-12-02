@@ -31,3 +31,9 @@ export {
   applyConversionsToStoredItem,
   type StoredConversionOptions,
 } from './stored.js';
+export {
+  ownFieldRowsBesideModifyAll,
+  type OwnFieldRowBesideModifyAll,
+  type OwnFieldRowProtocol18Outcome,
+  type OwnFieldRowProtocol19Outcome,
+} from './own-field-rows-beside-modify-all.js';

@@ -3315,6 +3315,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "queued",
           sent: "sent",
+          logged: "logged (not delivered)",
           failed: "failed"
         }
       },

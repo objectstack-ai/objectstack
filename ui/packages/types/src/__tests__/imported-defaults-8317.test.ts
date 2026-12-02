@@ -156,6 +156,7 @@ import {
   checkAppLandingItems,
   checkAiChatNavParams,
   checkAppSingleAiChatEntry,
+  checkAppNavGroupRenamedFrom,
   VIEW_METADATA_MEMBERS as SpecViewMetadataMembers,
   // objectui#12736 — the form option's spec shape: the form-view option.
   FormSelectOptionSchema as SpecFormSelectOptionSchema,
@@ -771,6 +772,8 @@ describe('the import boundary strips every imported default (objectui#8317)', ()
       // `NavigationItemSchema`'s flat arm) and at most one per app (on `AppComponentSchema`).
       ['checkAiChatNavParams', checkAiChatNavParams],
       ['checkAppSingleAiChatEntry', checkAppSingleAiChatEntry],
+      // objectstack#39053: a navigation group's `renamedFrom` rules, on `AppComponentSchema`.
+      ['checkAppNavGroupRenamedFrom', checkAppNavGroupRenamedFrom],
     ]);
 
     /**

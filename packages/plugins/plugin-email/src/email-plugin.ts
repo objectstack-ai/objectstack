@@ -383,6 +383,7 @@ function sumSweepResults(a: OutboxSweepResult, b: OutboxSweepResult): OutboxSwee
     scanned: a.scanned + b.scanned,
     requeued: a.requeued + b.requeued,
     sent: a.sent + b.sent,
+    logged: a.logged + b.logged,
     failed: a.failed + b.failed,
     skipped: a.skipped + b.skipped,
     truncated: a.truncated || b.truncated,
@@ -1049,19 +1050,22 @@ export class EmailServicePlugin implements Plugin {
                     message: copy.testFailed(testedVia, result.error ?? 'unknown transport error'),
                   };
                 }
-                // A LogTransport "send" is not a delivery. Say so instead of
-                // reporting the success it never had (#5087).
-                if (target === svc && svc.options.transport instanceof LogTransport) {
-                  return {
-                    ok: false,
-                    severity: 'warning',
-                    message: copy.testLoggedLive,
-                  };
-                }
-                // The form's unsaved "None (log only)": the same severity and
-                // the same words for what happened, plus the live transport the
-                // test did not use and what saving the form will do.
-                if (target !== svc && target.options.transport instanceof LogTransport) {
+                // A log-only "send" is not a delivery. Say so instead of
+                // reporting the success it never had (#5087). Decided by the
+                // send's own answer (`logged`), never by the transport's class:
+                // any transport that only records the message says so there.
+                if (result.status === 'logged') {
+                  // The live service: what the operator already runs.
+                  if (target === svc) {
+                    return {
+                      ok: false,
+                      severity: 'warning',
+                      message: copy.testLoggedLive,
+                    };
+                  }
+                  // The form's unsaved "None (log only)": the same severity and
+                  // the same words for what happened, plus the live transport the
+                  // test did not use and what saving the form will do.
                   return {
                     ok: false,
                     severity: 'warning',
@@ -1258,7 +1262,8 @@ export class EmailServicePlugin implements Plugin {
               return;
             }
             // Already delivered — a duplicate delivery (lease expiry, a
-            // second worker) must not send the mail twice.
+            // second worker) must not send the mail twice. A `logged` row
+            // (log-only transport) carries its message id, so it stops here too.
             if (row.status === 'sent' || row.message_id) return;
 
             // maxAttempts: 1 — the QUEUE owns retrying. Letting the row loop

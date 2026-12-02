@@ -26,4 +26,5 @@ export const entry: SemanticMigration = {
     + 'Every child whose rows are meant to be entered in the parent\'s form is named by a field group of the '
     + 'parent (`fieldGroups[].relatedList`), and `os validate` reports no new issue.',
   conversionIds: ['field-inline-edit-boolean-removed'],
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

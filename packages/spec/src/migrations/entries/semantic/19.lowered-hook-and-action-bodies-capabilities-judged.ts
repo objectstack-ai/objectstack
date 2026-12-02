@@ -55,4 +55,5 @@ export const entry: SemanticMigration = {
     + '`hook-body-capability-undeclared` finding and no `action-body-capability-undeclared` finding. PUT '
     + '/api/v1/meta/hook/NAME and PUT /api/v1/meta/action/NAME with a rebuilt artifact\'s hook or action, or with a '
     + 'hand-written body beside a string handler or target that declares each token it calls, answer 200.',
+  relevantWhen: { kind: 'stack-declares', keys: ['hooks', 'actions', 'objects'] },
 };

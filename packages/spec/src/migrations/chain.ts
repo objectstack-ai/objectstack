@@ -77,6 +77,16 @@ function foldVerdicts(verdicts: Iterable<SemanticRelevanceVerdict>): SemanticRel
 }
 
 /**
+ * What a relevance evaluation could not read, as stack paths — collected only
+ * to say WHY a question answered `unknown` (`MigrationChainResult.unanswered`).
+ * It never decides a verdict: the verdict is the fold of the answers alone.
+ */
+export type SemanticRelevanceUnread = Set<string>;
+
+/** The `unread` path for a stack that is not a plain object, or whose read threw. */
+const STACK_UNREADABLE = '(stack)';
+
+/**
  * The `stack-declares` question over ONE stack: does it declare anything under
  * any of `keys`, at the top level or inside an assembled `packages[].manifest`
  * body?
@@ -84,28 +94,61 @@ function foldVerdicts(verdicts: Iterable<SemanticRelevanceVerdict>): SemanticRel
  * Conservative by construction (ADR-0087 D3, "never silence"): `absent` is a
  * positive proof — the stack is a plain object, no `plugins` / `devPlugins`
  * entry and no `tiers` preset could contribute what it does not show, every
- * carrier of the keys was read, and none held anything. Whatever the evaluation cannot read answers
+ * carrier of the keys was read (the top level, the stack's own `manifest`,
+ * each package body), and none held anything. Whatever the evaluation cannot read answers
  * `unknown`, and a read that throws (a getter, a proxy) answers `unknown` too.
+ *
+ * Each read that answers `unknown` names what it could not read in `unread`
+ * (see {@link SemanticRelevanceUnread}).
  */
-function stackDeclaresVerdict(stack: unknown, keys: readonly string[]): SemanticRelevanceVerdict {
-  if (!isPlainDict(stack)) return 'unknown';
+function stackDeclaresVerdict(
+  stack: unknown,
+  keys: readonly string[],
+  unread: SemanticRelevanceUnread,
+): SemanticRelevanceVerdict {
+  if (!isPlainDict(stack)) {
+    unread.add(STACK_UNREADABLE);
+    return 'unknown';
+  }
   try {
-    const verdicts: SemanticRelevanceVerdict[] = keys.map((key) => collectionVerdict(stack[key]));
+    const verdicts: SemanticRelevanceVerdict[] = [];
+    const read = (value: unknown, path: string): void => {
+      const verdict = collectionVerdict(value);
+      if (verdict === 'unknown') unread.add(path);
+      verdicts.push(verdict);
+    };
+    for (const key of keys) read(stack[key], key);
+
+    // The stack's own manifest is read as a package body is: it declares
+    // collections of its own (`manifest.data`, the seed datasets the runtime
+    // loads at boot, among them), so a key there counts too. Reading it can
+    // only move an answer from `absent` to `present` or `unknown`.
+    const manifest = stack.manifest;
+    if (manifest !== undefined) {
+      if (!isPlainDict(manifest)) {
+        unread.add('manifest');
+        verdicts.push('unknown');
+      } else {
+        for (const key of keys) read(manifest[key], `manifest.${key}`);
+      }
+    }
 
     // An assembled multi-package stack (`composeStacks(…, { manifest: 'preserve' })`)
     // carries its collections in each package body rather than at the top level.
     const packages = stack.packages;
     if (packages !== undefined) {
       if (!Array.isArray(packages)) {
+        unread.add('packages');
         verdicts.push('unknown');
       } else {
-        for (const entry of packages) {
+        for (const [index, entry] of packages.entries()) {
           if (!isPlainDict(entry) || !isPlainDict(entry.manifest)) {
+            unread.add(`packages[${index}]`);
             verdicts.push('unknown');
             continue;
           }
           const body = entry.manifest;
-          for (const key of keys) verdicts.push(collectionVerdict(body[key]));
+          for (const key of keys) read(body[key], `packages[${index}].manifest.${key}`);
         }
       }
     }
@@ -115,12 +158,25 @@ function stackDeclaresVerdict(stack: unknown, keys: readonly string[]): Semantic
     // plugins the host loads the same way. So while one is listed, no key can
     // be proven absent from what this stack deploys (a key the stack visibly
     // declares is still present).
+    //
+    // `onEnable` is NOT a carrier here. It is the app's start hook, described
+    // for action handlers and drivers, and the engine it receives can also
+    // register objects, apps, hooks and actions. What it registers that way is
+    // outside the proof, as metadata a deployment stores is: `absent` is a
+    // proof over the definitions this stack declares, and the printer's scope
+    // line names both limits. A top-level `export const onEnable` is not on
+    // the stack object either, so reading it would need the loader to hand it
+    // over.
     for (const carrier of ['plugins', 'devPlugins', 'tiers']) {
-      if (collectionVerdict(stack[carrier]) !== 'absent') verdicts.push('unknown');
+      if (collectionVerdict(stack[carrier]) !== 'absent') {
+        unread.add(carrier);
+        verdicts.push('unknown');
+      }
     }
 
     return foldVerdicts(verdicts);
   } catch {
+    unread.add(STACK_UNREADABLE);
     return 'unknown';
   }
 }
@@ -132,21 +188,55 @@ function stackDeclaresVerdict(stack: unknown, keys: readonly string[]): Semantic
  * when it is absent from all of them. Reading every checkpoint keeps a key a
  * conversion renames or removes from reading as absent on either side of it.
  *
+ * When the answer is `unknown` and `unread` is given, what the evaluation could
+ * not read is added to it; any other answer adds nothing, since a question that
+ * was answered owes no reason.
+ *
  * Exported for the chain's own tests; not part of the published entry.
  */
 export function semanticRelevanceVerdict(
   relevance: SemanticRelevance,
   stacks: readonly unknown[],
+  unread?: SemanticRelevanceUnread,
 ): SemanticRelevanceVerdict {
+  const local: SemanticRelevanceUnread = new Set();
+  let verdict: SemanticRelevanceVerdict;
   switch (relevance.kind) {
     case 'stack-declares':
-      return stacks.length === 0
-        ? 'unknown'
-        : foldVerdicts(stacks.map((s) => stackDeclaresVerdict(s, relevance.keys)));
+      if (stacks.length === 0) {
+        local.add(STACK_UNREADABLE);
+        verdict = 'unknown';
+      } else {
+        verdict = foldVerdicts(stacks.map((s) => stackDeclaresVerdict(s, relevance.keys, local)));
+      }
+      break;
     default:
       // A question this build does not know how to answer proves nothing.
-      return 'unknown';
+      local.add(`(a question of kind ${String((relevance as { kind?: unknown }).kind)})`);
+      verdict = 'unknown';
   }
+  if (verdict === 'unknown' && unread) for (const path of local) unread.add(path);
+  return verdict;
+}
+
+/**
+ * The relevance answer one semantic TODO takes in a run, or `undefined` when
+ * it is listed whatever its question answers: it carries no question, or it
+ * judges a conversion that applied an edit in this run (an applied edit is
+ * itself a proof its surface is there). `unread` collects what an `unknown`
+ * answer could not read (see {@link semanticRelevanceVerdict}).
+ *
+ * Exported for the chain's own tests; not part of the published entry.
+ */
+export function semanticTodoVerdict(
+  todo: MigrationTodo,
+  checkpoints: readonly unknown[],
+  appliedConversionIds: ReadonlySet<string>,
+  unread?: SemanticRelevanceUnread,
+): SemanticRelevanceVerdict | undefined {
+  if (!todo.relevantWhen) return undefined;
+  if (todo.conversionIds?.some((id) => appliedConversionIds.has(id))) return undefined;
+  return semanticRelevanceVerdict(todo.relevantWhen, checkpoints, unread);
 }
 
 /**
@@ -162,9 +252,7 @@ export function semanticTodoAbsent(
   checkpoints: readonly unknown[],
   appliedConversionIds: ReadonlySet<string>,
 ): boolean {
-  if (!todo.relevantWhen) return false;
-  if (todo.conversionIds?.some((id) => appliedConversionIds.has(id))) return false;
-  return semanticRelevanceVerdict(todo.relevantWhen, checkpoints) === 'absent';
+  return semanticTodoVerdict(todo, checkpoints, appliedConversionIds) === 'absent';
 }
 
 /** Thrown when `--from N` is below the documented support floor. */
@@ -197,7 +285,9 @@ export class MigrationFloorError extends Error {
  * chain made of it (ADR-0087 D3: an entry may leave a printer's default list
  * only on a structured, stack-derived proof). An entry that judges a
  * conversion which applied an edit in this run is never named there, whatever
- * its question answers.
+ * its question answers. `unanswered` names the entries whose question answered
+ * `unknown`, with what the evaluation could not read, so a printer can say why
+ * they stay listed; it moves nothing off any list.
  */
 export function applyMetaMigrations(
   stack: Record<string, unknown>,
@@ -243,10 +333,17 @@ export function applyMetaMigrations(
 
   const todos: MigrationTodo[] = [];
   const absentTodos: MigrationTodo[] = [];
+  const unansweredTodos: MigrationTodo[] = [];
+  const unread: SemanticRelevanceUnread = new Set();
   const hops: MigrationHopResult[] = replayed.map(({ step, stack: hopStack, applied: hopApplied }) => {
     const hopTodos: MigrationTodo[] = step.semantic.map((s) => ({ ...s, toMajor: step.toMajor }));
     // The same objects, never copies: `absentTodos` is a subset of `todos`.
-    const hopAbsent = hopTodos.filter((todo) => semanticTodoAbsent(todo, checkpoints, appliedConversionIds));
+    const hopAbsent: MigrationTodo[] = [];
+    for (const todo of hopTodos) {
+      const verdict = semanticTodoVerdict(todo, checkpoints, appliedConversionIds, unread);
+      if (verdict === 'absent') hopAbsent.push(todo);
+      else if (verdict === 'unknown') unansweredTodos.push(todo);
+    }
     todos.push(...hopTodos);
     absentTodos.push(...hopAbsent);
     return {
@@ -259,5 +356,15 @@ export function applyMetaMigrations(
     };
   });
 
-  return { fromMajor, toMajor, stack: current, applied, todos, absentTodos, hops };
+  return {
+    fromMajor,
+    toMajor,
+    stack: current,
+    applied,
+    todos,
+    absentTodos,
+    // Only when a question stayed open: why each such entry is still listed.
+    ...(unansweredTodos.length > 0 ? { unanswered: { todos: unansweredTodos, unread: [...unread] } } : {}),
+    hops,
+  };
 }

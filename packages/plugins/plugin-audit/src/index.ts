@@ -130,6 +130,37 @@ export type {
   CommentParentPairBackfillEngine,
   CommentParentPairBackfillReport,
 } from './comment-parent-pair-backfill.js';
+// The platform-written participant list of a comment thread ("the threads
+// involving me" as one filter) and thread root of each reply (the threads
+// read's grouped count), their keeper and their stored-row backfill. The CLI
+// command (`os migrate comment-participants`) drives the backfill.
+export {
+  COMMENT_PARTICIPANTS_COLUMN,
+  COMMENT_THREAD_ROOT_COLUMN,
+  installCommentParticipants,
+  participantsByThread,
+  reconcileCommentThreadParticipants,
+  threadRootByRow,
+} from './comment-participants.js';
+export type {
+  CommentParticipantsEngine,
+  CommentParticipantsLogger,
+  ThreadParticipantsReconciliation,
+} from './comment-participants.js';
+export {
+  backfillCommentParticipants,
+  COMMENT_PARTICIPANTS_BACKFILL_PAGE_SIZE,
+} from './comment-participants-backfill.js';
+export type {
+  CommentParticipantsBackfillEngine,
+  CommentParticipantsBackfillReport,
+} from './comment-participants-backfill.js';
+// The comment threads read (`POST /api/v1/comments/threads/query`): the
+// top-level comments on the records a list filter selects, read as the
+// caller. The route is mounted by the comment registrar; the function is the
+// read itself, for an in-process caller with an engine and a caller context.
+export { COMMENT_THREADS_QUERY_ROUTE, queryCommentThreads } from './comment-threads-query.js';
+export type { CommentThreadsEngine, CommentThreadsQueryDeps } from './comment-threads-query.js';
 // [#21120] The one-off rewrite of at-rest cleartext metadata-body copies this
 // writer left in `sys_audit_log` / `sys_activity`, and the pure planners the
 // CLI command (`os migrate audit-metadata-bodies`) drives.

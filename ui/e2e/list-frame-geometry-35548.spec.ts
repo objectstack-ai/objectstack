@@ -310,7 +310,8 @@ test.describe('the list page frame (objectstack#35548)', () => {
     // The page bar names the object as the page's heading, and the view bar
     // does not (objectstack#36113, which split objectstack#35878's one row).
     expect(SRC.pageBar.includes('data-testid="list-view-bar-object-name"'), `${FILES.pageBar} names the object in the view bar again`).toBe(false);
-    expect(/<ObjectViewPageHeader \{\.\.\.pageBarProps\} hosted=\{listBarHosted\} \/>/.test(read('packages/app-shell/src/views/ObjectView.tsx')), 'the list page no longer draws its page bar above the view bar').toBe(true);
+    // objectstack#39085 — the bar also carries the comments icon (`comments=`).
+    expect(/<ObjectViewPageHeader \{\.\.\.pageBarProps\} hosted=\{listBarHosted\}(?: comments=\{[\w.]+\})? \/>/.test(read('packages/app-shell/src/views/ObjectView.tsx')), 'the list page no longer draws its page bar above the view bar').toBe(true);
     // One trigger: type icon → name → count → caret, in that source order.
     const at = SWITCHER_PARTS.map((p) => switcherBody.indexOf(`data-testid="list-view-switcher-${p}"`));
     expect(at.every((i) => i > 0), `a switcher part is missing: ${JSON.stringify(at)}`).toBe(true);

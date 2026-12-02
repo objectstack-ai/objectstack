@@ -34,4 +34,5 @@ export const entry: SemanticMigration = {
     'os validate reports none of the four errors (`flow-node-type-no-executor` is judged only at publish, against the '
     + 'deployment\'s sealed vocabulary) and no `flow-http-timeout-missing` warning; a publish of every flow, object and '
     + 'action the package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['flows', 'objects', 'objectExtensions', 'actions'] },
 };

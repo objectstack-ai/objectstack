@@ -191,6 +191,64 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   and a reader asking `is_resolved: { $ne: true }` matches a row that
  *   carries no value too.
  *
+ * ## Platform-written: the participants `participants`
+ *
+ * Who took part in a thread, stored on its top-level comment so "the threads
+ * involving me" is one membership test on one column
+ * (`participants: { $contains: USER_ID }`, element membership on a JSON column)
+ * instead of a reverse walk over the replies (`comment-participants.ts`):
+ *
+ * - **The list.** The thread's author, the author of every reply at any depth,
+ *   and everyone any comment of the thread mentions: the rule the comment
+ *   panel's "involving me" filter applies to a record's loaded threads
+ *   (`threadsInvolvingUser`), stored. On a reply it is `null` and means
+ *   nothing.
+ * - **The stamp.** On create, for every caller and over any value sent, a
+ *   top-level comment is stored with its author and the people it mentions, a
+ *   reply with none. After a reply is stored, after an update that names
+ *   `mentions`, `parent_id` or `thread_id`, and after a delete, the platform
+ *   reads the record's discussion again and rewrites each top-level comment's
+ *   list that no longer matches the rule (a system write that keeps the row's
+ *   `updated_at`).
+ * - **Read-only.** `readonly: true`: on update a non-system caller's value is
+ *   stripped and reported (`droppedFields`), and dropped under `preserveAudit`
+ *   too; on create the stamp is assigned over it.
+ * - **Stored rows.** Threads written before the column existed carry `null`
+ *   until `os migrate comment-participants --apply` writes their lists; until
+ *   then a participant filter does not find them.
+ *
+ * ## Platform-written: the thread root `thread_root_id`
+ *
+ * Which thread a reply belongs to, stored on the reply so the comment threads
+ * read counts a thread's replies and picks its latest repliers with one grouped
+ * read by this column instead of following `parent_id` over every reply
+ * (`comment-threads-query.ts`). It is a pointer, not a roll-up: the count stays
+ * an aggregate over the replies, taken at read time (see `reply_count` above).
+ *
+ * - **The value.** On a reply, the id of the top-level comment its `parent_id`
+ *   chain reaches within the record's discussion, by the participants rule (a
+ *   reply up to 15 levels below it; one 16 or more levels deep is in no thread). A reply
+ *   whose chain leaves the discussion or runs past the bound carries its OWN
+ *   id: it is in no thread, and no top-level comment has that id. On a
+ *   top-level comment it is `null`. A reply that carries `null` has not been
+ *   stamped yet.
+ * - **The stamp.** On create, for every caller and over any value sent, a
+ *   reply is stamped from its parent (the parent's id when the parent is
+ *   top-level, else the parent's own root) and a top-level comment with
+ *   `null`. The keeper that maintains `participants` corrects every stamped
+ *   root of the discussion in the same reconcile and the same system write, so
+ *   a re-point or a delete moves the stamped roots under it too, and it stamps
+ *   the rows the write itself wrote (a reply whose parent was unstamped).
+ * - **Read-only.** `readonly: true`: on update a non-system caller's value is
+ *   stripped and reported (`droppedFields`), and dropped under `preserveAudit`
+ *   too; on create the stamp is assigned over it.
+ * - **Stored rows.** Replies written before the column existed carry `null`
+ *   until `os migrate comment-participants --apply` stamps them: a later
+ *   write to their discussion stamps only the rows it wrote. Until then the
+ *   threads read still counts them, by following `parent_id` for those rows
+ *   only, so no reply count drops on a deployment that has not run the
+ *   backfill.
+ *
  * @namespace sys
  */
 export const SysComment = ObjectSchema.create({
@@ -348,6 +406,33 @@ export const SysComment = ObjectSchema.create({
       group: 'Resolution',
     }),
 
+    // ── Participants ─────────────────────────────────────────────
+    // Platform-written (see "Platform-written: the participants" above): who
+    // took part in the thread, on its top-level comment; `null` on a reply.
+    participants: Field.lookup('sys_user', {
+      label: 'Participants',
+      multiple: true,
+      required: false,
+      readonly: true,
+      description:
+        'Who took part in the thread this top-level comment starts (its author, every replier, everyone mentioned) — stamped by the platform, never written by authors',
+      group: 'Thread',
+    }),
+
+    // ── Thread root ──────────────────────────────────────────────
+    // Platform-written (see "Platform-written: the thread root" above): the
+    // top-level comment a reply belongs to; its own id on a reply in no
+    // thread; `null` on a top-level comment, and on a reply not yet stamped.
+    thread_root_id: Field.text({
+      label: 'Thread Root',
+      required: false,
+      readonly: true,
+      maxLength: 255,
+      description:
+        'The top-level comment this reply belongs to (its own id when it is in no thread; empty on a top-level comment) — stamped by the platform, never written by authors',
+      group: 'Thread',
+    }),
+
     // No `visibility` field: who can see a comment is decided by the record
     // `thread_id` points at (#4630, #4756) — one rule, no second source.
 
@@ -372,6 +457,8 @@ export const SysComment = ObjectSchema.create({
     // `object_name`, and its probe of unbackfilled rows is `object_name IS NULL`.
     { fields: ['object_name', 'record_id'] },
     { fields: ['parent_id'] },
+    // The threads read's grouped count of a page's replies, by thread.
+    { fields: ['thread_root_id'] },
     { fields: ['author_id'] },
   ],
 

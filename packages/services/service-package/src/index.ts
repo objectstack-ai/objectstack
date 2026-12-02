@@ -5,6 +5,7 @@ import { declaredDependencyIds, orderHydrationBatch } from '@objectstack/core';
 import { createHash } from 'node:crypto';
 import { checkProtocolCompat } from '@objectstack/metadata-core';
 import type { ObjectStackManifest } from '@objectstack/spec/kernel';
+import { customizationBasePackageId, customizationNamespace } from '@objectstack/spec/kernel';
 import type { IDataEngine } from '@objectstack/spec/contracts';
 import {
   ensurePackageTable,
@@ -453,6 +454,37 @@ interface PackageStorageDeclaration {
 }
 
 /**
+ * [ADR-0146 D3, maintainer ruling 7350104973] The base a stored package is the
+ * PLATFORM-CREATED customization pair of, or `undefined` when it is not one.
+ *
+ * The ensure door (`ensurePairOnce`, `@objectstack/metadata-protocol`) writes
+ * the pair with no `engines`, so its boot `no-range` line is about the
+ * platform's own manifest, not the user's: such a pair is reported at `info`,
+ * naming the platform; every other package keeps the warning. The marker is
+ * the App relation the door writes and judges an existing pair by
+ * (`customizationPairEnsureRefusal`) — the base is installed, the package
+ * declares the base's pair namespace and a dependency on the base — ⛔ never
+ * the `.custom` id alone. Existing pairs already carry it: nothing is stamped
+ * and nothing is migrated.
+ */
+function platformCreatedPairBase(
+  manifest: { id?: unknown; namespace?: unknown; dependencies?: unknown } | undefined,
+  getInstalled: (id: string) => { manifest?: { namespace?: unknown } } | undefined,
+): string | undefined {
+  const baseId = customizationBasePackageId(manifest?.id);
+  if (baseId === null) return undefined;
+  const base = getInstalled(baseId);
+  if (!base) return undefined;
+  const namespace = customizationNamespace(base.manifest?.namespace);
+  if (!namespace.ok || manifest?.namespace !== namespace.value) return undefined;
+  const dependencies = manifest?.dependencies;
+  const range = typeof dependencies === 'object' && dependencies !== null && !Array.isArray(dependencies)
+    ? (dependencies as Record<string, unknown>)[baseId]
+    : undefined;
+  return typeof range === 'string' && range !== '' ? baseId : undefined;
+}
+
+/**
  * Carry a `sys_packages` row's stored times onto the registry record its boot
  * hydration just installed: `created_at` as `installedAt`, `updated_at` as
  * `updatedAt`. The registry keeps and hands out that record object, so it is
@@ -839,7 +871,16 @@ export class PackageServicePlugin implements Plugin {
               );
               continue;
             }
-            if (compat.status === 'no-range') {
+            const pairBase = compat.status === 'no-range'
+              ? platformCreatedPairBase(rec.manifest, (pkg) => registry.getPackage(pkg))
+              : undefined;
+            if (pairBase !== undefined) {
+              logger.info(
+                `[protocol] package '${id}' is the customization package the platform created for '${pairBase}' `
+                  + `(ADR-0146 D3), which declares no engines.protocol range; rehydrating it without a `
+                  + `compatibility check (ADR-0087). Nothing to act on.`,
+              );
+            } else if (compat.status === 'no-range') {
               logger.warn(
                 `[protocol] package '${id}' declares no engines.protocol range; ` +
                   `rehydrating without a compatibility check (ADR-0087).`,

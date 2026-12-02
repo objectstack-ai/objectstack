@@ -238,7 +238,7 @@ export interface AuthContextValue {
    */
   describeDelegableScope: () => Promise<DelegableScope | null>;
   /** Remove a member by id */
-  removeMember: (data: { organizationId: string; memberIdOrUserId: string }) => Promise<void>;
+  removeMember: (data: { organizationId: string; memberIdOrEmail: string }) => Promise<void>;
   /** Update a member's role */
   updateMemberRole: (data: { organizationId: string; memberId: string; role: string }) => Promise<void>;
 

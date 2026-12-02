@@ -47,6 +47,9 @@ import {
     API_FORWARD_MARK_HEADER,
     apiForwardAgentOf,
 } from '../action-execution.js';
+import {
+    API_FORWARD_ATTACHMENT_MAX_BYTES, isAttachmentDisposition, isJsonMediaType, isRelayableAttachmentAnswer, readForwardAttachment,
+} from '../action-forward-attachment.js';
 import { FORWARD_CREDENTIAL_HEADER, redeemForwardCredential } from '@objectstack/rest';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import { ActionActivationProjection } from '@objectstack/objectql';
@@ -126,7 +129,7 @@ type Injected = { url: string; init: RequestInit };
 function boot(opts: {
     disabled?: string[];
     /** What the target answers: status, JSON body, extra response headers. */
-    answer?: { status?: number; body?: unknown; text?: string; headers?: Array<[string, string]> };
+    answer?: { status?: number; body?: unknown; text?: string; bytes?: Uint8Array; headers?: Array<[string, string]> };
     noServer?: boolean;
     /** Actions declared on the object beside the shared roster above. */
     extraActions?: unknown[];
@@ -142,10 +145,20 @@ function boot(opts: {
         injected.push({ url, init });
         // `text` is a raw (non-JSON) body with the caller's own content-type;
         // otherwise the JSON `body` under `application/json`.
-        const raw = typeof answer.text === 'string';
-        return new Response(raw ? answer.text : JSON.stringify(answer.body ?? { success: true, data: { ok: true } }), {
+        // [#38894] `bytes` is a raw binary body, sent as given.
+        const raw = typeof answer.text === 'string' || answer.bytes !== undefined;
+        // A null-body status (204 / 205) cannot be built with a body at all.
+        const payload = answer.status === 204 || answer.status === 205 ? null
+            : answer.bytes !== undefined ? new Uint8Array(answer.bytes)
+            : raw ? answer.text : JSON.stringify(answer.body ?? { success: true, data: { ok: true } });
+        return new Response(payload, {
             status: answer.status ?? 200,
-            headers: [...(raw ? [] : [['content-type', 'application/json'] as [string, string]]), ...(answer.headers ?? [])],
+            headers: [
+                // A caller-given content type replaces the JSON default (never appended beside it).
+                ...(raw || (answer.headers ?? []).some(([k]) => k.toLowerCase() === 'content-type')
+                    ? [] : [['content-type', 'application/json'] as [string, string]]),
+                ...(answer.headers ?? []),
+            ],
         });
     });
     const server = { getRawApp: () => ({ request }) };
@@ -417,6 +430,224 @@ describe('door 1 — REST `POST /actions/:object/:action` forwards a same-origin
         expect(injected[0].url).toBe('http://app.example.test/api/v1/data/crm_lead/lead%207');
         expect(injected[0].init.method).toBe('DELETE');
         expect(injected[0].init.body).toBeUndefined();
+    });
+});
+
+describe('[#38894] a target\'s 2xx `Content-Disposition: attachment` answer: the REST door relays the file, MCP keeps the 502', () => {
+    // Every byte value a text decode would mangle: a NUL, an invalid UTF-8
+    // lead byte, a lone continuation byte, CR LF, and the PDF magic.
+    const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x00, 0xff, 0xfe, 0x80, 0x0d, 0x0a, 0xc3, 0x28, 0x7f]);
+    const DISPOSITION = 'attachment; filename="invoice.pdf"; filename*=UTF-8\'\'%E5%8F%91%E7%A5%A8.pdf';
+    const FILE_HEADERS: Array<[string, string]> = [
+        ['content-type', 'application/pdf'],
+        ['content-disposition', DISPOSITION],
+        ['cache-control', 'no-store'],
+        ['x-content-type-options', 'nosniff'],
+        ['x-unrelated', 'not relayed'],
+    ];
+    const PRINT_LEAD = {
+        name: 'print_lead', label: 'Print', objectName: OBJECT, type: 'api', method: 'POST',
+        target: '/api/v1/print/records', recordIdParam: 'recordId',
+        ai: { exposed: true, description: 'Print the lead.' },
+    };
+    const GATED_PRINT = { ...PRINT_LEAD, name: 'print_lead_gated', requiredPermissions: ['lead_print'] };
+    const bootFile = (answer: NonNullable<Parameters<typeof boot>[0]>['answer'], opts: Parameters<typeof boot>[0] = {}) =>
+        boot({ ...opts, answer, extraActions: [PRINT_LEAD, GATED_PRINT] });
+    const runViaMcp = async (h: ReturnType<typeof boot>, name: string, input: any = {}) => {
+        const deps: any = {
+            resolveService: async (_ctx: unknown, service: string) =>
+                service === 'metadata' ? h.metadata
+                : service === 'automation' ? null
+                : service === 'http.server' ? { getRawApp: () => ({ request: h.request }) }
+                : h.ql,
+            getObjectQL: async () => h.ql,
+        };
+        return invokeBusinessAction(deps, CTX() as any, name, input, {
+            driver: h.ql,
+            ec: { userId: 'u_agent', tenantId: 'org_1', systemPermissions: [] },
+            getMeta: () => h.metadata,
+            callData: async (_a: string, p: any) => ({ object: p?.object, id: p?.id, record: { id: p?.id } }),
+        });
+    };
+
+    it('REST: relays the status, the bytes and the four file headers exactly as the target sent them', async () => {
+        const { dispatcher, injected } = bootFile({ status: 200, bytes: PDF, headers: FILE_HEADERS });
+
+        const res: any = await dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+        expect(injected).toHaveLength(1);
+        expect(res?.handled).toBe(true);
+        expect(res?.response, 'a file is not written as a JSON envelope').toBeUndefined();
+        expect(res?.result).toBeInstanceOf(Response);
+        const file = res.result as Response;
+        expect(file.status).toBe(200);
+        expect(new Uint8Array(await file.arrayBuffer())).toEqual(PDF);
+        expect(file.headers.get('content-type')).toBe('application/pdf');
+        expect(file.headers.get('content-disposition')).toBe(DISPOSITION);
+        expect(file.headers.get('cache-control')).toBe('no-store');
+        expect(file.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(file.headers.get('x-unrelated')).toBeNull();
+    });
+
+    it('REST: keeps a 2xx status other than 200, and relays the credential rotation beside the file', async () => {
+        const { dispatcher } = bootFile({
+            status: 201, bytes: PDF,
+            headers: [...FILE_HEADERS, ['set-cookie', 'a=1; Path=/'], ['set-cookie', 'b=2; Path=/'], ['set-auth-token', 'rotated']],
+        });
+
+        const res: any = await dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+        const file = res.result as Response;
+        expect(file.status).toBe(201);
+        expect(file.headers.getSetCookie()).toEqual(['a=1; Path=/', 'b=2; Path=/']);
+        expect(file.headers.get('set-auth-token')).toBe('rotated');
+        expect(new Uint8Array(await file.arrayBuffer())).toEqual(PDF);
+    });
+
+    it('REST: a non-JSON 2xx that is NOT an attachment still answers the 502 (an inline PDF, a bare body)', async () => {
+        for (const headers of [
+            [['content-type', 'application/pdf'], ['content-disposition', 'inline; filename="x.pdf"']],
+            [['content-type', 'application/pdf']],
+        ] as Array<Array<[string, string]>>) {
+            const { dispatcher } = bootFile({ status: 200, bytes: PDF, headers });
+
+            const res: any = await dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+            expect(res?.result, JSON.stringify(headers)).toBeUndefined();
+            expect(statusOf(res)).toBe(502);
+            expect(codeOf(res)).toBe(standardErrorCodeForHttpStatus(502));
+            expect(messageOf(res)).toContain('not JSON');
+        }
+    });
+
+    it('REST: a non-2xx answer carrying an attachment header is the target\'s refusal, never a file', async () => {
+        const { dispatcher } = bootFile({ status: 404, text: 'gone', headers: [['content-type', 'text/plain'], ['content-disposition', DISPOSITION]] });
+
+        const res: any = await dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+        expect(res?.result).toBeUndefined();
+        expect(statusOf(res)).toBe(404);
+    });
+
+    it('REST: a refused caller gets the refusal, and the target is never called (switched off; a capability it lacks)', async () => {
+        const off = bootFile({ status: 200, bytes: PDF, headers: FILE_HEADERS }, { disabled: [PRINT_LEAD.name] });
+        const refusedOff: any = await off.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+        expect(refusedOff?.result).toBeUndefined();
+        expect(statusOf(refusedOff)).toBe(409);
+        expect(codeOf(refusedOff)).toBe('ACTION_DISABLED');
+        expect(off.request).not.toHaveBeenCalled();
+
+        const gated = bootFile({ status: 200, bytes: PDF, headers: FILE_HEADERS });
+        const refusedGate: any = await gated.dispatcher.handleActions(`/${OBJECT}/${GATED_PRINT.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+        expect(refusedGate?.result).toBeUndefined();
+        expect(statusOf(refusedGate)).toBe(403);
+        expect(gated.request).not.toHaveBeenCalled();
+    });
+
+    it('MCP `run_action`: the same attachment answer is still refused 502, and no byte of it rides the throw', async () => {
+        const h = bootFile({ status: 200, bytes: PDF, headers: FILE_HEADERS });
+
+        const thrown = await runViaMcp(h, PRINT_LEAD.name, { recordId: 'lead 7' }).catch((e) => e);
+
+        expect(h.injected).toHaveLength(1);
+        expect(thrown).toBeInstanceOf(Error);
+        expect((thrown as any).status).toBe(502);
+        expect((thrown as any).code).toBe(standardErrorCodeForHttpStatus(502));
+        expect(String((thrown as any).message)).toContain('application/pdf');
+        expect(String((thrown as any).message)).toContain('not JSON');
+    });
+
+    it('the size bound: a declared length over it is refused unread, a counted body once it passes, exactly the bound is read whole', async () => {
+        expect(API_FORWARD_ATTACHMENT_MAX_BYTES).toBe(32 * 1024 * 1024);
+        const declaredOver = new Response(new Uint8Array(4), { headers: { 'content-length': String(API_FORWARD_ATTACHMENT_MAX_BYTES + 1) } });
+        expect(await readForwardAttachment(declaredOver)).toBeNull();
+
+        let pulled = 0;
+        const counted = new Response(new ReadableStream<Uint8Array>({
+            pull(controller) {
+                pulled++;
+                controller.enqueue(new Uint8Array(4));
+                if (pulled === 10) controller.close();
+            },
+        }));
+        expect(await readForwardAttachment(counted, 7)).toBeNull();
+        expect(pulled, 'reading stopped once the bound was passed').toBeLessThan(10);
+
+        const exact = await readForwardAttachment(new Response(new Uint8Array([1, 2, 3, 4, 5, 6, 7])), 7);
+        expect(exact?.bytes).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7]));
+    });
+
+    it('REST: a file over the bound answers the door\'s 502 naming the bound, never a truncated file', async () => {
+        const { dispatcher } = bootFile({
+            status: 200, bytes: PDF,
+            headers: [...FILE_HEADERS, ['content-length', String(API_FORWARD_ATTACHMENT_MAX_BYTES + 1)]],
+        });
+
+        const res: any = await dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+        expect(res?.result).toBeUndefined();
+        expect(statusOf(res)).toBe(502);
+        expect(codeOf(res)).toBe(standardErrorCodeForHttpStatus(502));
+        expect(messageOf(res)).toContain(String(API_FORWARD_ATTACHMENT_MAX_BYTES));
+    });
+
+    it('REST: a 2xx JSON answer under an attachment disposition keeps the JSON path, exactly as without the disposition', async () => {
+        // The data export with `format=json` answers this shape: JSON, as `attachment`.
+        for (const type of ['application/json; charset=utf-8', 'application/vnd.api+json']) {
+            const rows = { success: true, data: [{ id: 1 }, { id: 2 }] };
+            const withDisposition = bootFile({ status: 200, body: rows, headers: [['content-type', type], ['content-disposition', 'attachment; filename="rows.json"']] });
+            const without = bootFile({ status: 200, body: rows, headers: [['content-type', type]] });
+
+            const res: any = await withDisposition.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+            const control: any = await without.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+            expect(res?.result, type).toBeUndefined();
+            expect(statusOf(res)).toBe(200);
+            expect(res?.response?.body?.data).toEqual([{ id: 1 }, { id: 2 }]);
+            expect(res?.response, type).toEqual(control?.response);
+        }
+    });
+
+    it('REST: a 204 / 205 under an attachment disposition has no file to relay and answers as without the disposition, never a throw', async () => {
+        for (const status of [204, 205]) {
+            // A file's own content type, so only the null-body rule keeps it off the relay.
+            const withDisposition = bootFile({ status, headers: [['content-type', 'application/pdf'], ['content-disposition', 'attachment; filename="empty.pdf"']] });
+            const without = bootFile({ status, headers: [['content-type', 'application/pdf']] });
+
+            const res: any = await withDisposition.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+            const control: any = await without.dispatcher.handleActions(`/${OBJECT}/${PRINT_LEAD.name}`, 'POST', { recordId: 'lead 7' }, CTX());
+
+            expect(res?.result, String(status)).toBeUndefined();
+            expect(statusOf(res)).toBe(200);
+            expect(res?.response, String(status)).toEqual(control?.response);
+        }
+    });
+
+    it('isRelayableAttachmentAnswer: a 2xx non-JSON attachment with a body, and nothing else', () => {
+        const at = (status: number, headers: Record<string, string>) =>
+            isRelayableAttachmentAnswer(new Response(status === 204 || status === 205 ? null : 'x', { status, headers }));
+        const ATT = 'attachment; filename="a.pdf"';
+        expect(at(200, { 'content-type': 'application/pdf', 'content-disposition': ATT })).toBe(true);
+        expect(at(201, { 'content-disposition': ATT })).toBe(true);
+        expect(at(200, { 'content-type': 'application/json', 'content-disposition': ATT })).toBe(false);
+        expect(at(200, { 'content-type': 'application/problem+json', 'content-disposition': ATT })).toBe(false);
+        expect(at(204, { 'content-disposition': ATT })).toBe(false);
+        expect(at(205, { 'content-disposition': ATT })).toBe(false);
+        expect(at(200, { 'content-type': 'application/pdf', 'content-disposition': 'inline' })).toBe(false);
+        expect(at(404, { 'content-type': 'application/pdf', 'content-disposition': ATT })).toBe(false);
+        expect(isJsonMediaType('Application/JSON ; charset=utf-8')).toBe(true);
+        expect(isJsonMediaType('text/json')).toBe(false);
+        expect(isJsonMediaType(null)).toBe(false);
+    });
+
+    it('isAttachmentDisposition reads the disposition type alone, case-insensitively (RFC 6266)', () => {
+        expect(isAttachmentDisposition('attachment')).toBe(true);
+        expect(isAttachmentDisposition('Attachment; filename="a.pdf"')).toBe(true);
+        expect(isAttachmentDisposition('  attachment ;filename=a.pdf')).toBe(true);
+        expect(isAttachmentDisposition('inline; filename="attachment.pdf"')).toBe(false);
+        expect(isAttachmentDisposition('attachments')).toBe(false);
+        expect(isAttachmentDisposition('')).toBe(false);
+        expect(isAttachmentDisposition(null)).toBe(false);
     });
 });
 

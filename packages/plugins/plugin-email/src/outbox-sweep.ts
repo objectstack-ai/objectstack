@@ -155,6 +155,11 @@ export interface OutboxSweepResult {
   requeued: number;
   /** Rows delivered inline in this sweep and finalized `sent`. */
   sent: number;
+  /**
+   * Rows finalized `logged` inline in this sweep: the live transport only
+   * recorded them, so they are counted apart from `sent` — nothing was delivered.
+   */
+  logged: number;
   /** Rows delivered inline in this sweep and finalized `failed`. */
   failed: number;
   /** Rows deliberately left alone (service-managed, or already delivered). */
@@ -200,6 +205,7 @@ export async function sweepStrandedOutbox(
     scanned: rows.length,
     requeued: 0,
     sent: 0,
+    logged: 0,
     failed: 0,
     skipped: 0,
     truncated: page.length > limit,
@@ -226,6 +232,7 @@ export async function sweepStrandedOutbox(
       // committed, and leaving it for nobody is the bug being fixed.
       const delivered = await service.deliverPersistedRow(row, undefined, object);
       if (delivered.status === 'failed') result.failed++;
+      else if (delivered.status === 'logged') result.logged++;
       else result.sent++;
     } catch (err: any) {
       result.failed++;
@@ -249,7 +256,8 @@ export async function sweepStrandedOutbox(
   logger?.info?.(
     `EmailServicePlugin: outbox sweep — ${result.scanned} ${object} row(s) stranded at 'queued' for over `
     + `${humanMs(minAgeMs)} (accepted, never delivered): ${result.requeued} re-queued for durable delivery, `
-    + `${result.sent} sent inline, ${result.failed} failed, ${result.skipped} skipped`
+    + `${result.sent} sent inline, ${result.logged} logged only (not delivered), ${result.failed} failed, `
+    + `${result.skipped} skipped`
     + (result.truncated
       ? `. Batch limit ${limit} reached — more rows remain and will be swept on the next boot.`
       : '.'),

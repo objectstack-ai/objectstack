@@ -278,6 +278,14 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Resolvido em",
         help: "Quando o tópico foi resolvido — registrado pela plataforma, nunca escrito pelos autores"
       },
+      participants: {
+        label: "Participantes",
+        help: "Quem participa do tópico que este comentário inicia (o autor, quem respondeu e quem foi mencionado) — registrado pela plataforma, nunca escrito pelos autores"
+      },
+      thread_root_id: {
+        label: "Raiz da conversa",
+        help: "O comentário de nível superior ao qual esta resposta pertence (seu próprio id quando não pertence a nenhuma conversa; vazio em um comentário de nível superior) — registrado pela plataforma, nunca escrito pelos autores"
+      },
       created_at: {
         label: "Criado em"
       },

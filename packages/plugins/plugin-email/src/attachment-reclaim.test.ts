@@ -208,6 +208,20 @@ describe('a row that is gone — the orphan case #5192 warns about', () => {
   });
 });
 
+describe('a `logged` row is terminal', () => {
+  it('reclaims the content of a row a log-only transport finalized `logged` — no path re-delivers it', async () => {
+    const engine = fakeEngine([terminalRow({ status: 'logged', message_id: '<dev-1@objectstack.local>' })]);
+    const store = fakeStore();
+
+    const out = await reclaimAttachmentContent({ rowId: 'row-1', keys: KEYS }, {
+      engine, store, now: () => NOW, logger: logger(),
+    });
+
+    expect(out.kind).toBe('reclaimed');
+    expect(store.objects.size).toBe(0);
+  });
+});
+
 describe('nothing is deleted early', () => {
   it('re-arms for a row still at `queued` — that message has a delivery ahead of it', async () => {
     const engine = fakeEngine([terminalRow({ status: 'queued', message_id: undefined })]);

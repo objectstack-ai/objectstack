@@ -97,7 +97,7 @@
  * `os build` does.
  */
 
-import type { NavContributionGroupDiagnostic } from '@objectstack/objectql';
+import type { NavContributionGroupFinding } from '@objectstack/objectql';
 
 import { artifactPackages } from './artifact-packages.js';
 
@@ -188,7 +188,10 @@ export function collectNavGroupInputs(
 /**
  * Every contribution in this compilation unit whose `group` names no group in
  * the target app — the same finding, in the same words, the runtime fold
- * raises when it relocates one.
+ * raises when it relocates one — followed by every one whose `group` is a
+ * retired id a group of the target app took over through `renamedFrom`
+ * (#39053), the deprecation notice the fold logs when it lands one there.
+ * Discriminate the two on `code`.
  *
  * Returns `[]` without loading `@objectstack/objectql` when the stack declares
  * no contributions at all, which is the overwhelming majority of builds.
@@ -196,9 +199,9 @@ export function collectNavGroupInputs(
 export async function findNavGroupDiagnostics(
   parsed: AnyRec,
   packages: readonly CompiledPackage[] = artifactPackages(parsed),
-): Promise<NavContributionGroupDiagnostic[]> {
+): Promise<NavContributionGroupFinding[]> {
   const { apps, contributions } = collectNavGroupInputs(parsed, packages);
   if (contributions.length === 0 || apps.length === 0) return [];
-  const { checkNavContributionGroups } = await import('@objectstack/objectql/core');
-  return checkNavContributionGroups(apps, contributions);
+  const { checkNavContributionGroups, checkNavContributionGroupRenames } = await import('@objectstack/objectql/core');
+  return [...checkNavContributionGroups(apps, contributions), ...checkNavContributionGroupRenames(apps, contributions)];
 }

@@ -263,6 +263,7 @@ export type {
   StoredMigrationTodo,
   StoredViewAllFieldsReview,
 } from './stored-migration.js';
+export type { StoredOwnFieldRow } from './stored-own-field-rows.js';
 
 export {
   computeMetadataDiagnostics,

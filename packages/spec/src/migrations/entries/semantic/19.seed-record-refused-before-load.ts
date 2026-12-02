@@ -40,4 +40,5 @@ export const entry: SemanticMigration = {
     '`os validate` and `os build` exit 0 with no "Seed records the seed load refuses" block; after a boot the seed '
     + 'load result carries no record dropped by a validation rule or refused for a blank key field, and `os verify` '
     + 'reports no dropped seed row.',
+  relevantWhen: { kind: 'stack-declares', keys: ['data'] },
 };

@@ -157,8 +157,21 @@ export const NAV_DRAWER_OPEN_STATE = '__navDrawerOpen';
  * id opens the comment panel at that thread — the link a comment notice
  * carries (plugin-audit writes it, `/{object}/{id}?comments=…`); empty there,
  * it means nothing. Read by `RecordDetailView`.
+ *
+ * On a list route (objectstack#39086), the phone's comments page over the
+ * list, by the same name: present and empty, the threads of the view's
+ * records; a top-level comment's id, that thread (with
+ * {@link VIEW_COMMENTS_RECORD_PARAM}). Read by `objectViewComments.tsx`.
  */
 export const RECORD_COMMENTS_PARAM = 'comments';
+
+/**
+ * Beside {@link RECORD_COMMENTS_PARAM} on a list route (objectstack#39086):
+ * the record the opened thread is on, whose discussion the thread is read
+ * and written through. A thread named without it opens only when the page
+ * already holds its card.
+ */
+export const VIEW_COMMENTS_RECORD_PARAM = 'commentsRecord';
 
 /**
  * Beside {@link RECORD_COMMENTS_PARAM} (objectstack#36410): the comment in
@@ -193,6 +206,14 @@ export const RECORD_SECTION_OPENED_STATE = '__sectionOpened';
  * entry reached by a reload or a shared link carries none, and 「‹」 replaces.
  */
 export const RECORD_COMMENTS_PUSHED_STATE = '__commentsPushed';
+
+/**
+ * History-state flag beside {@link RECORD_COMMENTS_PARAM} on a list route
+ * (objectstack#39086): the list page pushed this entry, so 「‹」 and ✕ pop it.
+ * Not a URL parameter; an entry reached by a reload or a shared link carries
+ * none, and they replace.
+ */
+export const VIEW_COMMENTS_PUSHED_STATE = '__viewCommentsPushed';
 
 /** Command palette overlay (ADR-0054 Phase 1; alias `cmdk`). */
 export const COMMAND_PALETTE_PARAM = 'palette';
@@ -247,6 +268,7 @@ export const RESERVED_URL_PARAMS: readonly string[] = [
   RECORD_RELATED_ENLARGE_PARAM,
   RECORD_COMMENTS_PARAM,
   RECORD_COMMENT_PARAM,
+  VIEW_COMMENTS_RECORD_PARAM,
   RECORD_SECTION_PARAM,
   COMMAND_PALETTE_PARAM,
   KEYBOARD_SHORTCUTS_PARAM,

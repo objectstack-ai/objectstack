@@ -1687,6 +1687,13 @@ const zh = {
     noUnresolvedComments: "没有未解决的评论",
     noCommentsInvolvingMe: "没有你参与的评论",
     showAllComments: "显示全部评论",
+    viewCommentsEmpty: "此视图的记录上暂无评论",
+    viewCommentsDenied: "你没有查看此对象评论的权限。",
+    viewCommentsLoadFailed: "无法加载此视图的评论。",
+    viewCommentsUnscoped: "无法按此视图的筛选条件列出评论。",
+    viewCommentsUnavailable: "此服务器无法列出视图的评论。",
+    viewCommentsLoadMore: "加载更多",
+    viewCommentsOpenRecord: "打开 {{name}}",
     commentResolveFailed: "操作没有保存，请重试。",
     pinned: '已置顶',
     pin: '置顶',
@@ -2462,6 +2469,7 @@ const zh = {
       cancel: '取消',
       continue: '继续',
       showList: '查看清单',
+      accountMenuItem: '初始设置',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: '组织基本信息',
@@ -2587,6 +2595,7 @@ const zh = {
       enterApplyTheme: '应用主题',
       enterOpen: '打开',
       currentPage: '当前页面',
+      formerName: '原名 {{keyword}}',
     },
     ai: {
       pendingDrafts: {

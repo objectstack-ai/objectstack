@@ -40,4 +40,5 @@ export const entry: SemanticMigration = {
     'No seed record supplies a value for a `summary` field: the boot log and a seed validation carry no roll-up '
     + 'drop warning for any dataset, and every seeded roll-up equals the aggregate of its seeded child rows after the '
     + 'first boot and after a restart.',
+  relevantWhen: { kind: 'stack-declares', keys: ['data'] },
 };

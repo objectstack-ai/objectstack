@@ -1687,6 +1687,13 @@ const zhHant = {
     noUnresolvedComments: "沒有未解決的評論",
     noCommentsInvolvingMe: "沒有你參與的評論",
     showAllComments: "顯示全部評論",
+    viewCommentsEmpty: "此檢視的記錄上暫無評論",
+    viewCommentsDenied: "你沒有檢視此物件評論的權限。",
+    viewCommentsLoadFailed: "無法載入此檢視的評論。",
+    viewCommentsUnscoped: "無法按此檢視的篩選條件列出評論。",
+    viewCommentsUnavailable: "此伺服器無法列出檢視的評論。",
+    viewCommentsLoadMore: "載入更多",
+    viewCommentsOpenRecord: "開啟 {{name}}",
     commentResolveFailed: "操作沒有儲存，請重試。",
     pinned: '已置頂',
     pin: '置頂',
@@ -2462,6 +2469,7 @@ const zhHant = {
       cancel: '取消',
       continue: '繼續',
       showList: '檢視清單',
+      accountMenuItem: '初始設定',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: '組織基本資訊',
@@ -2587,6 +2595,7 @@ const zhHant = {
       enterApplyTheme: '應用主題',
       enterOpen: '開啟',
       currentPage: '當前頁面',
+      formerName: '原名 {{keyword}}',
     },
     ai: {
       pendingDrafts: {
