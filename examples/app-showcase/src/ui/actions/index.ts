@@ -424,11 +424,10 @@ export const SubmitForSignoffAction = defineAction({
  * (`recordIdParam`) and the three constant fields (`bodyExtra`); `app` is the
  * console route segment the record opens in.
  *
- * ⚠️ This action does not deliver the PDF yet. The action doors relay JSON
- * answers only and answer the door's PDF with their own `502`, so with a print
- * engine configured every click renders the PDF and then reports an error.
- * How a declared action delivers a file download is an open console decision;
- * until it lands, the PDF is had by calling the door itself with the same body.
+ * The console sends the click through the REST action door, which relays the
+ * door's PDF byte for byte (`Content-Disposition: attachment`), and saves it
+ * as a download under the print's file name. Over MCP `run_action` the same
+ * action answers `502`: a tool result cannot carry a file.
  *
  * Its availability is the user's access to the record: a row or a record the
  * user cannot read is not shown to them, and a page is never gated apart from

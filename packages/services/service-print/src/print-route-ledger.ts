@@ -48,5 +48,5 @@ export interface PrintRouteLedgerEntry {
 
 export const PRINT_ROUTE_LEDGER: readonly PrintRouteLedgerEntry[] = [
   { route: 'POST /api/v1/print/records', family: 'print', disposition: 'server-only',
-    note: "print a record's print page to a PDF as the caller and answer the PDF itself as a download, storing nothing; called directly, since the action doors relay JSON answers only and answer a PDF with 502" },
+    note: "print a record's print page to a PDF as the caller and answer the PDF itself as a download, storing nothing; reached directly or as a declared type:'api' action's target, whose PDF the REST action door relays as an attachment (the MCP action door answers it 502)" },
 ];

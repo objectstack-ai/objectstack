@@ -188,21 +188,13 @@ the user's language saying the action needs a service this environment does
 not have, never the package name. A `SERVICE_UNAVAILABLE` / 503 keeps the
 route's own sentence, since it can clear on a retry.
 
-The answer is a file, not JSON, and the action doors relay JSON answers only:
-a declared `type: 'api'` action whose `target` is this route is answered
-`502` by the action door, which names the file answer it cannot carry; the
-MCP action door answers the same `502`. A click the console fetches itself (an
-inline page `action:button`, or a `type: 'api'` action not bound to an object)
-reads the PDF as an empty answer and reports success with no file. No declared
-console action delivers the download yet. A browser reaches the download by
-calling the route itself, same-origin, with the user's session, and saving the
-answer.
-
-The route above answers JSON, which the action reads as data. The REST action
-door also carries a file: a route that answers a PDF itself as an attachment
-(`Content-Disposition: attachment`, not JSON) is relayed byte for byte, and the
-console saves it under the name the header gives. The MCP action door does not
-carry a file and answers `502` instead. See
+A declared `type: 'api'` action whose `target` is this route (the clicked
+record's id under `recordIdParam: 'recordId'`, and `app`, `object` and `page`
+in `bodyExtra`) delivers the PDF: the REST action door relays the route's
+answer byte for byte, `Content-Type` and `Content-Disposition` included, and
+the console saves it as a download under the name that header gives. A PDF
+larger than the door's 32 MiB bound is the door's `502`. The MCP action door
+does not carry a file: `run_action` on such an action answers `502`. See
 [Call it over REST](/docs/ui/actions#call-it-over-rest).
 
 The route refuses, before it asks the service anything: an anonymous request
