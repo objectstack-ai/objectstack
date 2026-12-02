@@ -78,8 +78,9 @@ const permissionViewAllFieldsBesideRecordBypass: MetadataConversion = {
   summary:
     "object-permission entry ('*' included) with 'viewAllRecords: true' or 'modifyAllRecords: true' and no "
     + "'viewAllFields': 'viewAllFields: true' written beside it (from protocol 19 View All and Modify All widen "
-    + 'records only and cast no field vote; the bit keeps every field read they cast. Modify All\'s edit vote '
-    + 'is not kept, and the set\'s own readable: false rows now bind)',
+    + 'records only and cast no field vote; the bit keeps the field reads they cast, except a field the set\'s '
+    + 'own readable: false row hides beside Modify All, which that row now binds. Modify All\'s edit vote is not '
+    + 'kept)',
   apply(stack, emit) {
     return mapCollection(stack, 'permissions', (ps, path) => {
       const objects = (ps as { objects?: unknown }).objects;

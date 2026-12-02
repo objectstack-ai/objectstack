@@ -6,8 +6,9 @@ import type { SemanticMigration } from '../../types.js';
 // All and Modify All stop voting on fields, and `viewAllFields` is the one
 // "every field" bit. The D2 conversion
 // `permission-view-all-fields-beside-record-bypass` writes `viewAllFields: true`
-// beside the two bits in a SOURCE that predates the switch, which keeps every
-// field read they cast; this entry names what changes anyway, and what a
+// beside the two bits in a SOURCE that predates the switch, which keeps the
+// field reads they cast but a field the set's own row hides beside Modify All;
+// this entry names what changes anyway, and what a
 // deployment owes for the permission sets it STORES, which the conversion never
 // rewrites (ruling of record 7177446075, option A: stored sets are read with
 // the 19 meaning). No `relevantWhen`: a stack with no authored permission set
@@ -51,16 +52,21 @@ export const entry: SemanticMigration = {
     + 'every sharing and RLS reader folds through, and any field no set names, which still follows the '
     + 'object grant.\n\n'
     + 'SOURCE permission sets: `os migrate meta --from 18 --write` adds `viewAllFields: true` beside every '
-    + 'such bit (the D2 conversion `permission-view-all-fields-beside-record-bypass`), so their field reads '
-    + 'are kept. The conversion replays only there: it is a default flip, retired from the load path, so the '
-    + 'authoring funnel skips it, and the artifact-ingestion door and every stored-row read '
-    + '(`applyConversionsToStoredItem`) refuse it by id.\n\n'
+    + 'such bit (the D2 conversion `permission-view-all-fields-beside-record-bypass`), which keeps the field '
+    + 'reads the bits cast, except a field the set\'s own `readable: false` row hides beside its Modify All: that '
+    + 'row now binds. It keeps no edit Modify All cast. `os migrate meta --from 18` names each own field row '
+    + 'beside Modify All that now hides its field, makes it read-only or limits its edit to the rows its `when` '
+    + 'matches, with its protocol-18 and protocol-19 answer and the choice: change the row to keep the '
+    + 'protocol-18 answer, or accept the narrowing. The conversion replays only there: it is a default flip, '
+    + 'retired from the load path, so the authoring funnel skips it, and the artifact-ingestion door and every '
+    + 'stored-row read (`applyConversionsToStoredItem`) refuse it by id.\n\n'
     + 'STORED permission sets (Studio-saved, in `sys_metadata`): they are NOT rewritten on upgrade and are '
     + 'read with the 19 meaning, by maintainer ruling. Studio\'s permission matrix has no `viewAllFields` '
     + 'control today (it keeps the key when it saves a set that already carries it), so restore a stored '
     + 'set\'s reads by adding `viewAllFields: true` to its entry through the metadata API. '
     + '`os migrate meta --stored` lists every affected entry of a stored set (`viewAllFieldsReview`, read-only: '
-    + 'it writes nothing). The error direction is fewer fields seen, never a field opened.',
+    + 'it writes nothing), and under an entry with Modify All each own field row protocol 19 narrows beside it. '
+    + 'The error direction is fewer fields seen, never a field opened.',
   acceptanceCriteria:
     'Before or after moving a deployment to protocol 19, the one-step check, for every permission set in '
     + 'source and every one stored in the deployment: the set is '
