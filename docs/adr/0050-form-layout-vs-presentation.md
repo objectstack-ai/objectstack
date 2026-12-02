@@ -53,7 +53,7 @@ So `drawer`/`modal`/`split` *as `FormView.type` values* are **redundant with —
 
 4. **`ObjectForm` drops its `drawer`/`modal`/`split` branches** (`DrawerForm`/`ModalForm` become caller-supplied containers; `SplitForm` retires in favour of `subforms`). It keeps `simple`/`tabbed`/`wizard`.
 
-   > **Note (2026-12-02, [#38140](https://github.com/objectstack-ai/objectstack/issues/38140)):** `SplitForm` is retired as this decision says. "In favour of `subforms`" is read with the note under Decision 3: the form view's key is retired too. What is left under that name is the React `ObjectForm` block's own `subforms` prop (declared in `packages/spec/src/ui/react-blocks.ts`), which the block's master-detail arm reads and the retirement does not touch. Decision 4 is left as written.
+   > **Note (2026-12-02, [#38140](https://github.com/objectstack-ai/objectstack/issues/38140)):** `SplitForm` is retired as this decision says. "In favour of `subforms`" is read with the note under Decision 3: the form view's key is retired too. What is left under that name is the React `ObjectForm` block's own `subforms` prop, which the block's master-detail arm reads and the retirement keeps: the prop's declaration moved off the form view's schema into the block's own overlay in `packages/spec/src/ui/react-blocks.ts`. Decision 4 is left as written.
 
 ## Migration (low cost — breaking spec, tiny blast radius)
 
