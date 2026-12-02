@@ -300,12 +300,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Queues",
     description: "A named group of people that unassigned records can wait in until one of them takes the record.",
     fields: {
-      name: {
-        label: "Name",
-        help: "Identifies the queue everywhere it is used — on records, in assignment rules, approvals and sharing rules. Lowercase letters, digits and underscores only."
-      },
       label: {
         label: "Display Label"
+      },
+      name: {
+        label: "API Name",
+        help: "Identifies the queue everywhere it is used — on records, in assignment rules, approvals and sharing rules. Lowercase letters, digits and underscores only."
       },
       description: {
         label: "Description"
@@ -314,6 +314,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "All"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "The API name must start with a lowercase letter and use only lowercase letters, digits and underscores, such as after_sales. Records, assignment rules, approvals and sharing rules refer to the queue by it."
       }
     }
   },
