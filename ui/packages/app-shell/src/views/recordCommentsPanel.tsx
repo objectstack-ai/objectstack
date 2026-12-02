@@ -40,10 +40,11 @@ export const COMMENTS_PANEL_OPEN_KEY = 'os:record-comments-panel:page';
 /**
  * Whether the reader keeps the record page's comment panel open
  * (objectstack#36075, item 2): a preference, kept in this browser, so a
- * record opened later opens with the panel as it was left.
+ * record opened later opens with the panel as it was left. `key` names the
+ * preference: the list page's comments column keeps its own
+ * (objectstack#39085).
  */
-export function useCommentsPanelOpen(): [boolean, (open: boolean) => void] {
-  const key = COMMENTS_PANEL_OPEN_KEY;
+export function useCommentsPanelOpen(key: string = COMMENTS_PANEL_OPEN_KEY): [boolean, (open: boolean) => void] {
   const [open, setOpenState] = useState<boolean>(() => {
     try {
       return typeof window !== 'undefined' && window.localStorage.getItem(key) === 'open';
