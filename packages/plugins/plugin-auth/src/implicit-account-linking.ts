@@ -416,7 +416,7 @@ function parseOidcConfig(value: unknown): Record<string, unknown> | null {
 /**
  * Whether this sign-in through an SSO provider writes the asserted address
  * onto the account it is linked to: the vendor's own decision, read from the
- * same inputs it reads. Measured against `@better-auth/sso` 1.7.12 and
+ * same inputs it reads. Measured against the then-installed `@better-auth/sso` 1.7.12 and
  * better-auth 1.7.12 (`handleOAuthUserInfo`, linked-account branch): the
  * address is written when a `resolveUser` selection asks for a profile
  * update, otherwise when the callback hands over the provider's update flag

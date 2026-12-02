@@ -905,7 +905,7 @@ export async function globalBeforeHook(
     // reason the audience refusal above is — and STRICTLY after it.
     //
     // Same shield, its other arm. `shouldReturnGenericDuplicateResponse`
-    // (better-auth 1.7.12 sign-up.mjs:155) is on whenever
+    // (the then-installed better-auth 1.7.12 sign-up.mjs:155) is on whenever
     // `requireEmailVerification` is on OR `autoSignIn === false`, and it
     // guards TWO sites: the 403 catch at :227 (what the audience block
     // above steps around) and the duplicate pre-check at :192–204. On

@@ -50,8 +50,8 @@
  *
  * ## One domain, one provider
  *
- * Sign-in routes an email address to a provider by its domain. Measured on
- * `@better-auth/sso` 1.7.12 (`/sign-in/sso`), in two steps:
+ * Sign-in routes an email address to a provider by its domain. Measured on the
+ * then-installed `@better-auth/sso` 1.7.12 (`/sign-in/sso`), in two steps:
  *
  *   1. the provider whose whole stored `domain` value equals the address's
  *      domain (a plain equality read, so `eng.acme.com` alone, not

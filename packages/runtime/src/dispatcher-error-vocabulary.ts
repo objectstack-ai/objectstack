@@ -589,7 +589,7 @@ export const UNREGISTERED_CODE_SITES: readonly UnregisteredCodeSite[] = [
         door: 'none',
         verdict: 'foreign-vocabulary',
         why:
-            "better-auth 1.7.12's own organization-plugin vocabulary — spelled exactly so in the " +
+            "the then-installed better-auth 1.7.12's own organization-plugin vocabulary — spelled exactly so in the " +
             'installed vendor at `dist/plugins/organization/error-codes.mjs`, the code its own ' +
             '`/organization/accept-invitation` answers when `requireEmailVerificationOnInvitation` is on ' +
             "(`crud-invites.mjs`) — and read at runtime off `plugin.$ERROR_CODES`; the local " +

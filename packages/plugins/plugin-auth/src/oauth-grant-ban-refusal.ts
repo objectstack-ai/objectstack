@@ -14,7 +14,7 @@
  *
  * ## Where it runs, and why there
  *
- * The installed `@better-auth/oauth-provider` (1.7.12) resolves every grant
+ * The then-installed `@better-auth/oauth-provider` (1.7.12) resolves every grant
  * that acts for a user — `authorization_code`, `refresh_token`, and any
  * extension grant that issues through the provider — to that user's row
  * (`internalAdapter.findUserById`) and hands the row to ONE function,

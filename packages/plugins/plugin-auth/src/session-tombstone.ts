@@ -157,7 +157,7 @@
  * same kind of trail an interactive revoke leaves, so the reset doors are in
  * {@link INTERACTIVE_REVOKE_REASON} with their own value, `password_reset`.
  * The one-step invitation acceptance, which replaces the password of an
- * unverified account the same way, records the same value. The seam is the same one: measured against the installed better-auth
+ * unverified account the same way, records the same value. The seam is the same one: measured against the then-installed better-auth
  * `1.7.12`, every reset door runs `resetCredentialPassword`
  * (`dist/utils/password.mjs`), which ends the sessions with
  * `internalAdapter.deleteUserSessions`; with no `secondaryStorage` that is

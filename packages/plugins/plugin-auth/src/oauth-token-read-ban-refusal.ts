@@ -7,7 +7,7 @@
  *
  * A ban refuses the user's OAuth access tokens at the MCP door
  * (`@objectstack/runtime` `oauth-subject-ban.ts`), and the token endpoint mints
- * that user no new token (`oauth-grant-ban-refusal.ts`). The installed
+ * that user no new token (`oauth-grant-ban-refusal.ts`). The then-installed
  * `@better-auth/oauth-provider` (1.7.12) serves two more doors that take an
  * access token and answer for its user: `/oauth2/userinfo` (OIDC Core §5.3),
  * which returns the user's claims, and `/oauth2/introspect` (RFC 7662), which
