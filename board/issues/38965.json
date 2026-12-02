@@ -2,8 +2,8 @@
   "number": 38965,
   "kind": "issue",
   "title": "搭建草稿多时「列出草稿」卡死：回合不结束、不受 600 秒上限约束，用户收不到回复",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,22 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p1",
     "repo:cloud"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T15:18:59Z",
-  "updated_at": "2026-12-01T20:07:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T01:16:06Z",
+  "closed_at": "2026-12-02T01:15:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38965",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud epic objectstack-ai/cloud#5304 phase 1, task 1.4 (cloud#5308), 2026-12-01 local run on a real sqld tenant DB. Phase 2 (fixes) not started by the maintainer: `pm:on-hold` until it opens.\n\n## 维护者速读\n\n- **问题**：环境里未发布的草稿很多（实测 500 个）时，助手调用「列出草稿」会一直不返回：用户等了 29 分钟以上收不到任何回复，600 秒的回合上限也没截住，服务器还在后台每秒查约 100 次数据库，直到重启。\n- **本卡做**：列出草稿时给逐个判定加上数量上限或时限，超出就如实说明；并让回合上限能截住正在运行的工具。\n- **不做会怎样**：草稿积累多的客户一问就卡死，还持续占用数据库。\n\n## Evidence\n\nCloud `d986d47`, pin `8a7e65b`, hosted posture on sqld (libsql-server v0.24.32), paid tier, Haiku 5.5. After the correct draft-cap refusal (500/500) the model called `list_drafts` (no package): `ai_messages` stops at \"(called list_drafts)\", no `turn ended` line, chat stream open with no reply for 29+ min; sqld served ~100 queries/s, continuing after the client aborted, until restart; `maxExecutionTimeSec` 600 did not cut it. `GET /meta/_drafts` listed the same 500 in 0.29 s. n=1. Record: `/mnt/project-files/cloud-5304/caps-sqld/report.md`.\n\nSuspected: `packages/runtime/src/domains/mcp-authoring.ts` `list_drafts` branch — `gatedDraftVerdict` (strict read + publish judgement) over every draft sequentially, no row bound or deadline; plus the agent loop's turn deadline not interrupting a running tool (cloud `service-ai`, separate cloud card if confirmed).\n\n## Acceptance\n\n1. `list_drafts` answers within a bounded time at 500 drafts (bounded verdict work, or verdicts paged/omitted beyond a stated count, said so in the answer).\n2. A test pins the bound."

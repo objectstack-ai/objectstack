@@ -1,0 +1,36 @@
+{
+  "number": 39002,
+  "kind": "pull_request",
+  "title": "test(plugin-approvals): boot the #38838 publish-refusal describe kernel once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T20:40:55Z",
+  "updated_at": "2026-12-01T21:35:51Z",
+  "closed_at": "2026-12-01T21:35:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-01T21:35:48Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39002",
+  "body": "Fixes #38976\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改一份审批流程测试的启动方式,产品行为不变。\n- 为什么做:这份测试在繁忙的持续集成机器上偶尔超时,连累了好几个与它无关的合并请求排队失败。\n- 出错会怎样:最坏是这组测试之间互相影响而误报,只影响测试结果,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`packages/plugins/plugin-approvals/src/flow-route.integration.test.ts`, the describe \"[#38838] a fan-out to two approval steps is refused at publish\" only: the kernel boot moves from inside each case (`await boot()` in cases 1, 2 and 4, `afterEach` shutdown) to one `beforeAll(() => boot(), 30_000)` with an `afterAll` shutdown. The now-unused `afterEach` import is dropped. The first case was paying a cold `kernel.bootstrap()` inside vitest's 5 s default and timed out on loaded CI shards (4,383 to 5,235 ms measured on CI). Asserted behaviour is unchanged.\n\nSharing is safe, checked by reading: each case saves under its own flow name (`fan_out_active`, `fan_out_draft`, `fan_out_conditional`) and reads back only that name; the two refusals write nothing; the engine case uses no kernel; the control's publish is the one write, and no other case reads that row.\n\nThe text of this describe is byte-identical to the same describe on PR #38970's branch (`git diff origin/claude/issue-38875-conditioned-edge-pause-drop` shows no hunk inside it), so merging main into #38970 after this lands is trivial.\n\n## Tests\n\n<details><summary>Per-case timings, verbose reporter, shared box</summary>\n\nMain (`38ab473c3e`), before:\n- active save refused: 964 ms\n- draft save refused: 71 ms\n- engine refuses to register: 3 ms\n- CONTROL conditional fan-out publishes: 167 ms\n\nThis branch, after (the boot now lands in `beforeAll`, outside every case's 5 s budget):\n- active save refused: 18 ms\n- draft save refused: 6 ms\n- engine refuses to register: 4 ms\n- CONTROL conditional fan-out publishes: 119 ms\n\nWhole file: 24/24 passed before and after.\n</details>\n\n<details><summary>Package suite and typecheck</summary>\n\n- `pnpm --filter @objectstack/plugin-approvals test`: Test Files 144 passed (144), Tests 2275 passed (2275)\n- `pnpm --filter @objectstack/plugin-approvals typecheck`: `check:test-typecheck: OK`\n</details>\n\n## Acceptance notes\n\n- Changeset: none. The test file is not in the package's `files[]` output. Built JS dist: 0 hits for the test's own strings, positive control `ApprovalsServicePlugin` 2 hits. Label `skip-changeset`.\n- The local `plugin-approvals` build's DTS step failed on `@objectstack/spec/contracts` declarations (a spec dist state on this shared box). It does not touch this diff and the JS emit used for the grep above succeeded.\n\n## Verification\n\nRead first: the describe's `beforeAll`/`afterAll` block (the only hunk that carries risk).\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --reporter=verbose src/flow-route.integration.test.ts` shows 24 passed, and the first #38838 case finishes in tens of milliseconds instead of about a second.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYnrQ7UMtHofKQVjcH2\n"
+}

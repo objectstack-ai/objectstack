@@ -2,8 +2,8 @@
   "number": 38984,
   "kind": "issue",
   "title": "远程数据库上并发保存草稿撞变更编号：报「没有写入」但草稿已写入，历史少记",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,22 @@
   "labels": [
     "area:ai",
     "domain:data",
-    "pm:dispatched",
     "priority:p1",
     "repo:cloud"
   ],
-  "assignees": [
-    "os-support-ai"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T16:45:19Z",
-  "updated_at": "2026-12-01T20:05:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-01T20:33:12Z",
+  "closed_at": "2026-12-01T20:31:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38984",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud epic objectstack-ai/cloud#5304, phase 2. Phase 2 was started by the maintainer at 2026-12-01 16:43Z. The cloud symptom card is objectstack-ai/cloud#5324 (cross-repo rule 1: the platform card carries the fix).\n\n## 维护者速读\n\n- **问题**：租户库在远程数据库（托管环境用的 Turso）上时，助手同时保存几份草稿，大部分会报「冲突，没有写入」，其实草稿已经写进去了，只是变更历史少记了。助手以为没存上，会反复重试；审阅卡也会漏列草稿。\n- **原因**：给每次变更编号时用的是「当前最大号加一」，这一步依赖一个事务，而远程数据库的连接不支持事务，几个保存同时进来就拿到同一个号。\n- **本卡做**：在没有事务的连接上，编号也不会撞号。被拒的保存要么真的没写，要么就说成功。\n- **不做会怎样**：托管环境里搭建经常误报失败，审阅卡和发布按钮都不可靠。\n\n## Evidence\n\n- **Local hosted stack on a real sqld** (cloud#5308; cloud `d986d47`, pin `8a7e65b`; driver-turso remote, log `transaction() requested … running WITHOUT transaction or rollback`). 6 concurrent `save_metadata_draft` calls: 5 answered 409 `DUPLICATE_RECORD` (\"Duplicate record refused on Metadata History: a unique constraint on Event Seq already holds this value. No record was written.\"). All 6 `sys_metadata` draft rows exist, and there is 1 `sys_metadata_history` row. Log: `UNIQUE constraint failed: sys_metadata_history.event_seq`.\n- **Staging** (cloud#5324): 11 of 17 saves answered 409 while all 15 drafts were written; the review card listed 6 of them.\n\nSuspected: `packages/metadata-protocol/src/sys-metadata-repository.ts` `nextEventSeq` (MAX+1 inside a transaction the remote transport does not provide); related `packages/drivers/driver-turso/src/remote-transport.ts`. A file-SQLite control has not been run.\n\n## Acceptance\n\n1. Concurrent saves on a transactionless remote connection never collide on `event_seq`: each save either writes its draft and its history row, or writes neither and says so.\n2. A test pins concurrent saves on the remote transport, or on a stand-in without transactions.\n3. The cloud pin round that carries the fix closes cloud#5324 with a staging re-check."

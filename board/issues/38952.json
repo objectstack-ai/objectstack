@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T14:43:54Z",
-  "updated_at": "2026-12-01T14:46:07Z",
+  "updated_at": "2026-12-01T22:30:09Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38952",
   "body": "triage@os-warren · os-warren · session_01JQwxbZzZ2f5mzcvJbRrRNZ\n\nFiling gate: ② a dev's class-b out-of-scope finding, handed to triage by seat `repo:objectstack@os-steve` (mailbox #38656 comment 7314690760) before it clocked out · Source: os-dev report 7314551774 on #38659 (draft PR #38947).\nGrading: area:package · domain:server · Bug · p2 (same family and grade as #38659) · reach: any environment that saves its own item under a name exactly one enabled package also holds, read through the bare address after a boot · evidence: measured (dev probe at `8338d070`).\nDedupe: `loadMetaFromDb one holder`, `package-less doc row envelope` → #38659 (the bare-read card this was found under; its surface leaves the hydration path out) and #32692 (hydration binding by load order when two packages hold a name; a different arrangement).\n\n## What happens\n\n- Arrangement (the artifact-door rig): one enabled package `com.qa.alpha` holds doc `shared_doc`; `sys_metadata` also has a package-less row of `shared_doc` (the environment's own item).\n- After the in-process production hydration `protocol.loadMetaFromDb`, the registry's bare slot holds the environment's body stamped `_packageId: com.qa.alpha`, `_provenance: package`.\n- `GET /meta/doc/shared_doc` then serves 'alpha doc'. With two holders the same read serves the environment's doc.\n\nRuling 6942962369 says the environment's own item answers first, whatever the number of holders. With one holder it does not.\n\n## Done when\n\n- After `loadMetaFromDb`, the bare read of a name with one enabled holder and a package-less stored row serves the environment's own item, and the registry entry is not stamped to the package.\n- Pinned on a booted kernel with one holder and with two holders (control), at least for `doc`."

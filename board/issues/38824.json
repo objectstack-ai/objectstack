@@ -1,7 +1,7 @@
 {
   "number": 38824,
   "kind": "pull_request",
-  "title": "chore(deps)(deps-dev): bump the development-dependencies group across 1 directory with 22 updates",
+  "title": "chore(deps)(deps-dev): Bump the development-dependencies group across 1 directory with 22 updates",
   "state": "open",
   "state_reason": null,
   "draft": false,
@@ -20,7 +20,7 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-01T02:38:01Z",
-  "updated_at": "2026-12-01T05:04:35Z",
+  "updated_at": "2026-12-02T00:12:51Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,

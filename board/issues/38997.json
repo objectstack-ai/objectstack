@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:ui",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T19:05:09Z",
-  "updated_at": "2026-12-01T20:06:07Z",
+  "updated_at": "2026-12-02T02:13:25Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38997",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ\n\nFiling gate: ② seat-routed (seat ruling on #37773 open question 3, 2026-12-01T19:02Z) · Source: PR #38994 (#37773) Acceptance notes\n\n## What happens\n\nTwo console save paths that #37773's surface did not reach still miss ADR-0162:\n\n1. The record page's edit-state save (`ui/packages/app-shell` `RecordBodyTableEditor.tsx` `buildRecordEditBatch`, with `recordEditState.tsx`) builds the header write before the line writes. Under ADR-0162 D4 a save that edits lines and sets a closing state must write the lines first; otherwise the line writes meet a closed record and the whole save is refused. PR #38994 fixes this shape in `masterDetailTx.ts` only.\n2. The full-record edit dialog in `AppContent` sets `lockedBy` only for an approval, so it opens editable on a closed record; the server refuses the save (409 `RECORD_LOCKED`), and that refusal is the user's first notice.\n\n## Expected\n\n- The edit-state save orders a closing header write after its line writes, as `masterDetailTx.ts` does after PR #38994.\n- The edit dialog locks on a closed record with the closed wording, reading the same data-layer lock the record page reads.\n\n## Done when\n\n- [ ] A test pins the edit-state save's write order for a closing save, plus a header-first control.\n- [ ] The dialog opens locked with the closed wording on a closed record; unchanged on an approval-held one.\n\nClause-②: no · Metadata-protocol: none · Size: S/M\nGrade: area:data · domain:ui · reach: console users editing documents of an app declaring closedStates · Suggested-grade: p2 (a refused whole save on a common path)\nBlocked-by: PR #38994 merging (reuses its lock wording and save-order helper).\nRelated: #37773, PR #38994, ADR-0162 D4."

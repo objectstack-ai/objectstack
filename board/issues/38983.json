@@ -13,20 +13,22 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p1",
     "repo:cloud"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-01T16:43:41Z",
-  "updated_at": "2026-12-01T16:58:22Z",
+  "updated_at": "2026-12-02T01:17:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38983",
-  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: the maintainer picked option A on the decision card in the project (2026-12-01 16:42Z): 「助手搭建完的草稿，人在哪里点同意发布？」 → 「审阅卡上加发布按钮」. Belongs to epic objectstack-ai/cloud#5304, phase 2 (`pm:on-hold` until the maintainer starts phase 2). Ships after cloud#5324 is fixed.\n\nBlocked-by: #38984\nBlocked-by: objectstack-ai/cloud#5324\n\n## 维护者速读\n\n- **要做什么**：助手搭建完后，对话里的草稿审阅卡上加一个「发布」按钮。人点一下，就把这一轮存的草稿发布生效，和 Studio 里点保存一样。不用再跳到 Studio。\n- **不变的**：AI 仍然只写草稿，不能自己发布；发布一定是人点的。\n- **规则**：按钮只发布这一轮的草稿，而且是卡片上显示的那个版本；校验没通过的草稿不能点发布。顺手做的话，再加一个「丢弃」。\n- **为什么等**：现在并发保存会误报失败，审阅卡会漏列草稿（cloud#5324）。卡片列不全时不能让人一键发布，所以等它修好再上线。\n\n## Scope\n\n- UI: `packages/ui` plugin-chatbot `DraftReviewCard.tsx` (host in app-shell) gets a **Publish** action. Optionally add a **Discard** action if it is cheap.\n- Publish runs as the signed-in person, one item at a time, through the existing item publish pinned to each draft's version, the same mechanism as Studio's Save (objectstack#36902, `detailSaveAtOnce.ts`). It publishes exactly the drafts this turn's card lists (the `draft-review` part, cloud#5085) and nothing else in the environment.\n- A draft whose verdict is not publishable shows the action disabled, with the verdict.\n- Each item's result is shown on the card: published, refused with its code, or conflicted because the version moved.\n- No publish tool is given to the agent. The click is the person's.\n\n## Acceptance\n\n1. The card publishes this turn's publishable drafts at their pinned versions. A draft changed since the turn is refused with a conflict, not published.\n2. Unpublishable drafts cannot be published from the card.\n3. A member who cannot publish gets the platform's refusal; the card does not hide it.\n4. Tests pin 1–3; a browser check on staging is recorded on cloud#5304.\n\nRelated: cloud ADR-0112 note that the human publish click may live on the chat card → carried by cloud#5314. The old confirm-then-write envelope objectstack#34469 is superseded."
+  "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: the maintainer picked option A on the decision card in the project (2026-12-01 16:42Z): 「助手搭建完的草稿，人在哪里点同意发布？」 → 「审阅卡上加发布按钮」. Belongs to epic objectstack-ai/cloud#5304, phase 2 (`pm:on-hold` until the maintainer starts phase 2). Ships after cloud#5324 is fixed.\n\nUnblocked 2026-12-02 00:1xZ (triage): #38984 closed (fix PR #38998 merged 2026-12-01 20:31Z). objectstack-ai/cloud#5324 is the cloud staging re-check after the framework release and pin bump; it gates the cloud acceptance round (objectstack-ai/cloud#5306), not this framework work, which builds on objectstack main.\n\n## 维护者速读\n\n- **要做什么**：助手搭建完后，对话里的草稿审阅卡上加一个「发布」按钮。人点一下，就把这一轮存的草稿发布生效，和 Studio 里点保存一样。不用再跳到 Studio。\n- **不变的**：AI 仍然只写草稿，不能自己发布；发布一定是人点的。\n- **规则**：按钮只发布这一轮的草稿，而且是卡片上显示的那个版本；校验没通过的草稿不能点发布。顺手做的话，再加一个「丢弃」。\n- **为什么等**：现在并发保存会误报失败，审阅卡会漏列草稿（cloud#5324）。卡片列不全时不能让人一键发布，所以等它修好再上线。\n\n## Scope\n\n- UI: `packages/ui` plugin-chatbot `DraftReviewCard.tsx` (host in app-shell) gets a **Publish** action. Optionally add a **Discard** action if it is cheap.\n- Publish runs as the signed-in person, one item at a time, through the existing item publish pinned to each draft's version, the same mechanism as Studio's Save (objectstack#36902, `detailSaveAtOnce.ts`). It publishes exactly the drafts this turn's card lists (the `draft-review` part, cloud#5085) and nothing else in the environment.\n- A draft whose verdict is not publishable shows the action disabled, with the verdict.\n- Each item's result is shown on the card: published, refused with its code, or conflicted because the version moved.\n- No publish tool is given to the agent. The click is the person's.\n\n## Acceptance\n\n1. The card publishes this turn's publishable drafts at their pinned versions. A draft changed since the turn is refused with a conflict, not published.\n2. Unpublishable drafts cannot be published from the card.\n3. A member who cannot publish gets the platform's refusal; the card does not hide it.\n4. Tests pin 1–3; a browser check on staging is recorded on cloud#5304.\n\nRelated: cloud ADR-0112 note that the human publish click may live on the chat card → carried by cloud#5314. The old confirm-then-write envelope objectstack#34469 is superseded.\n"
 }

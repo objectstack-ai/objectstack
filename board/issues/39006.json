@@ -1,0 +1,37 @@
+{
+  "number": 39006,
+  "kind": "pull_request",
+  "title": "fix(runtime): MCP list_metadata_items package rows name the package",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-01T23:06:53Z",
+  "updated_at": "2026-12-02T00:11:28Z",
+  "closed_at": "2026-12-02T00:11:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T00:11:27Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39006",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBG4YD4RMAt72Ga5PdYYZDAQ)_\nFixes #38966\nClaim for this branch: #38966 comment 7327360271\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:助手在搭建入口列出环境里的软件包时,每一行会带上包的标识和名称,不再是一排空值。\n- 为什么做:属于云端搭建入口这一期的修补,替助手解决“分不清往哪个包里存草稿”的问题。\n- 出错会怎样:只影响列软件包这一种列表,其它类型的列表不变;有问题可以直接撤回这次改动。\n- 要你做什么:无。\n\n## What changes\n\n`list_metadata_items` with `type: \"package\"` answered one row per installed package, every row `{ name: null, label: null, packageId: null, draft: false }`. A package item is an installed-package record (`InstalledPackageSchema`): its id and display name sit on `manifest`, and `summaryOf` read only the item's top-level `name`, `label` and owning package.\n\n`summaryOf` now takes the canonical type. For `package` it reads:\n\n- `name` = `manifest.id`: the value `get_metadata_item { type: \"package\", name }` reads the package by (measured below).\n- `label` = `manifest.name`: the manifest's human-readable package name (`ManifestSchema.name`; the manifest has no `label` key).\n- `packageId` = `manifest.id`: a package holds itself, and this is the value `save_metadata_draft`'s `package` names, so an agent can copy it straight from the row.\n- `draft` = `_draft === true`, as before.\n\nThe row keeps its four keys and their types. Every other type takes the old path unchanged. The read is keyed on the type, not on the item's shape. It reads the spec's `manifest` object only, with no `?? id` fallback.\n\n### Measured item shape (design point 1)\n\nThe real protocol (`ObjectStackProtocolImplementation` over the SQL driver on SQLite, two packages installed through `registry.installPackage`, tree `202cc2860d`), `getMetaItems({ type: 'package' })`:\n\n```\ntype= package count= 2\nTOP-LEVEL KEYS enabled,installedAt,manifest,settings,source,status,updatedAt,writable\n{ \"manifest\": { \"id\": \"com.example.crm\", \"name\": \"CRM\", \"version\": \"1.0.0\", \"type\": \"app\", \"scope\": \"project\" },\n  \"source\": \"code\", \"status\": \"installed\", \"enabled\": true, ..., \"writable\": true }\npreviewDrafts count= 2 (same keys)\ngetMetaItem by manifest.id   -> found manifest.id=com.example.crm\ngetMetaItem by manifest.name -> no item\n```\n\nThe id, display name and version all sit on `manifest`. Nothing is at the top level.\n\n## Tests\n\nNew top-level `describe` in `packages/runtime/src/domains/mcp-authoring.test.ts`. It uses the real protocol with two packages installed, through the real registry's `list_metadata_items` and `get_metadata_item`:\n\n- the package rows equal `{ name: id, label: manifest.name, packageId: id, draft: false }` for both packages, and `get_metadata_item` reads each row's `name` back to the same `manifest.id`;\n- an object row and a view row on the same real protocol still summarize as the item's own `name`, `label`, owning `packageId`.\n\nThe flow row is still pinned by the existing case `a metadata:write token whose user holds manage_metadata lists the five tools, and a read is served` (the full `toEqual` over the two flow rows, `packageId` from `_packageId` and the null case), which passes unchanged.\n\n<details><summary>Runs (head ff7cc76594)</summary>\n\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring.test.ts`: `Tests 79 passed (79)`, VERDICT command-exit 0.\n- `pnpm --filter @objectstack/runtime typecheck` (tsc plus `check:test-typecheck`): VERDICT command-exit 0, `check:test-typecheck: OK`. The first run was red on three untouched test files with TS2307 `@objectstack/driver-turso` (a peer dependency outside the `runtime^...` build closure, so it had no dist locally). After building that package it was green.\n- Ablation: `node scripts/ablation-replace.mjs` changed the guard `if (type === 'package') {` to an unmatchable type (`mutation landed: anchor 1 -> 0, blob 926445be9502 -> 1a1cbfe151ab`). The package case went red with every row `name/label/packageId: null`, the card's defect exactly; the object/view case stayed green. It was restored to `blob == HEAD (926445be9502)`, `git diff HEAD` empty.\n- Full `@objectstack/runtime` `local` suite: NOT MEASURED. It did not finish inside the 560 s foreground cap; CI's Test Core runs it.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, head ff7cc76594)</summary>\n\n`dispatch-gates --ran`: 68 derived, 66 run, 2 NOT-MEASURED, 0 UNRUN. All 66 run exited 0. Not measured:\n\n- `node scripts/check-plugin-teardown-shape.mjs --self-test`: exit 3, its fixture is pinned to a commit that the shallow checkout cannot reach;\n- `pnpm check:dual-build-cjs-loads`: exit 3, PREREQUISITE NOT MET (needs a whole-workspace build).\n\nCI runs both.\n\n</details>\n\n## Acceptance notes\n\n- `/meta` REST list: it serves each package's whole body through `createMetaListAnswer` and makes no name/label summary, so it does not have these nulls; its rows carry `manifest.id` and `manifest.name`. This comes from reading the source (`packages/rest/src/meta-collection-routes.ts`), not from a booted HTTP door.\n- `list_metadata_items { type: \"packages\" }` (plural) is refused with a loud 400 `INVALID_REQUEST` (\"not a metadata type\"): `canonicalMetaUrlType` does not fold `packages`. That is loud, not silent, so nothing more is done here.\n- No published schema types this answer: the tool declares no output schema, and `packages/spec` does not name `list_metadata_items`. Clause-② stays `no`.\n- The pin sits in the component's shared harness file as a top-level `describe` (AGENTS.md, Build and Test: a new pin for a component with a shared harness file goes into that file). The dispatch had named a new file for it, so no new test file was added.\n\n## Verification\n\nRead first: `packages/runtime/src/domains/mcp-authoring.ts` `summaryOf` (the package branch), then the new `describe` at the foot of `mcp-authoring.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring.test.ts -t 'type package'`. Expect `2 passed`. The package rows read `com.example.crm` / `CRM` and `com.example.crm_studio` / `CRM Studio`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzeatqKfTRUzTJVa9jQ)_\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ -->\n"
+}
