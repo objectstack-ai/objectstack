@@ -29,7 +29,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { DRAFT_REVIEW_PART_TYPE } from '@objectstack/spec/ai';
+import { DRAFT_REVIEW_PART_TYPE, type DraftReviewItemParsed } from '@objectstack/spec/ai';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 import { extractDraftReview, storedAnswerData, uiMessageToChatMessage } from '../mapMessages';
 import { STORED_ANSWER_DATA_PARTS } from '../toolResultParsers';
@@ -103,7 +103,7 @@ function renderTurn(
   props: {
     onOpenReviewLink?: (path: string) => void;
     reviewLinkHref?: (path: string) => string;
-    onPublishDraft?: (draft: never) => Promise<DraftReviewPublishResult>;
+    onPublishDraft?: (draft: DraftReviewItemParsed) => Promise<DraftReviewPublishResult>;
   } = {},
 ) {
   return render(<ChatbotEnhanced messages={[question, turn(parts)]} {...props} />);
