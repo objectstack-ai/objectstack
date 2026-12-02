@@ -17,7 +17,15 @@
 
 import * as React from 'react';
 import { useDesignModeActive, useDesignModeChange } from './designMode.js';
-import { pinsChangeKey, servedPins, type ObjectPins, type PinCandidate, type PinPage } from './designModeHeaderPinsModel.js';
+import { StagedActionLayoutProvider } from '@object-ui/plugin-grid';
+import {
+  pinsChangeKey,
+  servedPins,
+  stagedPinsByObject,
+  type ObjectPins,
+  type PinCandidate,
+  type PinPage,
+} from './designModeHeaderPinsModel.js';
 
 const HeaderPinsPanel = React.lazy(() => import('./DesignModeHeaderPinsPanel.js'));
 
@@ -32,6 +40,26 @@ export function useObjectPins(objectDef: ServedObject | null | undefined): Objec
   const name = typeof objectDef?.name === 'string' ? objectDef.name : '';
   const staged = useDesignModeChange<ObjectPins>(pinsChangeKey(name)).value;
   return React.useMemo(() => staged ?? servedPins(objectDef), [staged, objectDef]);
+}
+
+/**
+ * The other surfaces the arrangement governs (objectstack#36820): a grid's row
+ * menus list the record scope's actions in the arm's order, so while a change
+ * is staged they preview it as the header does. Mounted once, around the
+ * shell's pages, with the mode's staged `changes` (none while the mode is
+ * off); it hands every grid under it the staged arrangements by object name
+ * (`StagedActionLayoutProvider`), which a grid reads ahead of the object as
+ * served. Cancel or a save empties `changes`, and the menus list as saved.
+ */
+export function DesignModeStagedPinsBridge({
+  changes,
+  children,
+}: {
+  readonly changes: ReadonlyMap<string, { readonly value: unknown }>;
+  readonly children?: React.ReactNode;
+}) {
+  const staged = React.useMemo(() => stagedPinsByObject(changes), [changes]);
+  return <StagedActionLayoutProvider value={staged}>{children}</StagedActionLayoutProvider>;
 }
 
 export interface DesignModeHeaderPinsProps {
