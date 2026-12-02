@@ -43,6 +43,7 @@ import {
     withViewLintWarnings,
 } from './metadata-diagnostics.js';
 import { noPendingDraftError } from './protocol-authoring-refusals.js';
+import type { RuntimePendingDeclarations } from './runtime-authoring-gate.js';
 import {
     bundleMemberDiscriminator,
     memberOption,
@@ -656,6 +657,8 @@ export async function getMetaItem(host: Pick<ProtocolHost, 'engine' | 'getServic
         member?: string,
         /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly string[],
+        /** [#39001] In-process only: the caller's per-pass publish closures (see {@link readMetaItem}). */
+        packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>,
     }) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}. Folded
     // HERE, at each face's boundary, as {@link getMetaItems} folds.
@@ -782,6 +785,18 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         member?: string,
         /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly string[],
+        /**
+         * [#39001] One map per pass, for an in-process caller that reads several
+         * drafts in one answer (the open MCP door's draft list): the strict
+         * draft read's folded publish verdict takes its package's closure from
+         * it, collected on the first draft and reused for the rest, exactly as
+         * the caller's own judgements do (`draftPublishJudgement`'s
+         * `packageClosures`). Absent ⇒ collected on this read, as before. No
+         * wire door states it: every `/meta` and MCP read builds its request
+         * from named keys, and only a `Map` is honoured, which no JSON body or
+         * query string decodes to.
+         */
+        packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>,
     }, opts: { face?: 'served' | 'execution'; activeRows?: PrereadActiveRows } = {}) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}.
     request = canonicalizeMetaRequestType(request);
@@ -916,6 +931,12 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // would still SAY: the gate's advisories, folded into
     // `_diagnostics.warnings` ({@link withPublishAdvisories}) in the user
     // sentence the request's locales pick, from the same single judgement.
+    // [#39001] …against the package closure the caller's map holds, when an
+    // in-process caller that judges several drafts in one pass hands one:
+    // the closure is a function of the package alone, so the verdict is the
+    // one this read folds without it, at one collection per package per pass
+    // instead of one per draft read.
+    const packageClosures = request.packageClosures instanceof Map ? request.packageClosures : undefined;
     const serveDraft = async <T>(resolved: T, row: { metadata?: unknown; package_id?: string | null }): Promise<T> => {
         const served = await serveViewLint(serveItem(resolved));
         if (execution || !served || typeof served !== 'object') return served;
@@ -925,6 +946,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             body: storedRowDocument(row),
             packageId: row.package_id ?? null,
             ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
+            ...(packageClosures ? { packageClosures } : {}),
         });
         const before = (served as { _diagnostics?: MetadataDiagnostics })._diagnostics;
         const refused = withPublishVerdict(request.type, request.name, before, judgement.refusals);
