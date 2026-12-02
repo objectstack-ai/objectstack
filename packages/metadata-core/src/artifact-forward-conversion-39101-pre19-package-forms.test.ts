@@ -19,6 +19,10 @@
  *  - the internal record form (the container's default `form`: no link, no
  *    action opens it) is deleted, as the move deletes it over a source;
  *  - the form's `_views` translation tails follow it to `forms`;
+ *  - the translation tails of the deleted record form (its title, its
+ *    thank-you panel) are deleted with it, one notice each, while a tail whose
+ *    form the move left in `views[]` or that this package never served stays
+ *    and is still refused;
  *  - a 19 body (no view form) comes back by reference.
  *
  * Each case is read through the entry gate the artifact load path applies to
@@ -255,5 +259,78 @@ describe('[ADR-0159 D7] a pre-19 package artifact reads again — its view-held 
     // The record form left; the cross-bound form did not arrive as an item.
     expect(out.forms).toEqual([]);
     expect(entryIssues(out)).toEqual(['manifest.views.0.formViews']);
+  });
+
+  describe('the translation tails of the record form the replay deleted are deleted with it', () => {
+    /** Tails the 18 extractor wrote for the container's default form (`pcrm_lead.form`, key `form`). */
+    const recordFormTails = { title: '新建线索', submitBehavior: { title: '已保存', message: '线索已创建。' } };
+    const withRecordFormTails = (extra: Body = {}): Body => {
+      const [bundle] = translations();
+      const zh = bundle!['zh-CN'] as { objects: { pcrm_lead: { _views: Body } } };
+      return [{ 'zh-CN': { ...zh, objects: { pcrm_lead: { _views: { ...zh.objects.pcrm_lead._views, form: recordFormTails, ...extra } } } } }];
+    };
+
+    for (const { shape, wrap, read, prefix } of SHAPES) {
+      it(`${shape}: a ^18.6.0 artifact whose default form has a translated title and a thank-you panel resolves through both gates, the tails gone, a notice naming each`, () => {
+        const collections = { ...pre19Collections(), translations: withRecordFormTails() };
+        // Premise: unconverted, the gate refuses the record form's two tails too.
+        expect(entryIssues({ ...PKG, ...engines('^18.6.0'), ...collections })).toEqual(expect.arrayContaining([
+          'manifest.translations.0.zh-CN.objects.pcrm_lead._views.form.submitBehavior',
+          'manifest.translations.0.zh-CN.objects.pcrm_lead._views.form.title',
+        ]));
+
+        const def = wrap('^18.6.0', collections);
+        const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: '19.0.0-next.3' });
+        const out = read(result.definition as Body);
+        // The deleted form's entry is gone whole; the rest is the canonical 19 package.
+        expect(out.translations).toEqual(canonicalCollections().translations);
+
+        const at = `${prefix}translations[0].zh-CN.objects.pcrm_lead._views.form`;
+        expect(result.notices.filter((n) => n.path.startsWith(at)).map((n) => [n.conversionId, n.path, n.to])).toEqual([
+          ['translation-view-form-tails-to-forms', `${at}.title`, '(removed)'],
+          ['translation-view-form-tails-to-forms', `${at}.submitBehavior`, '(removed)'],
+        ]);
+        for (const n of result.notices.filter((x) => x.path.startsWith(at))) expect(n.message).toContain(` at ${n.path}: `);
+
+        const converted = Object.fromEntries(['objects', 'views', 'forms', 'translations'].map((k) => [k, out[k]]));
+        expect(definitionIssues({ manifest: { ...PKG, ...engines('^18.6.0') }, ...converted })).toEqual([]);
+        expect(entryIssues({ ...PKG, ...engines('^18.6.0'), ...converted })).toEqual([]);
+      });
+    }
+
+    it('control: a tail whose form the move left in `views[]`, and a tail of a form this package never served, stay and are still refused', () => {
+      const crossBound = {
+        ...leadContainer(),
+        formViews: { web_to_lead: { ...webToLead(), data: { provider: 'object', object: 'pcrm_account' } } },
+      };
+      const collections = {
+        objects: [LEAD],
+        views: [crossBound],
+        // `partner_intake` names no form of this package (another package's).
+        translations: withRecordFormTails({ partner_intake: { title: '合作伙伴登记' } }),
+      };
+      const def = SHAPES[1]!.wrap('^18.6.0', collections);
+      const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: '19.0.0-next.3' });
+      const out = SHAPES[1]!.read(result.definition as Body);
+
+      const views = ((out.translations as Body[])[0]!['zh-CN'] as { objects: { pcrm_lead: { _views: Body } } }).objects.pcrm_lead._views;
+      // The deleted record form's tails went; the other two are as written.
+      expect(views).toEqual({
+        web_to_lead: { title: '联系我们', submitBehavior: { title: '谢谢', message: '我们会尽快联系您。' } },
+        all: { label: '全部线索' },
+        partner_intake: { title: '合作伙伴登记' },
+      });
+      expect(result.notices.filter((n) => n.to === '(removed)').map((n) => n.path)).toEqual([
+        'packages[0].manifest.views[0].form',
+        'packages[0].manifest.translations[0].zh-CN.objects.pcrm_lead._views.form.title',
+        'packages[0].manifest.translations[0].zh-CN.objects.pcrm_lead._views.form.submitBehavior',
+      ]);
+      expect(entryIssues(out)).toEqual([
+        'manifest.translations.0.zh-CN.objects.pcrm_lead._views.partner_intake.title',
+        'manifest.translations.0.zh-CN.objects.pcrm_lead._views.web_to_lead.submitBehavior',
+        'manifest.translations.0.zh-CN.objects.pcrm_lead._views.web_to_lead.title',
+        'manifest.views.0.formViews',
+      ]);
+    });
   });
 });
