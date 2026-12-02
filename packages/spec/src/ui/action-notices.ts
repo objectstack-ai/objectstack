@@ -97,6 +97,8 @@ export const actionNoticeSchema = <C extends z.ZodType>(condition: C) => strictO
     // `message`, an element's `text`, the dialog's own `description`.
     message: 'body', text: 'body', description: 'body',
     level: 'severity',
+    // The translation entry's own alias for the same leaf (`translation.zod.ts`).
+    label: 'title',
   },
   guidance: {
     action: 'A notice carries no button in this version: it says what to do in words, in its '

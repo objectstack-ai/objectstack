@@ -9,13 +9,15 @@
  * bound action, `globalActions.<action>.notices.<notice>.*` for an object-less
  * one — the action's one address, as every other action copy key.
  *
- * Overlaid NOTICE BY NOTICE and leaf by leaf, only for notices the action
- * itself declares: a bundle cannot add a notice (a translated entry under a
- * name the action does not declare is never drawn and is not copied in), and
- * a leaf the bundle does not carry keeps the authored text — a string or an
- * inline locale map, left as written for the renderer to resolve. Nothing
- * else on a notice is touched: `severity` and the `visible` condition are not
- * copy.
+ * Overlaid NOTICE BY NOTICE and leaf by leaf, only where the action itself
+ * authors the text: a bundle cannot add a notice (a translated entry under a
+ * name the action does not declare is never drawn and is not copied in), nor
+ * a leaf the notice does not author (a translated `title` on a notice that
+ * writes only `body` would give it a heading in one locale and none in the
+ * source; `os validate` reports both). A leaf the bundle does not carry keeps
+ * the authored text — a string or an inline locale map, left as written for
+ * the renderer to resolve. Nothing else on a notice is touched: `severity`
+ * and the `visible` condition are not copy.
  *
  * Internal to `@objectstack/spec`: {@link translateAction} is the one caller,
  * and hands in the lookup that walks the locale chain at the action's
@@ -51,6 +53,7 @@ export function overlayActionNotices<N extends Record<string, ActionNoticeLike>>
     if (!notice || typeof notice !== 'object') continue;
     let translated: ActionNoticeLike | undefined;
     for (const leaf of ['title', 'body'] as const) {
+      if (notice[leaf] === undefined) continue;
       const sentence = lookup(name, leaf);
       if (sentence === undefined) continue;
       translated ??= { ...notice };

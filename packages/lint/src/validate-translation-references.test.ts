@@ -4216,7 +4216,7 @@ describe('validateTranslationReferences — keyed children of an action entry (#
         type: 'api',
         target: '/api/v1/invite',
         params: [{ name: 'email', label: 'Email', type: 'email' }],
-        notices: { mail_not_delivered: { severity: 'warning', body: 'No email will be sent.', visible: 'features.emailDelivery != true' } },
+        notices: { mail_not_delivered: { severity: 'warning', title: 'No email', body: 'No email will be sent.', visible: 'features.emailDelivery != true' } },
       },
       {
         name: 'invite_org',
@@ -4354,6 +4354,15 @@ describe('validateTranslationReferences — keyed children of an action entry (#
           }),
         ),
       ).toEqual([]);
+    });
+
+    it('refuses a leaf the declared notice does not author: the bundle translates text, it does not add it', () => {
+      const findings = validateTranslationReferences(
+        actionStack({ globalActions: { invite_org: { notices: { mail_not_delivered: { title: '不发邮件', body: '多出来的正文' } } } } }),
+      );
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+        [TRANSLATION_TARGET_UNKNOWN, 'error', `${GLOBAL}.invite_org.notices.mail_not_delivered.body`],
+      ]);
     });
 
     it('refuses every notice on an action that declares no `notices`', () => {
@@ -4876,7 +4885,7 @@ describe('validateTranslationReferences — keyed children of an action entry (#
         };
         // [#39182] …and a notice (both hosts open a param dialog).
         (stack.actions.find((a) => a.name === name) as Record<string, unknown>).notices = {
-          heads_up: { body: 'Read this first.' },
+          heads_up: { title: 'Heads up', body: 'Read this first.' },
         };
       }
       return stack;

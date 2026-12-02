@@ -153,16 +153,27 @@ describe('ActionSchema.notices — the refusals', () => {
     expect(found.some((i) => i.path.join('.') === 'notices')).toBe(true);
   });
 
-  it('refuses the banner keys it does not declare, with guidance', () => {
-    for (const key of ['action', 'icon', 'dismissible', 'dismissKey']) {
+  it('refuses the banner keys it does not declare, each with its own sentence', () => {
+    const guidance: Record<string, string> = {
+      action: 'A notice carries no button in this version',
+      icon: 'A notice draws the default icon of its `severity`',
+      dismissible: 'there is nothing to dismiss',
+      dismissKey: 'A notice is never dismissed, so it has no `dismissKey`',
+    };
+    for (const [key, sentence] of Object.entries(guidance)) {
       const found = issues({ ...paramHost, notices: { notice_a: { body: 'x', [key]: true } } });
-      expect(found.some((i) => i.code === 'unrecognized_keys')).toBe(true);
+      const unknown = found.find((i) => i.code === 'unrecognized_keys' && i.path.join('.') === 'notices.notice_a');
+      expect(unknown?.message, key).toContain(`\`${key}\``);
+      expect(unknown?.message, key).toContain(sentence);
     }
   });
 
   it('renames the near-misses on a notice and on the action', () => {
     const onNotice = issues({ ...paramHost, notices: { notice_a: { message: 'x' } } });
     expect(onNotice.some((i) => i.message.includes('`message` → `body`'))).toBe(true);
+
+    const label = issues({ ...paramHost, notices: { notice_a: { label: 'x' } } });
+    expect(label.some((i) => i.message.includes('`label` → `title`'))).toBe(true);
 
     const onAction = issues({ ...paramHost, warnings: { notice_a: { body: 'x' } } });
     expect(onAction.some((i) => i.message.includes('`warnings` → `notices`'))).toBe(true);
@@ -227,6 +238,16 @@ describe('the translation slot and its overlay', () => {
     const translated = translateAction<ActionLike>(inviteAction, bundle, { locale: 'zh-CN' });
 
     expect(translated.notices?.mail_not_delivered).toEqual({ ...mailNotice, title: '不会发送邮件' });
+  });
+
+  it('never adds a leaf the notice does not author', () => {
+    const bodyOnly = { ...paramHost, notices: { mail_not_delivered: { body: 'Mail is off.' } } };
+    const bundleWithTitle: TranslationBundle = {
+      'zh-CN': { objects: { sys_member: { _actions: { invite_user: { notices: { mail_not_delivered: { title: '不应出现', body: '不发邮件。' } } } } } } },
+    };
+    expect(translateAction<ActionLike>(bodyOnly, bundleWithTitle, { locale: 'zh-CN' }).notices).toEqual({
+      mail_not_delivered: { body: '不发邮件。' },
+    });
   });
 
   it('never adds a notice the action does not declare', () => {
