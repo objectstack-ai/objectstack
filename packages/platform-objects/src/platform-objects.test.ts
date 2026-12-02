@@ -513,20 +513,67 @@ describe('@objectstack/platform-objects', () => {
       expect(() => AppSchema.parse(SETUP_APP)).not.toThrow();
     });
 
-    it('is a shell of group anchors with no enumerated objects', () => {
+    it('is a shell: the pinned overview entry, then group anchors with no enumerated objects', () => {
       const nav = SETUP_APP.navigation ?? [];
       expect(nav.length).toBeGreaterThan(0);
-      for (const item of nav) {
+      // [#39053] The one non-group entry is the pinned System Overview, gated
+      // as `group_overview` gated it.
+      const [pinned, ...groups] = nav as Array<Record<string, unknown>>;
+      expect(pinned).toMatchObject({
+        id: 'nav_system_overview',
+        type: 'dashboard',
+        dashboardName: 'system_overview',
+        requiredPermissions: ['manage_platform_settings'],
+      });
+      for (const item of groups) {
         expect(item.type).toBe('group');
         // Shell groups carry no children — entries come from contributions.
-        expect((item as { children?: unknown[] }).children).toEqual([]);
+        expect(item.children).toEqual([]);
       }
     });
 
-    it('keeps the group_integrations anchor (filled by plugin-webhooks contribution)', () => {
-      const group = SETUP_APP.navigation?.find((n) => n.id === 'group_integrations');
+    it('[#39053] has the ten ruled groups, in order, the first five open and the last five closed', () => {
+      const parsed = AppSchema.parse(SETUP_APP);
+      const groups = (parsed.navigation ?? []).filter((n) => n.type === 'group') as Array<{ id: string; expanded?: boolean }>;
+      expect(groups.map((g) => [g.id, g.expanded])).toEqual([
+        ['group_users_org', true],
+        ['group_access_sharing', true],
+        ['group_apps_ai', true],
+        ['group_routing_approvals', true],
+        ['group_audit_data', true],
+        ['group_company', false],
+        ['group_currency_units', false],
+        ['group_notifications', false],
+        ['group_login_security', false],
+        ['group_integrations_dev', false],
+      ]);
+    });
+
+    it('[#39053] each retired anchor id is taken over by exactly one group, except group_overview', () => {
+      const owner = new Map<string, string>();
+      for (const item of SETUP_APP.navigation ?? []) {
+        for (const old of (item as { renamedFrom?: string[] }).renamedFrom ?? []) {
+          expect(owner.has(old)).toBe(false);
+          owner.set(old, String(item.id));
+        }
+      }
+      expect(Object.fromEntries(owner)).toEqual({
+        group_people_org: 'group_users_org',
+        group_access_control: 'group_access_sharing',
+        group_apps: 'group_apps_ai',
+        group_approvals: 'group_routing_approvals',
+        group_diagnostics: 'group_audit_data',
+        group_configuration: 'group_company',
+        group_integrations: 'group_integrations_dev',
+        group_advanced: 'group_integrations_dev',
+      });
+    });
+
+    it('keeps an anchor for plugin-webhooks: group_integrations_dev answers for group_integrations', () => {
+      const group = SETUP_APP.navigation?.find((n) => n.id === 'group_integrations_dev');
       expect(group).toBeDefined();
       expect(group?.type).toBe('group');
+      expect((group as { renamedFrom?: string[] }).renamedFrom).toContain('group_integrations');
       // The webhooks entries are no longer static here — plugin-webhooks
       // contributes them into this slot (ADR-0029 D7 / K2.a).
       expect((group as { children?: unknown[] }).children).toEqual([]);
@@ -552,8 +599,12 @@ describe('@objectstack/platform-objects', () => {
   });
 
   describe('SETUP_NAV_CONTRIBUTIONS (ADR-0029 D7)', () => {
+    // A shell group answers for its own id and, through `renamedFrom`, for the
+    // retired ids it took over (#39053).
     const shellGroupIds = new Set(
-      (SETUP_APP.navigation ?? []).map((n) => n.id),
+      (SETUP_APP.navigation ?? [])
+        .filter((n) => n.type === 'group')
+        .flatMap((n) => [n.id, ...((n as { renamedFrom?: string[] }).renamedFrom ?? [])]),
     );
 
     it('all target the setup app and an existing shell group', () => {

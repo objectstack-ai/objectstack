@@ -69,11 +69,12 @@ import { type Dict, isDict } from '../shared.js';
  * through the TODO channel: the author clears the retired form's link (ruled
  * question 3, this record's reading of "holds").
  *
- * **Retired from the load path from day one.** The move is reached only by
- * `os migrate meta --from 18` over sources. ⛔ The artifact forward door
- * refuses it by name (`TYPE_MOVES_NOT_REPLAYED_HERE`, `@objectstack/metadata-core`):
- * nothing old-shape moves outside the switch before 19. ⛔ It is NOT
- * replayed over stored rows either: `applyConversionsToStoredItem` wraps one row in
+ * **Retired from the load path from day one.** The move is reached by
+ * `os migrate meta --from 18` over sources, and by the artifact forward door
+ * (`applyArtifactForwardConversions`, `@objectstack/metadata-core`), which
+ * replays it in its ordinary window so a package artifact built before 19
+ * reads as the package its migrated source would build. ⛔ It is NOT
+ * replayed over stored rows: `applyConversionsToStoredItem` wraps one row in
  * its own type's collection and reads that collection back, so this entry there
  * would drop every form, withdrawals included, out of every stored `view` row.
  * It is on `STORED_ROWS_NOT_REWRITTEN` (`stored.ts`); stored rows move through
@@ -113,11 +114,20 @@ function heldSlug(body: Dict): string | undefined {
  * over-read only keeps a form (moved instead of deleted), while a missed
  * target would delete a form an action opens. An interpolated target names no
  * form statically and keeps none.
+ *
+ * Each object is walked once from the shallowest depth it is reached at, so a
+ * graph that refers back to itself (a boot definition's live `plugins[]`)
+ * costs one pass, and the targets found are exactly those within the depth
+ * bound.
  */
 function formActionTargets(stack: Dict): Set<string> {
   const out = new Set<string>();
+  const walkedAt = new WeakMap<object, number>();
   const walk = (value: unknown, depth: number): void => {
     if (depth > 40 || value === null || typeof value !== 'object') return;
+    const seen = walkedAt.get(value);
+    if (seen !== undefined && seen <= depth) return;
+    walkedAt.set(value, depth);
     if (Array.isArray(value)) {
       for (const v of value) walk(v, depth + 1);
       return;

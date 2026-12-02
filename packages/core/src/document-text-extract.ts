@@ -98,13 +98,35 @@ export function resolveReadFileExtractionLimits(
 }
 
 /**
+ * The `limits` a caller passed, refused unless each bound is what the host
+ * variables accept: a positive whole number. A `NaN` or negative cap would
+ * otherwise switch the bound off without a word (`inFlight >= NaN` is never
+ * true), which the variables already refuse.
+ */
+function checkedLimits(limits: ReadFileExtractionLimits): ReadFileExtractionLimits {
+  for (const name of ['cpuBudgetMs', 'maxConcurrent'] as const) {
+    const value: unknown = limits?.[name];
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {
+      const got = typeof value === 'string' ? JSON.stringify(value) : String(value);
+      throw new RangeError(
+        `configureReadFileExtraction: limits.${name} must be a positive whole number; got ${got}. `
+        + 'Pass a whole number above zero, or no limits to read the host variables.',
+      );
+    }
+  }
+  return { cpuBudgetMs: limits.cpuBudgetMs, maxConcurrent: limits.maxConcurrent };
+}
+
+/**
  * Fix the bounds every extraction in this process runs under: `limits`, or
  * the host's ({@link resolveReadFileExtractionLimits}). The plugin's `init`
  * calls it once, so a malformed variable fails the boot; a process that never
- * calls it reads the host's on its first extraction.
+ * calls it reads the host's on its first extraction. Each bound in `limits`
+ * must be a positive whole number, as the variables must; anything else
+ * throws a `RangeError` naming it, and the bounds in force stay as they were.
  */
 export function configureReadFileExtraction(limits?: ReadFileExtractionLimits): ReadFileExtractionLimits {
-  documentTextState.limits = limits ?? resolveReadFileExtractionLimits();
+  documentTextState.limits = limits === undefined ? resolveReadFileExtractionLimits() : checkedLimits(limits);
   return documentTextState.limits;
 }
 

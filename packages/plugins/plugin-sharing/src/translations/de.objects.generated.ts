@@ -300,12 +300,12 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Warteschlangen",
     description: "Eine benannte Gruppe von Personen, in der nicht zugewiesene Datensätze warten, bis eine davon sie übernimmt.",
     fields: {
-      name: {
-        label: "Name",
-        help: "Kennzeichnet die Warteschlange überall, wo sie verwendet wird — an Datensätzen, in Zuweisungsregeln, Genehmigungen und Freigaberegeln. Nur Kleinbuchstaben, Ziffern und Unterstriche."
-      },
       label: {
         label: "Anzeigebezeichnung"
+      },
+      name: {
+        label: "API-Name",
+        help: "Kennzeichnet die Warteschlange überall, wo sie verwendet wird — an Datensätzen, in Zuweisungsregeln, Genehmigungen und Freigaberegeln. Nur Kleinbuchstaben, Ziffern und Unterstriche."
       },
       description: {
         label: "Beschreibung"
@@ -314,6 +314,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "Alle"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "Der API-Name muss mit einem Kleinbuchstaben beginnen und darf nur Kleinbuchstaben, Ziffern und Unterstriche enthalten, z. B. after_sales. Datensätze, Zuweisungsregeln, Genehmigungen und Freigaberegeln verweisen über ihn auf die Warteschlange."
       }
     }
   },

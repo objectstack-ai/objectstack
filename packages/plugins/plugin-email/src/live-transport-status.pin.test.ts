@@ -3,7 +3,7 @@
 // Setup → Email states which transport is LIVE. The out-of-the-box `mail`
 // namespace stores provider `smtp` with an empty host, so the form reads as
 // SMTP while every message goes to the development log and is recorded as
-// sent. This pins the page's reading of `IEmailService.isConfigured()`: the
+// logged (never delivered). This pins the page's reading of `IEmailService.isConfigured()`: the
 // statement this plugin registers through `registerLiveStatus`, and that it
 // follows a transport swap made from the same page.
 

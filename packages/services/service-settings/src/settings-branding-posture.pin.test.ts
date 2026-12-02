@@ -142,7 +142,8 @@ function mergedSetupNavIds(registered: unknown[]): { ids: string[]; configuratio
   };
   const navigation = (engine.registry.getApp('setup') as { navigation?: any[] } | undefined)?.navigation;
   walk(navigation);
-  const group = (navigation ?? []).find((item) => item?.id === 'group_configuration');
+  // `group_company` took `group_configuration` over through `renamedFrom` (#39053).
+  const group = (navigation ?? []).find((item) => item?.id === 'group_company');
   return { ids, configuration: (group?.children ?? []).map((item: any) => item?.id) };
 }
 

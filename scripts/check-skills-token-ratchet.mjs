@@ -1960,7 +1960,45 @@ export const CEILINGS = new Map([
   // same two sections arrive on top of it, 1955 bytes as before. 17335 -> 19290 bytes -> 4823
   // tokens, pinned AT the measurement: the row is `main`'s 4334 plus the 489 the move brings.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19290 / 4)
-  ['skills/objectstack-data/rules/security.md', 4823],
+  // 4823 -> 4902 (objectstack#38963): the delete bullet said what widens `allowDelete` on a
+  // `private` object and left `public_read_write` to one clause, and the Three axes gloss read
+  // Modify All as "super-user, bypass sharing"; two scenario rounds built a role with
+  // `allowDelete` and Modify All on a `public_read_write` object, refused 403 on every seeded
+  // row. The bullet now names where `writeScope: 'org'` / Modify All lift the floor (`private`
+  // or `public_read`, `ownership: 'user'`), that neither does on `public_read_write`, and the
+  // authored `delete` row policy that does, one example each; the gloss names the exception.
+  // Standing ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」 (record
+  // 6513306068). DELETED: the old bullet's clauses on the `private` case and "elsewhere"
+  // (replaced, not kept beside the new ones) and the gloss's "super-user"; nothing else in the
+  // file restates this teaching, so there was no more to cut. 19290 -> 19607 bytes -> 4902
+  // tokens, zero headroom before, ceiling +79, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19607 / 4)
+  // 4902 -> 4949 (objectstack#38964): § Field visibility taught a `fields` row for a
+  // position-dependent field and never said the object grant stays; two scenario builds hid a
+  // department's budget from a role by leaving `department` out of its set. One clause on the
+  // Position-dependent bullet: keep `allowRead`, add the `readable: false` row, never drop the
+  // object. No sentence in the file said it, so nothing is deleted for it; same standing ruling
+  // (record 6513306068) and the maintainer's choice on the seat's decision card for this pair of
+  // cards, verbatim: 「按实测抬上限」 (2026-12-02). 19607 -> 19793 bytes -> 4949 tokens, ceiling
+  // +47, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19793 / 4)
+  // 4949 -> 4959 (objectstack#38963, same PR): a scratch build that followed the new bullet
+  // (authored `delete` policy on a `public_read_write` parent) was still refused 403, measured
+  // on the cascade leg: each `cascade` child is authorized as the caller, so a child without
+  // `allowDelete`, or a `public_read_write` child without its own policy, refuses the parent's
+  // delete. One sentence says so. DELETED to pay for most of it: "on others' rows" and "a ...
+  // object" in the same bullet, and "never ... which ... with it" in the #38964 clause (same
+  // meaning, fewer words). Same ruling and choice as the two blocks above. 19793 -> 19834
+  // bytes -> 4959 tokens, ceiling +10, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19834 / 4)
+  // 4959 -> 4967 (objectstack#38963, same PR): the cascade sentence said a `controlled_by_parent`
+  // child needs "`allowDelete` only". Measured wrong on the next scratch build and a second
+  // probe: that child's delete asks edit access to its master row (`rules/relationships.md`, §
+  // Writes under `controlled_by_parent`), so the sentence now says that. A correction of the
+  // sentence above, nothing restated. 19834 -> 19868 bytes -> 4967 tokens, ceiling +8, pinned
+  // AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19868 / 4)
+  ['skills/objectstack-data/rules/security.md', 4967],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a

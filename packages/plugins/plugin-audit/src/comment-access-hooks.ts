@@ -160,6 +160,7 @@ import {
   refuseResolutionOnReply,
   stampCommentResolution,
 } from './comment-resolution.js';
+import { installCommentParticipants } from './comment-participants.js';
 
 /** Minimal engine surface these installers need — duck-typed (like
  * service-storage's attachment seams) so tests can fake it and so plugin-audit
@@ -1230,6 +1231,12 @@ export function installCommentAccessHooks(
   // Its own registrations, for the stamp's reason above: every caller is
   // stamped — see {@link installCommentParentPairStamp}.
   installCommentParentPairStamp(engine);
+
+  // ── Create, reply, participation change and delete: the platform keeps the
+  // thread's participant list — see `comment-participants.ts`. Registered
+  // after the create handler above, so a new comment's list reads the author
+  // that handler stamped.
+  installCommentParticipants(engine, logger);
 
   // ── Delete: author or parent editor ─────────────────────────────────
   engine.registerHook(

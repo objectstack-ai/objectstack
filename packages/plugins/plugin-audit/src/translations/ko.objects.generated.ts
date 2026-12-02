@@ -278,6 +278,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "해결 일시",
         help: "스레드가 해결된 시각. 플랫폼이 기록하며 작성자는 입력할 수 없습니다"
       },
+      participants: {
+        label: "참여자",
+        help: "이 댓글로 시작된 스레드의 참여자(작성자, 답글 작성자, 멘션된 사람). 플랫폼이 기록하며 작성자는 입력할 수 없습니다"
+      },
       created_at: {
         label: "생성 일시"
       },

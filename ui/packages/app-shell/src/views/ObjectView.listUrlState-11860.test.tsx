@@ -149,9 +149,11 @@ function makeDataSource() {
     }),
     findOne: vi.fn(async () => null),
     // A grouped grid asks the server for its groups (objectui#10881); recorded
-    // so a test can read which fields the list is grouped by.
-    queryGroupHeaders: vi.fn(async (_object: string, query: { groupBy?: string[] }) => {
-      groupQueries.push(query);
+    // so a test can read which fields the list is grouped by. Only the list
+    // object's: the row comment dot's count read (objectstack#39082) groups
+    // `sys_comment` through the same door.
+    queryGroupHeaders: vi.fn(async (object: string, query: { groupBy?: string[] }) => {
+      if (object === OBJ) groupQueries.push(query);
       return [];
     }),
     create: vi.fn(async () => ({})),

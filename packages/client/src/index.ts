@@ -9,6 +9,8 @@ import {
   GetRecordLocksResponse,
   RecordPageRequest,
   RecordPageResponse,
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
   // [#32200] The batch dataset-query answer `analytics.queryDatasetBatch`
   // resolves to the `data` of.
   DatasetQueryBatchResponse,
@@ -3048,8 +3050,10 @@ export class ObjectStackClient {
   email = {
     /**
      * Send a message. Returns the service outcome verbatim — branch on
-     * `status` (`sent` / `queued` / `failed`); the route answers 200 for all
-     * three so failures carry their diagnostic body.
+     * `status` (`sent` / `logged` / `queued` / `failed`); the route answers
+     * 200 for all four so failures carry their diagnostic body. `logged`
+     * means the deployment's transport only recorded the message (the `log`
+     * provider): nothing was delivered, and it is not a failure to retry.
      *
      * The caller must hold `manage_platform_settings`. `sentBy` is always the
      * authenticated user, the sender is the deployment's configured sender,
@@ -7468,6 +7472,33 @@ export class ObjectStackClient {
    * record, served under the data surface. Every route 501s
    * [NOT_IMPLEMENTED] on deployments without the sharing service.
    */
+  /**
+   * Comment threads across records. Served by plugin-audit's comment
+   * registrar on a kernel with an HTTP server.
+   */
+  comments = {
+    /**
+     * The comment threads on the records a list filter selects —
+     * `POST /api/v1/comments/threads/query`, declared by
+     * `CommentThreadsQueryRequestSchema` / `CommentThreadsQueryResponseSchema`
+     * (`@objectstack/spec/api`). One page of top-level comments on the records
+     * of `request.object` that `request.filter` (the `GET /data/{object}`
+     * filter syntax) selects and the caller may read, newest first, each with
+     * its record's id and name, its reply count and its latest repliers.
+     * Pass the answer's `nextCursor` back as `request.cursor` for the next
+     * page. Unresolved threads only unless `showResolved`; only the caller's
+     * own threads (started, replied in, mentioned in) when `onlyMine`. A
+     * caller with no read on the object rejects with that read's refusal.
+     */
+    queryThreads: async (request: CommentThreadsQueryRequest): Promise<CommentThreadsQueryResponse> => {
+        const res = await this.fetch(`${this.baseUrl}/api/v1/comments/threads/query`, {
+            method: 'POST',
+            body: JSON.stringify(request),
+        });
+        return this.unwrapResponse<CommentThreadsQueryResponse>(res);
+    },
+  };
+
   shares = {
     /** List the sharing grants on a record. */
     list: async (object: string, recordId: string): Promise<RecordShare[]> => {
@@ -9694,6 +9725,8 @@ export type {
   RecordLockEntry,
   RecordPageRequest,
   RecordPageResponse,
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
   RealtimeConnectRequest,
   RealtimeConnectResponse,
   RealtimeSubscribeRequest,

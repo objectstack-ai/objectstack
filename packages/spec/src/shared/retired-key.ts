@@ -63,7 +63,7 @@
  *
  *   - **It must be TRUE of the tool.** The default run writes no authored
  *     source file: it replays the conversion chain over the loaded stack in
- *     memory, prints the attributed mechanical change list (`Applied N
+ *     memory, prints the attributed mechanical change list (`Would apply N
  *     mechanical change(s)`, one line per site), and writes only the `--out`
  *     JSON snapshot, when you ask for it. `--write` rewrites in place only
  *     the edits it can prove — each traced to one literal in one project

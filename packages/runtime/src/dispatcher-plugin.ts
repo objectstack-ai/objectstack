@@ -2220,6 +2220,21 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
             // back to `system` (#2701). The scoped-URL `:environmentId` rides on
             // `req.params` and is picked up by `prepareResolverHints`, exactly as
             // the automation routes handle it.
+            // [#38894, ruling A] The `/actions` door's answer: a file an api
+            // action's target sent as an attachment comes back from the domain
+            // as a `Response` (`HttpDispatcherResult.result`), written here as
+            // it is, status, headers and bytes. The security headers are
+            // written on it too (a relayed file keeps the CSP and
+            // `X-Frame-Options` every other answer carries). `sendResult` writes
+            // every other answer as JSON, as before.
+            const sendActionResult = async (result: HttpDispatcherResult, res: any): Promise<void> => {
+                if (result.handled && result.result instanceof Response) {
+                    if (securityHeaders) for (const [k, v] of Object.entries(securityHeaders)) res.header(k, v);
+                    await sendWebResponse(result.result, res);
+                    return;
+                }
+                sendResult(result, res);
+            };
             const registerActionRoutes = (base: string) => {
                 // [#3913 follow-up] The OBJECT-LESS shape, with the object
                 // segment left empty: `POST /actions//:action`. This is the URL
@@ -2240,7 +2255,7 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 server!.post(`${base}/actions//:action`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('POST', `/actions//${req.params.action}`, deferRequestBody(req), req.query, { request: req });
-                        sendResult(result, res);
+                        await sendActionResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);
                     }
@@ -2248,7 +2263,7 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 server!.post(`${base}/actions/:object/:action`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('POST', `/actions/${req.params.object}/${req.params.action}`, deferRequestBody(req), req.query, { request: req });
-                        sendResult(result, res);
+                        await sendActionResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);
                     }
@@ -2256,7 +2271,7 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                 server!.post(`${base}/actions/:object/:action/:recordId`, async (req: any, res: any) => {
                     try {
                         const result = await dispatcher.dispatch('POST', `/actions/${req.params.object}/${req.params.action}/${req.params.recordId}`, deferRequestBody(req), req.query, { request: req });
-                        sendResult(result, res);
+                        await sendActionResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);
                     }
@@ -2281,7 +2296,7 @@ export function createDispatcherPlugin(config: DispatcherPluginConfig = {}): Plu
                         // three segments); before, this host answered the
                         // transport's unmatched 404 and a catch-all host ran
                         // the call with the tail ignored.
-                        sendResult(result, res);
+                        await sendActionResult(result, res);
                     } catch (err: any) {
                         errorResponse(err, res);
                     }

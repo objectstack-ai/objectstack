@@ -885,6 +885,7 @@ export const CROSS_PACKAGE_TEST_INPUTS = {
       'packages/services/service-i18n/src/i18n-route-ledger.ts',
       'packages/services/service-datasource/src/datasource-route-ledger.ts',
       'packages/plugins/plugin-auth/src/auth-route-ledger.ts',
+      'packages/plugins/plugin-audit/src/comment-route-ledger.ts',
       // Below this line: paths these tests NAME in prose rather than read. Each
       // docblock cross-references the sibling conformance test it mirrors, or
       // the script that records the envelope shape, and the flat literal

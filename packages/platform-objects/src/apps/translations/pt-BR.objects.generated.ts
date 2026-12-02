@@ -3315,6 +3315,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "na fila",
           sent: "enviado",
+          logged: "apenas registrado (não entregue)",
           failed: "falhou"
         }
       },

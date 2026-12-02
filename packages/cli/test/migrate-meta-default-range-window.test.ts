@@ -42,6 +42,21 @@ import { stripVTControlCharacters } from 'node:util';
 import { MIGRATIONS_BY_MAJOR, MIGRATION_MAJORS } from '@objectstack/spec/migrations';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import MigrateMeta from '../src/commands/migrate/meta.js';
+// The packages the command reaches through dynamic imports, loaded at module top so the
+// first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
+import '@objectstack/cloud-connection';
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/metadata';
+import '@objectstack/metadata-protocol';
+import '@objectstack/platform-objects/plugin';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+import '@objectstack/service-automation';
+import '@objectstack/service-datasource';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
 
 const { RENAME_CONVERSION } = vi.hoisted(() => ({
   RENAME_CONVERSION: 'dashboard-refresh-interval-to-refresh-interval-seconds',
@@ -190,7 +205,7 @@ describe('os migrate meta: the default --to in the window the card was found in 
   it('the human run prints the rewrites instead of the canonical verdict', async () => {
     const { stdout, exitCode } = await runMeta(['--from', String(AUTHORED)]);
     expect(exitCode).toBeUndefined();
-    expect(stdout).toContain('Applied 5 mechanical change(s)');
+    expect(stdout).toContain('Would apply 5 mechanical change(s)');
     expect(stdout).toContain(RENAME_CONVERSION);
     // ⛔ The whole sentence, never the phrase: step-18 semantic entries open a
     // `replacement` with "Nothing to migrate to, because …".

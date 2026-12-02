@@ -12,6 +12,7 @@ import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { requiredOneOf } from '../shared/refinement-projection';
 import { checkAiChatNavParams, checkAppSingleAiChatEntry } from './ai-chat-nav-params.zod';
+import { checkAppNavGroupRenamedFrom } from './app-nav-group-renamed-from';
 
 /*
  * ── Unknown-key strictness (#4001 app step, PR B) ───────────────────────────
@@ -68,6 +69,12 @@ const NAV_ITEM_ALIASES: Readonly<Record<string, string>> = {
   requiresobjects: 'requiresObject',
   badgecolor: 'badgeVariant',
   badgestyle: 'badgeVariant',
+  // `synonyms` is the dataset member's word for the same idea (ADR-0149 D1).
+  // `aliases` is NOT here: on a `group` it can also mean the retired group ids
+  // of `renamedFrom`, so it is assembled per variant in {@link navItemSurface}.
+  synonyms: 'keywords',
+  searchterms: 'keywords',
+  searchkeywords: 'keywords',
 };
 
 /**
@@ -160,7 +167,7 @@ const SEPARATOR_NAV_ITEM_ALIASES: Readonly<Record<string, string>> = {
  * of answering with one).
  */
 const SEPARATOR_NAV_ITEM_GUIDANCE: Readonly<Record<string, string>> = Object.fromEntries(
-  ['label', 'title', 'icon', 'badge', 'badgeVariant', 'visible', 'dataSource', 'requiredPermissions', 'requiresObject', 'requiresService']
+  ['label', 'title', 'keywords', 'icon', 'badge', 'badgeVariant', 'visible', 'dataSource', 'requiredPermissions', 'requiresObject', 'requiresService']
     .map((key) => [
       key,
       `\`${key}\` is not a separator key — a separator is a divider and declares only `
@@ -168,6 +175,46 @@ const SEPARATOR_NAV_ITEM_GUIDANCE: Readonly<Record<string, string>> = Object.fro
       + "separates, or use `{ type: 'group', label: '…' }` for a titled section.",
     ]),
 );
+
+/**
+ * What a `group` answers for `aliases`, which names two different keys there.
+ *
+ * Everywhere else `aliases` can only mean search words, so it is renamed to
+ * `keywords`. On a group it can also mean the retired group ids the group took
+ * over (`renamedFrom`, the old-to-new map a navigation contribution is folded
+ * through). A bare rename to `keywords` would parse clean and resolve nothing
+ * for the author who meant the second, so the prescription names both.
+ */
+const NAV_GROUP_ALIASES_GUIDANCE =
+  '`aliases` is not a navigation key. On a `group` it can mean two things: the words a person may type '
+  + 'to find the group — write them in `keywords`; or the retired group ids this group took over, so a '
+  + 'contribution still naming one lands here — write them in `renamedFrom`.';
+
+/**
+ * The accept set of one search alias, shared by a nav item's `keywords` and a
+ * translation bundle node's `keywords` (`system/translation.zod.ts` restates
+ * the same three numbers and rule; `app-nav-keywords.test.ts` holds the two
+ * doors to the same verdicts). The rule is the dataset synonym's (ADR-0149 D1),
+ * the repo's precedent for match-input words: one word or short phrase as a
+ * person types it, refused rather than trimmed, so what is stored is what was
+ * written.
+ */
+const NAV_KEYWORD_MAX_LENGTH = 60;
+const NAV_KEYWORDS_MAX = 20;
+const NAV_KEYWORD_NOT_TRIMMED =
+  'a navigation keyword is one word or phrase as a person types it in search: not empty, no leading or '
+  + 'trailing whitespace, no line break. The schema refuses rather than trims it, so what is stored is '
+  + 'what was written.';
+const navKeywordsSchema = () => z.array(
+  z.string()
+    .max(NAV_KEYWORD_MAX_LENGTH, {
+      error: () => `a navigation keyword is at most ${NAV_KEYWORD_MAX_LENGTH} characters — one word or short `
+        + 'phrase a person would type to find the entry.',
+    })
+    .regex(/^\S(?:.*\S)?$/u, { error: () => NAV_KEYWORD_NOT_TRIMMED }),
+).max(NAV_KEYWORDS_MAX, {
+  error: () => `an entry takes at most ${NAV_KEYWORDS_MAX} keywords — keep the words people actually use for it.`,
+});
 
 /**
  * Authoring-surface options for one nav-item variant.
@@ -222,6 +269,10 @@ const navItemSurface = (variant: NavItemVariant): StrictObjectOptions => ({
     // "start expanded" is a sidebar-wide idea. It exists on `group` alone, so
     // only `group` may answer with the bare key name (#5555).
     ...(variant !== 'group' ? NAV_EXPANDED_ALIASES_ELSEWHERE : NAV_EXPANDED_ALIASES_ON_GROUP),
+    // `aliases` is a bare rename to `keywords` wherever it can mean only search
+    // words. A `group` answers it with a prescription instead (below), and a
+    // separator declares neither key.
+    ...(variant !== 'group' && variant !== 'separator' ? { aliases: 'keywords' } : {}),
   },
   // The recursive `children` key, which lives on the UNION member rather than on
   // the branch — see {@link NAV_VARIANTS_ACCEPTING_CHILDREN}. Naming it keeps a
@@ -243,6 +294,7 @@ const navItemSurface = (variant: NavItemVariant): StrictObjectOptions => ({
             'views). Nest entries under `{ type: \'group\', children: [...] }`.',
         }),
     ...(variant === 'separator' ? SEPARATOR_NAV_ITEM_GUIDANCE : {}),
+    ...(variant === 'group' ? { aliases: NAV_GROUP_ALIASES_GUIDANCE } : {}),
   },
   history:
     'Until this shape was closed these were dropped silently — the entry still parsed, so a mis-spelled ' +
@@ -345,6 +397,40 @@ const BaseNavItemSchema = z.object({
     + 'materialised for the absent case.',
   ),
   
+  /**
+   * Search aliases — other words a person may type to find this entry (#39052).
+   *
+   * A renamed page is still found by its old name, and a page is found by the
+   * words its users say for it (部门 / 组织架构 for 业务单元). Source-language
+   * strings, as authored; another locale's aliases come from the translation
+   * bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's
+   * `id` like the label. Search only: never shown as the entry's text, never a
+   * route, never a gate.
+   *
+   * Named `keywords` and NOT `aliases`: across `packages/spec/src/ai/*.zod.ts`
+   * `aliases` is the retired-key rename map, so a nav key of that name would
+   * read as one. An author who reaches for `synonyms` is pointed here by
+   * {@link NAV_ITEM_ALIASES}, and for `aliases` by {@link navItemSurface} (on
+   * a `group`, a prescription naming both `keywords` and `renamedFrom`).
+   *
+   * ## Planned, not yet read
+   *
+   * No console reads it yet. Its reader is the command palette card (#39055),
+   * which matches a query against these words, resolved for the current
+   * locale, and shows 「原名 X」 when the match came through one. The liveness
+   * row is `liveness/app.json` → `navigation.children.keywords` (`planned`).
+   * When the palette ships, the `[PLANNED — not yet read]` marker leaves this
+   * describe and the row flips to `live`.
+   */
+  keywords: navKeywordsSchema().optional().describe(
+    '[PLANNED — not yet read] Search aliases: other words a person may type to find this entry, such as its old '
+    + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
+    + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
+    + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
+    + 'characters; at most 20. The command palette is its reader; '
+    + 'until it ships, nothing reads the key.',
+  ),
+
   /** Icon name (Lucide) */
   icon: z.string().optional().describe('Icon name'),
 
@@ -834,6 +920,27 @@ export const GroupNavItemSchema = lazySchema(() => strictObject(navItemSurface('
     'Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed '
     + 'until the user opens it. A group holding the current route opens whatever it declares.',
   ),
+  /**
+   * [#39053] The group ids THIS group replaced. A `navigationContributions[]`
+   * entry whose `group` names one of them lands in this group, and the
+   * contributing package gets a `nav_contribution_group_renamed` warning — at
+   * runtime from the registry's fold and at compile time from `os build` /
+   * `os validate`, both through `@objectstack/objectql`'s `resolveNavGroup`,
+   * which tries every group's own id before any `renamedFrom`. Follows the
+   * field and position `renamedFrom` precedents. The honesty rules (own id,
+   * repeats, a live id, an old id two groups claim, a group in `areas`) live in
+   * `app-nav-group-renamed-from.ts`.
+   */
+  renamedFrom: z.array(SnakeCaseIdentifierSchema).optional().describe(
+    'Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. '
+    + "`renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution "
+    + '(`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing '
+    + 'package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by '
+    + '`os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several '
+    + 'retired groups merged into this one are all listed. Each entry once; never this group\'s own id; never an id '
+    + 'another entry of the app still declares; never an old id another group also claims; only on groups in the '
+    + "app's `navigation` (contributions never fold into `areas`).",
+  ),
   // children property is added in the recursive definition below
 }));
 
@@ -1184,7 +1291,10 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
  * The runtime merges all contributions into the owning app's `navigation`
  * tree by **target group id + priority** (lower priority applied first,
  * mirroring object extender ordering). When `group` is omitted the items are
- * appended at the app's top level. Naming a group the target app does not
+ * appended at the app's top level. A `group` that names a retired id lands in
+ * the group listing that id in its `renamedFrom` (#39053), with a
+ * `nav_contribution_group_renamed` warning telling the package to name the
+ * new id. Naming a group the target app does not
  * declare is not refused either: the items are appended at the app top level
  * anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the
  * runtime at `warn`, and by `os build` and `os validate` at compile time. That
@@ -1197,7 +1307,7 @@ export const NavigationItemSchema: z.ZodType<NavigationItem, NavigationItemInput
  * @example
  * {
  *   app: 'setup',
- *   group: 'group_integrations',
+ *   group: 'group_integrations_dev',
  *   priority: 100,
  *   items: [
  *     { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', requiresObject: 'sys_webhook' },
@@ -1214,7 +1324,7 @@ export const NavigationContributionSchema = lazySchema(() => strictObject(
   },
   {
   app: SnakeCaseIdentifierSchema.describe('Target app name to contribute navigation into (e.g. "setup")'),
-  group: SnakeCaseIdentifierSchema.optional().describe('Target group nav-item id to append into (e.g. "group_integrations"); omit to append at the app top level. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time.'),
+  group: SnakeCaseIdentifierSchema.optional().describe('Target group nav-item id to append into (e.g. "group_integrations_dev"); omit to append at the app top level. A retired id that a group of the target app lists in its `renamedFrom` lands in that group, with a `nav_contribution_group_renamed` warning naming the new id. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time.'),
   priority: z.number().int().min(0).default(200).describe('Merge priority within the target group — lower applied first (matches object extender priority)'),
   items: z.array(NavigationItemSchema).describe('Navigation items contributed into the target app/group'),
 }).describe('A navigation contribution: a package injecting nav items into an app it does not own (ADR-0029 D7)'));
@@ -2125,7 +2235,7 @@ export const AppSchema = lazySchema(() => strictObject(
   ...MetadataProtectionFields,
   // ADR-0146 D2 — the override declaration (authored; travels with the item).
   ...OverrideDeclarationFields,
-}).superRefine(checkAppLandingItems).superRefine(checkAppSingleAiChatEntry));
+}).superRefine(checkAppLandingItems).superRefine(checkAppSingleAiChatEntry).superRefine(checkAppNavGroupRenamedFrom));
 
 /**
  * App Factory Helper

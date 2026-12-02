@@ -297,7 +297,7 @@ describe('"not shown" is a per-device answer, per workspace, user and capability
 });
 
 describe('completion: the basics are required; mail, invite and both AI rows are optional (objectstack#32643, objectstack#36739)', () => {
-  it('only the basics done, every optional row not: complete, and the progress counts every row', () => {
+  it('only the basics done, every optional row not: complete but not all done, and the progress counts every row', () => {
     const rows = [
       { id: 'organization_basics', done: true },
       { id: 'mail', done: false },
@@ -305,7 +305,7 @@ describe('completion: the basics are required; mail, invite and both AI rows are
       { id: 'ai_provider', done: false },
       { id: 'connect_assistant', done: false },
     ];
-    expect(checklistCompletion(rows)).toEqual({ done: 1, total: 5, complete: true });
+    expect(checklistCompletion(rows)).toEqual({ done: 1, total: 5, complete: true, allDone: false });
   });
 
   it('CONTROL: the basics not done keep it open, whatever the optional rows say', () => {
@@ -316,7 +316,7 @@ describe('completion: the basics are required; mail, invite and both AI rows are
       { id: 'ai_provider', done: true },
       { id: 'connect_assistant', done: true },
     ];
-    expect(checklistCompletion(rows)).toEqual({ done: 4, total: 5, complete: false });
+    expect(checklistCompletion(rows)).toEqual({ done: 4, total: 5, complete: false, allDone: false });
   });
 
   it('exactly the four rows the rulings name are optional on the platform', () => {
@@ -324,8 +324,19 @@ describe('completion: the basics are required; mail, invite and both AI rows are
     for (const id of ['organization_basics', 'first_app', 'first_record']) expect(isOptionalRow(id)).toBe(false);
   });
 
-  it('no row drawn: complete, nothing to count', () => {
-    expect(checklistCompletion([])).toEqual({ done: 0, total: 0, complete: true });
+  it('every row done, optional ones included: all done (objectstack#39042)', () => {
+    const rows = [
+      { id: 'organization_basics', done: true },
+      { id: 'mail', done: true },
+      { id: 'invite', done: true },
+      { id: 'ai_provider', done: true },
+      { id: 'connect_assistant', done: true },
+    ];
+    expect(checklistCompletion(rows)).toEqual({ done: 5, total: 5, complete: true, allDone: true });
+  });
+
+  it('no row drawn: complete and all done, nothing to count', () => {
+    expect(checklistCompletion([])).toEqual({ done: 0, total: 0, complete: true, allDone: true });
   });
 });
 

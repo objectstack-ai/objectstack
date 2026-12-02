@@ -2,7 +2,8 @@
  * CommandPalette
  *
  * A ⌘+K (Ctrl+K) command palette for quick navigation across apps, objects,
- * dashboards, pages, reports, and global actions.
+ * dashboards, pages, reports, the app's component and url entries (Setup's
+ * pages, objectstack#39038), and global actions.
  *
  * Uses Shadcn's Command (cmdk) component — keyboard-accessible. The palette
  * matches its navigation entries and built-in commands itself, on word
@@ -90,7 +91,7 @@ import { flattenNavigation, useAppReportEntries } from '../views/appReportIndex.
 import { useServedApps } from '../hooks/useLauncherApps.js';
 import { servedObjectLabel } from '../hooks/servedObjectLabel.js';
 import {
-  CREATE_AS_MAX,
+  paletteCreateAsTargets,
   paletteCreateHref,
   paletteCreateTargets,
   routeObjectName,
@@ -349,6 +350,16 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // palette item, which no page's link guard sees. Cancel keeps the page and
   // its edits; OK, or a clean page, goes at once.
   const leaveTo = (to: string) => runCommand(() => confirmUnsavedLeave(() => navigate(to)));
+  // objectstack#39038 — a navigation entry opens where its sidebar row's link
+  // does (`resolveHref`): a `_blank` address in a new tab, leaving this page
+  // as it is; an address with a scheme by a document load, which the router
+  // cannot make; every other one through the router.
+  const openNavEntry = (item: NavigationItem) => {
+    const { href, external } = resolveHref(item, baseUrl, templateContext);
+    if (external) runCommand(() => window.open(href, '_blank', 'noopener,noreferrer'));
+    else if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
+    else leaveTo(href);
+  };
 
   // The active app's navigation entries as the sidebar shows them to this
   // member (objectstack#26892): `navEntriesShownToMember` under the sidebar's
@@ -375,6 +386,19 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const dashboardItems = navOfType('dashboard', 'dashboardName');
   const pageItems = navOfType('page', 'pageName');
   const reportItems = navOfType('report', 'reportName');
+  // objectstack#39038 — the entries that open a first-party component or an
+  // address (`type: 'component'` / `'url'`), in the sidebar's order: nearly
+  // every Setup page is one, so none of them could be found before. Matched
+  // by the label the sidebar shows, and a component entry also by its
+  // `componentRef`, the name an unlabelled one is shown by. A `url` entry is
+  // not matched by its address: every Setup address holds `apps` and `setup`.
+  // An entry that resolves to no address (`#`) opens nothing and is skipped.
+  const addressItems = navItems.filter(
+    (item) =>
+      ((item.type === 'component' && matches(navLabel(item), item.componentRef)) ||
+        (item.type === 'url' && matches(navLabel(item)))) &&
+      resolveHref(item, baseUrl, templateContext).href !== '#',
+  );
   // objectui#13020 — the app's reports beyond its navigation: the ones it
   // ships that this member may open, the list the app's report index shows.
   // Read only while the palette is open inside an app; a report a navigation
@@ -582,6 +606,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const predicateScope = usePredicateScope();
   const { objectLabel } = useObjectLabel();
   const query = inputValue.trim();
+  const routeObject = routeObjectName(location.pathname, searchableObjectNames);
   const createTargets: PaletteCreateTarget[] =
     open && query !== '' && !inStudio
       ? paletteCreateTargets(
@@ -589,7 +614,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
           objectsByName as ReadonlyMap<string, PaletteCreateObjectDef>,
           perms,
           predicateScope,
-          routeObjectName(location.pathname, searchableObjectNames),
+          routeObject,
         )
       : [];
   const createLabel = (target: PaletteCreateTarget) =>
@@ -602,14 +627,25 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
       return { target, label, objectText };
     })
     .filter((row) => matches(row.label, row.objectText, row.target.objectName, NEW_RECORD_TERM));
-  // "Create 'words' as OBJECT": the typed words seed the object's title field.
-  // Not for an object the query already names as a "New" entry — the words
-  // ask for that action then, not for a record called that.
-  const newRecordObjects = new Set(newRecordRows.map((row) => row.target.objectName));
-  const createAsRows = createTargets
-    .filter((target) => target.prefillField && !newRecordObjects.has(target.objectName))
-    .slice(0, CREATE_AS_MAX)
-    .map((target) => ({ target, objectText: createLabel(target) }));
+  // "Create 'words' as OBJECT": the typed words seed the title field of the
+  // page's own object (objectstack#39038). Not while the query finds an entry
+  // of its own — a navigation entry, a report, an app, a command or a "New"
+  // entry: the words ask for that then, not for a record called that.
+  const queryFindsEntry =
+    newRecordRows.length > 0 ||
+    objectItems.length > 0 ||
+    dashboardItems.length > 0 ||
+    pageItems.length > 0 ||
+    reportItems.length > 0 ||
+    addressItems.length > 0 ||
+    appReports.length > 0 ||
+    appItems.length > 0 ||
+    themeCommands.length > 0 ||
+    showFullSearch;
+  const createAsRows = paletteCreateAsTargets(createTargets, routeObject, queryFindsEntry).map((target) => ({
+    target,
+    objectText: createLabel(target),
+  }));
 
   return (
     <PaletteDialog
@@ -773,7 +809,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
         )}
 
         {/* Pages */}
-        {pageItems.length > 0 && (
+        {(pageItems.length > 0 || addressItems.length > 0) && (
           <CommandGroup heading={t('console.commandPalette.pages')}>
             {pageItems
               .map(item => (
@@ -786,6 +822,20 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   <span>{navLabel(item)}</span>
                 </CommandItem>
               ))}
+            {/* objectstack#39038 — component and url entries, drawn with their own icon as the sidebar draws them. */}
+            {addressItems.map((item) => {
+              const Icon = typeof item.icon === 'string' && item.icon !== '' ? getIcon(item.icon) : FileText;
+              return (
+                <CommandItem
+                  key={item.id}
+                  value={`${item.type} ${navLabel(item)} ${item.type === 'component' ? item.componentRef : ''} ${item.id}`}
+                  onSelect={() => openNavEntry(item)}
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  <span>{navLabel(item)}</span>
+                </CommandItem>
+              );
+            })}
           </CommandGroup>
         )}
 

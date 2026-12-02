@@ -137,7 +137,7 @@ function resolveDeploymentBaseUrl(
  * otherwise a `console.error` and no email service — which is the point: the
  * alternative (quietly substituting the LogTransport, as this function's
  * `resend`/`postmark` arm used to do for a missing API key) hands the operator a
- * server that accepts every send, records it in `sys_email` as sent, and
+ * server that accepts every send, records it in `sys_email`, and
  * delivers nothing — the exact declared-but-not-delivered gap #5087 closed
  * inside the plugin, left behind one layer up.
  *
@@ -296,7 +296,7 @@ export function resolveEmailCapabilityArg(
   if (emailProviderRequiresApiKey(provider) && !apiKey) {
     throw new Error(
       `provider='${provider}' selects ${provider} delivery but no API key is configured, so every send would `
-      + 'be recorded in sys_email as sent and nothing would leave the box — set OS_EMAIL_API_KEY '
+      + 'be recorded in sys_email as logged and nothing would leave the box — set OS_EMAIL_API_KEY '
       + '(or config.email.apiKey), or set OS_EMAIL_PROVIDER=log if this environment is not meant to send mail.',
     );
   }

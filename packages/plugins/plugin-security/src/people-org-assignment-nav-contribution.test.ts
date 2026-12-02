@@ -135,14 +135,16 @@ describe('SecurityPlugin — Setup People & Organization assignment entries (ADR
 
   it('the rendered Setup nav serves both under People & Organization, beside the base entries', async () => {
     const nav = await renderedSetup(true);
-    const children = groupChildren(nav, 'group_people_org');
+    // Served under `group_users_org`, which took the contribution's
+    // `group_people_org` over through `renamedFrom` (#39053).
+    const children = groupChildren(nav, 'group_users_org');
     // Control: platform-objects' base entries fold into the same group.
     expect(children.map((i) => i.id)).toContain('nav_users');
     expect(children.find((i) => i.id === POSITION_HOLDERS.id)).toMatchObject(POSITION_HOLDERS);
     expect(children.find((i) => i.id === PERMISSION_SET_ASSIGNMENT.id)).toMatchObject(PERMISSION_SET_ASSIGNMENT);
     // The group anchor they land in is ungated, like Access Control's.
-    const anchor = nav.find((n) => n.id === 'group_people_org');
-    const accessControl = nav.find((n) => n.id === 'group_access_control');
+    const anchor = nav.find((n) => n.id === 'group_users_org');
+    const accessControl = nav.find((n) => n.id === 'group_access_sharing');
     expect(anchor?.requiredPermissions ?? []).toEqual(accessControl?.requiredPermissions ?? []);
     // Both entries open in exactly one place.
     const all = nav.flatMap((n) => n.children ?? []);
@@ -169,7 +171,7 @@ describe('SecurityPlugin — Setup People & Organization assignment entries (ADR
 // source digest no longer matches is served as the English source
 // (`withSourceFallback`), and that is what an administrator reads.
 describe('SecurityPlugin — People & Organization assignment entries are labelled in every Setup locale', () => {
-  it('each locale carrying group_people_org labels both entries; translated locales do not serve the English', async () => {
+  it('each locale carrying the People & Organization group labels both entries; translated locales do not serve the English', async () => {
     const manifest = await registeredManifest();
     const ids = (manifest.navigationContributions as Contribution[])
       .filter((c) => c.app === 'setup' && c.group === 'group_people_org')
@@ -178,7 +180,8 @@ describe('SecurityPlugin — People & Organization assignment entries are labell
 
     const navOf = (locale: string) =>
       ((SetupAppTranslations as any)[locale]?.apps?.setup?.navigation ?? {}) as Record<string, { label?: string }>;
-    const locales = Object.keys(SetupAppTranslations).filter((l) => navOf(l).group_people_org?.label);
+    // The served group is `group_users_org` (#39053), so that is the key a locale labels.
+    const locales = Object.keys(SetupAppTranslations).filter((l) => navOf(l).group_users_org?.label);
     // Control: every Setup locale carries the group, so the loop below judges something.
     expect(locales.sort()).toEqual(['ar', 'de', 'en', 'es-ES', 'fr', 'ja-JP', 'ko', 'pt-BR', 'ru', 'zh-CN', 'zh-Hant']);
 

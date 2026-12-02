@@ -140,6 +140,23 @@ describe(ID, () => {
     expect(formsOf(stack).map((f) => f.name)).toEqual(['fmv_case.create']);
   });
 
+  it('reads action targets through a stack that refers back to itself, each object once: the target is found and the graph comes back as it was', () => {
+    // A boot definition's live plugin instances: an object graph that refers
+    // back to itself on several keys, one of which holds the opening action.
+    const plugin: Record<string, unknown> = { name: 'live-driver' };
+    const opener = { name: 'fmv_new', type: 'form', target: 'fmv_case.create' };
+    plugin.self = plugin;
+    plugin.logger = { target: plugin, config: plugin, owner: plugin };
+    plugin.actions = [opener, plugin];
+    const stack: Stack = {
+      plugins: [plugin, plugin],
+      views: [{ object: 'fmv_case', formViews: { create: { type: 'simple', sections: SECTIONS } } }],
+    };
+    const out = entry().apply(stack, () => {});
+    expect(formsOf(out).map((f) => f.name)).toEqual(['fmv_case.create']);
+    expect(out.plugins).toBe(stack.plugins);
+  });
+
   it('names a container\'s forms as they are served today: `formViews.default` beside the default list is `OBJECT.default_2`', () => {
     const { stack, edits } = move({
       views: [{

@@ -19,7 +19,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolveEmailCapabilityArg } from './serve.js';
+// The declaration's home. `serve.ts` re-exports this same binding (never a
+// copy), and importing it through `serve.ts` would pull that command's whole
+// lazy-loaded graph into every case's clocked window (check:test-source-alias).
+import { resolveEmailCapabilityArg } from '@objectstack/plugin-email';
 
 describe('resolveEmailCapabilityArg', () => {
   it('defaults to the log provider when nothing is configured', () => {
@@ -120,7 +123,7 @@ describe('resolveEmailCapabilityArg', () => {
       const boot = () => resolveEmailCapabilityArg({}, { OS_EMAIL_PROVIDER: provider });
       expect(boot, provider).toThrow(new RegExp(`provider='${provider}'`));
       // Consequence AND fix in the one message (AGENTS.md degradation-log-level).
-      expect(boot, provider).toThrow(/sys_email as sent and nothing would leave the box/);
+      expect(boot, provider).toThrow(/sys_email as logged and nothing would leave the box/);
       expect(boot, provider).toThrow(/OS_EMAIL_API_KEY/);
       expect(boot, provider).toThrow(/OS_EMAIL_PROVIDER=log/);
       // …and never the old silent rewrite.

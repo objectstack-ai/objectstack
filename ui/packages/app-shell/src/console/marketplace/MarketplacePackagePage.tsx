@@ -124,6 +124,8 @@ import { readTargetNamespaceRefusal } from './targetNamespaceRefusal.js';
 import { MarketplaceNamespaceGate } from './MarketplaceNamespaceGate.js';
 import { effectiveSolutionType, readListingTaxonomy } from './marketplaceTaxonomy.js';
 import { DetailLanguagesGroup } from './MarketplaceLanguages.js';
+import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan } from './schemaUpgradePlan.js';
+import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 
 /**
  * Whether a cloud install lands in the environment this console renders, read
@@ -450,6 +452,21 @@ function MarketplacePackagePageBody() {
   // control plane's default. A managed install draws no field and sends none.
   const namespaceFieldShown = installOpen && !dialogUpdate && hostedInstallMode === 'unmanaged';
   const namespaceLoading = namespaceFieldShown && namespaceDefault?.packageId !== packageId;
+
+  // The schema upgrade verdict of a hosted install into an environment that
+  // already holds the package (`schemaUpgradePlan.ts`): read on the
+  // control-plane door while the dialog can still install, its findings
+  // drawn in the dialog and its token sent with the install.
+  const pickedEnvHoldsPackage = getRuntimeConfig().defaultEnvironmentId && selectedEnv === getRuntimeConfig().defaultEnvironmentId
+    ? cloudInstall !== null
+    : !!envInstallMap[selectedEnv];
+  const schemaUpgrade = useSchemaUpgradePlan({
+    packageId,
+    environmentId: selectedEnv,
+    active: installOpen && !getCloudBase() && !envsError && installResult?.ok !== true && deploy === null,
+    installed: pickedEnvHoldsPackage,
+  });
+  const schemaUpgradePlan = schemaUpgrade.plan;
   useEffect(() => {
     if (!namespaceFieldShown || !packageId) return;
     let cancelled = false;
@@ -689,6 +706,7 @@ function MarketplacePackagePageBody() {
     setInstalling(true);
     setInstallResult(null);
     setNamespaceError(null);
+    schemaUpgrade.clearRefusal();
     try {
       // objectui#12146 — an update never asks for sample data: the update
       // dialog draws no "Include sample data" control, so it sends what an
@@ -700,6 +718,8 @@ function MarketplacePackagePageBody() {
         seedSampleData: dialogUpdate ? false : seedSampleData,
         ...(installMode ? { installMode } : {}),
         ...(askedNamespace ? { targetNamespace: askedNamespace } : {}),
+        // Confirms exactly the findings the dialog shows; nothing to confirm sends no key.
+        ...(schemaUpgradePlan.status === 'confirm' ? { confirmSchemaUpgrade: schemaUpgradePlan.findingSet } : {}),
       });
       const name = data?.package ? localizePackage(data.package as any, language).displayName : packageId;
       // An unmanaged copy (ADR-0131 D6) is the environment's own base, not a
@@ -773,6 +793,12 @@ function MarketplacePackagePageBody() {
         setNamespaceError(nsRefusal.kind === 'taken'
           ? t('marketplace.install.targetNamespace.taken', { namespace: nsRefusal.namespace })
           : nsRefusal.message);
+      } else if (!getCloudBase() && errorCodeIs(e, SCHEMA_UPGRADE_CONFIRMATION_REQUIRED)) {
+        // The findings shown were stale, or never read: take the refusal's own
+        // findings and token when it carries them, else read the plan again.
+        // The panel says what the refusal asks for in the console's words, not
+        // the envelope's (which names a request field nobody here can send).
+        schemaUpgrade.refuse(schemaUpgradeRefusalOf(e));
       } else {
         setInstallResult({ ok: false, message: installRefusalText(e) });
       }
@@ -2129,6 +2155,8 @@ function MarketplacePackagePageBody() {
             />
           )}
 
+          {!envsError && <SchemaUpgradeFindings plan={schemaUpgradePlan} refused={schemaUpgrade.refused} />}
+
           {containsCode && !envsError && (
             <div className="space-y-3">
               <PluginDisclosure version={pkg.latest_version} />
@@ -2180,11 +2208,13 @@ function MarketplacePackagePageBody() {
             {!envsError && (
               <Button
                 onClick={doInstall}
-                disabled={!selectedEnv || installing || installResult?.ok === true || deploy !== null || (containsCode && !acknowledged) || extensionsUnacknowledged || namespaceLoading}
+                disabled={!selectedEnv || installing || installResult?.ok === true || deploy !== null || (containsCode && !acknowledged) || extensionsUnacknowledged || namespaceLoading || schemaUpgradePlan.status === 'loading'}
               >
-                {dialogUpdate
-                  ? (installing ? t('marketplace.action.updating') : t('marketplace.action.updateTo', { defaultValue: 'Update' }))
-                  : (installing ? t('marketplace.action.installing') : t('marketplace.action.install'))}
+                {schemaUpgradePlan.status === 'confirm' && !installing
+                  ? t('marketplace.install.schemaUpgrade.confirm')
+                  : dialogUpdate
+                    ? (installing ? t('marketplace.action.updating') : t('marketplace.action.updateTo', { defaultValue: 'Update' }))
+                    : (installing ? t('marketplace.action.installing') : t('marketplace.action.install'))}
               </Button>
             )}
           </DialogFooter>

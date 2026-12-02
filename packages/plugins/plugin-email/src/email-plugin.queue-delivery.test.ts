@@ -606,7 +606,8 @@ describe('mail/test is never queued', () => {
     expect(result).toMatchObject({ ok: false, severity: 'warning' });
     expect(h.transport.send).not.toHaveBeenCalled();
     expect(h.jobs()).toHaveLength(0);
-    expect(last(h.sysEmail())).toMatchObject({ status: 'sent' });
+    // The log-only transport delivered nothing, so the row says so.
+    expect(last(h.sysEmail())).toMatchObject({ status: 'logged' });
   });
 });
 

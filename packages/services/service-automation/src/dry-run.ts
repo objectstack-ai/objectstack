@@ -449,6 +449,11 @@ function traverseHost(state: DryRunState): ThisParameterType<typeof traverseNext
         logger: state.host.logger,
         evaluateCondition: state.host.evaluateCondition,
         executeNode: (...a) => dryExecuteNode(state, ...a),
+        // [#38876] A branch that cannot carry a pause cancels the child run a
+        // `subflow` / `map` parked. A dry run starts no child run (its stops
+        // carry no correlation), so nothing reaches these; reached, they say so.
+        resolveSuspensionChainForCancel: () => Promise.reject(new Error('a dry run parks no child run to cancel')),
+        cancelRun: () => Promise.reject(new Error('a dry run parks no child run to cancel')),
     };
 }
 

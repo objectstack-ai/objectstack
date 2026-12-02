@@ -1125,7 +1125,7 @@ export function AuthProvider({
   );
 
   const removeMember = useCallback(
-    (data: { organizationId: string; memberIdOrUserId: string }): Promise<void> =>
+    (data: { organizationId: string; memberIdOrEmail: string }): Promise<void> =>
       client.removeMember(data),
     [client],
   );

@@ -41,6 +41,9 @@ import {
   // entry per app, chained on `AppComponentSchema`.
   checkAiChatNavParams,
   checkAppSingleAiChatEntry,
+  // RAW for the same reason: the spec's own `renamedFrom` rules for a navigation
+  // group, chained on `AppComponentSchema` below (objectstack#39053).
+  checkAppNavGroupRenamedFrom,
 } from '@objectstack/spec/ui';
 import {
   EvaluatedExpressionInputSchema as SpecEvaluatedExpressionInputSchema,
@@ -279,6 +282,14 @@ const NavigationItemObject = z.looseObject({
   // below still refuses an empty STRING — the one stated divergence.
   label: stripImportedDefaults(SpecI18nLabelSchema).optional().describe("Display label: a plain string, or an inline locale map ({ en, 'zh-CN' }) rendered in the viewer's locale. Optional: absent ⇒ the entry inherits its target's current label at render time (view, else object / dashboard, else the target's machine name); present ⇒ rendered as authored. Never an empty string"),
   icon: z.string().optional().describe('Icon name (Lucide)'),
+  // Declared for the reason `runAction` is (objectstack#4115): this schema
+  // strips unknown keys, so an entry's search aliases would have validated
+  // clean here and been thrown away. Spec: the nav base's `keywords`
+  // (objectstack#39052), read by the command palette (objectstack#39055);
+  // nothing in objectui reads it yet. The spec's accept set, restated (each
+  // trimmed, non-empty, at most 60 characters; at most 20), so `objectui
+  // validate` refuses what the platform's save door refuses.
+  keywords: z.array(z.string().max(60).regex(/^\S(?:.*\S)?$/u)).max(20).optional().describe('Search aliases: other words a person may type to find this entry, such as its old name after a rename (spec field name)'),
 
   // Type-specific target fields
   objectName: z.string().optional().describe('Target object name (type: object)'),
@@ -334,6 +345,12 @@ const NavigationItemObject = z.looseObject({
   expanded: z.boolean().optional().describe('Group default expanded state (spec field name)'),
   /** @deprecated legacy objectui spelling of `expanded`; the renderer honours either. */
   defaultOpen: z.boolean().optional().describe('Group default expanded state (legacy alias of `expanded`)'),
+  // Declared for the reason `runAction` is (objectstack#4115): this schema
+  // strips unknown keys, so a group's `renamedFrom` would have validated clean
+  // here and been thrown away. Spec: `GroupNavItemSchema.renamedFrom`
+  // (objectstack#39053) — the retired group ids a group took over, read by the
+  // server's navigation-contribution fold; the console draws nothing from it.
+  renamedFrom: z.array(z.string()).optional().describe("Retired group ids this group took over (type: group): a navigation contribution still naming one lands here (spec field name)"),
   pinned: z.boolean().optional().describe('Pinned item'),
   order: z.number().optional().describe('Sort order weight'),
 }).superRefine((item, ctx) => {
@@ -826,7 +843,12 @@ export const AppComponentSchema = BaseSchema.extend(SpecAppFields.shape).extend(
   .superRefine(checkAppLandingItems)
   // The spec's own at-most-one-`ai:chat`-entry check, over the same `navigation`
   // and `areas[].navigation` this node carries.
-  .superRefine(checkAppSingleAiChatEntry);
+  .superRefine(checkAppSingleAiChatEntry)
+  // The spec's own `renamedFrom` rules (objectstack#39053), over the same
+  // `navigation` and `areas[].navigation` this node carries: an entry is not the
+  // group's own id, does not repeat, names no live id, is claimed by one group,
+  // and sits on no group inside `areas`.
+  .superRefine(checkAppNavGroupRenamedFrom);
 
 /**
  * objectui#11440 — ONE refusal string for both content channels of

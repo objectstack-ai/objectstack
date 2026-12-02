@@ -167,6 +167,32 @@ export interface StoredMigrationRow {
   todos: StoredMigrationTodo[];
   /** Why a `skipped` / `failed` row was not rewritten. Absent otherwise. */
   reason?: string;
+  /**
+   * The runtime serves this row marked invalid — see {@link StoredServedInvalid}.
+   * Absent when it serves it valid. Orthogonal to `outcome`, and every row that
+   * carries it flips {@link storedMigrationClean}.
+   */
+  servedInvalid?: StoredServedInvalid;
+}
+
+/**
+ * The runtime's own verdict that it serves a stored row INVALID: the body the
+ * boot hydration registers for the row (`convertStoredItem`: the conversion
+ * chain, then the page `type` default) fails the type's current spec schema
+ * under `computeMetadataDiagnostics` — the check behind the boot's
+ * `[metadata_spec_invalid]` line and the reads' `_diagnostics` badge. One
+ * predicate: the pass asks that function, never a rule of its own.
+ *
+ * Judged on every row whose body the pass reads. Rows it reports before the
+ * read — a non-canonical stored `type`, an organization-scoped row — and a row
+ * the chain yields no item of are not judged: the runtime serves none of them
+ * on that type. On an apply run a rewritten row is judged as rewritten.
+ */
+export interface StoredServedInvalid {
+  /** Where the schema refuses the body, e.g. `list.bulkActions` (`''` for the root). */
+  path: string;
+  /** The schema's own message for that site. */
+  message: string;
 }
 
 /**
@@ -225,6 +251,12 @@ export interface StoredMigrationReport {
   rewritten: number;
   skipped: number;
   failed: number;
+  /**
+   * Rows the runtime serves invalid ({@link StoredServedInvalid}), whatever
+   * their outcome. Each is listed in {@link rows} with its verdict, and any one
+   * makes the run not clean ({@link storedMigrationClean}).
+   */
+  servedInvalid: number;
   /** Every row that is not `canonical`, in scan order. */
   rows: StoredMigrationRow[];
   /**
@@ -318,6 +350,16 @@ export interface StoredViewAllFieldsReview {
  * that also converts something stays `pending` / `rewritten` / `failed` exactly
  * as it would without them.
  *
+ * ⛔ Except a row the runtime serves INVALID ({@link StoredServedInvalid}),
+ * whatever its outcome or skip class: a green run over a row the runtime then
+ * serves invalid is a false green on the upgrade path, so every such row makes
+ * the run not clean, and its line names the row and the fix. That holds for a
+ * row this pass has no lever for too (a TODO only a hand rewrite clears): the
+ * row is fixed by hand, and the next run is clean. A deployment holding an
+ * unrelated invalid stored row therefore goes non-green until that row is
+ * fixed. The skip classes above keep their meaning for rows the runtime
+ * serves valid.
+ *
  * The decision review list ({@link StoredMigrationReport.decisionModeReview})
  * is not a skip class and never moves this verdict either: a row it names is ON
  * protocol — by ruling it takes the protocol-18 meaning as stored — so there is
@@ -326,7 +368,9 @@ export interface StoredViewAllFieldsReview {
  * whose rows take the protocol-19 meaning as stored.
  */
 export function storedMigrationClean(report: StoredMigrationReport): boolean {
-  return report.pending === 0 && report.failed === 0;
+  // `?? 0`: a report from a protocol older than the field (the CLI reads the
+  // project stack's protocol, which can be an older release) judged no row.
+  return report.pending === 0 && report.failed === 0 && (report.servedInvalid ?? 0) === 0;
 }
 
 /**
@@ -525,6 +569,24 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
     }
   }
 
+  // A row the runtime serves invalid, whatever its outcome above: one line
+  // each, naming the row by id, the site and the fix, because it is what keeps
+  // the run from being clean (`storedMigrationClean`).
+  const invalid = report.rows.filter((r) => r.servedInvalid !== undefined);
+  if (invalid.length > 0) {
+    lines.push(
+      `✗ ${invalid.length} row(s) are served INVALID by the runtime on protocol ${report.protocol} ` +
+        '(it registers them marked invalid and its reads badge them with _diagnostics):',
+    );
+    for (const row of invalid) {
+      const verdict = row.servedInvalid!;
+      lines.push(
+        `  • ${row.type}/${row.name} ${describeScope(row)} id=${row.id} — ${verdict.path || '(root)'}: ${verdict.message}`,
+      );
+      lines.push(`      fix: ${servedInvalidFix(report, row)}`);
+    }
+  }
+
   const withTodos = report.rows.filter((r) => r.todos.length > 0);
   if (withTodos.length > 0) {
     const sites = withTodos.reduce((sum, r) => sum + r.todos.length, 0);
@@ -591,7 +653,7 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
         'a deployment that has never authored metadata looks like, and also what running ' +
         'from the wrong project root looks like — check the database named above.',
     );
-  } else if (converting.length === 0 && failed.length === 0 && withTodos.length === 0) {
+  } else if (converting.length === 0 && failed.length === 0 && withTodos.length === 0 && invalid.length === 0) {
     // Not printed beside a TODO: a site left as stored is exactly a row that is
     // NOT on protocol, and the line would contradict the list above it.
     lines.push(
@@ -600,6 +662,18 @@ export function formatStoredMigrationReport(report: StoredMigrationReport): stri
     );
   }
   return lines;
+}
+
+/** The way out for one row the runtime serves invalid, by what the pass did with it. */
+function servedInvalidFix(report: StoredMigrationReport, row: StoredMigrationRow): string {
+  if (row.outcome === 'pending') {
+    return 'run this pass with --apply, which rewrites the row; the rewrite is what the runtime then serves.';
+  }
+  const where = `the row (sys_metadata id ${row.id})`;
+  const todo = row.todos.length > 0 ? ' Each TODO line under the row above names the hand rewrite.' : '';
+  return `correct ${where} at the site named and save it again — in Studio, or with PUT /api/v1/meta/${row.type}/${row.name} ` +
+    `carrying the corrected body — or delete it by name through the metadata API once nothing needs it.${todo} ` +
+    `Re-run this pass to confirm (protocol ${report.protocol}).`;
 }
 
 /** A row's TODOs, nested under its line the way its notices are. */

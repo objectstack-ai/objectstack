@@ -136,7 +136,9 @@ describe('AuditPlugin — one Setup audit entry (#23890)', () => {
 
     const audit = all.filter(isAuditSurface);
     expect(audit.map((i) => i.id)).toEqual(['nav_audit_logs']);
-    expect(audit[0]).toMatchObject({ type: 'component', componentRef: 'audit:log', group: 'group_diagnostics' });
+    // Served under `group_audit_data`, which took the contribution's
+    // `group_diagnostics` over through `renamedFrom` (#39053).
+    expect(audit[0]).toMatchObject({ type: 'component', componentRef: 'audit:log', group: 'group_audit_data' });
     // The page's former id is not served beside it.
     expect(all.map((i) => i.id)).not.toContain('nav_audit_log_browser');
   });

@@ -60,7 +60,9 @@ import { invitationVerifyEmailPromptPath, isAcceptNeedsVerifiedEmail } from '../
 import {
   findDeclaredApiAction,
   isSameOriginApiTarget,
+  isAttachmentAnswer,
   readApiActionDoorSuccess,
+  saveAttachmentAnswer,
   sendApiActionThroughDoor,
 } from '../utils/apiActionDoor.js';
 import { createConsoleServerActionHandler } from '../utils/consoleServerAction.js';
@@ -623,6 +625,15 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
           let body: any = null;
           try { body = await res.json(); } catch { /* response body not JSON */ }
           return refused(res, body);
+        }
+        // objectstack#38894 — a target that answers a file as an attachment
+        // (a print route's PDF) is saved as a download, the way the action
+        // door's relayed file is: reading it as JSON reported a success with
+        // no file.
+        if (isAttachmentAnswer(res)) {
+          await saveAttachmentAnswer(res);
+          if (action.refreshAfter !== false) refresh();
+          return { success: true, reload: action.refreshAfter !== false };
         }
         const json = await res.json().catch(() => ({}));
         // A business rejection can arrive as HTTP 200 with `success: false`

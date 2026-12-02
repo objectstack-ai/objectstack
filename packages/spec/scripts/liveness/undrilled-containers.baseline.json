@@ -91,7 +91,6 @@
     "form/groups",
     "form/sections",
     "form/sharing",
-    "form/subforms",
     "hook/retryPolicy",
     "job/retryPolicy",
     "manifest/contributes.kinds",

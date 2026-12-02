@@ -877,13 +877,22 @@ describe('[#20951] validateFieldConsumers — a child collection credits its chi
       });
     });
 
-    it('[ADR-0159 D7] the fixture is a `form` item the spec accepts, every child-collection key included', () => {
+    // [ADR-0049] Protocol 19 retired a form's `subforms`: the `forms:` door
+    // refuses the key whole, at `subforms`, whatever its entries carry. The
+    // suites here hand the rule that entry on unparsed input, where its key
+    // walk reads `subforms` by name; without the key the item is one the spec
+    // accepts, so the rest of the fixture is still a form the door takes.
+    it('[ADR-0159 D7] the fixture is a `form` item: the spec refuses its `subforms`, and accepts the item without it', () => {
       const laidOut = formItems('inv', {
         form: { type: 'simple', data, subforms: [entry({ amountField: 'line_total', totalField: 'total', relationshipField: 'link' })] },
       });
       const [item] = laidOut.forms as AnyRec[];
       const parsed = FormSchema.safeParse(item);
-      expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues.map((issue) => issue.path.join('.'))).toEqual(['subforms']);
+      const { subforms: _retired, ...withoutTheKey } = item;
+      const accepted = FormSchema.safeParse(withoutTheKey);
+      expect(accepted.success, JSON.stringify(accepted.error?.issues)).toBe(true);
     });
 
     it("`amountField` credits the CHILD's field, `totalField` the PARENT's — each same-named counterpart stays reported", () => {

@@ -85,6 +85,7 @@ export interface RunHost {
     readonly nextRunId: AutomationEngine['nextRunId'];
     readonly noteRunStarted: AutomationEngine['noteRunStarted'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
     readonly recordLog: AutomationEngine['recordLog'];
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
     readonly resolveFlowKey: AutomationEngine['resolveFlowKey'];
@@ -185,7 +186,7 @@ export class RunFacet {
      * [#31696] {@link execute} for the flow filed under the slot key
      * `flowName`, already resolved. Every record of the run is keyed by it.
      */
-    static async executeKey(this: Pick<RunHost, 'activeRecordFlows' | 'describeDisabledFlow' | 'evaluateCondition' | 'executeNode' | 'failRunBeforeFirstNode' | 'finishRefusedRun' | 'flowChecksumOf' | 'flowSlotPackage' | 'flows' | 'isFlowEnabled' | 'logger' | 'nextRunId' | 'noteRunStarted' | 'persistSuspendedRun' | 'recordLog' | 'renderFlowTerminalMessage' | 'resolveRunContext' | 'retryExecution' | 'seedRunVariables' | 'validateNodeInputSchemas' | 'warnIfNodeTypeVocabularyNeverSealed'>, flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
+    static async executeKey(this: Pick<RunHost, 'activeRecordFlows' | 'describeDisabledFlow' | 'evaluateCondition' | 'executeNode' | 'failRunBeforeFirstNode' | 'finishRefusedRun' | 'flowChecksumOf' | 'flowSlotPackage' | 'flows' | 'isFlowEnabled' | 'logger' | 'nextRunId' | 'noteRunStarted' | 'persistSuspendedRun' | 'recordLog' | 'renderFlowTerminalMessage' | 'resolveRunContext' | 'retryExecution' | 'seedRunVariables' | 'validateNodeInputSchemas' | 'warnIfNodeTypeVocabularyNeverSealed' | 'watchLateBranches'>, flowName: string, context: AutomationContext | undefined, startTime: number): Promise<AutomationResult> {
         const flow = this.flows.get(flowName);
         // [#31696] Read with the flow, before any await: the slot's key can
         // move while the run is in flight, its package cannot.
@@ -610,6 +611,9 @@ export class RunFacet {
                     steps,
                     variables: variablesSnapshot,
                 }, context);
+                // [#38876] Stored first; a branch still running beside the
+                // pause is judged as it settles, never waited on here.
+                void this.watchLateBranches(runId, err);
                 return {
                     success: true,
                     status: 'paused',

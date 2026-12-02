@@ -3315,6 +3315,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "En cola",
           sent: "Enviado",
+          logged: "Solo registrado (no entregado)",
           failed: "Fallido"
         }
       },

@@ -3315,6 +3315,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "في قائمة الانتظار",
           sent: "مُرسَل",
+          logged: "مُسجَّل فقط (لم يُسلَّم)",
           failed: "فشل"
         }
       },

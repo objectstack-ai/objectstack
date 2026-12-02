@@ -43,15 +43,27 @@ import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupa
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
 import { checkProtocolCompat, type ProtocolHandshakeManifest } from '@objectstack/metadata-core';
 import {
+  RANGE_ENTRY_ID,
   planAuthoredSourceWrite,
   restoreAuthoredSources,
   verifyAuthoredSourceWrite,
   writeAuthoredSources,
   type AuthoredSourceWritePlan,
+  type CodemodRefusal,
+  type CodemodRefusalKind,
   type RangeOutcome,
   type RangeRewrite,
+  type WritePair,
   type WriteVerification,
 } from '../../utils/authored-source-codemod.js';
+import {
+  accessMatrixDrift,
+  accessMatrixDriftJson,
+  accessMatrixDriftSubject,
+  printAccessMatrixDrift,
+  type AccessMatrixDrift,
+  type AccessMatrixDriftSubject,
+} from '../../utils/migrate-access-matrix-drift.js';
 
 async function confirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false; // non-interactive → require --yes
@@ -585,9 +597,11 @@ export type MigrationRefusal = Parameters<typeof formatZodIssue>[0];
 export interface WriteOutcome {
   plan: AuthoredSourceWritePlan;
   /**
-   * `written` — the plan's files were written and the re-run agreed with it;
-   * `restored` — they were written, the re-run disagreed, and every one was
-   * put back; `unwritten` — writing was refused before any file changed.
+   * `written` — the plan's files were written and the re-run agreed with it
+   * (units an earlier re-run disagreed with are on `manual` as `unverified`,
+   * #38922); `restored` — they were written, the re-run disagreed in a way no
+   * written unit could be tied to, and every one was put back; `unwritten` —
+   * writing was refused before any file changed.
    * A plan with no file to write is `written` with an empty `rewrites`.
    */
   status: 'written' | 'restored' | 'unwritten';
@@ -595,6 +609,48 @@ export interface WriteOutcome {
   verification?: WriteVerification;
   /** Why the write was refused or undone. */
   error?: string;
+}
+
+/**
+ * The written entries a re-check over the written sources disagreed with, by
+ * `path (conversionId)`, each with the refusal it is left with (#38922): an
+ * entry the re-run still converts, and every written entry of a conversion
+ * one of whose left entries the re-run no longer converts (the write of that
+ * conversion's other sites took away what produced it). Empty when the
+ * disagreement names no written entry.
+ */
+export function disagreeingUnits(plan: AuthoredSourceWritePlan, verification: WriteVerification): Map<string, CodemodRefusal> {
+  const key = (a: { path: string; conversionId: string }) => `${a.path} (${a.conversionId})`;
+  const written = [...plan.written.map((w) => w.application), ...(plan.range?.status === 'written' ? [rangeEntry(plan.range)] : [])];
+  const out = new Map<string, CodemodRefusal>();
+  const still = new Set(verification.stillApplied);
+  for (const a of written) {
+    if (!still.has(key(a))) continue;
+    out.set(key(a), {
+      kind: 'unverified',
+      reason: 'it was written, and re-running the chain over the written sources still converted it, so its edits were put back',
+    });
+  }
+  const gone = verification.vanished.flatMap((k) => {
+    const left = [...plan.manual.map((m) => m.application), ...(plan.range?.status === 'manual' ? [rangeEntry(plan.range)] : [])];
+    return left.filter((a) => key(a) === k);
+  });
+  for (const v of gone) {
+    for (const a of written) {
+      if (a.conversionId !== v.conversionId || out.has(key(a))) continue;
+      out.set(key(a), {
+        kind: 'unverified',
+        reason: `it was written, and re-running the chain over the written sources no longer converted \`${v.path}\`, `
+          + 'which this write left by hand, so its edits were put back',
+      });
+    }
+  }
+  return out;
+}
+
+/** The declared range as the planner lists it among the chain's entries (`rangeApplication` in the codemod). */
+function rangeEntry(range: RangeOutcome): { path: string; conversionId: string } {
+  return { path: range.rewrite.path, conversionId: RANGE_ENTRY_ID };
 }
 
 /** The `--json` face of a {@link WriteOutcome}. */
@@ -625,7 +681,104 @@ export function writeOutcomeJson(outcome: WriteOutcome) {
     ...(plan.range ? { range: rangeOutcomeJson(plan.range) } : {}),
     ...(outcome.verification ? { verification: outcome.verification } : {}),
     ...(outcome.error ? { error: outcome.error } : {}),
+    // The pairs left whole (#38922), only when the plan held one. Each site is
+    // also on `manual`; here they are grouped as the one change they are.
+    ...(plan.pairs ? { pairs: plan.pairs.map((p) => ({ sites: p.sites.map(pairSiteJson), files: pairFiles(plan, p) })) } : {}),
   };
+}
+
+/** The `--json` face of one site of a {@link WritePair}. */
+function pairSiteJson(site: WritePair['sites'][number]) {
+  return {
+    conversionId: site.application.conversionId,
+    path: site.application.path,
+    ...(site.at ? { file: site.at.file, line: site.at.line } : {}),
+    ...(site.refusal ? { kind: site.refusal.kind, reason: site.refusal.reason } : {}),
+  };
+}
+
+/** The files a pair's sites are in: where each would be written, and where a held one is found. */
+function pairFiles(plan: AuthoredSourceWritePlan, pair: WritePair): string[] {
+  const files = pair.sites.flatMap((site) => {
+    if (site.at) return [site.at.file];
+    const found = plan.manual.find((m) => m.application === site.application)?.found;
+    return found ? [found.file] : [];
+  });
+  return [...new Set(files)].sort();
+}
+
+/** Whether a `--write` left any mechanical change, or the declared range, for the author. */
+export function leftByHand(outcome: WriteOutcome): boolean {
+  return outcome.plan.manual.length > 0 || outcome.plan.range?.status === 'manual';
+}
+
+/** Why a site was left, as the first line of a partial write counts it: one noun phrase per refusal kind. */
+const LEFT_BECAUSE: Readonly<Record<CodemodRefusalKind, string>> = {
+  computed: 'a value computed, not written as a literal',
+  helper: 'a value built by a helper call --write does not follow',
+  spread: 'a key a spread supplies or may override',
+  shared: 'a literal something else also references',
+  'outside-project': 'a site outside the project',
+  mismatch: 'a literal that does not match the loaded value',
+  injected: 'a key the loader supplied, not the literal',
+  unspellable: 'a value no literal can spell',
+  layout: 'an edit that would touch bytes outside its site',
+  unattributed: 'no edit tied to the site',
+  entangled: 'a linked site that was refused',
+  unverified: 'the re-run over the written sources disagreeing with it',
+};
+
+/**
+ * What a partial write's first line says was left, and why (#38922): the
+ * pairs left whole first, then the rest by what built them or by refusal kind,
+ * in first-seen order, each with its count.
+ */
+function leftBecause(plan: AuthoredSourceWritePlan): string {
+  const inPair = new Set((plan.pairs ?? []).flatMap((p) => p.sites.map((s) => s.application)));
+  const causes = new Map<string, number>();
+  const count = (cause: string) => causes.set(cause, (causes.get(cause) ?? 0) + 1);
+  const paired = plan.manual.filter((m) => inPair.has(m.application)).length;
+  if (paired > 0) {
+    causes.set(`${plan.pairs!.length} pair(s) written together or not at all, each with a site that cannot be written`, paired);
+  }
+  for (const m of plan.manual) {
+    if (inPair.has(m.application)) continue;
+    count(m.refusal.builder !== undefined
+      ? `a value built by \`${m.refusal.builder}\`, which --write cannot follow to the sources`
+      : LEFT_BECAUSE[m.refusal.kind]);
+  }
+  return [...causes].map(([cause, n]) => `${cause} (${n})`).join('; ');
+}
+
+/**
+ * The pairs left whole (#38922): each site with where it would be written, or
+ * why it cannot be, and the files the pair is in.
+ */
+function printPairs(plan: AuthoredSourceWritePlan): void {
+  const pairs = plan.pairs ?? [];
+  if (pairs.length === 0) return;
+  console.log(chalk.bold(chalk.yellow(
+    `  ${pairs.length} pair(s) left whole — re-running the chain shows each pair's sites are one change, written `
+    + 'together or not at all, and a site of it cannot be written:',
+  )));
+  for (const pair of pairs) {
+    const shown = new Set<string>();
+    let first = true;
+    for (const site of pair.sites) {
+      const a = site.application;
+      const key = `${a.path} (${a.conversionId})`;
+      if (shown.has(key)) continue;
+      shown.add(key);
+      const names = site.items ? ` (where ${site.items.map((i) => `${i.at} is \`${i.name}\``).join(', ')})` : '';
+      const where = site.at
+        ? `${site.at.file}:${site.at.line}`
+        : `not written [${site.refusal?.kind ?? 'entangled'}]: ${site.refusal?.reason ?? ''}`;
+      console.log(`    ${first ? chalk.yellow('•') : ' '} ${a.path}${chalk.dim(names)} ${chalk.dim(`(${a.conversionId})`)} → ${chalk.dim(where)}`);
+      first = false;
+    }
+    console.log(chalk.dim(`      files: ${pairFiles(plan, pair).join(', ')}`));
+  }
+  console.log('');
 }
 
 /** The `--json` face of a {@link RangeOutcome}. */
@@ -634,6 +787,20 @@ function rangeOutcomeJson(range: RangeOutcome) {
   return range.status === 'written'
     ? { status: range.status, path, from, to, file: range.file, line: range.line }
     : { status: range.status, path, from, to, kind: range.refusal.kind, reason: range.refusal.reason };
+}
+
+/**
+ * The `--write` group's first line when none of the chain's edits was written:
+ * `0 of N … written`, then what the stack is built by — the distinct calls the
+ * walk could not follow, in first-seen order (each site below still names its
+ * own) — or, when no such call blocked it, that none was traced to a literal.
+ */
+function noneWrittenLine(plan: AuthoredSourceWritePlan, appliedCount: number): string {
+  const builders = [...new Set(plan.manual.flatMap((m) => (m.refusal.builder !== undefined ? [m.refusal.builder] : [])))];
+  const cause = builders.length > 0
+    ? `your stack is built by ${builders.map((b) => `\`${b}\``).join(', ')}, which --write cannot follow to the sources`
+    : 'none of them could be traced to one literal in a project file';
+  return `0 of ${appliedCount} mechanical change(s) written — ${cause}; apply these by hand (each one's file and line, where found, is listed below):`;
 }
 
 /**
@@ -666,11 +833,18 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     // #22219: a stack with nothing to convert still owes the range its refusal names.
     printInfo('--write: the chain made no mechanical change here; the declared protocol range is the one edit it owes.');
     console.log('');
+  } else if (plan.written.length === 0) {
+    // Nothing of the chain's was written: the first line of the group says so,
+    // and what the stack is built by, so no "Applied" above it reads as done.
+    console.log(chalk.bold(chalk.yellow(`  ${noneWrittenLine(plan, appliedCount)}`)));
+    console.log('');
   } else {
     // The files holding the chain's edits; a file holding only the range is the range group's.
     const chainFiles = plan.rewrites.filter((r) => plan.written.some((w) => w.file === r.file));
+    // A partial write says so on its first line, and what it left and why (#38922).
+    const left = plan.manual.length > 0 ? `; ${plan.manual.length} left because of ${leftBecause(plan)}, listed below` : '';
     console.log(chalk.bold(
-      `  Wrote ${plan.written.length} of ${appliedCount} mechanical change(s) into ${chainFiles.length} file(s):`,
+      `  Wrote ${plan.written.length} of ${appliedCount} mechanical change(s) into ${chainFiles.length} file(s)${left}:`,
     ));
     for (const r of chainFiles) {
       console.log(`    ${chalk.white(r.file)}`);
@@ -681,6 +855,7 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     console.log('');
   }
   if (plan.range) printRangeOutcome(plan.range);
+  printPairs(plan);
   if (plan.manual.length > 0) {
     console.log(chalk.bold(chalk.yellow(`  ${plan.manual.length} mechanical change(s) left for you to apply by hand:`)));
     for (const m of plan.manual) {
@@ -689,6 +864,12 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
       // The path names its items by position; the line names them as the author does.
       if (m.items) console.log(chalk.dim(`        where ${m.items.map((i) => `${i.at} is \`${i.name}\``).join(', ')}`));
       console.log(chalk.dim(`        not written [${m.refusal.kind}]: ${m.refusal.reason}`));
+      if (m.found) {
+        console.log(chalk.dim(
+          `        found at ${m.found.file}:${m.found.line} — the one project literal whose content matches this site; `
+          + 'edit it there (matched by content, not traced, so --write leaves it)',
+        ));
+      }
     }
     console.log('');
   }
@@ -875,6 +1056,8 @@ export interface MigrationReport {
   elapsed: string;
   /** The per-site edits the protocol-19 form move left ({@link formMoveSites}); absent or empty when none. */
   formMoveSites?: readonly FormMoveSite[];
+  /** The committed access matrix's drift `os build` will report, and whose sources it is about; absent when none. */
+  accessMatrix?: { drift: AccessMatrixDrift; subject: AccessMatrixDriftSubject };
 }
 
 /**
@@ -954,10 +1137,18 @@ function judgesByConversion(todos: readonly MigrationTodo[]): ReadonlyMap<string
  * headline, not the entry: ③ still prints that entry in full, in its place, so
  * its `why` and `verify` are found there by the same headline, and ③'s count
  * and lines do not change (ADR-0087 D3, "never silence").
+ *
+ * The header says what the edits ARE to the author's files, never "Applied":
+ * the chain made them in memory, a dry run writes no source, and a `--write`
+ * run may write none of them (⑤ says how many it wrote). Read as done, the
+ * word sent authors straight back to a build that refused the same keys.
  */
-function printAppliedEdits(result: MigrationChainResult): void {
+function printAppliedEdits(result: MigrationChainResult, writing: boolean): void {
   const judges = judgesByConversion(listedTodos(result.todos, result.absentTodos));
-  console.log(chalk.bold(`  Applied ${result.applied.length} mechanical change(s):`));
+  const n = result.applied.length;
+  console.log(chalk.bold(writing
+    ? `  ${n} mechanical change(s) to apply (what --write wrote is reported below):`
+    : `  Would apply ${n} mechanical change(s) (a dry run: no source is written without --write):`));
   let run = 0;
   for (const [i, a] of result.applied.entries()) {
     console.log(`    • ${a.path}: ${chalk.red(a.from)} → ${chalk.green(a.to)} ${chalk.dim(`(${a.conversionId})`)}`);
@@ -1033,7 +1224,8 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
  *
  *  ① the VERDICT and the REFUSALS — whether the migrated stack parses and, when
  *    it does not, every refusal left after the chain: what still blocks it;
- *  ② the APPLIED mechanical edits — the diff the chain has already made, with
+ *  ② the MECHANICAL edits — the diff the chain made in memory, headed as
+ *    edits still to apply to the sources, with
  *    the semantic entry that judges an edit printed beside it, marked review
  *    (see {@link printAppliedEdits});
  *  ③ the SEMANTIC notices — every semantic entry of every hop crossed that the
@@ -1095,6 +1287,7 @@ export function printMigrationReport(report: MigrationReport): void {
     console.log('');
     if (report.out) writeStackSnapshot(report.out, result.stack);
     printWriteGroup(report, 0);
+    printAccessMatrixDrift(report.accessMatrix?.drift, report.accessMatrix?.subject ?? 'unedited');
     printPendingDataMigrations(report.dataMigrations);
     // Returning is safe only because ① has already printed: the schema verdict
     // is the one line that can contradict a "nothing to do" answer, and
@@ -1105,7 +1298,7 @@ export function printMigrationReport(report: MigrationReport): void {
   }
 
   // ② The mechanical rewrites (auto-applied), a judged edit's judge beside it.
-  if (result.applied.length > 0) printAppliedEdits(result);
+  if (result.applied.length > 0) printAppliedEdits(result, report.write !== undefined);
   // ②b The sites the protocol-19 form move left in place or owes an edit.
   printFormMoveSites(report.formMoveSites ?? []);
 
@@ -1139,6 +1332,9 @@ export function printMigrationReport(report: MigrationReport): void {
   // ⑤ `--write`: the mechanical changes written into the sources, and the rest;
   // or, on a dry run, the declared-range edit `--write` would make (#22219).
   printWriteGroup(report, result.applied.length);
+
+  // ⑥ The committed access matrix the migrated stack no longer matches, and the step `os build` needs.
+  printAccessMatrixDrift(report.accessMatrix?.drift, report.accessMatrix?.subject ?? 'unedited');
 
   printPendingDataMigrations(report.dataMigrations);
 }
@@ -1391,6 +1587,12 @@ export default class MigrateMeta extends Command {
           })
         : undefined;
 
+      // The drift `os build` reports over the migrated stack against the
+      // committed `access-matrix.json` (ADR-0090 D6): named with its step, never
+      // written (D7), and no failure of this command.
+      const matrixDrift = accessMatrixDrift(
+        absolutePath, (parsed.success ? parsed.data : result.stack) as Record<string, unknown>);
+
       if (flags.json) {
         const replayedNothing = readReplayedNothing(normalized, result);
         await emitJson({
@@ -1436,10 +1638,13 @@ export default class MigrateMeta extends Command {
               dataMigrations,
               // Only with `--write`: without it the payload is what it always was.
               ...(write ? { write: writeOutcomeJson(write) } : {}),
+              // Only when the committed access matrix drifts: without one the payload is what it always was.
+              ...(matrixDrift ? { accessMatrixDrift: accessMatrixDriftJson(matrixDrift) } : {}),
               duration: timer.elapsed(),
             });
         if (flags.out) writeFileSync(resolve(flags.out), JSON.stringify(result.stack, null, 2));
-        if (write && write.status !== 'written') this.exit(1);
+        // A write refused or undone, or one that left a change by hand, is a failed run (#38922).
+        if (write && (write.status !== 'written' || leftByHand(write))) this.exit(1);
         return;
       }
 
@@ -1471,9 +1676,20 @@ export default class MigrateMeta extends Command {
         ...(range ? { range } : {}),
         elapsed: timer.display(),
         formMoveSites: formSites,
+        ...(matrixDrift
+          ? {
+              accessMatrix: {
+                drift: matrixDrift,
+                subject: accessMatrixDriftSubject(
+                  result.applied.length,
+                  write && (write.status === 'written' && !leftByHand(write) ? 'complete' : 'partial')),
+              },
+            }
+          : {}),
       });
-      // A write refused or undone is a failed run, reported above.
-      if (write && write.status !== 'written') this.exit(1);
+      // A write refused or undone, or one that left a change by hand, is a
+      // failed run, reported above: what it did write stays written (#38922).
+      if (write && (write.status !== 'written' || leftByHand(write))) this.exit(1);
     } catch (error: any) {
       if (isExitSignal(error)) throw error;
       if (error instanceof MigrationFloorError) {
@@ -1499,10 +1715,11 @@ export default class MigrateMeta extends Command {
 
   /**
    * `--write`: plan the source edits, write them, re-run the chain over the
-   * written sources, and restore every file when the re-run disagrees with
-   * the plan (#9591). The declared protocol range rides the same plan, write
-   * and re-check (#22219). Writes nothing when neither the chain nor the range
-   * owes an edit.
+   * written sources (#9591), and when the re-run disagrees with the plan, put
+   * back only the units it disagrees with and write the rest again (#38922);
+   * a disagreement no written unit can be tied to restores every file. The
+   * declared protocol range rides the same plan, write and re-check (#22219).
+   * Writes nothing when neither the chain nor the range owes an edit.
    */
   private async writeSources(input: {
     configArg: string | undefined;
@@ -1518,55 +1735,68 @@ export default class MigrateMeta extends Command {
     if (!input.json && (result.applied.length > 0 || input.range)) {
       printStep('Writing the mechanical changes into the authored sources…');
     }
-    const plan = await planAuthoredSourceWrite({
-      configPath: input.configPath,
-      config: input.config,
-      namedExports: input.namedExports,
-      normalized: input.normalized,
-      migrated: result.stack,
-      applied: result.applied,
-      ...(input.range ? { range: input.range } : {}),
-    });
-    if (plan.rewrites.length === 0) return { plan, status: 'written' };
-    try {
-      writeAuthoredSources(plan);
-    } catch (error: any) {
-      return { plan, status: 'unwritten', error: error.message || String(error) };
-    }
+    // Units the re-check over written sources disagreed with, left on the next plan (#38922).
+    const hold = new Map<string, CodemodRefusal>();
+    for (;;) {
+      const plan = await planAuthoredSourceWrite({
+        configPath: input.configPath,
+        config: input.config,
+        namedExports: input.namedExports,
+        normalized: input.normalized,
+        migrated: result.stack,
+        applied: result.applied,
+        ...(input.range ? { range: input.range } : {}),
+        // The re-check, asked in memory per unit before anything is written:
+        // a pair whose written half would not match the report is held whole.
+        rerun: (stack) => applyMetaMigrationsToPackages(stack, result.fromMajor, result.toMajor).applied,
+        ...(hold.size > 0 ? { hold } : {}),
+      });
+      if (plan.rewrites.length === 0) return { plan, status: 'written' };
+      try {
+        writeAuthoredSources(plan);
+      } catch (error: any) {
+        return { plan, status: 'unwritten', error: error.message || String(error) };
+      }
 
-    let verification: WriteVerification;
-    // The re-load hands the remaining refused artifacts through the
-    // authored-source shim again, and it would announce each of them a second
-    // time; the first load already said so, and the verdict below is the one
-    // thing this load is for.
-    const warn = console.warn;
-    console.warn = () => {};
-    try {
-      const reloaded = await loadConfig(input.configArg, { authoredSource: true });
-      const rerunInput = normalizeStackInput(reloaded.config as Record<string, unknown>, { convert: false });
-      const rerun = applyMetaMigrationsToPackages(rerunInput, result.fromMajor, result.toMajor);
-      // The range the written sources still owe, judged as it was before the write.
-      const rerunRange = planProtocolRange(rerunInput, result.fromMajor, result.toMajor);
-      verification = verifyAuthoredSourceWrite(
-        plan,
-        rerun.applied,
-        rerunRange?.kind === 'rewrite' ? rerunRange.rewrite : undefined,
-      );
-    } catch (error: any) {
+      let verification: WriteVerification;
+      // The re-load hands the remaining refused artifacts through the
+      // authored-source shim again, and it would announce each of them a second
+      // time; the first load already said so, and the verdict below is the one
+      // thing this load is for.
+      const warn = console.warn;
+      console.warn = () => {};
+      try {
+        const reloaded = await loadConfig(input.configArg, { authoredSource: true });
+        const rerunInput = normalizeStackInput(reloaded.config as Record<string, unknown>, { convert: false });
+        const rerun = applyMetaMigrationsToPackages(rerunInput, result.fromMajor, result.toMajor);
+        // The range the written sources still owe, judged as it was before the write.
+        const rerunRange = planProtocolRange(rerunInput, result.fromMajor, result.toMajor);
+        verification = verifyAuthoredSourceWrite(
+          plan,
+          rerun.applied,
+          rerunRange?.kind === 'rewrite' ? rerunRange.rewrite : undefined,
+        );
+      } catch (error: any) {
+        restoreAuthoredSources(plan);
+        return { plan, status: 'restored', error: `the re-run over the written sources failed: ${error.message || String(error)}` };
+      } finally {
+        console.warn = warn;
+      }
+      if (verification.ok) return { plan, status: 'written', verification };
+
+      // Put back only what the re-run disagreed with, and write the rest again.
+      // A disagreement no written unit can be tied to puts back every file.
       restoreAuthoredSources(plan);
-      return { plan, status: 'restored', error: `the re-run over the written sources failed: ${error.message || String(error)}` };
-    } finally {
-      console.warn = warn;
+      const fresh = [...disagreeingUnits(plan, verification)].filter(([key]) => !hold.has(key));
+      if (fresh.length === 0) {
+        const parts = [
+          ...(verification.stillApplied.length > 0 ? [`still converted: ${verification.stillApplied.join(', ')}`] : []),
+          ...(verification.vanished.length > 0 ? [`no longer converted: ${verification.vanished.join(', ')}`] : []),
+        ];
+        return { plan, status: 'restored', verification, error: parts.join('; ') };
+      }
+      for (const [key, refusal] of fresh) hold.set(key, refusal);
     }
-    if (!verification.ok) {
-      restoreAuthoredSources(plan);
-      const parts = [
-        ...(verification.stillApplied.length > 0 ? [`still converted: ${verification.stillApplied.join(', ')}`] : []),
-        ...(verification.vanished.length > 0 ? [`no longer converted: ${verification.vanished.join(', ')}`] : []),
-      ];
-      return { plan, status: 'restored', verification, error: parts.join('; ') };
-    }
-    return { plan, status: 'written', verification };
   }
 
   /**
@@ -1741,6 +1971,7 @@ export default class MigrateMeta extends Command {
         rewritten: 0,
         skipped: 0,
         failed: 0,
+        servedInvalid: 0,
         rows: [],
         decisionModeReview: [],
         viewAllFieldsReview: [],
@@ -1810,10 +2041,21 @@ export default class MigrateMeta extends Command {
               : '')
             + '.',
           );
-        } else {
+        } else if (report.pending > 0) {
           printWarning(
             `${report.pending} row(s) carry a pre-protocol shape. They read canonically today (the chain `
             + 'runs on every load); re-run with --apply to persist it.',
+          );
+        }
+        // [#38923] Beside whichever line above: a row the runtime serves
+        // invalid is what a green run must never hide. The report lists each
+        // one with its id and fix; this line says it is why the run is red.
+        const servedInvalid = report.servedInvalid ?? 0;
+        if (servedInvalid > 0) {
+          printError(
+            `${servedInvalid} stored row(s) are served INVALID by the runtime on protocol ${report.protocol} — `
+            + 'each is listed above with its id, the site the schema refuses and its fix. The run is not clean '
+            + 'until each is fixed.',
           );
         }
       }

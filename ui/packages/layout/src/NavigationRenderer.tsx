@@ -84,6 +84,7 @@ import { AI_CHAT_COMPONENT_REF, resolveI18nLabel as resolveInlineI18nLabel } fro
 // Internal module, not re-exported by `index.ts` (objectui#11395). ⛔ Do not
 // re-export `byNavOrder` from this file: `index.ts` re-exports it whole.
 import { byNavOrder } from './navOrder';
+import { navGroupOpenStorageKey, useRememberedGroupOpen } from './navGroupOpenMemory';
 
 /**
  * The class this file's sidebar group labels carry so that, once the sidebar
@@ -514,6 +515,11 @@ export interface NavigationRendererProps {
    *
    * When omitted (or a referenced variable is missing), affected items
    * fall back to opening the list view so the link is still functional.
+   *
+   * `currentUserId` also scopes the groups' remembered open state: a user's
+   * own expand/collapse of a group is kept in the browser per user, per app
+   * (`basePath`) and per group (objectstack#39054). With no `currentUserId`
+   * nothing is remembered, and groups open by the route and their `expanded`.
    */
   templateContext?: NavTemplateContext;
 }
@@ -1442,14 +1448,18 @@ function ViewportMobileSource({ children }: { children: React.ReactNode }) {
  * A group row and the phone drawer's first-frame budget (below) both read it.
  */
 function groupOpensOnFirstView(item: NavigationItem, activeNavId: string | null): boolean {
-  if (item.type === 'group' && activeNavId) {
-    const visit = (nodes: NavigationItem[] | undefined): boolean =>
-      !!nodes?.some((node) => node.id === activeNavId || (node.type === 'group' && visit(node.children)));
-    if (visit(item.children)) return true;
-  }
+  if (groupHoldsActiveItem(item, activeNavId)) return true;
   if (typeof item.expanded === 'boolean') return item.expanded;
   if (typeof item.defaultOpen === 'boolean') return item.defaultOpen;
   return true;
+}
+
+/** Whether a group holds the active entry, at any depth (rule 1 above). */
+function groupHoldsActiveItem(item: NavigationItem, activeNavId: string | null): boolean {
+  if (item.type !== 'group' || !activeNavId) return false;
+  const visit = (nodes: NavigationItem[] | undefined): boolean =>
+    !!nodes?.some((node) => node.id === activeNavId || (node.type === 'group' && visit(node.children)));
+  return visit(item.children);
 }
 
 /** The height of one phone drawer row, `min-h-[44px]` on the rows below. */
@@ -1939,10 +1949,18 @@ function NavigationItemRow({
   // one Radix Tooltip per row was a measurable part of every drawer open
   // (objectstack#29141).
   const rowTooltip = (label: string) => (isMobile ? undefined : label);
-  // The initial open state (objectui#13336): see `groupOpensOnFirstView`.
+  // The open state: the route, then the user's remembered toggle, then the
+  // author (objectui#13336, objectstack#39054) — see `navGroupOpenMemory`.
   const activeNavId = React.useContext(ActiveNavIdContext);
   const initialOpen = React.useMemo(() => groupOpensOnFirstView(item, activeNavId), [item, activeNavId]);
-  const [isOpen, setIsOpen] = useState(initialOpen);
+  const [isOpen, setIsOpen] = useRememberedGroupOpen({
+    isGroup: item.type === 'group',
+    storageKey:
+      item.type === 'group' ? navGroupOpenStorageKey(templateContext?.currentUserId, basePath, item.id) : null,
+    holdsActive: groupHoldsActiveItem(item, activeNavId),
+    firstView: initialOpen,
+    activeNavId,
+  });
   // In the icon rail a group lists its entries open or not (objectstack#32156).
   const inIconRail = React.useContext(NavIconRailContext);
 

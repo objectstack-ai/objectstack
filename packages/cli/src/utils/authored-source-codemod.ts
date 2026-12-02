@@ -34,8 +34,11 @@
  *    path through object and array literals, module-level `const` bindings,
  *    relative imports and re-exports, `Object.values(<namespace import>)` (the
  *    barrel shape the example apps use, in the module namespace's sorted
- *    order), and the `@objectstack/spec` `define*` helpers and `.create`
- *    factories, which the authored-source load hands their argument through;
+ *    order) — also when the project wraps it in a one-line forwarding helper
+ *    of its own, as the `create-objectstack` template's `exportsOf(…)` does
+ *    (`authored-source-wrappers.ts` holds the exact shape) — and the
+ *    `@objectstack/spec` `define*` helpers and `.create` factories, which the
+ *    authored-source load hands their argument through;
  *  - through `composeStacks([…])`, only into an artifact package body:
  *    `packages[i].manifest.<key>` is read from input i the way composition
  *    assembles the body (see {@link packageBodyKeys}), and only when every
@@ -51,7 +54,10 @@
  * shared binding, a file under `node_modules` or outside the project, a key
  * the loader injected, a new value with no literal spelling, a layout an edit
  * would have to disturb — is REFUSED, by a named {@link CodemodRefusalKind},
- * and the site stays on the list for the author. Nothing is guessed.
+ * and the site stays on the list for the author. Nothing is guessed: where the
+ * walk cannot reach a site, `authored-source-site-finder.ts` may still NAME
+ * the file and line whose literal content matches it, as a pointer for the
+ * hand edit — never as a site this module writes.
  *
  * ## Exactness
  *
@@ -61,8 +67,13 @@
  * line(s) with it, including a comment on those same lines, and nothing else.
  * A conversion's edits are written whole or not at all: when one of its sites
  * is refused, its other sites are left too (`entangled`), so no source is ever
- * left half-converted. The command re-runs the chain over the written sources
- * and restores every file if the written sites do not come back clean.
+ * left half-converted. Sites a conversion reports apart but that are one move
+ * (a trigger and its effects) are written together or not at all too: the
+ * planner asks the chain, in memory, which units cannot stand alone
+ * (`authored-source-write-units.ts`) and holds such a pair whole when one of its
+ * sites is refused. The command re-runs the chain over the written sources and
+ * puts back only the units the re-run disagrees with (`hold`); a disagreement
+ * no written unit can be tied to restores every file.
  *
  * ## The one edit no conversion makes: the declared protocol range (#22219)
  *
@@ -91,6 +102,9 @@ import type TS from 'typescript';
 import type { MigrationApplication } from '@objectstack/spec/migrations';
 import { packageOwnedCollectionKeys } from './stack-collections.js';
 import { syntacticDiagnostics } from './emitted-source-parses.js';
+import { forwardingWrapper } from './authored-source-wrappers.js';
+import { SiteFinder, type FoundSite } from './authored-source-site-finder.js';
+import { entryKey, heldPairs, type HeldPair } from './authored-source-write-units.js';
 
 type Ts = typeof TS;
 
@@ -122,13 +136,30 @@ export type CodemodRefusalKind =
   | 'layout'
   /** No edit in the migrated stack could be tied to this entry. */
   | 'unattributed'
-  /** Another site of the same conversion (or of one sharing an edit with it) was refused. */
-  | 'entangled';
+  /**
+   * Another site of the same conversion (or of one sharing an edit with it) was
+   * refused — or one of the sites it is written together with
+   * (`authored-source-write-units.ts`) cannot be written.
+   */
+  | 'entangled'
+  /**
+   * It was written, and the re-run of the chain over the written sources did
+   * not agree with it, so its own edits were put back and the rest of the write
+   * stands.
+   */
+  | 'unverified';
 
 export interface CodemodRefusal {
   kind: CodemodRefusalKind;
   /** One sentence naming what blocked the write, in the author's terms. */
   reason: string;
+  /**
+   * For a `helper` refusal (and an `entangled` one it caused): the call that
+   * builds the value the walk could not follow, as the source spells it
+   * (`createServiceStack(…)`) — what the author's stack is built by. Human
+   * output only; the `--json` face carries `kind` and `reason`.
+   */
+  builder?: string;
 }
 
 /** A mechanical change written into a source file. */
@@ -151,6 +182,12 @@ export interface ManualSite {
    * on the path carries a name.
    */
   items?: PathItem[];
+  /**
+   * Where the site is found by content when the walk could not prove its
+   * source (`authored-source-site-finder.ts`): a pointer for the hand edit,
+   * never a site written. Human output only.
+   */
+  found?: FoundSite;
 }
 
 /** An indexed element on a site's path, and the name it goes by. */
@@ -191,6 +228,28 @@ export type RangeOutcome =
   | { rewrite: RangeRewrite; status: 'written'; file: string; line: number }
   | { rewrite: RangeRewrite; status: 'manual'; refusal: CodemodRefusal };
 
+/** One site of a {@link WritePair}. */
+export interface PairSite {
+  application: MigrationApplication;
+  /** Where the site would be written: absent on a site that cannot be written. */
+  at?: { file: string; line: number };
+  /** Why the site cannot be written: present on the site(s) that hold the pair. */
+  refusal?: CodemodRefusal;
+  /** The elements the site's path indexes into, by name, as on a {@link ManualSite}. */
+  items?: PathItem[];
+}
+
+/**
+ * Sites the chain's re-run shows are written together or not at all — a
+ * conversion's trigger and its effects, which it reports at unrelated sites —
+ * left whole because one of them cannot be written
+ * (`authored-source-write-units.ts`). Every site of it is also on `manual`.
+ */
+export interface WritePair {
+  /** Every site of the pair, in chain order. */
+  sites: PairSite[];
+}
+
 export interface AuthoredSourceWritePlan {
   /** The project directory every written file lies under (the config's directory). */
   projectRoot: string;
@@ -205,6 +264,8 @@ export interface AuthoredSourceWritePlan {
   unexplained: string[];
   /** The declared protocol range, when the input carried a {@link RangeRewrite}. */
   range?: RangeOutcome;
+  /** The pairs left whole because one of their sites cannot be written; absent when there is none. */
+  pairs?: WritePair[];
 }
 
 export interface AuthoredSourceWriteInput {
@@ -222,6 +283,18 @@ export interface AuthoredSourceWriteInput {
   applied: readonly MigrationApplication[];
   /** The declared protocol range the load refuses, when the command owes it an edit (#22219). */
   range?: RangeRewrite;
+  /**
+   * The chain, re-run over a stack: given, the plan holds the pairs whose
+   * written half would not match its report (`authored-source-write-units.ts`)
+   * before anything is written.
+   */
+  rerun?: (stack: Record<string, unknown>) => readonly MigrationApplication[];
+  /**
+   * Entries (by `path (conversionId)`) a re-check over written sources disagreed
+   * with: their units are left, with that refusal, and everything else is
+   * planned as before.
+   */
+  hold?: ReadonlyMap<string, CodemodRefusal>;
 }
 
 /** Thrown inside a walk; caught at the change it was resolving. */
@@ -231,8 +304,8 @@ class Refusal extends Error {
   }
 }
 
-function refuse(kind: CodemodRefusalKind, reason: string): never {
-  throw new Refusal({ kind, reason });
+function refuse(kind: CodemodRefusalKind, reason: string, builder?: string): never {
+  throw new Refusal(builder === undefined ? { kind, reason } : { kind, reason, builder });
 }
 
 // ── value helpers ────────────────────────────────────────────────────────────
@@ -732,6 +805,13 @@ class SourceGraph {
       && args.length === 1 && !ts.isSpreadElement(args[0]!)) {
       return this.objectValues(file, args[0]!, trail);
     }
+    // The project's own `Object.values` wrapper (the template's `exportsOf`)
+    // reads as the call it wraps (`./authored-source-wrappers.ts`).
+    if (ts.isIdentifier(callee) && args.length === 1 && !ts.isSpreadElement(args[0]!)) {
+      const wraps = forwardingWrapper(ts, this, file, callee.text);
+      if (wraps === 'values') return this.objectValues(file, args[0]!, trail, `${callee.text}(${this.snippet(file, args[0]!)})`);
+      if (wraps === 'identity') return this.resolveExpr(file, args[0]!, trail);
+    }
     let target: SNode | undefined;
     try {
       target = this.resolveExpr(file, callee, trail);
@@ -753,7 +833,8 @@ class SourceGraph {
       && ((target.k === 'spec' && DEFINE_HELPER_RE.test(target.name))
         || (target.k === 'specMember' && target.member === 'create'));
     if (!transparent) {
-      refuse('helper', `the value is built by \`${this.snippet(file, callee)}(…)\`, not written as a literal`);
+      const builder = `${this.snippet(file, callee)}(…)`;
+      refuse('helper', `the value is built by \`${builder}\`, not written as a literal`, builder);
     }
     if (args.length < 1 || ts.isSpreadElement(args[0]!)) {
       refuse('helper', `\`${this.snippet(file, callee)}(…)\` is not called with a literal argument`);
@@ -761,7 +842,12 @@ class SourceGraph {
     return this.resolveExpr(file, args[0]!, trail);
   }
 
-  private objectValues(file: SourceFileRec, arg: TS.Expression, trail: Trail): SNode {
+  private objectValues(
+    file: SourceFileRec,
+    arg: TS.Expression,
+    trail: Trail,
+    describe = `Object.values(${this.snippet(file, arg)})`,
+  ): SNode {
     const base = this.resolveExpr(file, arg, trail);
     if (base.k === 'namespace') {
       // A module namespace enumerates its exports in sorted (code unit) order —
@@ -769,7 +855,7 @@ class SourceGraph {
       const names = [...this.exportNames(base.file)].sort();
       return {
         k: 'list',
-        describe: `Object.values(${this.snippet(file, arg)})`,
+        describe,
         items: names.map((n) => (t: Trail) => this.resolveExport(base.file, n, t, new Set())),
       };
     }
@@ -777,11 +863,11 @@ class SourceGraph {
       const ts = this.ts;
       const props = base.node.properties;
       if (props.some((p) => !ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p))) {
-        refuse('spread', `\`Object.values(${this.snippet(file, arg)})\` reads an object with a spread or a method`);
+        refuse('spread', `\`${describe}\` reads an object with a spread or a method`);
       }
       const named = props.map((p) => ({ p, name: this.propName((p as TS.PropertyAssignment).name) }));
       if (named.some((n) => n.name === undefined) || new Set(named.map((n) => n.name)).size !== named.length) {
-        refuse('computed', `\`Object.values(${this.snippet(file, arg)})\` reads an object with a computed or repeated key`);
+        refuse('computed', `\`${describe}\` reads an object with a computed or repeated key`);
       }
       // Object.keys order: integer-like keys ascending, then the rest as written.
       const isIndex = (k: string) => /^(0|[1-9]\d*)$/.test(k) && Number(k) < 2 ** 32 - 1;
@@ -791,11 +877,11 @@ class SourceGraph {
       ];
       return {
         k: 'list',
-        describe: `Object.values(${this.snippet(file, arg)})`,
+        describe,
         items: ordered.map(({ p }) => (t: Trail) => this.resolveExpr(base.file, this.valueOf(p as TS.ObjectLiteralElementLike), t)),
       };
     }
-    refuse('computed', `\`Object.values(${this.snippet(file, arg)})\` reads a value that is not a module namespace or an object literal`);
+    refuse('computed', `\`${describe}\` reads a value that is not a module namespace or an object literal`);
   }
 
   private expandArray(file: SourceFileRec, node: TS.ArrayLiteralExpression, trail: Trail): SNode {
@@ -1252,7 +1338,7 @@ class Locator {
         if (atRoot && typeof seg === 'string' && this.namedExports.includes(seg)) {
           return g.resolveExport(this.configFile, seg, trail, new Set());
         }
-        refuse('helper', `\`${String(seg)}\` is composed by \`${node.describe}\` from all of its inputs, so no one literal is its source`);
+        refuse('helper', `\`${String(seg)}\` is composed by \`${node.describe}\` from all of its inputs, so no one literal is its source`, node.describe);
       case 'composedPackages': {
         if (typeof seg !== 'number') refuse('mismatch', `the packages of \`${node.describe}\` are a list where the loaded value is an object`);
         const count = node.inputs.k === 'array' ? node.inputs.node.elements.length : node.inputs.items.length;
@@ -1276,7 +1362,7 @@ class Locator {
             if (input.k === 'object' && j < seg) g.findProp(input, 'manifest');
           } catch (error) {
             if (j === seg || !(error instanceof Refusal)) throw error;
-            refuse(error.refusal.kind, this.unknownSource(node, j, seg, error.refusal.reason));
+            refuse(error.refusal.kind, this.unknownSource(node, j, seg, error.refusal.reason), error.refusal.builder);
           }
           if (input.k !== 'object') {
             refuse('helper', `input ${j} of \`${node.describe}\` is not written as a stack literal, so the package it contributes cannot be read`);
@@ -1344,7 +1430,7 @@ class Locator {
     if (node.k === 'namespace') refuse('computed', 'the container is a module namespace, not a literal');
     if (node.k === 'scalar') refuse('mismatch', `the literal at ${g.at(node.file, node.node)} is a scalar where the loaded value is a container`);
     if (node.k === 'composed' || node.k === 'composedPackages' || node.k === 'composedEntry' || node.k === 'composedBody') {
-      refuse('helper', `the container is assembled by \`${node.describe}\`, not written as one literal`);
+      refuse('helper', `the container is assembled by \`${node.describe}\`, not written as one literal`, node.describe);
     }
     if (node.k !== 'object' && node.k !== 'array') refuse('computed', 'the value comes from `@objectstack/spec`, not from the project');
 
@@ -1790,10 +1876,13 @@ function overlapping(edits: readonly TextEdit[]): TextEdit | undefined {
  * The entry a {@link RangeRewrite} stands as among the chain's: its label sits
  * where a conversion id would, so a re-check names it the way it names theirs.
  */
+/** The label the declared range stands under where a conversion id would (a re-check's `path (id)` key). */
+export const RANGE_ENTRY_ID = 'declared protocol range';
+
 function rangeApplication(range: RangeRewrite): MigrationApplication {
   return {
     toMajor: range.major,
-    conversionId: 'declared protocol range',
+    conversionId: RANGE_ENTRY_ID,
     surface: range.path,
     from: range.from,
     to: range.to,
@@ -1883,6 +1972,49 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     }
   }
 
+  // A unit the command's re-check over written sources disagreed with is left
+  // with that refusal, as it stands, on every one of its entries.
+  const leftAsIs = new Map<number, CodemodRefusal>(); // component → refusal its entries carry unchanged
+  if (input.hold) {
+    applied.forEach((a, i) => {
+      const refusal = input.hold!.get(entryKey(a));
+      const comp = componentOf(i);
+      if (!refusal || !changesOf.has(comp) || refusedComponent.has(comp)) return;
+      refusedComponent.set(comp, refusal);
+      leftAsIs.set(comp, refusal);
+    });
+  }
+
+  // What the pair check reads: each entry's own changes, and each change's unit.
+  const unitModel = input.rerun
+    ? {
+        applied,
+        componentOf,
+        entryChanges: applied.map((_, i) => changes.flatMap((_c, ci) => (entriesOf[ci]!.includes(i) ? [ci] : []))),
+        changes,
+        changeComponent: entriesOf.map((entries) => (entries.length > 0 ? componentOf(entries[0]!) : -1)),
+        normalized: input.normalized,
+        uncompared: new Set(rangeIndex >= 0 ? [rangeIndex] : []),
+        rerun: input.rerun,
+      }
+    : undefined;
+  const pairs: HeldPair[] = [];
+  /** The chain's entries of some units, the declared range aside. */
+  const entriesIn = (components: readonly number[]) =>
+    applied.flatMap((a, i) => (i !== rangeIndex && components.includes(componentOf(i)) ? [a] : []));
+  /** What every written site of a held pair carries: the sites it goes with, and what holds them. */
+  const pairRefusal = (pair: HeldPair): CodemodRefusal => {
+    const named = (components: readonly number[]) =>
+      [...new Set(entriesIn(components).map((a) => `\`${a.path}\``))].join(', ');
+    const blocker = refusedComponent.get(pair.blockers[0]!)!;
+    return {
+      kind: 'entangled',
+      reason: `re-running the chain shows ${named(pair.components)} are one change, written together or not at all, `
+        + `and ${named(pair.blockers)} cannot be written: ${blocker.reason}`,
+      ...(blocker.builder !== undefined ? { builder: blocker.builder } : {}),
+    };
+  };
+
   // Phases 2–4 — build the edits of the components still standing; a layout
   // refusal, an overlap or an edit that would not parse refuses its
   // component(s) and the build starts over without them.
@@ -1940,6 +2072,26 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     }
     if (retry) continue;
     rewrites = next.sort((a, b) => a.file.localeCompare(b.file));
+
+    // Phase 5 — a pair whose written half would not match the report is held
+    // whole, and the build starts over without it (`authored-source-write-units.ts`).
+    if (unitModel) {
+      const standing = new Set([...changesOf.keys()].filter((c) => !refusedComponent.has(c)));
+      const refused = new Set([...changesOf.keys()].filter((c) => refusedComponent.has(c)));
+      const found = heldPairs(unitModel, standing, refused);
+      if (found.length > 0) {
+        for (const pair of found) {
+          pairs.push(pair);
+          const refusal = pairRefusal(pair);
+          for (const c of pair.components) {
+            if (!standing.has(c)) continue;
+            refusedComponent.set(c, refusal);
+            leftAsIs.set(c, refusal);
+          }
+        }
+        continue;
+      }
+    }
     break;
   }
 
@@ -1951,11 +2103,16 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
       return { refusal: { kind: 'unattributed', reason: 'no edit in the migrated stack could be tied to this site' } };
     }
     const compRefusal = refusedComponent.get(comp);
+    const asIs = leftAsIs.get(comp);
+    if (asIs) return { refusal: asIs };
     if (compRefusal) {
       const own = mine.map((ci) => refusedChange.get(ci)).find((r) => r !== undefined);
-      return {
-        refusal: own ?? { kind: 'entangled', reason: `a conversion's edits are written whole or not at all, and a linked site was refused: ${compRefusal.reason}` },
+      const entangled: CodemodRefusal = {
+        kind: 'entangled',
+        reason: `a conversion's edits are written whole or not at all, and a linked site was refused: ${compRefusal.reason}`,
+        ...(compRefusal.builder !== undefined ? { builder: compRefusal.builder } : {}),
       };
+      return { refusal: own ?? entangled };
     }
     // The line of a member that was there (a rename's old key, a removed or
     // rewritten value) over the line of the literal a new key went into.
@@ -1963,6 +2120,27 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     const r = resolved.get(at)!;
     return { file: graph.rel(r.container.node.file), line: r.line };
   };
+
+  /** Where entry `i` would be written, whether or not it is: absent when its site was never resolved. */
+  const siteAt = (i: number): { file: string; line: number } | undefined => {
+    const mine = (changesOf.get(componentOf(i)) ?? []).filter((ci) => entriesOf[ci]!.includes(i));
+    const at = mine.find((ci) => changes[ci]!.op !== 'add') ?? mine[0];
+    const r = at === undefined ? undefined : resolved.get(at);
+    return r ? { file: graph.rel(r.container.node.file), line: r.line } : undefined;
+  };
+
+  // A site left for the author is pointed at by content where it can be.
+  const finder = new SiteFinder({
+    ts,
+    files: graph.loaded().filter((f) => {
+      const real = realpathSafe(f.path);
+      const inside = relative(projectRoot, real);
+      return !inside.startsWith('..') && !isAbsolute(inside) && !real.split(sep).includes('node_modules');
+    }),
+    rel: (f) => graph.rel(f),
+    partialValue: (expr) => graph.partialValue(expr),
+    agrees: subsetOf,
+  });
 
   // Report by applied entry, in chain order; the declared range apart.
   const written: WrittenSite[] = [];
@@ -1976,13 +2154,39 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
         : { rewrite: input.range, status: 'written', file: site.file, line: site.line };
     } else if ('refusal' in site) {
       const items = pathItems(input.normalized, application.path);
-      manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}) });
+      const found = finder.find(input.config, parsePath(application.path));
+      manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}), ...(found ? { found } : {}) });
     } else {
       written.push({ application, file: site.file, line: site.line });
     }
   }
 
-  return { projectRoot, rewrites, written, manual, unexplained, ...(range ? { range } : {}) };
+  // The pairs held whole, each site with where it would go or why it cannot.
+  const writePairs: WritePair[] = pairs.map((pair) => ({
+    sites: applied.flatMap((application, i): PairSite[] => {
+      if (i === rangeIndex || !pair.components.includes(componentOf(i))) return [];
+      const blocked = pair.blockers.includes(componentOf(i));
+      const site = entrySite(i);
+      const at = blocked ? undefined : siteAt(i);
+      const items = pathItems(input.normalized, application.path);
+      return [{
+        application,
+        ...(at ? { at } : {}),
+        ...(blocked && 'refusal' in site ? { refusal: site.refusal } : {}),
+        ...(items.length > 0 ? { items } : {}),
+      }];
+    }),
+  }));
+
+  return {
+    projectRoot,
+    rewrites,
+    written,
+    manual,
+    unexplained,
+    ...(range ? { range } : {}),
+    ...(writePairs.length > 0 ? { pairs: writePairs } : {}),
+  };
 }
 
 /**

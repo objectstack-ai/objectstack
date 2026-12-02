@@ -278,6 +278,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Resuelto el",
         help: "Cuándo se resolvió el hilo: lo registra la plataforma, nunca los autores"
       },
+      participants: {
+        label: "Participantes",
+        help: "Quién participa en el hilo que inicia este comentario (su autor, quienes responden y quienes son mencionados): lo registra la plataforma, nunca los autores"
+      },
       created_at: {
         label: "Creado el"
       },

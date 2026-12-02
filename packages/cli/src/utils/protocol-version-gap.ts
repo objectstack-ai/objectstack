@@ -2,10 +2,19 @@
 
 import { createRequire } from 'module';
 
-import { checkProtocolCompat, type ProtocolHandshakeManifest } from '@objectstack/metadata-core';
+import {
+  assertProtocolCompat,
+  checkProtocolCompat,
+  isProtocolIncompatibleError,
+  protocolIncompatibleAnswer,
+  type ProtocolHandshakeManifest,
+  type ProtocolIncompatibleAnswer,
+  type ProtocolIncompatibleDiagnostic,
+} from '@objectstack/metadata-core';
 
 /**
- * Protocol-version drift advisory.
+ * Protocol-version drift advisory, and the protocol refusal `os validate` and
+ * `os build` share.
  *
  * Surfaces the one thing an AI agent (or human) upgrading a third-party app
  * almost never finds on its own: the curated per-major migration guide. When
@@ -16,10 +25,17 @@ import { checkProtocolCompat, type ProtocolHandshakeManifest } from '@objectstac
  * is guaranteed a `content/docs/releases/v<major>.mdx` page (enforced by
  * `scripts/check-release-notes.mjs`), so the URL below never 404s.
  *
- * The check is advisory-only — it never fails a build/validate/doctor. It
- * exists so the release notes are discoverable at the exact moment of the
- * upgrade, instead of being reverse-engineered from per-package
+ * {@link checkProtocolVersionGap} is advisory-only — it never fails a build or
+ * a doctor run on its own. It exists so the release notes are discoverable at the exact
+ * moment of the upgrade, instead of being reverse-engineered from per-package
  * `CHANGELOG.md` files.
+ *
+ * The refusal is {@link findProtocolRangeRefusal} below, not the advisory: on
+ * a range the boot refuses, `os validate` and `os build` (and `os compile`,
+ * which `os dev` runs at boot) refuse too, with the boot's code and words
+ * (ruling record 7337736429, carried from validate to the build). The build
+ * still prints the advisory for a range the boot admits. That function says
+ * why the two read different runtime versions.
  *
  * ## Which axis this reads, and why it is `engines.protocol`
  *
@@ -179,4 +195,112 @@ export function checkProtocolVersionGap(
       + `${source} '${result.requiredRange}', which targets protocol v${declaredMajor}.`,
     hint: `Review the v${installedMajor} migration guide before bumping ${source}: ${url}`,
   };
+}
+
+/**
+ * One protocol refusal, located: the boot's answer for the stack's declared
+ * range, plus the registered semantic entries its prescribed command lists.
+ */
+export interface ProtocolRangeRefusalRow {
+  /** Where the refused range sits in the stack, e.g. `manifest.engines.protocol`. */
+  path: string;
+  /** The boot's code, `OS_PROTOCOL_INCOMPATIBLE`. */
+  code: ProtocolIncompatibleAnswer['code'];
+  /** The status the boot's error declares. */
+  httpStatus: ProtocolIncompatibleAnswer['status'];
+  /** The refusal, in the boot's own words (its `Run:` command included, when it has one). */
+  message: string;
+  /** The boot's structured answer: the range, its key, the protocol, the target major, the command. */
+  details: ProtocolIncompatibleAnswer['details'];
+  /**
+   * Ids of the registered ADR-0087 D3 semantic entries that govern the
+   * declared range on the steps `details.migrateCommand` replays, e.g.
+   * `protocol-18-range-refused` for `'^18'` on protocol 19. That command lists
+   * each one as a TODO with its replacement and acceptance criteria. Empty
+   * when the refusal prescribes no command (a package ahead of the runtime,
+   * or below the chain's floor).
+   */
+  migrationEntries: string[];
+}
+
+/**
+ * The leading dotted path of a semantic entry whose `surface` is the range
+ * the handshake reads first (`resolveDeclaredRange`: `engines.protocol`, then
+ * `engines.platform`, then `engine.objectstack`, all under the manifest).
+ */
+const RANGE_ENTRY_SURFACE = 'manifest.engines.protocol';
+
+/**
+ * The registered entries for {@link ProtocolRangeRefusalRow.migrationEntries}.
+ * Read from the chain the installed spec carries (`MIGRATIONS_BY_MAJOR`), never
+ * a spelled id. The entry is loaded only here, on a refusal: it carries the
+ * whole migration registry, which a validate or build run that passes the
+ * handshake has no use for.
+ */
+async function rangeMigrationEntries(diagnostic: ProtocolIncompatibleDiagnostic): Promise<string[]> {
+  const from = diagnostic.targetMajor;
+  if (diagnostic.migrateCommand === undefined || from === null) return [];
+  const { MIGRATIONS_BY_MAJOR } = await import('@objectstack/spec/migrations');
+  const ids: string[] = [];
+  for (const step of Object.values(MIGRATIONS_BY_MAJOR)) {
+    // `migrate meta --from N` replays the steps into N+1 … the runtime's major.
+    if (step.toMajor <= from || step.toMajor > diagnostic.runtimeMajor) continue;
+    for (const entry of step.semantic) {
+      if (entry.surface === RANGE_ENTRY_SURFACE || entry.surface.startsWith(`${RANGE_ENTRY_SURFACE} `)) {
+        ids.push(entry.id);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
+ * The boot's protocol handshake (ADR-0087 D1), run over the stack the way the
+ * boot runs it, as the first judgement of the stack's content at both author
+ * doors: `os validate` (step 1b') and `os build` (step 1b', ahead of every
+ * write, so a refused build leaves no artifact).
+ * Returns the refusal, or `null` for every range the boot admits.
+ *
+ * ⛔ One judge, not a second rule. The verdict is `assertProtocolCompat`'s,
+ * the call `AppPlugin` makes before it registers anything, over the same slice
+ * (`bundle.manifest || bundle`, the `planProtocolRange` reading in
+ * `os migrate meta`). The words and the structured fields are
+ * `protocolIncompatibleAnswer`'s, the one answer every door gives this
+ * refusal. Nothing here parses a range or decides a major. Its warn hook is
+ * silenced: an absent or unrecognised range is admitted, and neither door
+ * says anything about it, as before.
+ *
+ * ## Why it judges against this CLI's protocol, unlike the advisory
+ *
+ * The advisory compares the range with the `@objectstack/spec` resolved from
+ * the APP's `node_modules`, so a globally linked CLI still names the guide for
+ * the platform the app installed. This refusal compares it with the protocol
+ * the handshake defaults to, `PROTOCOL_VERSION` of the metadata-core this CLI
+ * loads, because that is the protocol `os dev` and `os serve` boot under:
+ * they import `@objectstack/runtime` from this CLI's own dependencies. The
+ * same range is then refused here exactly when that boot refuses it.
+ *
+ * `--strict` plays no part: this is an error, not a promoted warning.
+ */
+export async function findProtocolRangeRefusal(stack: unknown): Promise<ProtocolRangeRefusalRow | null> {
+  if (!stack || typeof stack !== 'object') return null;
+  const s = stack as Record<string, unknown>;
+  const nested = !!s.manifest && typeof s.manifest === 'object';
+  const slice = toHandshakeManifest(nested ? s.manifest : s);
+  if (!slice) return null;
+  try {
+    assertProtocolCompat(slice, undefined, () => {});
+    return null;
+  } catch (err) {
+    if (!isProtocolIncompatibleError(err)) throw err;
+    const answer = protocolIncompatibleAnswer(err);
+    return {
+      path: `${nested ? 'manifest.' : ''}${answer.details.rangeSource}`,
+      code: answer.code,
+      httpStatus: answer.status,
+      message: answer.message,
+      details: answer.details,
+      migrationEntries: await rangeMigrationEntries(err.diagnostic),
+    };
+  }
 }
