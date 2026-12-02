@@ -8,9 +8,9 @@ fix(metadata): metadata is served from the compiled artifact and stored metadata
 Clause-②: no
 Metadata-protocol: none
 
-**What changes for you.** An app's metadata is served from its compiled artifact (`objectstack.json`, built from the app's TypeScript source) and from stored metadata (what Studio and the save doors write). `MetadataPlugin` no longer reads metadata files placed under `<project>/<type>/` (for example `<project>/view/my_view.json`) unless you opt in with the new `filesystemLoader: true` option. `os serve`, `os start`, `os dev` and `os verify` do not opt in.
+**What changes for you.** An app's metadata is served from its compiled artifact (`objectstack.json`, built from the app's TypeScript source) and from stored metadata (what Studio and the save doors write). `MetadataPlugin` no longer reads metadata files placed under a directory of your project named after a metadata type (for example `view/my_view.json`) unless you opt in with the new `filesystemLoader: true` option. `os serve`, `os start`, `os dev` and `os verify` do not opt in.
 
-**How to migrate.** If your app kept metadata as loose files under `<project>/<type>/`, move each one into your TypeScript source (for example into `defineStack({ views: [...] })` or a `*.view.ts` file) and run `os build`. To keep reading the files for now, construct `MetadataPlugin` with `filesystemLoader: true`.
+**How to migrate.** If your app kept metadata as loose files in such directories, move each one into your TypeScript source (for example into `defineStack({ views: [...] })` or a `*.view.ts` file) and run `os build`. To keep reading the files for now, construct `MetadataPlugin` with `filesystemLoader: true`.
 
 When files are read, by the opt-in or by a `NodeMetadataManager` you construct yourself, an item is read or written by name only under the directory of its type inside the root:
 
