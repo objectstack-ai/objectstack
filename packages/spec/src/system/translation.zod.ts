@@ -1357,16 +1357,34 @@ const appTranslationDataShape = () => ({
       /**
        * This locale's search aliases for the entry (#39052) — the per-locale
        * half of the nav item's `keywords`, keyed by the same entry id as
-       * `label`. They replace the item's source-language `keywords` for this
-       * locale rather than adding to them, the way `label` replaces the
-       * authored label. Planned: the command palette card (#39055) is the
-       * reader; nothing reads it yet.
+       * `label`. The accept set is the nav item's (ui/app.zod.ts
+       * `navKeywordsSchema`: each trimmed, non-empty, at most 60 characters,
+       * at most 20), restated here because this module does not import the
+       * app schema; `app-nav-keywords.test.ts` holds both doors to the same
+       * verdicts.
+       *
+       * Per-locale on purpose, which is where it departs from a dataset
+       * member's `synonyms` ({@link DATASET_MEMBER_SYNONYMS_NOT_TRANSLATED},
+       * matched in every language at once): the card asks that a page's
+       * aliases follow the current locale. Whether a locale's list replaces
+       * the source-language `keywords` or adds to them is the reader's
+       * contract (the command palette card, #39055), not settled here.
+       * Planned: nothing reads it yet.
        */
-      keywords: z.array(z.string().min(1)).optional().describe(
-        '[PLANNED — not yet read] Search aliases for this navigation entry in this locale: the words a person may '
-        + "type to find it, such as its old name after a rename. Replaces the entry's source-language `keywords` "
-        + 'for this locale. Read by the command palette once it ships.',
-      ),
+      keywords: z.array(
+        z.string()
+          .max(60, { error: () => 'a navigation keyword is at most 60 characters — one word or short phrase a person would type to find the entry.' })
+          .regex(/^\S(?:.*\S)?$/u, {
+            error: () => 'a navigation keyword is one word or phrase as a person types it in search: not empty, no '
+              + 'leading or trailing whitespace, no line break. The schema refuses rather than trims it, so what is '
+              + 'stored is what was written.',
+          }),
+      ).max(20, { error: () => 'an entry takes at most 20 keywords — keep the words people actually use for it.' })
+        .optional().describe(
+          '[PLANNED — not yet read] Search aliases for this navigation entry in this locale: the words a person '
+          + 'may type to find it, such as its old name after a rename. Each trimmed, non-empty, at most 60 '
+          + 'characters; at most 20. Read by the command palette once it ships.',
+        ),
     })).optional().describe('Navigation group translations keyed by group ID'),
   })).optional().describe('App translations keyed by app name'),
 

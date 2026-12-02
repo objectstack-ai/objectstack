@@ -56,6 +56,16 @@ const BRANCHES: Array<[string, Branch, Record<string, unknown>]> = [
 const BASE = { id: 'nav_position_members', label: 'Position Members' };
 const KEYWORDS = ['Position Holders', 'Assignments'];
 
+/** Refused at both doors: blank, untrimmed, a line break, over 60 characters, over 20 entries, not strings. */
+const REFUSED_KEYWORDS: unknown[] = [
+  [''], ['ok', ''], ['   '], [' Holders'], ['Holders '], ['Position\nHolders'], ['x'.repeat(61)],
+  Array.from({ length: 21 }, (_, i) => `word ${i}`), [42], 'Position Holders',
+];
+/** Accepted at both doors: an inner space, CJK, and the two bounds exactly. */
+const ACCEPTED_KEYWORDS: unknown[] = [
+  ['Position Holders'], ['岗位持有人'], ['x'.repeat(60)], Array.from({ length: 20 }, (_, i) => `word ${i}`),
+];
+
 const messagesOf = (r: { error?: unknown }): string =>
   JSON.stringify((r.error as { issues?: unknown })?.issues ?? []);
 
@@ -96,11 +106,25 @@ describe('nav item `keywords` (#39052)', () => {
     expect(r.success, messagesOf(r)).toBe(true);
   });
 
-  it('refuses an empty alias and a non-string alias', () => {
-    for (const keywords of [[''], ['ok', ''], [42], 'Position Holders']) {
+  it('refuses what is not one trimmed word or phrase, and more than the bounds (the dataset synonym rule)', () => {
+    for (const keywords of REFUSED_KEYWORDS) {
       const r = ObjectNavItemSchema.safeParse({ ...BASE, type: 'object', objectName: 'sys_position', keywords });
       expect(r.success, JSON.stringify(keywords)).toBe(false);
     }
+  });
+
+  it('accepts the bounds themselves: 60 characters, 20 keywords, an inner space', () => {
+    for (const keywords of ACCEPTED_KEYWORDS) {
+      const r = ObjectNavItemSchema.safeParse({ ...BASE, type: 'object', objectName: 'sys_position', keywords });
+      expect(r.success, JSON.stringify(keywords)).toBe(true);
+    }
+  });
+
+  it('the refusal says what to write, with no issue id', () => {
+    const r = ObjectNavItemSchema.safeParse({ ...BASE, type: 'object', objectName: 'sys_position', keywords: [' Holders'] });
+    const issues = messagesOf(r);
+    expect(issues).toContain('no leading or trailing whitespace');
+    expect(issues).not.toMatch(/#\d+/);
   });
 
   it('the separator refuses it with its own prescription, not a rename', () => {
@@ -117,15 +141,30 @@ describe('nav item `keywords` (#39052)', () => {
   });
 
   it.each(['aliases', 'synonyms', 'searchTerms', 'searchKeywords'])(
-    '`%s` is refused and pointed at `keywords`',
+    '`%s` is refused and pointed at `keywords` (every branch but `group` for `aliases`)',
     (written) => {
-      for (const [, schema, payload] of BRANCHES) {
+      for (const [name, schema, payload] of BRANCHES) {
+        if (written === 'aliases' && name === 'group') continue;
         const r = schema.safeParse({ ...BASE, ...payload, [written]: KEYWORDS });
         expect(r.success).toBe(false);
         expect(messagesOf(r)).toContain('→ `keywords`');
       }
     },
   );
+
+  it('on a `group`, `aliases` names BOTH keys it can mean — `keywords` and `renamedFrom` — not a bare rename', () => {
+    // A group's retired ids are an alias map too (`renamedFrom`); a bare rename
+    // to `keywords` would parse clean and resolve nothing for that author.
+    const r = GroupNavItemSchema.safeParse({ ...BASE, type: 'group', aliases: ['group_people_org'] });
+    expect(r.success).toBe(false);
+    const issues = messagesOf(r);
+    expect(issues).toContain('`keywords`');
+    expect(issues).toContain('`renamedFrom`');
+    expect(issues).not.toContain('→ `keywords`');
+    // Both destinations really parse on a group.
+    expect(GroupNavItemSchema.safeParse({ ...BASE, type: 'group', keywords: ['People'] }).success).toBe(true);
+    expect(GroupNavItemSchema.safeParse({ ...BASE, type: 'group', renamedFrom: ['group_people_org'] }).success).toBe(true);
+  });
 
   it('describes itself as planned until the palette reads it', () => {
     const shape = (ObjectNavItemSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
@@ -167,9 +206,12 @@ describe('translation bundle nav node `keywords` (#39052)', () => {
     expect(messagesOf(r)).toContain('hint');
   });
 
-  it('refuses an empty alias', () => {
-    const r = TranslationDataSchema.safeParse(bundleEntry({ label: '岗位成员', keywords: [''] }));
-    expect(r.success).toBe(false);
+  it('judges every keyword exactly as the nav item does (one rule at both doors)', () => {
+    for (const keywords of [...REFUSED_KEYWORDS, ...ACCEPTED_KEYWORDS]) {
+      const item = ObjectNavItemSchema.safeParse({ ...BASE, type: 'object', objectName: 'sys_position', keywords }).success;
+      const node = TranslationDataSchema.safeParse(bundleEntry({ label: '岗位成员', keywords })).success;
+      expect(node, JSON.stringify(keywords)).toBe(item);
+    }
   });
 
   it.each(['aliases', 'synonyms'])('`%s` on the node is pointed at `keywords`', (written) => {

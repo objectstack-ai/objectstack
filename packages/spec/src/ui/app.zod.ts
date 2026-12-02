@@ -69,9 +69,9 @@ const NAV_ITEM_ALIASES: Readonly<Record<string, string>> = {
   requiresobjects: 'requiresObject',
   badgecolor: 'badgeVariant',
   badgestyle: 'badgeVariant',
-  // `aliases` is the card's own word for the key, and `synonyms` is the
-  // dataset member's (ADR-0149 D1); both mean `keywords` here (#39052).
-  aliases: 'keywords',
+  // `synonyms` is the dataset member's word for the same idea (ADR-0149 D1).
+  // `aliases` is NOT here: on a `group` it can also mean the retired group ids
+  // of `renamedFrom`, so it is assembled per variant in {@link navItemSurface}.
   synonyms: 'keywords',
   searchterms: 'keywords',
   searchkeywords: 'keywords',
@@ -177,6 +177,46 @@ const SEPARATOR_NAV_ITEM_GUIDANCE: Readonly<Record<string, string>> = Object.fro
 );
 
 /**
+ * What a `group` answers for `aliases`, which names two different keys there.
+ *
+ * Everywhere else `aliases` can only mean search words, so it is renamed to
+ * `keywords`. On a group it can also mean the retired group ids the group took
+ * over (`renamedFrom`, the old-to-new map a navigation contribution is folded
+ * through). A bare rename to `keywords` would parse clean and resolve nothing
+ * for the author who meant the second, so the prescription names both.
+ */
+const NAV_GROUP_ALIASES_GUIDANCE =
+  '`aliases` is not a navigation key. On a `group` it can mean two things: the words a person may type '
+  + 'to find the group — write them in `keywords`; or the retired group ids this group took over, so a '
+  + 'contribution still naming one lands here — write them in `renamedFrom`.';
+
+/**
+ * The accept set of one search alias, shared by a nav item's `keywords` and a
+ * translation bundle node's `keywords` (`system/translation.zod.ts` restates
+ * the same three numbers and rule; `app-nav-keywords.test.ts` holds the two
+ * doors to the same verdicts). The rule is the dataset synonym's (ADR-0149 D1),
+ * the repo's precedent for match-input words: one word or short phrase as a
+ * person types it, refused rather than trimmed, so what is stored is what was
+ * written.
+ */
+const NAV_KEYWORD_MAX_LENGTH = 60;
+const NAV_KEYWORDS_MAX = 20;
+const NAV_KEYWORD_NOT_TRIMMED =
+  'a navigation keyword is one word or phrase as a person types it in search: not empty, no leading or '
+  + 'trailing whitespace, no line break. The schema refuses rather than trims it, so what is stored is '
+  + 'what was written.';
+const navKeywordsSchema = () => z.array(
+  z.string()
+    .max(NAV_KEYWORD_MAX_LENGTH, {
+      error: () => `a navigation keyword is at most ${NAV_KEYWORD_MAX_LENGTH} characters — one word or short `
+        + 'phrase a person would type to find the entry.',
+    })
+    .regex(/^\S(?:.*\S)?$/u, { error: () => NAV_KEYWORD_NOT_TRIMMED }),
+).max(NAV_KEYWORDS_MAX, {
+  error: () => `an entry takes at most ${NAV_KEYWORDS_MAX} keywords — keep the words people actually use for it.`,
+});
+
+/**
  * Authoring-surface options for one nav-item variant.
  *
  * Each variant gets its own table so the "did you mean" pool is that variant's
@@ -229,6 +269,10 @@ const navItemSurface = (variant: NavItemVariant): StrictObjectOptions => ({
     // "start expanded" is a sidebar-wide idea. It exists on `group` alone, so
     // only `group` may answer with the bare key name (#5555).
     ...(variant !== 'group' ? NAV_EXPANDED_ALIASES_ELSEWHERE : NAV_EXPANDED_ALIASES_ON_GROUP),
+    // `aliases` is a bare rename to `keywords` wherever it can mean only search
+    // words. A `group` answers it with a prescription instead (below), and a
+    // separator declares neither key.
+    ...(variant !== 'group' && variant !== 'separator' ? { aliases: 'keywords' } : {}),
   },
   // The recursive `children` key, which lives on the UNION member rather than on
   // the branch — see {@link NAV_VARIANTS_ACCEPTING_CHILDREN}. Naming it keeps a
@@ -250,6 +294,7 @@ const navItemSurface = (variant: NavItemVariant): StrictObjectOptions => ({
             'views). Nest entries under `{ type: \'group\', children: [...] }`.',
         }),
     ...(variant === 'separator' ? SEPARATOR_NAV_ITEM_GUIDANCE : {}),
+    ...(variant === 'group' ? { aliases: NAV_GROUP_ALIASES_GUIDANCE } : {}),
   },
   history:
     'Until this shape was closed these were dropped silently — the entry still parsed, so a mis-spelled ' +
@@ -364,8 +409,9 @@ const BaseNavItemSchema = z.object({
    *
    * Named `keywords` and NOT `aliases`: across `packages/spec/src/ai/*.zod.ts`
    * `aliases` is the retired-key rename map, so a nav key of that name would
-   * read as one. An author who reaches for `aliases` / `synonyms` is pointed
-   * here by {@link NAV_ITEM_ALIASES}.
+   * read as one. An author who reaches for `synonyms` is pointed here by
+   * {@link NAV_ITEM_ALIASES}, and for `aliases` by {@link navItemSurface} (on
+   * a `group`, a prescription naming both `keywords` and `renamedFrom`).
    *
    * ## Planned, not yet read
    *
@@ -376,11 +422,12 @@ const BaseNavItemSchema = z.object({
    * When the palette ships, the `[PLANNED — not yet read]` marker leaves this
    * describe and the row flips to `live`.
    */
-  keywords: z.array(z.string().min(1)).optional().describe(
+  keywords: navKeywordsSchema().optional().describe(
     '[PLANNED — not yet read] Search aliases: other words a person may type to find this entry, such as its old '
     + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
-    + 'never shown as the entry\'s text, never a route, never a gate. The command palette is its reader; '
+    + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
+    + 'characters; at most 20. The command palette is its reader; '
     + 'until it ships, nothing reads the key.',
   ),
 
