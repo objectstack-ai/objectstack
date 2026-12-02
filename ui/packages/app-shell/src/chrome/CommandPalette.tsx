@@ -349,6 +349,16 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   // palette item, which no page's link guard sees. Cancel keeps the page and
   // its edits; OK, or a clean page, goes at once.
   const leaveTo = (to: string) => runCommand(() => confirmUnsavedLeave(() => navigate(to)));
+  // objectstack#39038 — a navigation entry opens where its sidebar row's link
+  // does (`resolveHref`): a `_blank` address in a new tab, leaving this page
+  // as it is; an address with a scheme by a document load, which the router
+  // cannot make; every other one through the router.
+  const openNavEntry = (item: NavigationItem) => {
+    const { href, external } = resolveHref(item, baseUrl, templateContext);
+    if (external) runCommand(() => window.open(href, '_blank', 'noopener,noreferrer'));
+    else if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(href)) runCommand(() => confirmUnsavedLeave(() => window.location.assign(href)));
+    else leaveTo(href);
+  };
 
   // The active app's navigation entries as the sidebar shows them to this
   // member (objectstack#26892): `navEntriesShownToMember` under the sidebar's
@@ -375,6 +385,19 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   const dashboardItems = navOfType('dashboard', 'dashboardName');
   const pageItems = navOfType('page', 'pageName');
   const reportItems = navOfType('report', 'reportName');
+  // objectstack#39038 — the entries that open a first-party component or an
+  // address (`type: 'component'` / `'url'`), in the sidebar's order: nearly
+  // every Setup page is one, so none of them could be found before. Matched
+  // by the label the sidebar shows, and a component entry also by its
+  // `componentRef`, the name an unlabelled one is shown by. A `url` entry is
+  // not matched by its address: every Setup address holds `apps` and `setup`.
+  // An entry that resolves to no address (`#`) opens nothing and is skipped.
+  const addressItems = navItems.filter(
+    (item) =>
+      ((item.type === 'component' && matches(navLabel(item), item.componentRef)) ||
+        (item.type === 'url' && matches(navLabel(item)))) &&
+      resolveHref(item, baseUrl, templateContext).href !== '#',
+  );
   // objectui#13020 — the app's reports beyond its navigation: the ones it
   // ships that this member may open, the list the app's report index shows.
   // Read only while the palette is open inside an app; a report a navigation
@@ -773,7 +796,7 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
         )}
 
         {/* Pages */}
-        {pageItems.length > 0 && (
+        {(pageItems.length > 0 || addressItems.length > 0) && (
           <CommandGroup heading={t('console.commandPalette.pages')}>
             {pageItems
               .map(item => (
@@ -786,6 +809,20 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
                   <span>{navLabel(item)}</span>
                 </CommandItem>
               ))}
+            {/* objectstack#39038 — component and url entries, drawn with their own icon as the sidebar draws them. */}
+            {addressItems.map((item) => {
+              const Icon = typeof item.icon === 'string' && item.icon !== '' ? getIcon(item.icon) : FileText;
+              return (
+                <CommandItem
+                  key={item.id}
+                  value={`${item.type} ${navLabel(item)} ${item.type === 'component' ? item.componentRef : ''} ${item.id}`}
+                  onSelect={() => openNavEntry(item)}
+                >
+                  <Icon className="mr-2 h-4 w-4" />
+                  <span>{navLabel(item)}</span>
+                </CommandItem>
+              );
+            })}
           </CommandGroup>
         )}
 
