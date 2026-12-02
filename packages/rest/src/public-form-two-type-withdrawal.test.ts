@@ -1941,3 +1941,107 @@ describe('[ADR-0159 D7] the stored-form ceremony\'s --apply through both doors',
     });
   }
 });
+
+/**
+ * [ADR-0159 D7] From protocol 19 a stored row is read under the name its
+ * package's form is served under: at both doors, in the replacement check and
+ * in the stored-forms census, so the ceremony lands the row's withdrawal on
+ * that form. A row whose package cannot be told apart reads closed at every
+ * package that ships the name. Each pin asserts status, `code` and that no
+ * record was written (`closedOnBothDoors`), before `--apply` and after it.
+ * The ablation (the reading removed from `expandUnderOwnName`) is recorded on
+ * the PR.
+ */
+describe('[ADR-0159 D7] a stored row is read under the name its package\'s form is served under on protocol 19', () => {
+  const engines: ObjectQL[] = [];
+  const savedWritable = process.env.OS_METADATA_WRITABLE;
+  beforeAll(() => { delete process.env.OS_METADATA_WRITABLE; });
+  beforeEach(() => {
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+  });
+  afterAll(async () => {
+    if (savedWritable === undefined) delete process.env.OS_METADATA_WRITABLE;
+    else process.env.OS_METADATA_WRITABLE = savedWritable;
+    ObjectStackProtocolImplementation.resetEnvWritableCache();
+    resetEnvWritableMetadataTypes();
+    for (const engine of engines) await engine.destroy().catch(() => {});
+  });
+  const booted = async (ships: { forms?: unknown[]; views?: unknown[] }): Promise<Booted> => {
+    const b = await boot(ships);
+    engines.push(b.engine);
+    return b;
+  };
+  const OTHER = 'com.example.other37112';
+  const OTHER_PAIR = `${OTHER}.custom`;
+  const list = { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } };
+  /** The stored row: the container an 18 package shipped its form in, the form switched off with its link kept. */
+  const storedRow = (extra: Record<string, unknown> = {}) => ({ name: OBJECT, ...container(false), ...extra });
+  const apply = (b: Booted): Promise<any> => applyStoredFormsOf(b.protocol, { actor: null });
+  const written = (result: any) => result.written.map((w: any) => [w.form, w.row.type, w.row.packageId, w.destination.kind]);
+  /** The served `form` items of {@link NAME}: the package each is served at, and its anonymous switch. */
+  const servedForms = async (b: Booted) => ((await b.protocol.getMetaItems({ type: 'form' })).items as any[])
+    .filter((f) => f.name === NAME)
+    .map((f) => [f._packageId ?? null, f.sharing?.allowAnonymous ?? null]);
+  const withdrawalIn = async (b: Booted, pair: string) =>
+    (await rawRows(b, 'form', NAME, pair)).map((r) => JSON.parse(r.metadata).sharing);
+
+  it('CONTROL: with no stored row, the package\'s `form` item is open on both doors', async () => {
+    const b = await booted({ forms: [formItem(true)] });
+    await openOnBothDoors(b);
+  });
+
+  it('the row closes its package\'s form: both doors answer 404 before --apply, the ceremony moves the withdrawal into the pair as that form\'s declared override, both doors answer 404 after it, and a second run finds nothing', async () => {
+    const b = await booted({ forms: [formItem(true)] });
+    await b.seedRow('view', OBJECT, null, storedRow());
+    await closedOnBothDoors(b);
+    expect(await servedForms(b)).toEqual([]);
+    const census = await listStoredFormsOf(b.protocol);
+    expect(census.forms.map((f: any) => [f.form, f.outcome])).toEqual([[NAME, 'move']]);
+    const result = await apply(b);
+    expect(result.applied).toBe(true);
+    expect(written(result)).toEqual([[NAME, 'form', PAIR, 'pair_override']]);
+    expect(await withdrawalIn(b, PAIR)).toEqual([sharing(false)]);
+    expect(await rawRows(b, 'view', OBJECT, null)).toEqual([]);
+    expect(await servedForms(b)).toEqual([[BASE, false]]);
+    await closedOnBothDoors(b);
+    expect(await apply(b)).toMatchObject({ applied: true, written: [], removed: [], rowsChanged: [] });
+    await closedOnBothDoors(b);
+  });
+
+  it('a row whose package cannot be told apart reads closed: two packages ship the form, both doors answer 404 before --apply, the ceremony closes the form in each, and both doors answer 404 after it', async () => {
+    const b = await booted({ forms: [formItem(true)] });
+    b.engine.registerApp({ id: OTHER, name: 'other37112', version: '1.0.0', namespace: 'fto', objects: [], forms: [formItem(true)] } as any);
+    await b.engine.syncSchemas();
+    expect((await servedForms(b)).sort()).toEqual([[BASE, true], [OTHER, true]].sort());
+    await openOnBothDoors(b);
+    await b.seedRow('view', OBJECT, null, storedRow());
+    await closedOnBothDoors(b);
+    const result = await apply(b);
+    expect(result.applied).toBe(true);
+    expect(written(result).sort()).toEqual([[NAME, 'form', PAIR, 'pair_override'], [NAME, 'form', OTHER_PAIR, 'pair_override']].sort());
+    expect(await withdrawalIn(b, PAIR)).toEqual([sharing(false)]);
+    expect(await withdrawalIn(b, OTHER_PAIR)).toEqual([sharing(false)]);
+    expect((await servedForms(b)).sort()).toEqual([[BASE, false], [OTHER, false]].sort());
+    await closedOnBothDoors(b);
+  });
+
+  it('the row\'s list keeps the name it had, and the row stays for it: only the form is read under its package\'s name', async () => {
+    const b = await booted({ forms: [formItem(true)] });
+    await b.seedRow('view', OBJECT, null, storedRow({ list }));
+    const lists = async () => ((await b.protocol.getMetaItems({ type: 'view' })).items as any[]).map((v) => [v.name, v._packageId ?? null]);
+    expect(await lists()).toEqual([[`${OBJECT}.${OBJECT}`, null]]);
+    await closedOnBothDoors(b);
+    expect(written(await apply(b))).toEqual([[NAME, 'form', PAIR, 'pair_override']]);
+    expect(await lists()).toEqual([[`${OBJECT}.${OBJECT}`, null]]);
+    await closedOnBothDoors(b);
+  });
+
+  it('CONTROL: the same row over a package that still ships a view of its name is closed before and after --apply', async () => {
+    const b = await booted({ forms: [formItem(true)], views: [{ name: OBJECT, object: OBJECT, list }] });
+    await b.seedRow('view', OBJECT, null, storedRow({ list }));
+    await closedOnBothDoors(b);
+    expect(written(await apply(b))).toEqual([[NAME, 'form', PAIR, 'pair_override']]);
+    await closedOnBothDoors(b);
+  });
+});
