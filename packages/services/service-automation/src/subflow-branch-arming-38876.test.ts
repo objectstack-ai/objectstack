@@ -265,3 +265,121 @@ describe('controls: what the branch half leaves armed, or leaves to another door
         expect(stateOf(engine, 'deal_submit')).toBeUndefined();
     });
 });
+
+/**
+ * [Maintainer ruling 「B 往下查到底（推荐）」, record 7360068553] The branch half
+ * reads down the call chain: a triggered flow whose top-level calls reach,
+ * at any depth, a flow that holds the shape is declined, and the reason names
+ * the flow that holds it and the calls that lead there. Measured before (this
+ * card's fix round 2): such a parent armed; the concurrent shape answered
+ * `paused` and failed the parent afterwards even with a `fault` edge on its
+ * call node; the sequential one failed it at once, or routed through the
+ * `fault` edge as a success. The region half stays one level deep.
+ */
+describe('the branch half reads down the call chain (#38876, ruling 7360068553)', () => {
+    /** `f` as a reusable child: the same graph with a start that declares no trigger. */
+    const asChild = (f: ReturnType<typeof flow>) => ({ ...f, nodes: f.nodes.map((n) => (n.id === 'start' ? START_PLAIN : n)) });
+    /** A triggered parent whose one top-level call reaches `child` (optionally with a `fault` edge on that call). */
+    const parent = (name: string, child: string, fault = false) =>
+        flow(name, [call('call_c', child), end('ok'), ...(fault ? [end('handled')] : [])], [
+            ['start', 'call_c'], ['call_c', 'ok'], ...(fault ? [['call_c', 'handled', { type: 'fault' }] as Edge] : []),
+        ]);
+    /** An untriggered flow whose one top-level call reaches `child`. */
+    const relay = (name: string, child: string) => flow(name, [call('call_next', child), end('ok')], [['start', 'call_next'], ['call_next', 'ok']], false);
+
+    it.each([false, true])('a child holding the CONCURRENT shape declines the triggered parent (fault edge on the call: %s), naming the child and the chain', (fault) => {
+        const { engine, logger, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('c_child', asChild(concurrentCaller('c_child', 'deal_review')));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child', fault));
+
+        expect(isBound('p_parent')).toBe(false);
+        const row = stateOf(engine, 'p_parent');
+        expect(row).toMatchObject({ enabled: true, bound: false, unboundCause: 'suspending_subflow_on_branch' });
+        expect(row?.reason).toContain("the flow it calls, 'c_child' (reached through 'p_parent' → 'c_child'): its node 'start' fans out");
+        expect(row?.reason).toContain("`subflow` node 'sub' calls child flow 'deal_review', which can suspend the run at `wait` node 'child_hold'");
+        expect(declineWarnings(logger, 'p_parent')).toHaveLength(1);
+        expect(declineWarnings(logger, 'p_parent')[0]).toContain("the branches of 'c_child' change");
+    });
+
+    it('a child holding the SEQUENTIAL shape declines the triggered parent', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('c_child', asChild(sequentialCaller('c_child', 'deal_review', { condition: 'true' }, { condition: 'true' })));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child'));
+
+        expect(isBound('p_parent')).toBe(false);
+        const row = stateOf(engine, 'p_parent');
+        expect(row?.unboundCause).toBe('suspending_subflow_on_branch');
+        expect(row?.reason).toContain("the flow it calls, 'c_child' (reached through 'p_parent' → 'c_child'): its node 'x1' takes edge 'e1' ('x1' → 'sub')");
+    });
+
+    it('depth three: the shape in a great-grandchild is found, the whole chain named', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('d_deep', asChild(concurrentCaller('d_deep', 'deal_review')));
+        engine.registerFlow('c_mid', relay('c_mid', 'd_deep'));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_mid'));
+
+        expect(isBound('p_parent')).toBe(false);
+        expect(stateOf(engine, 'p_parent')?.reason).toContain("the flow it calls, 'd_deep' (reached through 'p_parent' → 'c_mid' → 'd_deep')");
+    });
+
+    it('is asked again when the GRANDCHILD changes: armed, declined, armed again', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('c_child', asChild(concurrentCaller('c_child', 'deal_review')));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child'));
+        expect(isBound('p_parent'), 'no grandchild yet: the child holds one pausing branch').toBe(true);
+
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        expect(isBound('p_parent')).toBe(false);
+        expect(stateOf(engine, 'p_parent')?.unboundCause).toBe('suspending_subflow_on_branch');
+
+        engine.registerFlow('deal_review', plainChild('deal_review'));
+        expect(isBound('p_parent')).toBe(true);
+        expect(stateOf(engine, 'p_parent')?.unboundCause).toBeUndefined();
+    });
+
+    it('is asked again when the CHILD changes: armed, declined, armed again', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('c_child', asChild(flow('c_child', [call('sub', 'deal_review'), end('ok')], [['start', 'sub'], ['sub', 'ok']])));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child'));
+        expect(isBound('p_parent'), 'the child calls the waiting flow on one branch').toBe(true);
+
+        engine.registerFlow('c_child', asChild(concurrentCaller('c_child', 'deal_review')));
+        expect(isBound('p_parent')).toBe(false);
+        expect(stateOf(engine, 'p_parent')?.unboundCause).toBe('suspending_subflow_on_branch');
+
+        engine.registerFlow('c_child', asChild(flow('c_child', [call('sub', 'deal_review'), end('ok')], [['start', 'sub'], ['sub', 'ok']])));
+        expect(isBound('p_parent')).toBe(true);
+    });
+
+    it('a cycle of calls ends: two flows calling each other, neither holding the shape, arm', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('c_child', relay('c_child', 'p_parent'));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child'));
+        expect(isBound('p_parent')).toBe(true);
+    });
+
+    it('CONTROL: a child with one `wait` (one pausing branch, nothing after it lost) arms the parent', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('c_child', pausingChild('c_child'));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child'));
+        expect(isBound('p_parent')).toBe(true);
+        expect(stateOf(engine, 'p_parent')?.unboundCause).toBeUndefined();
+    });
+
+    it('CONTROL: a child whose region body calls a suspending flow, the parent routing its failure through a `fault` edge, arms the parent (the region half stays one level deep)', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        const box: Node = {
+            id: 'box', type: 'loop', label: 'Box',
+            config: { collection: [1], iteratorVariable: 'item', body: { nodes: [call('inner', 'deal_review')], edges: [] } },
+        };
+        engine.registerFlow('c_child', flow('c_child', [box, end('ok')], [['start', 'box'], ['box', 'ok']], false));
+        engine.registerFlow('p_parent', parent('p_parent', 'c_child', true));
+        expect(isBound('p_parent')).toBe(true);
+        expect(stateOf(engine, 'p_parent')?.unboundCause).toBeUndefined();
+    });
+});

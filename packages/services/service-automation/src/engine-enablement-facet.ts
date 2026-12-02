@@ -361,7 +361,8 @@ export class EnablementFacet {
         if (previous === reason) return true;
         this.logger.warn(
             `Flow '${flowName}' is registered but NOT armed on trigger '${triggerType}' — ${why}. It is armed the ` +
-                `moment the branches change, or '${trap.child}' is republished without a node that suspends.`,
+                `moment the branches of '${trap.holder}' change, or '${trap.child}' is republished without a node ` +
+                `that suspends.`,
         );
         return true;
     }

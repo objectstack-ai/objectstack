@@ -2,8 +2,9 @@
 
 /**
  * [#38876] The reading behind the arming gate's branch half: does a `subflow`
- * / `map` node whose child flow can suspend sit, on a flow's top-level graph,
- * on a branch that loses work when it parks?
+ * / `map` node whose child flow can suspend sit, on the top-level graph of the
+ * armed flow or of any flow its top-level calls reach, on a branch that loses
+ * work when it parks?
  *
  * A run parks at ONE place, and a resumed run continues from the node that
  * parked, never back at the node whose out-edges led there. So two shapes
@@ -28,14 +29,23 @@
  * readings refuse with no call on it is the parse's, which never lets it
  * register.
  *
+ * [Maintainer ruling 「B 往下查到底（推荐）」, record 7360068553] The reading
+ * goes down the call chain: the shape held in the graph of a flow the armed
+ * flow calls, at any depth, declines the armed flow too, naming the flow that
+ * holds it and the calls that lead there. Measured before this (parent →
+ * child holding the shape → grandchild that waits, through `registerFlow` +
+ * execute): the parent armed; a concurrent shape answered `paused` and then
+ * failed the parent with or without a `fault` edge on its call node (the late
+ * failure is not routable); a sequential one failed the parent at once, or
+ * routed through that `fault` edge and read as success.
+ *
  * A caller is re-judged by {@link AutomationEngine.rejudgeSubflowCallers}
- * whenever a flow its calls reach is registered, so a child that registers, or
- * starts to suspend, after the caller armed un-arms it. Not reached here, and
- * met only by the run-time refusal, which fails such a run by name: a run that
- * starts without a trigger (this is the arming gate); the shape inside a
- * called child's own graph, when the child has no trigger of its own (the
- * reading is the armed flow's top-level graph, one level deep, as the region
- * half's is); and a pausing node type a plugin registers.
+ * whenever a flow its calls reach is registered, so a child or grandchild
+ * that registers, or starts to suspend, after the caller armed un-arms it.
+ * Not reached here, and met only by the run-time refusal, which fails such a
+ * run by name: a run that starts without a trigger (this is the arming gate);
+ * a call inside a region body (the region half's, one level deep); and a
+ * pausing node type a plugin registers.
  */
 
 import {
@@ -67,19 +77,30 @@ export interface BranchSuspendingCall {
     readonly child: string;
     /** Where that child can suspend. */
     readonly suspends: SuspendingNode;
+    /**
+     * The flow whose top-level graph holds the shape: the armed flow itself, or
+     * a flow its calls reach (maintainer ruling 「B 往下查到底（推荐）」, record
+     * 7360068553).
+     */
+    readonly holder: string;
+    /** The call chain from the armed flow to {@link holder}, both ends included (`[holder]` when they are one flow). */
+    readonly through: readonly string[];
 }
+
+/** The trap {@link branchSuspendingCall} reads in ONE flow's own top-level graph, before the holder is known. */
+type OwnTrap = Omit<BranchSuspendingCall, 'holder' | 'through'>;
 
 /**
  * The first top-level `subflow` / `map` call of `name` that the fan-out or
- * sequential pause reading refuses, judged with "an always-pausing type, or a
- * call whose child can suspend" as the pausing population; `undefined` when
- * none does.
+ * sequential pause reading refuses in `name`'s OWN top-level graph, judged
+ * with "an always-pausing type, or a call whose child can suspend" as the
+ * pausing population; `undefined` when none does.
  */
-export function branchSuspendingCall(
+function ownBranchSuspendingCall(
     flows: ReadonlyMap<string, FlowParsed>,
     name: string,
     callKey?: FlowCallKey,
-): BranchSuspendingCall | undefined {
+): OwnTrap | undefined {
     const flow = flows.get(name);
     if (!flow) return undefined;
     const children = new Map<string, { child: string; suspends: SuspendingNode | undefined }>();
@@ -118,6 +139,49 @@ export function branchSuspendingCall(
     return undefined;
 }
 
+/** The keys of the flows `name`'s top-level `subflow` / `map` nodes call, in declaration order. */
+function topLevelCallKeys(flows: ReadonlyMap<string, FlowParsed>, name: string, callKey?: FlowCallKey): string[] {
+    const nodes = (flows.get(name) as { nodes?: unknown } | undefined)?.nodes;
+    const keys: string[] = [];
+    for (const node of Array.isArray(nodes) ? nodes : []) {
+        const n = node as { type?: unknown; config?: { flowName?: unknown } } | null;
+        if (!n || (n.type !== 'subflow' && n.type !== 'map') || typeof n.config?.flowName !== 'string') continue;
+        keys.push(callKey ? callKey(name, n.config.flowName) : n.config.flowName);
+    }
+    return keys;
+}
+
+/**
+ * The first branch trap of `name`: in its own top-level graph, else in the
+ * top-level graph of a flow its top-level calls reach, at any depth, depth
+ * first in declaration order (maintainer ruling 「B 往下查到底（推荐）」, record
+ * 7360068553, staged to this branch half only). Each flow is read once, keyed
+ * through `callKey` as a run dispatches the call, so a cycle of calls ends.
+ * `undefined` when no flow on the walk holds the shape. A call inside a region
+ * body is not followed here: the region half owns region-nested calls, one
+ * level deep (`subflow-region-guard.ts`).
+ */
+export function branchSuspendingCall(
+    flows: ReadonlyMap<string, FlowParsed>,
+    name: string,
+    callKey?: FlowCallKey,
+): BranchSuspendingCall | undefined {
+    const seen = new Set<string>();
+    const walk = (key: string, through: readonly string[]): BranchSuspendingCall | undefined => {
+        if (seen.has(key)) return undefined;
+        seen.add(key);
+        if (!flows.has(key)) return undefined;
+        const own = ownBranchSuspendingCall(flows, key, callKey);
+        if (own) return { ...own, holder: key, through };
+        for (const next of topLevelCallKeys(flows, key, callKey)) {
+            const found = walk(next, [...through, next]);
+            if (found) return found;
+        }
+        return undefined;
+    };
+    return walk(name, [name]);
+}
+
 const edgeName = (edge: FlowPauseEdgeRef): string =>
     edge.id !== undefined ? `'${edge.id}' ('${edge.source}' → '${edge.target}')` : `'${edge.source}' → '${edge.target}'`;
 
@@ -127,7 +191,11 @@ const edgeName = (edge: FlowPauseEdgeRef): string =>
  * and the move that makes the flow armable.
  */
 export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string {
-    const { shape, nodeId, branches, untaken, callNode, child, suspends } = trap;
+    const { shape, nodeId, branches, untaken, callNode, child, suspends, holder, through } = trap;
+    // Nested: the shape sits in a flow the armed flow calls; the sentence names it and the calls that lead there.
+    const its = through.length > 1
+        ? `the flow it calls, '${holder}' (reached through ${through.map((f) => `'${f}'`).join(' → ')}): its`
+        : 'its';
     const call =
         `\`${callNode.type}\` node '${callNode.id}' calls child flow '${child}', which can suspend the run at ` +
         describeSuspendingNode(child, suspends);
@@ -136,7 +204,7 @@ export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string
         .join('; ');
     if (shape === 'decision_without_fallback') {
         return (
-            `its \`decision\` node '${nodeId}' declares conditions but no fallback edge (none labelled 'default' or ` +
+            `${its} \`decision\` node '${nodeId}' declares conditions but no fallback edge (none labelled 'default' or ` +
             `marked isDefault: true), and its branches reach steps that park the run (${reached}); its ${call}. A ` +
             `run that matches none of the conditions takes every branch together, and a run parks at one place ` +
             `only, so that run would be failed by name the first time that child suspends. Mark one of ` +
@@ -146,7 +214,7 @@ export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string
     }
     if (shape === 'concurrent') {
         return (
-            `its node '${nodeId}' fans out to branches that run together and that each reach a step that parks the ` +
+            `${its} node '${nodeId}' fans out to branches that run together and that each reach a step that parks the ` +
             `run (${reached}), and its ${call}. A run parks at one place only, so the run would be failed by name the ` +
             `first time that child suspends, after the requests on both branches opened. Chain '${callNode.id}' and ` +
             `the other pausing step one after another on a single branch`
@@ -154,7 +222,7 @@ export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string
     }
     const [{ edge }] = branches;
     return (
-        `its node '${nodeId}' takes edge ${edgeName(edge)} before ${untaken.map(edgeName).join(', ')}, that ` +
+        `${its} node '${nodeId}' takes edge ${edgeName(edge)} before ${untaken.map(edgeName).join(', ')}, that ` +
         `edge's branch reaches '${callNode.id}', and its ${call}. A resumed run continues from where it parked, ` +
         `never back at '${nodeId}', so the run would be failed by name the first time that child suspends, and ` +
         `the later edges would never be taken. Make that branch the last one '${nodeId}' takes, or chain the work ` +

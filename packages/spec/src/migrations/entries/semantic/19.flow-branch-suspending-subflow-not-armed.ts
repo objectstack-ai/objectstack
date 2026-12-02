@@ -10,9 +10,10 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'flow-branch-suspending-subflow-not-armed',
   surface:
-    'The TOP-LEVEL graph of every flow that declares a trigger (a record-change, schedule or other '
-    + 'triggered start), judged by the automation engine when the trigger activates it and again whenever a '
-    + 'flow its calls reach is registered: a `subflow` or `map` node whose child flow (the flow its '
+    'Every flow that declares a trigger (a record-change, schedule or other triggered start), judged by the '
+    + 'automation engine when the trigger activates it and again whenever a flow its calls reach is '
+    + 'registered, over its own top-level graph AND the top-level graph of every flow its top-level `subflow` '
+    + '/ `map` calls reach, at any depth: a `subflow` or `map` node whose child flow (the flow its '
     + '`config.flowName` names, as registered) can suspend the run — the child reaches an `approval`, '
     + '`approval_revise`, `screen` or `wait` node from its start, or a top-level call of its own whose child '
     + 'can, transitively — sitting on a branch of the two shapes the flow parse already refuses for those '
@@ -21,7 +22,9 @@ export const entry: SemanticMigration = {
     + 'while the engine would take another out-edge of the same node after it in the same traversal. The '
     + 'same traversal as `flow-concurrent-branch-durable-pause-refused` and '
     + '`flow-sequential-branch-durable-pause-refused`, with the call counted as a node that parks the run. A '
-    + 'call inside a region body is the region decline\'s (`suspending_subflow_in_region`), not this one.',
+    + 'called flow need not declare a trigger of its own: the shape in it declines the trigger-declaring flow '
+    + 'that calls it. A call inside a region body is the region decline\'s (`suspending_subflow_in_region`, '
+    + 'one level deep), not this one.',
   replacement:
     'Where every branch should run, chain the call and the other pausing step one after another on a single '
     + 'branch, or make the call\'s branch the LAST one its node takes (declare its edge after its conditioned '
@@ -45,16 +48,19 @@ export const entry: SemanticMigration = {
     + 're-judged whenever a flow its calls reach is registered, so an armed flow is un-armed when a child it '
     + 'calls is registered, or republished, with a node that suspends. Not reached by it, and met at run time '
     + 'only, where the engine fails the run by name: a run started without a trigger (this is the arming '
-    + 'gate); the same shape inside a called child\'s own graph when that child has no trigger of its own '
-    + '(the gate reads the armed flow\'s top-level graph, one level deep, as the region decline does); and a '
-    + 'pausing node type contributed by a plugin, invisible to both.',
+    + 'gate); a call inside a region body, which the region decline judges one level deep; and a pausing node '
+    + 'type contributed by a plugin, invisible to both. The gate reads the whole call chain because, measured, '
+    + 'a calling flow whose child holds the concurrent shape answers `paused` and is failed afterwards even '
+    + 'with a `fault` edge on its call node (not routable, and lost unsaid if the engine restarts in that '
+    + 'window), while the sequential shape fails it at once or routes through that `fault` edge as a success.',
   acceptanceCriteria:
-    'No trigger-declaring flow of the stack has a top-level `subflow` / `map` node whose child can suspend on '
-    + 'a fan-out beside another branch that reaches a pausing node, or on a conditioned / `isDefault` branch '
+    'No trigger-declaring flow of the stack, and no flow its top-level calls reach at any depth, has a '
+    + 'top-level `subflow` / `map` node whose child can suspend on a fan-out beside another branch that reaches a pausing node, or on a conditioned / `isDefault` branch '
     + 'that the engine takes before another out-edge of the same node. `GET /api/v1/automation/_status` (and '
     + 'the engine\'s trigger binding audit) shows every such flow `bound: true`; a flow still carrying the '
     + 'shape reads `enabled: true, bound: false, unboundCause: \'suspending_subflow_on_branch\'`, with a '
-    + '`reason` naming the branching node, the call node, the child and where it suspends, and the engine '
+    + '`reason` naming the branching node, the call node, the child and where it suspends (and, when the '
+    + 'shape is in a called flow, that flow and the calls that lead to it), and the engine '
     + 'logs one `warn` (`Flow \'…\' is registered but NOT armed on trigger \'…\' — …`). Behaviour to re-check '
     + 'after the rewrite, because it changes on purpose: the branch that used to be dropped now runs (before '
     + 'the pause, or after it on resume), or a `decision` now takes exactly one branch.',

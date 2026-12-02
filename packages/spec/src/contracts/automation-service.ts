@@ -1103,8 +1103,10 @@ export interface FlowRuntimeState {
  *   move the call onto the top-level graph, or republish the child without a
  *   node that suspends, and the flow arms.
  * - `suspending_subflow_on_branch` — the arming gate declined the flow because,
- *   on its top-level graph, a `subflow` / `map` node whose child flow can
- *   suspend sits on a branch that loses work when it parks (#38876): two
+ *   on its top-level graph or that of any flow its top-level calls reach (at
+ *   any depth; the reason names that flow and the calls that lead there), a
+ *   `subflow` / `map` node whose child flow can suspend sits on a branch that
+ *   loses work when it parks (#38876): two
  *   branches of one fan-out (a node's unconditional out-edges, which run
  *   together) each reach a node that parks the run, one of them such a call;
  *   or a conditioned or `isDefault` branch reaches such a call while the same
