@@ -56,6 +56,10 @@ vi.mock('@object-ui/permissions', async (importOriginal) => ({
   usePermissions: () => PERMS,
 }));
 
+// The record preview's key fields draw through `lazy()`: load the detail entry
+// at module scope, so its cost is paid at import (ui/AGENTS.md, lazy boundaries).
+import '@object-ui/plugin-detail';
+
 import { CommandPalette } from './CommandPalette';
 import { CommandPaletteProvider } from '../context/CommandPaletteProvider';
 
