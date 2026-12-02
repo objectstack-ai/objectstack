@@ -12804,15 +12804,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * ⛔ No request row is written: the latest request's decision stays as its
    * approver recorded it.
    *
-   * [#38985 S3] "This run or one of its child runs" is one keyed read: a
-   * request whose `flow_run_id` is the run (the run opened it), or whose
-   * `root_run_id` is the run (a run of the tree the run is the root of
-   * opened it: a `subflow` body or a `map` item). A top-level run is its own
-   * root, so a request it opened carries its id in both columns; a child
+   * [#38985 S3, S4] "Opened by the approval" is one keyed read: a request
+   * whose `flow_run_id` is the run (the run opened it), or whose
+   * `root_run_id` is the run's root, `rootRunId` (any run of the run's tree
+   * opened it: the root itself, a `subflow` body or a `map` item, the
+   * refusing run's parent and its siblings included). A top-level run is its
+   * own root, so a request it opened carries its id in both columns; a child
    * run's request carries the child's id in `flow_run_id` and the top-level
-   * run's in `root_run_id` (ADR-0162 Execution item 7, `rootRunOf`). A
-   * request opened by an engine that hands no root run leaves `root_run_id`
-   * empty and is found by `flow_run_id` alone.
+   * run's in `root_run_id` (ADR-0162 Execution item 7, `rootRunOf`). Without
+   * `rootRunId` (an engine that hands no root run, or one that could not
+   * place the run) the run is taken for its own root.
+   *
+   * The newest request of the tree is the one judged: a record holds at most
+   * one pending request, and none opens while one is pending, so where the
+   * tree has a pending request it is the newest, and the answer is `open`.
    *
    * Nothing is written, and the answer says why, where:
    *  - `judged`: the approval is stamped and its object closes on its
@@ -12821,19 +12826,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    back, so writing here would put it back twice;
    *  - `open`: the latest request is still pending or already closed by a
    *    recall or a cancel: the dead-run sweep, or that act, owns it;
-   *  - `none`: neither the run nor any run of the tree it is the root of
-   *    opened a request on the record (the refused step would have been the
-   *    approval's first): nothing of an approval to undo. A refusing run that
-   *    is itself a child reaches its own requests only, not those of runs
-   *    beside it under the same root.
+   *  - `none`: no run of the run's tree opened a request on the record
+   *    (the refused step would have been the approval's first): nothing of
+   *    an approval to undo. Outside the read, so also `none`: a request that
+   *    records no root run (`root_run_id` empty: opened by an engine that
+   *    hands none) and that another run than this one opened; and, where the
+   *    run's root is not handed over, a request that another run's root
+   *    names.
    */
   async abandonAtRefusedStep(input: {
     runId: string; nodeId: string; object: string; recordId: string; runStatus: string;
+    /** The root run of `runId`'s tree (`rootRunOf`). Absent or `null`: `runId` is taken for its own root. */
+    rootRunId?: string | null;
   }): Promise<'abandoned' | 'judged' | 'open' | 'none'> {
     const rows = await this.engine.find('sys_approval_request', {
       where: {
         object_name: input.object, record_id: input.recordId,
-        $or: [{ flow_run_id: input.runId }, { root_run_id: input.runId }],
+        $or: [{ flow_run_id: input.runId }, { root_run_id: input.rootRunId || input.runId }],
       },
       orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
     });

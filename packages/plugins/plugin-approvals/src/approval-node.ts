@@ -231,6 +231,8 @@ export function registerApprovalNode(
         try {
           await service.abandonAtRefusedStep({
             runId: String(runId), nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
+            // The approval is the run's whole tree: its root's request, a parent's or a sibling child's.
+            rootRunId: automation.rootRunOf?.(context)?.runId ?? null,
           });
         } catch (err: any) {
           (logger?.warn ?? logger?.info)?.call(
