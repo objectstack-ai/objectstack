@@ -10407,12 +10407,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
     await this.assertRunResumable(runId, requestId);
-    // [Ruling record 7344644972, option A] As in decideNode: the owning
-    // service judges the send-back before anything is written. The override
-    // does not reach this door, so it is never `viaOverride`.
-    await this.decisionAdmissions.admit(raw, {
-      decision: 'revise', actorId: recordedActor(context), viaOverride: false, comment: input.comment,
-    }, context);
 
     const now = this.clock.now().toISOString();
     const maxRevisions = typeof (config as any).maxRevisions === 'number' ? (config as any).maxRevisions : 3;
@@ -10425,6 +10419,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       priorSendBacks = Array.isArray(siblings) ? siblings.length : 0;
     }
+    // [Ruling record 7344644972, option A] As in decideNode: the owning
+    // service judges the send-back before anything is written. Asked as what
+    // this call will record: a `revise`, or — past the revision budget, where
+    // it records a `reject` and resumes the reject edge — a `reject`. The
+    // override does not reach this door, so it is never `viaOverride`.
+    await this.decisionAdmissions.admit(raw, {
+      decision: priorSendBacks >= maxRevisions ? 'reject' : 'revise',
+      actorId: recordedActor(context), viaOverride: false, comment: input.comment,
+    }, context);
 
     // Audit the revise intent first (audit-first, like decideNode) — on the
     // auto-reject path the trail then reads `revise → reject`, preserving

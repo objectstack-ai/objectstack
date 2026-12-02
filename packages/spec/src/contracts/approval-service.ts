@@ -778,7 +778,9 @@ export interface ApprovalDecisionInput {
  * ({@link ApprovalDecisionAdmission}): the approver's verdicts that finalise a
  * request (or, for `approve` under a co-sign behaviour, count toward it) and
  * move the owning flow — an `approve`, a `reject`, and an ADR-0044 send-back
- * (`revise`). Spelled as the {@link ApprovalActionKind} each one records.
+ * (`revise`). Spelled as the {@link ApprovalActionKind} each one records: a
+ * send-back past the step's revision budget records a `reject` (and resumes
+ * the reject edge), so it is asked as `reject`, never as `revise`.
  */
 export type ApprovalDecisionVerb = Extract<ApprovalActionKind, 'approve' | 'reject' | 'revise'>;
 
@@ -818,6 +820,10 @@ export interface ApprovalDecisionAdmissionInput {
    * `true` when the decider holds no slot on the request and is admitted only
    * by the administrator override — the fact `sys_approval_action.via_override`
    * records. Always `false` for a send-back, which the override does not reach.
+   * It is an audit fact about the arm this decision took, ⛔ not the decider's
+   * standing: an override actor who reassigned the request to themselves
+   * decides as a slot holder, `false` here. Judge a rule about WHO decides on
+   * {@link actorId} and {@link context}.
    */
   viaOverride: boolean;
   /** The decision's comment, when the decider wrote one. */
@@ -862,12 +868,18 @@ export interface ApprovalDecisionRefusal {
  *   through every door that decides (the REST routes, the action door, the
  *   action link, the SLA sweep's auto-decision), for a slot holder and for
  *   the administrator override alike — after the service's own refusals and
- *   before the first write.
+ *   before the first write. A send-back is asked as what it records: `revise`,
+ *   or `reject` past the step's revision budget. ⛔ {@link IApprovalService.recall}
+ *   is not asked — a recall is a withdrawal, not a decision, and it reaches a
+ *   pending request through the submitter, a system context and the
+ *   administrator override alike.
  * - **Refusal:** {@link check} answers an {@link ApprovalDecisionRefusal}. The
  *   decision answers `403 FORBIDDEN` with its `userMessage`; nothing is
  *   recorded, the request stays pending, its approvers and the approver index
  *   are unchanged, the run stays parked and no one is notified.
- * - **Admission:** {@link check} answers `undefined` (or `null`).
+ * - **Admission:** {@link check} answers `undefined` (or `null`). Any other
+ *   answer refuses — fail closed: a value that is not a refusal object
+ *   (`false`, a string) refuses with no `userMessage`.
  * - **Failure:** a check that throws fails closed. Its throw reaches the
  *   caller as thrown — a throw declaring its own `status` and `code` answers
  *   them, any other a 5xx — and nothing is recorded.

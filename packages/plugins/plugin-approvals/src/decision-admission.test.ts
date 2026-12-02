@@ -29,6 +29,9 @@
  *     thrown, and nothing is recorded.
  *  4. The check is asked with the request's facts and the decider's, and
  *     only for the flow it was registered under; one owner per flow.
+ *  5. A send-back is asked as what it records: `revise`, or `reject` once
+ *     the step's revision budget is spent (that arm records a reject and
+ *     resumes the reject edge). The SLA sweep's auto-decision is asked too.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -144,11 +147,17 @@ const REVIEW_FLOW = {
 /** The same steps under another name: no admission is registered for it. */
 const OTHER_FLOW = { ...REVIEW_FLOW, name: 'other_review', label: 'Other Review' };
 
-function boot() {
+/**
+ * @param reviewConfig extra keys for the review step's config (`maxRevisions`,
+ *   `escalation`), on {@link REVIEW_FLOW} only.
+ */
+function boot(reviewConfig: Record<string, unknown> = {}) {
   const data = makeFakeEngine();
   data.tables.set('listing', [{ id: 'l1', status: 'pending_review' }]);
   let t = Date.parse('2026-12-02T00:00:00Z');
   const service = new ApprovalService({ engine: data as any, logger: noopLogger, clock: { now: () => new Date((t += 1000)) } });
+  /** Move the service's clock forward, for the SLA sweep. */
+  const advance = (ms: number) => { t += ms; };
   const automation = new AutomationEngine(noopLogger, new InMemorySuspendedRunStore());
   installBuiltinNodes(automation, { logger: noopLogger, getService: (n: string) => (n === 'data' ? data : undefined) } as any);
   registerApprovalNode(automation, service, noopLogger);
@@ -163,11 +172,15 @@ function boot() {
       return { success: true };
     },
   } as never);
-  for (const flow of [REVIEW_FLOW, OTHER_FLOW]) automation.registerFlow(flow.name, flow as never);
+  const review = {
+    ...REVIEW_FLOW,
+    nodes: REVIEW_FLOW.nodes.map(n => (n.id === 'review' ? { ...n, config: { ...n.config, ...reviewConfig } } : n)),
+  };
+  for (const flow of [review, OTHER_FLOW]) automation.registerFlow(flow.name, flow as never);
   service.attachAutomation(automation);
   const emits: Array<{ topic: string }> = [];
   service.attachMessaging({ async emit(input: any) { emits.push(input); } } as never);
-  return { data, service, automation, finalized, emits };
+  return { data, service, automation, finalized, emits, advance };
 }
 
 type Env = ReturnType<typeof boot>;
@@ -286,6 +299,73 @@ describe('decision admission — the owning service refuses before the decision 
     expect(seen[0]).toMatchObject({ decision: 'revise', actorId: REVIEWER, viaOverride: false });
   });
 
+  describe('a send-back past its revision budget records a reject, so it is asked as `reject`', () => {
+    /** "Anyone on the slate may send back; only the platform administrator rejects." */
+    const sendBackOnly = (seen: ApprovalDecisionAdmissionInput[]) => ({
+      flow: REVIEW_FLOW.name,
+      check(input: ApprovalDecisionAdmissionInput): ApprovalDecisionRefusal | undefined {
+        seen.push(input);
+        return input.decision === 'reject' && input.actorId !== PLATFORM_ADMIN ? { userMessage: USER_TEXT, message: RULE } : undefined;
+      },
+    });
+
+    it('the budget spent: the check that refuses a reject refuses the send-back, nothing recorded', async () => {
+      const env = boot({ maxRevisions: 0 });
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission(sendBackOnly(seen));
+      const req = await park(env);
+      const before = snapshot(env);
+
+      const err = await refusalOf(env.service.sendBack(req.id, { actorId: REVIEWER, comment: 'fix the icon' }, asUser(REVIEWER)));
+      expect(err).toMatchObject({ code: 'FORBIDDEN', status: 403, userMessage: USER_TEXT });
+      await expectNothingRecorded(env, req, before);
+      expect(seen.map(i => i.decision)).toEqual(['reject']);
+    });
+
+    it('CONTROL — budget left: the same check admits the send-back, asked as `revise`, and the request is returned', async () => {
+      const env = boot({ maxRevisions: 3 });
+      const seen: ApprovalDecisionAdmissionInput[] = [];
+      env.service.registerDecisionAdmission(sendBackOnly(seen));
+      const req = await park(env);
+
+      const sent = await env.service.sendBack(req.id, { actorId: REVIEWER, comment: 'fix the icon' }, asUser(REVIEWER));
+      expect(sent.request.status).toBe('returned');
+      expect(sent.autoRejected).toBeUndefined();
+      expect(seen.map(i => i.decision)).toEqual(['revise']);
+    });
+  });
+
+  it("the SLA sweep's auto-decision is asked too: refused, no decision recorded, the request still pending", async () => {
+    const env = boot({ escalation: { enabled: true, timeoutHours: 1, action: 'auto_approve', notifySubmitter: true } });
+    const seen: ApprovalDecisionAdmissionInput[] = [];
+    env.service.registerDecisionAdmission(platformAdminOnly(seen));
+    const req = await park(env);
+    env.advance(2 * 3600_000);
+
+    // The sweep isolates a throwing request (it logs and moves on), so it answers normally.
+    await env.service.runEscalations();
+    expect(seen).toHaveLength(1);
+    // The sweep decides under a system context, which holds no slot and is admitted by the
+    // override arm: `viaOverride` is the arm taken, exactly what the action row would record.
+    expect(seen[0]).toMatchObject({ decision: 'approve', actorId: null, viaOverride: true });
+    expect(seen[0]!.context.isSystem).toBe(true);
+
+    const now = (await env.data.find('sys_approval_request', { where: { id: req.id } }))[0];
+    expect(now.status, 'the request is still pending').toBe('pending');
+    expect(now.pending_approvers, 'on the slate it had').toBe(req.pending_approvers);
+    const actions = (await env.data.find('sys_approval_action', { where: { request_id: req.id } })).map((a: any) => a.action);
+    expect(actions, 'no decision is recorded').not.toContain('approve');
+    // What the sweep itself writes BEFORE it decides stays: its single-shot `escalate`
+    // marker (ADR-0042), so a refused auto-decision is not asked again on the next sweep.
+    expect(actions.filter((a: string) => a === 'escalate')).toHaveLength(1);
+    expect(env.automation.listSuspendedRuns().map((r: any) => r.runId), 'the run is still parked').toContain(req.flow_run_id);
+    expect(env.emits.map(e => e.topic), 'no decision outcome is told').not.toContain('approval.approved');
+    expect(env.finalized).toEqual([]);
+
+    await env.service.runEscalations();
+    expect(seen, 'single-shot: the next sweep does not ask again').toHaveLength(1);
+  });
+
   it('an admitted decision is unchanged: recorded, resumed, the owning node runs, the submitter is told', async () => {
     const env = boot();
     env.service.registerDecisionAdmission(platformAdminOnly());
@@ -321,6 +401,19 @@ describe('decision admission — the owning service refuses before the decision 
     const err = await refusalOf(env.service.decide(req.id, { decision: 'approve', actorId: REVIEWER }, asUser(REVIEWER)));
     expect(err).toBe(fault);
     await expectNothingRecorded(env, req, before);
+  });
+
+  it('a non-nullish answer that is not a refusal object refuses — fail closed, no userMessage', async () => {
+    for (const answer of [false, 'no', 0] as const) {
+      const env = boot();
+      env.service.registerDecisionAdmission({ flow: REVIEW_FLOW.name, check: () => answer as never });
+      const req = await park(env);
+      const before = snapshot(env);
+      const err = await refusalOf(env.service.decide(req.id, { decision: 'approve', actorId: REVIEWER }, asUser(REVIEWER)));
+      expect(err, `answer ${JSON.stringify(answer)}`).toMatchObject({ code: 'FORBIDDEN', status: 403 });
+      expect('userMessage' in err).toBe(false);
+      await expectNothingRecorded(env, req, before);
+    }
   });
 
   it('a refusal with no usable userMessage still refuses, carrying none', async () => {
