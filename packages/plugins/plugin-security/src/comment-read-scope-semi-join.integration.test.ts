@@ -39,7 +39,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { AuditPlugin } from '@objectstack/plugin-audit';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { isComposedReadableIds, isReadableIds } from '@objectstack/spec/data';
-import type { FilterCondition } from '@objectstack/spec/data';
+import type { EngineQueryOptions, FilterCondition } from '@objectstack/spec/data';
 import { PermissionSetSchema } from '@objectstack/spec/security';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
@@ -252,15 +252,15 @@ for (const cell of CELLS) {
       /** The comment ids a caller is answered, scoped by the planned read. */
       const viaPlannedScope = async (ctx: any, where: FilterCondition | undefined) => {
         const scope = await ql.planReadScope(COMMENT, ACCOUNT, { ...(where ? { where } : {}), context: ctx });
-        const rows = await ql.find(COMMENT, { where: { object_name: ACCOUNT, record_id: { $in: scope } }, context: ctx } as any);
+        const rows = await ql.find(COMMENT, { where: { object_name: ACCOUNT, record_id: { $in: scope } }, context: ctx } as EngineQueryOptions);
         return { scope, ids: rows.map((r: any) => String(r.id)).sort() };
       };
 
       /** The two-step route: read the account ids as the caller, then `$in`. */
       const viaTwoStep = async (ctx: any, where: FilterCondition | undefined) => {
-        const accounts = await ql.find(ACCOUNT, { ...(where ? { where } : {}), fields: ['id'], context: ctx } as any);
+        const accounts = await ql.find(ACCOUNT, { ...(where ? { where } : {}), fields: ['id'], context: ctx } as EngineQueryOptions);
         const ids = accounts.map((r: any) => r.id);
-        const rows = await ql.find(COMMENT, { where: { object_name: ACCOUNT, record_id: { $in: ids } }, context: ctx } as any);
+        const rows = await ql.find(COMMENT, { where: { object_name: ACCOUNT, record_id: { $in: ids } }, context: ctx } as EngineQueryOptions);
         return rows.map((r: any) => String(r.id)).sort();
       };
 
@@ -330,14 +330,14 @@ for (const cell of CELLS) {
       }, 60_000);
 
       it('the fixture is armed: the parent pair is stamped, and each member reads the accounts its set grants', async () => {
-        const stamped = await ql.find(COMMENT, { where: { object_name: ACCOUNT }, fields: ['id', 'record_id'], context: SYS } as any);
+        const stamped = await ql.find(COMMENT, { where: { object_name: ACCOUNT }, fields: ['id', 'record_id'], context: SYS } as EngineQueryOptions);
         expect(stamped).toHaveLength(ACCOUNTS.length * 3);
         const readable = async (userId: string) =>
-          (await ql.find(ACCOUNT, { fields: ['id'], context: as[userId] } as any)).map((r: any) => r.id).sort();
+          (await ql.find(ACCOUNT, { fields: ['id'], context: as[userId] } as EngineQueryOptions)).map((r: any) => r.id).sort();
         expect(await readable(ALICE)).toEqual(ACCOUNTS.map((a) => a.id).sort());
         expect(await readable(BOB)).toEqual(ACCOUNTS.filter((a) => a.region !== 'HIDDEN').map((a) => a.id).sort());
         // Carol holds no read on accounts: the security layer refuses her read of the object outright.
-        const carol = await ql.find(ACCOUNT, { fields: ['id'], context: as[CAROL] } as any).then(() => 'served', (e: any) => e?.code);
+        const carol = await ql.find(ACCOUNT, { fields: ['id'], context: as[CAROL] } as EngineQueryOptions).then(() => 'served', (e: any) => e?.code);
         expect(carol).toBe('PERMISSION_DENIED');
       });
 
@@ -394,7 +394,7 @@ for (const cell of CELLS) {
         expect(planned.result).toBe('PERMISSION_DENIED');
         expect(planned.reads[ACCOUNT] ?? 0).toBe(0);
         // …and the comment read itself serves her no account comment, the gate's own answer.
-        const direct = await ql.find(COMMENT, { where: { object_name: ACCOUNT }, context: as[CAROL] } as any);
+        const direct = await ql.find(COMMENT, { where: { object_name: ACCOUNT }, context: as[CAROL] } as EngineQueryOptions);
         expect(direct).toEqual([]);
       });
 
@@ -411,7 +411,7 @@ for (const cell of CELLS) {
       it('a JSON copy of the planned scope in a where is refused INVALID_FILTER, as any request-written comparand is', async () => {
         const scope = await ql.planReadScope(COMMENT, ACCOUNT, { where: { status: 'open' }, context: as[BOB] });
         const copy = JSON.parse(JSON.stringify(scope));
-        const err = await ql.find(COMMENT, { where: { object_name: ACCOUNT, record_id: { $in: copy } }, context: as[BOB] } as any).then(() => null, (e: any) => e);
+        const err = await ql.find(COMMENT, { where: { object_name: ACCOUNT, record_id: { $in: copy } }, context: as[BOB] } as unknown as EngineQueryOptions).then(() => null, (e: any) => e);
         expect(err?.code).toBe('INVALID_FILTER');
       });
 
