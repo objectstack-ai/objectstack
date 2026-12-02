@@ -3368,7 +3368,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Bezeichnung",
-        help: "Lesbarer Name, der in Studio angezeigt wird"
+        help: "Lesbarer Name, der in App Studio angezeigt wird"
       },
       category: {
         label: "Kategorie",
@@ -3421,7 +3421,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Verwaltet von",
-        help: "Herkunft des Datensatzes: platform = im Framework integriert / package = von App oder Paket deklariert (beim Start aus deklarierten email_template-Metadaten angelegt) / admin = in Studio angelegt.",
+        help: "Herkunft des Datensatzes: platform = im Framework integriert / package = von App oder Paket deklariert (beim Start aus deklarierten email_template-Metadaten angelegt) / admin = in App Studio angelegt.",
         options: {
           platform: "Plattform",
           package: "Paket",

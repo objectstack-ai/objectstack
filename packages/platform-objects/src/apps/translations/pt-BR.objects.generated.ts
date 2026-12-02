@@ -3368,7 +3368,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Rótulo",
-        help: "Nome legível exibido no Studio"
+        help: "Nome legível exibido no App Studio"
       },
       category: {
         label: "Categoria",
@@ -3421,7 +3421,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Gerenciado por",
-        help: "Procedência do registro: platform = interno do framework / package = declarado por app/pacote (semeado na inicialização a partir dos metadados email_template declarados) / admin = criado no Studio.",
+        help: "Procedência do registro: platform = interno do framework / package = declarado por app/pacote (semeado na inicialização a partir dos metadados email_template declarados) / admin = criado no App Studio.",
         options: {
           platform: "plataforma",
           package: "pacote",

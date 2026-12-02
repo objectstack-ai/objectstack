@@ -78,7 +78,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       relatedLists: {
         label: "Tabs der Datensatzseite",
-        helpText: "Die Tabs der Datensatzseite nach der Übersicht, in Reihenfolge. Jeder Eintrag ist der Name eines untergeordneten Objekts (z. B. task), object.field, wenn dieses Objekt mehr als eine Beziehung zu diesem Objekt hat, ein integrierter Tab (sys_attachment, sys_approval_request, sys_activity) oder ein Eintrag mit eigenem Titel und eigenen Spalten, festgelegt in den Objekteinstellungen von Studio. Sobald etwas aufgeführt ist, zeigt eine verknüpfte Liste, die kein Eintrag nennt, keinen Tab, auch eine Liste, die ein anderes Paket hinzufügt, bis dieses Objekt sie nennt; Anhänge erscheinen nur, wenn sie aufgeführt sind. Leer: Alle Listen erscheinen in der Standardreihenfolge. Ein Name, der keiner auf dieses Objekt zeigenden Beziehung entspricht, wird beim Speichern des Objekts abgelehnt."
+        helpText: "Die Tabs der Datensatzseite nach der Übersicht, in Reihenfolge. Jeder Eintrag ist der Name eines untergeordneten Objekts (z. B. task), object.field, wenn dieses Objekt mehr als eine Beziehung zu diesem Objekt hat, ein integrierter Tab (sys_attachment, sys_approval_request, sys_activity) oder ein Eintrag mit eigenem Titel und eigenen Spalten, festgelegt in den Objekteinstellungen von App Studio. Sobald etwas aufgeführt ist, zeigt eine verknüpfte Liste, die kein Eintrag nennt, keinen Tab, auch eine Liste, die ein anderes Paket hinzufügt, bis dieses Objekt sie nennt; Anhänge erscheinen nur, wenn sie aufgeführt sind. Leer: Alle Listen erscheinen in der Standardreihenfolge. Ein Name, der keiner auf dieses Objekt zeigenden Beziehung entspricht, wird beim Speichern des Objekts abgelehnt."
       },
       pinOverview: {
         label: "Pin Overview",
@@ -3019,7 +3019,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "Variablen",
-        description: "Deklarierte Variablen. Werden in Studio als Hinweise angezeigt und von sendTemplate() geprüft, wenn sie erforderlich sind."
+        description: "Deklarierte Variablen. Werden in App Studio als Hinweise angezeigt und von sendTemplate() geprüft, wenn sie erforderlich sind."
       },
       delivery_overrides: {
         label: "Zustellungsüberschreibungen",
@@ -3385,7 +3385,7 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "Bezeichnung",
-        helpText: "Anzeigename in der Studio-Oberfläche"
+        helpText: "Anzeigename, der in App Studio angezeigt wird"
       },
       description: {
         label: "Beschreibung",
