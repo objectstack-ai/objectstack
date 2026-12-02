@@ -5,8 +5,10 @@
 
 fix(metadata): metadata is served from the compiled artifact and stored metadata, and a metadata file read or written by name stays inside the loader's root
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: none
+
+**BREAKING** for an app that keeps metadata as loose files in directories named after a metadata type: FROM `MetadataPlugin` reading those files by default TO reading them only with `filesystemLoader: true`.
 
 **What changes for you.** An app's metadata is served from its compiled artifact (`objectstack.json`, built from the app's TypeScript source) and from stored metadata (what Studio and the save doors write). `MetadataPlugin` no longer reads metadata files placed under a directory of your project named after a metadata type (for example `view/my_view.json`) unless you opt in with the new `filesystemLoader: true` option. `os serve`, `os start`, `os dev` and `os verify` do not opt in.
 
