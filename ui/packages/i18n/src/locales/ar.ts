@@ -2966,6 +2966,7 @@ const ar = {
       enterApplyTheme: "تطبيق المظهر",
       enterOpen: "فتح",
       currentPage: "الصفحة الحالية",
+      formerName: "سابقًا {{keyword}}",
       searching: "جارٍ البحث…",
       records: "السجلات",
       recentRecords: "شوهد مؤخراً",
