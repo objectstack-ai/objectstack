@@ -128,7 +128,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["_actions", "import_leads", "resultDialog.columns.rows", "error.message"],
-        "must_not_contain": [", error: {", "  error: {"]
+        "must_not_contain": [", error: {", ",error: {", "{ error: {", "{error: {", "  error: {", "\n error: {", "\nerror: {", "\terror: {"]
       }
     },
     {
