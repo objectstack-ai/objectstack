@@ -12,23 +12,34 @@
  * the run ends, any approval step on another branch that has not finished
  * counts as not done, so the approval ended between two steps.
  *
- * A branch is open at the run's end where the run's log by its end says so:
+ * A branch is open at the run's end where the run's log by its end says so.
+ * "Logged" below means a top-level step the run logged by its end with a
+ * status other than `skipped`: a `skipped` step records a gate that did not
+ * open in front of a node, never the node running.
  *
- *  - **Read off the flow.** A node the run logged at the top level as a
- *    success, by its end, whose out-edges taken together (no `condition`,
- *    not `isDefault`, not `fault`, one `label`) number two or more, and of
- *    which at least one target was logged after it by the run's end: that
- *    group was taken. Each target of the group the run logged nothing for
- *    after the node, by its end, is an open branch. A node that routes by
- *    its decision (an approval's `approve` and `reject`) takes one label's
- *    edges, so a label the run did not take is no open branch; edges of
- *    different labels are never read as taken together, which can only miss
- *    a fan-out the engine ran, never invent one.
+ *  - **Read off the flow.** The out-edges of a node that run together are
+ *    those with no `condition`, not `isDefault` and not `fault`, grouped by
+ *    their `label`; the edges with no label form one group of their own. A
+ *    group is taken after a visit of the node logged as a success where:
+ *    the node has no other group and this one is unlabelled (the engine runs
+ *    those edges whatever the node answered), or one of the group's targets
+ *    was logged after the visit and no other group of the node names that
+ *    target. A node that routes by its decision (an approval's `approve` and
+ *    `reject`) runs one label's edges, so a group is read as taken only on a
+ *    target that group alone could have reached; where two groups share the
+ *    only logged target, neither is read as taken. That can miss a fan-out
+ *    the engine ran (toward the reading before this judge), never invent one.
+ *    A taken group of two or more targets is a fan-out, and each of its
+ *    branches is read to its frontier: from the visit, a target logged after
+ *    it as a success is followed on through its own taken groups; the first
+ *    node on the branch the run had not logged by its end is the frontier,
+ *    and the branch is open there. A branch that logged a failure ended
+ *    there.
  *  - **Read off the log.** A step the run logged at the top level after its
  *    end is a branch that was open at it ({@link FanOutInput.late}). This
  *    half also answers where the flow's body cannot be read.
  *
- * An open branch counts where its node stands between two steps
+ * An open branch counts where its frontier node stands between two steps
  * ({@link FanOutInput.standsBetween}, the set the approval was stamped with):
  * a step can still follow it. The read is over the top level of the run, as
  * the routed-failure reading is: a region's branches are the region's.
@@ -72,7 +83,7 @@ export interface FanOutInput {
   readonly standsBetween: (nodeId: string) => boolean;
 }
 
-/** A label value for grouping: an edge with no label is its own group key. */
+/** The group key of an edge with no label: such edges form one group of their own. */
 const NO_LABEL = '\u0000';
 
 /** Whether `edge` is one the engine runs together with its siblings. */
@@ -94,25 +105,52 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
     if (topLevel(s) && late(s) && standsBetween(s.nodeId)) return s.nodeId;
   }
 
-  // Read off the flow: a group of out-edges taken together, one target of
-  // which was logged after the node by the run's end and another not.
   const edges = Array.isArray(body?.edges) ? (body!.edges as FanOutEdge[]) : [];
   if (edges.length === 0) return undefined;
-  const inRun = steps.map((s) => (topLevel(s) && !late(s) ? s.nodeId : undefined));
-  for (let i = 0; i < inRun.length; i++) {
-    const source = inRun[i];
-    if (source === undefined || steps[i].status !== 'success') continue;
+  /** The node each step logged by the run's end ran, or `undefined` (late, nested, skipped). */
+  const logged = steps.map((s) => (topLevel(s) && !late(s) && s.status !== 'skipped' ? s.nodeId : undefined));
+  const loggedAfter = (node: string, visit: number): number => {
+    for (let k = visit + 1; k < logged.length; k++) if (logged[k] === node) return k;
+    return -1;
+  };
+  /** The groups of `node`'s out-edges taken after its visit at `visit` (see the module docblock). */
+  const takenGroups = (node: string, visit: number): string[][] => {
     const groups = new Map<string, string[]>();
     for (const e of edges) {
-      if (e.source !== source || typeof e.target !== 'string' || !runsTogether(e)) continue;
+      if (e.source !== node || typeof e.target !== 'string' || !runsTogether(e)) continue;
       const key = typeof e.label === 'string' && e.label !== '' ? e.label : NO_LABEL;
       groups.set(key, [...(groups.get(key) ?? []), e.target]);
     }
-    const after = new Set(inRun.slice(i + 1).filter((n): n is string => n !== undefined));
-    for (const targets of groups.values()) {
-      if (targets.length < 2 || !targets.some((t) => after.has(t))) continue;
-      const open = targets.find((t) => !after.has(t) && standsBetween(t));
-      if (open !== undefined) return open;
+    if (groups.size === 1 && groups.has(NO_LABEL)) return [groups.get(NO_LABEL)!];
+    const owners = new Map<string, number>();
+    for (const targets of groups.values()) for (const t of new Set(targets)) owners.set(t, (owners.get(t) ?? 0) + 1);
+    return [...groups.values()].filter((targets) => targets.some((t) => owners.get(t) === 1 && loggedAfter(t, visit) >= 0));
+  };
+  /** The frontier of the branch that starts at `target` after the visit at `visit`, where it is open. */
+  const seen = new Set<number>();
+  const frontierOf = (target: string, visit: number): string | undefined => {
+    const k = loggedAfter(target, visit);
+    if (k < 0) return standsBetween(target) ? target : undefined;
+    if (steps[k].status !== 'success' || seen.has(k)) return undefined;
+    seen.add(k);
+    for (const group of takenGroups(target, k)) {
+      for (const next of group) {
+        const open = frontierOf(next, k);
+        if (open !== undefined) return open;
+      }
+    }
+    return undefined;
+  };
+
+  for (let i = 0; i < logged.length; i++) {
+    const source = logged[i];
+    if (source === undefined || steps[i].status !== 'success') continue;
+    for (const group of takenGroups(source, i)) {
+      if (group.length < 2) continue;
+      for (const target of group) {
+        const open = frontierOf(target, i);
+        if (open !== undefined) return open;
+      }
     }
   }
   return undefined;

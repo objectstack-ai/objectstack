@@ -31,9 +31,22 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
     expect(openBranchAtEnd({ steps: LOG, late: isLate, body: FORK, standsBetween: between('first', 'fork') })).toBeUndefined();
   });
 
-  it('every branch of the fan-out was logged by the end: nothing is open', () => {
+  it('two deep: a branch that logged its first node and had not logged its next is open at the next', () => {
+    const body = { edges: [...FORK.edges.filter((x) => x.source !== 'late'), e('late', 'late2'), e('late2', 'second')] };
+    const steps = [...LOG, ok('late')];
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'fork', 'late', 'late2') })).toBe('late2');
+    expect(openBranchAtEnd({ steps: [...steps, ok('late2')], late: isLate, body, standsBetween: between('first', 'fork', 'late', 'late2', 'second') }),
+      'and on at the step itself once the branch logged that node').toBe('second');
+  });
+
+  it('every branch of the fan-out ended by the end: nothing is open', () => {
     const steps = [...LOG, failed('late')];
     expect(openBranchAtEnd({ steps, late: isLate, body: FORK, standsBetween: between('first', 'fork', 'late') })).toBeUndefined();
+  });
+
+  it('a skipped step is no node that ran: its branch is still open', () => {
+    const steps = [...LOG.slice(0, 3), { nodeId: 'late', status: 'skipped' }, failed('note')];
+    expect(openBranchAtEnd({ steps, late: isLate, body: FORK, standsBetween: between('first', 'fork', 'late') })).toBe('late');
   });
 
   it('a branch logged only after the run ended was open at it', () => {
@@ -57,6 +70,25 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
     const body = { edges: [e('first', 'note', { label: 'approve' }), e('first', 'late', { label: 'approve' }), e('first', 'end', { label: 'reject' })] };
     const steps = [ok('start'), ok('first'), failed('note')];
     expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'late') })).toBe('late');
+  });
+
+  it('two labels share the only logged target: neither is read as taken', () => {
+    // Rejected, `first` went to `notify` alone; `approve` also names `notify`.
+    const body = { edges: [e('first', 'second', { label: 'approve' }), e('first', 'notify', { label: 'approve' }), e('first', 'notify', { label: 'reject' }), e('notify', 'end')] };
+    const steps = [ok('start'), ok('first'), failed('notify')];
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second') })).toBeUndefined();
+    // The same with the reject edge to a refusing end beside it: a refused run reads the same.
+    const refused = { edges: [...body.edges, e('first', 'refuse', { label: 'reject' })] };
+    expect(openBranchAtEnd({ steps: [ok('start'), ok('first'), ok('notify')], late: isLate, body: refused, standsBetween: between('first', 'second') })).toBeUndefined();
+  });
+
+  it('an unlabelled group on a node that claimed a label: a target it shares with the label is no evidence', () => {
+    const body = { edges: [e('first', 'second'), e('first', 'notify'), e('first', 'notify', { label: 'reject' })] };
+    const steps = [ok('start'), ok('first'), failed('notify')];
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second') })).toBeUndefined();
+    // A target the unlabelled group alone names, logged: that group ran.
+    const ran = { edges: [e('first', 'second'), e('first', 'log'), e('first', 'notify', { label: 'reject' })] };
+    expect(openBranchAtEnd({ steps: [ok('start'), ok('first'), failed('log')], late: isLate, body: ran, standsBetween: between('first', 'second') })).toBe('second');
   });
 
   it('a group of which no target was logged was not taken', () => {

@@ -6546,7 +6546,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
     // A run that ended before the approval's latest request opened did not
     // stop it: the approval went on.
-    const answered = instantOf(run.completedAt) < lastOpened;
+    const answered = ended < lastOpened;
     const endedAt = typeof run.completedAt === 'string' ? run.completedAt : undefined;
     // [#38988 item 3, maintainer ruling 7329430078] A run that ended without
     // completing, a refusing `end` included, while a branch of a fan-out from
