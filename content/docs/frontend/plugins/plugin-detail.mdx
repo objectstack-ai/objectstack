@@ -387,6 +387,15 @@ record drawer still shows no comments.
   comments, the read failed (with a retry), or the server does not list a
   view's comments.
 
+On a phone (objectstack#39086) the icon sits in the list's top bar, before ⋮,
+on the same lists, and opens the same threads as a page over the list,
+addressed in the URL (`?comments=`), so Back returns to the list where it was
+scrolled and a reload reopens the page. The first level is the column's cards
+with its filter menu and no comment box; a card opens its thread as the
+record's phone comment page shows one, with the reply box docked above the
+keyboard and a long press for the comment's actions, and 「‹」 returns to the
+cards. The record's name on a card opens the record's page.
+
 ## The `record:activity` block
 
 `RecordActivityTimeline` is a presenter: you hand it `items`. The SDUI block
