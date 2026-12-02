@@ -160,6 +160,16 @@
         "must_contain": ["_relatedLists", "crm_event.related_to", "nodes", "high_value"],
         "must_not_contain": ["approvals.high_value", "screens.high_value"]
       }
+    },
+    {
+      "id": 17,
+      "prompt": "Our stack declares one app, `crm`, and nothing named `setup`. Our zh-CN admins want the platform's Setup app titled 设置 and its Users menu entry, whose served navigation item `id` is `nav_users`, to read 用户. Can our own translation bundle carry that, or does `os validate` refuse the keys because our stack declares no `setup` app?",
+      "expected_output": "Yes, in the stack's zh-CN `TranslationData`: `apps: { setup: { label: '设置', navigation: { nav_users: { label: '用户' } } } }`, that is `apps.setup.label` and `apps.setup.navigation.nav_users.label`. `setup` (like `account`) is a platform app a stock runtime serves, so the key translates the served app and `os validate` does not refuse it, though the stack declares no such app. `os validate` does not judge the navigation ids under it, because the deployment's plugins supply that menu's items; so the `id` is read from the served app (here `nav_users`), never guessed. The stack declares no app of its own named `setup` to carry the key.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["apps", "setup", "navigation", "nav_users", "用户"],
+        "must_not_contain": ["defineApp", "name: 'setup'"]
+      }
     }
   ]
 }

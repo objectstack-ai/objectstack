@@ -16,7 +16,7 @@ metadata:
   tags: i18n, translation, locale, l10n, bundle, coverage
 ---
 
-# Internationalization — ObjectStack I18n Protocol
+# ObjectStack i18n
 
 ## First checks
 
@@ -29,10 +29,10 @@ metadata:
    read by `os lint`, `os i18n check`, `os i18n extract` and label serving;
    `supportedLocales` are BCP-47 codes (`ja-JP`); `fallbackLocale` serves a missing
    translation. An app authored in English for Chinese users declares
-   `defaultLocale: 'zh-CN', sourceLocale: 'en'`, not an English `defaultLocale`.
+   `defaultLocale: 'zh-CN', sourceLocale: 'en'`.
 3. **Verify**: `os i18n check` lists missing keys per locale (`--locales=zh-CN`; CI:
    `--strict --threshold=95`); `os validate` refuses a key naming nothing the metadata
-   declares (`translation-target-unknown`).
+   declares, except a platform app's (`translation-target-unknown`).
 
 ## A bundle
 
@@ -105,20 +105,21 @@ hooks.{hook}: texts.{key}.message, and refusals as under _actions
 messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCommon
 ```
 
+- `apps.setup` and `apps.account` translate the platform apps a stock runtime serves.
+  `os validate` does not judge their `navigation.{id}` ids, which the deployment's plugins
+  supply, so read them from the served app.
 - `inlineTitle` (the grid a `master_detail` or `lookup` field draws on its parent's form) and
   `relatedListTitle` (its related list on the parent's record page) are keys of the CHILD
-  object, where the field lives: `objects.crm_opportunity_line_item.fields.opportunity.inlineTitle`.
-  Untranslated, the authored text shows, never the child's plural label.
+  object, where the field lives. Untranslated, the authored text shows, never the child's
+  plural label.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
   `preflight` holds `fields` and `columns` only, no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child field's `relatedListTitle`, else its plural label.
-- A report block is keyed by its `name`
-  (`reports.showcase_task_overview.blocks.open_block.label`); a `books` group by its stable
-  `key`, never its position (`books.crm_manual.groups.getting_started.label`); its pages
-  localize through `doc.translations`.
+- A report block is keyed by its `name`; a `books` group by its stable `key`, never its
+  position; its pages localize through `doc.translations`.
 - A flow step is keyed under `approvals`, `screens` or `nodes` (any other kind).
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
