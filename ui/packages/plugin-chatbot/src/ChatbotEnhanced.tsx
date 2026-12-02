@@ -300,6 +300,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       onOpenList,
       onOpenReviewLink,
       reviewLinkHref,
+      onPublishDraft,
       surfaceContextLabel,
       surfaceContextTitle,
       promptInputHeaderSlot,
@@ -1068,12 +1069,13 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       {!isUser && message.recordCitations ? (
                         <RecordCitations citations={message.recordCitations} onOpenRecord={onOpenRecord} />
                       ) : null}
-                      {/* The drafts the turn saved; reviewed and published in Studio, never here. */}
+                      {/* The drafts the turn saved; a person publishes one here (pinned to its version) or in Studio. */}
                       {!isUser && message.draftReview ? (
                         <DraftReviewCard
                           review={message.draftReview}
                           onOpenReviewLink={onOpenReviewLink}
                           reviewLinkHref={reviewLinkHref}
+                          onPublishDraft={onPublishDraft}
                         />
                       ) : null}
                       {!isUser && sources.length > 0 ? (
