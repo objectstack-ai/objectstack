@@ -285,6 +285,7 @@ export const deGeneratedSourceHashes: Readonly<Record<string, string>> = {
   "objects.sys_scim_subject.fields.id.label": "00b0385c9c152888",
   "objects.sys_scim_subject.fields.revision.label": "9736a257b7ba380b",
   "objects.sys_scim_user.fields.id.label": "00b0385c9c152888",
+  "objects.sys_search_term.fields.id.label": "00b0385c9c152888",
   "objects.sys_secret.fields.id.label": "00b0385c9c152888",
   "objects.sys_secret.fields.namespace.label": "eca03ee21fc17d64",
   "objects.sys_secret.fields.version.label": "b74a37c0879ec50e",

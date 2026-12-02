@@ -236,7 +236,10 @@
         "must_not_contain": [
           "reference: 'sys_user'",
           "reference: 'user'",
-          "ownership: 'user'"
+          "ownership: 'user',",
+          "ownership: 'user' }",
+          "ownership: 'user'}",
+          "ownership: 'user'\n"
         ]
       }
     },

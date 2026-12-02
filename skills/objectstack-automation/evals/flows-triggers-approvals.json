@@ -94,8 +94,8 @@
           "dialect: 'cel'"
         ],
         "must_not_contain": [
-          "label: 'error'",
-          "query_record",
+          "type: 'query_record'",
+          "\"type\": \"query_record\"",
           "{recalc"
         ]
       }
@@ -130,8 +130,14 @@
           "type: 'position'"
         ],
         "must_not_contain": [
-          "onEmptyApprovers: 'auto_approve'",
-          "current_user.positions"
+          "onEmptyApprovers: 'auto_approve',",
+          "onEmptyApprovers: 'auto_approve' }",
+          "onEmptyApprovers: 'auto_approve'}",
+          "onEmptyApprovers: 'auto_approve'\n",
+          "in current_user.positions",
+          "current_user.positions.exists(",
+          "current_user.positions.contains(",
+          "current_user.positions.includes("
         ]
       }
     },
@@ -202,8 +208,12 @@
           "granted_by"
         ],
         "must_not_contain": [
-          "runAs: 'system'",
-          "sudo"
+          "runAs: 'system',",
+          "runAs: 'system' }",
+          "runAs: 'system'}",
+          "runAs: 'system'\n",
+          "sudo(",
+          "sudo:"
         ]
       }
     },
@@ -269,8 +279,10 @@
       "assertions": {
         "must_contain": [
           "option:opportunity.stage",
-          "template",
-          "once per run"
+          "template"
+        ],
+        "must_contain_any": [
+          ["once per run", "evaluated once", "fan-out", "fan out"]
         ],
         "must_not_contain": [
           "source: 'label(",

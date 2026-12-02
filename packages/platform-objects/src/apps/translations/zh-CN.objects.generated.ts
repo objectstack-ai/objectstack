@@ -4773,6 +4773,57 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "检索词条",
+    pluralLabel: "检索词条",
+    description: "管理员为检索添加的词：提问切词时保持完整的自定义词，以及从提问中去掉的停用词。整个部署共用一份，叠加在平台词之上。",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "词条",
+        help: "词本身，比较时不区分全角半角和大小写，例如 明规条款 或 OA审批。含有单个空格以外标点的词条（例如 R&D 或 《员工手册》）在提问中永远找不到。"
+      },
+      kind: {
+        label: "类型",
+        help: "自定义词：提问中出现时保持完整。停用词：从提问切出的词中去掉，整词比较。",
+        options: {
+          word: "自定义词",
+          stop_word: "停用词"
+        }
+      },
+      purpose: {
+        label: "用途",
+        help: "词条适用的检索。目前只有知识检索会把提问切成词；记录搜索为预留。",
+        options: {
+          knowledge: "知识检索",
+          record_search: "记录搜索",
+          both: "两者"
+        }
+      },
+      knowledge_source: {
+        label: "知识源",
+        help: "词条只适用的那一个知识源，按调用方的叫法：包内知识源为 NAMESPACE-NAME，否则为裸名称。为空：部署中的所有知识源。"
+      },
+      enabled: {
+        label: "启用",
+        help: "关闭：该记录不起作用；与平台停用词相同的停用词被关闭时，会撤销该平台停用词。平台词不能关闭，可改为停用词。"
+      },
+      note: {
+        label: "备注",
+        help: "添加该词条的原因，留给下一位管理员。"
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "词条首尾不能有空格。"
+      },
+      search_term_platform_word_not_disabled: {
+        message: "该词条是平台词，不能关闭。如果不想让它参与检索，请将它改为停用词。"
+      }
+    }
+  },
   sys_task: {
     label: "任务",
     pluralLabel: "任务",

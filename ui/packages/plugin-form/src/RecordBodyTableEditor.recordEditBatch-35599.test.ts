@@ -14,6 +14,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { UNTOUCHED_NEW_ROW } from '@object-ui/fields';
+import type { BatchTransactionOperation } from '@object-ui/types';
 import { attributeRecordEditRefusal, buildRecordEditBatch } from './RecordBodyTableEditor';
 
 const childSchema = {
@@ -169,5 +170,54 @@ describe('attributeRecordEditRefusal — a refused batch is placed where it belo
     expect(r.fieldErrors).toBeNull();
     expect(r.rowErrors).toEqual({});
     expect(r.message).toBe('This Order is locked while an approval is in progress');
+  });
+});
+
+describe('buildRecordEditBatch — a save that closes the record writes its lines first (ADR-0162 D4, objectstack#38997)', () => {
+  // The object's declaration as its served definition carries it.
+  const CLOSED_STATES = { status: ['paid', 'void'] };
+  const order = (ops: ReadonlyArray<BatchTransactionOperation>) =>
+    ops.map((o) => [o.object, o.action, o.id ?? null]);
+
+  it('a draft that sets a closing state puts the record update after every line write, owned as the record', () => {
+    const { ops, owners } = buildRecordEditBatch('order', 'o1', { status: 'paid' }, [lines, notes], {
+      closedStates: CLOSED_STATES,
+    });
+    expect(order(ops)).toEqual([
+      ['order_line', 'create', null],
+      ['order_line', 'update', 'l1'],
+      ['order_line', 'delete', 'l2'],
+      ['order_note', 'create', null],
+      ['order', 'update', 'o1'],
+    ]);
+    expect(ops[4].data).toEqual({ status: 'paid' });
+    expect(owners).toEqual([
+      { kind: 'row', table: 'order_line.order', row: 2 },
+      { kind: 'row', table: 'order_line.order', row: 0 },
+      { kind: 'row', table: 'order_line.order', row: -1 },
+      { kind: 'row', table: 'order_note.order', row: 0 },
+      { kind: 'parent' },
+    ]);
+    // A refusal still lands where it belongs, whatever the record op's index.
+    const refused = Object.assign(new Error('Validation failed'), {
+      details: { error: 'Validation failed', fields: [{ field: 'status', message: 'Not allowed' }, { field: 'body', message: 'Required' }] },
+    });
+    const r = attributeRecordEditRefusal(refused, ops, owners);
+    expect(r.fieldErrors).toEqual({ status: 'Not allowed' });
+    expect(r.rowErrors).toEqual({ 'order_note.order': [{ row: 0, field: 'body', message: 'Required' }] });
+  });
+
+  it('CONTROL — a draft that does not close keeps the record update first', () => {
+    for (const [draft, options] of [
+      [{ status: 'sent' }, { closedStates: CLOSED_STATES }],
+      [{ name: 'paid' }, { closedStates: CLOSED_STATES }],
+      [{ status: 'paid' }, {}],
+      [{ status: 'paid' }, undefined],
+    ] as const) {
+      const { ops, owners } = buildRecordEditBatch('order', 'o1', { ...draft }, [lines, notes], options);
+      expect(order(ops)[0]).toEqual(['order', 'update', 'o1']);
+      expect(owners[0]).toEqual({ kind: 'parent' });
+      expect(ops).toHaveLength(5);
+    }
   });
 });

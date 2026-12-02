@@ -19,8 +19,20 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: /^@objectstack\/core$/, replacement: path.resolve(import.meta.dirname, '../../core/src/index.ts') },
-      { find: /^@objectstack\/spec\/api$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/api/index.ts') },
-      { find: /^@objectstack\/spec\/contracts$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/contracts/index.ts') },
+      // The search-term object's real-stack suite boots the engine, the SQL
+      // driver and the security layer over the object this package registers;
+      // their source, like every sibling here.
+      { find: /^@objectstack\/objectql$/, replacement: path.resolve(import.meta.dirname, '../../objectql/src/index.ts') },
+      { find: /^@objectstack\/driver-sql$/, replacement: path.resolve(import.meta.dirname, '../../drivers/driver-sql/src/index.ts') },
+      { find: /^@objectstack\/plugin-security$/, replacement: path.resolve(import.meta.dirname, '../../plugins/plugin-security/src/index.ts') },
+      // The HTTP status a refusal maps to at the boundary (`resolveThrownHttpError`).
+      { find: /^@objectstack\/types$/, replacement: path.resolve(import.meta.dirname, '../../types/src/index.ts') },
+      {
+        find: /^@objectstack\/platform-objects\/system$/,
+        replacement: path.resolve(import.meta.dirname, '../../platform-objects/src/system/index.ts'),
+      },
+      { find: /^@objectstack\/spec\/([a-z-]+)$/, replacement: `${path.resolve(import.meta.dirname, '../../spec/src')}/$1/index.ts` },
+      { find: /^@objectstack\/spec$/, replacement: path.resolve(import.meta.dirname, '../../spec/src/index.ts') },
     ],
   },
 });

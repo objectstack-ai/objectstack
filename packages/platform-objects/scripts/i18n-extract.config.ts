@@ -208,6 +208,7 @@ import {
   SysWorkCalendar,
   SysWorkCalendarException,
   SysKnowledgeSyncState,
+  SysSearchTerm,
 } from '../src/system/index.js';
 
 // The built-in tasks and notes (`work/`): business objects every environment
@@ -376,6 +377,9 @@ const config: ObjectStackDefinition = defineStack({
     // [ADR-0161] Registered by the knowledge service; its labels are served
     // from this package's bundles, like `sys_job_queue`'s.
     SysKnowledgeSyncState,
+    // [objectstack#38710] Registered by the segmenter service; its labels are
+    // served from this package's bundles, like `sys_knowledge_sync_state`'s.
+    SysSearchTerm,
     SysTask,
     SysNote,
   ] as any,

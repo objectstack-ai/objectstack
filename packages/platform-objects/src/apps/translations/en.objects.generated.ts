@@ -4773,6 +4773,57 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "Search Term",
+    pluralLabel: "Search Terms",
+    description: "Words an administrator adds to search: custom words a question is cut to keep whole, and stop words dropped from it. One set for the whole deployment, layered over the platform words.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "Term",
+        help: "The word, compared without regard to full-width or half-width forms or to case, such as 明规条款 or OA审批. A term holding punctuation other than a single space, such as R&D or 《员工手册》, is never found in a question."
+      },
+      kind: {
+        label: "Kind",
+        help: "Custom Word: kept whole wherever a question spells it. Stop Word: dropped from the terms a question is cut into, compared whole.",
+        options: {
+          word: "Custom Word",
+          stop_word: "Stop Word"
+        }
+      },
+      purpose: {
+        label: "Purpose",
+        help: "The searches the term applies to. Only knowledge retrieval cuts questions into words today; record search is reserved.",
+        options: {
+          knowledge: "Knowledge Retrieval",
+          record_search: "Record Search",
+          both: "Both"
+        }
+      },
+      knowledge_source: {
+        label: "Knowledge Source",
+        help: "The one knowledge source the term applies to, as callers name it: NAMESPACE-NAME for a package's source, the bare name otherwise. Empty: every knowledge source of the deployment."
+      },
+      enabled: {
+        label: "Enabled",
+        help: "Off: the record has no effect, and a disabled stop word of the same term as a platform stop word withdraws that stop word. A platform word cannot be disabled; make it a stop word instead."
+      },
+      note: {
+        label: "Note",
+        help: "Why the term was added, for the next administrator."
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "A term cannot start or end with a space."
+      },
+      search_term_platform_word_not_disabled: {
+        message: "This term is a platform word and cannot be disabled. To stop it from being searched, make it a stop word instead."
+      }
+    }
+  },
   sys_task: {
     label: "Task",
     pluralLabel: "Tasks",
