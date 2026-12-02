@@ -6864,11 +6864,7 @@ export class AutomationEngine implements IAutomationService {
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
             // [#38876] The body lives in ./branch-suspension-refusal.ts.
-            branchMayPause: (branchFlow, entryId) => branchMayPause(
-                { flows: this.flows, flowCallKey: this.flowCallKey, nodeExecutors: this.nodeExecutors },
-                branchFlow,
-                entryId,
-            ),
+            branchMayPause: (branchFlow, entryId) => branchMayPause(this.flows, this.flowCallKey, this.nodeExecutors, branchFlow, entryId),
         };
         return traverseNext.call(host, node, flow, variables, context, steps, branchLabel);
     }

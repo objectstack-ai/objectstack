@@ -223,15 +223,9 @@ async function refuse(
     return refusal;
 }
 
-/** What {@link branchMayPause} reads: the engine's flows, the call-key resolver and the executor registry. */
-export interface BranchPauseReader {
-    readonly flows: ReadonlyMap<string, FlowParsed>;
-    readonly flowCallKey: FlowCallKey;
-    readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>;
-}
-
 /**
- * Whether a branch entered at `entryId` of `flow` may still pause the run: a
+ * Whether a branch entered at `entryId` of `flow` may still pause the run, read
+ * over the engine's `flows`, its call-key resolver and its executor registry: a
  * node reachable from it (along any edge of `flow`) whose executor declares
  * `supportsPause` or whose type always pauses, or a `subflow` / `map` node
  * whose child flow can suspend — read by `suspendingNode`, the reading the
@@ -239,7 +233,13 @@ export interface BranchPauseReader {
  * never pauses does not count. A container's region body is not walked: a
  * pause there is the region refusal, a failure, never a suspension.
  */
-export function branchMayPause(reader: BranchPauseReader, flow: FlowParsed, entryId: string): boolean {
+export function branchMayPause(
+    flows: ReadonlyMap<string, FlowParsed>,
+    flowCallKey: FlowCallKey,
+    nodeExecutors: ReadonlyMap<string, NodeExecutor>,
+    flow: FlowParsed,
+    entryId: string,
+): boolean {
     const seen = new Set<string>();
     const stack = [entryId];
     while (stack.length > 0) {
@@ -252,12 +252,12 @@ export function branchMayPause(reader: BranchPauseReader, flow: FlowParsed, entr
             const child = (node.config as { flowName?: unknown } | undefined)?.flowName;
             if (typeof child === 'string' && child) {
                 const caller = typeof flow.name === 'string' ? flow.name : '';
-                const key = reader.flowCallKey(caller, child);
-                if (suspendingNode(reader.flows, key, undefined, reader.flowCallKey) !== undefined) return true;
+                const key = flowCallKey(caller, child);
+                if (suspendingNode(flows, key, undefined, flowCallKey) !== undefined) return true;
             }
         } else if (
             FLOW_PAUSE_CAPABLE_NODE_TYPES.includes(node.type)
-            || reader.nodeExecutors.get(node.type)?.descriptor?.supportsPause === true
+            || nodeExecutors.get(node.type)?.descriptor?.supportsPause === true
         ) {
             return true;
         }
