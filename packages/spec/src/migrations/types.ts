@@ -55,7 +55,8 @@ export type SemanticRelevanceKey = Exclude<
  * ABSENT, and any other value (a function, a promise, a scalar) is UNKNOWN. The
  * same key inside each `packages[].manifest` body counts too, since an
  * assembled multi-package stack carries its collections there and not at the
- * top level.
+ * top level, and so does the same key in the stack's own `manifest`, which
+ * declares collections of its own (`manifest.data`, seed datasets).
  */
 export interface StackDeclaresRelevance {
   /** The discriminant: a question about which top-level keys the stack declares. */
@@ -86,8 +87,15 @@ export interface StackDeclaresRelevance {
  * surface) names the entry in {@link MigrationChainResult.absentTodos} — it
  * stays in `todos` too; `present` and `unknown` (a value the question cannot
  * read, a stack that is not a plain object, or a `plugins` / `devPlugins` /
- * `tiers` entry that can contribute metadata the stack does not show) do not. The proof is about the definition the chain reads: metadata
- * a deployment stores at runtime (Studio, the metadata API) is not part of it.
+ * `tiers` entry that can contribute metadata the stack does not show) do not.
+ *
+ * The proof is about the definitions the stack declares, and two sources of
+ * metadata are outside it: what a deployment stores at run time (Studio, the
+ * metadata API), and what the app's `onEnable` hook registers through the
+ * engine it is handed at start. Neither is read, and `os migrate meta` names
+ * both in the line that scopes its count. `onEnable` is no carrier: it is
+ * described for action handlers and drivers, and registering metadata there is
+ * off-label.
  */
 export type SemanticRelevance = StackDeclaresRelevance;
 
@@ -140,13 +148,34 @@ export interface SemanticMigration {
    * rather than listing it (`--all` lists it). See {@link SemanticRelevance}
    * for the evaluation.
    *
-   * Omit it — the entry is then always listed — unless the surface lives ONLY
-   * under top-level stack keys the question names. Two cases keep it listed by
-   * construction: an unreadable stack answers `unknown`, and an entry whose
-   * `conversionIds` names a conversion that applied an edit in the same run is
-   * listed whatever the question answers, since the edit is itself a proof the
-   * surface is there. Every entry carrying this field is enumerated by
-   * `semantic-relevance.test.ts`, so adding one is a reviewed edit.
+   * When to give it (the rule from protocol 19 on): whenever the entry's
+   * surface is metadata authored under top-level stack keys, naming EVERY key
+   * it can be written under, nested sites included (an action an object
+   * carries inline is under `objects`; a field an extension adds is under
+   * `objectExtensions`). A key too many only keeps the notice listed; a key
+   * missing proves it absent wrongly. A surface that a stored copy of the same
+   * metadata also meets (a refusal at the metadata save door, a change of
+   * meaning on a stored row) still takes a question: the proof covers the stack
+   * this run loads, never what a deployment stores, and the printer says so.
+   *
+   * Omit it — the entry is then always listed — when no question over the
+   * stack can judge it: the surface is host code (an import, an exported
+   * helper, a service interface, a source registered in code), a deployment's
+   * own state or doors (installed packages, rows written at run time), or
+   * something every stack carries; or the entry's own check runs over the rows
+   * a deployment stores. Protocols 17 and 18 used a narrower rule (a surface
+   * that lives ONLY under the named keys, with no runtime door), and their
+   * entries keep it.
+   *
+   * Two cases keep an entry listed by construction: an unreadable stack
+   * answers `unknown`, and an entry whose `conversionIds` names a conversion
+   * that applied an edit in the same run is listed whatever the question
+   * answers, since the edit is itself a proof the surface is there. Every entry
+   * carrying this field is enumerated by `semantic-relevance.test.ts`, each
+   * one from protocol 19 on with no field sits on the reviewed table of
+   * `semantic-relevance-coverage-38929.test.ts`, and the sites the keys rely on
+   * are pinned there by behaviour, so adding or changing one is a reviewed
+   * edit.
    */
   relevantWhen?: SemanticRelevance;
 }
@@ -243,9 +272,10 @@ export interface MigrationChainResult {
    * `plugins`, `devPlugins` or `tiers` while one lists an entry (a plugin, or
    * the platform plugins a tier preset loads, can register metadata at boot
    * that the stack does not show), a key whose value is not a list or a map
-   * (`agents`), a package body that cannot be read (`packages`,
-   * `packages[1]`, `packages[1].manifest.agents`), or `(stack)` when the stack
-   * itself is not a plain object or a read of it threw.
+   * (`agents`, `manifest.data`), a manifest or a package body that cannot be
+   * read (`manifest`, `packages`, `packages[1]`, `packages[1].manifest.agents`),
+   * `(stack)` when the stack itself is not a plain object or a read of it
+   * threw, or a question of a kind this build cannot answer.
    *
    * Absent when no question answered `unknown`. An entry that judges a
    * conversion which applied an edit in this run is listed for that reason and

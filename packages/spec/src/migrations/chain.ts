@@ -94,7 +94,8 @@ const STACK_UNREADABLE = '(stack)';
  * Conservative by construction (ADR-0087 D3, "never silence"): `absent` is a
  * positive proof — the stack is a plain object, no `plugins` / `devPlugins`
  * entry and no `tiers` preset could contribute what it does not show, every
- * carrier of the keys was read, and none held anything. Whatever the evaluation cannot read answers
+ * carrier of the keys was read (the top level, the stack's own `manifest`,
+ * each package body), and none held anything. Whatever the evaluation cannot read answers
  * `unknown`, and a read that throws (a getter, a proxy) answers `unknown` too.
  *
  * Each read that answers `unknown` names what it could not read in `unread`
@@ -117,6 +118,20 @@ function stackDeclaresVerdict(
       verdicts.push(verdict);
     };
     for (const key of keys) read(stack[key], key);
+
+    // The stack's own manifest is read as a package body is: it declares
+    // collections of its own (`manifest.data`, the seed datasets the runtime
+    // loads at boot, among them), so a key there counts too. Reading it can
+    // only move an answer from `absent` to `present` or `unknown`.
+    const manifest = stack.manifest;
+    if (manifest !== undefined) {
+      if (!isPlainDict(manifest)) {
+        unread.add('manifest');
+        verdicts.push('unknown');
+      } else {
+        for (const key of keys) read(manifest[key], `manifest.${key}`);
+      }
+    }
 
     // An assembled multi-package stack (`composeStacks(…, { manifest: 'preserve' })`)
     // carries its collections in each package body rather than at the top level.
@@ -143,6 +158,15 @@ function stackDeclaresVerdict(
     // plugins the host loads the same way. So while one is listed, no key can
     // be proven absent from what this stack deploys (a key the stack visibly
     // declares is still present).
+    //
+    // `onEnable` is NOT a carrier here. It is the app's start hook, described
+    // for action handlers and drivers, and the engine it receives can also
+    // register objects, apps, hooks and actions. What it registers that way is
+    // outside the proof, as metadata a deployment stores is: `absent` is a
+    // proof over the definitions this stack declares, and the printer's scope
+    // line names both limits. A top-level `export const onEnable` is not on
+    // the stack object either, so reading it would need the loader to hand it
+    // over.
     for (const carrier of ['plugins', 'devPlugins', 'tiers']) {
       if (collectionVerdict(stack[carrier]) !== 'absent') {
         unread.add(carrier);
@@ -188,6 +212,7 @@ export function semanticRelevanceVerdict(
       break;
     default:
       // A question this build does not know how to answer proves nothing.
+      local.add(`(a question of kind ${String((relevance as { kind?: unknown }).kind)})`);
       verdict = 'unknown';
   }
   if (verdict === 'unknown' && unread) for (const path of local) unread.add(path);

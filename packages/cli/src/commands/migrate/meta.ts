@@ -1200,7 +1200,7 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
     console.log(
       chalk.dim(
         '    Absent is proven over the stack this run loaded; metadata a deployment stores '
-        + '(Studio, the metadata API) is not read here.',
+        + '(Studio, the metadata API), and what an `onEnable` hook registers at start, is not read here.',
       ),
     );
     printUnansweredRelevance(result);
@@ -1603,6 +1603,10 @@ export default class MigrateMeta extends Command {
               // subset the chain proved irrelevant to this stack (ADR-0087 D3),
               // so a machine consumer reads the default list as the difference.
               absentTodos: result.absentTodos,
+              // Only when a relevance question stayed open: those entries (all
+              // still in `todos`) and what the chain could not read, as the
+              // human report's why line prints them.
+              ...(result.unanswered ? { unanswered: result.unanswered } : {}),
               // Only when the run crosses into protocol 19 and the form move
               // left a site: without one the payload is what it always was.
               ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),

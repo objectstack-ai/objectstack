@@ -115,6 +115,11 @@ describe('the blank template proves agents and knowledge sources absent (ACCEPTA
     expect(count, 'the count line').toBeDefined();
     expect(Number(ABSENT_COUNT_RE.exec(count!)![1])).toBe(result.absentTodos.length);
     expect(lines.filter((l) => UNANSWERED_RE.test(l))).toEqual([]);
+    // The scope line names both sources the proof does not read.
+    const scope = lines.filter((l) => l.startsWith('    Absent is proven over the stack this run loaded; '));
+    expect(scope).toHaveLength(1);
+    expect(scope[0]).toContain('metadata a deployment stores');
+    expect(scope[0]).toContain('`onEnable`');
     for (const t of result.absentTodos.filter((u) => [AGENT_ENTRY, KNOWLEDGE_ENTRY].includes(`${u.toMajor}:${u.id}`))) {
       expect(lines, `${t.id} is counted, not listed`).not.toContain(`    ⚠ [protocol ${t.toMajor}] ${t.surface} → ${t.replacement}`);
     }

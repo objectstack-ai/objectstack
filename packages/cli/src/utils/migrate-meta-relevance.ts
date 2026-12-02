@@ -40,7 +40,11 @@ export const NONE_PROVEN_ABSENT_LINE =
 export function printUnansweredRelevance(result: MigrationChainResult): void {
   const open = result.unanswered;
   if (!open || open.todos.length === 0) return;
-  const unread = open.unread.map((path) => `\`${path}\``).join(', ');
+  // The chain names at least one path for every open question; should it name
+  // none, the line says so rather than printing an empty list.
+  const unread = open.unread.length > 0
+    ? open.unread.map((path) => `\`${path}\``).join(', ')
+    : 'a value it was not told about';
   console.log(
     chalk.dim(
       `    ${open.todos.length} of the manual change(s) listed above ask whether this stack declares their `

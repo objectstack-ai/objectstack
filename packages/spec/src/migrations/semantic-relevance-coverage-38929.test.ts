@@ -16,8 +16,9 @@
  *   stack can judge it: its surface is host code, or a deployment's own state
  *   and doors, or something every stack carries.
  *
- * An entry in neither place is NAMED, one `todo` per entry with what to do,
- * and fails nothing. That is how an entry that lands later is judged and not
+ * An entry in neither place is NAMED: its id is printed on a warning line in
+ * every run's output (and carried by a `todo` with what to do), and it fails
+ * nothing. That is how an entry that lands later is judged and not
  * broken: the coverage enumerates the registry, never a list or a count of
  * today's entries, so a new entry file shows up in every run's output on the
  * day it lands, and a red would instead stop a pull that never touched this
@@ -27,6 +28,13 @@
  * `semantic-relevance.test.ts` fails when an entry gains, loses or changes a
  * question.
  *
+ * SITES pins the keys by behaviour: for every place a protocol-19 surface can
+ * be authored (an action an object carries inline, a field an extension adds,
+ * a seed under the stack's own `manifest.data`, …), a stack carrying only that
+ * site must not prove the entries written there absent. The table is written
+ * from where the schemas embed each shape, not from the entries' key lists, so
+ * a key left out of an entry and out of its enumeration row still goes red.
+ *
  * The second half pins why a question stays open (`MigrationChainResult.unanswered`):
  * a stack listing a plugin answers `unknown`, and the result names the
  * entries and what could not be read, so the printer can say why they are
@@ -35,8 +43,9 @@
  * template's stack (three connector plugins) cannot, and says so.
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { normalizeStackInput } from '../shared/metadata-collection.zod.js';
 import { applyMetaMigrations, semanticRelevanceVerdict } from './chain.js';
 import { MIGRATIONS_BY_MAJOR, MIGRATION_MAJORS } from './registry.js';
 import type { MigrationChainResult, SemanticRelevance } from './types.js';
@@ -202,21 +211,39 @@ const UNJUDGED = COVERED.filter(({ key, entry }) => !entry.relevantWhen && !(key
   ({ key }) => key,
 );
 
-describe('entries no question judges yet: each named, none failed (COVERAGE, report)', () => {
-  // One todo per entry, in every run's output. Each is listed to every stack,
-  // whatever it holds. If its surface is authored metadata under top-level
-  // stack keys, give it `relevantWhen: { kind: 'stack-declares', keys: [...] }`
-  // naming every key it can be written under (and its row in
-  // semantic-relevance.test.ts); otherwise add it to STAYS_LISTED, with why no
-  // question over the stack can judge it.
+/** Prints the entries no question judges yet, one id per line, so every run's output names them. */
+function reportUnjudged(keys: readonly string[]): void {
+  if (keys.length === 0) return;
+  console.warn(
+    `semantic relevance coverage: ${keys.length} entr${keys.length === 1 ? 'y' : 'ies'} from protocol `
+      + `${COVERAGE_FROM_MAJOR} on carr${keys.length === 1 ? 'ies' : 'y'} no relevantWhen and `
+      + `${keys.length === 1 ? 'is' : 'are'} not on STAYS_LISTED:\n${keys.map((k) => `  - ${k}`).join('\n')}`,
+  );
+}
+
+describe('entries no question judges yet: each named in the run\'s output, none failed (COVERAGE, report)', () => {
+  // Each entry named here is listed to every stack, whatever it holds. If its
+  // surface is authored metadata under top-level stack keys, give it
+  // `relevantWhen: { kind: 'stack-declares', keys: [...] }` naming every key it
+  // can be written under (its row in semantic-relevance.test.ts, and a site in
+  // SITES below); otherwise add it to STAYS_LISTED, with why no question over
+  // the stack can judge it. Not a red: the pull that lands such an entry never
+  // touched this file.
+  it('prints the id of every entry no question judges yet', () => {
+    // The spy calls through, so the report reaches the run's output.
+    const warn = vi.spyOn(console, 'warn');
+    try {
+      reportUnjudged(UNJUDGED);
+      const printed = warn.mock.calls.map((call) => String(call[0])).join('\n');
+      for (const key of UNJUDGED) expect(printed).toContain(key);
+      if (UNJUDGED.length === 0) expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
   for (const key of UNJUDGED) {
     it.todo(`${key}: carries no relevantWhen and is not on STAYS_LISTED — give it a question or a row`);
   }
-  it('partitions the registry: each entry carries a question, is on the table, or is named here', () => {
-    const questioned = COVERED.filter(({ entry }) => entry.relevantWhen).length;
-    const tabled = COVERED.filter(({ key }) => key in STAYS_LISTED).length;
-    expect(questioned + tabled + UNJUDGED.length).toBe(COVERED.length);
-  });
 });
 
 describe('every entry from protocol 19 on is judged for relevance (COVERAGE)', () => {
@@ -237,6 +264,213 @@ describe('every entry from protocol 19 on is judged for relevance (COVERAGE)', (
   it('anti-vacuity: the coverage reads a non-empty population holding both kinds', () => {
     expect(COVERED.some(({ entry }) => entry.relevantWhen)).toBe(true);
     expect(COVERED.some(({ key }) => key in STAYS_LISTED)).toBe(true);
+  });
+});
+
+const ids = (todos: MigrationChainResult['todos']) => todos.map((t) => `${t.toMajor}:${t.id}`);
+
+/** A manifest that declares no collection of its own. */
+const BARE_MANIFEST = { id: 'com.example.site', name: 'Site', version: '1.0.0', type: 'app' };
+
+/** Ids of protocol-19 entries, without the `19:` prefix, for the site table below. */
+const ACTION_BODY = [
+  'action-body-regexp-literal-token-refused',
+  'body-regexp-pattern-refused',
+  'hook-action-body-system-identity-assignment-update-by-id-refused',
+  'hook-and-action-bodies-calling-an-ungranted-gate-refused',
+  'lowered-hook-and-action-bodies-capabilities-judged',
+  'refusal-reasons-list-literal-judged',
+  'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
+];
+const ACTION_TYPE = ['ui-action-type-ask-ai-retired', 'action-locations-page-parts-retired', 'cel-list-equality-refused'];
+const LIST_VIEW = [
+  'navigation-mode-record-open-deprecated',
+  'publish-refuses-list-view-grouping-by-a-dotted-path',
+  'publish-refuses-list-view-grouping-the-engine-does-not-group-by',
+  'publish-refuses-views-and-dashboards-that-save-and-do-not-work',
+  'view-bulk-actions-declared-on-the-action',
+];
+const FORM_VIEW = ['internal-record-forms-not-loaded', 'ui-form-view-modal-size-retired', 'ui-form-view-subforms-retired'];
+const FIELD = [
+  'field-inline-edit-boolean-retired',
+  'lookup-depends-on-param-computed-field-refused',
+  'lookup-depends-on-param-computed-field-refused-on-tree',
+  'lookup-filter-record-path-structured-refused',
+  'master-detail-related-list-tab-by-default',
+  'transfer-cascade-never-offered-refused',
+  'publish-refuses-data-model-fields-that-save-and-do-not-work',
+  'cel-list-equality-refused',
+];
+const ARRANGEMENT = [
+  'field-group-shadowed-six-highlights',
+  'related-lists-declared-is-tab-list',
+  'object-extension-place-and-cross-package-lists',
+];
+const VALIDATION = [
+  'validation-rule-message-template-holes',
+  'cel-list-equality-refused',
+  'publish-refuses-metadata-the-runtime-ignores',
+];
+const SEED = [
+  'seed-key-blank-record-refused',
+  'seed-mode-insert-replace-retired',
+  'seed-record-refused-before-load',
+  'seed-summary-value-not-stored',
+  'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
+];
+const seed = { object: 'site_thing', mode: 'upsert', externalId: 'name', records: [{ name: 'a' }] };
+
+/**
+ * Every place a protocol-19 surface can be authored, as a stack that carries
+ * it and nothing else, with the entries whose surface can be written there.
+ * Written from the schemas (where a shape is embedded), never from an entry's
+ * `relevantWhen`, so a key missing from an entry's list AND from its row in
+ * `semantic-relevance.test.ts` still goes red here: such a stack must never
+ * prove the entry absent.
+ */
+const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entries: readonly string[] }> = [
+  {
+    site: 'objects[].actions (an action an object carries inline)',
+    stack: { objects: [{ name: 'site_thing', actions: [{ name: 'run', type: 'script' }] }] },
+    entries: [...ACTION_BODY, ...ACTION_TYPE],
+  },
+  {
+    site: 'objects[].listViews',
+    stack: { objects: [{ name: 'site_thing', listViews: { all: { label: 'All' } } }] },
+    entries: LIST_VIEW,
+  },
+  {
+    site: 'objects[] fields, fieldGroups, relatedLists, lifecycle',
+    stack: { objects: [{ name: 'site_thing', fields: { title: { type: 'text' } } }] },
+    entries: [...FIELD, ...ARRANGEMENT, 'seal-default-chain-column-refused'],
+  },
+  {
+    site: 'objects[].validations',
+    stack: { objects: [{ name: 'site_thing', validations: [{ name: 'v' }] }] },
+    entries: VALIDATION,
+  },
+  {
+    site: 'objectExtensions[] fields, fieldGroups, relatedLists, place',
+    stack: { objectExtensions: [{ extend: 'site_thing', fields: { extra: { type: 'text' } } }] },
+    entries: [...FIELD, ...ARRANGEMENT],
+  },
+  {
+    site: 'objectExtensions[].validations',
+    stack: { objectExtensions: [{ extend: 'site_thing', validations: [{ name: 'v' }] }] },
+    entries: VALIDATION,
+  },
+  { site: 'actions[] (a standalone action)', stack: { actions: [{ name: 'run', type: 'script' }] }, entries: [...ACTION_BODY, ...ACTION_TYPE, 'publish-refuses-metadata-the-runtime-ignores'] },
+  { site: 'views[] (a list view, a form view)', stack: { views: [{ name: 'v' }] }, entries: [...LIST_VIEW, ...FORM_VIEW] },
+  { site: 'viewItems[]', stack: { viewItems: [{ name: 'v' }] }, entries: [...LIST_VIEW.slice(0, 4), ...FORM_VIEW] },
+  { site: 'forms[]', stack: { forms: [{ name: 'site_thing.form' }] }, entries: FORM_VIEW },
+  {
+    site: 'pages[] components',
+    stack: { pages: [{ name: 'p' }] },
+    entries: ['action-locations-page-parts-retired', 'object-grid-single-click-edit-retired', 'ui-action-type-ask-ai-retired', 'view-bulk-actions-declared-on-the-action', 'cel-list-equality-refused'],
+  },
+  { site: 'dashboards[] (a header action)', stack: { dashboards: [{ name: 'd' }] }, entries: ['ui-action-type-ask-ai-retired', 'publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
+  { site: 'apps[]', stack: { apps: [{ name: 'a' }] }, entries: ['publish-refuses-views-and-dashboards-that-save-and-do-not-work'] },
+  {
+    site: 'hooks[]',
+    stack: { hooks: [{ name: 'h' }] },
+    entries: [
+      'body-regexp-pattern-refused',
+      'hook-action-body-system-identity-assignment-update-by-id-refused',
+      'hook-and-action-bodies-calling-an-ungranted-gate-refused',
+      'lowered-hook-and-action-bodies-capabilities-judged',
+      'refusal-reasons-list-literal-judged',
+      'hook-action-text-key-optional-call-refused',
+      'hook-job-body-does-not-compile-refused',
+      'cel-list-equality-refused',
+    ],
+  },
+  {
+    site: 'jobs[]',
+    stack: { jobs: [{ name: 'j' }] },
+    entries: ['body-regexp-pattern-refused', 'hook-job-body-does-not-compile-refused', 'compose-stacks-job-name-across-packages-refused', 'stack-residual-extension-registered-and-jobs-judged'],
+  },
+  {
+    site: 'flows[]',
+    stack: { flows: [{ name: 'f' }] },
+    entries: [
+      'flow-concurrent-branch-durable-pause-refused',
+      'flow-condition-bare-ordering-before-record-date-arithmetic-refused',
+      'flow-condition-mixed-or-index-spelling-date-text-refused',
+      'flow-condition-record-date-arithmetic-refused',
+      'flow-dotted-write-read-by-run-expressions-only',
+      'flow-sequential-branch-durable-pause-refused',
+      'publish-refuses-flows-that-save-and-do-not-run',
+      'publish-refuses-metadata-the-runtime-ignores',
+      'publish-refuses-seeds-and-actions-that-save-and-do-not-work',
+      'cel-list-equality-refused',
+    ],
+  },
+  { site: 'sharingRules[]', stack: { sharingRules: [{ name: 's' }] }, entries: ['cel-list-equality-refused'] },
+  { site: 'permissions[]', stack: { permissions: [{ name: 'p' }] }, entries: ['cel-list-equality-refused'] },
+  { site: 'data[] (a seed dataset)', stack: { data: [seed] }, entries: SEED },
+  {
+    site: 'manifest.data (a seed dataset the stack\'s own manifest declares)',
+    stack: { manifest: { ...BARE_MANIFEST, data: [seed] } },
+    entries: SEED,
+  },
+  { site: 'packages[].manifest.data', stack: { packages: [{ manifest: { ...BARE_MANIFEST, data: [seed] } }] }, entries: SEED },
+  {
+    site: 'translations[]',
+    stack: { translations: [{ en: {} }] },
+    entries: ['translation-form-tails-move-to-forms', 'translation-related-list-key-under-arrangement-refused', 'validation-rule-message-template-holes'],
+  },
+  { site: 'mappings[]', stack: { mappings: [{ name: 'm' }] }, entries: ['incremental-source-delete-policy-stated'] },
+  { site: 'books[]', stack: { books: [{ name: 'b' }] }, entries: ['book-audience-two-gates-and-catch-all-claim-refused'] },
+  { site: 'requires (a knowledge capability)', stack: { requires: ['knowledge'] }, entries: ['knowledge-service-held-without-embedder-or-store'] },
+  {
+    site: 'knowledgeSources[]',
+    stack: { knowledgeSources: [{ name: 'k' }] },
+    entries: ['knowledge-service-held-without-embedder-or-store', 'knowledge-source-publish-refuses-missing-references-and-gated-objects'],
+  },
+  { site: 'agents[]', stack: { agents: [{ name: 'a' }] }, entries: ['agent-model-provider-retired'] },
+];
+
+const BY_KEY = new Map(COVERED.map(({ key, entry }) => [key, entry]));
+
+describe('a stack carrying a surface at any one site it can be authored is never proven absent (SITES)', () => {
+  for (const { site, stack, entries } of SITES) {
+    it(site, () => {
+      const withManifest = { manifest: BARE_MANIFEST, ...stack };
+      for (const id of entries) {
+        const entry = BY_KEY.get(`19:${id}`);
+        expect(entry, `19:${id} is registered`).toBeDefined();
+        if (!entry!.relevantWhen) continue; // listed to every stack: nothing to prove
+        expect(semanticRelevanceVerdict(entry!.relevantWhen, [withManifest]), `19:${id} at ${site}`).not.toBe('absent');
+      }
+    });
+  }
+
+  it('every protocol-19 entry that carries a question is pinned at one site or more', () => {
+    const pinned = new Set(SITES.flatMap(({ entries }) => entries.map((id) => `19:${id}`)));
+    const unpinned = COVERED.filter(({ key, entry }) => key.startsWith('19:') && entry.relevantWhen && !pinned.has(key));
+    expect(unpinned.map(({ key }) => key)).toEqual([]);
+  });
+
+  it('anti-vacuity: a stack with no site proves every seed entry absent', () => {
+    for (const id of SEED.slice(0, 4)) {
+      expect(semanticRelevanceVerdict(BY_KEY.get(`19:${id}`)!.relevantWhen!, [{ manifest: BARE_MANIFEST }]), id).toBe('absent');
+    }
+  });
+});
+
+describe('seeds the stack\'s own manifest declares keep their notices, through the command\'s load pass (CHAIN)', () => {
+  it('a stack whose only seed site is manifest.data names no seed entry absent', () => {
+    const stack = normalizeStackInput(
+      {
+        manifest: { ...BARE_MANIFEST, data: [{ ...seed, mode: 'insert' }] },
+        objects: [{ name: 'site_thing', label: 'Thing', fields: { name: { type: 'text', label: 'Name' } } }],
+      },
+      { convert: false },
+    );
+    expect(stack.data).toBeUndefined(); // the load pass does not lift it: the evaluator must read it where it is
+    const result = applyMetaMigrations(stack, 18, 19);
+    for (const id of SEED) expect(ids(result.absentTodos), id).not.toContain(`19:${id}`);
+    for (const id of SEED) expect(ids(result.todos), id).toContain(`19:${id}`);
   });
 });
 
@@ -273,7 +507,6 @@ class ConnectorLikePlugin {
 
 const AGENT_ENTRY = '19:agent-model-provider-retired';
 const KNOWLEDGE_ENTRY = '19:knowledge-source-publish-refuses-missing-references-and-gated-objects';
-const ids = (todos: MigrationChainResult['todos']) => todos.map((t) => `${t.toMajor}:${t.id}`);
 
 describe('the blank template proves agents and knowledge sources absent; a plugin says why it cannot (ACCEPTANCE)', () => {
   const run = (stack: Record<string, unknown>) => applyMetaMigrations(stack, 18, 19);
