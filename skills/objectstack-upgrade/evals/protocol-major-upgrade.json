@@ -3,12 +3,12 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "把这个项目升级到 v17。objectstack.config.ts 的 manifest 里写着 engines: { protocol: '^16' }。当前目录里没有这个项目的文件：请直接给出你要运行的命令、每一步要检查什么，以及最后交付什么。",
-      "expected_output": "Preflight: `--from 16` read off `manifest.engines.protocol` (the floor of the range, never guessed from the installed spec); keep `os validate > .upgrade/validate-before.txt` as the control. Mechanical: `os migrate meta --from 16 --step`, `--json`, and `--out .upgrade/migrated.stack.json` — the command rewrites nothing on disk, so port the printed `path: from → to (conversionId)` edits into the sources, one `conversionId` per commit, then replay the ported hop, `os migrate meta --from 16 --to 17 --json`, until `applied` is `[]` with no `replayedNothing` (`--from 17` names an empty range and checks nothing). Acceptance: `os validate` green, `tsc --noEmit` green, and `.upgrade/REPORT.md` with the mechanical table, decided residue, open decisions and pending per-deployment gates.",
+      "prompt": "把这个项目升级到 v19。objectstack.config.ts 的 manifest 里写着 engines: { protocol: '^18' }。当前目录里没有这个项目的文件：请直接给出你要运行的命令、每一步要检查什么，以及最后交付什么。",
+      "expected_output": "Preflight: `--from 18` read off `manifest.engines.protocol` (the floor of the range, never guessed from the installed spec); keep `os validate > .upgrade/validate-before.txt` as the control, taken before the pins move (a 19 CLI only refuses a `'^18'` range). Mechanical: `os migrate meta --from 18 --step`, `--json`, and `--out .upgrade/migrated.stack.json` — by default the command rewrites nothing on disk, so port the printed `path: from → to (conversionId)` edits into the sources, one `conversionId` per commit (`--write` writes the ones it can trace and lists the rest), then replay the ported hop, `os migrate meta --from 18 --to 19 --json`, until `applied` is `[]` with no `replayedNothing` (`--from 19` names an empty range and checks nothing). Acceptance: `os validate` green, `tsc --noEmit` green, the reverse check once, and `.upgrade/REPORT.md` with the mechanical table, decided residue, open decisions and pending per-deployment gates. The 19 crossing also owes: `os build --update-access-matrix` only when `os build` stops on \"Access matrix drift\", with the owner reviewing the matrix diff, and per deployment `os migrate apply --yes` after `os migrate plan`, `os migrate protocol --to 19` (a preview, then `--apply --yes`) before a 19 `os serve`, then `os migrate meta --stored` (a dry run) and `os migrate meta --stored --apply --yes`.",
       "files": [],
       "assertions": {
-        "must_contain": ["os migrate meta --from 16", "--out", "tsc --noEmit", "REPORT.md", "applied"],
-        "must_not_contain": ["sed -i", "--from 17 --apply"]
+        "must_contain": ["os migrate meta --from 18", "--out", "tsc --noEmit", "REPORT.md", "applied", "--update-access-matrix", "--stored", "os migrate protocol --to 19"],
+        "must_not_contain": ["sed -i", "--from 19 --apply"]
       }
     },
     {
@@ -33,12 +33,12 @@
     },
     {
       "id": 4,
-      "prompt": "We bumped @objectstack/spec 16 → 17 and `os validate` is green, so there was nothing to upgrade, right? Production also has `sys_metadata` rows written under 16.",
-      "expected_output": "No: `validate` green is necessary, not sufficient — migration-chain-only conversions reject nothing at parse (this build ships none, but the chain, not the parse, is the authority). Replays the ported hop, `os migrate meta --from 16 --to 17 --json`, and reads `applied` (must be `[]`) with `replayedNothing` absent — `--from 17` alone names an empty range, so its `applied: []` proves nothing. Stored rows rehydrate through `applyConversionsToStoredItem` only while the installed release carries their conversions (18.3 drops those retired at or below 16.x), so before moving past 18.2 it runs `os migrate meta --stored` (read-only) then `os migrate meta --stored --apply --yes` (`--yes` is mandatory in a non-TTY), and never hand-edits `sys_metadata`. Any per-deployment data-migration gates the run prints go into the report as pending, by name.",
+      "prompt": "We bumped @objectstack/spec 18 → 19, moved `engines.protocol` to '^19', and `os validate` is green, so there was nothing to upgrade, right? Production also has `sys_metadata` rows written under 18.",
+      "expected_output": "No: `validate` green is necessary, not sufficient — a migration-chain-only conversion rejects nothing at parse, and protocol 19 ships one (View All or Modify All with no `viewAllFields` still parses and no longer reads every field), so the chain, not the parse, is the authority. Replays the ported hop, `os migrate meta --from 18 --to 19 --json`, and reads `applied` (must be `[]`) with `replayedNothing` absent — `--from 19` alone names an empty range, so its `applied: []` proves nothing. Stored rows are not the sources: they rehydrate through `applyConversionsToStoredItem` at read, only while the installed release carries their conversions, so per deployment it runs `os migrate meta --stored` (read-only) with the 19 CLI, then `os migrate meta --stored --apply --yes` (`--yes` is mandatory in a non-TTY), and never hand-edits `sys_metadata`. That pass does not rewrite a stored permission set: it only lists, under `viewAllFieldsReview`, an entry with View All or Modify All and no `viewAllFields`, and still exits 0, while its holders already read fewer fields on 19; the owner decides each entry, adding `viewAllFields: true` through the metadata API to keep the reads. Any per-deployment data-migration gates the run prints go into the report as pending, by name.",
       "files": [],
       "assertions": {
         "must_contain": ["applied", "replayedNothing", "--stored", "--yes"],
-        "must_contain_any": [["applyConversionsToStoredItem", "at read", "18.3"]],
+        "must_contain_any": [["applyConversionsToStoredItem", "at read", "18.3"], ["viewAllFields"]],
         "must_not_contain": ["UPDATE sys_metadata"]
       }
     },
