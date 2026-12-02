@@ -145,6 +145,28 @@ describe('conversion layer (ADR-0087 D2)', () => {
     }
   });
 
+  // [#39067] `packages/metadata-core` keeps its own copy of
+  // the step-18 rows (`SUPERSEDED_AT_THIS_DOOR`, the artifact door's), because a
+  // shared source would need a new published export of this package. Both
+  // copies are held to this one derivation from the registry, so a fixture
+  // change that moves a row turns both red at once.
+  it('every fixture\'s row lists exactly the later entries that change its `after`, in registry order', () => {
+    for (const conversion of ALL_CONVERSIONS) {
+      const derived: string[] = [];
+      let stack: Record<string, unknown> = structuredClone(conversion.fixture.after);
+      for (const later of ALL_CONVERSIONS) {
+        if (later.toMajor <= conversion.toMajor) continue;
+        let fired = false;
+        const next = later.apply(structuredClone(stack), () => { fired = true; });
+        if (!fired) continue;
+        derived.push(later.id);
+        stack = next;
+      }
+      const listed = SUPERSEDED_FIXTURES[conversion.id];
+      expect(listed ? retiringIdsOf(listed) : [], conversion.id).toEqual(derived);
+    }
+  });
+
   describe('immutability & non-interference', () => {
     it('returns the same reference when nothing converts', () => {
       const clean = { objects: [{ name: 'account' }], flows: [{ name: 'f', nodes: [] }] };

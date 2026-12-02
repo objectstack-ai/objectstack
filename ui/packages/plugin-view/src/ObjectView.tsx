@@ -2883,9 +2883,11 @@ export const ObjectView: React.FC<ObjectViewProps> = ({
       defaults: schema.form?.defaults,
       readOnly: schema.form?.readOnly || formMode === 'view',
       className: schema.form?.className,
-      // Master-detail by config: a form view can declare inline child
-      // collections; ObjectForm renders them as an atomic master-detail form
-      // (no bespoke page). ObjectForm skips them in view mode.
+      // Master-detail by config: this node's own `form.subforms` (the objectui
+      // `object-view` schema's, not a spec form view's key, which protocol 19
+      // retired) lists inline child collections; ObjectForm renders them as
+      // an atomic master-detail form (no bespoke page). ObjectForm skips them
+      // in view mode.
       subforms: schema.form?.subforms,
       onSuccess: handleFormSuccess,
       onCancel: handleFormCancel,

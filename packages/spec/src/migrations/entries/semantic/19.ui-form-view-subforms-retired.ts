@@ -15,7 +15,10 @@ export const entry: SemanticMigration = {
   replacement:
     'a field group on the PARENT object whose `relatedList` names the child: '
     + '`{ key: \'lines\', label: \'Lines\', relatedList: \'<child>\' }` (or `\'<child>.<fk>\'` when the child '
-    + 'points at the parent more than once), in the `fieldGroups` order where the table should sit. Every New '
+    + 'points at the parent more than once), in the `fieldGroups` order where the table should sit. A group '
+    + 'places only a body table, so when the child points at the parent through a lookup, that FK declares '
+    + '`relatedList: \'primary\'` (a master_detail FK that declares no `relatedList` needs nothing); otherwise '
+    + 'the stack refuses the group. Every New '
     + 'and Edit form of the object then draws the child table at that group and saves the record and its rows '
     + 'together. What an entry set beside `childObject` goes on the child\'s relationship field: `title` is '
     + '`inlineTitle`, `columns` is `inlineColumns` and `amountField` is `inlineAmountField`. `totalField` '

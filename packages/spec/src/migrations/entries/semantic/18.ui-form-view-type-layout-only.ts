@@ -29,8 +29,10 @@ export const entry: SemanticMigration = {
     + 'the drawer by default (`navigation.mode`), the console\'s New and Edit dialogs open the record form '
     + 'themselves and choose their own size, and an action `type: \'modal\'` opens the page it targets. A '
     + 'record beside its list is a reader\'s own preference in the list\'s Display menu; child records '
-    + 'edited beside the parent are `subforms`, and on a page that is an `object-master-detail-form` '
-    + 'block. An `object-form` block that opened in a drawer or dialog keeps its `drawer` or `modal` '
+    + 'entered with the parent are a field group on the parent object whose `relatedList` names the child '
+    + '(`fieldGroups[].relatedList`; a lookup child\'s FK declares `relatedList: \'primary\'`), which every '
+    + 'New and Edit form of the object draws, and on a page an `object-master-detail-form` block. An '
+    + '`object-form` block that opened in a drawer or dialog keeps its `drawer` or `modal` '
     + '`formType` — the block is the caller that opens it',
   reason:
     'ADR-0050: `type` held two orthogonal dimensions — the form\'s internal layout and the container it '
