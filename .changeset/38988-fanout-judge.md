@@ -14,7 +14,7 @@ The maintainer ruled that when the run ends, an approval step on another branch 
 How a branch is read as unfinished:
 
 - The judge reads the flow's out-edges that run together, and the steps the run logged by its end. It follows each branch of a fan-out past the nodes it had already logged, to the first node it had not reached. A branch counts where a step can still follow that node.
-- An approval step's branch is the one its request's decision took (`approve`, `reject` or `revise`), so the branch a decision did not take is not read as open, even where two labels share a target. For another node that routes by a label, the judge reads which targets the run logged. Where that cannot tell the labels apart, every branch counts, which errs toward putting the record back.
+- An approval step's branch is the one its request's decision took (`approve`, `reject` or `revise`), so the branch a decision did not take is not read as open, even where two labels share a target. Only an approval step and a `decision` that declares `conditions` route by a label. For such a decision, the judge reads which targets the run logged. Where that cannot tell the labels apart, every branch counts, which errs toward putting the record back. Any other node runs all its out-edges, even where they carry labels, so every branch of it counts.
 - On a branch, a target of a conditional or default edge counts as decided only once the run logged a step for it, or a `skipped` step that passed it over. Otherwise it is undecided or still running, and counts as unfinished.
 - A step logged as `skipped` (a gate that did not open) does not count as the node having run.
 

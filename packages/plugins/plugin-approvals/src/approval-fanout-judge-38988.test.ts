@@ -61,9 +61,24 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
   });
 
   it('a node that routes by its decision takes one label: the label it did not take is no open branch', () => {
-    const body = { edges: [e('first', 'note', { label: 'approve' }), e('first', 'late', { label: 'reject' }), e('late', 'second')] };
-    const steps = [ok('start'), ok('first'), failed('note')];
+    const conditions = [{ label: 'approve', expression: 'true' }];
+    const body = {
+      nodes: [{ id: 'first', type: 'decision', config: { conditions } }],
+      edges: [e('first', 'note', { label: 'approve' }), e('first', 'late', { label: 'reject' }), e('late', 'second')],
+    };
+    const steps = [ok('start'), ok('first', { nodeType: 'decision' }), failed('note')];
     expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'late') })).toBeUndefined();
+  });
+
+  it('labels on the out-edges of a node that chooses none: the engine runs every group, so the one not logged is open', () => {
+    const edges = [e('first', 'note', { label: 'notice' }), e('first', 'late', { label: 'go' }), e('late', 'second')];
+    const steps = (nodeType: string) => [ok('start'), ok('first', { nodeType }), failed('note')];
+    expect(openBranchAtEnd({ steps: steps('mark'), late: isLate, body: { edges }, standsBetween: between('late') }), 'any other node').toBe('late');
+    // A decision that declares no `conditions` answers no label either.
+    const bare = { nodes: [{ id: 'first', type: 'decision', config: {} }], edges };
+    expect(openBranchAtEnd({ steps: steps('decision'), late: isLate, body: bare, standsBetween: between('late') }), 'a bare decision').toBe('late');
+    // With the type not logged, nothing says it chose a label: open.
+    expect(openBranchAtEnd({ steps: [ok('start'), ok('first'), failed('note')], late: isLate, body: { edges }, standsBetween: between('late') })).toBe('late');
   });
 
   it('two out-edges of the one label it took run together: the other is open', () => {
@@ -116,8 +131,9 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
   });
 
   it('a group of which no target was logged was not taken', () => {
+    // An approval step with no label recorded (an empty slate it approved of itself).
     const body = { edges: [e('first', 'a', { label: 'reject' }), e('first', 'b', { label: 'reject' }), e('first', 'note', { label: 'approve' })] };
-    const steps = [ok('start'), ok('first'), failed('note')];
+    const steps = [ok('start'), ok('first', { nodeType: 'approval' }), failed('note')];
     expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('a', 'b') })).toBeUndefined();
   });
 

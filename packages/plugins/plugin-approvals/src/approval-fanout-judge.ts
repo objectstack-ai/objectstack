@@ -35,9 +35,13 @@ import { APPROVAL_BRANCH_LABELS } from '@objectstack/spec/automation';
  *  - **Edges that run together** (no `condition`, not `isDefault`), grouped
  *    by `label`; the edges with no label form one group of their own. With
  *    the label recorded, or with one unlabelled group alone, that is the
- *    group. With no label recorded, a group is read as taken on a target the
- *    run logged after the visit that no other group names; where none is,
- *    every group is read (not recorded, so open).
+ *    group. A node that chooses no label runs every group, labelled or not:
+ *    the engine narrows to a label only where the node chose one, and only an
+ *    approval step or a `decision` that declares `conditions` does (any other
+ *    node, a custom one included, is read as choosing none, which errs toward
+ *    open). On a node that chooses one, with no label recorded, a group is
+ *    read as taken on a target the run logged after the visit that no other
+ *    group names; where none is, every group is read (not recorded, so open).
  *
  * **A fan-out** is a visit whose edges that run together, as read above,
  * number two or more. Each of its branches is read to its frontier: a target
@@ -93,7 +97,7 @@ export interface FanOutInput {
   /** Whether a step was logged after the run had ended (the plugin's `loggedAfterEnd`). */
   readonly late: (step: FanOutStep) => boolean;
   /** The flow body the run ran, where it can be read. */
-  readonly body: { readonly edges?: unknown } | null | undefined;
+  readonly body: { readonly edges?: unknown; readonly nodes?: unknown } | null | undefined;
   /** Whether a node of the run's flow stands between two steps of the approval. */
   readonly standsBetween: (nodeId: string) => boolean;
   /**
@@ -106,6 +110,18 @@ export interface FanOutInput {
 
 /** The group key of an edge with no label: such edges form one group of their own. */
 const NO_LABEL = '\u0000';
+
+/**
+ * Whether a visit of a node logged as `step` can have chosen a label the
+ * engine narrowed its out-edges to: an approval step, or a `decision` whose
+ * body declares `conditions` (it answers one of their labels, or `default`).
+ */
+function choosesALabel(step: FanOutStep, node: unknown): boolean {
+  if (step.nodeType === 'approval') return true;
+  if (step.nodeType !== 'decision' || !node || typeof node !== 'object') return false;
+  const conditions = (node as { config?: { conditions?: unknown } }).config?.conditions;
+  return Array.isArray(conditions) && conditions.length > 0;
+}
 
 /** The label of an edge, or {@link NO_LABEL}. */
 function labelOf(edge: FanOutEdge): string {
@@ -129,6 +145,8 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
   const edges = (Array.isArray(body?.edges) ? (body!.edges as FanOutEdge[]) : [])
     .filter((e) => e.type !== 'fault' && typeof e.target === 'string' && e.target !== '');
   if (edges.length === 0) return undefined;
+  const nodes = Array.isArray(body?.nodes) ? (body!.nodes as Array<{ id?: unknown }>) : [];
+  const nodeOf = (id: string) => nodes.find((n) => !!n && n.id === id);
   /** The node each step logged by the run's end stands for, or `undefined` (late or nested). */
   const inRun = steps.map((s) => (topLevel(s) && !late(s) ? s.nodeId : undefined));
   /** The first step logged after `visit` for `node`: any status, or (`ran`) not `skipped`. */
@@ -156,7 +174,8 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
     }
     const all = [...groups.values()];
     let taken = all;
-    if (!recorded && label !== null && !(groups.size === 1 && groups.has(NO_LABEL)) && typeof label !== 'string') {
+    if (!recorded && label !== null && typeof label !== 'string' && !(groups.size === 1 && groups.has(NO_LABEL))
+      && choosesALabel(steps[visit], nodeOf(node))) {
       const owners = new Map<string, number>();
       for (const targets of all) for (const t of new Set(targets)) owners.set(t, (owners.get(t) ?? 0) + 1);
       const shown = all.filter((targets) => targets.some((t) => owners.get(t) === 1 && after(t, visit, true) >= 0));
