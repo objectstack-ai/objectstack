@@ -173,7 +173,8 @@ const canonicalObjectRow: SeedRow = {
         name: 'crm_quote',
         label: 'Quote',
         fields: {
-            status: { type: 'select', label: 'Status' },
+            // `options`: a canonical row is one the runtime also serves valid (#38923).
+            status: { type: 'select', label: 'Status', options: [{ label: 'Sent', value: 'sent' }] },
             amount: { type: 'currency', label: 'Amount', requiredWhen: "record.status == 'sent'" },
         },
     },
