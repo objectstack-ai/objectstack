@@ -65,7 +65,8 @@ vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
 
 import { DesignModeProvider, useDesignMode, useDesignModeController } from '../designMode';
 import { DesignModeBar } from '../DesignModeBar';
-import { DesignModeHeaderPins, useObjectPins } from '../DesignModeHeaderPins';
+import { DesignModeHeaderPins, DesignModeStagedPinsBridge, useObjectPins } from '../DesignModeHeaderPins';
+import { useStagedActionLayout } from '@object-ui/plugin-grid';
 
 const ACTIONS = [
   { name: 'convert', label: 'Convert', locations: ['record_page'], order: 1 },
@@ -78,10 +79,15 @@ function Harness({ objectDef }: { objectDef: Record<string, unknown> }) {
   const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
   return (
     <DesignModeProvider value={mode}>
-      {mode.active && <DesignModeBar mode={mode} />}
-      <Enter />
-      <HeaderReadout objectDef={objectDef} />
-      <DesignModeHeaderPins objectDef={objectDef} page="record" actions={ACTIONS} />
+      {/* Mounted as `ConsoleLayout` mounts it (objectstack#36820). */}
+      <DesignModeStagedPinsBridge changes={mode.changes}>
+        {mode.active && <DesignModeBar mode={mode} />}
+        <Enter />
+        <HeaderReadout objectDef={objectDef} />
+        <GridReadout name={String(objectDef.name)} />
+        <GridReadout name="crm_account" />
+        <DesignModeHeaderPins objectDef={objectDef} page="record" actions={ACTIONS} />
+      </DesignModeStagedPinsBridge>
     </DesignModeProvider>
   );
 }
@@ -90,6 +96,12 @@ function Harness({ objectDef }: { objectDef: Record<string, unknown> }) {
 function HeaderReadout({ objectDef }: { objectDef: Record<string, unknown> }) {
   const pins = useObjectPins(objectDef);
   return <output data-testid="header-pins">{JSON.stringify(pins)}</output>;
+}
+
+/** What a grid under the shell reads for `name` (objectstack#36820): the staged arrangement, or none. */
+function GridReadout({ name }: { name: string }) {
+  const staged = useStagedActionLayout(name);
+  return <output data-testid={`grid-staged-${name}`}>{staged === undefined ? 'none' : JSON.stringify(staged)}</output>;
 }
 
 function Enter() {
@@ -241,5 +253,34 @@ describe('「Header buttons」 under the design mode (objectstack#36366)', () =>
     start({ ...SERVED, actionLayout: { record: { pinned: ['convert'] } } });
     await openPanel();
     expect(screen.queryByTestId('design-header-pins-stale')).toBeNull();
+  });
+});
+
+describe('the row menus preview the staged arrangement too (objectstack#36820)', () => {
+  const gridReads = (name = 'crm_lead') => screen.getByTestId(`grid-staged-${name}`).textContent;
+
+  it('a staged change reaches the grids under the shell, for its object only, as the header draws it', async () => {
+    start({ ...SERVED, actionLayout: { record: { pinned: ['log_call'] } } });
+    expect(gridReads()).toBe('none');
+    await openPanel();
+    toggle('convert');
+    expect(gridReads()).toBe(screen.getByTestId('header-pins').textContent);
+    expect(JSON.parse(gridReads() ?? '')).toEqual({ record: { pinned: ['log_call', 'convert'], more: ['mark_won', 'clone'] } });
+    expect(gridReads('crm_account')).toBe('none');
+  });
+
+  it('「Cancel」 drops it: the grids read the object as served again', async () => {
+    start({ ...SERVED, actionLayout: { record: { pinned: ['log_call'] } } });
+    await openPanel();
+    toggle('convert');
+    expect(gridReads()).not.toBe('none');
+    fireEvent.click(screen.getByTestId('design-mode-cancel'));
+    await flush();
+    expect(gridReads()).toBe('none');
+  });
+
+  it('control: outside the mode nothing is staged, and the grids read the object as served', () => {
+    start({ ...SERVED, actionLayout: { record: { pinned: ['clone'] } } }, false);
+    expect(gridReads()).toBe('none');
   });
 });
