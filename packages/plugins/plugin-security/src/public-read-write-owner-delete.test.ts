@@ -296,6 +296,15 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
     }
   });
 
+  it('security/explain reads the deal\'s baseline per verb: delete is owner-scoped, update stays org-wide', async () => {
+    const layer = async (operation: string, object: string) =>
+      ((await security.explain({ object, operation }, member(STRANGER, REP.name)))?.layers ?? [])
+        .find((l: { layer: string }) => l.layer === 'owd_baseline')?.verdict;
+    expect(await layer('delete', DEAL), 'delete meets the owner-writes baseline').toBe('narrows');
+    expect(await layer('update', DEAL), 'update stays open').toBe('neutral');
+    expect(await layer('delete', MEMO), 'no owner column: unchanged').toBe('neutral');
+  });
+
   it('an object with no owner column keeps the creator floor', async () => {
     const id = await seed(MEMO, null, CREATOR);
     expect(await deleteById(MEMO, id, member(OWNER, REP.name))).toMatchObject({ kind: 'refused', status: 403 });

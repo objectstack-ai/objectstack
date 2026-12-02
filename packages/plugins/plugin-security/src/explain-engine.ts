@@ -1336,6 +1336,22 @@ function describeOwd(schema: any): { model: string; declared: boolean; effect: '
   return { model: `${String(m)} (unknown → private, fail-closed)`, declared: true, effect: 'private' };
 }
 
+/**
+ * [Ruling of record 7288570890, option C] The OWD reading for one RLS
+ * operation: {@link describeOwd}, except that a DELETE on an object that
+ * DECLARES `public_read_write` and carries the owner column meets the
+ * owner-writes baseline — plugin-sharing answers that delete by ownership,
+ * write depth and Modify All, exactly as on `public_read` (its
+ * `ownershipDecidesDeleteOnOpenWrites`). Edit on the same object stays open.
+ */
+function describeOwdFor(schema: any, rlsOp: string): ReturnType<typeof describeOwd> {
+  const owd = describeOwd(schema);
+  const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
+  const owned = Boolean(schema?.fields && 'owner_id' in schema.fields);
+  if (rlsOp !== 'delete' || declared !== 'public_read_write' || !owned) return owd;
+  return { model: 'public_read_write (delete follows the record owner)', declared: true, effect: 'read' };
+}
+
 /** [ADR-0055] What each refusing leg of the master-detail write check means, for the report's prose. */
 const MASTER_DENIAL_LEG_DETAIL: Record<ControlledByParentWriteDenialLeg, string> = {
   object_permission: 'the principal holds no object-level update grant on a master',
@@ -3505,7 +3521,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // stamps for plugin-sharing, so the report and the query cannot disagree.
   const owdOpClass: 'read' | 'write' = dataOp === 'find' ? 'read' : 'write';
   const owd = owdForPrincipal(
-    describeOwd(schema),
+    describeOwdFor(schema, rlsOp),
     context,
     isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(sets, object, owdOpClass, dataOp, context) === true,
   );
