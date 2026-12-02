@@ -243,10 +243,10 @@ describe('objectstack#36286 — a record hit is previewed beside the results', (
 });
 
 describe('objectstack#36286 — "Create \'words\' as OBJECT" below the results', () => {
-  it('lists the creatable objects, the page\'s own object first; Enter opens its create form seeded with the words', async () => {
+  it('offers the page\'s own object (objectstack#39038); Enter opens its create form seeded with the words', async () => {
     const { input } = mount();
     type(input, 'Zhang San');
-    await waitFor(() => expect(values('create as ')).toEqual([`create as ${CUSTOMER}`, `create as ${CONTACT}`]));
+    await waitFor(() => expect(values('create as ')).toEqual([`create as ${CUSTOMER}`]));
     expect(screen.getByText('Create "Zhang San" as Customer')).toBeInTheDocument();
     // No create grant on invoices: no row offers to create one.
     expect(values('create ').some((value) => value?.includes(INVOICE))).toBe(false);
@@ -257,10 +257,20 @@ describe('objectstack#36286 — "Create \'words\' as OBJECT" below the results',
     expect(location()).toBe(`/apps/crm/${CUSTOMER}/new?name=Zhang+San`);
   });
 
-  it('on a page of no object, the app\'s navigation order stands', async () => {
+  it('on a page of no object, no object takes the words (objectstack#39038)', async () => {
     const { input } = mount('/apps/crm');
     type(input, 'Zhang San');
-    await waitFor(() => expect(values('create as ')).toEqual([`create as ${CONTACT}`, `create as ${CUSTOMER}`]));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    });
+    expect(values('create ')).toEqual([]);
+  });
+
+  it('CONTROL (objectstack#39038): on an object\'s page, words that name an entry are not offered as a record', async () => {
+    const { input } = mount();
+    type(input, 'contacts');
+    await waitFor(() => expect(values('object ')).toEqual([`object Contacts ${CONTACT}`]));
+    expect(values('create as ')).toEqual([]);
   });
 
   it('CONTROL: the empty palette offers no create row', async () => {
@@ -294,8 +304,8 @@ describe('objectstack#36286 — "New OBJECT" entries', () => {
     const { input } = mount('/apps/crm');
     type(input, 'contact');
     await waitFor(() => expect(values('create new ')).toEqual([`create new ${CONTACT}`]));
-    // The other creatable object still takes the words as a record name.
-    expect(values('create as ')).toEqual([`create as ${CUSTOMER}`]);
+    // The words name an object, so no object takes them as a record name (objectstack#39038).
+    expect(values('create as ')).toEqual([]);
     act(() => {
       fireEvent.click(document.querySelector(`[cmdk-item][data-value="create new ${CONTACT}"]`)!);
     });

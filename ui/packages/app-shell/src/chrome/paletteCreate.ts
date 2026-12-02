@@ -22,7 +22,8 @@
  * the bare data surface's New and a related list's New open. A "create as"
  * row carries the typed words as that page's query-string prefill of the
  * object's title field (`resolveNameField`, the ADR-0079 ladder), and is
- * offered only where that field is a plain text field the member may write
+ * offered only for the page's own object ({@link paletteCreateAsTargets}) and
+ * only where that field is a plain text field the member may write
  * on create (`createFormFields`) and the create page draws an input for — not
  * read-only by hand (`fieldStaticallyReadOnlyByHand`: `readonly` or the hand
  * lock `uiReadonly`, the create dialog's own read) — so the words always land
@@ -61,9 +62,6 @@ export interface PaletteCreateTarget {
   /** The field a "create as" row fills with the typed words; absent ⇒ no such row. */
   prefillField?: string;
 }
-
-/** At most this many "create as" rows are drawn, the route's own object first. */
-export const CREATE_AS_MAX = 3;
 
 /** Field types that hold the typed words as they are. */
 const PREFILLABLE_TYPES = new Set(['text', 'textarea']);
@@ -144,6 +142,25 @@ export function paletteCreateTargets(
   const current = targets.findIndex((target) => target.objectName === currentObjectName);
   if (current > 0) targets.unshift(...targets.splice(current, 1));
   return targets;
+}
+
+/**
+ * The object a "Create 'words' as OBJECT" row is offered for (objectstack#39038):
+ * the object of the page the palette was opened on, when the member may create
+ * one seeded with the words, and only while the query finds no entry of its
+ * own. Off an object's page no such row is offered, and none while the query
+ * names a page, an object, an app or a command: the words are then a search
+ * for that, not the title of a record. Before this, every typed word was
+ * offered as a record of each of the app's first creatable objects, so in
+ * Setup 邮件 read 「新建「邮件」为业务单元 / 共享规则 / 队列」.
+ */
+export function paletteCreateAsTargets(
+  targets: readonly PaletteCreateTarget[],
+  currentObjectName: string | undefined,
+  queryFindsEntry: boolean,
+): PaletteCreateTarget[] {
+  if (queryFindsEntry || currentObjectName === undefined) return [];
+  return targets.filter((target) => target.objectName === currentObjectName && target.prefillField !== undefined);
 }
 
 /** The address a create opens: the object's create page, seeded when `prefill` names a field. */
