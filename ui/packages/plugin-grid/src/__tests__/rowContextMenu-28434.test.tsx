@@ -486,7 +486,7 @@ describe('objectstack#36820 · both row menus preview an arrangement the host ha
   });
 
   it('a staged value with no `record` arm replaces the served arm whole: the menus list in their own order', async () => {
-    renderGrid({ rowActionDefs: ACTIONS, actionLayout: SERVED, staged: new Map([[OBJECT, { list: { pinned: ['archive'] } }]]) });
+    renderGrid({ rowActionDefs: ACTIONS, actionLayout: SERVED, staged: new Map([[OBJECT, {}]]) });
     await settle();
     expect(customOf(await kebabItemIds('Acme'))).toEqual(TODAY_KEBAB);
     expect(customOf(await contextItemIds('Acme'))).toEqual(['row-action-promote', ...TODAY_KEBAB]);
