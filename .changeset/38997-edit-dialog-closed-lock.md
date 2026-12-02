@@ -6,7 +6,7 @@
 
 fix(console): the record edit dialog opens locked with the closed sentence on a closed record
 
-Clause-②: no
+Clause-②: yes (widening: the exported `lockedBy` prop of `RecordFieldAccessScopeProps` in `@object-ui/permissions` and of `ModalFormProps` in `@object-ui/plugin-form` accepts `'closed'` beside `'approval'`)
 Metadata-protocol: none
 
 The console's full-record edit dialog now opens read-only on a closed record (one of its object's `closedStates` holds, its own or its master's, ADR-0162). It says "This record is closed, so it can't be changed." (the record page's sentence, `detail.lockedClosedTooltip`) and offers no Save. Before, it opened editable and the server's refusal of the save was the user's first notice.
