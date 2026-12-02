@@ -532,8 +532,13 @@ describe('migrateStoredMetadata — what it declines to touch, loudly (#4327)', 
             type: 'flow',
             name: 'purge_flow',
             metadata: {
+                // A flow the runtime serves valid apart from its legacy D2 spelling,
+                // so the skip alone is what this pins (#38923 judges served validity).
                 name: 'purge_flow',
-                nodes: [{ id: 'n1', type: 'delete_record', config: { objectName: 'lead', filters: { status: 'stale' } } }],
+                label: 'Purge',
+                type: 'autolaunched',
+                nodes: [{ id: 'n1', type: 'delete_record', label: 'Delete', config: { objectName: 'lead', filters: { status: 'stale' } } }],
+                edges: [],
             },
         };
         const { engine, tables } = makeStubEngine([legacyFlow]);
@@ -1290,8 +1295,12 @@ describe('migrateStoredMetadata — the v18 stored shapes refused with no lossle
         expect(text).toContain('TODO cbp-master-relation-tiers-retired:');
         expect(text).toMatch(/which of them is the master is the owner's choice: the upgrade never picks one/);
         expect(text).toMatch(/☐ TODO: 3 site\(s\) in 3 row\(s\) are left as stored/);
-        // Listed, never written — on --apply too — and no verdict flips over it.
-        expect(storedMigrationClean(report)).toBe(true);
+        // Listed, never written — on --apply too. Protocol 19 serves each of
+        // the three invalid, so the run is not clean (#38923): the verdict and
+        // the runtime's own predicate agree, and each row's line names it.
+        expect(report.servedInvalid).toBe(3);
+        expect(report.rows.every((r) => r.servedInvalid !== undefined)).toBe(true);
+        expect(storedMigrationClean(report)).toBe(false);
         const applied = await protocol.migrateStoredMetadata({ apply: true });
         expect(applied.rewritten).toBe(0);
         expect(JSON.stringify(metaRows(tables))).toBe(before);
