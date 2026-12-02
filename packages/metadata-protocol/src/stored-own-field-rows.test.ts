@@ -26,7 +26,6 @@ const SET = {
   },
 };
 
-// Asserted rather than annotated: the report grows members this file does not read.
 const report = (viewAllFieldsReview: StoredMigrationReport['viewAllFieldsReview']): StoredMigrationReport => ({
   apply: false,
   protocol: '19.0.0',
@@ -36,10 +35,11 @@ const report = (viewAllFieldsReview: StoredMigrationReport['viewAllFieldsReview'
   rewritten: 0,
   skipped: 0,
   failed: 0,
+  servedInvalid: 0,
   rows: [],
   decisionModeReview: [],
   viewAllFieldsReview,
-}) as StoredMigrationReport;
+});
 
 describe('the stored View All Fields review list names the own field rows beside Modify All', () => {
   it('carries `ownFieldRows` on the Modify All entry only, with the protocol-19 answer of each row', () => {
