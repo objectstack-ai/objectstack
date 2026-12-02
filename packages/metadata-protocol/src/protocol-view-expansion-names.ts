@@ -178,11 +178,15 @@ function formMembersAPackageShips(
  * ({@link ObjectStackProtocolImplementation.expandStoredViewContainers}).
  *
  * The cost is the doors' known limit, which fails closed: a withdrawal of a
- * name closes that name's form in every package.
+ * name closes that name's form in every package, and a stored container's
+ * entry is now also judged under the loaders' name of its key.
  *
- * `request.packageId`, when given, reads the rows bound to that package, as
- * the list read it sits beside does. An unprovisioned store reads none (the
- * #5532 rule).
+ * Only a container stored under its object's name is read here; a container
+ * stored under another name keeps the names its own expansion gives it.
+ *
+ * `request.packageId`, when given, reads only the rows bound to that package
+ * (the list read beside it also reads stand-in rows); the doors pass none. An
+ * unprovisioned store reads none (the #5532 rule).
  */
 export async function storedContainerFormsUnderShippedNames(
     host: Pick<ViewExpansionNamesHost, 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runtimeViewContainerObject' | 'shippedArtifactsOf' | 'storedOverlayEntries'>,
