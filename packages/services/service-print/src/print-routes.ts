@@ -28,7 +28,7 @@ import {
   sendError,
   sendServerFault,
 } from '@objectstack/types';
-import type { IPrintService, PrintedRecordPdf, PrintRecordRequest } from './print-service.js';
+import { toWellFormedText, type IPrintService, type PrintedRecordPdf, type PrintRecordRequest } from './print-service.js';
 
 /**
  * The print door: `POST /api/v1/print/records`, the one HTTP route of
@@ -113,7 +113,7 @@ import type { IPrintService, PrintedRecordPdf, PrintRecordRequest } from './prin
  * That is the whole attribution a print gets.
  */
 
-/** The route the door is mounted at. Not configurable: the console's declared actions name it. */
+/** The route the door is mounted at. Not configurable: callers name it, and the runtime dispatcher's `/print` domain forwards to it. */
 export const PRINT_RECORDS_ROUTE = '/api/v1/print/records';
 
 /** The body fields the door reads: exactly {@link PrintRecordRequest}'s. */
@@ -245,10 +245,15 @@ function sendPdf(res: IHttpResponse, printed: PrintedRecordPdf): void {
  * the RFC 5987 `filename*=UTF-8''…` form a browser prefers, which keeps a
  * non-ASCII name such as `报价单.pdf` intact. The same spelling the storage
  * service's stored-bytes doors write.
+ *
+ * Total: a lone UTF-16 surrogate, which `encodeURIComponent` throws on, is
+ * written as U+FFFD first ({@link toWellFormedText}). A request's own name
+ * holding one is refused before the render; this covers every other name.
  */
 export function pdfContentDisposition(filename: string): string {
-  const asciiFallback = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  const encoded = encodeURIComponent(filename).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  const name = toWellFormedText(filename);
+  const asciiFallback = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 

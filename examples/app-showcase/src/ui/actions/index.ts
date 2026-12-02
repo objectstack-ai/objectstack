@@ -413,25 +413,31 @@ export const SubmitForSignoffAction = defineAction({
 });
 
 /**
- * api — print the invoice to a PDF and attach it to the invoice, as the user
- * who clicks it.
+ * api — print the invoice to a PDF, as the user who clicks it.
  *
  * The target is `@objectstack/service-print`'s door, `POST
  * /api/v1/print/records`, which `PrintServicePlugin` mounts (composed in
  * `objectstack.config.ts`). The door prints the record on the invoice's
  * default record page, `showcase_invoice_document`, the page that declares
- * `print`, through the in-process print service, which attaches the PDF to the
- * invoice once, as the caller. The body is the door's whole request: the
- * clicked record's id (`recordIdParam`) and the three constant fields
- * (`bodyExtra`); `app` is the console route segment the record opens in.
+ * `print`, and answers the PDF itself as a download; it stores nothing on the
+ * invoice. The body is the door's whole request: the clicked record's id
+ * (`recordIdParam`) and the three constant fields (`bodyExtra`); `app` is the
+ * console route segment the record opens in.
+ *
+ * ⚠️ This action does not deliver the PDF yet. The action doors relay JSON
+ * answers only and answer the door's PDF with their own `502`, so with a print
+ * engine configured every click renders the PDF and then reports an error.
+ * How a declared action delivers a file download is an open console decision;
+ * until it lands, the PDF is had by calling the door itself with the same body.
  *
  * Its availability is the user's access to the record: a row or a record the
  * user cannot read is not shown to them, and a page is never gated apart from
- * the data it shows. The door re-judges every print anyway, and each of its
- * refusals reaches the user as the action's error: no print engine configured
- * (the showcase composes none by default: set `OS_PRINT_CHROMIUM_PATH` or
- * `OS_PRINT_BROWSER_ENDPOINT`, and `OS_PRINT_CONSOLE_URL`), a record they may
- * not edit (attaching needs it), an impersonation session.
+ * the data it shows. Read access is the whole permission a print asks. The
+ * door re-judges every print anyway, and each of its refusals reaches the user
+ * as the action's error: no print engine configured (the showcase composes
+ * none by default: set `OS_PRINT_CHROMIUM_PATH` or
+ * `OS_PRINT_BROWSER_ENDPOINT`, and `OS_PRINT_CONSOLE_URL`), a record they
+ * cannot read, an impersonation session.
  *
  * `record_row` puts it in the invoice list's row menu, where the console draws
  * it. `record_page` is its record-page placement, beside Submit for Sign-off.
@@ -451,7 +457,7 @@ export const GenerateInvoicePdfAction = defineAction({
   execution: 'perRecord',
   recordIdParam: 'recordId',
   bodyExtra: { app: 'com.example.showcase', object: invoice, page: 'showcase_invoice_document' },
-  successMessage: 'The PDF is attached to the invoice.',
+  successMessage: 'The invoice was printed to PDF.',
   locations: ['record'],
   refreshAfter: true,
 });

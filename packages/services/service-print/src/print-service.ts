@@ -72,7 +72,8 @@ export interface PrintRecordRequest {
   page: string;
   /**
    * The PDF's file name, used as given (at most
-   * {@link PRINT_FILENAME_MAX_CHARS} characters). Defaults to the record's
+   * {@link PRINT_FILENAME_MAX_CHARS} characters, and well-formed text: a lone
+   * UTF-16 surrogate is refused). Defaults to the record's
    * display name (ADR-0079) as a safe file name plus `.pdf`, or to
    * `<page>-<recordId>.pdf` when the record has no display value.
    */
@@ -171,6 +172,28 @@ const PDF_MIME_TYPE = 'application/pdf';
 export const PRINT_FILENAME_MAX_CHARS = 255;
 
 /**
+ * A lone UTF-16 surrogate: a high surrogate with no low one after it, or a low
+ * one with no high one before it. A string holding one is not well-formed text:
+ * it has no UTF-8 spelling, so `encodeURIComponent` throws on it.
+ */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const LONE_SURROGATES = new RegExp(LONE_SURROGATE.source, 'g');
+
+/** Whether `text` holds a lone UTF-16 surrogate ({@link LONE_SURROGATE}). */
+export function hasLoneSurrogate(text: string): boolean {
+  return LONE_SURROGATE.test(text);
+}
+
+/**
+ * `text` with every lone UTF-16 surrogate replaced by U+FFFD, the replacement
+ * character: well-formed text that every encoder accepts
+ * (`String.prototype.toWellFormed`, spelled out for the ES2020 library).
+ */
+export function toWellFormedText(text: string): string {
+  return text.replace(LONE_SURROGATES, '\uFFFD');
+}
+
+/**
  * An ADR-0112-shaped refusal: an `Error` carrying `code` and `status`. Every
  * code the print service answers is from the standard catalog: it adds no wire
  * vocabulary of its own.
@@ -244,7 +267,7 @@ const DEFAULT_FILENAME_MAX_CHARS = 100;
  * {@link PRINT_FILENAME_MAX_CHARS}.
  */
 function safeFileBase(name: string): string {
-  const cleaned = name
+  const cleaned = toWellFormedText(name)
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
     .replace(/[\\/:*?"<>|]/g, '_')
     .replace(/\s+/g, ' ')
@@ -487,6 +510,9 @@ function validateRequest(request: PrintRecordRequest): ValidRequest {
   }
   if (request.filename !== undefined && Array.from(request.filename).length > PRINT_FILENAME_MAX_CHARS) {
     fail(`'filename' must be at most ${PRINT_FILENAME_MAX_CHARS} characters`);
+  }
+  if (request.filename !== undefined && hasLoneSurrogate(request.filename)) {
+    fail("'filename' must be well-formed text: it holds a lone UTF-16 surrogate, which no download header can carry");
   }
   return request as ValidRequest;
 }

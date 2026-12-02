@@ -30,8 +30,10 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
  * does not never loads a browser driver. Two doors reach the service: the
  * in-process `print` service, and `POST /api/v1/print/records` on the
  * kernel's HTTP server (`print-routes.ts`), which answers the record's PDF as
- * a download. The plugin registers no action: an app declares
- * one (a `type: 'api'` action whose `target` is that path).
+ * a download. The plugin registers no action. A declared `type: 'api'` action
+ * cannot carry the download yet: the action doors relay JSON answers only and
+ * answer a PDF with their own `502`, so the door is reached by calling the
+ * route itself until the console delivers a file download for an action.
  *
  * Lifecycle:
  *   - `init`: read the placement (options, then `OS_PRINT_*`), build the

@@ -7,7 +7,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ChromiumDriver } from './chromium-driver.js';
 import type { PrintPlacementResolution } from './config.js';
 import { currentCredentialUseClient, hashApiKey } from '@objectstack/core';
-import { PRINT_RECORDS_ROUTE, registerPrintRoutes } from './print-routes.js';
+import { PRINT_RECORDS_ROUTE, pdfContentDisposition, registerPrintRoutes } from './print-routes.js';
 import { PrintService, type IPrintService } from './print-service.js';
 
 /**
@@ -292,6 +292,16 @@ describe('the print door — a print', () => {
   });
 });
 
+describe('pdfContentDisposition — total over every name', () => {
+  it('writes a lone UTF-16 surrogate as U+FFFD instead of throwing, and keeps a paired one', () => {
+    const lone = pdfContentDisposition('Q\ud83d.pdf');
+    expect(lone).toBe(`attachment; filename="Q_.pdf"; filename*=UTF-8''Q%EF%BF%BD.pdf`);
+    const paired = pdfContentDisposition('Q\u{1F600}.pdf');
+    expect(paired).toBe(`attachment; filename="Q__.pdf"; filename*=UTF-8''${encodeURIComponent('Q\u{1F600}.pdf')}`);
+    expect(decodeURIComponent(paired.split("UTF-8''")[1]!)).toBe('Q\u{1F600}.pdf');
+  });
+});
+
 describe('the print door — the refusals card ③ pins, relayed through the door', () => {
   it('no render driver configured: SERVICE_UNAVAILABLE / 503, reported, before anything is minted or read', async () => {
     const d = door({ placement: { state: 'unconfigured', reason: 'No print engine is configured. Set OS_PRINT_CHROMIUM_PATH.' } });
@@ -308,6 +318,19 @@ describe('the print door — the refusals card ③ pins, relayed through the doo
     await d.ready();
     const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice' } });
     expect(envelope(answer)).toEqual(['VALIDATION_ERROR', 400]);
+    expectNothingStarted(d);
+  });
+
+  it('a file name holding a lone UTF-16 surrogate: VALIDATION_ERROR / 400, before anything is minted or rendered', async () => {
+    const d = door();
+    await d.ready();
+    // JSON "\ud83d.pdf": a high surrogate with no low one after it, which no
+    // download header can carry (encodeURIComponent throws on it).
+    for (const filename of ['\ud83d.pdf', 'a\udc00.pdf']) {
+      const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice', filename } });
+      expect(envelope(answer)).toEqual(['VALIDATION_ERROR', 400]);
+      expect(answer.bytes, 'a refusal carries no PDF').toBeUndefined();
+    }
     expectNothingStarted(d);
   });
 

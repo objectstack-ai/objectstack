@@ -241,6 +241,24 @@ describe('PrintService — the page (step ③)', () => {
     expectNothingStarted(h);
   });
 
+  it('a filename at the bound prints; one past it, or one holding a lone UTF-16 surrogate, is refused before anything starts', async () => {
+    const atBound = `${'n'.repeat(PRINT_FILENAME_MAX_CHARS - 4)}.pdf`;
+    expect(Array.from(atBound)).toHaveLength(PRINT_FILENAME_MAX_CHARS);
+    const ok = await harness();
+    expect((await ok.service.printRecordToPdf({ ...REQUEST, filename: atBound }, USER)).filename).toBe(atBound);
+    // A paired surrogate (one astral character) is well-formed and prints: the
+    // control for the lone-surrogate refusal below.
+    const astral = await harness();
+    expect((await astral.service.printRecordToPdf({ ...REQUEST, filename: 'Q\u{1F600}.pdf' }, USER)).filename).toBe('Q\u{1F600}.pdf');
+
+    const h = await harness();
+    for (const filename of [`n${atBound}`, '\ud83d.pdf', 'a\udc00.pdf']) {
+      const r = await refusalOf(h.service.printRecordToPdf({ ...REQUEST, filename }, USER));
+      expect([r.code, r.status]).toEqual(['VALIDATION_ERROR', 400]);
+    }
+    expectNothingStarted(h);
+  });
+
   it('an unknown page: RESOURCE_NOT_FOUND / 404, and the record is never read', async () => {
     const h = await harness({ page: undefined });
     const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
@@ -484,6 +502,10 @@ describe('PrintService — the default file name (the record’s display name, A
     expect(await defaultName({ number: '../..secret' })).toBe('_..secret.pdf');
     expect(await defaultName({ number: '...hidden' })).toBe('hidden.pdf');
     expect(await defaultName({ number: 'Quote 7.PDF' })).toBe('Quote 7.pdf');
+  });
+
+  it('a display value holding a lone UTF-16 surrogate keeps it as U+FFFD, so the download header can carry it', async () => {
+    expect(await defaultName({ number: 'Q\ud83d-7' })).toBe('Q\uFFFD-7.pdf');
   });
 
   it('a long name is cut to 100 characters before .pdf, never inside a character', async () => {
