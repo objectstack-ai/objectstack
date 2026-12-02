@@ -28,6 +28,10 @@ export { SysLifecycleState } from './sys-lifecycle-state.object.js';
 // [ADR-0161] One row per knowledge source: its last build and failed syncs,
 // tenant-less. Registered by the knowledge service, not by this package.
 export { SysKnowledgeSyncState } from './sys-knowledge-sync-state.object.js';
+// [objectstack#38710] 检索词条: the administrator's search words, one set per
+// deployment, tenant-less. Registered by the segmenter service, which reads
+// the platform words from here.
+export { SysSearchTerm, PLATFORM_SEARCH_WORDS } from './sys-search-term.object.js';
 // [ADR-0148, #30237] The recycle bin: one entry per delete operation.
 export { SysRecycleBin } from './sys-recycle-bin.object.js';
 // [#31021] Which declared seed rows landed in an organization.

@@ -4773,6 +4773,57 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "Termo de pesquisa",
+    pluralLabel: "Termos de pesquisa",
+    description: "Palavras que um administrador adiciona à pesquisa: palavras personalizadas mantidas inteiras ao dividir uma pergunta e palavras vazias removidas dela. Um único conjunto para toda a implantação, sobreposto às palavras da plataforma.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "Termo",
+        help: "A palavra, comparada sem distinguir formas de largura total ou meia largura nem maiúsculas, como 明规条款 ou OA审批. Um termo que contém pontuação diferente de um único espaço, como R&D ou 《员工手册》, nunca é encontrado em uma pergunta."
+      },
+      kind: {
+        label: "Tipo",
+        help: "Palavra personalizada: mantida inteira onde quer que a pergunta a escreva. Palavra vazia: removida dos termos em que a pergunta é dividida, comparada inteira.",
+        options: {
+          word: "Palavra personalizada",
+          stop_word: "Palavra vazia"
+        }
+      },
+      purpose: {
+        label: "Finalidade",
+        help: "As pesquisas às quais o termo se aplica. Hoje apenas a recuperação de conhecimento divide perguntas em palavras; a pesquisa de registros está reservada.",
+        options: {
+          knowledge: "Recuperação de conhecimento",
+          record_search: "Pesquisa de registros",
+          both: "Ambas"
+        }
+      },
+      knowledge_source: {
+        label: "Fonte de conhecimento",
+        help: "A única fonte de conhecimento à qual o termo se aplica, como quem a chama a nomeia: NAMESPACE-NAME para a fonte de um pacote, o nome simples caso contrário. Vazio: todas as fontes de conhecimento da implantação."
+      },
+      enabled: {
+        label: "Habilitado",
+        help: "Desligado: o registro não tem efeito, e uma palavra vazia desligada com o mesmo termo de uma palavra vazia da plataforma retira essa palavra vazia. Uma palavra da plataforma não pode ser desligada; transforme-a em palavra vazia."
+      },
+      note: {
+        label: "Observação",
+        help: "Por que o termo foi adicionado, para o próximo administrador."
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "Um termo não pode começar nem terminar com um espaço."
+      },
+      search_term_platform_word_not_disabled: {
+        message: "Este termo é uma palavra da plataforma e não pode ser desligado. Para que não seja pesquisado, transforme-o em palavra vazia."
+      }
+    }
+  },
   sys_task: {
     label: "Tarefa",
     pluralLabel: "Tarefas",

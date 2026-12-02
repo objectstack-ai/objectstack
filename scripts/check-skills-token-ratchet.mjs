@@ -2949,7 +2949,29 @@ export const CEILINGS = new Map([
   // measurement, shrink-only, no ruling needed. 7516 bytes less the 27-byte
   // stamp line:
   //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(7489 / 4)
-  ['skills/objectstack-ask/SKILL.md', 1873], // -2 to the measurement (was 1875)
+  // = 1873 (-2, was 1875).
+  // 1873 -> 2040, the card that brings steps 1 and 2 to the ADR-0149 D3
+  // amendment note of 2026-12-01 (ruling record 7301332152), in the words
+  // `list_datasets`' description and the `initialize` selection rule carry: a
+  // measure that carries a filter and aggregates a field the word names is not
+  // offered for that word, the field answers it (step 4) and the measure is
+  // mentioned as a narrower declared metric; and, once each, what is offered
+  // as before (no filter, a relationship path, a word naming different fields
+  // through different candidates), that another measure candidate left is
+  // asked about first, and that a host reading no field labels tests the name
+  // only. One step 1 bullet (+385 bytes) and one step 2 row (+337). Raise path
+  // the standing ruling 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B). PAID DOWN FIRST — the listing instruction was said twice, in the
+  // several-measures row ("List each candidate's label, its dataset's label
+  // and its description.") and in the paragraph under the table (": name each
+  // option by its label in a bullet, and quote its description as written").
+  // It keeps one home, the row, which gains " as written, one bullet each"
+  // (+28); the paragraph's half is cut (-81). Net +669: 7516 -> 8185 bytes,
+  // less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-ask/SKILL.md) - 27) / 4) == ceil(8158 / 4)
+  // = 2040 (+167), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-ask/SKILL.md', 2040],
 
   // ── the objectstack-mcp-build skill joins the catalog — ruling #34691 S3 = A ──
   // (decision record: comment 6943107981 on #34691, "one copy of the shape

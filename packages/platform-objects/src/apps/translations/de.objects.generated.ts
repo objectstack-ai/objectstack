@@ -4773,6 +4773,57 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       }
     }
   },
+  sys_search_term: {
+    label: "Suchbegriff",
+    pluralLabel: "Suchbegriffe",
+    description: "Wörter, die ein Administrator der Suche hinzufügt: eigene Wörter, die beim Zerlegen einer Frage ganz bleiben, und Stoppwörter, die daraus entfernt werden. Ein Satz für die gesamte Bereitstellung, über den Plattformwörtern.",
+    fields: {
+      id: {
+        label: "ID"
+      },
+      term: {
+        label: "Begriff",
+        help: "Das Wort, verglichen ohne Unterscheidung von voller oder halber Breite und Groß-/Kleinschreibung, etwa 明规条款 oder OA审批. Ein Begriff mit anderen Satzzeichen als einem einzelnen Leerzeichen, etwa R&D oder 《员工手册》, wird in einer Frage nie gefunden."
+      },
+      kind: {
+        label: "Art",
+        help: "Eigenes Wort: bleibt ganz, wo immer die Frage es schreibt. Stoppwort: wird aus den Begriffen einer zerlegten Frage entfernt, als Ganzes verglichen.",
+        options: {
+          word: "Eigenes Wort",
+          stop_word: "Stoppwort"
+        }
+      },
+      purpose: {
+        label: "Zweck",
+        help: "Die Suchen, für die der Begriff gilt. Derzeit zerlegt nur die Wissenssuche Fragen in Wörter; die Datensatzsuche ist reserviert.",
+        options: {
+          knowledge: "Wissenssuche",
+          record_search: "Datensatzsuche",
+          both: "Beide"
+        }
+      },
+      knowledge_source: {
+        label: "Wissensquelle",
+        help: "Die eine Wissensquelle, für die der Begriff gilt, so benannt wie von ihren Aufrufern: NAMESPACE-NAME für die Quelle eines Pakets, sonst der bloße Name. Leer: alle Wissensquellen der Bereitstellung."
+      },
+      enabled: {
+        label: "Aktiviert",
+        help: "Aus: Der Datensatz wirkt nicht, und ein deaktiviertes Stoppwort mit demselben Begriff wie ein Plattform-Stoppwort zieht dieses Stoppwort zurück. Ein Plattformwort kann nicht deaktiviert werden; machen Sie es stattdessen zu einem Stoppwort."
+      },
+      note: {
+        label: "Notiz",
+        help: "Warum der Begriff hinzugefügt wurde, für den nächsten Administrator."
+      }
+    },
+    _validations: {
+      search_term_no_edge_space: {
+        message: "Ein Begriff darf nicht mit einem Leerzeichen beginnen oder enden."
+      },
+      search_term_platform_word_not_disabled: {
+        message: "Dieser Begriff ist ein Plattformwort und kann nicht deaktiviert werden. Damit er nicht gesucht wird, machen Sie ihn zu einem Stoppwort."
+      }
+    }
+  },
   sys_task: {
     label: "Aufgabe",
     pluralLabel: "Aufgaben",

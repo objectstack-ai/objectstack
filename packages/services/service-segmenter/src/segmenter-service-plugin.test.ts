@@ -5,6 +5,8 @@ import { LiteKernel } from '@objectstack/core';
 import { SEGMENTER_SERVICE, type ISegmenterService } from '@objectstack/spec/contracts';
 import { SegmenterServicePlugin } from './segmenter-service-plugin.js';
 import type { SegmenterLoader } from './jieba-loader.js';
+import { PLATFORM_SEARCH_WORDS } from '@objectstack/platform-objects/system';
+import { PLATFORM_WORDS } from './platform-words.js';
 
 function context() {
   const services = new Map<string, unknown>();
@@ -45,6 +47,17 @@ describe('SegmenterServicePlugin', () => {
     });
     expect(broken.logger.warn).toHaveBeenCalledWith(expect.stringContaining('failed to load (Cannot find native binding)'));
     expect(broken.logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('is not installed'));
+  });
+
+  it('says at info, never warns, that a kernel with no manifest service gets no search-term object', async () => {
+    const { ctx, logger } = context();
+    await new SegmenterServicePlugin().init(ctx);
+    expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('sys_search_term (search terms) is not registered'));
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('reads its platform words from the search-term object, one list for both', () => {
+    expect(PLATFORM_WORDS).toBe(PLATFORM_SEARCH_WORDS);
   });
 
   it('boots on a kernel and fills the slot it declares', async () => {

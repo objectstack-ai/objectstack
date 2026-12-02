@@ -55,6 +55,8 @@ const OWNED_OBJECTS = new Set([
   'sys_job', 'sys_job_run', 'sys_job_queue', 'sys_import_job',
   // knowledge — each source's sync state (declared here, registered by the knowledge service)
   'sys_knowledge_sync_state',
+  // search — the administrator's search words (declared here, registered by the segmenter service)
+  'sys_search_term',
   // metadata (sys_view_definition retired as inert, ADR-0131 D13)
   'sys_metadata', 'sys_metadata_history', 'sys_metadata_audit', 'sys_metadata_commit',
   // system

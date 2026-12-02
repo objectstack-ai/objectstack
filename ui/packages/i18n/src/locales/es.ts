@@ -599,6 +599,7 @@ const es = {
       viewOff: "La edición en la lista está desactivada para esta vista.",
       objectReadOnly: "Estos registros no se pueden editar aquí.",
       noPermission: "No tiene permiso para editar estos registros.",
+      closedLocked: "Este registro está cerrado y ya no se puede modificar.",
       approvalLocked: "Este registro está bloqueado mientras está en aprobación.",
       checking: "Comprobando si este registro se puede editar…",
       noRecordPermission: "No tiene permiso para editar este registro.",

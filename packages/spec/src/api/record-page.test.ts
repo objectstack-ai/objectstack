@@ -177,3 +177,52 @@ describe('the approval part\'s lock carries which approval holds the record, as 
     expect(answer.error?.issues[0]?.path).toEqual(['lock', 'lockSource']);
   });
 });
+
+describe('[#38995] the data lock part: asked by a flag, answered as the data lock read answers or refused', () => {
+  const base = { object: 'account', id: 'a1', record: { id: 'a1' }, related: [] };
+
+  it('takes the flag as a boolean only', () => {
+    expect(RecordPageRequestSchema.safeParse({ dataLock: true }).success).toBe(true);
+    expect(RecordPageRequestSchema.safeParse({ dataLock: false }).success).toBe(true);
+    expect(RecordPageRequestSchema.safeParse({ dataLock: 'yes' }).success).toBe(false);
+    expect(RecordPageRequestSchema.safeParse({ dataLock: { top: 1 } }).success).toBe(false);
+  });
+
+  it('answers each arm of the lock read, and a refusal alone', () => {
+    for (const dataLock of [
+      { locked: false },
+      { locked: true, lockSource: 'record', lockReason: 'closed_state' },
+      { locked: true, lockSource: 'master', lockReason: 'closed_state' },
+      { locked: true, lockSource: 'record', lockReason: 'approval' },
+      { locked: true, lockSource: 'master', lockReason: 'approval' },
+      { error: refusal },
+    ]) {
+      expect(RecordPageResponseSchema.safeParse({ ...base, dataLock }).success, JSON.stringify(dataLock)).toBe(true);
+    }
+  });
+
+  it('refuses a locked answer without its source or reason, an unlocked one carrying them, a kind the read never answers, and anything beside the lock', () => {
+    for (const dataLock of [
+      { locked: true },
+      { locked: true, lockSource: 'record' },
+      { locked: true, lockReason: 'closed_state' },
+      { locked: false, lockSource: 'record', lockReason: 'closed_state' },
+      { locked: true, lockSource: 'parent', lockReason: 'closed_state' },
+      { locked: true, lockSource: 'record', lockReason: 'archived' },
+      { locked: true, lockSource: 'record', lockReason: 'closed_state', field: 'stage' },
+      { locked: null },
+    ]) {
+      expect(RecordPageResponseSchema.safeParse({ ...base, dataLock }).success, JSON.stringify(dataLock)).toBe(false);
+    }
+  });
+
+  it('refuses a part that carries a lock answer and a refusal at once, or anything beside the refusal: a refused read is never "unlocked"', () => {
+    for (const dataLock of [
+      { locked: false, error: refusal },
+      { locked: true, lockSource: 'record', lockReason: 'closed_state', error: refusal },
+      { error: refusal, extra: 1 },
+    ]) {
+      expect(RecordPageResponseSchema.safeParse({ ...base, dataLock }).success, JSON.stringify(dataLock)).toBe(false);
+    }
+  });
+});

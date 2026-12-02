@@ -57,6 +57,7 @@ import {
 } from '@objectstack/core';
 import { ENVIRONMENT_ADDRESS_SEGMENT, readNamespacePositionSegment } from '@objectstack/spec/kernel';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { disabledHoldersOnlyRefusal } from './protocol-enabled-holders.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { bundleMemberDiscriminator } from './protocol-bundle-members.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -979,7 +980,9 @@ export function resolveMetaItemAddress(
  * (`not-held-by-qualifier`, `callerPackageId: null`); otherwise the read is a
  * caller with no package, which E8's resolver answers environment-first.
  * [#33385] A name only disabled packages hold is refused with a mark the
- * doors read ({@link DISABLED_HOLDERS_ONLY_REFUSAL}).
+ * doors read ({@link DISABLED_HOLDERS_ONLY_REFUSAL}); [#38753] that refusal
+ * names no package: the doors judge the read naming no package by its
+ * enabled holders alone.
  * Types outside the covered set keep the bare read, as `?package=` does for
  * them.
  *
@@ -1022,7 +1025,13 @@ export function admitEnvironmentQualifier(
     // once the read it would admit is judgeable: each door then asks the read
     // naming no package, which judges the stored rows too, and answers the
     // name as no package's (its 404) when that read withholds it.
-    if (served.length === 0) refuseUnjudgeableByNameRead(host, request, { kind: 'environment' });
+    // [#38753, #32354] …and otherwise as that read answers, judged by the
+    // enabled packages alone ({@link disabledHoldersOnlyRefusal}): the marked
+    // refusal names no disabled package, and is never a door's answer.
+    if (served.length === 0) {
+        refuseUnjudgeableByNameRead(host, request, { kind: 'environment' });
+        throw disabledHoldersOnlyRefusal(host, request, holders, DISABLED_HOLDERS_ONLY_REFUSAL);
+    }
     const candidates: PackageScopedHolder[] = holders.map((holder) => ({ kind: 'package' as const, packageId: holder }));
     const base = {
         status: 'refused' as const,
@@ -1032,9 +1041,7 @@ export function admitEnvironmentQualifier(
         callerPackageId: null,
         candidates,
     };
-    const error = new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
-    if (served.length === 0) Object.defineProperty(error, DISABLED_HOLDERS_ONLY_REFUSAL, { value: true });
-    throw error;
+    throw new PackageScopedNameRefusedError({ ...base, message: packageScopedRefusalMessage(base) });
 }
 
 /**
@@ -1053,7 +1060,12 @@ export function admitEnvironmentQualifier(
  *    withholds every customization of its holders (the pair's row, #32814; a
  *    package-less row of their key, #33401). The door admits `_env` and its
  *    read answers 404, naming no package;
- *  - that read serves an item, or refuses: a package holds the name through
- *    its stored row, so the refusal stands, as before.
+ *  - [#38753, #32354] that read serves an item, or refuses: the refusal's
+ *    `ENVIRONMENT_READ_REFUSAL` judgment (`protocol-enabled-holders.ts`)
+ *    restates it as `_env`'s answer, naming the ENABLED packages that read
+ *    answers with (a package holding the name through a stored row the
+ *    registry has not read), never the disabled one; naming none, the door
+ *    admits `_env`, which answers as that read does. FROM (`main`
+ *    8338d070): the refusal stood, naming the disabled package.
  */
 const DISABLED_HOLDERS_ONLY_REFUSAL: unique symbol = Symbol.for('objectstack.metadata-protocol.disabledHoldersOnlyRefusal') as never;

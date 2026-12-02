@@ -2906,7 +2906,8 @@ describe('RecordDetailView.recordEditState-35599', () => {
   const RECORD_ID = 'q-1';
   const fk = { type: 'master_detail', reference: PARENT, label: 'Quote' };
 
-  const objectsWith = ({ lineEnable }: { lineEnable?: Record<string, unknown> } = {}) => [
+  /** `closedStates`: the quote declares a `status` select and closes on the values listed (ADR-0162 D1). */
+  const objectsWith = ({ lineEnable, closedStates }: { lineEnable?: Record<string, unknown>; closedStates?: Record<string, string[]> } = {}) => [
     {
       name: PARENT,
       label: 'Quote',
@@ -2915,7 +2916,22 @@ describe('RecordDetailView.recordEditState-35599', () => {
         id: { type: 'text', label: 'Id', group: 'basic' },
         name: { type: 'text', label: 'Name', group: 'basic' },
         summary: { type: 'text', label: 'Summary', group: 'basic' },
+        ...(closedStates
+          ? {
+              status: {
+                type: 'select',
+                label: 'Status',
+                group: 'basic',
+                options: [
+                  { value: 'draft', label: 'Draft' },
+                  { value: 'sent', label: 'Sent' },
+                  { value: 'accepted', label: 'Accepted' },
+                ],
+              },
+            }
+          : {}),
       },
+      ...(closedStates ? { closedStates } : {}),
       // objectstack#35889: a master-detail child is a body table only where a
       // field group of the parent names it.
       fieldGroups: [
@@ -2966,7 +2982,7 @@ describe('RecordDetailView.recordEditState-35599', () => {
         return { data, total: data.length };
       }),
       create: vi.fn(async (_o: string, row: unknown) => row),
-      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First' })),
+      findOne: vi.fn(async (_o: string, recordId: string) => ({ id: recordId, name: `Quote ${recordId}`, summary: 'First', status: 'draft' })),
       update: vi.fn(async () => ({})),
       delete: vi.fn(async () => ({})),
       getObjectSchema: vi.fn(async (o: string) => objects.find((d) => d.name === o) ?? null),
@@ -3168,6 +3184,50 @@ describe('RecordDetailView.recordEditState-35599', () => {
     // Saved: the page leaves its edit state.
     await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
     expect(editor(view.container, 'showcase_line.quote')).toBeNull();
+  });
+
+  /** Pick `label` on the record's Status select, in the details column (not a body table's). */
+  async function pickStatus(container: HTMLElement, label: string) {
+    const details = container.querySelector('[data-record-column="details"]') as HTMLElement;
+    let trigger: HTMLElement | undefined;
+    await waitFor(() => {
+      trigger = (Array.from(details.querySelectorAll('[role="combobox"]')) as HTMLElement[])
+        .find((el) => !el.closest('[data-body-table-editor]'));
+      expect(trigger).toBeDefined();
+    }, { timeout: 5000 });
+    fireEvent.keyDown(trigger!, { key: 'ArrowDown' });
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: label }));
+  }
+
+  it('ADR-0162 D4 (objectstack#38997): a Save that sets a closing state writes every line first and the record last', async () => {
+    const view = renderPage(objectsWith({ closedStates: { status: ['accepted'] } }));
+    await enterEditState(view);
+    editEverything(view.container);
+    await pickStatus(view.container, 'Accepted');
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const ops = view.dataSource.batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    expect(ops).toHaveLength(5);
+    expect(ops[ops.length - 1]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'accepted' } });
+    expect(ops.slice(0, -1).map((o) => [o.object, o.action, o.id ?? null])).toEqual(expect.arrayContaining([
+      ['showcase_line', 'create', null],
+      ['showcase_line', 'update', 'l1'],
+      ['showcase_line', 'delete', 'l2'],
+      ['showcase_task', 'update', 't1'],
+    ]));
+    await waitFor(() => expect(headerButton('Edit')).not.toBeNull(), { timeout: 5000 });
+  });
+
+  it('CONTROL — on the same object, a Save that sets a state it does not close on keeps the record first', async () => {
+    const view = renderPage(objectsWith({ closedStates: { status: ['accepted'] } }));
+    await enterEditState(view);
+    editEverything(view.container);
+    await pickStatus(view.container, 'Sent');
+    await act(async () => { fireEvent.click(headerButton('Save')!); });
+    await waitFor(() => expect(view.dataSource.batchTransaction).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const ops = view.dataSource.batchTransaction.mock.calls[0][0] as Array<Record<string, any>>;
+    expect(ops).toHaveLength(5);
+    expect(ops[0]).toEqual({ object: PARENT, action: 'update', id: RECORD_ID, data: { summary: 'Second', status: 'sent' } });
   });
 
   it('a refused batch keeps every edit and places the reason on its line; Cancel then restores', async () => {

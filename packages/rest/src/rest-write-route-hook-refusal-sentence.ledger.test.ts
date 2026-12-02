@@ -384,6 +384,9 @@ const ANSWERS_THE_SENTENCE: Record<string, Driver> = {
         called: 'protocol.getData', body: {},
         protocol: (error) => ({ getData: async () => { throw error(); } }),
     },
+    // [ADR-0162 D9] A read on a write verb too: the caller's read of the ids,
+    // inside the engine's lock read, is the one a `beforeFind` hook refuses.
+    'POST /api/v1/data/:object/locks': { called: 'protocol.getRecordLocks', body: { recordIds: ['r1'] } },
     'PATCH /api/v1/data/:object/:id': { called: 'protocol.updateData', body: { name: 'x' } },
     'DELETE /api/v1/data/:object/:id': { called: 'protocol.deleteData' },
     'POST /api/v1/data/:object/:id/clone': { called: 'protocol.cloneData', body: {} },

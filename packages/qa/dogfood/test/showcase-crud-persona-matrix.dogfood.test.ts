@@ -327,8 +327,8 @@ describe('showcase: persona × CRUD-cell matrix (#9481)', () => {
     seed.productId = await firstId('showcase_product');
     seed.projectId = await firstId('showcase_project');
     // NOT `firstId` either, for the same reason as the account: the showcase
-    // locks a PAID invoice's lines (its `showcase_guard_paid_invoice_line_*`
-    // hooks), so a line can be neither added under one nor removed from one.
+    // closes a PAID invoice and its lines (`closedStates` on the invoice,
+    // ADR-0162), so a line can be neither added under one nor removed from one.
     // `firstId` takes whichever invoice a `limit: 1` read returns, and with
     // random ids that is a different invoice on every boot — several seeded
     // invoices are paid, so the admin control below failed on some boots and

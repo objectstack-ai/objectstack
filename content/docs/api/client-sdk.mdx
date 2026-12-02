@@ -328,6 +328,22 @@ const { results } = await client.data.batchTransaction([
 See [Batch Operations](/docs/protocol/kernel/http-protocol#batch-operations)
 for the underlying endpoint contract.
 
+Whether a record is locked, and by which lock — a closed state or an approval
+([Record locks](/docs/api/data-api#record-locks)):
+
+```typescript
+// One record: { locked, lockSource?, lockReason? }; rejects with 404 when
+// the record is missing or you cannot read it.
+const lock = await client.data.getRecordLock('invoice', 'inv_1');
+if (lock.locked && lock.lockReason === 'closed_state') {
+  // closed: no edit will be taken
+}
+
+// A page of at most 200 records: entry i answers recordIds[i];
+// `locked: null` for a record that is missing or that you cannot read.
+const { records } = await client.data.getRecordLocks('invoice', ['inv_1', 'inv_2']);
+```
+
 ### `client.analytics` — BI Queries
 
 ```typescript
