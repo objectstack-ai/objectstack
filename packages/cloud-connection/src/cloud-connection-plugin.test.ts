@@ -365,6 +365,56 @@ describe('multi-tenant mode (env-registry + per-env kernel auth)', () => {
         }
     });
 
+    // ── [#39149] the schema upgrade confirmation, forwarded ──
+
+    it('[#39149] install forwards `confirm_schema_upgrade` to the control plane as named, the finding set\'s token', async () => {
+        const { res, sent } = await installWith({ package_id: 'pkg_1', confirm_schema_upgrade: 'schema-upgrade:abc123' });
+        expect(res.payload.success).toBe(true);
+        expect(sent).toEqual({
+            recordId: 'pkg_1',
+            params: { environment_id: ENV, seed_sample_data: false, confirm_schema_upgrade: 'schema-upgrade:abc123', installer_user_id: 'user-1' },
+        });
+    });
+
+    it('[#39149] CONTROL — install with no `confirm_schema_upgrade` (absent or null) sends no `confirm_schema_upgrade` key', async () => {
+        for (const body of [{ package_id: 'pkg_1' }, { package_id: 'pkg_1', confirm_schema_upgrade: null }]) {
+            const { sent } = await installWith(body);
+            expect(sent.params, JSON.stringify(body)).not.toHaveProperty('confirm_schema_upgrade');
+        }
+    });
+
+    it('[#39149] install refuses a `confirm_schema_upgrade` that is no token (true, empty, a number): 400 INVALID_REQUEST naming the key, no control-plane call', async () => {
+        for (const value of [true, '', '   ', 7, { token: 'x' }]) {
+            const { res, fetchSpy } = await installWith({ package_id: 'pkg_1', confirm_schema_upgrade: value });
+            expect(res.status, JSON.stringify(value)).toBe(400);
+            expect(res.payload.error.code).toBe('INVALID_REQUEST');
+            expect(res.payload.error.message).toContain('`confirm_schema_upgrade`');
+            expect(res.payload.error.message).toContain('Nothing was installed');
+            expect(fetchSpy, JSON.stringify(value)).not.toHaveBeenCalled();
+        }
+    });
+
+    it('[#39149] install relays the control plane\'s schema upgrade refusal as it was: 409, its findings and token in `error.details`', async () => {
+        const refusal = {
+            success: false,
+            error: {
+                code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+                message: 'Upgrading "pkg_1" would change stored fields.',
+                details: { findingSet: 'schema-upgrade:abc123', findings: [{ kind: 'type_change', object: 'deal', field: 'amount', from: 'text', to: 'number' }] },
+            },
+        };
+        const rawApp = makeRawApp();
+        const { ctx, fireKernelReady } = makeCtx({ rawApp, services: mtServices('user-1') });
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(refusal), { status: 409 })));
+        await new CloudConnectionPlugin({ controlPlaneUrl: 'http://cloud.test', controlPlaneApiKey: 'svc-key' }).start(ctx as any);
+        await fireKernelReady();
+        const res = await rawApp.routes.get('POST /api/v1/cloud-connection/install')!(
+            makeC('https://t1.example.com/api/v1/cloud-connection/install', { package_id: 'pkg_1' }),
+        );
+        expect(res.status).toBe(409);
+        expect(res.payload).toEqual(refusal);
+    });
+
     it('installed degrades to an empty disconnected list without cloud credentials', async () => {
         const rawApp = makeRawApp();
         const { ctx, fireKernelReady } = makeCtx({ rawApp, services: mtServices('user-1') });
