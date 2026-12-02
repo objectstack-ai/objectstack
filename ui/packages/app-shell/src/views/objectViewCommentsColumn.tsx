@@ -18,11 +18,10 @@
  * page's do, so the column re-reads its threads and the grid its comment dots.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button, ObjectIconTile } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
-import { DiscussionContextProvider, type DiscussionContextValue } from '@object-ui/react';
 import {
   CommentHoverActions,
   CommentThread,
@@ -36,15 +35,8 @@ import type { ListEffectiveFilter } from '@object-ui/plugin-list';
 import type { ConfirmationHandler } from '@object-ui/core';
 import type { TranslateFn } from '@object-ui/i18n';
 import type { DataSource } from '@object-ui/types';
-import { useRecordDiscussion, type MentionSuggestion } from './useRecordDiscussion.js';
 import { useViewCommentThreads } from './useViewCommentThreads.js';
-
-/** The signed-in user, as the page knows them. */
-export interface ViewCommentsUser {
-  id: string;
-  name: string;
-  avatar?: string;
-}
+import { useMentionRoster, ViewRecordDiscussion, type MentionRoster, type ViewCommentsUser } from './objectViewCommentsShared.js';
 
 export interface ObjectViewCommentsColumnProps {
   dataSource: DataSource;
@@ -64,58 +56,6 @@ export interface ObjectViewCommentsColumnProps {
   /** Opens a record the way the list opens it. */
   onOpenRecord: (recordId: string) => void;
 }
-
-/**
- * The people a comment can mention: the signed-in user first, then up to 50
- * of the directory, read once per column and only when a comment write wants
- * it, as the record page reads it.
- */
-function useMentionRoster(dataSource: DataSource, currentUser: ViewCommentsUser) {
-  const [suggestions, setSuggestions] = useState<MentionSuggestion[]>([]);
-  const readRef = useRef<Promise<MentionSuggestion[]> | null>(null);
-  const self: MentionSuggestion = { id: currentUser.id, label: currentUser.name || currentUser.id, avatarUrl: currentUser.avatar };
-  const selfRef = useRef(self);
-  selfRef.current = self;
-  const read = (): Promise<MentionSuggestion[]> => {
-    if (readRef.current) return readRef.current;
-    const me = selfRef.current;
-    readRef.current = (async () => {
-      try {
-        type UserRow = { id?: unknown; name?: string | null; email?: string | null; image?: string | null };
-        const res: unknown = await dataSource.find('sys_user', { $top: 50, $select: ['id', 'name', 'email', 'image'] });
-        const rows: UserRow[] = Array.isArray(res) ? res : ((res as { data?: UserRow[] } | null)?.data ?? []);
-        const fetched = rows
-          .map((u) => ({ id: String(u.id), label: u.name || u.email || String(u.id), avatarUrl: u.image || undefined }))
-          .filter((s) => s.label && s.id !== me.id);
-        return [me, ...fetched];
-      } catch {
-        return [me];
-      }
-    })();
-    return readRef.current;
-  };
-  const [wanted, setWanted] = useState(false);
-  useEffect(() => {
-    if (!wanted) return undefined;
-    let live = true;
-    void read().then((roster) => {
-      if (live) setSuggestions(roster);
-    });
-    return () => {
-      live = false;
-    };
-    // `read` holds its one read in a ref.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wanted]);
-  const rosterFor = async (text: string): Promise<MentionSuggestion[]> => {
-    if (suggestions.length > 0 || !text.includes('@')) return suggestions;
-    setWanted(true);
-    return read();
-  };
-  return { suggestions, want: () => setWanted(true), rosterFor };
-}
-
-type MentionRoster = ReturnType<typeof useMentionRoster>;
 
 export function ObjectViewCommentsColumn({
   dataSource,
@@ -221,67 +161,25 @@ function ViewCommentThreadLive({
   roster: MentionRoster;
   t: TranslateFn;
 }) {
-  const discussion = useRecordDiscussion({
-    dataSource,
-    objectName,
-    recordId: thread.recordId,
-    verdictObjectName,
-    currentUser,
-    // The column is offered only where the object's discussion is on.
-    feedsEnabled: true,
-    objects,
-    t,
-    confirmHandler,
-    authFetch,
-    mentionRosterFor: roster.rosterFor,
-    verdictsWanted: true,
-  });
-  const { reactionStore, readComments } = discussion;
-  // The comments and their reactions are read as one answer, once the
-  // deployment's reaction store is known.
-  const [reading, setReading] = useState(true);
-  const [reads, setReads] = useState(0);
-  const readRef = useRef(readComments);
-  readRef.current = readComments;
-  useEffect(() => {
-    if (reactionStore === null) return undefined;
-    let live = true;
-    setReading(true);
-    const settled = readRef.current(null);
-    if (!settled) {
-      setReading(false);
-      return undefined;
-    }
-    void settled.then(() => {
-      if (live) setReading(false);
-    });
-    return () => {
-      live = false;
-    };
-  }, [reactionStore, reads, thread.recordId]);
-  const verdict = discussion.commentsVerdict;
   return (
-    <div onPointerEnter={discussion.engageComments} onFocusCapture={discussion.engageComments} data-view-comment-live={thread.id}>
-      <DiscussionContextProvider
-        items={discussion.items as DiscussionContextValue['items']}
-        loading={reading}
-        commentsDenied={verdict === 'refused'}
-        commentsFailed={verdict === 'failed'}
-        onRetryFeed={verdict === 'failed' ? () => setReads((n) => n + 1) : undefined}
-        onAddReply={discussion.onAddReply as DiscussionContextValue['onAddReply']}
-        onEditComment={discussion.onEditComment}
-        onDeleteComment={discussion.onDeleteComment}
-        ownCommentDeletesOnly={discussion.ownCommentDeletesOnly}
-        onResolveComment={discussion.onResolveComment}
-        moderatesComments={discussion.moderatesComments}
-        updatesOthersComments={discussion.updatesOthersComments}
-        onToggleReaction={discussion.onToggleReaction as DiscussionContextValue['onToggleReaction']}
-        mentionSuggestions={roster.suggestions}
-        onMentionSuggestionsWanted={roster.want}
-      >
-        <LiveThread rootId={thread.id} t={t} />
-      </DiscussionContextProvider>
-    </div>
+    <ViewRecordDiscussion
+      recordId={thread.recordId}
+      dataSource={dataSource}
+      objectName={objectName}
+      verdictObjectName={verdictObjectName}
+      objects={objects}
+      currentUser={currentUser}
+      confirmHandler={confirmHandler}
+      authFetch={authFetch}
+      roster={roster}
+      t={t}
+    >
+      {(engage) => (
+        <div onPointerEnter={engage} onFocusCapture={engage} data-view-comment-live={thread.id}>
+          <LiveThread rootId={thread.id} t={t} />
+        </div>
+      )}
+    </ViewRecordDiscussion>
   );
 }
 
