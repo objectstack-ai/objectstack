@@ -14,7 +14,10 @@
  * re-indented one level and otherwise unedited: the same reads in the same
  * order, the same `#5532` discrimination, the same selection, and the same
  * names given to the expanded items. One reading was added since, in
- * `expandUnderOwnName`: `formMembersAPackageShips` (ADR-0159 D7).
+ * `expandUnderOwnName`: `formMembersAPackageShips` (ADR-0159 D7). One function
+ * was added beside them, not moved from the class:
+ * `storedContainerFormsUnderShippedNames` (ADR-0159 D6 rule 10, D7), which
+ * `getViewItemsWithStoredForms` reads.
  *
  * ## How the moved bodies reach the class
  *
@@ -33,7 +36,7 @@
  */
 
 import { PLURAL_TO_SINGULAR } from '@objectstack/spec/shared';
-import { expandViewContainer } from '@objectstack/spec/ui';
+import { expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import type { ObjectStackProtocolImplementation, RowlessExpandedView } from './protocol.js';
 import { servedViewExpansion } from './protocol.js';
 
@@ -50,6 +53,7 @@ export interface ViewExpansionNamesHost {
     readonly namesWithOwnStoredRow: ObjectStackProtocolImplementation['namesWithOwnStoredRow'];
     readonly readActiveOverlayRows: ObjectStackProtocolImplementation['readActiveOverlayRows'];
     readonly rethrowUnlessMetadataStoreUnprovisioned: ObjectStackProtocolImplementation['rethrowUnlessMetadataStoreUnprovisioned'];
+    readonly runtimeViewContainerObject: ObjectStackProtocolImplementation['runtimeViewContainerObject'];
     readonly shippedArtifactsOf: ObjectStackProtocolImplementation['shippedArtifactsOf'];
     readonly storedOverlayEntries: ObjectStackProtocolImplementation['storedOverlayEntries'];
 }
@@ -156,4 +160,53 @@ function formMembersAPackageShips(
             .some((form) => (form as { object?: unknown } | null)?.object === object);
         return ships ? (member as unknown as Record<string, unknown>) : undefined;
     });
+}
+
+/**
+ * [ADR-0159 D6 rule 10, D7] The form members of every active stored view
+ * container bound to a package, read under the names the loaders give them
+ * (`OBJECT.KEY`) wherever a package ships a `form` item of that name bound to
+ * the container's object ({@link formMembersAPackageShips}, the predicate the
+ * package-less row is read under), each carrying its row's package.
+ *
+ * Read for one reader alone: the anonymous form doors' withdrawal judgement
+ * (`getViewItemsWithStoredForms`), which the kept reader judges every stored
+ * old-shape body against under the name it is served as. These items only
+ * widen what that judgement reads, so they can only close a form, never open
+ * one, and they are never served: the `view` list, the `form` read and every
+ * stored-row reader keep the expansion they had
+ * ({@link ObjectStackProtocolImplementation.expandStoredViewContainers}).
+ *
+ * The cost is the doors' known limit, which fails closed: a withdrawal of a
+ * name closes that name's form in every package.
+ *
+ * `request.packageId`, when given, reads the rows bound to that package, as
+ * the list read it sits beside does. An unprovisioned store reads none (the
+ * #5532 rule).
+ */
+export async function storedContainerFormsUnderShippedNames(
+    host: Pick<ViewExpansionNamesHost, 'readActiveOverlayRows' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runtimeViewContainerObject' | 'shippedArtifactsOf' | 'storedOverlayEntries'>,
+    request: { packageId?: string },
+): Promise<Record<string, unknown>[]> {
+    const read = { type: 'view', ...(request.packageId ? { packageId: request.packageId } : {}) };
+    let rows: any[] = [];
+    try {
+        rows = await host.readActiveOverlayRows(read);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+        return [];
+    }
+    const out: Record<string, unknown>[] = [];
+    for (const entry of rows.length === 0 ? [] : host.storedOverlayEntries(read, rows)) {
+        // A package-less row is read under these names by its own expansion
+        // (`expandUnderOwnName`); only a row bound to a package is added here.
+        if (entry.packageId === undefined || !isAggregatedViewContainer(entry.data)) continue;
+        const container = entry.data as Record<string, any>;
+        const object = host.runtimeViewContainerObject(container);
+        if (!object) continue;
+        for (const member of formMembersAPackageShips.call(host, object, container)) {
+            if (member !== undefined) out.push({ ...member, _packageId: entry.packageId });
+        }
+    }
+    return out;
 }
