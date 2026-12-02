@@ -16,29 +16,6 @@ import { MARKETPLACE_BROWSE_UI_BUNDLE, MARKETPLACE_INSTALLED_UI_BUNDLE } from '.
 
 type AnyRec = Record<string, any>;
 
-/**
- * The manifests a plugin registers from `init()`, captured off a context that
- * serves the `manifest` service and inert stand-ins for the rest of the
- * interface (`packages/core/src/types.ts`).
- */
-async function manifestsRegisteredBy(plugin: { init(ctx: any): Promise<void> | void }): Promise<AnyRec[]> {
-  const manifests: AnyRec[] = [];
-  const ctx = {
-    getService: (name: string) => (name === 'manifest' ? { register: (m: AnyRec) => manifests.push(m) } : undefined),
-    registerService: () => {},
-    registerServiceFactory: () => {},
-    replaceService: () => {},
-    getServiceScoped: async () => undefined,
-    getServices: () => new Map(),
-    hook: () => {},
-    trigger: async () => {},
-    logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
-    getKernel: () => undefined,
-  };
-  await plugin.init(ctx);
-  return manifests;
-}
-
 /** Every `setup` contribution of the given manifests, tagged with the manifest id. */
 const setupContributions = (manifests: AnyRec[]): AnyRec[] =>
   manifests

@@ -208,7 +208,7 @@ describe('#39058 — the knowledge entries name their new Setup group', async ()
   const mounted = await boot(true);
   const setupContributions = () =>
     (mounted.registered as Array<{ id?: string; navigationContributions?: Array<Record<string, any>> }>)
-      .flatMap((m) => (m.navigationContributions ?? []).map((c) => ({ ...c, packageId: m.id })))
+      .flatMap((m) => (m.navigationContributions ?? []).map((c): Record<string, any> => ({ ...c, packageId: m.id })))
       .filter((c) => c.app === 'setup')
       // This boot mounts the settings service too, whose Branding entry is its own.
       .filter((c) => (c.items as NavItem[]).some((i) => /knowledge/.test(String(i.id))));
