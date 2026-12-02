@@ -278,6 +278,11 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
       //   2. `GET /verify-email?token=…` applies it: `updateUserByEmail(old,
       //      { email: newEmail, emailVerified: true })`, then re-issues the
       //      session cookie on the new identity.
+      //      better-auth 1.7.29 changed step 2: the token is bound to the
+      //      account (`userId`), the link no longer signs anyone in (it only
+      //      refreshes the caller's own session cookie), and the new address
+      //      is marked verified only when the old one was. A locked account's
+      //      link is refused ahead of it (`change-email-link-lockout.ts`).
       // So the change is confirmed by proving control of the new mailbox —
       // 「变更需确认」 — and an unclicked request changes nothing.
       //
