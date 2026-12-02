@@ -91,6 +91,15 @@ const FLOWS = [
   flow('sub_fork_fail_side', [sub('ask', 'child_first'), mark('fork'), sub('mid', 'child_slow'), mark('note'), step('second', 'approver2')],
     [edge('start', 'ask'), edge('ask', 'fork'),
       edge('fork', 'mid'), edge('fork', 'note'), edge('note', 'end'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // [#38985 S4] The fan-out inside a child run: `fork` in a subflow body, `note` fails, `second` comes late.
+  flow('child_fork_fail', [mark('fork'), sub('mid', 'child_slow'), mark('note'), step('second', 'approver2')],
+    [edge('start', 'fork'), edge('fork', 'mid'), edge('fork', 'note'), edge('note', 'end'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // The parent decides `first` itself, then calls that child.
+  flow('parent_then_child_fork', [step('first', 'approver'), sub('inner', 'child_fork_fail')],
+    [edge('start', 'first'), ...decided('first', 'inner'), edge('inner', 'end')]),
+  // One child decides `first`, a sibling child then fans out.
+  flow('sibling_then_child_fork', [sub('ask', 'child_first'), sub('inner', 'child_fork_fail')],
+    [edge('start', 'ask'), edge('ask', 'inner'), edge('inner', 'end')]),
   // The control with no fan-out: `first`, then `second`.
   flow('chain', [step('first', 'approver'), step('second', 'approver2')],
     [edge('start', 'first'), ...decided('first', 'second'), ...decided('second', 'end')]),
@@ -270,6 +279,63 @@ describe('[#38985] an approval step opens no request on a run that has already e
     }]);
     const row = (await ql.find('sys_approval_action', { where: { request_id: first.id, action: 'recall' }, context: SYS }) as any[])[0];
     expect(row.step_name, 'the row names the request\'s own step, as the sweep\'s; the refused one is in the comment').toBe('first');
+  });
+
+  /** The child run of `child_fork_fail` that started last, once its late `second` has run. */
+  const refusedChild = async () => {
+    for (let i = 0; i < 100; i++) {
+      const runs: any[] = await automation.listRuns('child_fork_fail');
+      const child = runs.find((r) => r?.steps?.some((x: any) => x.nodeId === 'second'));
+      if (child) return child;
+      await sleep(20);
+    }
+    throw new Error('the child run never logged `second`');
+  };
+  for (const [flowName, who] of [
+    ['parent_then_child_fork', 'the parent opened it'],
+    ['sibling_then_child_fork', 'a sibling child opened it'],
+  ] as const) {
+    it(`the refusing run is a child, and the decided request is not its own (${who}): the step reaches it, and the record ends recalled`, async () => {
+      const id = `m_${flowName}`;
+      await start(flowName, id, 'crm_memo');
+      expect(await steps(id)).toEqual(['first:pending']);
+      failNote();
+      await decideFirst(id);
+      const firstRaw = (await requestsOn(id))[0];
+      const first = decidedRow(firstRaw);
+      expect(first.status).toBe('approved');
+      const child = await refusedChild();
+      await sleep(50);
+      const childId = String(child.id ?? child.runId);
+      const rootId = String(firstRaw.root_run_id);
+      expect(childId, 'the run that refuses is not the root').not.toBe(rootId);
+      expect(String(firstRaw.flow_run_id), 'nor did it open the decided request').not.toBe(childId);
+
+      expect((await automation.getRun(childId) as any)?.status).toBe('failed');
+      expect(await steps(id), 'no request row for `second`').toEqual(['first:approved']);
+      expect(decidedRow((await requestsOn(id))[0])).toEqual(first);
+      expect(told('approver2')).toBe(0);
+      expect(await field(id), 'abandoned, never approved').toBe('recalled');
+      expect((await timeline(String(first.id))).filter((t) => t.action === 'recall')).toEqual([{
+        action: 'recall', actor: null,
+        comment: `owning flow run ${childId} is failed: step 'second' opened no request, so the approval was abandoned and the record put back`,
+      }]);
+    });
+  }
+
+  it('the put-back never writes over a live request: the newest request of the tree is pending, so it answers open and writes nothing', async () => {
+    await start('chain', 'm_live', 'crm_memo');
+    await decideFirst('m_live');
+    const [firstRaw, secondRaw] = await requestsOn('m_live');
+    expect([firstRaw.status, secondRaw.status]).toEqual(['approved', 'pending']);
+    const rootId = String(secondRaw.root_run_id);
+
+    const answer = await svc.abandonAtRefusedStep({
+      runId: 'run_child_elsewhere', rootRunId: rootId, nodeId: 'late', object: 'crm_memo', recordId: 'm_live', runStatus: 'failed',
+    });
+    expect(answer, 'the newest is the pending `second`, not the older decided `first`').toBe('open');
+    expect(await field('m_live')).toBe('pending');
+    expect((await timeline(String(firstRaw.id))).filter((t) => t.action === 'recall')).toEqual([]);
   });
 
   it('a put-back that fails is said, on the refused step\'s own log line: the record keeps the last decision\'s value', async () => {
