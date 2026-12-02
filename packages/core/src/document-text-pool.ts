@@ -177,7 +177,14 @@ function startWorker(): Promise<Worker | string> {
     // document) from ever exiting. Anything a worker prints is a diagnostic
     // and stdout is the protocol stream on a stdio transport, so the entry
     // sends what it would print there to stderr itself
-    // (`document-text-worker.ts`).
+    // (`document-text-worker.ts`). What runs before the entry cannot be
+    // redirected by it: a worker inherits the process's `-r` / `--import`
+    // preloads (the built entry passes no `execArgv`), so a preload that
+    // prints on load writes to this process's stdout each time a worker
+    // starts, which corrupts a stdio MCP transport. The host's remedy is a
+    // preload that writes to stderr or stays quiet off the main thread
+    // (`isMainThread`); the preloads are kept, since one may be what makes
+    // modules resolve in the worker (Yarn PnP, a custom loader).
     worker = new Worker(entry.url, { execArgv: entry.execArgv });
   } catch (err) {
     return Promise.resolve(`the worker entry could not start: ${(err as Error)?.message ?? String(err)}`);
