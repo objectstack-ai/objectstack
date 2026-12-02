@@ -4401,6 +4401,7 @@ const zh = {
     accountMenu: '账户菜单',
     profile: '个人资料',
     connectAiAssistant: '连接 AI 助手',
+    setup: '系统设置',
     logout: '退出登录',
     preferences: '偏好设置',
     theme: '主题',

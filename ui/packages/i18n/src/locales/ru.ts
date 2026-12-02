@@ -4243,6 +4243,7 @@ const ru = {
     accountMenu: 'Меню аккаунта',
     profile: "Профиль",
     connectAiAssistant: "Подключить ИИ-ассистента",
+    setup: "Системные настройки",
     logout: "Выйти",
     preferences: "Настройки",
     theme: "Тема",
