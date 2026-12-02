@@ -51,7 +51,7 @@ relationship inlineEdit (data model)  ──derive──▶  every standard form
 | Layer | Where | When |
 |---|---|---|
 | **Relationship `inlineEdit`** | child `master_detail` field | default; zero view/page config |
-| **Form view `subforms`** | object form view | override derived columns/order, or expose a non-`inlineEdit` child |
+| ~~**Form view `subforms`**~~ | ~~object form view~~ | ~~override derived columns/order, or expose a non-`inlineEdit` child~~ |
 | **`object-master-detail-form`** | page block | bespoke/free-form layouts |
 
 All three converge on the same runtime: `MasterDetailForm`, which renders the
@@ -59,7 +59,8 @@ parent's fields + an editable child grid per collection and persists everything
 through the transactional batch.
 
 > **Amended (2026-12-02, #38140; built by #39061).** The table's middle row no
-> longer holds: a form view's `subforms` is retired at protocol 19 under
+> longer holds and is struck through in place: a form view's `subforms` is
+> retired at protocol 19 under
 > ADR-0049's enforce-or-remove (ruling record 7303122859 on the card: the
 > maintainer chose 「退役这个配置」, the option whose consequence line reads
 > 「写了直接报错并提示改用对象字段分组里的子表」). The key had no reader left.
@@ -87,9 +88,10 @@ through the transactional batch.
 > `inlineTitle` and `inlineAmountField`). Two layers are left in metadata: the
 > parent's field group (the first row, read with the 2026-11-20 note) and the
 > `object-master-detail-form` page block. "All three converge" now counts
-> those two and the React `ObjectForm` block's own `subforms` prop (declared
-> in `packages/spec/src/ui/react-blocks.ts`), which the retirement does not
-> touch. The entry keys Derivation rules names as overrides
+> those two and the React `ObjectForm` block's own `subforms` prop, which the
+> retirement keeps: the prop's declaration moved off the form view's schema
+> into the block's own overlay in `packages/spec/src/ui/react-blocks.ts`.
+> The entry keys Derivation rules names as overrides
 > (`relationshipField`, `columns`, `amountField`) are still written on that
 > prop and on a page block's `details` entry. Four more sentences of this
 > record name the retired layer and are read with this note. "(a form view
@@ -302,7 +304,13 @@ inside their envelope and suppress their own footer (the form owns its Save).
 > and hands it to the form it opens as the `subforms` prop. `ObjectForm`,
 > `ModalForm` and `DrawerForm` each still route a `subforms` they are handed
 > to `MasterDetailForm`. With the form view's key retired, that derived list
-> is the only one a record form carries.
+> is the only one a record form carries. `ObjectView`'s own form, the fourth
+> host the paragraph lists, still reads a `form.subforms`:
+> `ui/packages/plugin-view/src/ObjectView.tsx` forwards the `subforms` of its
+> own node's `form` slot to the `ObjectForm` it opens. That slot is the
+> objectui node's own, typed from `ObjectFormSchema` (which keeps the prop, as
+> the note under the layered-surface table records). It is not a form view's
+> key, and none of the `object-view` nodes the console builds sets it.
 
 ## Consequences
 

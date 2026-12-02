@@ -30,7 +30,7 @@
 import '@objectstack/lint';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { render, cleanup, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { createI18n, I18nProvider } from '@object-ui/i18n';
 
@@ -167,10 +167,10 @@ afterEach(() => {
   try { window.localStorage.removeItem(VIEW_COMMENTS_OPEN_KEY); } catch { /* none */ }
 });
 
-function mount(opts: { enable?: Record<string, unknown>; door?: boolean; search?: string; discussion?: unknown[] } = {}) {
+function mount(opts: { enable?: Record<string, unknown>; door?: boolean; search?: string; discussion?: unknown[]; threads?: unknown } = {}) {
   const object = taskObject(opts.enable);
   const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
-  const queryCommentThreads = vi.fn(async () => THREADS);
+  const queryCommentThreads = vi.fn(async () => opts.threads ?? THREADS);
   const discussion = opts.discussion ?? DISCUSSION;
   const find = vi.fn(async (resource: string) => {
     if (resource === 'tracker_task') return { data: ROWS, total: ROWS.length };
@@ -367,6 +367,36 @@ describe('objectstack#39086 — the phone list page comments page', () => {
       return el!;
     });
     expect(sheet.querySelector('[data-comment-sheet-emojis]')).not.toBeNull();
+  });
+
+  it("names the thread's record in its header, which opens the record; Back returns to the thread (objectstack#39171)", async () => {
+    mount();
+    await openPage();
+    fireEvent.click(document.querySelector('[data-view-comment-card="c1"] [data-view-comment-expand]') as HTMLElement);
+    await waitFor(() => expect(threadPage()?.getAttribute('data-comments-page')).toBe('thread'), { timeout: 5000 });
+    const title = threadPage()!.querySelector('header h2') as HTMLElement;
+    expect(title).toHaveTextContent('Write the spec');
+    expect(title).not.toHaveTextContent('Thread');
+    expect(threadPage()).toHaveAttribute('aria-label', 'Write the spec');
+    const threadHref = href();
+
+    fireEvent.click(within(title).getByRole('button', { name: 'Write the spec' }));
+    await waitFor(() => expect(href()).toBe('/apps/app.tracker/tracker_task/record/t1'));
+    expect(screen.getByTestId('elsewhere')).toBeInTheDocument();
+    expect(threadPage()).toBeNull();
+
+    fireEvent.click(screen.getByTestId('history-back'));
+    await waitFor(() => expect(threadPage()?.getAttribute('data-comments-page')).toBe('thread'), { timeout: 5000 });
+    expect(href()).toBe(threadHref);
+    await waitFor(() => expect(threadPage()!.querySelector('header h2')).toHaveTextContent('Write the spec'), { timeout: 5000 });
+  });
+
+  it("CONTROL: a thread whose card is not among the view's cards keeps the generic header (objectstack#39171)", async () => {
+    mount({ search: '?comments=c1&commentsRecord=t1', threads: { threads: [], nextCursor: null } });
+    await waitFor(() => expect(threadPage()?.querySelector('[data-comment-id="r1"]')).not.toBeNull(), { timeout: 5000 });
+    const title = threadPage()!.querySelector('header h2') as HTMLElement;
+    expect(title).toHaveTextContent('Thread');
+    expect(within(title).queryByRole('button')).toBeNull();
   });
 
   it('falls back to the cards when the thread is gone from its record', async () => {
