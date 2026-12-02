@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
-import type { DocumentKind, ExtractedContent, ExtractionProgress } from './document-text.js';
+import type { DocumentKind, ExtractedContent, ExtractionProgress } from './document-text-extract.js';
+import { documentTextState as pool } from './document-text-state.js';
 
 /**
  * [#31828] The bounded `worker_threads` pool PDF and Word text is extracted on
@@ -101,11 +102,6 @@ function builtWorkerEntry(): ExtractionWorkerEntry | string {
  */
 const WORKER_START_TIMEOUT_MS = 10_000;
 
-let entryOverride: ExtractionWorkerEntry | undefined;
-let unavailableReason: string | undefined;
-const idle: Worker[] = [];
-let started = 0;
-
 /**
  * Point the pool at another worker entry (or back at the built one), and
  * start it over: idle workers are terminated and a recorded "cannot start" is
@@ -114,36 +110,36 @@ let started = 0;
  * TypeScript source through a loader.
  */
 export function configureExtractionWorkerEntry(entry: ExtractionWorkerEntry | undefined): void {
-  entryOverride = entry;
+  pool.entryOverride = entry;
   resetExtractionWorkerPool();
 }
 
 /** Terminate the idle workers, forget a recorded "cannot start", and count started workers from zero. */
 export function resetExtractionWorkerPool(): void {
-  for (const worker of idle.splice(0)) void worker.terminate();
-  unavailableReason = undefined;
-  started = 0;
+  for (const worker of pool.idle.splice(0)) void worker.terminate();
+  pool.unavailableReason = undefined;
+  pool.started = 0;
 }
 
 /** How many workers the pool has started, and how many sit idle. */
 export function extractionWorkerPoolStats(): { started: number; idle: number } {
-  return { started, idle: idle.length };
+  return { started: pool.started, idle: pool.idle.length };
 }
 
 function markUnavailable(reason: string): ExtractionOutcome {
-  if (unavailableReason === undefined) {
-    unavailableReason = reason;
+  if (pool.unavailableReason === undefined) {
+    pool.unavailableReason = reason;
     console.warn(
       `[document-text] PDF and Word text (read_file and every other caller) is extracted on the request thread, not on a worker: ${reason}. `
       + 'The CPU budget and the cap on extractions in flight still apply.',
     );
   }
-  return { status: 'unavailable', reason: unavailableReason };
+  return { status: 'unavailable', reason: pool.unavailableReason };
 }
 
 /** A worker started and ready for a job, or the reason it could not start. */
 function startWorker(): Promise<Worker | string> {
-  const entry = entryOverride ?? builtWorkerEntry();
+  const entry = pool.entryOverride ?? builtWorkerEntry();
   if (typeof entry === 'string') return Promise.resolve(entry);
   let worker: Worker;
   try {
@@ -153,14 +149,14 @@ function startWorker(): Promise<Worker | string> {
   } catch (err) {
     return Promise.resolve(`the worker entry could not start: ${(err as Error)?.message ?? String(err)}`);
   }
-  started++;
+  pool.started++;
   worker.stdout.pipe(process.stderr, { end: false });
   // Between jobs nobody else listens: an idle worker's failure must not be an
   // unhandled 'error' event, and a worker that ended leaves the idle list.
   worker.on('error', () => {});
   worker.on('exit', () => {
-    const at = idle.indexOf(worker);
-    if (at >= 0) idle.splice(at, 1);
+    const at = pool.idle.indexOf(worker);
+    if (at >= 0) pool.idle.splice(at, 1);
   });
   return new Promise((resolve) => {
     const timer = setTimeout(
@@ -188,9 +184,9 @@ function startWorker(): Promise<Worker | string> {
 
 /** Hand a worker back to the pool, or end it when the pool is already full. */
 function release(worker: Worker, poolSize: number): void {
-  if (idle.length < poolSize) {
+  if (pool.idle.length < poolSize) {
     worker.unref();
-    idle.push(worker);
+    pool.idle.push(worker);
   } else {
     void worker.terminate();
   }
@@ -208,8 +204,8 @@ function discard(worker: Worker): void {
  * worker crashed or its extractor threw.
  */
 export async function runExtractionInWorker(job: ExtractionJob, bounds: ExtractionPoolBounds): Promise<ExtractionOutcome> {
-  if (unavailableReason !== undefined) return { status: 'unavailable', reason: unavailableReason };
-  let worker = idle.pop();
+  if (pool.unavailableReason !== undefined) return { status: 'unavailable', reason: pool.unavailableReason };
+  let worker = pool.idle.pop();
   if (!worker) {
     const startedWorker = await startWorker();
     if (typeof startedWorker === 'string') return markUnavailable(startedWorker);
@@ -245,8 +241,12 @@ function runOn(worker: Worker, job: ExtractionJob, bounds: ExtractionPoolBounds)
     worker.once('error', onError);
     worker.once('exit', onExit);
     // The worker gets its own copy: the caller's bytes stay usable, and the
-    // copy's buffer moves to the worker instead of being cloned again.
-    const bytes = job.bytes.slice();
+    // copy's buffer moves to the worker instead of being cloned again. A
+    // fresh `Uint8Array`, never `job.bytes.slice()`: a Node `Buffer` is a
+    // `Uint8Array` whose `slice` is a view over the same memory (often Node's
+    // shared, untransferable pool), so moving its buffer would fail to clone
+    // or detach the caller's bytes.
+    const bytes = new Uint8Array(job.bytes);
     const request: ExtractionWorkerRequest = { kind: job.kind, bytes, cpuBudgetMs: job.cpuBudgetMs };
     worker.postMessage(request, [bytes.buffer]);
   });

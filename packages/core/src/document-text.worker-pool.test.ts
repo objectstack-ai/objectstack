@@ -12,10 +12,10 @@ import {
   configureExtractionWorkerEntry,
   configureReadFileExtraction,
   extractFileContent,
-  extractionWorkerPoolStats,
   type ExtractedContent,
   type ExtractionWorkerEntry,
 } from './document-text.js';
+import { extractionWorkerPoolStats } from './document-text-pool.js';
 
 /**
  * [#31828] The shared document extractor (`@objectstack/core/document-text`)
@@ -285,6 +285,24 @@ describe('the document extractor reads PDF and Word text on a worker pool, off t
 
     await expect(pdfRead(minimalPdf('Served next'), 'small.pdf')).resolves.toMatchObject({ text: 'Served next' });
     expect(extractionWorkerPoolStats()).toEqual({ started: 2, idle: 1 });
+  });
+
+  it("a Node Buffer reads on a worker like any Uint8Array, and the caller's Buffer is left as it was", async () => {
+    // A small Buffer lives in Node's shared allocation pool, whose memory
+    // cannot be moved to a worker; a large one owns memory the move would
+    // take from the caller. Each must be copied, never sliced, before it goes.
+    const pooled = Buffer.from(minimalPdf('Pooled buffer'));
+    const own = Buffer.alloc(pooled.byteLength + 8192);
+    pooled.copy(own);
+    const ownPdf = own.subarray(0, pooled.byteLength);
+    const before = [Buffer.from(pooled), Buffer.from(ownPdf)];
+
+    await expect(extractFileContent(pooled, 'application/pdf', 'pooled.pdf')).resolves.toMatchObject({ kind: 'text', text: 'Pooled buffer' });
+    await expect(extractFileContent(ownPdf, 'application/pdf', 'own.pdf')).resolves.toMatchObject({ kind: 'text', text: 'Pooled buffer' });
+    expect(extractionWorkerPoolStats().started).toBeGreaterThanOrEqual(1);
+    expect(pooled.equals(before[0])).toBe(true);
+    expect(ownPdf.equals(before[1])).toBe(true);
+    expect(own.buffer.byteLength).toBeGreaterThan(0);
   });
 
   it('a worker that crashes fails only its own call, whose promise rejects, and is replaced', async () => {

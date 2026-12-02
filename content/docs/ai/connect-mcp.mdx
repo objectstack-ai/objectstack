@@ -489,7 +489,10 @@ not a positive whole number stops the start with a message naming the variable.
 The extractor behind `read_file` is the platform's shared one,
 `@objectstack/core/document-text`, so an AI service in the same process reads
 documents under the same two bounds: the cap counts every extraction in flight,
-whoever asked for it.
+whoever asked for it. If no worker can start (a host that bundled the server
+into one file), files are read on the request thread under the same two bounds,
+said once in the log as `[document-text] PDF and Word text … is extracted on the
+request thread, not on a worker`.
 
 The tools are a fixed ~10-tool **spine** with the object name as a *parameter*
 (`query_records(objectName, …)`), not one tool per object — so the list stays

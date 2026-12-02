@@ -3,7 +3,7 @@
 import { performance } from 'node:perf_hooks';
 import { parentPort } from 'node:worker_threads';
 
-import { extractDocument, preloadPdfReader, type CpuBudget } from './document-text.js';
+import { extractDocument, preloadPdfReader, type CpuBudget } from './document-text-extract.js';
 import type { ExtractionWorkerMessage, ExtractionWorkerRequest } from './document-text-pool.js';
 
 /**
