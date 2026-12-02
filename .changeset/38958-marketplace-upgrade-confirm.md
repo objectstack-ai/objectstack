@@ -14,5 +14,6 @@ On a console served by the control plane, the marketplace install dialog (**Inst
 - With nothing to confirm, or on a fresh install, the request is the one it always was, and no plan is read for a fresh install.
 - When the plan cannot be read, the dialog says so and installs as before; the control plane still decides.
 - When the control plane refuses the token as stale, the dialog reads the plan again, lists the current changes, and asks for the confirmation again, in place of the refusal's text.
+- When the refusal itself carries the findings and token (`error.details`), the dialog lists them from the refusal without another read; when neither the refusal nor the plan can be read, it says the update cannot be confirmed from this dialog.
 
 Nothing to migrate.
