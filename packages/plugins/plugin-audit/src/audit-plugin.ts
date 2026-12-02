@@ -73,6 +73,7 @@ import {
   type CommentDoorsEngine,
   type CommentPostingGate,
 } from './comment-routes.js';
+import { COMMENT_THREADS_QUERY_ROUTE } from './comment-threads-query.js';
 import { createCommentDoorMember } from './comment-doors-member.js';
 import { admitMentionRecipients } from './mention-recipient-gate.js';
 import { installActivityReadVisibility } from './activity-read-visibility.js';
@@ -1159,7 +1160,11 @@ export class AuditPlugin implements Plugin {
    *    (`comment-routes.ts`): whoever can read a thread resolves and reopens
    *    it, and a member removes a comment they wrote (ruling records
    *    7063285032 and 7069889899), past the row floor and without a `delete`
-   *    grant.
+   *    grant;
+   *  - the comment threads read (`comment-threads-query.ts`): the threads on
+   *    the records a list filter selects, as the caller. It is mounted here
+   *    only: the dispatcher's `/comments` domain does not claim it, so a kernel
+   *    with no HTTP server does not serve it, and the line below says so.
    *
    * Every service the doors read is read per request, so a provider that
    * registers after this hook is still seen. A kernel with no HTTP server (a
@@ -1184,14 +1189,16 @@ export class AuditPlugin implements Plugin {
       ctx.logger.info(
         `AuditPlugin: comment doors mounted on the 'comments' service for the dispatcher's /comments domain ` +
           `(no HTTP server on this kernel): DELETE ${COMMENT_REACTION_REMOVE_ROUTE}, PUT ${COMMENT_RESOLUTION_ROUTE} ` +
-          `and DELETE ${COMMENT_REMOVE_ROUTE}`,
+          `and DELETE ${COMMENT_REMOVE_ROUTE}; the comment threads read POST ${COMMENT_THREADS_QUERY_ROUTE} is not ` +
+          `served on this kernel (the dispatcher's /comments domain does not claim it; it is mounted only on a kernel ` +
+          `with an HTTP server)`,
       );
       return;
     }
     registerCommentDoors(http, ctx);
     ctx.logger.info(
       `AuditPlugin: comment doors mounted at DELETE ${COMMENT_REACTION_REMOVE_ROUTE}, PUT ${COMMENT_RESOLUTION_ROUTE} ` +
-        `and DELETE ${COMMENT_REMOVE_ROUTE}`,
+        `and DELETE ${COMMENT_REMOVE_ROUTE}, and the comment threads read at POST ${COMMENT_THREADS_QUERY_ROUTE}`,
     );
   }
 
@@ -1228,7 +1235,10 @@ export class AuditPlugin implements Plugin {
  * read per request. The ONE registration both faces run: the self-hosted mount
  * on the kernel's `http.server` (`mountCommentDoors`) and the private table
  * behind the `comments` slot's `handleCommentDoor` (`comment-doors-member.ts`),
- * so the two cannot answer a request differently.
+ * so the two cannot answer a request differently. `registerCommentDoorsRoutes`
+ * also mounts the comment threads read; the member's table carries it too, but
+ * the member matches only the three doors, so only the self-hosted mount
+ * serves it.
  */
 function registerCommentDoors(http: IHttpServer, ctx: PluginContext): void {
   const optional = <T>(name: string): T | undefined => {

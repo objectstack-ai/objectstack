@@ -25,6 +25,7 @@ import {
   COMMENT_RESOLVED_FIELD,
   refuseResolutionOnReply,
 } from './comment-resolution.js';
+import { registerCommentThreadsQueryRoute, type CommentThreadsEngine } from './comment-threads-query.js';
 
 /**
  * The comment doors: two verbs a member uses on `sys_comment` rows that the
@@ -35,6 +36,11 @@ import {
  *    or reopen a thread, by its top-level comment.
  *  - **The own-comment delete door**, `DELETE /api/v1/comments/:id`: remove a
  *    comment the caller wrote.
+ *
+ * The registrar also mounts the comment threads read,
+ * `POST /api/v1/comments/threads/query` (`comment-threads-query.ts`): the
+ * threads on the records a list filter selects, read as the caller. It is a
+ * read, not a door past the row floor, and lives in its own module.
  *
  * ## Why doors, and not the data door
  *
@@ -185,10 +191,19 @@ export interface CommentPostingGate {
   canWriteObject?(object: string, operation: 'insert' | 'update', context?: unknown, data?: unknown): Promise<boolean>;
 }
 
-/** Mount both comment doors on `http`. Nothing on `deps` is called until a request arrives. */
+/**
+ * Mount both comment doors and the comment threads read on `http`. Nothing on
+ * `deps` is called until a request arrives. The threads read asks the same
+ * engine for `planReadScope` and `getSchema` per request, and answers `503`
+ * when the registered engine has neither.
+ */
 export function registerCommentDoorsRoutes(http: IHttpServer, deps: CommentDoorsRoutesDeps): void {
   http.put(COMMENT_RESOLUTION_ROUTE, (req, res) => handleResolution(req, res, deps));
   registerOwnRowDeleteRoute(http, COMMENT_REMOVAL_DOOR, deps);
+  registerCommentThreadsQueryRoute(http, {
+    getEngine: () => deps.getEngine?.() as unknown as CommentThreadsEngine | undefined,
+    resolveCaller: (req) => deps.resolveCaller(req),
+  });
 }
 
 /** The stored resolution the door answers with. */
