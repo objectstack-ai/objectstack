@@ -4596,6 +4596,7 @@ const pt = {
     statusRejected: "Rejeitada",
     statusExpired: "Expirada",
     expiredDetail: "Não foi respondida a tempo, ou a pessoa que a solicitou perdeu o acesso.",
+    sessionRequired: "O servidor recusou esta decisão: somente a sessão conectada da própria pessoa pode aprovar ou rejeitar uma ação de IA.",
     colTool: "Ferramenta",
     colAction: "Ação",
     colObject: "Objeto",

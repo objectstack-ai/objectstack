@@ -339,6 +339,12 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       'aiApprovals.expiredDetail',
       'Not answered in time, or the person who asked for it lost access.',
     );
+    // A decision the server refused because it did not come from the person's
+    // own signed-in session: the inbox's sentence, so both surfaces agree.
+    const sessionRequiredLabel = tt(
+      'aiApprovals.sessionRequired',
+      "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
+    );
     // objectstack#32984 — a message typed during a running turn waits here.
     const queuedLabel = tt('chatbot.composer.queued', 'Sends when the current reply finishes');
     const queuedCancelLabel = tt('chatbot.composer.queuedCancel', 'Cancel');
@@ -694,6 +700,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       heldForApprovalLabel,
       expiredLabel,
       expiredDetailLabel,
+      sessionRequiredLabel,
       toolApproveLabel,
       toolDenyLabel,
       toolDenyReason,

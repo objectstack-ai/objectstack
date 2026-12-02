@@ -5435,6 +5435,7 @@ const en = {
     statusRejected: 'Rejected',
     statusExpired: 'Expired',
     expiredDetail: 'Not answered in time, or the person who asked for it lost access.',
+    sessionRequired: "The server refused this decision: only a person's own signed-in session can approve or reject an AI action.",
     colTool: 'Tool',
     colAction: 'Action',
     colObject: 'Object',

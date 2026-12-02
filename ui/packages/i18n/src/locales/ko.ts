@@ -4506,6 +4506,7 @@ const ko = {
     statusRejected: "거부됨",
     statusExpired: "만료됨",
     expiredDetail: "기한 내에 처리되지 않았거나 요청한 사람이 접근 권한을 잃었습니다.",
+    sessionRequired: "서버가 이 결정을 거부했습니다. AI 작업은 본인의 로그인 세션에서만 승인하거나 거부할 수 있습니다.",
     colTool: "도구",
     colAction: "작업",
     colObject: "객체",

@@ -683,7 +683,17 @@ export type ToolDecisionState =
   | { state: 'success'; message?: string; decision?: 'approved' | 'rejected'; result?: unknown }
   | { state: 'held'; message?: string; decision?: 'approved'; result?: unknown }
   | { state: 'expired'; message?: string; decision?: 'approved' | 'rejected' }
-  | { state: 'error'; message: string; decision?: 'approved' | 'rejected' };
+  | {
+      state: 'error';
+      message: string;
+      decision?: 'approved' | 'rejected';
+      /**
+       * The server's `error.details.reason` for a refused decision, when it
+       * sent one (e.g. `pending_action_session_required`). A card that knows
+       * the reason draws its localized sentence in place of `message`.
+       */
+      reason?: string;
+    };
 
 export interface ChatbotModelOption {
   id: string;

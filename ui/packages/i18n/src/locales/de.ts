@@ -4507,6 +4507,7 @@ const de = {
     statusRejected: "Abgelehnt",
     statusExpired: "Abgelaufen",
     expiredDetail: "Nicht rechtzeitig beantwortet, oder die anfragende Person hat keinen Zugriff mehr.",
+    sessionRequired: "Der Server hat diese Entscheidung abgelehnt: KI-Aktionen kann nur die eigene Anmeldesitzung einer Person genehmigen oder ablehnen.",
     colTool: "Werkzeug",
     colAction: "Aktion",
     colObject: "Objekt",

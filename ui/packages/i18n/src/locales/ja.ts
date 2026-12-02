@@ -4509,6 +4509,7 @@ const ja = {
     statusRejected: "却下",
     statusExpired: "期限切れ",
     expiredDetail: "期限内に対応されなかったか、依頼した人がアクセス権を失いました。",
+    sessionRequired: "サーバーがこの判断を拒否しました。AI のアクションを承認または却下できるのは、本人のサインイン済みセッションだけです。",
     colTool: "ツール",
     colAction: "アクション",
     colObject: "オブジェクト",
