@@ -8,8 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { schemaUpgradeReadingOf } from '../schemaUpgradePlan';
-import { schemaUpgradeFindingText } from '../SchemaUpgradeFindings';
+import { schemaUpgradeFindingText, schemaUpgradeReadingOf } from '../schemaUpgradePlan';
 
 const t = (key: string, opts?: Record<string, unknown>) =>
   (opts ? `${key}|${Object.entries(opts).map(([k, v]) => `${k}=${String(v)}`).join(',')}` : key);

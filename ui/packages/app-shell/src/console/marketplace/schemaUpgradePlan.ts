@@ -147,9 +147,13 @@ export function useSchemaUpgradePlan(input: {
   const reads = active && pair !== '' && (installed || forced === pair);
   const key = `${pair}|${nonce}`;
 
-  useEffect(() => {
+  // A forced read lasts while the dialog stays able to install: once it is
+  // not, the next opening reads only what `installed` asks for.
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
     if (!active) setForced(null);
-  }, [active]);
+  }
 
   useEffect(() => {
     if (!reads || !packageId) return;
@@ -169,4 +173,38 @@ export function useSchemaUpgradePlan(input: {
     setNonce((n) => n + 1);
   };
   return { plan, reread };
+}
+
+/** The translate function the sentences are said through. */
+type T = (key: string, opts?: Record<string, unknown>) => string;
+
+function subject(f: SchemaUpgradeFinding, t: T): string {
+  const name = `${f.object}.${f.field}`;
+  return f.renamedFrom
+    ? t('marketplace.install.schemaUpgrade.renamedSubject', { name, renamedFrom: f.renamedFrom })
+    : name;
+}
+
+/**
+ * The sentence of one finding, in the reader's language: a kind the console
+ * knows is said from its facts, any other in the control plane's `describe`.
+ */
+export function schemaUpgradeFindingText(f: SchemaUpgradeFinding, t: T): string {
+  if (f.kind === 'suspected_rename' && f.object && f.field && f.candidates && f.candidates.length > 0) {
+    return t('marketplace.install.schemaUpgrade.suspectedRename', {
+      name: `${f.object}.${f.field}`,
+      added: f.candidates.map((c) => `${f.object}.${c.field}`).join(', '),
+    });
+  }
+  if (f.kind === 'type_change' && f.object && f.field && f.from && f.to) {
+    return t(
+      f.category === 'destructive'
+        ? 'marketplace.install.schemaUpgrade.typeChangeDestructive'
+        : 'marketplace.install.schemaUpgrade.typeChange',
+      { name: subject(f, t), from: f.from, to: f.to },
+    );
+  }
+  if (f.kind === 'installed_record_unreadable') return t('marketplace.install.schemaUpgrade.installedRecordUnreadable');
+  if (f.kind === 'installed_record_missing') return t('marketplace.install.schemaUpgrade.installedRecordMissing');
+  return f.describe ?? f.kind;
 }

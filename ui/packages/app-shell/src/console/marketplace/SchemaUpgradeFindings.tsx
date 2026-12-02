@@ -14,37 +14,7 @@
 
 import { AlertTriangle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import type { SchemaUpgradeFinding, SchemaUpgradePlanView } from './schemaUpgradePlan.js';
-
-type T = (key: string, opts?: Record<string, unknown>) => string;
-
-function subject(f: SchemaUpgradeFinding, t: T): string {
-  const name = `${f.object}.${f.field}`;
-  return f.renamedFrom
-    ? t('marketplace.install.schemaUpgrade.renamedSubject', { name, renamedFrom: f.renamedFrom })
-    : name;
-}
-
-/** The sentence of one finding. */
-export function schemaUpgradeFindingText(f: SchemaUpgradeFinding, t: T): string {
-  if (f.kind === 'suspected_rename' && f.object && f.field && f.candidates && f.candidates.length > 0) {
-    return t('marketplace.install.schemaUpgrade.suspectedRename', {
-      name: `${f.object}.${f.field}`,
-      added: f.candidates.map((c) => `${f.object}.${c.field}`).join(', '),
-    });
-  }
-  if (f.kind === 'type_change' && f.object && f.field && f.from && f.to) {
-    return t(
-      f.category === 'destructive'
-        ? 'marketplace.install.schemaUpgrade.typeChangeDestructive'
-        : 'marketplace.install.schemaUpgrade.typeChange',
-      { name: subject(f, t), from: f.from, to: f.to },
-    );
-  }
-  if (f.kind === 'installed_record_unreadable') return t('marketplace.install.schemaUpgrade.installedRecordUnreadable');
-  if (f.kind === 'installed_record_missing') return t('marketplace.install.schemaUpgrade.installedRecordMissing');
-  return f.describe ?? f.kind;
-}
+import { schemaUpgradeFindingText, type SchemaUpgradePlanView } from './schemaUpgradePlan.js';
 
 export function SchemaUpgradeFindings({ plan }: { plan: SchemaUpgradePlanView }) {
   const { t } = useObjectTranslation();
