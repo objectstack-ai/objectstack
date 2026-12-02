@@ -68,41 +68,42 @@ through the transactional batch.
 > child tables from the object alone
 > (`ui/packages/app-shell/src/utils/recordFormNavigation.ts#recordFormSubforms`),
 > and the page a named or public form opens on
-> (`ui/apps/console/src/components/FormPage.tsx`) never drew one. So the key
-> is a tombstone on `packages/spec/src/ui/view.zod.ts#FormViewSchema`, and on
-> the `form` item that takes that shape by reference (ADR-0159 D2): writing it
-> is refused at parse with a prescription that names the replacement, and the
-> protocol-19 conversion `form-view-subforms-removed` deletes it from stored
-> rows and existing sources. The replacement is the 2026-11-20 note under the
-> read-side table (#35889): a field group of the PARENT object whose
-> `relatedList` names the child (`fieldGroups[].relatedList`), which every
-> create and edit form of the object draws at that group. The conversion does
-> not write that group, because placing a child on the object changes every
-> form of the object; the semantic entry `ui-form-view-subforms-retired`
-> leaves that choice to the author. What the row offered is written on the
-> object too: a child needs no `inlineEdit` for a group to place it (that note
-> says which lists a group may place), and the derived columns are overridden
-> on the child's relationship field (`inlineColumns`, beside `inlineTitle` and
-> `inlineAmountField`). Two layers are left in metadata: the parent's field
-> group (the first row, read with that note) and the
+> (`ui/apps/console/src/components/FormPage.tsx`) does not read the key. So
+> the key is a tombstone on `packages/spec/src/ui/view.zod.ts#FormViewSchema`,
+> and on the `form` item that takes that shape by reference (ADR-0159 D2):
+> writing it is refused at parse with a prescription that names the
+> replacement, and the protocol-19 conversion `form-view-subforms-removed`
+> deletes it from stored rows and existing sources. The replacement is the
+> 2026-11-20 note under the read-side table (#35889): a field group of the
+> PARENT object whose `relatedList` names the child
+> (`fieldGroups[].relatedList`), which every create and edit form of the
+> object draws (the 2026-11-21 note says where). The conversion does not write
+> that group, because placing a child on the object changes every form of the
+> object; the semantic entry `ui-form-view-subforms-retired` leaves that
+> choice to the author. What the row offered is written in the data model
+> too: a child needs no `inlineEdit` for a group to place it (the 2026-11-20
+> note says which lists a group may place), and the derived columns are
+> overridden on the child's relationship field (`inlineColumns`, beside
+> `inlineTitle` and `inlineAmountField`). Two layers are left in metadata: the
+> parent's field group (the first row, read with the 2026-11-20 note) and the
 > `object-master-detail-form` page block. "All three converge" now counts
 > those two and the React `ObjectForm` block's own `subforms` prop (declared
 > in `packages/spec/src/ui/react-blocks.ts`), which the retirement does not
 > touch. The entry keys Derivation rules names as overrides
 > (`relationshipField`, `columns`, `amountField`) are still written on that
 > prop and on a page block's `details` entry. Four more sentences of this
-> record name the retired layer and are read with this note.
-> "(a form view that declares its own subforms still inlines what it
-> declares)" in the 2026-11-20 note no longer holds. "(a form view's own
-> subforms)" in the 2026-11-21 note names a case that is gone; its rule stands
-> for a child no group places that a page block's `details` or the React
-> block's `subforms` hands in. "`subforms` (view) overrides" under
-> Consequences is no longer an escape hatch. "`subforms` on
-> `ObjectFormSchema`/`FormViewSchema`" under Status of implementation records
-> what shipped: objectui's `ObjectFormSchema` keeps the prop, and
-> `FormViewSchema` now refuses the key. `form-view-subforms.spec.ts`, listed
-> there, keeps its name and drives the table the object derives. The wiring
-> has its own note, under "Where derivation is wired".
+> record name the retired layer and are read with this note. "(a form view
+> that declares its own subforms still inlines what it declares)" in the
+> 2026-11-20 note no longer holds. "(a form view's own subforms)" in the
+> 2026-11-21 note names a case that is gone; its rule stands for a child no
+> group places that a page block's `details` or the React block's `subforms`
+> hands in. "`subforms` (view) overrides" under Consequences is no longer an
+> escape hatch. "`subforms` on `ObjectFormSchema`/`FormViewSchema`" under
+> Status of implementation records what shipped: objectui's
+> `ObjectFormSchema` keeps the prop, and `FormViewSchema` now refuses the key.
+> `form-view-subforms.spec.ts`, listed there, keeps its name and drives the
+> table the object derives. The wiring has its own note, under "Where
+> derivation is wired".
 
 ### Derivation rules
 
@@ -293,14 +294,15 @@ inside their envelope and suppress their own footer (the form owns its Save).
 > no longer scans for `inlineEdit` relationships: for each parent it collects
 > the children a field group of that parent places (#35889, the 2026-11-20
 > note under the read-side table). It no longer merges them into a form view
-> either: it sets them on the parent object as `groupSubforms` (#36425). No
-> form host reads `form.subforms`. The console's record forms (the New and
-> Edit dialog, the full-page form, and a create or edit an action opens) ask
-> the object for that list (`recordFormSubforms`, cited in the note under the
-> layered-surface table) and hand it to the form they open as its `subforms`
-> prop; `ObjectForm`, `ModalForm` and `DrawerForm` each still route a
-> `subforms` they are handed to `MasterDetailForm`. With the form view's key
-> retired, that derived list is the only one a record form carries.
+> either: it sets them on the parent object as `groupSubforms` (#36425). The
+> console's record forms (the New and Edit dialog, the full-page form, and a
+> create or edit an action opens) load no form view, so none reads a form
+> view's `subforms`: each asks the object for that list
+> (`recordFormSubforms`, cited in the note under the layered-surface table)
+> and hands it to the form it opens as the `subforms` prop. `ObjectForm`,
+> `ModalForm` and `DrawerForm` each still route a `subforms` they are handed
+> to `MasterDetailForm`. With the form view's key retired, that derived list
+> is the only one a record form carries.
 
 ## Consequences
 
