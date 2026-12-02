@@ -647,8 +647,8 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    protocol-19 edits add `viewAllFields: true` beside every View All and
    Modify All entry. That moves the matrix, so `os build` stops on
    "Access matrix drift" (`os validate` does not run this gate). Run
-   `os build --update-access-matrix`, then review and commit the matrix diff:
-   its diff is the review of who can do what. On `main`, `os migrate meta`
+   `os build --update-access-matrix`, then review and commit the matrix
+   diff, the review of who can do what. On `main`, `os migrate meta`
    lists this drift and prints the same step.
 5. **Remove overrides of the retired translation keys.** An i18next resource
    or Studio catalogue that overrides one of the 67 keys in
@@ -659,6 +659,25 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    mode, and the doors listed under
    [需手动处理](#action-required) answer differently for a disabled package, an
    environment you are not a member of, and a reject without a reason.
+7. **Decide where Change Owner is offered.** 18.x offered it nowhere in the
+   Console. On 19 a record whose object has a reassignable owner shows
+   **Change Owner** in its page header, beside the owner on its edit form, and
+   in a list's selection bar for the selected rows, as a button or under
+   「More」 beside Delete, by what else the bar holds. It is drawn for a user the
+   server lets transfer the record (`allowTransfer` or `modifyAllRecords`), and
+   it makes the rows of such an object selectable even where the view offers
+   no other bulk action. An object turns it off with
+   `userActions: { transfer: false }`; it is off by default on a
+   `controlled_by_parent` detail.
+   [#36343](https://github.com/objectstack-ai/objectstack/pull/36343)
+8. **Move Studio bookmarks to a package.** Studio has no home page on 19. It
+   opens one package at `/_console/studio/PACKAGE`, on that package's
+   Overview. The bare `/_console/studio` opens the package you were last in,
+   and otherwise Setup → Packages (a developer who cannot open Setup →
+   Packages lands on Studio's list of loose flows). Enter Studio from Setup →
+   Packages or from an app.
+   [#37166](https://github.com/objectstack-ai/objectstack/pull/37166),
+   [#38318](https://github.com/objectstack-ai/objectstack/pull/38318)
 
 <Callout type="warn">
 **Compiled from the changesets, not walked.** This page's steps were
