@@ -67,8 +67,13 @@
  * line(s) with it, including a comment on those same lines, and nothing else.
  * A conversion's edits are written whole or not at all: when one of its sites
  * is refused, its other sites are left too (`entangled`), so no source is ever
- * left half-converted. The command re-runs the chain over the written sources
- * and restores every file if the written sites do not come back clean.
+ * left half-converted. Sites a conversion reports apart but that are one move
+ * (a trigger and its effects) are written together or not at all too: the
+ * planner asks the chain, in memory, which units cannot stand alone
+ * (`authored-source-write-units.ts`) and holds such a pair whole when one of its
+ * sites is refused. The command re-runs the chain over the written sources and
+ * puts back only the units the re-run disagrees with (`hold`); a disagreement
+ * no written unit can be tied to restores every file.
  *
  * ## The one edit no conversion makes: the declared protocol range (#22219)
  *

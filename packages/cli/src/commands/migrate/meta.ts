@@ -589,9 +589,11 @@ export type MigrationRefusal = Parameters<typeof formatZodIssue>[0];
 export interface WriteOutcome {
   plan: AuthoredSourceWritePlan;
   /**
-   * `written` — the plan's files were written and the re-run agreed with it;
-   * `restored` — they were written, the re-run disagreed, and every one was
-   * put back; `unwritten` — writing was refused before any file changed.
+   * `written` — the plan's files were written and the re-run agreed with it
+   * (units an earlier re-run disagreed with are on `manual` as `unverified`,
+   * #38922); `restored` — they were written, the re-run disagreed in a way no
+   * written unit could be tied to, and every one was put back; `unwritten` —
+   * writing was refused before any file changed.
    * A plan with no file to write is `written` with an empty `rewrites`.
    */
   status: 'written' | 'restored' | 'unwritten';
@@ -1681,10 +1683,11 @@ export default class MigrateMeta extends Command {
 
   /**
    * `--write`: plan the source edits, write them, re-run the chain over the
-   * written sources, and restore every file when the re-run disagrees with
-   * the plan (#9591). The declared protocol range rides the same plan, write
-   * and re-check (#22219). Writes nothing when neither the chain nor the range
-   * owes an edit.
+   * written sources (#9591), and when the re-run disagrees with the plan, put
+   * back only the units it disagrees with and write the rest again (#38922);
+   * a disagreement no written unit can be tied to restores every file. The
+   * declared protocol range rides the same plan, write and re-check (#22219).
+   * Writes nothing when neither the chain nor the range owes an edit.
    */
   private async writeSources(input: {
     configArg: string | undefined;
