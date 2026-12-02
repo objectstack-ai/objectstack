@@ -12,7 +12,7 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  * surfaces, which copied it from the object's internal form view. At 19.0.0
  * those stopped loading a form view (#36425): they take a record's child tables
  * from the object alone, as its field groups place them
- * (`fieldGroups[].relatedList`, ADR-0035 as amended 2026-10-28). The page a
+ * (`fieldGroups[].relatedList`, ADR-0035 as amended 2026-11-20). The page a
  * form opened by name or by a public link gets never read the key, and the
  * public submit route writes one record. So from 19.0.0 a stored `subforms`
  * saves, is served and draws no table.

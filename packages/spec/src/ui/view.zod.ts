@@ -5453,7 +5453,7 @@ const FORM_VIEW_MODAL_SIZE_RETIRED =
 // it from the object's internal form view, and since #36425 those load no form
 // view: they take a record's child tables from the object alone, as the field
 // groups place them (`fieldGroups[].relatedList`, ADR-0035 as amended
-// 2026-10-28). The two surfaces where a form still decides its own layout, a
+// 2026-11-20). The two surfaces where a form still decides its own layout, a
 // form opened by name and a public form, draw one page (`/forms/NAME`) that
 // never read the key, and the public submit route writes one record. So a
 // stored `subforms` saved, served and drew no table. One master-detail
