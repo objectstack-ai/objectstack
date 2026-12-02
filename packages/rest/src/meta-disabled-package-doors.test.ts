@@ -1485,8 +1485,9 @@ describe('[#37915] RestServer: the history naming no package of a name only a di
  * and the bare draft discard act at E's address, as without D, and D's rows
  * stay byte-unchanged. FROM (`main` 8338d070, measured on this fixture, both
  * save orders, D shipping the name in code or not): both refused `409
- * RESOURCE_CONFLICT` naming D and E. The bare draft save still refuses
- * naming both: its judgment sits in a file this change does not edit.
+ * RESOURCE_CONFLICT` naming D and E. The bare draft save too writes E's
+ * draft, as without D; FROM (`main` 444dce61): it refused `409` naming D
+ * and E.
  */
 describe('[#38753] RestServer: the bare delete and draft discard beside a disabled package\'s rows and the one enabled shipper', () => {
     const lay = (host: ReturnType<typeof setup>, pkg: string, label: string, state: 'active' | 'draft') => (host.protocol as any).engine.insert('sys_metadata', {
@@ -1534,7 +1535,31 @@ describe('[#38753] RestServer: the bare delete and draft discard beside a disabl
         expect(effects[0].deleted.map((row) => row.split(':').slice(0, 2).join(':'))).toEqual([`active:${OTHER_PKG}`]);
     }, 60_000);
 
-    it('CONTROL — a second enabled shipper: the bare delete and draft discard still refuse 409 naming the two enabled shippers, never D, and nothing is removed', async () => {
+    it.each(CELLS)('%s: the bare draft save writes E\'s draft, as without D, never 409 naming D, and D\'s rows stay', async (_label, order, disabledShips) => {
+        const effects: Array<{ removed: string[]; added: string[] }> = [];
+        for (const withD of [true, false]) {
+            const host = await boot(order, withD, disabledShips);
+            const before = await rowsOf(host);
+            const saved = await (host.protocol as any).saveMetaItem({
+                type: 'dashboard', name: 'one_shipper_dash', mode: 'draft',
+                item: { name: 'one_shipper_dash', label: 'edited draft', widgets: [] },
+            }).catch((error: any) => ({ refused: `${error?.code}:${error?.status ?? error?.httpStatus}:${error?.message}` }));
+            expect([withD, saved?.refused], String(saved?.refused)).toEqual([withD, undefined]);
+            const after = await rowsOf(host);
+            effects.push({
+                removed: before.filter((row) => !after.includes(row)),
+                added: after.filter((row) => !before.includes(row)),
+            });
+            // D's rows, both states, byte-unchanged.
+            expect(after.filter((row) => row.includes(`:${PKG}:`)), 'D\'s rows').toEqual(before.filter((row) => row.includes(`:${PKG}:`)));
+        }
+        expect(effects[0], JSON.stringify(effects)).toEqual(effects[1]);
+        expect(effects[0].removed.map((row) => row.split(':').slice(0, 2).join(':'))).toEqual([`draft:${OTHER_PKG}`]);
+        expect(effects[0].added.map((row) => row.split(':').slice(0, 2).join(':'))).toEqual([`draft:${OTHER_PKG}`]);
+        expect(effects[0].added.join('\n')).toContain('edited draft');
+    }, 60_000);
+
+    it('CONTROL — a second enabled shipper: the bare delete, draft discard and draft save still refuse 409 naming the two enabled shippers, never D, and nothing is written', async () => {
         const THIRD_PKG = 'app.third_demo';
         const host = await boot([PKG, OTHER_PKG], true, true);
         host.registry.installPackage({ id: THIRD_PKG, name: THIRD_PKG, version: '1.0.0' } as any, 'code');
@@ -1547,6 +1572,16 @@ describe('[#38753] RestServer: the bare delete and draft discard beside a disabl
             for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(String(refusal?.message)).toContain(pkg);
             expect(String(refusal?.message)).not.toContain(PKG);
         }
+        let saveRefusal: any;
+        try {
+            await (host.protocol as any).saveMetaItem({
+                type: 'dashboard', name: 'one_shipper_dash', mode: 'draft',
+                item: { name: 'one_shipper_dash', label: 'edited draft', widgets: [] },
+            });
+        } catch (error) { saveRefusal = error; }
+        expect([saveRefusal?.code, saveRefusal?.status ?? saveRefusal?.httpStatus], String(saveRefusal?.message)).toEqual(['RESOURCE_CONFLICT', 409]);
+        for (const pkg of [OTHER_PKG, THIRD_PKG]) expect(String(saveRefusal?.message)).toContain(pkg);
+        expect(String(saveRefusal?.message)).not.toContain(PKG);
         expect(await rowsOf(host)).toEqual(before);
     }, 60_000);
 
