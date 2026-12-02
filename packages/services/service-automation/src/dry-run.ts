@@ -454,6 +454,9 @@ function traverseHost(state: DryRunState): ThisParameterType<typeof traverseNext
         // carry no correlation), so nothing reaches these; reached, they say so.
         resolveSuspensionChainForCancel: () => Promise.reject(new Error('a dry run parks no child run to cancel')),
         cancelRun: () => Promise.reject(new Error('a dry run parks no child run to cancel')),
+        // A dry run stops at its first pausing node and starts no child run,
+        // so a fan-out answers at its first stop, as it always has.
+        branchMayPause: () => false,
     };
 }
 

@@ -1,10 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { FLOW_PAUSE_CAPABLE_NODE_TYPES } from '@objectstack/spec/automation';
 import type { FlowEdgeParsed, FlowNodeParsed, FlowParsed } from '@objectstack/spec/automation';
 import type { DagTraversalHost } from './dag-traversal.js';
+import type { NodeExecutor } from './engine-node-contract.js';
 import { isSuspendSignal, type FlowSuspendSignal } from './engine-signals.js';
 import { markGuardRefusal } from './guard-refusal.js';
 import { cancelParkedChild } from './parked-child-cancel.js';
+import { suspendingNode, type FlowCallKey } from './subflow-notice-guard.js';
 
 /**
  * The "a branch's durable pause would drop another branch" refusal (#38876),
@@ -220,30 +223,95 @@ async function refuse(
     return refusal;
 }
 
+/** What {@link branchMayPause} reads: the engine's flows, the call-key resolver and the executor registry. */
+export interface BranchPauseReader {
+    readonly flows: ReadonlyMap<string, FlowParsed>;
+    readonly flowCallKey: FlowCallKey;
+    readonly nodeExecutors: ReadonlyMap<string, NodeExecutor>;
+}
+
 /**
- * Run a node's unconditional branches together and settle them ALL before
- * answering, so a second suspension cannot be dropped behind the first.
+ * Whether a branch entered at `entryId` of `flow` may still pause the run: a
+ * node reachable from it (along any edge of `flow`) whose executor declares
+ * `supportsPause` or whose type always pauses, or a `subflow` / `map` node
+ * whose child flow can suspend — read by `suspendingNode`, the reading the
+ * arming gate's region and save-notice halves take, so a call whose child
+ * never pauses does not count. A container's region body is not walked: a
+ * pause there is the region refusal, a failure, never a suspension.
+ */
+export function branchMayPause(reader: BranchPauseReader, flow: FlowParsed, entryId: string): boolean {
+    const seen = new Set<string>();
+    const stack = [entryId];
+    while (stack.length > 0) {
+        const id = stack.pop() as string;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const node = flow.nodes.find((n) => n.id === id);
+        if (!node) continue;
+        if (node.type === 'subflow' || node.type === 'map') {
+            const child = (node.config as { flowName?: unknown } | undefined)?.flowName;
+            if (typeof child === 'string' && child) {
+                const caller = typeof flow.name === 'string' ? flow.name : '';
+                const key = reader.flowCallKey(caller, child);
+                if (suspendingNode(reader.flows, key, undefined, reader.flowCallKey) !== undefined) return true;
+            }
+        } else if (
+            FLOW_PAUSE_CAPABLE_NODE_TYPES.includes(node.type)
+            || reader.nodeExecutors.get(node.type)?.descriptor?.supportsPause === true
+        ) {
+            return true;
+        }
+        for (const e of flow.edges) if (e.source === id) stack.push(e.target);
+    }
+    return false;
+}
+
+/**
+ * Run a node's unconditional branches together, and keep a second suspension
+ * from being dropped behind the first.
  *
- * What is thrown is what `Promise.all` threw — the FIRST rejection to arrive —
- * except when two or more branches suspended: that is the concurrent refusal,
- * thrown once every branch has settled and each parked child run is cancelled.
+ * What is thrown is what `Promise.all` threw — the FIRST rejection to arrive,
+ * at the moment it arrives — with one exception. When that first rejection is
+ * a suspension and a branch still running MAY pause too (`mayPause`, the
+ * reading {@link branchMayPause} gives), the node waits for every branch to
+ * settle: two or more suspensions are the concurrent refusal, thrown once each
+ * parked child run is cancelled; one is the first suspension, re-thrown.
  *
- * The one change to a traversal that is not refused: the node no longer
- * answers before its slower branches have settled. A synchronous sibling of
- * the one pausing branch used to finish after the run had already answered
- * `paused`; it now finishes first.
+ * So a fan-out whose other branches cannot pause answers exactly when it did
+ * (its synchronous siblings still finish after the run has answered `paused`,
+ * the timing the run-end readings of the approvals plugin are built on); only a
+ * fan-out with a second branch that may pause waits for it — the population
+ * that loses a branch when it does.
  */
 export async function runConcurrentBranches(
     host: Pick<DagTraversalHost, 'resolveSuspensionChainForCancel' | 'cancelRun' | 'logger'>,
     node: FlowNodeParsed,
     flow: FlowParsed,
-    branches: ReadonlyArray<Promise<void>>,
+    branches: ReadonlyArray<{ readonly entryId: string; readonly run: Promise<void> }>,
+    mayPause: (entryId: string) => boolean,
 ): Promise<void> {
+    const done = branches.map(() => false);
     const rejections: unknown[] = [];
-    await Promise.all(branches.map((branch) => branch.catch((err: unknown) => { rejections.push(err); })));
+    let remaining = branches.length;
+    let wake: () => void = () => {};
+    const changed = (): Promise<void> => new Promise<void>((resolve) => { wake = resolve; });
+    branches.forEach(({ run }, index) => {
+        run.then(
+            () => { done[index] = true; remaining--; wake(); },
+            (err: unknown) => { done[index] = true; rejections.push(err); remaining--; wake(); },
+        );
+    });
+    while (remaining > 0 && rejections.length === 0) await changed();
     if (rejections.length === 0) return;
+    const first = rejections[0];
+    if (!isSuspendSignal(first)) throw first;
+    // Branches that settled before this frame resumed are already in
+    // `rejections`; only one still running that may pause is waited for.
+    if (branches.some(({ entryId }, index) => !done[index] && mayPause(entryId))) {
+        while (remaining > 0) await changed();
+    }
     const signals = rejections.filter(isSuspendSignal);
-    if (signals.length < 2) throw rejections[0];
+    if (signals.length < 2) throw first;
     throw await refuse(host, signals, new FlowBranchSuspensionRefusalError({
         shape: 'concurrent',
         forkNodeId: node.id,

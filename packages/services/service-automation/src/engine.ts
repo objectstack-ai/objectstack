@@ -197,6 +197,7 @@ import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root
 import { ConnectorInstances } from './connector-instances.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 import { regionSuspendingCall } from './subflow-region-guard.js';
+import { branchMayPause } from './branch-suspension-refusal.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
 // [#25222] The consumed-suspension restore's bodies: journaling a consumed
 // suspension, resolving its witnesses, and restoring, peeking at or inspecting
@@ -6862,6 +6863,12 @@ export class AutomationEngine implements IAutomationService {
             executeNode: (...a) => this.executeNode(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
+            // [#38876] The body lives in ./branch-suspension-refusal.ts.
+            branchMayPause: (branchFlow, entryId) => branchMayPause(
+                { flows: this.flows, flowCallKey: this.flowCallKey, nodeExecutors: this.nodeExecutors },
+                branchFlow,
+                entryId,
+            ),
         };
         return traverseNext.call(host, node, flow, variables, context, steps, branchLabel);
     }

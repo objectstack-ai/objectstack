@@ -141,7 +141,7 @@ describe('[#38876] the branch refusal on the engine', () => {
         const result: any = await engine.execute(oneCall.name, {} as any);
         expect(result.status).toBe('paused');
         const run = await engine.getRun(result.runId);
-        expect(run?.steps.filter((s) => s.status === 'success').map((s) => s.nodeId), 'the synchronous branch ran before the run answered')
+        expect(run?.steps.filter((s) => s.status === 'success').map((s) => s.nodeId), 'both branches ran')
             .toEqual(expect.arrayContaining(['s_sync', 'sub_a']));
     });
 });

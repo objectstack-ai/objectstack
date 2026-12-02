@@ -213,6 +213,8 @@ export interface DagTraversalHost {
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
     readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];
+    /** [#38876] Whether the branch entered at a node of `flow` may still pause (`branchMayPause`). */
+    readonly branchMayPause: (flow: FlowParsed, entryId: string) => boolean;
 }
 
 /**
@@ -665,7 +667,7 @@ export async function executeNode(
 
 /** The body of {@link AutomationEngine.traverseNext}, moved unedited; that method's docblock is its contract. */
 export async function traverseNext(
-    this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun'>,
+    this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun' | 'branchMayPause'>,
     node: FlowNodeParsed,
     flow: FlowParsed,
     variables: Map<string, unknown>,
@@ -869,18 +871,18 @@ export async function traverseNext(
         }
     }
 
-    // Unconditional edges: execute in parallel. [#38876] Every branch is
-    // settled before the node answers, and two suspensions are the
+    // Unconditional edges: execute in parallel. [#38876] The first rejection
+    // is thrown as `Promise.all` threw it, except that a suspension waits for
+    // the branches that may still pause, and two suspensions are the
     // concurrent refusal rather than one kept and one dropped
-    // (`branch-suspension-refusal.ts`); otherwise the first rejection is
-    // thrown, as `Promise.all` threw it.
+    // (`branch-suspension-refusal.ts`).
     if (unconditionalEdges.length > 0) {
         const parallelTasks = unconditionalEdges
             .map(edge => flow.nodes.find(n => n.id === edge.target))
             .filter((n): n is FlowNodeParsed => n != null)
-            .map(nextNode => this.executeNode(nextNode, flow, variables, context, steps));
+            .map(nextNode => ({ entryId: nextNode.id, run: this.executeNode(nextNode, flow, variables, context, steps) }));
 
-        await runConcurrentBranches(this, node, flow, parallelTasks);
+        await runConcurrentBranches(this, node, flow, parallelTasks, (entryId) => this.branchMayPause(flow, entryId));
     }
 }
 
