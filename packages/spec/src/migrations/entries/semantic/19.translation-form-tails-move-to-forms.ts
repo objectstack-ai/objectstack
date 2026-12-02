@@ -30,4 +30,5 @@ export const entry: SemanticMigration = {
     + '`os i18n check` passes; and each moved form shows its translated title and submit message in every '
     + 'locale you ship.',
   conversionIds: ['translation-view-form-tails-to-forms'],
+  relevantWhen: { kind: 'stack-declares', keys: ['translations'] },
 };

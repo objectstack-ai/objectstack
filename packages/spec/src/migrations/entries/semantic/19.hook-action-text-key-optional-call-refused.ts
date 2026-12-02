@@ -29,4 +29,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'objectstack validate reports no issue at body.source or handler for any hook that declares texts, and '
     + 'every key its code asks for through ctx.text or the optional call ctx.text?.( is a key of its texts.',
+  relevantWhen: { kind: 'stack-declares', keys: ['hooks'] },
 };

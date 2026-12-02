@@ -34,4 +34,5 @@ export const entry: SemanticMigration = {
     'os validate reports no seed dataset whose `mode` is `insert` or `replace`; every dataset that declared one '
     + 'declares `ignore` or `upsert` with an `externalId` naming fields its object has; after two restarts over the '
     + 'same database the seeded object holds one row per record, and the boot log carries no seed-mode refusal.',
+  relevantWhen: { kind: 'stack-declares', keys: ['data'] },
 };

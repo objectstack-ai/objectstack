@@ -76,4 +76,5 @@ export const entry: SemanticMigration = {
     + 'record page as before: a body table with no tab of its own, whether or not a group positions it. Where '
     + 'a parent field group names such a child, the parent\'s create and edit forms inline it (inlineEdit or '
     + 'not); where none does, they do not, inlineEdit or not. `os validate` reports no new issue.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

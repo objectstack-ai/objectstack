@@ -25,4 +25,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'os validate reports no `field-group-shadowed` warning; one that remains names a group whose only visible '
     + 'member is the record title.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

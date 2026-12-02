@@ -58,4 +58,5 @@ export const entry: SemanticMigration = {
     + 'it is rewritten. Behaviour to re-check after the rewrite, because it changes on purpose: chained steps '
     + 'now open their requests one after the other, and a single `unanimous` step opens one request for all '
     + 'approver groups.',
+  relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };

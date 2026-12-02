@@ -49,4 +49,5 @@ export const entry: SemanticMigration = {
     + '`navigation: { preventNavigation: true }` opens no record on any click on a desktop. A page '
     + 'block declaring `navigation: { mode: \'page\' }` still opens the record page. No list view or '
     + 'object `listViews` entry still declares `drawer`, `page` or `new_window`.',
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'objects'] },
 };

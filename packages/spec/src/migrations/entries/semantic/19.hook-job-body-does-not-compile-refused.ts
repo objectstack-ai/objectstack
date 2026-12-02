@@ -51,4 +51,5 @@ export const entry: SemanticMigration = {
     + 'hooks[N].body.source or hooks[N].handler, and no `job-body-does-not-compile` finding at error at '
     + 'jobs[N].body.source. PUT /api/v1/meta/hook/NAME with each such hook body corrected answers 200, and the '
     + 'hook runs on its next event instead of failing it.',
+  relevantWhen: { kind: 'stack-declares', keys: ['hooks', 'jobs'] },
 };

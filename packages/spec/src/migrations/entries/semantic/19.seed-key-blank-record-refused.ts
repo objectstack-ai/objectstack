@@ -32,4 +32,5 @@ export const entry: SemanticMigration = {
     'Every seed record carries a value for each field of its dataset\'s `externalId`; after three restarts over the '
     + 'same database each seeded object holds one row per record, and neither the boot log nor the seed load result '
     + 'carries a blank-key seed refusal.',
+  relevantWhen: { kind: 'stack-declares', keys: ['data'] },
 };

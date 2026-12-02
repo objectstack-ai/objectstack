@@ -37,4 +37,5 @@ export const entry: SemanticMigration = {
     + 'finding "Job \'NAME\' is declared enabled twice across the packages of one composed artifact" or "Job \'NAME\' '
     + 'is declared twice in jobs", and the boot log carries no NOT SCHEDULED error for a job name: composition counts '
     + 'each job once per place it is reached, as the binder binds it.',
+  relevantWhen: { kind: 'stack-declares', keys: ['jobs'] },
 };

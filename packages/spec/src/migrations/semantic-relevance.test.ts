@@ -28,11 +28,21 @@ import { MIGRATIONS_BY_MAJOR, MIGRATION_MAJORS, MIGRATION_SUPPORT_FLOOR } from '
 import type { MigrationTodo, SemanticRelevance } from './types.js';
 
 /**
- * The first batch: the entries whose surface lives ONLY under the named
- * top-level stack keys — no runtime request body, no code door (a direct
- * caller of an exported evaluator or compiler) — and whose acceptance criteria
- * send the author to no stored row and no runtime door. `major:id` → the keys
- * its question names.
+ * The entries that carry a question, `major:id` → the keys it names.
+ *
+ * Protocols 17 and 18 (the first batch): the entries whose surface lives ONLY
+ * under the named top-level stack keys — no runtime request body, no code door
+ * (a direct caller of an exported evaluator or compiler) — and whose
+ * acceptance criteria send the author to no stored row and no runtime door.
+ *
+ * Protocol 19 on: every entry whose surface is authored metadata under
+ * top-level stack keys, each key it can be written under named (a key too
+ * many keeps a notice listed; a key missing would prove it absent wrongly). A
+ * refusal or a change of meaning that a stored copy of the same metadata meets
+ * too still counts: the printer says that the proof covers the stack it
+ * loaded and not what a deployment stores. Every entry that carries no
+ * question is on the reviewed STAYS_LISTED table of
+ * `semantic-relevance-coverage-38929.test.ts`, with why.
  */
 const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '17:dashboard-widget-compareto-offset': ['dashboards'],
@@ -62,9 +72,61 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '18:job-timeout-unit-in-key': ['jobs'],
   '18:mapping-lookup-params-retired': ['mappings'],
   '18:permission-restore-purge-bits-retired': ['permissions'],
+  '19:action-body-regexp-literal-token-refused': ['actions', 'objects'],
   '19:action-locations-page-parts-retired': ['actions', 'objects', 'pages'],
   '19:agent-model-provider-retired': ['agents'],
+  '19:body-regexp-pattern-refused': ['actions', 'objects', 'hooks', 'jobs'],
+  '19:book-audience-two-gates-and-catch-all-claim-refused': ['books'],
+  '19:cel-list-equality-refused':
+    ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
+  '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
+  '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
+  '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
+  '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
+  '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
+  '19:flow-condition-mixed-or-index-spelling-date-text-refused': ['flows'],
+  '19:flow-condition-record-date-arithmetic-refused': ['flows'],
+  '19:flow-dotted-write-read-by-run-expressions-only': ['flows'],
+  '19:flow-sequential-branch-durable-pause-refused': ['flows'],
+  '19:hook-action-body-system-identity-assignment-update-by-id-refused': ['hooks', 'actions', 'objects'],
+  '19:hook-action-text-key-optional-call-refused': ['hooks'],
+  '19:hook-and-action-bodies-calling-an-ungranted-gate-refused': ['hooks', 'actions', 'objects'],
+  '19:hook-job-body-does-not-compile-refused': ['hooks', 'jobs'],
+  '19:incremental-source-delete-policy-stated': ['mappings'],
+  '19:internal-record-forms-not-loaded': ['views', 'viewItems', 'forms'],
+  '19:knowledge-service-held-without-embedder-or-store': ['knowledgeSources', 'requires'],
   '19:knowledge-source-publish-refuses-missing-references-and-gated-objects': ['knowledgeSources'],
+  '19:lookup-depends-on-param-computed-field-refused': ['objects', 'objectExtensions'],
+  '19:lookup-depends-on-param-computed-field-refused-on-tree': ['objects', 'objectExtensions'],
+  '19:lookup-filter-record-path-structured-refused': ['objects', 'objectExtensions'],
+  '19:lowered-hook-and-action-bodies-capabilities-judged': ['hooks', 'actions', 'objects'],
+  '19:master-detail-related-list-tab-by-default': ['objects', 'objectExtensions'],
+  '19:navigation-mode-record-open-deprecated': ['views', 'viewItems', 'objects'],
+  '19:object-extension-place-and-cross-package-lists': ['objects', 'objectExtensions'],
+  '19:object-grid-single-click-edit-retired': ['pages'],
+  '19:publish-refuses-data-model-fields-that-save-and-do-not-work': ['objects', 'objectExtensions'],
+  '19:publish-refuses-flows-that-save-and-do-not-run': ['flows'],
+  '19:publish-refuses-list-view-grouping-by-a-dotted-path': ['views', 'viewItems', 'objects'],
+  '19:publish-refuses-list-view-grouping-the-engine-does-not-group-by': ['views', 'viewItems', 'objects'],
+  '19:publish-refuses-metadata-the-runtime-ignores': ['flows', 'objects', 'objectExtensions', 'actions'],
+  '19:publish-refuses-seeds-and-actions-that-save-and-do-not-work': ['data', 'flows', 'actions', 'objects'],
+  '19:publish-refuses-views-and-dashboards-that-save-and-do-not-work':
+    ['views', 'viewItems', 'objects', 'dashboards', 'apps'],
+  '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
+  '19:related-lists-declared-is-tab-list': ['objects', 'objectExtensions'],
+  '19:seal-default-chain-column-refused': ['objects'],
+  '19:seed-key-blank-record-refused': ['data'],
+  '19:seed-mode-insert-replace-retired': ['data'],
+  '19:seed-record-refused-before-load': ['data'],
+  '19:seed-summary-value-not-stored': ['data'],
+  '19:stack-residual-extension-registered-and-jobs-judged': ['jobs', 'objectExtensions'],
+  '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
+  '19:translation-form-tails-move-to-forms': ['translations'],
+  '19:translation-related-list-key-under-arrangement-refused': ['translations'],
+  '19:ui-action-type-ask-ai-retired': ['actions', 'objects', 'pages', 'dashboards'],
+  '19:ui-form-view-modal-size-retired': ['views', 'viewItems', 'forms'],
+  '19:ui-form-view-subforms-retired': ['views', 'viewItems', 'forms'],
+  '19:validation-rule-message-template-holes': ['objects', 'objectExtensions', 'translations'],
   '19:view-bulk-actions-declared-on-the-action': ['views', 'objects', 'pages'],
 };
 
@@ -86,14 +148,6 @@ describe('which entries carry a relevance question (ENUMERATION)', () => {
       if (entry.relevantWhen) actual[`${major}:${entry.id}`] = entry.relevantWhen.keys;
     }
     expect(actual).toEqual(EXPECTED_RELEVANCE);
-  });
-
-  it('is 31 entries: 5 of protocol 17, 22 of protocol 18 and 4 of protocol 19', () => {
-    const keys = Object.keys(EXPECTED_RELEVANCE);
-    expect(keys).toHaveLength(31);
-    expect(keys.filter((k) => k.startsWith('17:'))).toHaveLength(5);
-    expect(keys.filter((k) => k.startsWith('18:'))).toHaveLength(22);
-    expect(keys.filter((k) => k.startsWith('19:'))).toHaveLength(4);
   });
 
   it('the table names only registered entries (anti-vacuity for the comparison above)', () => {

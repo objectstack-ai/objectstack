@@ -47,4 +47,5 @@ export const entry: SemanticMigration = {
     + '`sys_user_position`, `sys_user_permission_set`, `sys_invitation` or `sys_member`. Saving each formerly '
     + 'affected hook or action through the metadata API succeeds instead of answering a 422 that names '
     + '`body.source`.',
+  relevantWhen: { kind: 'stack-declares', keys: ['hooks', 'actions', 'objects'] },
 };

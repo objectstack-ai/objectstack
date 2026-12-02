@@ -48,4 +48,5 @@ export const entry: SemanticMigration = {
     + 'finding "Job \'NAME\' is declared twice in jobs" or "Object extension of \'OBJECT\' is declared twice in '
     + 'objectExtensions". The boot log carries no error saying a stack registers several extensions of one object '
     + 'under one id, and every field of the residual extension is served on its target object.',
+  relevantWhen: { kind: 'stack-declares', keys: ['jobs', 'objectExtensions'] },
 };
