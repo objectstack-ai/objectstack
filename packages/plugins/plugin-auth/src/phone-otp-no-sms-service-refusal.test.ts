@@ -28,6 +28,8 @@ import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFin
 import { ErrorCode } from '@objectstack/spec/api';
 import { AuthManager } from './auth-manager';
 import { phoneSignInCodeIdentifier } from './vendor-phone-code-identifiers';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Harness

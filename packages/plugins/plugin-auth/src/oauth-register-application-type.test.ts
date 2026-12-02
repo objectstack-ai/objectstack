@@ -43,6 +43,8 @@ import type { PluginContext } from '@objectstack/core';
 import { AuthManager } from './auth-manager';
 import { AuthPlugin } from './auth-plugin';
 import { authIdentityObjects } from './manifest';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 const SECRET = 'test-secret-at-least-32-chars-long-24773';
 const PASSWORD = 'S3cure!Passw0rd-24773-type';

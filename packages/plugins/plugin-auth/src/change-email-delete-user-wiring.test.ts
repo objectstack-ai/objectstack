@@ -37,6 +37,8 @@ import type { IEmailService, SendEmailResult, SendTemplateInput } from '@objects
 import { AuthManager } from './auth-manager';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import { CREDENTIALS_NAME_DIFFERENT_ACCOUNTS_CODE } from './one-account-per-request';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 // ───────────────────────────────────────────────────────────────────────────
 // Harness

@@ -59,6 +59,8 @@ import 'better-auth';
 import 'better-auth/api';
 import 'better-auth/plugins';
 import { phoneResetCodeIdentifier } from './vendor-phone-code-identifiers';
+// Paid at collection, not inside a clocked case: the source reaches it through a dynamic import.
+import '@objectstack/core/egress';
 
 const ORIGIN = 'http://localhost:3000';
 const BASE = '/api/v1/auth';
