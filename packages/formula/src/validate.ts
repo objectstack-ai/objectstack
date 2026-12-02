@@ -1034,7 +1034,10 @@ function flowValueEnvelopeDateTextIssue(
   if (!Object.values(celFieldTypes).includes('timestamp')) return null;
   const tree = ast();
   if (!tree || readRootMembers(tree, ['input']).length > 0) return null;
-  if (firstTypeMismatch(source, celFieldTypes, 'record')) return null;
+  // [#38959] With the macro typing it had before (`macroElements: false`): a
+  // mismatch found there stands this check down, so typing a macro variable as
+  // its element would turn on refusals a stored flow registered without.
+  if (firstTypeMismatch(source, celFieldTypes, 'record', undefined, { macroElements: false })) return null;
   const dateOnly = new Set(Object.keys(fieldTypes).filter((name) => fieldTypes[name] === 'date'));
   const found = dateTextIssue(source, celFieldTypes, 'record', 'value', 'value-run-may-fail', dateOnly);
   return found && DATE_TEXT_FAMILY_RE.test(found.issue.code) ? found.issue : null;

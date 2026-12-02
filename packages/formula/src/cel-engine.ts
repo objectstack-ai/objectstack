@@ -1016,8 +1016,13 @@ const DATE_TEXT_COMPARISON_OPS: ReadonlySet<string> = new Set([...ORDERING_OPS, 
  * keeps the verdict, as before. A `dyn` counterpart that is not such a
  * variable (a flow variable) is not judged here: the Timestamp typing never
  * faulted on it. Unparseable ⇒ `true`: keep what the check said.
+ *
+ * `macroElements: false` keeps the typing before #38959 (a comparison reading
+ * a macro variable keeps the verdict): the flow value envelope's stand-down
+ * gate asks for it, so its answer is the one it gave before (see
+ * {@link firstTypeMismatch}'s `options`).
  */
-function comparesDateTextAgainstUndeclared(source: string, env: Environment): boolean {
+function comparesDateTextAgainstUndeclared(source: string, env: Environment, macroElements = true): boolean {
   let ast: unknown;
   try {
     ast = env.parse(rewriteNullableTernary(rewriteIndexedHas(source))).ast;
@@ -1081,6 +1086,13 @@ function comparesDateTextAgainstUndeclared(source: string, env: Environment): bo
     const args = substitute(node.args, bound);
     return args.read ? { node: { ...node, args: args.node }, read: true } : { node, read: false };
   };
+  /** Whether `node` reads one of the macro-bound names in `bound`, an inner rebinding included (the typing before #38959). */
+  const readsBound = (node: unknown, bound: ReadonlyMap<string, CelNode>): boolean => {
+    if (Array.isArray(node)) return node.some((child) => readsBound(child, bound));
+    if (!isCelNode(node)) return false;
+    if (node.op === 'id') return typeof node.args === 'string' && bound.has(node.args);
+    return readsBound(node.args, bound);
+  };
   /** An element of the list `receiver` computes: `receiver[0]`. */
   const elementOf = (receiver: unknown): CelNode => ({ op: '[]', args: [receiver, { op: 'value', args: 0n }] });
   let found = false;
@@ -1089,6 +1101,8 @@ function comparesDateTextAgainstUndeclared(source: string, env: Environment): bo
     if (Array.isArray(v)) { for (const child of v) visit(child, bound); return; }
     if (!isCelNode(v)) return;
     if (DATE_TEXT_COMPARISON_OPS.has(v.op) && Array.isArray(v.args) && v.args.length === 2) {
+      // Without `macroElements` a macro variable proves nothing, as before #38959.
+      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { found = true; return; }
       const [sa, sb] = (v.args as unknown[]).map((operand) => substitute(operand, bound));
       const [a, b] = [sa.node, sb.node];
       const [ta, tb] = [typeOf(a), typeOf(b)];
@@ -1330,7 +1344,7 @@ export const RECORD_ROOT_DATE_TEXT_READ_RE = /(?<![\w$.])(?:record|previous)\s*[
  * is spelled member-wise (an index read, say), so the message names no field.
  * [#35295] With `indexReads` (the date-text pass, which
  * {@link RECORD_ROOT_DATE_TEXT_READ_RE} opens to the index spelling, and
- * [#38959] the mismatch pass where an index read alone opened it) an index
+ * [#38959] the text/boolean mismatch pass, whichever read opened it) an index
  * read (`record['due_date']`) is named too, by its member spelling
  * (`record.due_date`) — as {@link typedFieldRef} names it for a call — never as
  * the bare name its quoted key would otherwise match.
@@ -1392,12 +1406,20 @@ function offendingRecordRead(
  * `seedRunVariables` seeds those first and the flattening skips a bound name,
  * so a bare read of one holds the variable, not the field: it stays `dyn`
  * here. `record.<name>` still reads the field and stays typed.
+ *
+ * `options.macroElements` (default `true`, #38959): a macro variable ordered
+ * against a date field's text is typed as an element of the list it ranges
+ * over. `false` keeps the answer this gave before #38959 — such a comparison
+ * keeps its mismatch — for a caller that reads a mismatch as its cue to stand
+ * down (the flow value envelope's date-text check, `validate.ts`), so that
+ * caller's verdict does not move with the widening.
  */
 export function firstTypeMismatch(
   source: string,
   fieldCelTypes: Readonly<Record<string, FieldCelType>>,
   scope: 'record' | 'flattened' = 'record',
   bareShadowed?: ReadonlySet<string>,
+  options: { readonly macroElements?: boolean } = {},
 ): {
   operator: string;
   operands: string;
@@ -1465,7 +1487,7 @@ export function firstTypeMismatch(
     const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots);
     const r = unsoundOverload(dateTextEnv);
     if (r && textOrBool(r)) return r[1] === DATE_TEXT_CEL_TYPE || r[3] === DATE_TEXT_CEL_TYPE ? m : r;
-    return keepUndeclared && comparesDateTextAgainstUndeclared(source, dateTextEnv) ? m : null;
+    return keepUndeclared && comparesDateTextAgainstUndeclared(source, dateTextEnv, options.macroElements ?? true) ? m : null;
   };
   try {
     const timestampTyped = unsoundOverload(buildTypedEnv(bareTypes, scope));
@@ -1527,7 +1549,9 @@ export function firstTypeMismatch(
     const r = rootTyped && textOrBool(rootTyped) ? confirmAgainstDateText(rootTyped, fieldCelTypes, memberRead) : null;
     const celType = r ? textOrBool(r) : null;
     if (!r || !celType) return null;
-    const read = offendingRecordRead(source, fieldCelTypes, celType, !memberRead);
+    // Either spelling is named, also where a member read opened the pass:
+    // `record['title'] > 5 && record.status == 'open'` names `record.title`.
+    const read = offendingRecordRead(source, fieldCelTypes, celType, true);
     return {
       operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`, celType, category: 'type-mismatch',
       field: read?.field ?? null,
