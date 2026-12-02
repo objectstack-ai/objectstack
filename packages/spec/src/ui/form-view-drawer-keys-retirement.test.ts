@@ -38,6 +38,27 @@
  *      `ui-form-view-modal-size-retired`.
  *   8. Tree-scoped absence, on the same walk.
  *
+ * ## `FormView.subforms` (#38140), retired at 19 — the same kit again
+ *
+ * `subforms` declared inline master-detail child tables on a form. Its readers
+ * were the console's record create and edit surfaces, which copied it from the
+ * object's internal form view; since #36425 those take a record's child tables
+ * from the object's field groups (`fieldGroups[].relatedList`), and the page a
+ * named or public form gets never read the key (ADR-0049 enforce-or-remove,
+ * maintainer ruling on the card: retire). It shares the doors, the block that
+ * keeps the prop and the tree walk, so its pins are the `subforms` describes
+ * of this file:
+ *   9. A `retiredKey()` tombstone refused with its prescription, which names
+ *      `fieldGroups[].relatedList`, at both form doors and `defineStack`.
+ *  10. The block that reads it keeps it: the React `ObjectForm` block's
+ *      overlay. The `object-form` page block never declared the key and still
+ *      refuses it; the page block for a master-detail form is
+ *      `object-master-detail-form`, with `details`.
+ *  11. One D2 conversion at 19, retired from the load path:
+ *      `form-view-subforms-removed`; its D3 entry is
+ *      `ui-form-view-subforms-retired`.
+ *  12. Tree-scoped absence, on the same walk.
+ *
  * On the assertion set: a schema refusal raises a `ZodError` whose issues carry
  * `code` and `path` but no ADR-0112 `status` (that envelope belongs to the
  * doors), so each schema refusal is pinned by the `path` and the
@@ -59,7 +80,7 @@ import { applyConversionsToStoredItem } from '../conversions/stored';
 import type { ConversionNotice } from '../conversions/types';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack } from '../stack.zod';
-import { ObjectFormPropsSchema } from './component.zod';
+import { ComponentPropsMap, ObjectFormPropsSchema } from './component.zod';
 import { REACT_BLOCKS, REACT_OVERLAY_SHADOWS } from './react-blocks';
 import { FormSchema, FormViewSchema, ViewItemSchema, ViewSchema } from './view.zod';
 import { FORM_ITEM_DOOR, RETIRED_VIEW_FORM_DOORS, expectRetiredViewFormDoorRefuses } from './retired-view-form-doors.testkit';
@@ -489,6 +510,254 @@ describe(`the D2 conversion ${MODAL_CONVERSION_ID}`, () => {
   });
 });
 
+// ─── `FormView.subforms` (#38140), retired at 19 ────────────────────────────
+
+const SUBFORMS_CONVERSION_ID = 'form-view-subforms-removed';
+const SUBFORMS_D3_ID = 'ui-form-view-subforms-retired';
+const SUBFORMS_FIRST_SENTENCE =
+  '`form.subforms` was removed in @objectstack/spec 19.0.0 (ADR-0049) — no renderer reads it: the page a '
+  + 'form opened by name or by a public link gets never drew a child table, and a record\'s New and Edit '
+  + 'forms take their child tables from the object, not from a form.';
+/** The mechanism the prescription names instead, as an author greps it. */
+const SUBFORMS_REPLACEMENT = '`fieldGroups[].relatedList`';
+const SUBFORMS_MIGRATE_SENTENCE = MODAL_MIGRATE_SENTENCE;
+/** Shapes the key accepted while it was declared, and two it never did: the tombstone refuses each alike. */
+const SUBFORMS_VALUES: readonly unknown[] = [
+  [{ childObject: 'crm_lead_line' }],
+  [{ childObject: 'crm_lead_line', relationshipField: 'lead', columns: [{ name: 'product' }], amountField: 'amount', totalField: 'total' }],
+  [{ childObject: 'crm_lead_line', title: 'Lines', addLabel: 'Add line', minRows: 1, maxRows: 20 }, { childObject: 'crm_lead_note' }],
+  [],
+  'crm_lead_line',
+  { childObject: 'crm_lead_line' },
+];
+
+describe('FormView.subforms — a tombstone at every form-view door', () => {
+  it.each(DOORS.map((d) => [d.name, d] as const))('%s refuses `subforms`, whatever it carries, with its prescription', (_, door) => {
+    for (const value of SUBFORMS_VALUES) {
+      const r = door.parse({ type: 'simple', sections: SECTIONS, subforms: value });
+      expect(r.success, JSON.stringify(value)).toBe(false);
+      const issues = payloadIssues(r, door);
+      // One issue, at the key: the tombstone never descends into an entry.
+      expect(issues, JSON.stringify(issues)).toHaveLength(1);
+      expect(issues[0]!.path).toEqual([...door.at, 'subforms']);
+      expect(issues[0]!.message.startsWith(SUBFORMS_FIRST_SENTENCE), issues[0]!.message).toBe(true);
+      // The house negative pin: the removal, then the mechanism that works.
+      expect(issues[0]!.message).toMatch(/subforms.*removed.*Delete the key.*relatedList/s);
+      expect(issues[0]!.message).toContain(SUBFORMS_REPLACEMENT);
+      expect(issues[0]!.message).toContain(SUBFORMS_MIGRATE_SENTENCE);
+    }
+  });
+
+  it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))('[ADR-0159 D7] %s refuses a form carrying `subforms` — at its own key, with the D7 prescription', (_, door) => {
+    for (const value of SUBFORMS_VALUES) expectRetiredViewFormDoorRefuses(door, { type: 'simple', sections: SECTIONS, subforms: value });
+  });
+
+  it.each(DOORS.map((d) => [d.name, d] as const))('CONTROL: %s still accepts the same form without the key', (_, door) => {
+    const r = door.parse({ type: 'simple', sections: SECTIONS, columns: 2 });
+    expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+  });
+
+  it('defineStack refuses it with the ADR-0112 envelope and the prescription', () => {
+    let refusal: unknown;
+    try {
+      defineStack({
+        forms: [
+          { name: 'crm_lead.form', object: 'crm_lead', sections: SECTIONS, subforms: [{ childObject: 'crm_lead_line' }] },
+          { name: 'crm_lead.quick', object: 'crm_lead', sections: SECTIONS, subforms: [] },
+        ],
+      } as never);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
+    const issues = (refusal as { issues: { path: PropertyKey[]; message: string }[] }).issues;
+    expect(issues.map((i) => i.path.join('.')).sort()).toEqual([
+      'forms.0.subforms',
+      'forms.1.subforms',
+    ]);
+    for (const issue of issues) {
+      expect(issue.message.startsWith(SUBFORMS_FIRST_SENTENCE), issue.message).toBe(true);
+    }
+  });
+
+  it('the replacement the prescription names is a key the object accepts, and the stack builds with it', () => {
+    // Following the prescription: no `subforms` on the form, the child table
+    // placed by a field group of the parent object.
+    expect(() => defineStack({
+      objects: [
+        {
+          name: 'crm_lead',
+          label: 'Lead',
+          fields: { name: { type: 'text' } },
+          fieldGroups: [{ key: 'main', label: 'Main' }, { key: 'lines', label: 'Lines', relatedList: 'crm_lead_line' }],
+        },
+        {
+          name: 'crm_lead_line',
+          label: 'Lead Line',
+          fields: { lead: { type: 'master_detail', reference: 'crm_lead' }, product: { type: 'text' } },
+        },
+      ],
+      forms: [{ name: 'crm_lead.form', object: 'crm_lead', sections: SECTIONS }],
+    } as never)).not.toThrow();
+  });
+
+  it('is registered in RETIRED_KEYS_BY_MAJOR[19] under both exact def keys', () => {
+    expect(RETIRED_KEYS_BY_MAJOR[19]).toEqual(expect.arrayContaining(['ui/FormView:subforms', 'ui/Form:subforms']));
+  });
+
+  it('fails tsc at the authoring site: the tombstone admits only absence', () => {
+    const form: z.input<typeof FormViewSchema> = {
+      sections: SECTIONS,
+      // @ts-expect-error — `subforms` is a `retiredKey()` tombstone, typed `never`.
+      subforms: [{ childObject: 'crm_lead_line' }],
+    };
+    const item: z.input<typeof FormSchema> = {
+      name: 'crm_lead.intake',
+      object: 'crm_lead',
+      sections: SECTIONS,
+      // @ts-expect-error — the `form` item takes the same tombstone by reference.
+      subforms: [{ childObject: 'crm_lead_line' }],
+    };
+    expect(FormViewSchema.safeParse(form).success).toBe(false);
+    expect(FormSchema.safeParse(item).success).toBe(false);
+  });
+});
+
+describe('the block that reads `subforms` keeps it', () => {
+  const objectForm = REACT_BLOCKS.find((b) => b.tag === 'ObjectForm')!;
+
+  it('<ObjectForm> publishes it from its overlay, no longer from the form view schema', () => {
+    const prop = objectForm.interactions.find((i) => i.name === 'subforms');
+    expect(prop).toBeDefined();
+    expect(prop!.kind).toBe('binding');
+    // The overlay is the one place an entry's keys are published now: each key
+    // objectui's `ObjectFormSchema.subforms` entry declares is named in the type.
+    for (const key of ['childObject', 'relationshipField', 'columns', 'amountField', 'totalField', 'title', 'addLabel', 'minRows', 'maxRows']) {
+      expect(prop!.type, key).toContain(key);
+    }
+    expect(prop!.type.endsWith('[]')).toBe(true);
+    expect(prop!.description).toContain('master-detail');
+    expect(objectForm.dataProps).not.toContain('subforms');
+    // The collision with the tombstone's name is ledgered, not accidental.
+    expect(REACT_OVERLAY_SHADOWS.ObjectForm).toContain('subforms');
+  });
+
+  it('the `object-form` page block never declared it, and still refuses it', () => {
+    const r = ObjectFormPropsSchema.safeParse({ objectName: 'crm_lead', subforms: [{ childObject: 'crm_lead_line' }] });
+    expect(r.success).toBe(false);
+    expect(r.error!.issues.some((i) => i.code === 'unrecognized_keys')).toBe(true);
+  });
+
+  it('CONTROL: the master-detail page block still takes its child collections as `details`', () => {
+    const r = ComponentPropsMap['object-master-detail-form'].safeParse({
+      objectName: 'crm_lead',
+      details: [{ childObject: 'crm_lead_line', relationshipField: 'lead', columns: [{ name: 'product' }] }],
+    });
+    expect(r.success, JSON.stringify(r.error?.issues)).toBe(true);
+  });
+});
+
+describe(`the D2 conversion ${SUBFORMS_CONVERSION_ID}`, () => {
+  const oursSubforms = (n: ConversionNotice) => n.conversionId === SUBFORMS_CONVERSION_ID;
+  const LINES = [{ childObject: 'crm_lead_line', columns: [{ name: 'product' }] }];
+
+  it('a STORED view container replays without the key, each form it holds judged on its own', () => {
+    const row = {
+      object: 'crm_lead',
+      form: { sections: SECTIONS, columns: 2 },
+      formViews: {
+        quick: { sections: SECTIONS, columns: 2, subforms: LINES },
+      },
+    };
+    const notices: ConversionNotice[] = [];
+    const out = applyConversionsToStoredItem('view', row, { onNotice: (n) => notices.push(n) }) as typeof row;
+    // One notice per KEY, whatever the list holds.
+    expect(notices.filter(oursSubforms).map(brief)).toEqual([
+      { conversionId: SUBFORMS_CONVERSION_ID, path: 'views[0].formViews.quick.subforms', from: 'subforms', to: '(removed)' },
+    ]);
+    expect(out.formViews.quick).not.toHaveProperty('subforms');
+    expect(out.formViews.quick.columns).toBe(2);
+    // [ADR-0159 D7] The replayed row still holds a view-held form, which the 19 door refuses.
+    expect(ViewSchema.safeParse(out).success).toBe(false);
+    // A form without the key is the author's and is never touched.
+    expect(out.form).toBe(row.form);
+    // Copy-on-write: the stored row is not mutated.
+    expect(row.formViews.quick).toHaveProperty('subforms', LINES);
+  });
+
+  it('a STORED form view item record converts its `config`', () => {
+    const row = { name: 'crm_lead.peek', object: 'crm_lead', viewKind: 'form', config: { sections: SECTIONS, subforms: LINES } };
+    const notices: ConversionNotice[] = [];
+    const out = applyConversionsToStoredItem('view', row, { onNotice: (n) => notices.push(n) }) as typeof row;
+    expect(notices.filter(oursSubforms).map((n) => n.path)).toEqual(['views[0].config.subforms']);
+    expect(out.config).toEqual({ sections: SECTIONS });
+    expect(ViewItemSchema.safeParse(out).success).toBe(false);
+  });
+
+  it('a STORED `form` item converts its top-level body to one the strict door accepts', () => {
+    const row = { name: 'crm_lead.intake', object: 'crm_lead', sections: SECTIONS, subforms: LINES };
+    expect(FormSchema.safeParse(row).success).toBe(false);
+    const notices: ConversionNotice[] = [];
+    const out = applyConversionsToStoredItem('form', row, { onNotice: (n) => notices.push(n) }) as typeof row;
+    expect(notices.filter(oursSubforms).map((n) => n.path)).toEqual(['forms[0].subforms']);
+    expect(out).toEqual({ name: 'crm_lead.intake', object: 'crm_lead', sections: SECTIONS });
+    expect(FormSchema.safeParse(out).success).toBe(true);
+  });
+
+  it('never touches a page block: the master-detail block keeps `details`', () => {
+    const input = {
+      pages: [{
+        name: 'desk',
+        regions: [{
+          name: 'main',
+          components: [{ type: 'object-master-detail-form', properties: { objectName: 'o', details: [{ childObject: 'o_line' }] } }],
+        }],
+      }],
+    };
+    const { stack, notices } = collectConversionNotices(input, { includeRetired: true });
+    expect(notices.filter(oursSubforms)).toEqual([]);
+    expect(stack).toEqual(input);
+  });
+
+  it('is idempotent by construction: a second replay converts nothing', () => {
+    const { stack } = collectConversionNotices(
+      { forms: [{ name: 'o.intake', object: 'o', sections: SECTIONS, subforms: LINES }] },
+      { includeRetired: true },
+    );
+    const replay = collectConversionNotices(stack, { includeRetired: true });
+    expect(replay.notices.filter(oursSubforms)).toEqual([]);
+    expect(replay.stack).toBe(stack);
+  });
+
+  it('is retired from the load path — the authoring funnel rewrites no live source', () => {
+    const input = { forms: [{ name: 'o.intake', object: 'o', sections: SECTIONS, subforms: LINES }] };
+    const { stack, notices } = collectConversionNotices(input);
+    expect(notices.filter(oursSubforms)).toEqual([]);
+    expect(stack).toEqual(input);
+  });
+
+  it('is wired into the step-19 chain as a retired entry stamped after 18.6.0, applied after the move to `forms[]`', () => {
+    const ids = MIGRATIONS_BY_MAJOR[19]!.conversionIds;
+    expect(ids).toContain(SUBFORMS_CONVERSION_ID);
+    // After the move, so over sources its notice names the `forms[]` address.
+    expect(ids.indexOf(SUBFORMS_CONVERSION_ID)).toBeGreaterThan(ids.indexOf('view-forms-to-form-items'));
+    const conversion = ALL_CONVERSIONS.find((c) => c.id === SUBFORMS_CONVERSION_ID);
+    expect(conversion).toBeDefined();
+    expect(conversion!.toMajor).toBe(19);
+    expect(conversion!.retiredFromLoadPath).toBe(true);
+    expect(conversion!.retiredAfter).toBe('18.6.0');
+  });
+
+  it(`carries the D3 entry ${SUBFORMS_D3_ID}, naming its D2 conversion and the replacement`, () => {
+    const entries = MIGRATIONS_BY_MAJOR[19]!.semantic.filter((s) => s.id === SUBFORMS_D3_ID);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]!.reason).toContain(`\`${SUBFORMS_CONVERSION_ID}\``);
+    expect(entries[0]!.replacement).toContain('`relatedList`');
+    expect(entries[0]!.conversionIds).toEqual([SUBFORMS_CONVERSION_ID]);
+    expect(entries[0]!.acceptanceCriteria.length).toBeGreaterThan(0);
+  });
+});
+
 // ─── Tree-scoped absence, inside the radius the package already declares ───
 //
 // `tsc` sweeps the TYPED authoring sites; this walk covers every text file
@@ -503,7 +772,10 @@ describe(`the D2 conversion ${MODAL_CONVERSION_ID}`, () => {
 // no shape here matches; a form assembled by spread or a computed key, a
 // ViewItem form record's `config`, YAML, and the console under `ui/` (outside
 // this radius) are outside what this walk sees. One pass over the tree
-// serves both retirements: the drawer keys and `modalSize`.
+// serves every retirement of this file: the drawer keys, `modalSize` and
+// ([#38140]) `subforms`. `subforms` is judged at one more place, the one a form
+// is authored at since protocol 19: an object literal that is an element of a
+// `forms: [ … ]` array.
 describe('tree-scoped absence: no form view inside the declared radius still authors a retired key', () => {
   const SPEC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
   const REPO_ROOT = path.resolve(SPEC_ROOT, '../..');
@@ -518,6 +790,7 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
   const keyAuthored = (...names: string[]) => new RegExp(`(?:^|[\\s,{])["']?(?:${names.join('|')})["']?\\s*:`);
   const DRAWER_KEY = keyAuthored('drawerSide', 'drawerWidth');
   const MODAL_KEY = keyAuthored('modalSize');
+  const SUBFORMS_KEY = keyAuthored('subforms');
 
   /** The text of each `{ … }` literal at `depth` inside the literal opened at `start`. */
   const topLevelText = (text: string, start: number, depth: number): string[] => {
@@ -554,6 +827,47 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
   const judge = judgeFor(DRAWER_KEY);
   const judgeModal = judgeFor(MODAL_KEY);
 
+  /** The own top-level text of each `{ … }` element of the array literal opened at `start`. */
+  const arrayElementText = (text: string, start: number): string[] => {
+    const out: string[] = [];
+    let brackets = 0;
+    let braces = 0;
+    let cur = '';
+    for (let i = start; i < text.length; i += 1) {
+      const ch = text[i];
+      if (ch === '[') {
+        if (braces === 0) brackets += 1;
+      } else if (ch === ']') {
+        if (braces === 0) {
+          brackets -= 1;
+          if (brackets === 0) break;
+        }
+      } else if (ch === '{') {
+        braces += 1;
+        if (braces === 1 && brackets === 1) cur = '';
+      } else if (ch === '}') {
+        if (braces === 1 && brackets === 1) out.push(cur);
+        braces -= 1;
+      } else if (braces === 1 && brackets === 1) cur += ch;
+    }
+    return out;
+  };
+
+  /**
+   * [#38140] `subforms` on a form: the three literals above, and an element of
+   * a `forms: [ … ]` array — the door a form is authored at since protocol 19.
+   */
+  const judgeFormLiteralSubforms = judgeFor(SUBFORMS_KEY);
+  const judgeSubforms = (raw: string): boolean => {
+    if (judgeFormLiteralSubforms(raw)) return true;
+    const text = raw.replace(/`[^`\n]*`/g, '');
+    const opener = /["']?\bforms["']?\s*:\s*\[/g;
+    for (let m = opener.exec(text); m; m = opener.exec(text)) {
+      if (arrayElementText(text, m.index + m[0].length - 1).some((t) => SUBFORMS_KEY.test(t))) return true;
+    }
+    return false;
+  };
+
   /**
    * Structural exclusions — the retirement kit, each with its reason. ⛔ NOT an
    * allowlist file (`spec-property-retirement` §4): every entry's JOB is to
@@ -569,6 +883,23 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
     // Release-owned prose records the removal; never edited by a code PR.
     'content/docs/releases/',
   ];
+  /**
+   * [#38140] Excluded from the `subforms` judgement ONLY, each with its reason;
+   * the drawer and `modalSize` judgements still read these files. Every entry
+   * spells `subforms` under a `form` key that is no form of this schema.
+   */
+  const SUBFORMS_EXCLUDED = new Set([
+    // The objectui `object-view` node (`@object-ui/types` `ObjectViewSchema`):
+    // its `form` sub-config is the node's own, forwarded key by key to the
+    // `ObjectForm` block, whose `subforms` prop is live (`react-blocks.ts`).
+    'content/docs/frontend/plugins/plugin-view.mdx',
+    // Witnesses of two readers that walk RAW, unparsed input by key name and
+    // still read a pre-19 `subforms`: the field-consumer lint and the doctor's
+    // unused-object pass. Each test hands its reader that shape directly and
+    // never through this schema; over a parsed stack neither arm is reachable.
+    'packages/lint/src/validate-field-consumers.test.ts',
+    'packages/cli/test/doctor-refs.test.ts',
+  ]);
   const TSUP_BUNDLED_CONFIG = /\.bundled_[^./]+\.mjs$/;
 
   const readIfPresent = (full: string): string | undefined => {
@@ -610,12 +941,34 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
     expect(judgeModal('a form once wrote `form: { modalSize: "lg" }`.')).toBe(false);
   });
 
-  /** One pass over the declared radius, judged for both retirements. */
-  type Walk = { visited: number; mentioning: number; drawer: string[]; modal: string[] };
+  it('the `subforms` matcher recognises an authoring and ignores its neighbours (anti-vacuity)', () => {
+    expect(judgeSubforms("form: { type: 'simple', subforms: [{ childObject: 'task_line' }], sections: [] },")).toBe(true);
+    expect(judgeSubforms("formViews: { quick: { columns: 2, subforms: [{ childObject: 'task_line' }] } },")).toBe(true);
+    expect(judgeSubforms('{ "formViews": {\n  "quick": { "subforms": [] }\n} }')).toBe(true);
+    expect(judgeSubforms("Prose.\n\n```ts\nform: { subforms: [{ childObject: 'task_line' }] }\n```\n")).toBe(true);
+    expect(judgeSubforms("defineForm({ name: 'task.intake', object: 'task', subforms: [{ childObject: 'task_line' }] })")).toBe(true);
+    // The door a form is authored at since protocol 19: an element of `forms: [ … ]`, on any line.
+    expect(judgeSubforms("forms: [{ name: 'task.intake', object: 'task', subforms: [{ childObject: 'task_line' }] }],")).toBe(true);
+    expect(judgeSubforms("forms: [\n  { name: 'task.plain', object: 'task' },\n  {\n    name: 'task.intake',\n    sections: [{ fields: ['a'] }],\n    subforms: [],\n  },\n],")).toBe(true);
+    expect(judgeSubforms('{ "forms": [ { "name": "task.intake", "subforms": [] } ] }')).toBe(true);
+    // Neighbours that must NOT match: the block that keeps the prop, the page
+    // block's `details`, deeper nesting, and a form that authors none.
+    expect(judgeSubforms("<ObjectForm objectName=\"task\" subforms={[{ childObject: 'task_line' }]} />")).toBe(false);
+    expect(judgeSubforms("properties: { objectName: 'task', details: [{ childObject: 'task_line' }] },")).toBe(false);
+    expect(judgeSubforms("form: { columns: 2, sections: [{ label: 'A', fields: [] }] },")).toBe(false);
+    expect(judgeSubforms("form: { sections: [{ props: { subforms: [] } }] }")).toBe(false);
+    expect(judgeSubforms("forms: [{ name: 'task.intake', object: 'task', sections: [{ props: { subforms: [] } }] }],")).toBe(false);
+    expect(judgeSubforms("forms: [{ name: 'task.intake', object: 'task', columns: 2 }], subforms: [],")).toBe(false);
+    expect(judgeSubforms("formViews: { quick: { modalSize: 'lg' } },")).toBe(false);
+    expect(judgeSubforms('a form once wrote `form: { subforms: [] }`.')).toBe(false);
+  });
+
+  /** One pass over the declared radius, judged for every retirement of this file. */
+  type Walk = { visited: number; mentioning: number; drawer: string[]; modal: string[]; subforms: string[] };
   let walked: Walk | undefined;
   const walkOnce = (): Walk => {
     if (walked) return walked;
-    const walk: Walk = { visited: 0, mentioning: 0, drawer: [], modal: [] };
+    const walk: Walk = { visited: 0, mentioning: 0, drawer: [], modal: [], subforms: [] };
     const skipDir = (name: string) => SKIPPED_DIRS.has(name) || name.startsWith('.');
     for (const root of WALK_ROOTS) {
       for (const full of listRepoWalkFiles(path.join(REPO_ROOT, root), { skipDir })) {
@@ -635,6 +988,7 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
         if (/["']?\bformViews["']?\s*:\s*\{/.test(text)) walk.mentioning += 1;
         if (judge(text)) walk.drawer.push(rel);
         if (judgeModal(text)) walk.modal.push(rel);
+        if (!SUBFORMS_EXCLUDED.has(rel) && judgeSubforms(text)) walk.subforms.push(rel);
       }
     }
     walked = walk;
@@ -655,5 +1009,18 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
     expect(walk.visited).toBeGreaterThan(1000);
     expect(walk.mentioning).toBeGreaterThan(0);
     expect(walk.modal, 'a form view authoring `modalSize` means the retirement is being undone').toEqual([]);
+  });
+
+  it('no form authoring `subforms` survives inside the declared radius', () => {
+    const walk = walkOnce();
+    expect(walk.visited).toBeGreaterThan(1000);
+    expect(walk.mentioning).toBeGreaterThan(0);
+    expect(walk.subforms, 'a form authoring `subforms` means the retirement is being undone').toEqual([]);
+    // Every exclusion still earns its place: a file that stopped spelling the
+    // key (or moved) must leave the list, so the list cannot rot into a blind spot.
+    for (const rel of SUBFORMS_EXCLUDED) {
+      const text = readIfPresent(path.join(REPO_ROOT, rel));
+      expect(text === undefined ? false : judgeSubforms(text), `${rel} no longer authors \`subforms\`: drop its exclusion`).toBe(true);
+    }
   });
 });
