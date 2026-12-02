@@ -642,6 +642,14 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    Fix each refusal with its line in [需手动处理](#action-required) or
    [自动迁移](#migrated-for-you). The command flow is the loop in
    [Upgrading](/docs/upgrading#the-loop).
+
+   A project that commits `access-matrix.json` meets one more gate here. The
+   protocol-19 edits add `viewAllFields: true` beside every View All and
+   Modify All entry. That moves the matrix, so `os build` stops on
+   "Access matrix drift" (`os validate` does not run this gate). Run
+   `os build --update-access-matrix`, then review and commit the matrix diff:
+   its diff is the review of who can do what. On `main`, `os migrate meta`
+   lists this drift and prints the same step.
 5. **Remove overrides of the retired translation keys.** An i18next resource
    or Studio catalogue that overrides one of the 67 keys in
    [#37230](https://github.com/objectstack-ai/objectstack/pull/37230) is never
