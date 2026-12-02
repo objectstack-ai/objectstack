@@ -55,6 +55,15 @@
  * entitlement dialog, `apiActionFailureMessage` and `refreshAfter` — and the
  * raw answer is handed back here for that. A 2xx is read once, here, for both
  * hosts ({@link readApiActionDoorSuccess}).
+ *
+ * ## A file answer is saved, not read (objectstack#38894, ruling A)
+ *
+ * The door relays a target's `2xx` answer that carries
+ * `Content-Disposition: attachment` byte for byte (a print route's PDF, an
+ * export), and refuses every other non-JSON `2xx` as its own `502`. So a door
+ * answer that is an attachment is saved as a download
+ * ({@link saveAttachmentAnswer}) and reads as a success with no data; the
+ * direct fetch saves a target's own attachment answer the same way.
  */
 
 import { createServerActionHandler, interpretActionResponse } from '@object-ui/core';
@@ -145,16 +154,132 @@ export interface ApiActionDoorInput {
   params: Record<string, unknown>;
 }
 
+/** The file a door or target answer was saved as. */
+export interface SavedAttachment {
+  filename: string;
+  size: number;
+}
+
 /** The door's answer, raw, or the dispatcher's own result when none arrived. */
 export type ApiActionDoorExchange =
-  | { answered: true; res: { ok: boolean; status: number }; json: unknown }
+  | { answered: true; res: { ok: boolean; status: number }; json: unknown; download?: SavedAttachment }
   | { answered: false; result: ActionResult };
+
+/**
+ * The slice of an answer the attachment reader uses: a WHATWG `Response`.
+ * Both members are optional so a transport stand-in that has neither reads
+ * as a JSON answer, as before.
+ */
+interface AttachmentReadable {
+  ok: boolean;
+  status: number;
+  headers?: { get(name: string): string | null };
+  blob?: () => Promise<Blob>;
+}
+
+/**
+ * `true` for a `2xx` answer whose `Content-Disposition` type is `attachment`
+ * (RFC 6266: the token before the first `;`, case-insensitive).
+ */
+export function isAttachmentAnswer(res: AttachmentReadable): boolean {
+  if (!res.ok || typeof res.headers?.get !== 'function' || typeof res.blob !== 'function') return false;
+  const disposition = res.headers.get('content-disposition');
+  return typeof disposition === 'string' && disposition.split(';', 1)[0].trim().toLowerCase() === 'attachment';
+}
+
+/**
+ * `true` for the door's `2xx` answer that is a relayed file: an attachment,
+ * or, when the browser cannot read `Content-Disposition` (a cross-origin
+ * console whose server does not expose it), a body whose `Content-Type` is not
+ * JSON — the door answers nothing else that way.
+ */
+function isDoorFileAnswer(res: AttachmentReadable): boolean {
+  if (isAttachmentAnswer(res)) return true;
+  if (!res.ok || typeof res.headers?.get !== 'function' || typeof res.blob !== 'function') return false;
+  const type = res.headers.get('content-type');
+  if (typeof type !== 'string' || type.trim() === '') return false;
+  const media = type.split(';', 1)[0].trim().toLowerCase();
+  return media !== 'application/json' && !media.endsWith('+json');
+}
+
+const FALLBACK_FILENAME = 'download';
+
+/** A filename safe to hand the browser: no path separator, no control character. */
+function safeFilename(name: string): string {
+  const cleaned = Array.from(name.replace(/[\\/]/g, '_'))
+    .filter((char) => {
+      const code = char.codePointAt(0) ?? 0;
+      return code > 0x1f && code !== 0x7f;
+    })
+    .join('')
+    .trim();
+  return cleaned === '' ? FALLBACK_FILENAME : cleaned;
+}
+
+/**
+ * The filename a `Content-Disposition` value names: its RFC 5987
+ * `filename*` (`charset'language'percent-encoded`, UTF-8 decoded), else its
+ * plain `filename` (quoted or a token), else `download`.
+ */
+export function attachmentFilename(disposition: string | null | undefined): string {
+  if (typeof disposition !== 'string') return FALLBACK_FILENAME;
+  const extended = /(?:^|;)\s*filename\*\s*=\s*("?)([^";]*)\1/i.exec(disposition);
+  if (extended) {
+    const parts = extended[2].trim().split("'");
+    if (parts.length === 3) {
+      try {
+        const decoded = decodeURIComponent(parts[2]);
+        if (decoded.trim() !== '') return safeFilename(decoded);
+      } catch {
+        // A malformed escape: fall back to the plain parameter.
+      }
+    }
+  }
+  const plain = /(?:^|;)\s*filename\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;]*))/i.exec(disposition);
+  if (plain) {
+    const value = plain[1] !== undefined ? plain[1].replace(/\\(.)/g, '$1') : (plain[2] ?? '').trim();
+    if (value.trim() !== '') return safeFilename(value);
+  }
+  return FALLBACK_FILENAME;
+}
+
+/**
+ * Save an attachment answer as a download: its body as a `Blob`, an object
+ * URL for it, an anchor whose `download` names the file
+ * ({@link attachmentFilename}), clicked, then the URL revoked.
+ */
+export async function saveAttachmentAnswer(res: AttachmentReadable): Promise<SavedAttachment> {
+  const blob = await res.blob!();
+  const filename = attachmentFilename(res.headers?.get('content-disposition'));
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noopener';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  try {
+    anchor.click();
+  } finally {
+    anchor.remove();
+    // After the click has handed the URL to the download, never before it.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+  return { filename, size: blob.size };
+}
 
 /** Send a declared same-origin api click through the action door. */
 export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promise<ApiActionDoorExchange> {
-  let answered: { res: { ok: boolean; status: number }; json: unknown } | undefined;
+  let answered: { res: { ok: boolean; status: number }; json: unknown; download?: SavedAttachment } | undefined;
   const keepAnswer: ServerActionFetch = async (url, init) => {
-    const res = await input.fetch(url, init);
+    const res: AttachmentReadable & { json(): Promise<any> } = await input.fetch(url, init);
+    // A relayed file is saved and reads as a success with no data: its body
+    // is bytes, never handed to the JSON reader.
+    if (isDoorFileAnswer(res)) {
+      const download = await saveAttachmentAnswer(res);
+      answered = { res: { ok: res.ok, status: res.status }, json: null, download };
+      return { ok: res.ok, status: res.status, json: async () => null };
+    }
     const json = await res.json().catch(() => null);
     answered = { res: { ok: res.ok, status: res.status }, json };
     return { ok: res.ok, status: res.status, json: async () => json };
@@ -182,6 +307,8 @@ export function readApiActionDoorSuccess(
   answer: { res: { ok: boolean; status: number }; json: unknown },
   label: string,
 ): { ok: true; data: unknown } | { ok: false; error: string } {
+  // objectstack#38894 — a saved file is the success, with no data to read.
+  if ((answer as { download?: SavedAttachment }).download && answer.res.ok) return { ok: true, data: undefined };
   const outcome = interpretActionResponse(answer.res, answer.json, label);
   return outcome.ok ? { ok: true, data: outcome.envelope } : { ok: false, error: outcome.error ?? `${label} failed` };
 }

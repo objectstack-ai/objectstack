@@ -360,3 +360,109 @@ describe('objectstack#34706 — the invitation inbox accept, refused for an unve
     expect(out).toEqual({ success: false, error: 'You are not the recipient of the invitation' });
   });
 });
+
+describe('objectstack#38894 — a file answer is saved as a download, a JSON answer reads as before', () => {
+  const PRINT = { name: 'print_invoice', label: 'Generate PDF', type: 'api', target: '/api/v1/print/records', refreshAfter: true };
+  const PRINT_OBJECTS = [{ name: 'showcase_invoice', actions: [PRINT] }];
+  const PDF = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff]);
+
+  let created: Blob[];
+  let revoked: string[];
+  let clicked: Array<{ href: string; download: string }>;
+  beforeEach(() => {
+    created = [];
+    revoked = [];
+    clicked = [];
+    (URL as any).createObjectURL = vi.fn((blob: Blob) => {
+      created.push(blob);
+      return `blob:test/${created.length}`;
+    });
+    (URL as any).revokeObjectURL = vi.fn((url: string) => { revoked.push(url); });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push({ href: this.getAttribute('href') ?? '', download: this.download });
+    });
+  });
+
+  const fileAnswer = (headers: Record<string, string>, status = 200) =>
+    authFetchSpy.mockResolvedValue(new Response(PDF, { status, headers }));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it('the door\'s relayed attachment is saved under its RFC 5987 name, the URL revoked, and the click succeeds', async () => {
+    fileAnswer({
+      'content-type': 'application/pdf',
+      'content-disposition': 'attachment; filename="invoice.pdf"; filename*=UTF-8\'\'%E5%8F%91%E7%A5%A8%20INV-1.pdf',
+    });
+    const { result, onRefresh } = mount('showcase_invoice', PRINT_OBJECTS);
+
+    const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+    await settle();
+
+    expect(sent().url.endsWith(`${DOOR}showcase_invoice/print_invoice`)).toBe(true);
+    expect(clicked).toEqual([{ href: 'blob:test/1', download: '发票 INV-1.pdf' }]);
+    expect(new Uint8Array(await created[0].arrayBuffer())).toEqual(PDF);
+    expect(revoked).toEqual(['blob:test/1']);
+    expect(document.querySelector('a[download]')).toBeNull();
+    expect(out).toEqual({ success: true, data: undefined, reload: true });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the plain `filename`, and to `download` when the header names none', async () => {
+    fileAnswer({ 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="a\\"b/c.pdf"' });
+    const first = mount('showcase_invoice', PRINT_OBJECTS);
+    await click(first.result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+
+    authFetchSpy.mockReset();
+    fileAnswer({ 'content-type': 'application/pdf', 'content-disposition': 'attachment' });
+    const second = mount('showcase_invoice', PRINT_OBJECTS);
+    await click(second.result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+
+    expect(clicked.map((c) => c.download)).toEqual(['a"b_c.pdf', 'download']);
+  });
+
+  it('a door answer whose disposition the browser cannot read (cross-origin) is still the relayed file when it is not JSON', async () => {
+    fileAnswer({ 'content-type': 'application/pdf' });
+    const { result } = mount('showcase_invoice', PRINT_OBJECTS);
+
+    const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+
+    expect(clicked).toEqual([{ href: 'blob:test/1', download: 'download' }]);
+    expect(out.success).toBe(true);
+  });
+
+  it('a JSON door answer is read as before: its data, no download', async () => {
+    authFetchSpy.mockResolvedValue(new Response(JSON.stringify({ success: true, data: { printed: true } }), {
+      status: 200, headers: { 'content-type': 'application/json; charset=UTF-8' },
+    }));
+    const { result } = mount('showcase_invoice', PRINT_OBJECTS);
+
+    const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+
+    expect(out).toEqual({ success: true, data: { printed: true }, reload: true });
+    expect(clicked).toEqual([]);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('a door refusal is never saved, whatever its headers say', async () => {
+    authFetchSpy.mockResolvedValue(new Response(JSON.stringify({ success: false, error: { code: 'EXTERNAL_SERVICE_ERROR', message: 'not JSON' } }), {
+      status: 502, headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="x.pdf"' },
+    }));
+    const { result } = mount('showcase_invoice', PRINT_OBJECTS);
+
+    const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+
+    expect(out.success).toBe(false);
+    expect(clicked).toEqual([]);
+  });
+
+  it('the direct fetch (a click that names no declared action) saves a target\'s attachment instead of reporting an empty success', async () => {
+    fileAnswer({ 'content-type': 'application/pdf', 'content-disposition': "attachment; filename*=utf-8'en'report%20Q1.pdf" });
+    const { result, onRefresh } = mount('showcase_invoice', []);
+
+    const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+
+    expect(sent().url).toBe('/api/v1/print/records');
+    expect(clicked).toEqual([{ href: 'blob:test/1', download: 'report Q1.pdf' }]);
+    expect(out).toEqual({ success: true, reload: true });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});
