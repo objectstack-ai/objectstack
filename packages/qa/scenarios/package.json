@@ -83,7 +83,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "vitest": "^4.1.11"
   },
   "keywords": [

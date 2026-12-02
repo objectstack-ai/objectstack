@@ -44,7 +44,7 @@
     "@objectstack/service-analytics": "workspace:*",
     "@objectstack/service-knowledge": "workspace:*",
     "@objectstack/service-record-context": "workspace:*",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "typescript": "^6.0.3",
     "unpdf": "1.9.1",
     "vitest": "^4.1.11"

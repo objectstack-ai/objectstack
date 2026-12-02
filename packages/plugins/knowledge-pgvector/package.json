@@ -35,7 +35,7 @@
     "@objectstack/driver-sql": "workspace:*",
     "@objectstack/objectql": "workspace:*",
     "@objectstack/service-knowledge": "workspace:*",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.15.6",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

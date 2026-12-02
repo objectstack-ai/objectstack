@@ -49,8 +49,8 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
-    "fast-check": "^4.10.2",
+    "@types/node": "^26.6.11",
+    "fast-check": "^4.11.0",
     "tsup": "^8.5.1",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11"

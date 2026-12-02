@@ -74,7 +74,7 @@
     "@objectstack/service-cluster": "workspace:*",
     "@objectstack/service-cluster-redis": "workspace:*",
     "@objectstack/service-settings": "workspace:*",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "ioredis-mock": "^8.13.1",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

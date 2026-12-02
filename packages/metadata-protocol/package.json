@@ -50,7 +50,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "@types/pg": "^8.15.6",
     "mysql2": "^3.24.6",
     "pg": "^8.23.1",

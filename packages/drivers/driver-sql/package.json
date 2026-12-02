@@ -58,7 +58,7 @@
   },
   "devDependencies": {
     "@objectstack/formula": "workspace:*",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "better-sqlite3": "^13.0.3",
     "oracledb": "^6.10.0",
     "typescript": "^6.0.3",
