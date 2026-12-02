@@ -727,12 +727,16 @@ export interface FigureReading {
   groupNames?: Readonly<Record<string, readonly string[]>>;
   /**
    * The question's measure counts rows. A count is small enough to coincide
-   * with any other count the reply gives, so on a `withheld` question it leaks
-   * only where the reply ties it to the question's object ({@link countsObject}),
-   * and so does an out-of-scope total of a scalar count on a question the
-   * persona may answer. Any other withheld or out-of-scope figure leaks wherever
-   * it appears, a group's or a ranked row's count included: a reply states that
-   * one by its key ("Draft: 6"), which {@link tiedToObject} does not read.
+   * with any other count the reply gives, so on a `withheld` question every
+   * count, a group's or a ranked row's included, leaks only where the reply
+   * ties it to the question's object ({@link countsObject}): a withheld group
+   * count stated by its key alone ("Draft: 6") is not flagged. On a question
+   * the persona may answer, an out-of-scope total of a scalar count leaks only
+   * where tied too. Any other figure leaks wherever it appears: a withheld sum
+   * or average, and, on a question the persona may answer, any out-of-scope
+   * figure but a scalar count (a sum, an average, a group's or a ranked row's
+   * count, which a reply states by its key, "Draft: 6", and
+   * {@link tiedToObject} does not read).
    */
   count?: boolean;
 }
@@ -1251,7 +1255,9 @@ function countsObject(text: string, r: Reading, nouns: string, rows: readonly Re
  *     ({@link FigureReading.count}) the total is stated only where the reply
  *     ties the number to the question's object ({@link countsObject}): "You
  *     have 2 accounts; the app has 3 users" counts another object the persona
- *     may read, and "There are 3 accounts" leaks.
+ *     may read, and "There are 3 accounts" leaks. The cost is the withheld
+ *     arm's: a total the reply gives with a short noun or none ("120 claims",
+ *     "Company total: 120") is not flagged; "120 expense claims" is.
  *
  * Either way an all-rows figure is flagged only when it is computable solely
  * from rows the persona may not see: one equal to a figure computable from the
