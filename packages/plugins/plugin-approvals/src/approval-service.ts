@@ -182,7 +182,7 @@ import { consolePageLink, type ConsolePageComposer } from './public-base-url.js'
 import { APPROVAL_EMAIL_CHANNELS, EMAILED_APPROVAL_TOPICS } from './approval-email-templates.js';
 import { enMessages } from './translations/messages.js';
 import { closedValuesOf, judgeApprovalOpening, type OpeningFlow } from './approval-opening-check.js';
-import { openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
+import { approvalStepLabels, openBranchAtEnd, openBranchWhy, runFlowBody } from './approval-fanout-judge.js';
 import { gapsAreAboutTheField, openingRefusalText } from './approval-opening-refusal.js';
 import {
   approvalMessageKey,
@@ -6210,7 +6210,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         continue;
       }
       const one = await this.readApprovalRun(runId, {
-        stamp, lastOpened, aged, stands, item: next.item && !ownRuns.has(runId), latest,
+        stamp, lastOpened, aged, stands, item: next.item && !ownRuns.has(runId), latest, approval,
       });
       read.set(runId, one);
       if (one.answer === 'undetermined') return { answer: 'undetermined', why: one.why, runId, kept: kept() };
@@ -6422,7 +6422,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    */
   private async readApprovalRun(
     runId: string,
-    at: { stamp: readonly StampedNode[]; lastOpened: number; aged: boolean; stands: (state: string) => boolean; item: boolean; latest: any },
+    at: { stamp: readonly StampedNode[]; lastOpened: number; aged: boolean; stands: (state: string) => boolean; item: boolean; latest: any; approval: readonly any[] },
   ): Promise<ApprovalRunRead> {
     const log: { cut?: string } = {};
     const one = await this.placeApprovalRun(runId, at, log);
@@ -6432,10 +6432,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** The body of {@link readApprovalRun}; `log.cut` is set where the run's step log is cut ({@link stepLogCut}). */
   private async placeApprovalRun(
     runId: string,
-    at: { stamp: readonly StampedNode[]; lastOpened: number; aged: boolean; stands: (state: string) => boolean; item: boolean; latest: any },
+    at: { stamp: readonly StampedNode[]; lastOpened: number; aged: boolean; stands: (state: string) => boolean; item: boolean; latest: any; approval: readonly any[] },
     log: { cut?: string },
   ): Promise<ApprovalRunRead> {
-    const { stamp, lastOpened, aged, stands, item, latest } = at;
+    const { stamp, lastOpened, aged, stands, item, latest, approval } = at;
     const automation = this.automation!;
     let run: {
       status?: string; flowName?: string; completedAt?: string; trigger?: { object?: string; recordId?: string }; steps?: unknown;
@@ -6553,7 +6553,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // which a step can still follow had not finished: the approval ended
     // between two steps (approval-fanout-judge.ts).
     const openBranch = async () => (status === 'completed' || answered ? undefined : openBranchAtEnd({
-      steps, late: (s) => loggedAfterEnd(s, ended), body: await runFlowBody(automation, flow),
+      steps, late: (s) => loggedAfterEnd(s, ended), body: await runFlowBody(automation, flow), takenLabel: approvalStepLabels(approval, runId),
       standsBetween: (node) => standsBetweenSteps(stamp, flow, node),
     }));
     if (REACHED_AN_END.has(status)) {

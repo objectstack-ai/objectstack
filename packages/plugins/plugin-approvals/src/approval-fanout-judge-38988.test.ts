@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { openBranchAtEnd, runFlowBody, type FanOutEdge, type FanOutStep } from './approval-fanout-judge.js';
+import { approvalStepLabels, openBranchAtEnd, runFlowBody, type FanOutEdge, type FanOutStep } from './approval-fanout-judge.js';
 
 const e = (source: string, target: string, extra: Partial<Record<keyof FanOutEdge, unknown>> = {}): FanOutEdge => ({ source, target, ...extra });
 const ok = (nodeId: string, extra: Record<string, unknown> = {}): FanOutStep => ({ nodeId, status: 'success', ...extra });
@@ -72,23 +72,47 @@ describe('[#38988] openBranchAtEnd: a branch of a fan-out open at the run\'s end
     expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'late') })).toBe('late');
   });
 
-  it('two labels share the only logged target: neither is read as taken', () => {
+  it('two labels share the only logged target: the label recorded decides, and with none recorded both are read (open)', () => {
     // Rejected, `first` went to `notify` alone; `approve` also names `notify`.
     const body = { edges: [e('first', 'second', { label: 'approve' }), e('first', 'notify', { label: 'approve' }), e('first', 'notify', { label: 'reject' }), e('notify', 'end')] };
     const steps = [ok('start'), ok('first'), failed('notify')];
-    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second') })).toBeUndefined();
+    const rejected = (s: FanOutStep) => (s.nodeId === 'first' ? 'reject' : undefined);
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second'), takenLabel: rejected })).toBeUndefined();
     // The same with the reject edge to a refusing end beside it: a refused run reads the same.
     const refused = { edges: [...body.edges, e('first', 'refuse', { label: 'reject' })] };
-    expect(openBranchAtEnd({ steps: [ok('start'), ok('first'), ok('notify')], late: isLate, body: refused, standsBetween: between('first', 'second') })).toBeUndefined();
+    expect(openBranchAtEnd({ steps: [ok('start'), ok('first'), ok('notify')], late: isLate, body: refused, standsBetween: between('first', 'second'), takenLabel: rejected })).toBeUndefined();
+    // Approved, recorded: the approve group ran, and `second` had not logged.
+    const approved = (s: FanOutStep) => (s.nodeId === 'first' ? 'approve' : undefined);
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second'), takenLabel: approved })).toBe('second');
+    // Nothing recorded, and the log cannot tell the two labels apart: open.
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second') })).toBe('second');
   });
 
-  it('an unlabelled group on a node that claimed a label: a target it shares with the label is no evidence', () => {
+  it('an unlabelled group on a node that claimed a label: the label recorded decides, and a target only the unlabelled group names shows it ran', () => {
     const body = { edges: [e('first', 'second'), e('first', 'notify'), e('first', 'notify', { label: 'reject' })] };
     const steps = [ok('start'), ok('first'), failed('notify')];
-    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second') })).toBeUndefined();
-    // A target the unlabelled group alone names, logged: that group ran.
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('first', 'second'), takenLabel: () => 'reject' })).toBeUndefined();
     const ran = { edges: [e('first', 'second'), e('first', 'log'), e('first', 'notify', { label: 'reject' })] };
     expect(openBranchAtEnd({ steps: [ok('start'), ok('first'), failed('log')], late: isLate, body: ran, standsBetween: between('first', 'second') })).toBe('second');
+  });
+
+  it('a label recorded as not made reads every edge; a label no edge carries makes the engine walk every edge', () => {
+    const body = { edges: [e('first', 'a', { label: 'approve' }), e('first', 'b', { label: 'approve' }), e('first', 'c', { label: 'reject' })] };
+    const steps = [ok('first'), failed('a')];
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('c'), takenLabel: () => null })).toBe('c');
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('c'), takenLabel: () => 'revise' })).toBe('c');
+    expect(openBranchAtEnd({ steps, late: isLate, body, standsBetween: between('c'), takenLabel: () => 'approve' })).toBeUndefined();
+  });
+
+  it('a conditional or default edge on the branch: a target with neither a step nor a skipped step after the visit is open', () => {
+    for (const extra of [{ condition: 'true' }, { isDefault: true }]) {
+      const body = { edges: [e('fork', 'note'), e('fork', 'late1'), e('late1', 'dec'), e('dec', 'late2', extra), e('late2', 'second')] };
+      const base = [ok('fork'), ok('late1'), ok('dec'), failed('note')];
+      const sb = between('late1', 'dec', 'late2');
+      expect(openBranchAtEnd({ steps: base, late: isLate, body, standsBetween: sb }), `${JSON.stringify(extra)}: undecided or running`).toBe('late2');
+      expect(openBranchAtEnd({ steps: [...base, { nodeId: 'late2', status: 'skipped' }], late: isLate, body, standsBetween: sb }), `${JSON.stringify(extra)}: passed over`).toBeUndefined();
+      expect(openBranchAtEnd({ steps: [...base, failed('late2')], late: isLate, body, standsBetween: sb }), `${JSON.stringify(extra)}: ran and ended`).toBeUndefined();
+    }
   });
 
   it('a group of which no target was logged was not taken', () => {
@@ -138,5 +162,25 @@ describe('[#38988] runFlowBody: the body filed under the run\'s key', () => {
   it('a reader that throws reads as no body', async () => {
     expect(await runFlowBody({ getRunFlow: () => { throw new Error('refused'); } }, 'f')).toBeNull();
     expect(await runFlowBody({ getFlow: async () => { throw new Error('refused'); } }, 'f')).toBeNull();
+  });
+});
+
+describe('[#38988] approvalStepLabels: an approval step\'s label is its request\'s decision', () => {
+  const req = (node: string, status: string, created: string, run = 'r1') => ({ flow_run_id: run, flow_node_id: node, status, created_at: created });
+  const visit = (node: string, completedAt: string, nodeType = 'approval'): FanOutStep => ({ nodeId: node, nodeType, status: 'success', completedAt });
+  it('the decision on the request the visit opened, the last of its run and node opened by the time the step was logged', () => {
+    const labels = approvalStepLabels([
+      req('first', 'returned', '2026-01-01T00:00:00Z'), req('first', 'approved', '2026-01-01T00:05:00Z'), req('first', 'rejected', '2026-01-01T00:05:00Z', 'other'),
+    ], 'r1');
+    expect(labels(visit('first', '2026-01-01T00:00:01Z'))).toBe('revise');
+    expect(labels(visit('first', '2026-01-01T00:05:01Z'))).toBe('approve');
+  });
+  it('not decided, or none opened by then: `null`; no request row, or not an approval step: `undefined`', () => {
+    const labels = approvalStepLabels([req('first', 'pending', '2026-01-01T00:00:00Z'), req('second', 'rejected', '2026-01-01T00:09:00Z')], 'r1');
+    expect(labels(visit('first', '2026-01-01T00:00:01Z'))).toBeNull();
+    expect(labels(visit('second', '2026-01-01T00:00:01Z'))).toBeNull();
+    expect(labels(visit('second', '2026-01-01T00:09:01Z'))).toBe('reject');
+    expect(labels(visit('third', '2026-01-01T00:00:01Z'))).toBeUndefined();
+    expect(labels(visit('first', '2026-01-01T00:00:01Z', 'mark'))).toBeUndefined();
   });
 });

@@ -1,5 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { APPROVAL_BRANCH_LABELS } from '@objectstack/spec/automation';
+
 /**
  * [ADR-0162 Execution item 8; #38988 item 3, maintainer ruling 7329430078]
  * The fan-out-aware judge: whether a run that ended without reaching its end
@@ -12,49 +14,62 @@
  * the run ends, any approval step on another branch that has not finished
  * counts as not done, so the approval ended between two steps.
  *
- * A branch is open at the run's end where the run's log by its end says so.
- * "Logged" below means a top-level step the run logged by its end with a
- * status other than `skipped`: a `skipped` step records a gate that did not
- * open in front of a node, never the node running.
+ * The judge reads the facts the platform records, and where a fact is not
+ * recorded it reads the branch as open (the put-back, which ADR-0162 D5
+ * tolerates as a resubmission), never as nothing open. "Logged" below means a
+ * top-level step the run logged by its end; a `skipped` step records a gate
+ * that did not open in front of a node, never the node running.
  *
- *  - **Read off the flow.** The out-edges of a node that run together are
- *    those with no `condition`, not `isDefault` and not `fault`, grouped by
- *    their `label`; the edges with no label form one group of their own. A
- *    group is taken after a visit of the node logged as a success where:
- *    the node has no other group and this one is unlabelled (the engine runs
- *    those edges whatever the node answered), or one of the group's targets
- *    was logged after the visit and no other group of the node names that
- *    target. A node that routes by its decision (an approval's `approve` and
- *    `reject`) runs one label's edges, so a group is read as taken only on a
- *    target that group alone could have reached; where two groups share the
- *    only logged target, neither is read as taken. That can miss a fan-out
- *    the engine ran (toward the reading before this judge), never invent one.
- *    A taken group of two or more targets is a fan-out, and each of its
- *    branches is read to its frontier: from the visit, a target logged after
- *    it as a success is followed on through its own taken groups; the first
- *    node on the branch the run had not logged by its end is the frontier,
- *    and the branch is open there. A branch that logged a failure ended
- *    there.
- *  - **Read off the log.** A step the run logged at the top level after its
- *    end is a branch that was open at it ({@link FanOutInput.late}). This
- *    half also answers where the flow's body cannot be read.
+ * **What follows a visit of a node** (logged as a success), edge by edge,
+ * `fault` edges aside (they are taken instead of these, on a failure):
+ *
+ *  - **The label it took.** Where the platform recorded it, the edges it
+ *    claims are the only ones the engine walked ({@link FanOutInput.takenLabel}:
+ *    an approval step's label is its request's decision, read exactly). A
+ *    label no edge carries makes the engine walk every edge. Where the node
+ *    routes by a decision that is recorded as not made, every edge is read.
+ *  - **Conditional and default edges.** The engine logs a `skipped` step for
+ *    each it passed over, and a step for the target it ran once that target
+ *    completes. So a target with either after the visit is decided; one with
+ *    neither is undecided or still running, and is followed as open.
+ *  - **Edges that run together** (no `condition`, not `isDefault`), grouped
+ *    by `label`; the edges with no label form one group of their own. With
+ *    the label recorded, or with one unlabelled group alone, that is the
+ *    group. With no label recorded, a group is read as taken on a target the
+ *    run logged after the visit that no other group names; where none is,
+ *    every group is read (not recorded, so open).
+ *
+ * **A fan-out** is a visit whose edges that run together, as read above,
+ * number two or more. Each of its branches is read to its frontier: a target
+ * logged after the visit as a success is followed on through what follows
+ * it, as above; the first node on the branch the run had not logged by its
+ * end is the frontier, and the branch is open there. A branch that logged a
+ * failure ended there.
+ *
+ * **Read off the log**, too: a step the run logged at the top level after its
+ * end is a branch that was open at it ({@link FanOutInput.late}). This half
+ * also answers where the flow's body cannot be read.
  *
  * An open branch counts where its frontier node stands between two steps
  * ({@link FanOutInput.standsBetween}, the set the approval was stamped with):
  * a step can still follow it. The read is over the top level of the run, as
  * the routed-failure reading is: a region's branches are the region's.
  *
- * The flow body is the one the engine holds under the run's key now. A body
- * changed since the run was started may name other edges; the set the
- * approval was stamped with is the one the judge counts by either way.
+ * Where it still infers: the label of a node other than an approval step,
+ * and of an approval step with no request row (an empty slate it approved of
+ * itself), is read off which targets the run logged; the flow body is the
+ * one the engine holds under the run's key now, and a body changed since the
+ * run was started may name other edges (the stamped set is what the judge
+ * counts by either way).
  *
  * Pure: the caller hands it the run's steps, which of them were logged after
- * the run's end, the body and the stamped set.
+ * the run's end, the body, the stamped set and the labels it recorded.
  */
 
 /** One step of a run's log, as the judge reads it. */
 export interface FanOutStep {
   readonly nodeId?: unknown;
+  readonly nodeType?: unknown;
   readonly status?: unknown;
   readonly parentNodeId?: unknown;
   /** When the step was logged, read by the caller's {@link FanOutInput.late}. */
@@ -81,14 +96,20 @@ export interface FanOutInput {
   readonly body: { readonly edges?: unknown } | null | undefined;
   /** Whether a node of the run's flow stands between two steps of the approval. */
   readonly standsBetween: (nodeId: string) => boolean;
+  /**
+   * The label the visit `step` took, where the platform recorded it: a label;
+   * `null` where the node routes by a decision recorded as not made;
+   * `undefined` where nothing is recorded ({@link approvalStepLabels}).
+   */
+  readonly takenLabel?: (step: FanOutStep) => string | null | undefined;
 }
 
 /** The group key of an edge with no label: such edges form one group of their own. */
 const NO_LABEL = '\u0000';
 
-/** Whether `edge` is one the engine runs together with its siblings. */
-function runsTogether(edge: FanOutEdge): boolean {
-  return edge.type !== 'fault' && !edge.condition && edge.isDefault !== true;
+/** The label of an edge, or {@link NO_LABEL}. */
+function labelOf(edge: FanOutEdge): string {
+  return typeof edge.label === 'string' && edge.label !== '' ? edge.label : NO_LABEL;
 }
 
 /**
@@ -96,7 +117,7 @@ function runsTogether(edge: FanOutEdge): boolean {
  * still follow, or `undefined` where there is none.
  */
 export function openBranchAtEnd(input: FanOutInput): string | undefined {
-  const { steps, late, body, standsBetween } = input;
+  const { steps, late, body, standsBetween, takenLabel } = input;
   const topLevel = (s: FanOutStep | null | undefined): s is FanOutStep & { nodeId: string } =>
     !!s && !s.parentNodeId && typeof s.nodeId === 'string' && s.nodeId !== '';
 
@@ -105,55 +126,114 @@ export function openBranchAtEnd(input: FanOutInput): string | undefined {
     if (topLevel(s) && late(s) && standsBetween(s.nodeId)) return s.nodeId;
   }
 
-  const edges = Array.isArray(body?.edges) ? (body!.edges as FanOutEdge[]) : [];
+  const edges = (Array.isArray(body?.edges) ? (body!.edges as FanOutEdge[]) : [])
+    .filter((e) => e.type !== 'fault' && typeof e.target === 'string' && e.target !== '');
   if (edges.length === 0) return undefined;
-  /** The node each step logged by the run's end ran, or `undefined` (late, nested, skipped). */
-  const logged = steps.map((s) => (topLevel(s) && !late(s) && s.status !== 'skipped' ? s.nodeId : undefined));
-  const loggedAfter = (node: string, visit: number): number => {
-    for (let k = visit + 1; k < logged.length; k++) if (logged[k] === node) return k;
+  /** The node each step logged by the run's end stands for, or `undefined` (late or nested). */
+  const inRun = steps.map((s) => (topLevel(s) && !late(s) ? s.nodeId : undefined));
+  /** The first step logged after `visit` for `node`: any status, or (`ran`) not `skipped`. */
+  const after = (node: string, visit: number, ran: boolean): number => {
+    for (let k = visit + 1; k < inRun.length; k++) {
+      if (inRun[k] === node && (!ran || steps[k].status !== 'skipped')) return k;
+    }
     return -1;
   };
-  /** The groups of `node`'s out-edges taken after its visit at `visit` (see the module docblock). */
-  const takenGroups = (node: string, visit: number): string[][] => {
+
+  /** What follows the visit of `node` at `visit` (see the module docblock). */
+  const following = (node: string, visit: number): { together: string[]; sequential: string[] } => {
+    let out = edges.filter((e) => e.source === node);
+    const label = takenLabel?.(steps[visit]);
+    const recorded = typeof label === 'string' && out.some((e) => e.label === label);
+    if (recorded) out = out.filter((e) => e.label === label);
+    const sequential = out
+      .filter((e) => !!e.condition || e.isDefault === true)
+      .map((e) => e.target as string)
+      .filter((t) => { const k = after(t, visit, false); return k < 0 || steps[k].status !== 'skipped'; });
     const groups = new Map<string, string[]>();
-    for (const e of edges) {
-      if (e.source !== node || typeof e.target !== 'string' || !runsTogether(e)) continue;
-      const key = typeof e.label === 'string' && e.label !== '' ? e.label : NO_LABEL;
-      groups.set(key, [...(groups.get(key) ?? []), e.target]);
+    for (const e of out) {
+      if (e.condition || e.isDefault === true) continue;
+      groups.set(labelOf(e), [...(groups.get(labelOf(e)) ?? []), e.target as string]);
     }
-    if (groups.size === 1 && groups.has(NO_LABEL)) return [groups.get(NO_LABEL)!];
-    const owners = new Map<string, number>();
-    for (const targets of groups.values()) for (const t of new Set(targets)) owners.set(t, (owners.get(t) ?? 0) + 1);
-    return [...groups.values()].filter((targets) => targets.some((t) => owners.get(t) === 1 && loggedAfter(t, visit) >= 0));
+    const all = [...groups.values()];
+    let taken = all;
+    if (!recorded && label !== null && !(groups.size === 1 && groups.has(NO_LABEL)) && typeof label !== 'string') {
+      const owners = new Map<string, number>();
+      for (const targets of all) for (const t of new Set(targets)) owners.set(t, (owners.get(t) ?? 0) + 1);
+      const shown = all.filter((targets) => targets.some((t) => owners.get(t) === 1 && after(t, visit, true) >= 0));
+      if (shown.length > 0) taken = shown;
+    }
+    return { together: [...new Set(taken.flat())], sequential };
   };
+
   /** The frontier of the branch that starts at `target` after the visit at `visit`, where it is open. */
   const seen = new Set<number>();
   const frontierOf = (target: string, visit: number): string | undefined => {
-    const k = loggedAfter(target, visit);
+    const k = after(target, visit, true);
     if (k < 0) return standsBetween(target) ? target : undefined;
     if (steps[k].status !== 'success' || seen.has(k)) return undefined;
     seen.add(k);
-    for (const group of takenGroups(target, k)) {
-      for (const next of group) {
-        const open = frontierOf(next, k);
-        if (open !== undefined) return open;
-      }
+    const next = following(target, k);
+    for (const t of [...next.together, ...next.sequential]) {
+      const open = frontierOf(t, k);
+      if (open !== undefined) return open;
     }
     return undefined;
   };
 
-  for (let i = 0; i < logged.length; i++) {
-    const source = logged[i];
+  for (let i = 0; i < inRun.length; i++) {
+    const source = inRun[i];
     if (source === undefined || steps[i].status !== 'success') continue;
-    for (const group of takenGroups(source, i)) {
-      if (group.length < 2) continue;
-      for (const target of group) {
-        const open = frontierOf(target, i);
-        if (open !== undefined) return open;
-      }
+    const { together } = following(source, i);
+    if (together.length < 2) continue;
+    for (const target of together) {
+      const open = frontierOf(target, i);
+      if (open !== undefined) return open;
     }
   }
   return undefined;
+}
+
+/** The instant of an ISO date, or `NaN`. */
+function instantOf(v: unknown): number {
+  return v == null || v === '' ? NaN : new Date(v as string).getTime();
+}
+
+/** The label an approval step's request status says its decision took, or `null` for one not decided. */
+const LABEL_OF_REQUEST_STATUS: Readonly<Record<string, string>> = {
+  approved: APPROVAL_BRANCH_LABELS.approve,
+  rejected: APPROVAL_BRANCH_LABELS.reject,
+  returned: APPROVAL_BRANCH_LABELS.revise,
+};
+
+/**
+ * {@link FanOutInput.takenLabel} for the approval steps of the run `runId`,
+ * read off the approval's requests: a visit of an `approval` node took the
+ * label of the decision on the request its visit opened, the request of that
+ * run and node opened last by the time the step was logged (a visit logs its
+ * step as it pauses, once its request is written). A request not decided
+ * (pending, recalled, cancelled) is `null`, and so is a visit with requests
+ * of its node none of which opened by then. A visit of a node with no request
+ * row (an empty slate the step approved of itself), and any node that is not
+ * an approval step, is `undefined`: nothing recorded.
+ */
+export function approvalStepLabels(
+  requests: ReadonlyArray<{ flow_run_id?: unknown; flow_node_id?: unknown; status?: unknown; created_at?: unknown }>,
+  runId: string,
+): (step: FanOutStep) => string | null | undefined {
+  return (step) => {
+    if (step?.nodeType !== 'approval' || typeof step.nodeId !== 'string') return undefined;
+    const mine = requests.filter((r) => r?.flow_run_id != null && String(r.flow_run_id) === runId && r.flow_node_id === step.nodeId);
+    if (mine.length === 0) return undefined;
+    const at = instantOf(step.completedAt);
+    let opened: (typeof mine)[number] | undefined;
+    for (const r of mine) {
+      const created = instantOf(r.created_at);
+      if (Number.isFinite(at) && !(created <= at)) continue;
+      if (!opened || instantOf(opened.created_at) < created) opened = r;
+    }
+    if (!opened) return null;
+    return LABEL_OF_REQUEST_STATUS[String(opened.status)] ?? null;
+  };
 }
 
 /**
