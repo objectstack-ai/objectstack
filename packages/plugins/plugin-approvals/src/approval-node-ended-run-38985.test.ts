@@ -1,0 +1,238 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#38985, ADR-0162; maintainer ruling 7329450068] An approval step opens no
+ * request on a run that has already ended.
+ *
+ * The engine runs a node's unconditional out-edges together, and when one
+ * branch fails it does not stop the others. A branch that reaches an approval
+ * step after another branch's failure ended the run opened a request there:
+ * the step's approver was asked to decide for a run that can never resume, and
+ * the record was held `pending` until the dead-run sweep recalled the request.
+ * The step now refuses to open on a run whose status is terminal: no request
+ * row, no notice to the approver, nothing left pending. The record's outcome
+ * is the one the fan-out judge gives such a run: abandoned, never approved.
+ *
+ * A run that is still running, or still being resumed (its status reads
+ * `paused` until the resume ends), opens the step as before.
+ *
+ * Real kernel, real ObjectQL engine, real automation engine, real approval
+ * node, driver-sql on better-sqlite3 `:memory:`.
+ */
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { ObjectKernel } from '@objectstack/core';
+import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
+import { ApprovalService } from './approval-service.js';
+import { registerApprovalNode } from './approval-node.js';
+import { SysApprovalRequest } from './sys-approval-request.object.js';
+import { SysApprovalAction } from './sys-approval-action.object.js';
+import { SysApprovalApprover } from './sys-approval-approver.object.js';
+import { SysApprovalDelegation } from './sys-approval-delegation.object.js';
+import { SysApprovalToken } from './sys-approval-token.object.js';
+
+const ORG = 'org_default';
+const SYS = { isSystem: true } as const;
+const asPerson = (userId: string) => ({ userId, positions: [], permissions: [] }) as any;
+
+const text = (name: string) => ({ name, type: 'text' as const });
+const PLATFORM_GLOBAL = { enabled: false };
+const authzObjects = [
+  { owner: '@objectstack/plugin-auth', def: { name: 'sys_user', label: 'User', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, email: text('email') } } },
+  { owner: '@objectstack/plugin-auth', def: { name: 'sys_member', label: 'Member', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), organization_id: text('organization_id'), role: text('role') } } },
+  { owner: '@objectstack/plugin-security', def: { name: 'sys_user_position', label: 'User Position', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), position: text('position'), organization_id: text('organization_id') } } },
+  { owner: '@objectstack/plugin-security', def: { name: 'sys_user_permission_set', label: 'User Permission Set', tenancy: PLATFORM_GLOBAL, fields: { id: { ...text('id'), primaryKey: true }, user_id: text('user_id'), permission_set: text('permission_set'), organization_id: text('organization_id') } } },
+] as const;
+
+const statusField = {
+  name: 'approval_status', type: 'select' as const, defaultValue: 'draft',
+  options: ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'].map((value) => ({ label: value, value })),
+};
+/** Closes on its approval's outcome, both ways. */
+const invoice = { name: 'crm_invoice', label: 'Invoice', fields: { name: text('name'), approval_status: statusField } };
+
+const step = (id: string, approver: string) => ({
+  id, type: 'approval', label: id,
+  config: { approvers: [{ type: 'user', value: approver }], approvalStatusField: 'approval_status' },
+});
+const mark = (id: string) => ({ id, type: 'mark', label: id });
+const START = { id: 'start', type: 'start', label: 'Start' };
+const END = { id: 'end', type: 'end', label: 'End' };
+const edge = (source: string, target: string, label?: string) =>
+  ({ id: `${source}_${target}_${label ?? ''}`, source, target, ...(label ? { label } : {}) });
+const flow = (name: string, nodes: unknown[], edges: unknown[]) =>
+  ({ name, label: name, type: 'autolaunched', nodes: [START, ...nodes, END], edges });
+/** `a` then `b`, the step's reject edge to the end. */
+const decided = (a: string, b: string) => [edge(a, b, 'approve'), edge(a, 'end', 'reject')];
+const sub = (id: string, flowName: string) => ({ id, type: 'subflow', label: id, config: { flowName } });
+const sleep = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
+
+const FLOWS = [
+  // A child whose one node takes its time: the branch that calls it finishes late.
+  flow('child_slow', [mark('slow')], [edge('start', 'slow'), edge('slow', 'end')]),
+  // The card's flow. After `first`, `fork` fans out: `note` ends the run when
+  // it fails; `mid` calls the slow child, then reaches `second`.
+  flow('fork_fail_side', [step('first', 'approver'), mark('fork'), sub('mid', 'child_slow'), mark('note'), step('second', 'approver2')],
+    [edge('start', 'first'), ...decided('first', 'fork'),
+      edge('fork', 'mid'), edge('fork', 'note'), edge('note', 'end'), edge('mid', 'second'), ...decided('second', 'end')]),
+  // The control with no fan-out: `first`, then `second`.
+  flow('chain', [step('first', 'approver'), step('second', 'approver2')],
+    [edge('start', 'first'), ...decided('first', 'second'), ...decided('second', 'end')]),
+];
+
+describe('[#38985] an approval step opens no request on a run that has already ended', () => {
+  let kernel: ObjectKernel;
+  let ql: ObjectQL;
+  let automation: AutomationEngine;
+  let svc: ApprovalService;
+  /** What runs while a node of type `mark` executes, by id. */
+  let during: Map<string, () => Promise<void>>;
+  let notices: Array<{ topic: string; audience: string[] }>;
+
+  afterEach(async () => {
+    try { await kernel?.shutdown(); } catch { /* noop */ }
+  });
+
+  beforeEach(async () => {
+    during = new Map();
+    notices = [];
+    kernel = new ObjectKernel({ logger: { level: 'silent' } } as any);
+    await kernel.use(new ObjectQLPlugin());
+    await kernel.use(new AutomationServicePlugin());
+    await kernel.bootstrap();
+    ql = kernel.getService<ObjectQL>('objectql');
+    automation = kernel.getService<AutomationEngine>('automation');
+
+    const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+    await driver.connect();
+    ql.registerDriver(driver, true);
+    for (const def of [invoice, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+      ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
+    }
+    for (const o of authzObjects) ql.registry.registerObject(o.def as any, o.owner);
+    ql.registry.registerObject(
+      { name: 'sys_organization', label: 'Organization', managedBy: 'better-auth', fields: { name: text('name'), slug: text('slug') } } as any,
+      '@objectstack/plugin-auth',
+    );
+    await ql.syncSchemas();
+    await ql.insert('sys_organization', { id: ORG, name: 'Default Organization', slug: 'default' }, { context: SYS });
+    for (const id of ['owner', 'approver', 'approver2']) {
+      await ql.insert('sys_user', { id, email: `${id}@example.test` }, { context: SYS });
+      await ql.insert('sys_member', { id: `mem_${id}`, user_id: id, organization_id: ORG, role: 'member' }, { context: SYS });
+    }
+    const quiet = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+    svc = new ApprovalService({ engine: ql, logger: quiet as any });
+    svc.noteSweepClockScheduled();
+    svc.attachMessaging({ emit: async (n: any) => { notices.push({ topic: n.topic, audience: n.audience }); } } as any);
+    svc.attachAutomation(automation as any);
+    registerApprovalNode(automation as any, svc, quiet as any);
+    (automation as any).registerNodeExecutor({
+      type: 'mark',
+      descriptor: { type: 'mark', supportsPause: false },
+      async execute(node: any) {
+        await during.get(node.id)?.();
+        return { success: true };
+      },
+    });
+    for (const f of FLOWS) automation.registerFlow(f.name, f as any);
+  });
+
+  const read = async (id: string) => (await ql.find('crm_invoice', { where: { id }, context: SYS }))[0];
+  const field = async (id: string) => (await read(id))?.approval_status;
+  const requestsOn = async (id: string) =>
+    (await ql.find('sys_approval_request', { where: { record_id: id }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS })) as any[];
+  const steps = async (id: string) => (await requestsOn(id)).map((r) => `${r.flow_node_id}:${r.status}`);
+  const start = async (name: string, id: string) => {
+    await ql.insert('crm_invoice', { id, name: id, organization_id: ORG }, { context: { isSystem: true, tenantId: ORG } });
+    return automation.execute(name, { object: 'crm_invoice', record: await read(id), userId: 'owner' } as any);
+  };
+  const decideFirst = async (id: string) =>
+    svc.decide(String((await requestsOn(id)).find((r) => r.status === 'pending').id), { decision: 'approve', actorId: 'approver' } as any, asPerson('approver'))
+      .then(() => undefined, () => undefined);
+  /** Run `fn` with no door judging: the shape a process that died after the door's own action leaves. */
+  const withoutDoor = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const judge = (svc as any).judgeApprovalAfterDoor;
+    (svc as any).judgeApprovalAfterDoor = async () => 'undetermined';
+    try { return await fn(); } finally { (svc as any).judgeApprovalAfterDoor = judge; }
+  };
+  /** The run carrying `id`'s first request, once it has logged `until`. */
+  const loggedTo = async (id: string, until: string) => {
+    const runId = String((await requestsOn(id))[0].record_run_id);
+    for (let i = 0; i < 100; i++) {
+      const run: any = await automation.getRun(runId);
+      if (run?.steps?.some((s: any) => s.nodeId === until)) return run;
+      await sleep(20);
+    }
+    throw new Error(`the run '${runId}' never logged '${until}'`);
+  };
+  const told = (who: string) => notices.filter((n) => n.topic === 'approval.requested' && n.audience.includes(who)).length;
+  /** `note` fails after 30 ms; the branch through `mid` reaches `second` at about 120 ms. */
+  const failNote = () => {
+    during.set('note', async () => { await sleep(30); throw new Error('note failed'); });
+    during.set('slow', () => sleep(120));
+  };
+
+  for (const door of [true, false]) {
+    it(`after another branch failed, \`second\` opens no request, tells no one and leaves nothing pending (${door ? 'the door judges' : 'no door: the reconciler judges'})`, async () => {
+      const id = door ? 'i_door' : 'i_nodoor';
+      await start('fork_fail_side', id);
+      expect(await steps(id)).toEqual(['first:pending']);
+      failNote();
+      await (door ? decideFirst(id) : withoutDoor(() => decideFirst(id)));
+      const run = await loggedTo(id, 'second');
+      await sleep(50);
+
+      expect(run.status).toBe('failed');
+      expect(run.error, 'the refusal does not replace how the run ended').toBe('note failed');
+      expect(await steps(id), 'no request row for `second`').toEqual(['first:approved']);
+      expect(told('approver'), 'the first step was asked').toBe(1);
+      expect(told('approver2'), 'the approver of `second` is not asked').toBe(0);
+
+      if (!door) await svc.reconcileMarkedApprovals();
+      // The fan-out judge's outcome for such a run: abandoned, never approved.
+      expect(await field(id)).toBe('recalled');
+      expect(await svc.releaseDeadRunRequests(), 'nothing is left for the dead-run sweep').toEqual({ scanned: 0, released: 0 });
+    });
+  }
+
+  it('control: a fan-out run still running opens `second` as before', async () => {
+    await start('fork_fail_side', 'i_live');
+    during.set('note', () => sleep(30));
+    during.set('slow', () => sleep(120));
+    await decideFirst('i_live');
+    await loggedTo('i_live', 'second');
+
+    expect(await steps('i_live')).toEqual(['first:approved', 'second:pending']);
+    expect(told('approver2')).toBe(1);
+    expect(await field('i_live')).toBe('pending');
+    const runId = String((await requestsOn('i_live'))[1].flow_run_id);
+    expect((await automation.getRun(runId))?.status).toBe('paused');
+  });
+
+  it('control: a flow with no fan-out opens `second` as before', async () => {
+    await start('chain', 'i_chain');
+    await decideFirst('i_chain');
+
+    expect(await steps('i_chain')).toEqual(['first:approved', 'second:pending']);
+    expect(told('approver2')).toBe(1);
+    expect(await field('i_chain')).toBe('pending');
+  });
+
+  it('a run whose status cannot be read opens the step as before: an unreadable run is not an ended one', async () => {
+    await start('fork_fail_side', 'i_unread');
+    failNote();
+    const real = automation.getRun.bind(automation);
+    (automation as any).getRun = async (runId: string, options?: { strict?: boolean }) => {
+      if (new Error().stack?.includes('approval-node.ts')) throw new Error('store down');
+      return real(runId, options);
+    };
+    await decideFirst('i_unread');
+    await loggedTo('i_unread', 'second');
+    await sleep(50);
+
+    expect(await steps('i_unread'), 'opened as before the refusal existed').toEqual(['first:approved', 'second:pending']);
+    expect(told('approver2')).toBe(1);
+  });
+});
