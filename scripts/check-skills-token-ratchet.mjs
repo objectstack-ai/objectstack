@@ -2994,7 +2994,25 @@ export const CEILINGS = new Map([
   // package serves the door. 4622 -> 4921 bytes, less the 20-byte stamp line:
   // 1151 -> 1226 (+75), the measured remainder only, still zero headroom.
   //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 20) / 4) == ceil(4901 / 4)
-  ['skills/objectstack-mcp-build/SKILL.md', 1226],
+  // Raised once more for the rename repair: a save repaired under a new
+  // `name` leaves the old-name draft, which blocks the package's publish, so
+  // the agent discards it or says it remains, and the hand-over reports each
+  // draft as the closing `list_drafts` judges it, never as a save's reply did.
+  // One sentence in the § 4 refusals row (+150 bytes) and the § 5 report
+  // bullet rewritten (+85). Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, each a restatement: "the whole item" in that row (§ 2 already
+  // says save the whole item, -15); the `list_drafts` bullet's gloss of its
+  // reply and `delete_metadata_draft`'s scope (the tools' own descriptions,
+  // which the file names the authority, -122); the `verdict: null` row's "do
+  // not call it publishable" (the new § 5 bullet says publishable only where
+  // the verdict says so, -32); the `review` bullet's "Console routes where a
+  // person reviews and publishes" (the opening paragraph, -53). Net +13:
+  // 4929 -> 4942 bytes, less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(4915 / 4)
+  // = 1229 (+3), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-mcp-build/SKILL.md', 1229],
 
   // ── the objectstack-project skill joins the catalog ──
   // A new published process skill: how a change moves through a metadata-app
