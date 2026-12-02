@@ -90,7 +90,7 @@ export const ASSERTIONS = Object.freeze([
   { id: 'P1', title: 'the committed database.sql and manifest.json hash to the sha256 their provenance.json records' },
   { id: 'T1', title: "every name in this checkout's overrides.json that the install resolved came from its tarball, and every declared @objectstack/* dependency is pinned to one" },
   { id: 'T11', title: 'the dry run, --json and human, both exit 0 and the --json run prints its JSON report' },
-  { id: 'T2', title: 'the dry run names the permission entry whose own field row hides a field beside View All / Modify All (crm18_auditor, crm18_contact.salary)', waitsOn: 38924 },
+  { id: 'T2', title: 'the dry run names the permission entry whose own field row hides a field beside View All / Modify All (crm18_auditor, crm18_contact.salary)' },
   { id: 'T10', title: 'the dry run applies exactly the pinned 12 mechanical changes (conversion id + path), no more and no fewer' },
   { id: 'T3', title: '`os migrate meta --from 18 --write` exits 0' },
   { id: 'T4', title: '`--write` writes every mechanical change and its re-check agrees' },
@@ -605,7 +605,7 @@ async function walk({ tarballs, work }) {
   record('T11', dryClean, `--json exited ${dry.status} (${dryJson === null ? 'stdout is not JSON' : `JSON: applied ${dryJson.applied?.length}, todos ${dryJson.todos?.length}`}), the human run exited ${dryHuman.status}`
     + (dryClean ? '' : `\n${tail(dry, 12)}\n${tail(dryHuman, 12)}`));
   if (!dryClean) {
-    // Not the failure #38924 describes: the dry run itself broke, so this red is never excused by its waitsOn.
+    // The dry run itself broke: T11 carries that red, and T2's own red is flagged as not its failure.
     record('T2', false, `the dry run did not run cleanly: --json exited ${dry.status} (${dryJson === null ? 'stdout is not JSON' : 'JSON parsed'}), the human run exited ${dryHuman.status}\n${tail(dry, 12)}\n${tail(dryHuman, 12)}`, { unexpected: true });
   } else {
     // Named = one entry (JSON) or one line (human) carrying both the set and the field.
