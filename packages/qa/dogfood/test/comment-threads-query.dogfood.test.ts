@@ -85,6 +85,29 @@ function inComparands(where: unknown, object: string): Array<'leaf' | 'list'> {
   return found;
 }
 
+/**
+ * The comment read gate's own probe for rows its parent pair has not reached
+ * (`object_name IS NULL` ANDed into a read): paid on every `sys_comment` read,
+ * this read's or any other, and not one of this read's statements.
+ */
+const isGateNullParentProbe = (where: unknown): boolean => JSON.stringify(where ?? null).includes('{"object_name":{"$null":true}}');
+
+/**
+ * The top-level comment statements of one threads read that carry a planned
+ * read over `object` as a subquery: the threads statement, and the gate's own
+ * null-parent probe of that read. (The replies read names the page's record
+ * ids and carries only the gate's own leaf; it asks `parent_id` not null.)
+ */
+function plannedStatements(reads: Array<{ object: string; query: any }>, object: string) {
+  const carrying = reads.filter(
+    (r) => r.object === COMMENT && inComparands(r.query?.where, object).includes('leaf') && JSON.stringify(r.query?.where).includes('"parent_id":{"$null":true}'),
+  );
+  return {
+    threads: carrying.filter((r) => !isGateNullParentProbe(r.query?.where)),
+    gateProbes: carrying.filter((r) => isGateNullParentProbe(r.query?.where)),
+  };
+}
+
 /** Every driver read while `run` runs: the object and the query the driver was handed. */
 async function driverReadsDuring<T>(driver: any, run: () => Promise<T>): Promise<{ result: T; reads: Array<{ object: string; query: any }> }> {
   const reads: Array<{ object: string; query: any }> = [];
@@ -143,11 +166,14 @@ const threadsStack = defineStack({
   objects: [CtqDeal, CtqQuiet],
 });
 
-/** What a grant-less member falls back to: read and write every object, the posture the gates under test sit on. */
-const ctqBaselineSet: PermissionSet = PermissionSetSchema.parse({
-  name: 'ctq_baseline',
-  label: 'Threads fixture — baseline',
-  objects: { '*': { allowRead: true, allowCreate: true, allowEdit: true } },
+/** The members who read every deal: read and write both fixture objects. */
+const ctqMemberSet: PermissionSet = PermissionSetSchema.parse({
+  name: 'ctq_member',
+  label: 'Threads fixture — deal member',
+  objects: {
+    [DEAL]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+    [QUIET]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false },
+  },
 });
 
 /** Reads the deals outside region HIDDEN, and may not read `secret`. */
@@ -210,8 +236,9 @@ describe('POST /comments/threads/query — at HTTP, as members with different ro
   beforeAll(async () => {
     stack = await bootStack(threadsStack as never, {
       security: new SecurityPlugin({
-        defaultPermissionSets: [...securityDefaultPermissionSets, ctqBaselineSet, ctqScopedSet, ctqNoDealSet],
-        fallbackPermissionSet: ctqBaselineSet.name,
+        // No fallback set: a fallback is held by every member beside its own grants, and Carol must hold no
+        // read on deals at all. Each member holds exactly the set granted below.
+        defaultPermissionSets: [...securityDefaultPermissionSets, ctqMemberSet, ctqScopedSet, ctqNoDealSet],
       }),
       extraPlugins: [new AuditPlugin()],
       orgContext: true,
@@ -224,7 +251,9 @@ describe('POST /comments/threads/query — at HTTP, as members with different ro
       tok[who] = await stack.signUp(email, undefined, who[0].toUpperCase() + who.slice(1));
       uid[who] = String((await ql.findOne('sys_user', { where: { email }, context: SYS }))?.id);
     }
-    for (const [who, set] of [['bob', ctqScopedSet], ['carol', ctqNoDealSet]] as const) {
+    for (const [who, set] of [
+      ['bob', ctqScopedSet], ['carol', ctqNoDealSet], ['dee', ctqMemberSet], ['erin', ctqMemberSet], ['fay', ctqMemberSet],
+    ] as const) {
       const served = await catalogPermissionSet(ql, set.name);
       expect(served, `${set.name} is served by the security catalog`).toBeTruthy();
       await ql.insert('sys_user_permission_set', { user_id: uid[who], permission_set: set.name }, { context: SYS });
@@ -378,11 +407,14 @@ describe('POST /comments/threads/query — at HTTP, as members with different ro
     expect(ids(result.json.data)).toEqual([onLast, onFirst]);
     expect(result.json.data.threads.map((x: Row) => x.record.name)).toEqual(['Bulk 1004', 'Bulk 0']);
 
-    // The threads statement: exactly one comment statement carries the planned deal read as a subquery, and
-    // carries no id list.
-    const threadStatements = reads.filter((r) => r.object === COMMENT && inComparands(r.query?.where, DEAL).includes('leaf'));
-    expect(threadStatements).toHaveLength(1);
-    expect(inComparands(threadStatements[0].query.where, DEAL)).not.toContain('list');
+    // The threads statement: ONE comment statement, carrying the planned deal read as a subquery and no id
+    // list. (The comment read gate also probes, once per comment read, for rows its parent pair has not
+    // reached — its own statement on every read of sys_comment, ANDed with this read's where.)
+    const planned = plannedStatements(reads, DEAL);
+    expect(planned.threads).toHaveLength(1);
+    expect(planned.threads[0].query.limit).toBe(26);
+    expect(inComparands(planned.threads[0].query.where, DEAL)).not.toContain('list');
+    expect(planned.gateProbes.length).toBeLessThanOrEqual(1);
     // The deals were never read for their ids: the only deal read is the page's names, for the page's two ids.
     const dealReads = reads.filter((r) => r.object === DEAL);
     expect(dealReads).toHaveLength(1);
@@ -617,9 +649,11 @@ for (const cell of CELLS) {
         const { result, reads } = await driverReadsDuring(driver, () => read(BOB, { filter: { status: 'bulk' } }));
         expect(threadIds(result)).toEqual(expectedOn([bulk[bulk.length - 1].id, bulk[0].id]));
         expect(result.threads.map((x) => x.record.name)).toEqual(['bulk 1004', 'bulk 0']);
-        const threadStatements = reads.filter((r) => r.object === COMMENT && inComparands(r.query?.where, ACCOUNT).includes('leaf'));
-        expect(threadStatements).toHaveLength(1);
-        expect(inComparands(threadStatements[0].query.where, ACCOUNT)).not.toContain('list');
+        const planned = plannedStatements(reads, ACCOUNT);
+        expect(planned.threads).toHaveLength(1);
+        expect(planned.threads[0].query.limit).toBe(26);
+        expect(inComparands(planned.threads[0].query.where, ACCOUNT)).not.toContain('list');
+        expect(planned.gateProbes.length).toBeLessThanOrEqual(1);
         const accountReads = reads.filter((r) => r.object === ACCOUNT);
         expect(accountReads).toHaveLength(1);
         expect(accountReads[0].query?.limit ?? 0).toBeLessThanOrEqual(2);
