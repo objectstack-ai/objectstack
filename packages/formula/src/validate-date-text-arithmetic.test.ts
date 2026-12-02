@@ -1192,8 +1192,7 @@ describe('a date ordered against a text field is served under its own code, with
     expect(b.params).toEqual({ operands: 'google.protobuf.Timestamp > string', operator: '>' });
     expect(b.message).toContain('`>` orders a date field against a text value.');
     expect(b.message).not.toContain('record.title');
-    expect(run(concat), concat).toEqual({ ok: true, value: expect.any(Boolean) });
-    expect(run(computed), computed).toEqual({ ok: true, value: expect.any(Boolean) });
+    for (const s of [concat, computed]) expect(run(s), s).toEqual({ ok: true, value: expect.any(Boolean) });
   });
 
   it.each(SITES)('at %s a date-text fault in the same source is the finding, never the ordering sentence', (_site, hint) => {

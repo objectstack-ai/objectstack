@@ -1100,36 +1100,27 @@ function comparesDateTextAgainstUndeclared(
   };
   /** An element of the list `receiver` computes: `receiver[0]`. */
   const elementOf = (receiver: unknown): CelNode => ({ op: '[]', args: [receiver, { op: 'value', args: 0n }] });
-  // [#38959 item 4] The whole source is walked, not stopped at the first
-  // comparison that keeps the verdict: the one reported is the first ORDERING
-  // (`<` `<=` `>` `>=`), then the first equality, so the operator, operands and
-  // counterpart named are the comparison's own, never the Timestamp typing's
-  // first fault elsewhere in the source (`'Due: ' + record.due_date == 'x' &&
-  // record.due_date < record.title` names `<`, not `+`).
-  let found = false;
-  let ordering: KeptDateTextComparison | undefined;
-  let equality: KeptDateTextComparison | undefined;
+  // [#38959 item 4] The comparison that keeps the verdict is reported, so the
+  // operator, operands and counterpart named are its own, never the Timestamp
+  // typing's first fault elsewhere in the source (`'Due: ' + record.due_date
+  // == 'x' && record.due_date < record.title` names `<`, not `+`).
+  let kept: KeptDateTextComparison | null = null;
   /** A side's type as the Timestamp typing spells it: a date field's text is a Timestamp there. */
   const spelled = (t: string | undefined): string =>
     t === DATE_TEXT_CEL_TYPE ? 'google.protobuf.Timestamp' : t ?? 'dyn';
-  const keep = (v: CelNode, kept: KeptDateTextComparison): void => {
-    found = true;
-    if (ORDERING_OPS.has(v.op)) ordering ??= kept;
-    else equality ??= kept;
-  };
   const visit = (v: unknown, bound: ReadonlyMap<string, CelNode>): void => {
-    if (ordering) return;
+    if (kept) return;
     if (Array.isArray(v)) { for (const child of v) visit(child, bound); return; }
     if (!isCelNode(v)) return;
     if (DATE_TEXT_COMPARISON_OPS.has(v.op) && Array.isArray(v.args) && v.args.length === 2) {
       // Without `macroElements` a macro variable proves nothing, as before #38959.
-      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { keep(v, { operator: v.op }); return; }
+      if (!macroElements && bound.size > 0 && readsBound(v.args, bound)) { kept = { operator: v.op }; return; }
       const [sa, sb] = (v.args as unknown[]).map((operand) => substitute(operand, bound));
       const [a, b] = [sa.node, sb.node];
       const [ta, tb] = [typeOf(a), typeOf(b)];
       // A macro variable whose element does not check proves nothing: keep the verdict.
       if ((sa.read && ta === undefined) || (sb.read && tb === undefined)) {
-        keep(v, { operator: v.op, operands: `${spelled(ta)} ${v.op} ${spelled(tb)}` });
+        kept = { operator: v.op, operands: `${spelled(ta)} ${v.op} ${spelled(tb)}` };
         return;
       }
       const dateFirst = ta === DATE_TEXT_CEL_TYPE && !declared(b, tb);
@@ -1139,11 +1130,11 @@ function comparesDateTextAgainstUndeclared(
         // computed text (`isoDate(today())`, `upper(…)`) or a macro's element
         // is no reference to parse.
         const read = otherType === 'string' ? typedFieldRef(other, scope) : null;
-        keep(v, {
+        kept = {
           operator: v.op,
           operands: `${spelled(ta)} ${v.op} ${spelled(tb)}`,
           ...(read ? { counterpart: read.written } : {}),
-        });
+        };
         return;
       }
     }
@@ -1159,7 +1150,7 @@ function comparesDateTextAgainstUndeclared(
     visit(v.args, bound);
   };
   visit(ast, new Map());
-  return found ? ordering ?? equality ?? {} : null;
+  return kept;
 }
 
 /**
