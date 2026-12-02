@@ -392,6 +392,17 @@ const ANSWER_COMPONENTS: NonNullable<MessageResponseProps["components"]> = {
   ),
 };
 
+/*
+ * objectstack#39227 — with link safety on, streamdown draws every answer link as a `<button>`, and
+ * a button is laid out as one unbreakable inline-block whatever its `display`
+ * says (`inline` included). A link longer than the rest of its line drops below
+ * the list bullet onto a line of its own and pushes the text after it down too.
+ * `display: contents` drops the button's box, so the label flows and wraps as
+ * inline text; the color and underline the button sets still reach the label,
+ * and the click still lands on the button.
+ */
+const ANSWER_LINK_WRAP = "[&_button[data-streamdown=link]]:contents";
+
 /** The nearest ancestor that scrolls vertically — the conversation's viewport. */
 const findScrollParent = (element: HTMLElement): HTMLElement | null => {
   let node = element.parentElement;
@@ -526,6 +537,7 @@ const MessageResponseImpl = ({
         <Streamdown
           className={cn(
             "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
+            ANSWER_LINK_WRAP,
             className
           )}
           components={{ ...ANSWER_COMPONENTS, ...components }}
