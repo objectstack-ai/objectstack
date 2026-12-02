@@ -30,6 +30,40 @@
       "evidence": "ui/packages/react/src/hooks/useActionTextLocalizer.ts (the confirm path: the bundle's `objects.{o}._actions.{a}.cancelText`, or `globalActions.{a}.cancelText` for an object-less action, through `actionCancelText`, then the authored `I18nLabel` collapsed to the active language, only when the action declares one); ui/packages/core/src/actions/ActionRunner.ts#confirmOptions (hands the resolved string to the confirm handler as `options.cancelText`) and ui/packages/core/src/actions/ActionRunner.ts#ActionDef (the key derived from the spec); ui/packages/app-shell/src/views/ActionConfirmDialog.tsx (draws `options.cancelText` over `actionConfirm.cancel`); ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx#paramCollectionHandler and ui/packages/app-shell/src/views/RecordDetailView.tsx#paramCollectionHandler (the param path, resolved the same way); ui/packages/app-shell/src/views/ActionParamDialog.tsx (draws it on the dismiss button, `actionDialog.cancel` when absent); ui/packages/components/src/renderers/action/action-button.tsx, ui/packages/components/src/renderers/action/action-icon.tsx, ui/packages/components/src/renderers/action/action-group.tsx, ui/packages/components/src/renderers/action/action-menu.tsx (the four action renderers forward it to the runner); packages/spec/src/system/i18n-resolver.ts#translateAction (the served overlay); packages/lint/src/validate-translation-references.ts#checkActionCancelText (a translation under an action that opens neither dialog is refused)",
       "note": "LIVE since #28879 (the console half of #28519). An action that asks first or collects `params` names its dialog's dismiss button (\"Keep invitation\" beside \"Cancel Invitation\"): the confirm dialog and the param dialog draw the translated or authored `cancelText` and fall back to \"Cancel\" when the action declares none. `sys_invitation`'s `cancel_invitation` is the first consumer. The Studio action form offers the key (`action.metadata-form.ts`). `authorWarn` / `authorHint` were dropped in the same edit (a warned `live` row reds this gate)."
     },
+    "notices": {
+      "status": "planned",
+      "verifiedAt": "2026-12-02",
+      "authorWarn": true,
+      "authorHint": "Keep it, but nothing draws it yet: no console reads an action's `notices`, so its confirm and param dialogs show no notice until the console's two action dialogs read the key.",
+      "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a map of snake_case notice names to `record:alert`'s vocabulary — `severity` from packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema, `title` / `body` plain I18nLabels, at least one, never blank, and `visible` in the action's own condition shape); packages/spec/src/ui/action.zod.ts#notices (only on an action that declares `confirmText` or a non-empty `params`, `declaresNoticesWithoutDialog`); packages/spec/src/system/i18n-resolver.ts#translateAction overlays each declared notice's translated `objects.{o}._actions.{a}.notices.{n}.title` / `.body` (or `globalActions.{a}.notices.{n}.*`) through packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices; packages/spec/src/system/translation.zod.ts declares the translation slot; packages/lint/src/i18n-walk.ts extracts the slots (packages/lint/src/i18n-walk-action-notices.ts#actionNoticeTranslationSlots); packages/lint/src/validate-translation-references.ts#checkActionNotices refuses a translation keyed to an undeclared notice; packages/lint/src/validate-expressions.ts checks each notice's `visible` in the `record` scope the action's own `visible` is checked in.",
+      "note": "PLANNED until the console half of #39045 lands (spec PR first, console card second, the #27944 split). The framework half is live, but no renderer reads the key yet: ui/packages/app-shell/src/views/ActionParamDialog.tsx and ui/packages/app-shell/src/views/ActionConfirmDialog.tsx draw no notice, and ui/packages/core/src/actions/ActionRunner.ts#ActionDef does not declare the key. `authorWarn` is set because an author who writes the key today sees nothing in the dialog. The console PR flips this row to `live` with its read points, and drops `authorWarn` / `authorHint` in that same edit (a warned `live` row reds this gate).",
+      "children": {
+        "severity": {
+          "status": "planned",
+          "verifiedAt": "2026-12-02",
+          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: `record:alert`'s closed set, packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema, no default)",
+          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+        },
+        "title": {
+          "status": "planned",
+          "verifiedAt": "2026-12-02",
+          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a plain I18nLabel, never blank, at least one of `title` / `body`; overlaid by packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices)",
+          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+        },
+        "body": {
+          "status": "planned",
+          "verifiedAt": "2026-12-02",
+          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a plain I18nLabel, never blank, at least one of `title` / `body`; overlaid by packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices)",
+          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+        },
+        "visible": {
+          "status": "planned",
+          "verifiedAt": "2026-12-02",
+          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: the action's own condition shape, handed in from packages/spec/src/ui/action.zod.ts; checked in the `record` scope by packages/lint/src/validate-expressions.ts)",
+          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+        }
+      }
+    },
     "objectName": {
       "status": "live",
       "verifiedAt": "2026-09-15",

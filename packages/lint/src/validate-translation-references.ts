@@ -3114,6 +3114,7 @@ interface ActionEntryContext {
  *   | `resultDialog.columns.<path>.<col>` / `preflight.columns.<path>.<col>` | that field's `columns[].path` | `resolveActionResultDialog` / `resolveActionPreflight` |
  *   | `submitText`                        | a non-empty `params` (the param dialog) | `translateAction`            |
  *   | `cancelText`                        | `confirmText` or a non-empty `params` (either dialog) | `translateAction` |
+ *   | `notices.<notice>.title` / `.body`  | the action's `notices` keys (only on an action with either dialog) | `overlayActionNotices` (#39182) |
  *   | `refusals.<CODE>[.reasons.<REASON>]` | the action's `refusals` codes (and each code's `reasons`) | `resolveActionRefusal` (#34273) |
  *   | `texts.<key>`                       | the action's `texts` keys            | `buildActionTextSurface` (#34374 PR2) |
  *
@@ -3147,6 +3148,7 @@ function checkActionEntry(findings: TranslationRefFinding[], ctx: ActionEntryCon
   checkActionAnswerTableColumns(findings, ctx, 'preflight');
   checkActionSubmitText(findings, ctx);
   checkActionCancelText(findings, ctx);
+  checkActionNotices(findings, ctx);
   checkActionRefusals(findings, ctx);
   checkActionTexts(findings, ctx);
 }
@@ -3547,6 +3549,41 @@ function checkActionOutcomeMessages(findings: TranslationRefFinding[], ctx: Acti
       hint:
         `Match the key to an outcome the action's \`outcomeMessages\` declares, declare the ` +
         `outcome there first, or drop it.`,
+    });
+  }
+}
+
+/**
+ * [#39182] `notices.<notice>` — keyed by a notice the action's own `notices`
+ * declares (`ActionSchema.notices`).
+ *
+ * `translateAction` overlays notice by notice over the DECLARED map
+ * (`overlayActionNotices`), so a translated notice the action does not declare
+ * is never drawn: the bundle cannot add a notice, only translate one — the
+ * `outcomeMessages` rule. The spec refuses `notices` on an action that opens
+ * no dialog, so a declared notice always has a dialog to be drawn in.
+ */
+function checkActionNotices(findings: TranslationRefFinding[], ctx: ActionEntryContext): void {
+  const rawNotices = Object.keys(asRecord(isRec(ctx.rawAction) ? ctx.rawAction.notices : undefined));
+  if (rawNotices.length === 0) return;
+  const declared = new Set(Object.keys(asRecord(ctx.action.notices)));
+  for (const notice of rawNotices) {
+    if (declared.has(notice)) continue;
+    findings.push({
+      severity: TRANSLATION_TARGET_UNKNOWN_SEVERITY,
+      rule: TRANSLATION_TARGET_UNKNOWN,
+      where: `${ctx.where} · notice "${notice}"`,
+      path: `${ctx.path}.notices.${notice}`,
+      message:
+        (declared.size > 0
+          ? `Translations are keyed to notice "${notice}", which ${ctx.subject} does not ` +
+            `declare in \`notices\`, so this copy is never drawn.` +
+            suggest(notice, declared)
+          : `Translations are keyed to notice "${notice}", but ${ctx.subject} declares no ` +
+            `\`notices\` at all, so nothing reads this map and this copy is never drawn.`),
+      hint:
+        `Match the key to a notice name the action's \`notices\` declares, declare the notice ` +
+        `there first, or drop it.`,
     });
   }
 }

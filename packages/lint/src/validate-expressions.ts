@@ -320,7 +320,9 @@ function buildAttachedOnReadIndex(objects: AnyRec[]): Map<string, Record<string,
  * on `record` only where `record` is such a served row, and this list names
  * those sites:
  *
- * - an action's `visible`, `disabled` and `pressed` predicates. The client's
+ * - an action's `visible`, `disabled` and `pressed` predicates, and each of
+ *   its notices' `visible` (#39182), which reads the scope the action's own
+ *   `visible` reads. The client's
  *   action runtime evaluates them against the row the surface fetched, and a surface
  *   that reads the declaring service's own routes holds the row that service
  *   served — the console reads `sys_approval_request` through the approvals
@@ -352,7 +354,7 @@ function buildAttachedOnReadIndex(objects: AnyRec[]): Map<string, Record<string,
  * new site is fields-only until its binding is shown to be a served row and it
  * is listed.
  */
-const SERVED_ROW_SITES = ['action visible', 'action disabled', 'action pressed'] as const;
+const SERVED_ROW_SITES = ['action visible', 'action disabled', 'action pressed', 'action notice visible'] as const;
 type ServedRowSite = (typeof SERVED_ROW_SITES)[number];
 
 /**
@@ -4781,6 +4783,18 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
     // record.viewer.vote == 'helpful'`), so it is a served-row site too. No
     // boolean skip: the schema refuses a boolean literal on this key.
     check(`${where} · action '${name}' pressed`, action.pressed, obj, 'record', undefined, undefined, 'action pressed');
+    // [#39182] Each notice's condition reads the scope and the row the
+    // action's own `visible` reads, so it is checked the same way and is a
+    // served-row site too. A boolean literal is settled at authoring time.
+    const notices = action.notices;
+    if (notices && typeof notices === 'object' && !Array.isArray(notices)) {
+      for (const [notice, def] of Object.entries(notices as AnyRec)) {
+        if (!def || typeof def !== 'object') continue;
+        const visible = (def as AnyRec).visible;
+        if (visible === undefined || typeof visible === 'boolean') continue;
+        check(`${where} · action '${name}' notice '${notice}' visible`, visible, obj, 'record', undefined, undefined, 'action notice visible');
+      }
+    }
     // No `checkNullGuards` here, and the reason is measured rather than assumed
     // (#4811). These predicates DO reach real CEL — a bare authored string is
     // normalized to a `{dialect:'cel'}` envelope by `ExpressionInputSchema` and

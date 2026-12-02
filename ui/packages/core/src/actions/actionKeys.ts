@@ -289,6 +289,12 @@ export const SPEC_ACTION_KEYS = [
   'mode',
   'name',
   'newTabUrl',
+  // Added to `ActionSchema` by objectstack#39182: the notices the action's
+  // confirm or param dialog draws, each while its condition holds. Listed for
+  // this array's contract alone, like `description` above: `ActionDef` does
+  // not declare it yet, and the dialogs drawing it are the console's own
+  // follow-up.
+  'notices',
   'objectName',
   // Declared by `ActionSchema` as of @objectstack/spec 17.1.0 (objectui#5328).
   // All four declared action surfaces forward it since objectui#5493/#6304, and
