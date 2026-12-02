@@ -28,6 +28,10 @@ import Validate from '../src/commands/validate';
 import { BUNDLE_REQUIRE_EXTERNALS, loadConfig } from '../src/utils/config';
 import { configLoadRefusal } from '../src/utils/config-load-refusal';
 import { linkSpec } from './helpers/define-stack-fixture.js';
+// Paid at collection, not inside a clocked case: `compile` reaches these through dynamic imports.
+import '@objectstack/objectql/core';
+import '@objectstack/plugin-security';
+import '@objectstack/runtime';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 
@@ -154,7 +158,8 @@ describe('a define* helper ZodError at config load is one located refusal', { ti
     const payload = JSON.parse(r.stdout) as { valid: boolean; error: string };
     expect(payload.valid).toBe(false);
     expect(payload.error).toMatch(LOCATED_HEAD);
-    expect(payload.error).toContain('✗ list.columns: Invalid input');
+    // The union head carries the schema's own sentence for a mixed array, ahead of the branch line.
+    expect(payload.error).toContain('✗ list.columns: `columns` mixes field-name strings and column objects');
     expect(payload.error).toContain('✗ list.columns.0:');
     expect(payload.error.trimStart().startsWith('[')).toBe(false);
   });

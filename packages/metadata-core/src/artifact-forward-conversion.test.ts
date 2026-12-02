@@ -59,6 +59,50 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
  *  translation companion stay with the switch (#37112 PR 1); pinned in the package-body test. */
 const DOOR_TYPE_MOVES: readonly string[] = ['view-forms-to-form-items', 'translation-view-form-tails-to-forms'];
 
+/**
+ * [ADR-0049] Released step-18 fixtures whose surface a LATER major's retired
+ * entry deletes, where this door replays that entry in the same window: its
+ * `retiredAfter` is at or above the artifact's floor, so the per-entry half
+ * opens it beside the step. The fixture is a released major's and is never
+ * edited. The rule is the one `packages/spec`'s `conversions.test.ts` states
+ * for the whole table (`SUPERSEDED_FIXTURES`): the expected result is the
+ * retiring entries applied, in the order listed, to the fixture's `after`,
+ * and every notice beyond the fixture's own is one of theirs, at the site
+ * they report. That list also names the major-19 form move, which never
+ * replays at this door, so only the entries the door replays are listed here.
+ */
+const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
+  // `form-view-subforms-removed` (protocol 19) deletes the `subforms` list
+  // whose columns this entry respells.
+  'form-view-subform-columns-canonicalized': ['form-view-subforms-removed'],
+};
+
+/**
+ * A fixture's `after` as this door leaves it: its retiring entries applied in
+ * the order listed, and the site each one reports (`ID at PATH`, the path
+ * relative to the fixture). Every listed entry must be a registered,
+ * load-retired entry of a later major that changes what it is handed; one that
+ * stopped firing means its row above is stale and must go. An entry with no
+ * row comes back as given, with no site.
+ */
+function afterRetiringEntries(
+  entry: { id: string; toMajor: number },
+  after: Record<string, unknown>,
+): { stack: Record<string, unknown>; sites: string[] } {
+  const sites: string[] = [];
+  let stack = after;
+  for (const id of SUPERSEDED_AT_THIS_DOOR[entry.id] ?? []) {
+    const retiring = ALL_CONVERSIONS.find((c) => c.id === id);
+    expect(retiring, `${id} must be registered`).toBeDefined();
+    expect(retiring!.retiredFromLoadPath, `${id} must be retired from the load path, or this door never opens it`).toBe(true);
+    expect(retiring!.toMajor, `${id}: a superseding entry comes from a LATER major`).toBeGreaterThan(entry.toMajor);
+    const reported = sites.length;
+    stack = retiring!.apply(stack, (detail) => { sites.push(`${id} at ${detail.path}`); });
+    expect(sites.length, `${id} must change what it is handed of this fixture's \`after\``).toBeGreaterThan(reported);
+  }
+  return { stack, sites };
+}
+
 const versionTriple = (v: string): [number, number, number] =>
   v.split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10)) as [number, number, number];
 
@@ -919,7 +963,10 @@ describe('[#23001] the major-step half — a ^18 artifact built during the v18 p
       ]);
     });
 
-    // Built BEFORE: each entry's old shape replays to exactly its canonical shape.
+    // Built BEFORE: each entry's old shape replays to exactly its canonical
+    // shape, with the entry's own notices; a fixture a later major's retired
+    // entry supersedes at this door (`SUPERSEDED_AT_THIS_DOOR`) lands on that
+    // canonical shape with the retiring entries applied, and they report the rest.
     for (const entry of STEP_18) {
       const flip = DOOR_DEFAULT_FLIPS.includes(entry.id);
       it(`${entry.id}: ${flip ? 'a default flip — never replayed, even with the step open' : 'built before it, a ^18 artifact converts to its canonical fixture'}`, () => {
@@ -931,22 +978,34 @@ describe('[#23001] the major-step half — a ^18 artifact built during the v18 p
           expect(result.definition).toBe(before);
           return;
         }
-        expect(result.definition).toEqual(inCaretEighteen(structuredClone(entry.fixture.after)));
-        expect(result.notices).toHaveLength(entry.fixture.expectedNotices);
-        for (const n of result.notices) expect(n.conversionId).toBe(entry.id);
+        const retired = afterRetiringEntries(entry, structuredClone(entry.fixture.after));
+        expect(result.definition).toEqual(inCaretEighteen(retired.stack));
+        expect(result.notices.filter((n) => n.conversionId === entry.id)).toHaveLength(entry.fixture.expectedNotices);
+        expect(
+          result.notices.filter((n) => n.conversionId !== entry.id).map((n) => `${n.conversionId} at ${n.path}`),
+        ).toEqual(retired.sites);
       });
     }
 
-    // Built AFTER: over every entry's canonical fixture, the whole replayed step changes nothing.
+    // Built AFTER: over every entry's canonical fixture, the whole replayed
+    // step changes nothing. Only a retiring entry of a later major may still
+    // write, and then the result is the canonical fixture with it applied.
     for (const entry of STEP_18) {
-      it(`${entry.id}: built after it, a ^18 artifact comes back by reference with the whole step replayed over it`, () => {
+      const superseded = SUPERSEDED_AT_THIS_DOOR[entry.id] !== undefined;
+      it(`${entry.id}: built after it, a ^18 artifact ${superseded ? 'is changed by its later retiring entries alone' : 'comes back by reference'} with the whole step replayed over it`, () => {
+        const retired = afterRetiringEntries(entry, structuredClone(entry.fixture.after));
         const after = inCaretEighteen(structuredClone(entry.fixture.after));
         const result = applyArtifactForwardConversions(after, { runtimeSpecVersion: '17.7.0' });
         expect(result.verdict).toBe('converted-major-step');
-        expect(result.notices.map((n) => `${n.conversionId} at ${n.path}`)).toEqual([]);
-        expect(result.definition).toBe(after);
+        expect(result.notices.map((n) => `${n.conversionId} at ${n.path}`)).toEqual(retired.sites);
+        if (superseded) expect(result.definition).toEqual(inCaretEighteen(retired.stack));
+        else expect(result.definition).toBe(after);
       });
     }
+
+    it('every superseded fixture names a retired step-18 entry, so no row outlives its fixture', () => {
+      for (const id of Object.keys(SUPERSEDED_AT_THIS_DOOR)) expect(STEP_18.map((c) => c.id), id).toContain(id);
+    });
   });
 });
 
