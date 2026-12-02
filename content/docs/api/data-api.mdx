@@ -687,8 +687,11 @@ the approvals-family read and is unchanged.
 The discussions on the records a list shows, in one read: what a list page's
 comment panel asks. Served by `@objectstack/plugin-audit`, on a self-hosted
 kernel from its own HTTP mount and on a hosted tenant kernel through the
-dispatcher's `/comments` domain, with the same caller rule, body and refusals;
-the SDK method is `client.comments.queryThreads`.
+dispatcher's `/comments` domain. Both shapes run the same caller rule, body
+and the read's own refusals; on the hosted shape the dispatcher's gates run
+first and stop a held sign-in and a non-member of the environment before the
+read runs (the last two refusals below). The SDK method is
+`client.comments.queryThreads`.
 
 ### `POST /comments/threads/query`
 
@@ -763,7 +766,14 @@ Refusals:
   cannot read: `403 PERMISSION_DENIED`, the object read's own refusal, never an
   empty answer;
 - an object on a driver that cannot run the subquery (MongoDB, OData):
-  `400 INVALID_FILTER`.
+  `400 INVALID_FILTER`;
+- a session that still owes a sign-in step (a password that expired or must be
+  changed, a required multi-factor enrollment): `403` with the authentication
+  policy's own code. On a hosted tenant kernel the dispatcher's sign-in gate
+  answers it before the read runs;
+- on a hosted tenant kernel only, before the read runs: a signed-in caller who
+  is not a member of the request's environment, `403 PROJECT_MEMBERSHIP_REQUIRED`;
+  a kernel composed without `@objectstack/plugin-audit`, `501 NOT_IMPLEMENTED`.
 
 ---
 
