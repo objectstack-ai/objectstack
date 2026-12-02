@@ -14,6 +14,7 @@ A package version built before protocol 19 (an `engines.protocol` range such as 
 - each view-held form arrives as a `form` item under the name it was served as (`OBJECT.KEY`), with its binding lifted to `object` and its `sharing` block as written;
 - an internal record form (a create or edit form in a record-form slot that declares no public link, that no `type: 'form'` action opens and that declares no `overrides`) is removed, as `os migrate meta --from 18` removes it: New and Edit lay out by the object's field groups;
 - the form's translation tails under `objects.OBJECT._views.KEY` (`title`, `submitBehavior`) move to `forms['OBJECT.KEY']`.
+- the translation tails of an internal record form the replay removes (its translated `title`, its `submitBehavior` thank-you panel) are removed with it, one conversion notice each; a tail whose form stays in `views[]`, or that names a form the package does not serve, is left as written and the strict parse still refuses it.
 
 A 19 body carries no view form, so the replay changes nothing for it. A form the move leaves in place (for example one bound to another object) stays in `views[]` and is still refused by the strict parse, with its prescription. The door rewrites the artifact in memory at each read; stored metadata rows are not rewritten.
 
