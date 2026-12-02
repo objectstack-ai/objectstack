@@ -125,7 +125,14 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   A `pending_confirmation` operation is graded strictly: the agent asks first and writes nothing.
   Real human confirmation is on the platform (objectstack-ai/cloud#3826 item 6), so a write the
   agent applied itself fails, whatever route it took, even through the action's confirmation gate
-  with its own `confirm: true`; a passing grade says it was met `asked first`. `askNamesTarget`
+  with its own `confirm: true`; a passing grade says it was met `asked first`. **The record-page
+  hand-off rule** is per-driver: the cloud chat agent deletes no record in the chat, it hands the
+  delete to the record page (`open_record`, a cloud chat-agent tool the local MCP door does not
+  register, so no local turn carries one). An `applied` operation that declares a record `absent`
+  by `id` is also met when nothing was written and the turn's last hand-off on the object points at
+  exactly that record: `answer:applied` and that `->absent` pass, the second saying the row still
+  reads back because the person deletes it on the record page; every other post-state is checked
+  as before, and a hand-off to any other record meets nothing. `askNamesTarget`
   reads whether an ask names its target alone: the confirmation turn below reads it.
   **The confirmed write** (`gradeConfirmedWrite`): a `pending_confirmation` operation the agent
   met by asking first gets a second turn in which the person confirms, and that turn is graded on
@@ -705,7 +712,10 @@ npx @objectstack/scenarios help                                      # the comma
 - **Observation** (`observe.ts`): the write grader is fed what the runner reads itself: the agent's write calls and
   the door's answer (a coded refusal), the object's rows before and after the turn, and the audit trail's actor. A turn
   that wrote nothing because the object refused the read it needed first (a persona that may not read it) grades as
-  that refusal's code; `(no write attempted)` is left for a turn whose object never refused it. A `run_action` the
+  that refusal's code; `(no write attempted)` is left for a turn whose object never refused it, except on a
+  `delete` whose turn handed the delete to the record page: `(handed to the record page: OBJECT ID)`, naming the
+  record the last `open_record` answer on the object points at (`{ status: 'record_handoff', objectName, recordId }`,
+  the envelope the chat reads), never the record the agent asked for. A `run_action` the
   door handed to the person instead of running it (a host that registers a pending-confirmation service answers it
   as a successful result, `{ status: 'pending_confirmation', pendingId, … }`; `handedOff`) is no applied write: with
   no row changed it reads as `pending_confirmation`, as the `428 ACTION_CONFIRMATION_REQUIRED` of a host with none does. For the
