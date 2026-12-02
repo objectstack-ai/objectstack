@@ -5040,6 +5040,7 @@ const en = {
     accountMenu: 'Account menu',
     profile: 'Profile',
     connectAiAssistant: 'Connect an AI Assistant',
+    setup: 'Setup',
     logout: 'Log out',
     preferences: 'Preferences',
     theme: 'Theme',
