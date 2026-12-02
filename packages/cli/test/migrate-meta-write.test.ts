@@ -562,7 +562,8 @@ describe('os migrate meta --write refuses what it cannot prove, and says why', (
   beforeAll(async () => {
     dir = writeProject(REFUSALS);
     const run = await runMeta(dir, ['--write', '--json']);
-    expect(run.exitCode, run.stderr).toBeUndefined();
+    // It wrote what it could prove and exits 1 for the sites it left.
+    expect(run.exitCode, run.stderr).toBe(1);
     payload = json(run);
   }, RUN_TIMEOUT * 2);
 
@@ -591,8 +592,9 @@ describe('os migrate meta --write refuses what it cannot prove, and says why', (
 
   it('lists each refused site for the author, with its kind, in the human report', async () => {
     const run = await runMeta(writeProject(REFUSALS), ['--write']);
-    expect(run.exitCode, run.stderr).toBeUndefined();
-    expect(run.stdout).toContain('Wrote 1 of 8 mechanical change(s) into 1 file(s):');
+    expect(run.exitCode, run.stderr).toBe(1);
+    // The first line says the write is partial, and why the rest was left.
+    expect(run.stdout).toContain('Wrote 1 of 8 mechanical change(s) into 1 file(s); 7 left because of ');
     expect(run.stdout).toContain('7 mechanical change(s) left for you to apply by hand:');
     for (const kind of ['computed', 'shared', 'spread', 'layout', 'outside-project', 'helper']) {
       expect(run.stdout).toContain(`not written [${kind}]:`);

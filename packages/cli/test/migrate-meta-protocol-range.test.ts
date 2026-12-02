@@ -485,22 +485,34 @@ describe('the range rides the plan, the write and the re-check', () => {
     expect(snapshot(dir)).toEqual({ 'objectstack.config.ts': SOURCE });
   }, RUN_TIMEOUT);
 
-  it('a range edit that does not land is caught by the re-check, and everything is restored', async () => {
+  it('a range edit that does not land is caught by the re-check, and only the range is put back', async () => {
     const dir = writeProject({ 'objectstack.config.ts': SOURCE });
+    let landed = '';
+    let plans = 0;
     hooks.afterPlan = (plan) => {
-      // The file the plan writes, with the range put back as it was — and only the range.
+      // The first plan's file, with the range put back as it was — and only the range.
+      if (++plans > 1) return;
       const rewrite = plan.rewrites[0]!;
       rewrite.after = edit(rewrite.after, `protocol: '${TARGET}'`, "protocol: '^16'");
+      landed = rewrite.after;
     };
     let run: Run;
     try {
-      run = await runMeta(dir, MEMBER.from, ['--write']);
+      run = await runMeta(dir, MEMBER.from, ['--write', '--json']);
     } finally {
       hooks.afterPlan = undefined;
     }
+    // The re-run still owed the range: the range is left, with that reason, and
+    // the chain's edit beside it is written again and stays.
     expect(run.exitCode).toBe(1);
-    expect(run.stdout).toContain('still converted: manifest.engines.protocol (declared protocol range)');
-    expect(snapshot(dir)).toEqual({ 'objectstack.config.ts': SOURCE });
+    expect(plans).toBe(2);
+    const write = JSON.parse(run.stdout).write;
+    expect(write.status).toBe('written');
+    expect(write.range).toMatchObject({ status: 'manual', kind: 'unverified' });
+    expect(write.range.reason).toContain('still converted it');
+    expect(write.written.length).toBeGreaterThan(0);
+    expect(landed).not.toBe(SOURCE);
+    expect(snapshot(dir)).toEqual({ 'objectstack.config.ts': landed });
   }, RUN_TIMEOUT);
 
   it('the planner refuses a range literal it cannot prove, and writes the chain\'s edits beside it', async () => {

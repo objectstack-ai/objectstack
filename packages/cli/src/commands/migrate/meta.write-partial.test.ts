@@ -350,8 +350,8 @@ describe('a pair one of whose sites cannot be written is left whole; everything 
     expect(run.exitCode, run.stderr).toBe(1);
     const group = writeGroup(run.stdout);
     expect(group[0]).toBe(
-      'Wrote 5 of 9 mechanical change(s) into 2 file(s); 4 left because 4 belong to 1 pair(s) of sites written '
-      + 'together or not at all, a site of which cannot be written (listed below):',
+      'Wrote 5 of 9 mechanical change(s) into 2 file(s); 4 left because of 1 pair(s) written together or not at all, '
+      + 'each with a site that cannot be written (4), listed below:',
     );
     expect(run.stdout).not.toMatch(/restored to its previous bytes/);
 

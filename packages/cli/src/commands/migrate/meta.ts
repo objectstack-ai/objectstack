@@ -702,45 +702,42 @@ export function leftByHand(outcome: WriteOutcome): boolean {
   return outcome.plan.manual.length > 0 || outcome.plan.range?.status === 'manual';
 }
 
-/** Why a site was left, as the first line of a partial write counts it: one phrase per refusal kind. */
+/** Why a site was left, as the first line of a partial write counts it: one noun phrase per refusal kind. */
 const LEFT_BECAUSE: Readonly<Record<CodemodRefusalKind, string>> = {
-  computed: 'are computed, not written as a literal',
-  helper: 'are built by a helper call --write does not follow',
-  spread: 'are supplied, or may be overridden, by a spread',
-  shared: 'sit in a literal something else also references',
-  'outside-project': 'sit outside the project',
-  mismatch: 'do not match the literal that would hold them',
-  injected: 'are supplied by the loader, not by a literal',
-  unspellable: 'have no literal spelling',
-  layout: 'cannot be edited without touching other bytes',
-  unattributed: 'could not be tied to one edit',
-  entangled: 'are linked to a site that was refused',
-  unverified: 'were put back when the re-run over the written sources disagreed with them',
+  computed: 'a value computed, not written as a literal',
+  helper: 'a value built by a helper call --write does not follow',
+  spread: 'a key a spread supplies or may override',
+  shared: 'a literal something else also references',
+  'outside-project': 'a site outside the project',
+  mismatch: 'a literal that does not match the loaded value',
+  injected: 'a key the loader supplied, not the literal',
+  unspellable: 'a value no literal can spell',
+  layout: 'an edit that would touch bytes outside its site',
+  unattributed: 'no edit tied to the site',
+  entangled: 'a linked site that was refused',
+  unverified: 'the re-run over the written sources disagreeing with it',
 };
 
 /**
  * What a partial write's first line says was left, and why (#38922): the
  * pairs left whole first, then the rest by what built them or by refusal kind,
- * in first-seen order.
+ * in first-seen order, each with its count.
  */
 function leftBecause(plan: AuthoredSourceWritePlan): string {
   const inPair = new Set((plan.pairs ?? []).flatMap((p) => p.sites.map((s) => s.application)));
   const causes = new Map<string, number>();
   const count = (cause: string) => causes.set(cause, (causes.get(cause) ?? 0) + 1);
   const paired = plan.manual.filter((m) => inPair.has(m.application)).length;
+  if (paired > 0) {
+    causes.set(`${plan.pairs!.length} pair(s) written together or not at all, each with a site that cannot be written`, paired);
+  }
   for (const m of plan.manual) {
     if (inPair.has(m.application)) continue;
     count(m.refusal.builder !== undefined
-      ? `are built by \`${m.refusal.builder}\`, which --write cannot follow to the sources`
+      ? `a value built by \`${m.refusal.builder}\`, which --write cannot follow to the sources`
       : LEFT_BECAUSE[m.refusal.kind]);
   }
-  const pairs = plan.pairs?.length ?? 0;
-  return [
-    ...(paired > 0
-      ? [`${paired} belong to ${pairs} pair(s) of sites written together or not at all, a site of which cannot be written`]
-      : []),
-    ...[...causes].map(([cause, n]) => `${n} ${cause}`),
-  ].join('; ');
+  return [...causes].map(([cause, n]) => `${cause} (${n})`).join('; ');
 }
 
 /**
@@ -835,7 +832,7 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     // The files holding the chain's edits; a file holding only the range is the range group's.
     const chainFiles = plan.rewrites.filter((r) => plan.written.some((w) => w.file === r.file));
     // A partial write says so on its first line, and what it left and why (#38922).
-    const left = plan.manual.length > 0 ? `; ${plan.manual.length} left because ${leftBecause(plan)} (listed below)` : '';
+    const left = plan.manual.length > 0 ? `; ${plan.manual.length} left because of ${leftBecause(plan)}, listed below` : '';
     console.log(chalk.bold(
       `  Wrote ${plan.written.length} of ${appliedCount} mechanical change(s) into ${chainFiles.length} file(s)${left}:`,
     ));
