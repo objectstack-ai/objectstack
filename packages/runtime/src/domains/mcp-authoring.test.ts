@@ -1350,9 +1350,9 @@ describe('done when: an OAuth author saves an app-crm flow draft with no routabl
     const collect = vi.spyOn(protocol as any, 'collectBatchPendingDeclarations');
     const listed = await call(authoring, 'list_drafts', { package: STUDIO_BASE });
     expect(listed.body.count).toBe(3);
-    // Each strict draft read collects for the verdict it folds into its own
-    // `_diagnostics`; the door's judgements share one collection per package.
-    expect(collect).toHaveBeenCalledTimes(names.length + 1);
+    // [#39001] The strict draft reads (for the verdict each folds into its own
+    // `_diagnostics`) and the door's judgements share one collection per package.
+    expect(collect).toHaveBeenCalledTimes(1);
 
     // Each draft judged alone, one closure collection per call: the same verdict.
     collect.mockClear();

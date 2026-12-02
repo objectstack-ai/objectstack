@@ -1141,12 +1141,17 @@ export function createOpenAuthoringRegistry(opts: {
                     if (typeRefused) return { verdict: null, verdictWithheld: typeRefused };
                     // A package-unbound draft is read without a package: the strict
                     // draft read's own address resolution then names it.
+                    // [#39001] The read folds its own publish verdict into
+                    // `_diagnostics` against the same package closure as the
+                    // judgement below, so it takes the same map: one collection
+                    // per package for the whole list, not one per draft read.
                     const read = await p.getMetaItem!({
                         type: draft.type,
                         name: draft.name,
                         state: 'draft',
                         ...(draft.packageId ? { packageId: draft.packageId } : {}),
                         ...(draft.member !== undefined ? { member: draft.member } : {}),
+                        packageClosures,
                     } as Parameters<NonNullable<OpenAuthoringProtocol['getMetaItem']>>[0]);
                     if (read?.item === undefined || read.item === null) {
                         return { verdict: null, verdictWithheld: { code: RESOURCE_NOT_FOUND, message: `No '${draft.type}' draft named '${draft.name}' is readable here.`, status: 404 } };
