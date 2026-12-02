@@ -84,11 +84,16 @@ const HOLD = {
     nodes: [START, WAIT('hold'), end('done')],
     edges: [edge('h1', 'start', 'hold'), edge('h2', 'hold', 'done')],
 };
-/** A child that runs straight through. */
-const PLAIN = {
-    name: 'deal_plain', label: 'Plain', type: 'autolaunched',
-    nodes: [START, node('p1'), end('done')],
-    edges: [edge('p0', 'start', 'p1'), edge('p2', 'p1', 'done')],
+/** A child that CAN park (its wait is reachable) and does not: the gate's condition is false, so it ends. */
+const MAYBE = {
+    name: 'deal_maybe', label: 'Maybe', type: 'autolaunched',
+    nodes: [START, node('gate'), WAIT('hold'), end('done')],
+    edges: [
+        edge('m0', 'start', 'gate'),
+        edge('m1', 'gate', 'hold', { condition: 'false' }),
+        edge('m2', 'gate', 'done', { isDefault: true }),
+        edge('m3', 'hold', 'done'),
+    ],
 };
 
 const flow = (name: string, nodes: Node[], edges: Array<Record<string, unknown>>) => ({ name, label: name, type: 'autolaunched', nodes, edges });
@@ -277,10 +282,10 @@ describe('[#38876] the branch refusal on the engine', () => {
         expect(await parkedAfterSettling(engine)).toEqual([]);
     });
 
-    it('P1b: a wait beside a call whose child may pause and does not parks with the step log ending at the wait, as on base', async () => {
+    it('P1b: a wait beside a call whose child can pause and does not parks with the step log ending at the wait, as on base', async () => {
         const { engine, store } = rig();
-        engine.registerFlow(PLAIN.name, PLAIN);
-        const shape = flow('deal_p1b', [START, node('fork'), WAIT('hold'), call('sub', 'deal_plain'), node('s_after'), end('h_done'), end('s_done')], [
+        engine.registerFlow(MAYBE.name, MAYBE);
+        const shape = flow('deal_p1b', [START, node('fork'), WAIT('hold'), call('sub', 'deal_maybe'), node('s_after'), end('h_done'), end('s_done')], [
             edge('e0', 'start', 'fork'), edge('e1', 'fork', 'hold'), edge('e2', 'fork', 'sub'),
             edge('e3', 'hold', 'h_done'), edge('e4', 'sub', 's_after'), edge('e5', 's_after', 's_done'),
         ]);
