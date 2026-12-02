@@ -248,6 +248,23 @@ describe('[#38876] the branch refusal on the engine', () => {
             .toBe(true);
     });
 
+    it('a parent waiting on that run as a `subflow` fails with it when it fails late', async () => {
+        const { engine } = rig();
+        engine.registerFlow(HOLD.name, HOLD);
+        const child = outerWaitBesideSequential('deal_n2_child');
+        engine.registerFlow(child.name, child);
+        const parent = flow('deal_n2_parent', [START, call('run_child', 'deal_n2_child'), end('done')], [
+            edge('p1', 'start', 'run_child'), edge('p2', 'run_child', 'done'),
+        ]);
+        engine.registerFlow(parent.name, parent);
+        const answer: any = await engine.execute(parent.name, {} as any);
+        expect(answer.status, 'the child parked on its outer wait, and the parent on the child').toBe('paused');
+        const run = await settled(engine, answer);
+        expect(run.status).toBe('failed');
+        expect(run.error).toContain('subflow descendant failed: durable pause before a later branch');
+        expect(await parkedAfterSettling(engine)).toEqual([]);
+    });
+
     it('N2b, refusal FIRST: the same flow with the outer branch slower fails at execute, and the late outer wait leaves nothing parked', async () => {
         const { engine } = rig();
         engine.registerFlow(HOLD.name, HOLD);
