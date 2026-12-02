@@ -38,7 +38,10 @@ import { normalizeDatasetTerm } from '@objectstack/spec/ui';
  *
  * {@link findDatasetTermCandidates} is the D3 amendment note's half (behind
  * `list_datasets.candidates`): for a term with no hit anywhere, the members
- * offered for a clarifying question. It never changes what a hit is.
+ * offered for a clarifying question. It never changes what a hit is. Which
+ * members are near enough to offer is the executor's rule (the note of
+ * 2026-11-17): containment of the term, and, for a term near nothing, of one
+ * of its words that is not a generic word such as "total" or 合计.
  *
  * {@link readDatasetTerms} adds the amendment note of 2026-12-01: a filtered
  * measure candidate whose aggregated field the term NAMES is taken out of the
@@ -212,14 +215,89 @@ function isNear(normalizedTerm: string, member: MatchableMember): boolean {
 }
 
 /**
- * Whether `member` is near `term` ({@link isNear}), the term normalized here:
- * what a host-side read is narrowed to before {@link readDatasetTerms} runs (a
+ * The words of a phrase that say how a number is totalled or counted, or that
+ * join the phrase, and not WHICH number: never a word {@link phraseWords}
+ * offers on its own. "booking total" carries its meaning in "booking"; on its
+ * own, "total" is inside the name of every summed member. A closed list, so
+ * the answer is the same in every consumer and a unit test can pin it. The
+ * words are compared after the one normalization (the list is written in
+ * that form).
+ */
+const GENERIC_PHRASE_WORDS: ReadonlySet<string> = new Set([
+  // How a number is totalled or counted.
+  'total', 'totals', 'sum', 'sums', 'amount', 'amounts', 'count', 'counts', 'number', 'numbers',
+  'value', 'values', 'quantity', 'quantities', 'figure', 'figures', 'overall', 'grand',
+  // Words that join a phrase, short enough to sit inside unrelated names.
+  'of', 'the', 'an', 'by', 'in', 'on', 'at', 'to', 'for', 'per', 'and', 'or', 'vs',
+  'our', 'my', 'all', 'this', 'that', 'is', 'are', 'so', 'far', 'what', 'how', 'much', 'many',
+]);
+
+/**
+ * The same, in scripts written without spaces between words (Chinese,
+ * Japanese): a phrase there is one token, so each of these is also stripped
+ * once from the start or the end of a token, and what remains is a word of
+ * the phrase: `成交合计` gives `成交`, `报销金额` gives `报销`.
+ */
+const UNSPACED_GENERIC_PHRASE_WORDS: readonly string[] = [
+  '合计', '合計', '总计', '總計', '総計', '总额', '總額', '総額', '总数', '總數', '総数',
+  '金额', '金額', '数量', '數量', '件数',
+];
+
+/**
+ * The words of a phrase that may each name what it measures: its
+ * space-separated tokens, and what an unspaced generic word leaves of a
+ * token, each at least {@link DATASET_TERM_NEAR_MIN_CODE_POINTS} code points
+ * and not a generic word itself. The whole term is not one of them: it is
+ * tested first, by itself. Any such word counts, not only the first or the
+ * last: the head of an English noun phrase is its last word, and in "booking
+ * total" that is the generic one; the word that says which number is meant
+ * stands anywhere ("total bookings", "booking total"), and a Chinese phrase
+ * has no spaces to count from.
+ */
+function phraseWords(normalizedTerm: string): string[] {
+  const words = new Set<string>();
+  const offer = (word: string): void => {
+    if (codePoints(word) < DATASET_TERM_NEAR_MIN_CODE_POINTS) return;
+    if (GENERIC_PHRASE_WORDS.has(word) || UNSPACED_GENERIC_PHRASE_WORDS.includes(word)) return;
+    words.add(word);
+  };
+  for (const token of normalizedTerm.split(' ')) {
+    offer(token);
+    for (const generic of UNSPACED_GENERIC_PHRASE_WORDS) {
+      if (token.startsWith(generic)) offer(token.slice(generic.length));
+      if (token.endsWith(generic)) offer(token.slice(0, token.length - generic.length));
+    }
+  }
+  words.delete(normalizedTerm);
+  return [...words];
+}
+
+/**
+ * Whether `member` is near one of `words` ({@link isNear}, word by word): the
+ * second reading of a term, put to it only when the term itself is near no
+ * member at all ({@link readDatasetTerms}). "booking total" is near no target
+ * of the order book's `Booked amount`; its word "booking" is inside that
+ * measure's synonym "bookings", so the measure is offered for the phrase. A
+ * candidate, never a hit: rule 1 is untouched.
+ */
+function isNearByWord(words: readonly string[], member: MatchableMember): boolean {
+  return words.some((word) => isNear(word, member));
+}
+
+/**
+ * Whether `member` may be near `term`, the term normalized here: what a
+ * host-side read is narrowed to before {@link readDatasetTerms} runs (a
  * measure near no term sent is never a candidate, so its field is never
- * tested).
+ * tested). It answers for the term and for each of its words
+ * ({@link phraseWords}), because which of the two readings a term takes is
+ * decided over every member listed, which one member cannot see: a measure
+ * near a word only is read and may then go unoffered, and no measure that is
+ * offered goes unread.
  */
 export function isNearDatasetTerm(term: string, member: MatchableMember): boolean {
   const normalized = normalizeDatasetTerm(term);
-  return codePoints(normalized) >= DATASET_TERM_NEAR_MIN_CODE_POINTS && isNear(normalized, member);
+  if (codePoints(normalized) < DATASET_TERM_NEAR_MIN_CODE_POINTS) return false;
+  return isNear(normalized, member) || isNearByWord(phraseWords(normalized), member);
 }
 
 /**
@@ -254,7 +332,11 @@ export interface DatasetTermReading {
  *   equality {@link matchDatasetTerms} reports as `matches`: a candidate is
  *   never a hit, and a term with a hit anywhere has no candidate.
  * - Near is {@link isNear}: containment either way after normalization, both
- *   sides at least two code points.
+ *   sides at least two code points. A term near no member of any dataset
+ *   given is read a second time, word by word ({@link phraseWords},
+ *   {@link isNearByWord}): a member near one of its words is near the term.
+ *   The second reading never adds to the first: a term near any member by
+ *   itself keeps exactly those members.
  * - Order is the listing order, never a ranking: terms as sent (a term sent
  *   twice is offered once), then datasets as given, then each dataset's
  *   measures before its dimensions (a dimension alone is no answer, D3 rule
@@ -291,21 +373,30 @@ export function readDatasetTerms(
     const hit = datasets.some((d) =>
       [...d.dimensions, ...d.measures].some((m) => matchedOn(normalized, m) !== undefined));
     if (hit) continue;
-    // The whole near set, in listing order, uncapped.
-    const near: Array<{ candidate: DatasetTermCandidate; field?: AggregatedField; filtered?: boolean }> = [];
-    for (const dataset of datasets) {
-      for (const member of dataset.measures) {
-        if (!isNear(normalized, member)) continue;
-        near.push({
-          candidate: { term, dataset: dataset.name, member: `measures.${member.name}` },
-          field: member.aggregatedField,
-          filtered: carriesFilter(member),
-        });
+    // The whole near set, in listing order, uncapped: near the term itself,
+    // or, when the term is near no member at all, near one of its words.
+    const nearSet = (test: (member: MatchableMember) => boolean) => {
+      const near: Array<{ candidate: DatasetTermCandidate; field?: AggregatedField; filtered?: boolean }> = [];
+      for (const dataset of datasets) {
+        for (const member of dataset.measures) {
+          if (!test(member)) continue;
+          near.push({
+            candidate: { term, dataset: dataset.name, member: `measures.${member.name}` },
+            field: member.aggregatedField,
+            filtered: carriesFilter(member),
+          });
+        }
+        for (const member of dataset.dimensions) {
+          if (!test(member)) continue;
+          near.push({ candidate: { term, dataset: dataset.name, member: `dimensions.${member.name}` } });
+        }
       }
-      for (const member of dataset.dimensions) {
-        if (!isNear(normalized, member)) continue;
-        near.push({ candidate: { term, dataset: dataset.name, member: `dimensions.${member.name}` } });
-      }
+      return near;
+    };
+    let near = nearSet((member) => isNear(normalized, member));
+    if (near.length === 0) {
+      const words = phraseWords(normalized);
+      if (words.length > 0) near = nearSet((member) => isNearByWord(words, member));
     }
     // The take-out, over the uncapped set: only when every field the term
     // names, through any measure candidate, filtered or not, is ONE field; and
