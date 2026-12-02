@@ -20,6 +20,9 @@ import { checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP } from '@objectstack/platform-objects/apps';
 import { AuthPlugin } from './auth-plugin';
 import type { AuthPluginOptions } from './auth-plugin';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// during collection rather than inside a clocked case (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 const SECRET = 'test-secret-at-least-32-chars-long!!';
 const ENV_KEYS = ['OS_SCIM_ENABLED', 'OS_SSO_ENABLED'] as const;

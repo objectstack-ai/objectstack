@@ -13,6 +13,10 @@ export default defineConfig({
     // Enforced repo-wide by scripts/check-console-intercept-disarm.mjs.
     disableConsoleIntercept: true,
     environment: 'node',
+    // #13517: quiet the registry's per-item registration chatter — the
+    // engine's own `OS_REGISTRY_LOG` seam, not a change to its shipped
+    // default. Enforced by scripts/check-registry-log-declared.mjs.
+    env: { OS_REGISTRY_LOG: 'warn' },
   },
   resolve: {
     // Commit 8c65046e4 pinned this package's three engine doubles to the producer-side
@@ -58,6 +62,11 @@ export default defineConfig({
     // table is a VALUE import too, and judging this transport against a stale
     // build of it would be the same silent wrong-tree verdict.
     //
+    // The `@objectstack/objectql` entry is for `connect-agent-account-nav.test.ts`
+    // (#39058), which folds the Setup half of the bundle through the real
+    // `SchemaRegistry` to pin the entry's own permission gate on the wire:
+    // judged against the fold in the checkout, not a build of it.
+    //
     // The `@objectstack/objectql/core` entry (the lean engine entry, ADR-0076)
     // is for `mcp-validate-expression.test.ts`, which provisions the search
     // companion with the engine's own `provisionSearchCompanion` and reads its
@@ -76,6 +85,7 @@ export default defineConfig({
       { find: /^@objectstack\/metadata-core$/, replacement: path.resolve(__dirname, '../metadata-core/src/index.ts') },
       { find: /^@objectstack\/metadata-core\/testing$/, replacement: path.resolve(__dirname, '../metadata-core/src/testing.ts') },
       { find: /^@objectstack\/lint$/, replacement: path.resolve(__dirname, '../lint/src/index.ts') },
+      { find: /^@objectstack\/objectql$/, replacement: path.resolve(__dirname, '../objectql/src/index.ts') },
       { find: /^@objectstack\/objectql\/core$/, replacement: path.resolve(__dirname, '../objectql/src/core.ts') },
       { find: /^@objectstack\/rest$/, replacement: path.resolve(__dirname, '../rest/src/index.ts') },
       { find: /^@objectstack\/service-analytics$/, replacement: path.resolve(__dirname, '../services/service-analytics/src/index.ts') },
