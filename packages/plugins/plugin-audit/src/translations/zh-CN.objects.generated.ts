@@ -282,6 +282,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "参与人",
         help: "这一串评论的参与人（发起人、每位回复人、每位被 @ 的人）——由平台记录，作者不能填写"
       },
+      thread_root_id: {
+        label: "讨论串根",
+        help: "这条回复所属的顶层评论（不属于任何讨论串时为它自己的 id；顶层评论为空）——由平台记录，作者不能填写"
+      },
       created_at: {
         label: "创建时间"
       },
