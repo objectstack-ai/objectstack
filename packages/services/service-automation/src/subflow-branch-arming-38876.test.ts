@@ -1,0 +1,239 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// [#38876] The arming gate's branch half: a top-level `subflow` / `map` call
+// whose child flow can suspend, on a branch that loses work when it parks.
+//
+// A run parks at one place and resumes from it, never back at the node that
+// branched. So a fan-out whose two branches each reach a pause, or an earlier
+// conditioned / `isDefault` branch that pauses while the traversal still has
+// an edge to take, loses work; the run-time door (`branch-suspension-
+// refusal.ts`) fails such a run, after its requests opened. The flow parse
+// refuses those shapes for the node types that always park, and cannot see a
+// call (ruling D). The engine holds the child, so it asks the spec's same two
+// readings with a call whose child can suspend counted as a pausing node, and
+// declines to arm the flow (maintainer ruling 「38876 选 A」, record
+// 7336647907), with its own `unboundCause`, `suspending_subflow_on_branch`.
+//
+// Everything here goes through `registerFlow` and the trigger's activation on
+// the real engine.
+
+import { describe, it, expect, vi } from 'vitest';
+import { AutomationEngine } from './engine.js';
+import type { FlowTrigger, FlowTriggerBinding } from './engine.js';
+import { InMemoryFlowActivationStore } from './flow-activation-store.js';
+import {
+    registerSubflowNode,
+    registerMapNode,
+    registerLoopNode,
+    registerWaitNode,
+    registerLogicNodes,
+} from './builtin/index.js';
+import type { AutomationContext } from '@objectstack/spec/contracts';
+import { withLoaderSetFromPull } from './loader-set.test-support.js';
+
+function createTestLogger(): any {
+    const l: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    l.child = () => l;
+    return l;
+}
+
+const declineWarnings = (logger: any, caller: string): string[] =>
+    logger.warn.mock.calls
+        .map((c: unknown[]) => String(c[0]))
+        .filter((m: string) => m.includes(`Flow '${caller}'`) && m.includes('NOT armed'));
+
+function rig() {
+    const logger = createTestLogger();
+    const engine = withLoaderSetFromPull(new AutomationEngine(logger));
+    engine.setFlowActivationStore(new InMemoryFlowActivationStore());
+    const ctx = { logger: createTestLogger(), getService: () => undefined } as any;
+    for (const register of [registerSubflowNode, registerMapNode, registerLoopNode, registerWaitNode, registerLogicNodes]) {
+        (register as (e: AutomationEngine, c: unknown) => void)(engine, ctx);
+    }
+    const bound = new Set<string>();
+    const trigger: FlowTrigger = {
+        type: 'record_change',
+        start(binding: FlowTriggerBinding, _cb: (c: AutomationContext) => Promise<void>) {
+            bound.add(binding.flowName);
+        },
+        stop(flowName: string) {
+            bound.delete(flowName);
+        },
+    };
+    engine.registerTrigger(trigger);
+    return { engine, logger, isBound: (n: string) => bound.has(n) };
+}
+
+const stateOf = (engine: AutomationEngine, name: string) =>
+    engine.getFlowRuntimeStates().find((s) => s.name === name);
+
+type Node = Record<string, unknown>;
+type Edge = [string, string, Record<string, unknown>?];
+
+const START_TRIGGERED: Node = { id: 'start', type: 'start', label: 'Start', config: { objectName: 'lead', triggerType: 'record-after-create' } };
+const START_PLAIN: Node = { id: 'start', type: 'start', label: 'Start', config: {} };
+const end = (id: string): Node => ({ id, type: 'end', label: id });
+const step = (id: string): Node => ({ id, type: 'assignment', label: id, config: {} });
+const wait = (id: string): Node => ({ id, type: 'wait', label: id, waitEventConfig: { eventType: 'timer', timerDuration: 'PT1H' } });
+const call = (id: string, flowName: string, type: 'subflow' | 'map' = 'subflow'): Node => ({
+    id, type, label: id, config: { flowName, ...(type === 'map' ? { collection: [1] } : {}) },
+});
+
+function flow(name: string, nodes: Node[], edges: Edge[], triggered = true) {
+    return {
+        name, label: name, type: 'autolaunched',
+        nodes: [triggered ? START_TRIGGERED : START_PLAIN, ...nodes],
+        edges: edges.map(([source, target, extra], i) => ({ id: `e${i}`, source, target, ...(extra ?? {}) })),
+    };
+}
+
+/** A child flow that suspends at its `wait` node `child_hold`. */
+const pausingChild = (name: string) => flow(name, [wait('child_hold'), end('done')], [['start', 'child_hold'], ['child_hold', 'done']], false);
+/** A child flow that runs straight through. */
+const plainChild = (name: string) => flow(name, [step('work'), end('done')], [['start', 'work'], ['work', 'done']], false);
+
+/** Fan-out: one branch waits on its own, the other calls `child`. */
+const concurrentCaller = (name: string, child: string, type: 'subflow' | 'map' = 'subflow') =>
+    flow(name, [wait('own_hold'), call('sub', child, type), end('ok'), end('ok2')], [
+        ['start', 'own_hold'], ['start', 'sub'], ['own_hold', 'ok'], ['sub', 'ok2'],
+    ]);
+/** Sequential: `x1` takes the call's branch before a later edge. */
+const sequentialCaller = (name: string, child: string, firstEdge: Record<string, unknown>, laterEdge: Record<string, unknown>) =>
+    flow(name, [step('x1'), call('sub', child), step('s_after'), end('ok'), end('ok2')], [
+        ['start', 'x1'], ['x1', 'sub', firstEdge], ['x1', 's_after', laterEdge], ['sub', 'ok'], ['s_after', 'ok2'],
+    ]);
+
+describe('the arming gate declines a call whose child can suspend, on a branch that loses work when it parks (#38876)', () => {
+    it.each(['subflow', 'map'] as const)('a fan-out beside another pausing branch, through a `%s` call: registered, not armed, naming the fork, the call and the pause', async (type) => {
+        const { engine, logger, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('deal_submit', concurrentCaller('deal_submit', 'deal_review', type));
+
+        expect(await engine.getFlow('deal_submit'), 'the caller is still registered').not.toBeNull();
+        expect(isBound('deal_submit')).toBe(false);
+        const row = stateOf(engine, 'deal_submit');
+        expect(row).toMatchObject({ enabled: true, bound: false, unboundCause: 'suspending_subflow_on_branch' });
+        expect(row?.reason).toContain("its node 'start' fans out");
+        expect(row?.reason).toContain(`\`${type}\` node 'sub' calls child flow 'deal_review', which can suspend the run at \`wait\` node 'child_hold'`);
+        expect(declineWarnings(logger, 'deal_submit')).toHaveLength(1);
+    });
+
+    it('two concurrent calls, each to a child that can suspend', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('ask_a', pausingChild('ask_a'));
+        engine.registerFlow('ask_b', pausingChild('ask_b'));
+        engine.registerFlow('deal_submit', flow('deal_submit', [call('sub_a', 'ask_a'), call('sub_b', 'ask_b')], [
+            ['start', 'sub_a'], ['start', 'sub_b'],
+        ]));
+        expect(isBound('deal_submit')).toBe(false);
+        expect(stateOf(engine, 'deal_submit')?.unboundCause).toBe('suspending_subflow_on_branch');
+    });
+
+    it.each([
+        ['an earlier conditioned edge before a later conditioned one', { condition: 'true' }, { condition: 'true' }],
+        ['an `isDefault` edge before an unconditional sibling', { isDefault: true }, {}],
+        ['a conditioned edge before an unconditional sibling', { condition: 'true' }, {}],
+    ])('sequential: %s into the call: not armed, naming the edge it leaves untaken', (_label, firstEdge, laterEdge) => {
+        const { engine, logger, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('deal_submit', sequentialCaller('deal_submit', 'deal_review', firstEdge, laterEdge));
+
+        expect(isBound('deal_submit')).toBe(false);
+        const row = stateOf(engine, 'deal_submit');
+        expect(row).toMatchObject({ enabled: true, bound: false, unboundCause: 'suspending_subflow_on_branch' });
+        expect(row?.reason).toContain("its node 'x1' takes edge 'e1' ('x1' → 'sub') before 'e2' ('x1' → 's_after')");
+        expect(declineWarnings(logger, 'deal_submit')).toHaveLength(1);
+    });
+
+    it('is asked again on every child registration: armed while the child is absent or runs through, declined while it suspends', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_submit', concurrentCaller('deal_submit', 'deal_review'));
+        expect(isBound('deal_submit'), 'no child yet: nothing in hand can suspend').toBe(true);
+
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        expect(isBound('deal_submit')).toBe(false);
+        expect(stateOf(engine, 'deal_submit')?.unboundCause).toBe('suspending_subflow_on_branch');
+
+        engine.registerFlow('deal_review', plainChild('deal_review'));
+        expect(isBound('deal_submit')).toBe(true);
+        expect(stateOf(engine, 'deal_submit')?.unboundCause).toBeUndefined();
+    });
+
+    it('reads where the child suspends through its own calls, a flow two calls away', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_ask', plainChild('deal_ask'));
+        engine.registerFlow('deal_review', flow('deal_review', [call('inner', 'deal_ask')], [['start', 'inner']], false));
+        engine.registerFlow('deal_submit', sequentialCaller('deal_submit', 'deal_review', { condition: 'true' }, { condition: 'true' }));
+        expect(isBound('deal_submit')).toBe(true);
+
+        engine.registerFlow('deal_ask', pausingChild('deal_ask'));
+        expect(isBound('deal_submit')).toBe(false);
+        expect(stateOf(engine, 'deal_submit')?.reason).toContain("at `wait` node 'child_hold' of 'deal_ask'");
+    });
+
+    it('a withdrawn caller takes its decline record with it', () => {
+        const { engine } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('deal_submit', concurrentCaller('deal_submit', 'deal_review'));
+        expect(stateOf(engine, 'deal_submit')?.unboundCause).toBe('suspending_subflow_on_branch');
+        engine.unregisterFlow('deal_submit');
+        engine.registerFlow('deal_submit', flow('deal_submit', [call('sub', 'deal_review')], [['start', 'sub']]));
+        expect(stateOf(engine, 'deal_submit')).toMatchObject({ bound: true });
+        expect(stateOf(engine, 'deal_submit')?.unboundCause).toBeUndefined();
+    });
+});
+
+describe('controls: what the branch half leaves armed, or leaves to another door (#38876)', () => {
+    it('CONTROL: the same fan-out with no child registered arms (nothing in hand can suspend; the run-time door stays)', () => {
+        const { engine, logger, isBound } = rig();
+        engine.registerFlow('deal_submit', concurrentCaller('deal_submit', 'deal_review'));
+        expect(isBound('deal_submit')).toBe(true);
+        expect(declineWarnings(logger, 'deal_submit')).toEqual([]);
+    });
+
+    it('CONTROL: the same fan-out and sequential shapes whose child does not suspend arm', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', plainChild('deal_review'));
+        engine.registerFlow('fan', concurrentCaller('fan', 'deal_review', 'map'));
+        engine.registerFlow('seq', sequentialCaller('seq', 'deal_review', { condition: 'true' }, { condition: 'true' }));
+        expect(isBound('fan')).toBe(true);
+        expect(isBound('seq')).toBe(true);
+    });
+
+    it('CONTROL: one pausing call beside a synchronous branch, or taken last, arms (the run parks at one place, nothing after it)', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        engine.registerFlow('beside', flow('beside', [call('sub', 'deal_review'), step('s1')], [['start', 'sub'], ['start', 's1']]));
+        engine.registerFlow('last', sequentialCaller('last', 'deal_review', { condition: 'true' }, { condition: 'true' }));
+        // `last`'s call is the FIRST conditioned edge; swap it to the last.
+        engine.registerFlow('last', flow('last', [step('x1'), step('s_after'), call('sub', 'deal_review')], [
+            ['start', 'x1'], ['x1', 's_after', { condition: 'true' }], ['x1', 'sub', { condition: 'true' }],
+        ]));
+        expect(isBound('beside')).toBe(true);
+        expect(isBound('last')).toBe(true);
+    });
+
+    it('CONTROL: a region-nested call to a suspending child keeps its region cause, also beside a branch the branch half would decline', () => {
+        const { engine, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        const box: Node = {
+            id: 'box', type: 'loop', label: 'Box',
+            config: { collection: [1], iteratorVariable: 'item', body: { nodes: [call('inner', 'deal_review')], edges: [] } },
+        };
+        engine.registerFlow('deal_submit', flow('deal_submit', [box, wait('own_hold'), call('sub', 'deal_review')], [
+            ['start', 'box'], ['box', 'own_hold'], ['box', 'sub'],
+        ]));
+        expect(isBound('deal_submit')).toBe(false);
+        expect(stateOf(engine, 'deal_submit')?.unboundCause).toBe('suspending_subflow_in_region');
+    });
+
+    it('CONTROL: a shape the parse refuses (two always-pausing branches) is refused at registerFlow, never declined', async () => {
+        const { engine, isBound } = rig();
+        expect(() => engine.registerFlow('deal_submit', flow('deal_submit', [wait('a_hold'), wait('b_hold')], [
+            ['start', 'a_hold'], ['start', 'b_hold'],
+        ]))).toThrow(/fans out to concurrent branches that each reach a node that parks the run/);
+        expect(await engine.getFlow('deal_submit')).toBeNull();
+        expect(isBound('deal_submit')).toBe(false);
+        expect(stateOf(engine, 'deal_submit')).toBeUndefined();
+    });
+});
