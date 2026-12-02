@@ -1365,7 +1365,7 @@ const appTranslationDataShape = () => ({
       keywords: z.array(z.string().min(1)).optional().describe(
         '[PLANNED — not yet read] Search aliases for this navigation entry in this locale: the words a person may '
         + "type to find it, such as its old name after a rename. Replaces the entry's source-language `keywords` "
-        + 'for this locale. Read by the command palette (#39055) once it ships.',
+        + 'for this locale. Read by the command palette once it ships.',
       ),
     })).optional().describe('Navigation group translations keyed by group ID'),
   })).optional().describe('App translations keyed by app name'),

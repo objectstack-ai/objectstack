@@ -130,7 +130,9 @@ describe('nav item `keywords` (#39052)', () => {
   it('describes itself as planned until the palette reads it', () => {
     const shape = (ObjectNavItemSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
     expect(shape.keywords.description).toMatch(/^\[PLANNED — not yet read\]/);
-    expect(shape.keywords.description).toContain('#39055');
+    expect(shape.keywords.description).toContain('command palette');
+    // Customer-facing prose carries no issue id (check:doc-authoring).
+    expect(shape.keywords.description).not.toMatch(/#\d+/);
   });
 });
 

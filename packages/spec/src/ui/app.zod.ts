@@ -380,8 +380,8 @@ const BaseNavItemSchema = z.object({
     '[PLANNED — not yet read] Search aliases: other words a person may type to find this entry, such as its old '
     + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
-    + 'never shown as the entry\'s text, never a route, never a gate. The command palette (#39055) is its '
-    + 'reader; until it ships, nothing reads the key.',
+    + 'never shown as the entry\'s text, never a route, never a gate. The command palette is its reader; '
+    + 'until it ships, nothing reads the key.',
   ),
 
   /** Icon name (Lucide) */
