@@ -32,6 +32,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 import { SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { PermissionSetSchema } from '@objectstack/spec/security';
+import type { ISecurityService } from '@objectstack/spec/contracts';
 import { SecurityPlugin } from './security-plugin.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 
@@ -176,7 +177,7 @@ function fixturePlugin(): Plugin {
 describe('[ruling 7288570890 C] delete on an owned public_read_write object follows the record\'s owner', () => {
   let kernel: ObjectKernel;
   let ql: ObjectQL;
-  let security: any;
+  let security: Required<Pick<ISecurityService, 'explain'>>;
   let seq = 0;
 
   beforeAll(async () => {
@@ -191,7 +192,7 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
     await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
     await kernel.bootstrap();
     ql = kernel.getService<ObjectQL>('objectql');
-    security = kernel.getService('security');
+    security = kernel.getService<Required<Pick<ISecurityService, 'explain'>>>('security');
 
     await ql.insert('sys_organization', { id: ORG, name: 'Acme', slug: 'acme' }, SYS);
     for (const userId of USERS) {
@@ -221,8 +222,8 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
   const deleteById = (object: string, id: string, context: unknown) =>
     outcomeOf(ql.delete(object, { where: { id }, context } as never));
   /** `security/explain`'s record-grained delete verdict for `context`'s own user. */
-  const explainDelete = async (object: string, id: string, context: any) =>
-    (await security.explain({ object, operation: 'delete', recordId: id }, context))?.record?.visible;
+  const explainDelete = async (object: string, id: string, context: unknown) =>
+    (await security.explain({ object, operation: 'delete', recordId: id }, context as never))?.record?.visible;
 
   it('[integrity] the rows carry the owner and creator they were seeded with, and the floor binds the callers', async () => {
     const id = await seed(DEAL, OWNER, CREATOR);
@@ -298,7 +299,7 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
 
   it('security/explain reads the deal\'s baseline per verb: delete is owner-scoped, update stays org-wide', async () => {
     const layer = async (operation: string, object: string) =>
-      ((await security.explain({ object, operation }, member(STRANGER, REP.name)))?.layers ?? [])
+      ((await security.explain({ object, operation: operation as never }, member(STRANGER, REP.name) as never))?.layers ?? [])
         .find((l: { layer: string }) => l.layer === 'owd_baseline')?.verdict;
     expect(await layer('delete', DEAL), 'delete meets the owner-writes baseline').toBe('narrows');
     expect(await layer('update', DEAL), 'update stays open').toBe('neutral');
