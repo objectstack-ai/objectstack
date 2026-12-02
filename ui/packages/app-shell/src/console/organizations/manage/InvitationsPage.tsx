@@ -101,17 +101,18 @@ export function InvitationsPage() {
 
   const [invitations, setInvitations] = useState<AuthInvitation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The rejection itself, not its sentence: the sentence is resolved at render,
+  // so the fetch does not depend on the translator.
+  const [loadFailure, setLoadFailure] = useState<{ err: unknown } | null>(null);
   const [listRefused, setListRefused] = useState(false);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [cancelingInvitation, setCancelingInvitation] = useState<AuthInvitation | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const fetchInvitations = useCallback(async () => {
-    setError(null);
+    setLoadFailure(null);
     setListRefused(false);
     if (!roleMayList) {
-      setInvitations([]);
       setIsLoading(false);
       return;
     }
@@ -120,21 +121,19 @@ export function InvitationsPage() {
       const data = await listInvitations(org.id);
       setInvitations(data);
     } catch (err) {
-      if (isListInvitationsRefusal(err)) {
-        setInvitations([]);
-        setListRefused(true);
-      } else {
-        setError(
-          resolveOrgErrorMessage(err, t, {
-            key: 'organization.invitations.loadFailed',
-            defaultValue: 'Failed to load invitations',
-          }),
-        );
-      }
+      if (isListInvitationsRefusal(err)) setListRefused(true);
+      else setLoadFailure({ err });
     } finally {
       setIsLoading(false);
     }
-  }, [org.id, listInvitations, t, roleMayList]);
+  }, [org.id, listInvitations, roleMayList]);
+
+  const error = loadFailure
+    ? resolveOrgErrorMessage(loadFailure.err, t, {
+        key: 'organization.invitations.loadFailed',
+        defaultValue: 'Failed to load invitations',
+      })
+    : null;
 
   useEffect(() => {
     fetchInvitations();
