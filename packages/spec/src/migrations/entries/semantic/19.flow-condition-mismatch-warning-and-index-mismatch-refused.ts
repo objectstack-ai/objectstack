@@ -33,7 +33,7 @@ export const entry: SemanticMigration = {
     + 'now takes the type-mismatch verdict its member spelling takes (type-mismatch-run-fails, -sweep-run-fails, or the '
     + '-run-may-fail warning), named as its member spelling is: by the member spelling, the first field of the faulting '
     + 'type in the field table the source reads in either spelling, which need not be the operand (stated limit: '
-    + 'previous.notes > 5 && record[\'title\'] == "x" names record.title; carried by #39105). Not the shape: an index '
+    + 'previous.notes > 5 && record[\'title\'] == "x" names record.title; carried by its own card). Not the shape: an index '
     + 'read\'s date arithmetic against a number and its date-text verdicts, which keep their date-text codes; an '
     + 'ordering of a date read against a text field (which the run answers) with either side read by index, which '
     + 'keeps the verdict it had: unjudged where no member read is in the source (record[\'due_date\'] > '
