@@ -3,9 +3,9 @@
 /**
  * [ADR-0149 D3, the amendment note of 2026-11-17: which members are near
  * enough to offer is the executor's rule] A phrase near no member by itself is
- * read a second time, word by word: a member near one of its words that is
- * not a generic word ("total", "amount", 合计…) is offered as a CANDIDATE for
- * the phrase, never a hit.
+ * read a second time, by its head word: the last word before "by", "per"…
+ * that is not a total word ("total", "sum", 合计…). A member near the head is
+ * offered as a CANDIDATE for the phrase, never a hit.
  *
  * The case is the order-to-cash scenario build
  * (`docs/qa/scenarios/builds/order_to_cash.json`, its three datasets copied
@@ -20,9 +20,11 @@
  * - rule 1 unchanged: the phrase still matches nothing;
  * - the second reading never adds to the first: a phrase near a member by
  *   itself keeps exactly those members;
- * - generic words alone offer nothing, so a phrase like "number of payments"
- *   still falls back;
- * - any word of the phrase counts, wherever it stands;
+ * - total and joining words alone offer nothing, and a phrase whose head
+ *   names nothing ("number of payments") still falls back;
+ * - the head, not any word: a modifier ("billing orders") offers nothing of
+ *   its own, a kind word ("booking count") stays the head, and what follows
+ *   "by" is not the head;
  * - a phrase written without spaces (成交合计) loses its generic end word, and
  *   金额 / 合同金额 keep the first reading's answer;
  * - the per-term cap holds for the second reading.
@@ -143,10 +145,16 @@ describe('[#38953] a phrase near nothing by itself is read word by word', () => 
     expect(offered(['booking'])).toEqual(['booking → order_book.measures.booked_amount']);
   });
 
-  it('any word of the phrase counts, wherever it stands', () => {
+  it('the head word, not any word: the last that is not a total word, before "by"', () => {
     expect(offered(['total booking'])).toEqual(['total booking → order_book.measures.booked_amount']);
-    expect(offered(['total booking amount'])).toEqual(['total booking amount → order_book.measures.booked_amount']);
-    expect(offered(['booking value'])).toEqual(['booking value → order_book.measures.booked_amount']);
+    expect(offered(['booking total by status'])).toEqual(['booking total by status → order_book.measures.booked_amount']);
+    // A modifier offers nothing of its own: "billing orders" is read as orders.
+    expect(offered(['billing orders'])).toEqual(['billing orders → order_book.measures.order_count']);
+    // A word saying what kind of number stays the head: a count, not the booked amount.
+    // (The members "count" is inside, as the single word "count" is offered them.)
+    expect(offered(['booking count'])).toEqual(offered(['count']).map((c) => c.replace(/^count/, 'booking count')));
+    expect(offered(['booking count'])).toContain('booking count → order_book.measures.order_count');
+    expect(offered(['booking count'])).not.toContain('booking count → order_book.measures.booked_amount');
   });
 
   it('the second reading never adds to the first: a phrase near a member by itself keeps exactly those', () => {
@@ -158,14 +166,14 @@ describe('[#38953] a phrase near nothing by itself is read word by word', () => 
     ]);
   });
 
-  it('generic words alone offer nothing, so the phrase still falls back', async () => {
-    expect(offered(['number of payments', 'total amount', 'the total of all', 'amount 合计'])).toEqual([]);
+  it('total and joining words alone offer nothing, and a head that names nothing still falls back', async () => {
+    expect(offered(['number of payments', 'the total of all', 'total 合计', 'sum by status'])).toEqual([]);
     const out = await ask(['number of payments']);
     expect(out.nextStep!.decision).toBe('no_measure');
     expect(out.candidates).toBeUndefined();
   });
 
-  it('a phrase written without spaces loses its generic end word: 成交合计 ⇒ 成交, inside 成交额', () => {
+  it('a phrase written without spaces loses its total end word: 成交合计 ⇒ 成交, inside 成交额', () => {
     expect(offered(['成交合计'])).toEqual(['成交合计 → order_book.measures.booked_amount']);
     // 金额 and 合同金额 keep the first reading's answer.
     const contracts = {
