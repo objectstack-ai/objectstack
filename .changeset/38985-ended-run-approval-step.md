@@ -4,8 +4,10 @@
 
 fix(plugin-approvals): an approval step opens no request on a run that has already ended
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
+
+The widening: the exported `ApprovalAutomationSurface` gains an optional member, `getRun?: ApprovalResumeSurface['getRun']`, the run log read the approval step makes before it opens a request; a host that passes an engine without it opens the step as before.
 
 When a flow's node fans out to branches that run together and one branch fails, the run ends while the other branches keep going. A branch that reached an approval step after that still opened a request there: the step's approver was notified and asked to decide for a run that can never resume, and the record was held `pending` until the dead-run sweep recalled the request (every 5 minutes by default, and never on a host with no job service).
 
