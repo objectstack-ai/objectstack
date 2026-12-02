@@ -1939,6 +1939,7 @@ export default class MigrateMeta extends Command {
         rewritten: 0,
         skipped: 0,
         failed: 0,
+        servedInvalid: 0,
         rows: [],
         decisionModeReview: [],
         viewAllFieldsReview: [],
@@ -2008,10 +2009,21 @@ export default class MigrateMeta extends Command {
               : '')
             + '.',
           );
-        } else {
+        } else if (report.pending > 0) {
           printWarning(
             `${report.pending} row(s) carry a pre-protocol shape. They read canonically today (the chain `
             + 'runs on every load); re-run with --apply to persist it.',
+          );
+        }
+        // [#38923] Beside whichever line above: a row the runtime serves
+        // invalid is what a green run must never hide. The report lists each
+        // one with its id and fix; this line says it is why the run is red.
+        const servedInvalid = report.servedInvalid ?? 0;
+        if (servedInvalid > 0) {
+          printError(
+            `${servedInvalid} stored row(s) are served INVALID by the runtime on protocol ${report.protocol} — `
+            + 'each is listed above with its id, the site the schema refuses and its fix. The run is not clean '
+            + 'until each is fixed.',
           );
         }
       }
