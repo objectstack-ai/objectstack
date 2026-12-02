@@ -142,8 +142,10 @@ export async function getViewItemsWithStoredForms(
     request: { type?: string; packageId?: string; previewDrafts?: boolean },
 ) {
     // Inside a form request's reading (`readInFormRequest`), through its scope:
-    // the same read the served `view` list filters.
-    const scoped = inFormRequestScope(host);
+    // the same read the served `view` list filters. Outside one, through this
+    // call's own scope, so the list and the stored containers below read the
+    // `view` rows once.
+    const scoped = formRequestScope(host);
     const answer = await scoped.readFlattenedMetaItems({ ...request, type: 'view' }, 'served');
     // [ADR-0159 D6 rule 10, D7] …and every package-bound stored container's
     // form members under the names their package's forms are served under
