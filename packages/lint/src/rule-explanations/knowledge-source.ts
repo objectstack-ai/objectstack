@@ -122,7 +122,7 @@ export const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK_EXPLANATION: RuleExpla
 
 export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET_EXPLANATION: RuleExplanation = {
   rule: 'knowledge-source-affinity-field-not-caller-target',
-  covers: 'why an affinity field must point at the object its caller fact names',
+  covers: 'why an affinity field must point at its caller fact',
   paragraphs: [
     'A source\'s `affinity` orders its hits for the person asking: each entry compares a field the index stores ' +
       'beside every passage with a fact about the caller, and moves the hits that match. `caller: \'user\'` compares ' +
