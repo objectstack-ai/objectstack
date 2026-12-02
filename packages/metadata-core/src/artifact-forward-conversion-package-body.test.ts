@@ -42,21 +42,31 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
 ];
 
 /**
- * [ADR-0049] Released step-18 fixtures whose surface a LATER major's retired
- * entry deletes, where this door replays that entry in the same window: its
+ * [ADR-0159 D7, ADR-0049] Released step-18 fixtures whose surface a LATER
+ * major's retired entry rewrites or deletes, where this door replays that entry in the same window: its
  * `retiredAfter` is at or above the artifact's floor, so the per-entry half
  * opens it beside the step. The fixture is a released major's and is never
  * edited. The rule is the one `packages/spec`'s `conversions.test.ts` states
  * for the whole table (`SUPERSEDED_FIXTURES`): the expected result is the
  * retiring entries applied, in the order listed, to the fixture's `after`,
  * and every notice beyond the fixture's own is one of theirs, at the site
- * they report. That list also names the major-19 form move, which never
- * replays at this door, so only the entries the door replays are listed here.
+ * they report. Each of these authors its form in `views[]`, which the
+ * major-19 form move, replayed at this door, moves to `forms[]`; one also
+ * carries the form's `subforms` list, which `form-view-subforms-removed`
+ * (protocol 19) deletes from the moved form. The order is the registry's.
  */
 const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
-  // `form-view-subforms-removed` (protocol 19) deletes the `subforms` list
-  // whose columns this entry respells.
-  'form-view-subform-columns-canonicalized': ['form-view-subforms-removed'],
+  'form-view-option-default-removed': ['view-forms-to-form-items'],
+  'view-item-owner-hidden-removed': ['view-forms-to-form-items'],
+  'view-overlay-owner-hidden-removed': ['view-forms-to-form-items'],
+  'form-layout-inline-grid-to-vertical': ['view-forms-to-form-items'],
+  'view-list-tabs-removed': ['view-forms-to-form-items'],
+  'form-view-subform-columns-canonicalized': ['view-forms-to-form-items', 'form-view-subforms-removed'],
+  'form-field-public-picker-removed': ['view-forms-to-form-items'],
+  'view-list-filterable-fields-removed': ['view-forms-to-form-items'],
+  'form-view-presentation-types-removed': ['view-forms-to-form-items'],
+  'form-view-buttons-reset-removed': ['view-forms-to-form-items'],
+  'form-view-drawer-keys-removed': ['view-forms-to-form-items'],
 };
 
 /**
@@ -404,17 +414,18 @@ describe('[#23027] the conversion reaches every package body — ADR-0130 D4 opt
 });
 
 /**
- * ⛔ The type moves never replay at this door (`TYPE_MOVES_NOT_REPLAYED_HERE`,
- * module-local by design; #37112 PR 1, amendment 3). The major-19 form move
- * and its translation companion move an item between metadata types, which
- * the switch owns: an installed package keeps its forms in `views[]`, read
- * through the projection, until the deployment switches — as a stored row
- * does (`STORED_ROWS_NOT_REWRITTEN`). Each window the door can open is asked:
- * a range-less body (the full chain), a floor below the label (the full
- * chain), and a `^19` floor (the major-step half, which opens every other
- * retired step-19 entry).
+ * [ADR-0159 D7, D8] The major-19 type moves replay at this door in every
+ * window it opens: the form move and its translation companion are retired
+ * step-19 entries, and a package artifact built before 19 reads as the 19
+ * package its migrated source would build (the module doc's "The major-19
+ * form move replays here"). Each window is asked: a range-less body (the full
+ * chain), a floor below the label (the label half), and a `^19` floor at the
+ * major step (every 19 prerelease build). Over each entry's canonical fixture
+ * the same windows change nothing: the replay is idempotent over a 19 body.
+ * The HotCRM-shaped pins, through the strict parse, are in
+ * `artifact-forward-conversion-39101-pre19-package-forms.test.ts`.
  */
-describe('⛔ the major-19 type moves never replay at the artifact door', () => {
+describe('the major-19 type moves replay at the artifact door, in every window it opens', () => {
   const MOVES = ['view-forms-to-form-items', 'translation-view-form-tails-to-forms'] as const;
   const entry = (id: string) => ALL_CONVERSIONS.find((c) => c.id === id)!;
   const WINDOWS: { label: string; range: string | undefined; runtime: string; verdict: string }[] = [
@@ -422,6 +433,11 @@ describe('⛔ the major-19 type moves never replay at the artifact door', () => 
     { label: 'a ^18 floor below the label', range: '^18.0.0', runtime: '19.0.0', verdict: 'converted-forward' },
     { label: 'a ^19 floor at the major step', range: '^19.0.0', runtime: '18.9.0', verdict: 'converted-major-step' },
   ];
+  /** The fixture as one body of an option-B artifact declaring `range`. */
+  const inBody = (stack: Body, range: string | undefined): OptionB => ({
+    manifest: { ...CORE, ...engines(range) },
+    packages: [{ manifest: { ...CORE, ...engines(range), ...stack } }],
+  });
 
   it('both entries are registered, retired from the load path, and in step 19', () => {
     for (const id of MOVES) {
@@ -433,28 +449,27 @@ describe('⛔ the major-19 type moves never replay at the artifact door', () => 
 
   for (const id of MOVES) {
     for (const w of WINDOWS) {
-      it(`${id}: ${w.label} keeps its old shape, and no notice names the move`, () => {
-        const before = structuredClone(entry(id).fixture.before) as Body;
-        const def: OptionB = { manifest: { ...CORE, ...engines(w.range) }, packages: [{ manifest: { ...CORE, ...engines(w.range), ...before } }] };
+      it(`${id}: ${w.label} converts the body to the entry's canonical fixture, every notice the move's`, () => {
+        const { before, after, expectedNotices } = entry(id).fixture;
+        const def = inBody(structuredClone(before) as Body, w.range);
         const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: w.runtime });
         expect(result.verdict).toBe(w.verdict);
-        expect(result.notices.map((n) => n.conversionId)).not.toContain(id);
+        expect(result.notices.map((n) => n.conversionId)).toEqual(Array(expectedNotices).fill(id));
+        for (const n of result.notices) expect(n.path.startsWith('packages[0].manifest.'), n.path).toBe(true);
         const body = (result.definition as OptionB).packages[0]!.manifest;
-        for (const key of Object.keys(before)) {
-          if (key === 'views' || key === 'translations') expect(body[key], key).toEqual(before[key]);
-        }
+        const canonical = after as Body;
+        for (const key of ['views', 'forms', 'translations']) expect(body[key], key).toEqual(canonical[key]);
+        // The artifact's own manifest carries no collection, so it keeps its reference.
+        expect((result.definition as OptionB).manifest).toBe(def.manifest);
+      });
+
+      it(`${id}: ${w.label} over the canonical fixture (a 19 body) changes nothing — the same reference comes back`, () => {
+        const def = inBody(structuredClone(entry(id).fixture.after) as Body, w.range);
+        const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: w.runtime });
+        expect(result.verdict).toBe(w.verdict);
+        expect(result.notices).toEqual([]);
+        expect(result.definition).toBe(def);
       });
     }
   }
-
-  it('ablation: the same fixtures through the whole table, moves included, are rewritten', () => {
-    for (const id of MOVES) {
-      const notices: ConversionNotice[] = [];
-      applyConversions(structuredClone(entry(id).fixture.before) as Body, {
-        includeRetired: true,
-        onNotice: (n) => notices.push(n),
-      });
-      expect(notices.map((n) => n.conversionId), id).toContain(id);
-    }
-  });
 });
