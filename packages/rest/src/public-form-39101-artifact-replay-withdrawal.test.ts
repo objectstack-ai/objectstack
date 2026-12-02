@@ -10,8 +10,9 @@
  * the package registers that form as a `form` item under the name it was
  * served as. The administrator's withdrawal is not part of the artifact: it is
  * a stored row, saved before 19 in an old shape (a `viewKind: 'form'` item or
- * a container's `formViews` entry, switched off with its link kept), and the
- * door never touches it. In the placements pinned here, the kept reader (the
+ * a container's `formViews` entry, withdrawn with its link kept: closed to
+ * anonymous visitors, `allowAnonymous: false`, or switched off, `enabled:
+ * false`; each placement is pinned under both), and the door never touches it. In the placements pinned here, the kept reader (the
  * one `stored-forms-major19-kept-reader.test.ts` pins over a package that
  * ships a `form` item) keeps the replayed form's address closed under that row.
  *
@@ -49,12 +50,12 @@ const NAME = `${OBJECT}.${KEY}`;
 const SLUG = 'contact-us-39101';
 const RANGE = '^18.6.0';
 
-const sharing = (anonymous: boolean) => ({ enabled: true, allowAnonymous: anonymous, publicLink: `/forms/${SLUG}` });
-const formBody = (anonymous: boolean) => ({
+const sharing = (anonymous: boolean, enabled = true) => ({ enabled, allowAnonymous: anonymous, publicLink: `/forms/${SLUG}` });
+const formBody = (anonymous: boolean, enabled = true) => ({
   type: 'simple',
   title: 'Contact us',
   data: { provider: 'object', object: OBJECT },
-  sharing: sharing(anonymous),
+  sharing: sharing(anonymous, enabled),
   sections: [{ fields: [{ field: 'name' }, { field: 'email' }] }],
 });
 
@@ -121,16 +122,23 @@ const native19Artifact = () => ({
 });
 
 const overrides = { overrides: { package: BASE, basedOn: '6.7.0' } };
-/** A stored old-shape item row: the form switched off, its link kept. */
-const oldShapeItem = (extra: Record<string, unknown> = {}) => ({
+/** The two ways a stored row withdraws the form, each with the bytes it leaves in the stored row. */
+const ARMS = [
+  { arm: 'allowAnonymous: false', anonymous: false, enabled: true, mark: '\\"allowAnonymous\\":false' },
+  { arm: 'enabled: false', anonymous: true, enabled: false, mark: '\\"enabled\\":false' },
+] as const;
+type Arm = (typeof ARMS)[number];
+
+/** A stored old-shape item row: the form withdrawn by `arm`, its link kept. */
+const oldShapeItem = (arm: Arm, extra: Record<string, unknown> = {}) => ({
   name: NAME, object: OBJECT, viewKind: 'form', label: 'Contact us',
-  config: formBody(false),
+  config: formBody(arm.anonymous, arm.enabled),
   ...extra,
 });
-/** A stored old-shape container row whose `formViews` entry of the key is switched off. */
-const oldShapeContainer = (extra: Record<string, unknown> = {}) => ({
+/** A stored old-shape container row whose `formViews` entry of the key is withdrawn by `arm`. */
+const oldShapeContainer = (arm: Arm, extra: Record<string, unknown> = {}) => ({
   name: OBJECT, object: OBJECT,
-  formViews: { [KEY]: formBody(false) },
+  formViews: { [KEY]: formBody(arm.anonymous, arm.enabled) },
   ...extra,
 });
 
@@ -250,13 +258,16 @@ const SERVED = { get: [200, null], post: [400, 'VALIDATION_FAILED'], wrote: 0 };
 
 /** The withdrawal placements pinned here, and the package each needs installed first. */
 const WITHDRAWALS = [
-  { row: 'an item row in the package\'s declared override', type: 'view', name: NAME, packageId: PAIR, install: PAIR, item: () => oldShapeItem(overrides) },
-  { row: 'an item row bound to the read-only package itself', type: 'view', name: NAME, packageId: BASE, install: null, item: () => oldShapeItem() },
-  { row: 'an item row in no package', type: 'view', name: NAME, packageId: null, install: null, item: () => oldShapeItem() },
-  { row: 'an item row in a dependent package', type: 'view', name: NAME, packageId: DEPENDENT, install: DEPENDENT, item: () => oldShapeItem() },
-  { row: 'a container row bound to the read-only package itself', type: 'view', name: OBJECT, packageId: BASE, install: null, item: () => oldShapeContainer() },
-  { row: 'a container row in no package', type: 'view', name: OBJECT, packageId: null, install: null, item: () => oldShapeContainer() },
+  { row: 'an item row in the package\'s declared override', type: 'view', name: NAME, packageId: PAIR, install: PAIR, item: (arm: Arm) => oldShapeItem(arm, overrides) },
+  { row: 'an item row bound to the read-only package itself', type: 'view', name: NAME, packageId: BASE, install: null, item: (arm: Arm) => oldShapeItem(arm) },
+  { row: 'an item row in no package', type: 'view', name: NAME, packageId: null, install: null, item: (arm: Arm) => oldShapeItem(arm) },
+  { row: 'an item row in a dependent package', type: 'view', name: NAME, packageId: DEPENDENT, install: DEPENDENT, item: (arm: Arm) => oldShapeItem(arm) },
+  { row: 'a container row bound to the read-only package itself', type: 'view', name: OBJECT, packageId: BASE, install: null, item: (arm: Arm) => oldShapeContainer(arm) },
+  { row: 'a container row in no package', type: 'view', name: OBJECT, packageId: null, install: null, item: (arm: Arm) => oldShapeContainer(arm) },
 ] as const;
+
+/** Each placement under each arm. */
+const CELLS = WITHDRAWALS.flatMap((w) => ARMS.map((a) => ({ ...w, arm: a.arm, mark: a.mark, item: () => w.item(a) })));
 
 describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door, under a stored old-shape withdrawal', () => {
   const savedWritable = process.env.OS_METADATA_WRITABLE;
@@ -300,7 +311,7 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door, under a
   });
 
   describe('a stored old-shape withdrawal in these placements keeps the address closed (404)', () => {
-    it.each(WITHDRAWALS)('$row: both doors answer 404, nothing is written, and the stored row is unchanged', async ({ type, name, packageId, install, item }) => {
+    it.each(CELLS)('$row, withdrawn by `$arm`: both doors answer 404, nothing is written, and the stored row is unchanged', async ({ type, name, packageId, install, item, mark }) => {
       const b = await boot(async ({ seedRow, install: installPkg }) => {
         if (install) await installPkg(install);
         await seedRow(type, name, packageId, item());
@@ -309,10 +320,10 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door, under a
       expect(await doors(b)).toEqual(CLOSED);
       // A read rewrites nothing, and the door wrote nothing into the store.
       expect(await b.rows()).toBe(stored);
-      expect(stored).toContain('\\"allowAnonymous\\":false');
+      expect(stored).toContain(mark);
     });
 
-    it.each(WITHDRAWALS.filter((w) => w.install === null))('$row, stored before the artifact registers: both doors answer 404, and the stored row is unchanged', async ({ type, name, packageId, item }) => {
+    it.each(CELLS.filter((w) => w.install === null))('$row, withdrawn by `$arm`, stored before the artifact registers: both doors answer 404, and the stored row is unchanged', async ({ type, name, packageId, item }) => {
       const b = await boot(async ({ seedRow }) => seedRow(type, name, packageId, item()), { seedFirst: true });
       const stored = await b.rows();
       expect(await doors(b)).toEqual(CLOSED);
@@ -327,7 +338,7 @@ describe('[ADR-0159 D7] a pre-19 artifact replayed at the artifact door, under a
       expect(await doors(b)).toEqual(SERVED);
     });
 
-    it.each(WITHDRAWALS)('$row: both doors answer 404', async ({ type, name, packageId, install, item }) => {
+    it.each(CELLS)('$row, withdrawn by `$arm`: both doors answer 404', async ({ type, name, packageId, install, item }) => {
       const b = await boot(async ({ seedRow, install: installPkg }) => {
         if (install) await installPkg(install);
         await seedRow(type, name, packageId, item());
