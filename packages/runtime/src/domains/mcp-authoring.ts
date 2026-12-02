@@ -883,6 +883,36 @@ export function createOpenAuthoringRegistry(opts: {
                         if (!type || !name) return refuse(VALIDATION_ERROR, 'Name the item as `type` and `name`.', 400);
                         const typeRefused = await typeReadRefusal(type);
                         if (typeRefused) return typeRefused;
+                        // [#38982] A read without `state` serves the pending draft
+                        // where one exists and the published item otherwise, through
+                        // the protocol's `previewDrafts` read, which answers no
+                        // `version`: no one lifecycle's token describes it. So the
+                        // token of each lifecycle is read here, by the strict read a
+                        // `state` read makes, and the answer below carries the one of
+                        // the lifecycle the served item came from. The tokens are read
+                        // BEFORE the served item, never after: a change in between
+                        // leaves the token older than what was served, and a save
+                        // pinned to it is refused naming the current version. Read
+                        // after, a newer token would pin a save to content the caller
+                        // never saw. A draft that is published, discarded or first
+                        // saved in between leaves no token of the served lifecycle,
+                        // and the answer then carries none.
+                        let servedTokens: { draft?: unknown; active?: unknown } | undefined;
+                        if (state === undefined) {
+                            let pending: { item?: unknown; version?: unknown } | undefined;
+                            try {
+                                pending = await protocol.getMetaItem({ type, name, state: 'draft' });
+                            } catch (error) {
+                                // No pending draft: the strict draft read's 404.
+                                if ((error as { code?: unknown } | null)?.code !== 'NO_DRAFT') throw error;
+                            }
+                            if (pending?.item !== undefined && pending.item !== null) {
+                                servedTokens = pending.version !== undefined ? { draft: pending.version } : {};
+                            } else {
+                                const published = await protocol.getMetaItem({ type, name });
+                                servedTokens = published?.version !== undefined ? { active: published.version } : {};
+                            }
+                        }
                         const read = await protocol.getMetaItem({
                             type,
                             name,
@@ -902,6 +932,11 @@ export function createOpenAuthoringRegistry(opts: {
                         }
                         const item = verdict.document;
                         const draft = state === 'draft' || (item as { _draft?: unknown })._draft === true;
+                        // A `state` read's own token; a read without `state`, the
+                        // token read above of the lifecycle served, if one was.
+                        const version = servedTokens === undefined
+                            ? read.version
+                            : draft ? servedTokens.draft : servedTokens.active;
                         // [#36856] A flow's switch is not in its definition: an admin
                         // who switched it off left `status: 'active'` on the item. The
                         // engine's reading rides beside the item, ahead of it, so a
@@ -914,7 +949,7 @@ export function createOpenAuthoringRegistry(opts: {
                             type: read.type ?? type,
                             name: read.name ?? name,
                             draft,
-                            ...(read.version !== undefined ? { version: read.version } : {}),
+                            ...(version !== undefined ? { version } : {}),
                             ...(runtimeState ? { [FLOW_RUNTIME_STATE_KEY]: runtimeState } : {}),
                             item,
                         });
