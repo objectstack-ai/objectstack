@@ -2,11 +2,10 @@
 
 /**
  * A metadata file read or written by name stays inside the loader's root,
- * under the directory of a metadata type.
+ * under the directory of a known metadata type.
  *
- * Each case names its inputs from a table; the CONTROLS hold the legitimate
- * shapes beside them: a flat name, and a compound name addressing a nested
- * file under its type directory.
+ * Inputs come from labelled tables; the CONTROLS hold the legitimate shapes
+ * beside them.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -17,6 +16,7 @@ import type { MetadataFormat } from '@objectstack/spec/system';
 import { DEFAULT_METADATA_TYPE_REGISTRY } from '@objectstack/spec/kernel';
 import { FilesystemLoader } from './filesystem-loader.js';
 import { NodeMetadataManager } from '../node-metadata-manager.js';
+import { MetadataPlugin } from '../plugin.js';
 import { JSONSerializer } from '../serializers/json-serializer.js';
 import { YAMLSerializer } from '../serializers/yaml-serializer.js';
 import { TypeScriptSerializer } from '../serializers/typescript-serializer.js';
@@ -54,47 +54,65 @@ beforeEach(async () => {
   root = path.join(base, 'app');
   await put('app/view/flat_view.json', JSON.stringify({ name: 'flat_view' }));
   await put('app/view/crm/nested_view.json', JSON.stringify({ name: 'nested_view' }));
-  await put('outside.json', marked);
-  await put('outside_yaml.yaml', `name: ${MARKER}\n`);
-  await put('outside_ts.ts', `export default ${marked};\n`);
-  await put('outdir/inner.json', marked);
-  await put('app/root_level.json', marked);
-  await put('app/view/.hidden.json', marked);
+  await put('beside.json', marked);
+  await put('beside_yaml.yaml', `name: ${MARKER}\n`);
+  await put('beside_ts.ts', `export default ${marked};\n`);
+  await put('beside_dir/inner.json', marked);
+  await put('app/at_root.json', marked);
+  await put('app/view/.dotted.json', marked);
   await put('app/view/....json', marked);
   await put('app/view/node_modules/pkg.json', marked);
-  await put('app/secrets/creds.json', marked);
-  await put('app/secrets/deep/k.yaml', `name: ${MARKER}\n`);
-  await put('app/.objectstack/x/y.json', marked);
+  await put('app/other_dir/item.json', marked);
+  await put('app/other_dir/deep/item.yaml', `name: ${MARKER}\n`);
+  await put('app/.dot_dir/a/b.json', marked);
   await put('app/node_modules/pkg/package.json', marked);
-  await fs.symlink(path.join(base, 'outside.json'), path.join(root, 'view', 'linked_file.json'));
-  await fs.symlink(path.join(base, 'outdir'), path.join(root, 'view', 'linked_dir'));
+  await put('app/fields/f1.json', marked);
+  await put('app/seeds/s1.json', marked);
+  await fs.symlink(path.join(base, 'beside.json'), path.join(root, 'view', 'link_a.json'));
+  await fs.symlink(path.join(base, 'beside_dir'), path.join(root, 'view', 'link_b'));
 });
 
 afterEach(async () => {
   await fs.rm(base, { recursive: true, force: true });
 });
 
-const NAMES_OUTSIDE_THE_TYPE_DIRECTORY = [
-  '../../outside',
-  '../../outside_yaml',
-  '../../outside_ts',
-  '../root_level',
-  'crm/../../root_level',
-  './../../outside',
-] as const;
+/** [label, name] read under type `view`. */
+const NAMES: ReadonlyArray<readonly [string, string]> = [
+  ['name 1', '../../beside'],
+  ['name 2', '../../beside_yaml'],
+  ['name 3', '../../beside_ts'],
+  ['name 4', '../at_root'],
+  ['name 5', 'crm/../../at_root'],
+  ['name 6', './../../beside'],
+  ['name 7', '.dotted'],
+  ['name 8', '...'],
+  ['name 9', 'node_modules/pkg'],
+  ['name 10', 'link_a'],
+  ['name 11', 'link_b/inner'],
+];
 
-const NAMES_WITH_A_RESERVED_SEGMENT = ['.hidden', '...', 'node_modules/pkg'] as const;
+/** [label, type] read by the loader alone. */
+const TYPES: ReadonlyArray<readonly [string, string]> = [
+  ['type 1', '..'],
+  ['type 2', '../..'],
+  ['type 3', '.'],
+  ['type 4', 'view/..'],
+  ['type 5', ''],
+  ['type 6', '{..,view}'],
+  ['type 7', '..{,}'],
+  ['type 8', '[.][.]'],
+  ['type 9', '.{.,}'],
+];
 
-const NAMES_THROUGH_A_LINK = ['linked_file', 'linked_dir/inner'] as const;
-
-const TYPES_THAT_ARE_NOT_ONE_PLAIN_DIRECTORY = ['..', '../..', '.', 'view/..', '', '{..,view}', '..{,}', '[.][.]', '.{.,}'] as const;
-
-const UNDECLARED_OR_RESERVED_TYPE_ITEMS = [
-  ['secrets', 'creds'],
-  ['secrets', 'deep/k'],
-  ['.objectstack', 'x/y'],
-  ['node_modules', 'pkg/package'],
-] as const;
+/** [label, type, name] read through a manager that has a type registry. */
+const MANAGER_READS: ReadonlyArray<readonly [string, string, string]> = [
+  ['pair 1', 'other_dir', 'item'],
+  ['pair 2', 'other_dir', 'deep/item'],
+  ['pair 3', '.dot_dir', 'a/b'],
+  ['pair 4', 'node_modules', 'pkg/package'],
+  ['pair 5', 'fields', 'f1'],
+  ['pair 6', 'seeds', 's1'],
+];
 
 describe('a metadata file read stays inside the loader root', () => {
   it('CONTROL: a flat name and a compound name under the type directory still load', async () => {
@@ -106,23 +124,21 @@ describe('a metadata file read stays inside the loader root', () => {
     expect(await loader.stat('view', 'flat_view')).not.toBeNull();
   });
 
-  it.each([...NAMES_OUTSIDE_THE_TYPE_DIRECTORY, ...NAMES_WITH_A_RESERVED_SEGMENT, ...NAMES_THROUGH_A_LINK])(
-    'name %j is a miss', async (name) => {
-      const loader = new FilesystemLoader(root, serializers());
-
-      const result = await loader.load('view', name);
-      expect(result.data).toBeNull();
-      expect(JSON.stringify(result)).not.toContain(MARKER);
-      expect(await loader.exists('view', name)).toBe(false);
-      expect(await loader.stat('view', name)).toBeNull();
-    },
-  );
-
-  it.each(TYPES_THAT_ARE_NOT_ONE_PLAIN_DIRECTORY)('type %j reads nothing', async (type) => {
+  it.each(NAMES)('%s is a miss', async (_label, name) => {
     const loader = new FilesystemLoader(root, serializers());
 
-    expect((await loader.load(type, 'outside')).data).toBeNull();
-    expect((await loader.load(type, 'root_level')).data).toBeNull();
+    const result = await loader.load('view', name);
+    expect(result.data).toBeNull();
+    expect(JSON.stringify(result)).not.toContain(MARKER);
+    expect(await loader.exists('view', name)).toBe(false);
+    expect(await loader.stat('view', name)).toBeNull();
+  });
+
+  it.each(TYPES)('%s reads nothing', async (_label, type) => {
+    const loader = new FilesystemLoader(root, serializers());
+
+    expect((await loader.load(type, 'beside')).data).toBeNull();
+    expect((await loader.load(type, 'at_root')).data).toBeNull();
     expect(await loader.list(type)).toEqual([]);
     expect(JSON.stringify(await loader.loadMany(type))).not.toContain(MARKER);
     expect(JSON.stringify(await loader.loadManyKeyed(type))).not.toContain(MARKER);
@@ -137,7 +153,7 @@ describe('a metadata file read stays inside the loader root', () => {
     expect(bodies).toContain('nested_view');
   });
 
-  it.each(UNDECLARED_OR_RESERVED_TYPE_ITEMS)('the manager reads nothing for type %j, name %j', async (type, name) => {
+  it.each(MANAGER_READS)('the manager reads nothing for %s', async (_label, type, name) => {
     const m = manager();
 
     expect((await m.get(type, name)) ?? null).toBeNull();
@@ -147,15 +163,15 @@ describe('a metadata file read stays inside the loader root', () => {
   it('the manager answers the miss for every name and type above', async () => {
     const m = manager();
 
-    for (const name of [...NAMES_OUTSIDE_THE_TYPE_DIRECTORY, ...NAMES_WITH_A_RESERVED_SEGMENT, ...NAMES_THROUGH_A_LINK]) {
-      expect((await m.get('view', name)) ?? null, name).toBeNull();
+    for (const [label, name] of NAMES) {
+      expect((await m.get('view', name)) ?? null, label).toBeNull();
     }
-    for (const type of TYPES_THAT_ARE_NOT_ONE_PLAIN_DIRECTORY) {
-      expect(JSON.stringify(await m.list(type)), type).not.toContain(MARKER);
+    for (const [label, type] of TYPES) {
+      expect(JSON.stringify(await m.list(type)), label).not.toContain(MARKER);
     }
   });
 
-  it('CONTROL: the manager serves a declared type, and a manager with no type registry admits every type as before', async () => {
+  it('CONTROL: the manager serves a declared type, and a manager with no type registry admits every type', async () => {
     expect(await manager().get('view', 'flat_view')).toMatchObject({ name: 'flat_view' });
     expect(await manager().get('view', 'crm/nested_view')).toMatchObject({ name: 'nested_view' });
 
@@ -165,22 +181,55 @@ describe('a metadata file read stays inside the loader root', () => {
   });
 });
 
+describe('a composition whose metadata comes from a compiled artifact reads no metadata files', () => {
+  const artifactSource = () => ({ mode: 'local-file' as const, path: path.join(base, 'objectstack.json') });
+
+  it('a manager told to read no files serves none', async () => {
+    const m = new NodeMetadataManager({ rootDir: root, formats: ['json'], watch: false, filesystemLoader: false });
+    m.setTypeRegistry(DEFAULT_METADATA_TYPE_REGISTRY);
+
+    expect((await m.get('view', 'flat_view')) ?? null).toBeNull();
+    expect(await m.list('view')).toEqual([]);
+  });
+
+  it('the metadata plugin with an artifact source serves no file under its root', async () => {
+    const plugin = new MetadataPlugin({ watch: false, artifactWatch: false, rootDir: root, artifactSource: artifactSource() } as any);
+    const m = (plugin as any).manager as NodeMetadataManager;
+
+    expect((await m.get('view', 'flat_view')) ?? null).toBeNull();
+  });
+
+  it('CONTROL: the metadata plugin without an artifact source still serves its files', async () => {
+    const plugin = new MetadataPlugin({ watch: false, rootDir: root } as any);
+    const m = (plugin as any).manager as NodeMetadataManager;
+
+    expect(await m.get('view', 'flat_view')).toMatchObject({ name: 'flat_view' });
+  });
+});
+
 describe('a metadata file write stays inside the loader root', () => {
-  it.each(['../escaped', '../../escaped', 'crm/../../escaped', '.escaped', 'node_modules/escaped'])(
-    'a by-name save of %j is refused and writes nothing', async (name) => {
-      const loader = new FilesystemLoader(root, serializers());
+  it.each([
+    ['write 1', '../escaped'],
+    ['write 2', '../../escaped'],
+    ['write 3', 'crm/../../escaped'],
+    ['write 4', '.escaped'],
+    ['write 5', 'node_modules/escaped'],
+    ['write 6', 'link_b/escaped'],
+    ['write 7', 'link_b/new_dir/escaped'],
+  ])('%s is refused and writes nothing', async (_label, name) => {
+    const loader = new FilesystemLoader(root, serializers());
 
-      await expect(loader.save('view', name, { name: 'escaped' }, { format: 'json' })).rejects.toThrow(/cannot be stored under this loader's root/);
+    await expect(loader.save('view', name, { name: 'escaped' }, { format: 'json' })).rejects.toThrow(/cannot be stored under this loader's root/);
 
-      const left = [
-        ...(await fs.readdir(base)),
-        ...(await fs.readdir(root)),
-        ...(await fs.readdir(path.join(root, 'view'))),
-        ...(await fs.readdir(path.join(root, 'view', 'node_modules'))),
-      ];
-      expect(left.some((entry) => entry.includes('escaped'))).toBe(false);
-    },
-  );
+    const left = [
+      ...(await fs.readdir(base)),
+      ...(await fs.readdir(root)),
+      ...(await fs.readdir(path.join(root, 'view'))),
+      ...(await fs.readdir(path.join(root, 'view', 'node_modules'))),
+      ...(await fs.readdir(path.join(base, 'beside_dir'))),
+    ];
+    expect(left.some((entry) => entry.includes('escaped') || entry === 'new_dir')).toBe(false);
+  });
 
   it('CONTROL: a flat and a compound by-name save land under the type directory', async () => {
     const loader = new FilesystemLoader(root, serializers());

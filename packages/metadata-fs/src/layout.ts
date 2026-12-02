@@ -26,7 +26,7 @@ export interface FsLayout {
  * or be absolute; no segment may be `node_modules`, begin with `.`, or consist
  * only of dots and spaces; `type` is one segment. The syntactic check is
  * backed by a resolved containment check; both are lexical, and
- * {@link isOnDiskInside} is the on-disk half.
+ * {@link realPathInside} and {@link writableDirInside} are the on-disk half.
  */
 export function itemPath(layout: FsLayout, type: MetadataType, name: string): string | null {
   if (!isPlainPath(type) || type.includes('/') || !isPlainPath(name)) return null;
@@ -52,16 +52,37 @@ function isPlainPath(value: string): boolean {
 }
 
 /**
- * Whether an existing `target` is, once every symbolic link is followed,
- * strictly inside the existing `root`. `false` when either cannot be
- * resolved: a path that cannot be shown to be inside is not inside.
+ * The real path of an existing `target` when it is strictly inside the
+ * existing `root` with every symbolic link followed, or `null`. A caller reads
+ * the path this returns, not `target`.
  */
-export async function isOnDiskInside(root: string, target: string): Promise<boolean> {
+export async function realPathInside(root: string, target: string): Promise<string | null> {
   try {
     const [realRoot, realTarget] = await Promise.all([fs.realpath(root), fs.realpath(target)]);
-    return isStrictlyInside(realRoot, realTarget);
+    return isStrictlyInside(realRoot, realTarget) ? realTarget : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a file may be written in `dir`: the deepest part of `dir` that
+ * exists is, with every symbolic link followed, the root itself or inside it.
+ */
+export async function writableDirInside(root: string, dir: string): Promise<boolean> {
+  let realRoot: string;
+  try {
+    realRoot = await fs.realpath(root);
   } catch {
     return false;
+  }
+  for (let probe = path.resolve(dir); ; probe = path.dirname(probe)) {
+    try {
+      const real = await fs.realpath(probe);
+      return real === realRoot || isStrictlyInside(realRoot, real);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT' || path.dirname(probe) === probe) return false;
+    }
   }
 }
 

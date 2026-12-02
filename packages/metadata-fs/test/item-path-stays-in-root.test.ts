@@ -16,7 +16,7 @@ import os from 'node:os';
 import type { MetaRef } from '@objectstack/metadata-core';
 import { FileSystemRepository } from '../src/index.js';
 
-const MARKER = 'outside-root-marker';
+const MARKER = 'not-an-item-marker';
 
 describe('FileSystemRepository: an item read or written by name stays inside the store root', () => {
   let base: string;
@@ -27,15 +27,16 @@ describe('FileSystemRepository: an item read or written by name stays inside the
     base = await fs.mkdtemp(path.join(os.tmpdir(), 'objectstack-fs-root-'));
     root = path.join(base, 'store');
     await fs.mkdir(path.join(root, 'view'), { recursive: true });
-    await fs.writeFile(path.join(base, 'outside.json'), JSON.stringify({ label: MARKER }));
-    await fs.writeFile(path.join(root, 'root_level.json'), JSON.stringify({ label: MARKER }));
-    await fs.writeFile(path.join(root, 'view', '.hidden.json'), JSON.stringify({ label: MARKER }));
+    await fs.writeFile(path.join(base, 'beside.json'), JSON.stringify({ label: MARKER }));
+    await fs.writeFile(path.join(root, 'at_root.json'), JSON.stringify({ label: MARKER }));
+    await fs.writeFile(path.join(root, 'view', '.dotted.json'), JSON.stringify({ label: MARKER }));
     await fs.writeFile(path.join(root, 'view', '....json'), JSON.stringify({ label: MARKER }));
     await fs.mkdir(path.join(root, 'node_modules'), { recursive: true });
     await fs.writeFile(path.join(root, 'node_modules', 'pkg.json'), JSON.stringify({ label: MARKER }));
-    await fs.symlink(path.join(base, 'outside.json'), path.join(root, 'view', 'linked.json'));
-    await fs.mkdir(path.join(base, 'outdir'), { recursive: true });
-    await fs.symlink(path.join(base, 'outdir'), path.join(root, 'linked_type'));
+    await fs.symlink(path.join(base, 'beside.json'), path.join(root, 'view', 'link_a.json'));
+    await fs.mkdir(path.join(base, 'beside_dir'), { recursive: true });
+    await fs.symlink(path.join(base, 'beside_dir'), path.join(root, 'link_type'));
+    await fs.symlink(path.join(base, 'beside_dir'), path.join(root, 'view', 'link_b'));
     repo = new FileSystemRepository({ root, org: 'system', disableWatch: true });
     await repo.start();
   });
@@ -49,27 +50,27 @@ describe('FileSystemRepository: an item read or written by name stays inside the
   const ref = (type: string, name: string): MetaRef => ({ org: 'system', type: type as MetaRef['type'], name });
 
   it.each([
-    ['view', '../../outside'],
-    ['view', '../root_level'],
-    ['view', '.hidden'],
-    ['view', '...'],
-    ['view', 'linked'],
-    ['node_modules', 'pkg'],
-    ['..', 'outside'],
-    ['..', 'store/root_level'],
-    ['', 'root_level'],
-  ])('get(%j, %j) is a miss', async (type, name) => {
+    ['read 1', 'view', '../../beside'],
+    ['read 2', 'view', '../at_root'],
+    ['read 3', 'view', '.dotted'],
+    ['read 4', 'view', '...'],
+    ['read 5', 'view', 'link_a'],
+    ['read 6', 'node_modules', 'pkg'],
+    ['read 7', '..', 'beside'],
+    ['read 8', '..', 'store/at_root'],
+    ['read 9', '', 'at_root'],
+  ])('%s is a miss', async (_label, type, name) => {
     const got = await repo!.get(ref(type, name));
     expect(got).toBeNull();
   });
 
   it.each([
-    ['view', '../../escaped'],
-    ['view', '../escaped'],
-    ['..', 'escaped'],
-    ['view', '.escaped'],
-    ['node_modules', 'escaped'],
-  ])('put(%j, %j) and delete() refuse and write nothing', async (type, name) => {
+    ['write 1', 'view', '../../escaped'],
+    ['write 2', 'view', '../escaped'],
+    ['write 3', '..', 'escaped'],
+    ['write 4', 'view', '.escaped'],
+    ['write 5', 'node_modules', 'escaped'],
+  ])('%s: put() and delete() refuse and write nothing', async (_label, type, name) => {
     await expect(repo!.put(ref(type, name), { label: 'x' }, { parentVersion: null, actor: null }))
       .rejects.toThrow(/cannot store/);
     await expect(repo!.delete(ref(type, name), { parentVersion: null, actor: null } as never))
@@ -78,10 +79,14 @@ describe('FileSystemRepository: an item read or written by name stays inside the
     expect(left.some((entry) => entry.startsWith('escaped'))).toBe(false);
   });
 
-  it('put() refuses a type directory that leaves the root once links are followed, and writes nothing there', async () => {
-    await expect(repo!.put(ref('linked_type', 'escaped'), { label: 'x' }, { parentVersion: null, actor: null }))
+  it.each([
+    ['link write 1', 'link_type', 'escaped'],
+    ['link write 2', 'view', 'link_b/escaped'],
+    ['link write 3', 'view', 'link_b/new_dir/escaped'],
+  ])('%s: put() refuses a directory that leaves the root once links are followed, and writes nothing there', async (_label, type, name) => {
+    await expect(repo!.put(ref(type, name), { label: 'x' }, { parentVersion: null, actor: null }))
       .rejects.toThrow(/cannot store/);
-    expect(await fs.readdir(path.join(base, 'outdir'))).toEqual([]);
+    expect(await fs.readdir(path.join(base, 'beside_dir'))).toEqual([]);
   });
 
   it('CONTROL: an ordinary name is written and read back under its type directory', async () => {

@@ -50,9 +50,9 @@ import {
 import {
   type FsLayout,
   itemPath,
-  isOnDiskInside,
+  realPathInside,
+  writableDirInside,
   parseItemPath,
-  typeDir,
   logFile,
 } from './layout.js';
 import { JsonlLog } from './jsonl-log.js';
@@ -270,10 +270,10 @@ export class FileSystemRepository implements MetadataRepository {
     const file = itemPath(this.layout, ref.type, ref.name);
     // A name that cannot stay under <root>/<type>/ is a miss, never a read.
     if (file === null || !existsSync(file)) return null;
-    // The path rule is lexical; a file reached through a link that leaves the
-    // root is not an item of this store.
-    if (!(await isOnDiskInside(this.layout.root, file))) return null;
-    const body = await readJson(file);
+    // The file read is the real path inside the root, or nothing.
+    const realFile = await realPathInside(this.layout.root, file);
+    if (realFile === null) return null;
+    const body = await readJson(realFile);
     if (!body) return null;
     // [#21790] Every hash here is taken AS THE ITEM'S TYPE, so a reorder of a
     // declared ordered map (an object's `fields`) is a content change.
@@ -404,10 +404,10 @@ export class FileSystemRepository implements MetadataRepository {
       const file = itemPath(this.layout, ref.type, ref.name)!;
       // First write of the process materializes the root (#7000).
       await this.ensureRoot();
-      await fs.mkdir(typeDir(this.layout, ref.type), { recursive: true });
-      if (!(await isOnDiskInside(this.layout.root, typeDir(this.layout, ref.type)))) {
+      if (!(await writableDirInside(this.layout.root, path.dirname(file)))) {
         throw this.uncontainedRefusal(ref, true)!;
       }
+      await fs.mkdir(path.dirname(file), { recursive: true });
       await writeJsonAtomic(file, spec);
       // The watcher must not depend on its own directory scan to notice a
       // path we created ourselves (#7282). See `trackWrittenPath`.
@@ -548,8 +548,9 @@ export class FileSystemRepository implements MetadataRepository {
         };
         // Indexed only when `get()` can serve it: what is listed is what is readable.
         const itemFile = itemPath(this.layout, ref.type, ref.name);
-        if (itemFile === null || !(await isOnDiskInside(this.layout.root, itemFile))) continue;
-        const body = await readJson(itemFile);
+        const realItemFile = itemFile === null ? null : await realPathInside(this.layout.root, itemFile);
+        if (realItemFile === null) continue;
+        const body = await readJson(realItemFile);
         if (!body) continue;
         this.heads.set(refKey(ref), hashSpec(body, ref.type));
       }
@@ -1052,9 +1053,9 @@ export class FileSystemRepository implements MetadataRepository {
         await this.publishExternalDelete(ref, key);
         return;
       }
-      // A file reached through a link that leaves the root is not an item.
-      if (!(await isOnDiskInside(this.layout.root, absPath))) return;
-      const body = await readJson(absPath);
+      const realPath = await realPathInside(this.layout.root, absPath);
+      if (realPath === null) return;
+      const body = await readJson(realPath);
       if (!body) return;
       const hash = hashSpec(body, ref.type);
       const currentHead = this.heads.get(key) ?? null;

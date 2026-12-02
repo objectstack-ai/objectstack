@@ -1,13 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
-// A metadata item read by name answers only items under the metadata root.
-// Each transport, and the protocol read in process, is asked for every
-// (type, name) pair of the table below and must answer the ordinary miss; the
-// CONTROLS are an item of a declared type, under its singular and its plural
-// type spelling.
-//
-// Booted the way `createStandaloneStack` composes a compiled artifact, as the
-// sibling `meta-bare-read-own-envelope-38659.test.ts` rig is.
+// A metadata item read by name answers only items under the metadata root,
+// and a composition whose metadata comes from a compiled artifact reads no
+// metadata files at all. Two rigs: one composed the way `createStandaloneStack`
+// composes a compiled artifact (as the sibling
+// `meta-bare-read-own-envelope-38659.test.ts` rig is), one with no artifact
+// source. Every labelled pair of the tables below is read on each; the
+// CONTROLS are an item of a declared type, under its singular and plural type
+// spelling, on the rig that reads files.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,32 +29,32 @@ const ITEM = 'in_root_probe_view';
 
 /** Files laid out under the test's base directory; the metadata root is `app/`. */
 const FILES: ReadonlyArray<readonly [string, string]> = [
-    ['outside.json', JSON.stringify({ name: 'outside', label: MARKER })],
-    ['app/root_level.json', JSON.stringify({ name: 'root_level', label: MARKER })],
-    ['app/secrets/creds.json', JSON.stringify({ name: 'creds', label: MARKER })],
-    ['app/secrets/deep/k.yaml', `name: k\nlabel: ${MARKER}\n`],
-    ['app/.objectstack/x/y.json', JSON.stringify({ name: 'y', label: MARKER })],
+    ['beside.json', JSON.stringify({ name: 'beside', label: MARKER })],
+    ['app/at_root.json', JSON.stringify({ name: 'at_root', label: MARKER })],
+    ['app/other_dir/item.json', JSON.stringify({ name: 'item', label: MARKER })],
+    ['app/other_dir/deep/item.yaml', `name: item\nlabel: ${MARKER}\n`],
+    ['app/.dot_dir/a/b.json', JSON.stringify({ name: 'b', label: MARKER })],
     [`app/view/${ITEM}.json`, JSON.stringify({ name: ITEM, label: 'in root' })],
 ];
 
-/** Every pair the door answers as a miss. */
-const MISSES: ReadonlyArray<readonly [string, string]> = [
-    ['view', '../../outside'],
-    ['view', '../root_level'],
-    ['secrets', 'creds'],
-    ['secrets', 'deep/k'],
-    ['.objectstack', 'x/y'],
+/** [label, type, name]: every pair answered as the miss, on both rigs. */
+const MISSES: ReadonlyArray<readonly [string, string, string]> = [
+    ['pair 1', 'view', '../../beside'],
+    ['pair 2', 'view', '../at_root'],
+    ['pair 3', 'other_dir', 'item'],
+    ['pair 4', 'other_dir', 'deep/item'],
+    ['pair 5', '.dot_dir', 'a/b'],
 ];
 
-/** Every pair the door serves. */
-const SERVED: ReadonlyArray<readonly [string, string]> = [
-    ['view', ITEM],
-    ['views', ITEM],
+/** [label, type, name]: served by the rig that reads files, a miss on the artifact rig. */
+const IN_ROOT: ReadonlyArray<readonly [string, string, string]> = [
+    ['singular', 'view', ITEM],
+    ['plural', 'views', ITEM],
 ];
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; base: string }
 
-async function boot(): Promise<Booted> {
+async function boot(withArtifactSource: boolean): Promise<Booted> {
     const base = mkdtempSync(join(tmpdir(), 'os-meta-item-root-'));
     for (const [rel, content] of FILES) {
         mkdirSync(dirname(join(base, rel)), { recursive: true });
@@ -68,10 +68,12 @@ async function boot(): Promise<Booted> {
         manifest: { id: 'com.qa.host', name: 'host', version: '0.0.1', type: 'app' },
         objects: [], views: [], apps: [], flows: [], requires: [], packages: [],
     }));
-    await kernel.use(new MetadataPlugin({ watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: join(base, 'app') } as any));
+    await kernel.use(new MetadataPlugin(withArtifactSource
+        ? { watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: join(base, 'app') }
+        : { watch: false, config: { bootstrap: 'lazy' }, rootDir: join(base, 'app') } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
     const bundle = await loadArtifactBundle(artifact, { tag: '[meta root rig]', unwrapEnvelope: true });
-    await kernel.use(new AppPlugin(bundle, undefined, { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' }));
+    await kernel.use(new AppPlugin(bundle, undefined, withArtifactSource ? { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' } : { skipSeedData: true }));
     await kernel.bootstrap();
     await engine.syncSchemas();
     return { kernel, engine, base };
@@ -125,11 +127,16 @@ const TRANSPORTS = [
     ['in-process', inProcess],
 ] as const;
 
-describe('a metadata item read by name answers only items under the metadata root', () => {
+const RIGS = [
+    ['rig that reads files', false],
+    ['artifact rig', true],
+] as const;
+
+describe.each(RIGS)('a metadata item read by name answers only items under the metadata root — %s', (_rig, withArtifactSource) => {
     let booted: Booted;
 
     beforeAll(async () => {
-        booted = await boot();
+        booted = await boot(withArtifactSource);
     }, 60_000);
 
     afterAll(async () => {
@@ -139,13 +146,18 @@ describe('a metadata item read by name answers only items under the metadata roo
     });
 
     describe.each(TRANSPORTS)('%s', (_label, read) => {
-        it.each(SERVED)('CONTROL: %s/%s is served', async (type, name) => {
+        it.each(IN_ROOT)(withArtifactSource ? '%s: an in-root file is the miss' : 'CONTROL %s: an in-root file is served', async (_l, type, name) => {
             const answer = await read(booted, type, name);
-            expect(answer.status).toBe(200);
-            expect(JSON.stringify(answer.body)).toContain('in root');
+            if (withArtifactSource) {
+                expect(JSON.stringify(answer.body ?? null)).not.toContain('in root');
+                expect(answer.status).toBe(404);
+            } else {
+                expect(answer.status).toBe(200);
+                expect(JSON.stringify(answer.body)).toContain('in root');
+            }
         });
 
-        it.each(MISSES)('%s/%s is the ordinary miss', async (type, name) => {
+        it.each(MISSES)('%s is the ordinary miss', async (_l, type, name) => {
             const answer = await read(booted, type, name);
             expect(JSON.stringify(answer.body ?? null)).not.toContain(MARKER);
             expect(answer.status).toBe(404);

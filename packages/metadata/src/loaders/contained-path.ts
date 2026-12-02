@@ -13,17 +13,16 @@ import * as path from 'node:path';
  *
  * - neither may be empty, carry a NUL or a backslash, or be absolute;
  * - no segment may be `node_modules`, begin with `.`, or consist only of dots
- *   and spaces (which some filesystems trim to another name);
+ *   and spaces;
  * - `type` is exactly one segment — the directory directly under the root —
- *   and carries no glob metacharacter, because a walk of the type directory
- *   is a glob;
+ *   and carries no glob metacharacter;
  * - `name` may carry `/` (a compound name addresses a nested file under its
  *   type directory), but every segment is a plain one.
  *
  * The syntactic refusal is backed by a resolved containment check, so a
  * spelling the first half does not foresee still cannot leave the type
- * directory. Both are LEXICAL; {@link isOnDiskInside} is the on-disk half,
- * which follows symbolic links. A `null` answer is a miss for a read and a
+ * directory. Both are lexical; {@link realPathInside} and
+ * {@link writableDirInside} are the on-disk half. A `null` answer is a miss for a read and a
  * refusal for a write; it never reaches the disk.
  */
 export function containedTypeDir(rootDir: string, type: string): string | null {
@@ -45,23 +44,42 @@ export function containedItemPath(rootDir: string, type: string, name: string, e
 }
 
 /**
- * Whether an existing `target` is, once every symbolic link is followed,
- * strictly inside the existing `rootDir`. `false` when either cannot be
- * resolved: a path that cannot be shown to be inside is not inside.
+ * The real path of an existing `target` when it is strictly inside the
+ * existing `rootDir` with every symbolic link followed, or `null`. A caller
+ * reads the path this returns, not `target`.
  */
-export async function isOnDiskInside(rootDir: string, target: string): Promise<boolean> {
+export async function realPathInside(rootDir: string, target: string): Promise<string | null> {
   try {
     const [realRoot, realTarget] = await Promise.all([fs.realpath(rootDir), fs.realpath(target)]);
-    return isStrictlyInside(realRoot, realTarget);
+    return isStrictlyInside(realRoot, realTarget) ? realTarget : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** The characters `glob` reads as pattern syntax rather than as a directory name. */
+/**
+ * Whether a file may be written in `dir`: the deepest part of `dir` that
+ * exists is, with every symbolic link followed, the root itself or inside it.
+ */
+export async function writableDirInside(rootDir: string, dir: string): Promise<boolean> {
+  let realRoot: string;
+  try {
+    realRoot = await fs.realpath(rootDir);
+  } catch {
+    return false;
+  }
+  for (let probe = path.resolve(dir); ; probe = path.dirname(probe)) {
+    try {
+      const real = await fs.realpath(probe);
+      return real === realRoot || isStrictlyInside(realRoot, real);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT' || path.dirname(probe) === probe) return false;
+    }
+  }
+}
+
 const TYPE_GLOB_METACHARACTERS = /[*?[\]{}()!+@]/;
 
-/** A segment that some filesystems trim to another name, or to nothing. */
 const DOTS_AND_SPACES_ONLY = /^[. ]+$/;
 
 /** A relative, `/`-separated path whose every segment is a plain, non-empty name. */

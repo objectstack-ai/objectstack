@@ -894,6 +894,9 @@ export class MetadataPlugin implements Plugin {
         this.manager = new NodeMetadataManager({
             rootDir,
             watch: effectiveWatch,
+            // A boot whose metadata comes from a compiled artifact reads no
+            // metadata files under `rootDir`; a source-file watcher keeps them.
+            filesystemLoader: !this.options.artifactSource || effectiveWatch,
             formats: ['yaml', 'json', 'typescript', 'javascript'],
             // [#32154] The kernel's logger arrives in `init()`; until then the
             // manager holds its debug/info lines and replays them through it,
