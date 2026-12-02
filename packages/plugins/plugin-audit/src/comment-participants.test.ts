@@ -88,9 +88,10 @@ function discussionEngine(rows: Row[], opts: { failUpdate?: boolean } = {}) {
     hooks,
     registerHook: (event: string, handler: (ctx: any) => unknown) => { hooks.push({ event, handler }); },
     find: async (_object: string, query: Row) => {
-      const where = query.where as Row;
-      const threadId = (where.thread_id ?? ((where.$and as Row[])[0] as Row).thread_id) as string;
-      return rows.filter((r) => r.thread_id === threadId);
+      const where = (query?.where ?? {}) as Row;
+      const threadId = where.thread_id ?? (Array.isArray(where.$and) ? (where.$and[0] as Row)?.thread_id : undefined);
+      const matched = threadId === undefined ? rows : rows.filter((r) => r.thread_id === threadId);
+      return typeof query?.limit === 'number' ? matched.slice(0, query.limit) : matched;
     },
     update: async (_object: string, data: Row, options: Row) => {
       if (opts.failUpdate) throw new Error('disk full');
