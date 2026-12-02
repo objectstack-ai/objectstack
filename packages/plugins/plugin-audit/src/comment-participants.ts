@@ -74,6 +74,21 @@
  * at `error` with the remedy, `os migrate comment-participants --apply`
  * ({@link reconcileCommentThreadParticipants} is that command's step too).
  *
+ * ## The thread root, kept by the same reconcile
+ *
+ * `sys_comment.thread_root_id` (`objects/sys-comment.object.ts`, "Platform-
+ * written: the thread root") is the second fact this keeper stores: on each
+ * reply, the id of the top-level comment its `parent_id` chain reaches by the
+ * same rule ({@link threadRootByRow}), or the reply's own id when it is in no
+ * thread; `null` on a top-level comment. The comment threads read groups a
+ * page's replies by it (`comment-threads-query.ts`). It rides every step
+ * above: the create stamps a reply from its parent (one read of the parents,
+ * as the platform), and the reconcile brings every row of the discussion to
+ * the rule, in the same single-id write that carries the list. A reply that
+ * still carries `null` has not been stamped (written before the column, or
+ * its parent was itself unstamped at create); the next reconcile of its
+ * discussion, or `os migrate comment-participants --apply`, stamps it.
+ *
  * ## The reply notice is a separate audience
  *
  * Who a reply NOTIFIES (`readThreadParticipants` in `audit-writers.ts`: the
@@ -87,6 +102,9 @@ import { isReplyRow } from './comment-resolution.js';
 
 /** The platform-written list of a thread's participants, on its top-level comment. */
 export const COMMENT_PARTICIPANTS_COLUMN = 'participants';
+
+/** The platform-written thread root of a reply: its top-level comment's id, or its own id when it is in no thread. */
+export const COMMENT_THREAD_ROOT_COLUMN = 'thread_root_id';
 
 const COMMENT_OBJECT = 'sys_comment';
 const PACKAGE_ID = 'com.objectstack.audit';
@@ -104,7 +122,20 @@ const SYSTEM_CTX = { isSystem: true } as const;
 const SYSTEM_PRESERVING_CTX = { isSystem: true, preserveAudit: true } as const;
 
 /** The columns of a discussion row the rule reads. */
-const DISCUSSION_FIELDS = ['id', 'parent_id', 'author_id', 'mentions', 'created_at', 'updated_at', 'organization_id', COMMENT_PARTICIPANTS_COLUMN];
+const DISCUSSION_FIELDS = [
+  'id',
+  'parent_id',
+  'author_id',
+  'mentions',
+  'created_at',
+  'updated_at',
+  'organization_id',
+  COMMENT_PARTICIPANTS_COLUMN,
+  COMMENT_THREAD_ROOT_COLUMN,
+];
+
+/** The columns of a parent row the create stamp reads. */
+const PARENT_FIELDS = ['id', 'parent_id', 'thread_id', COMMENT_THREAD_ROOT_COLUMN];
 
 /** The columns whose change can move a thread's participants. */
 const PARTICIPATION_COLUMNS = ['mentions', 'parent_id', 'thread_id'] as const;
@@ -147,21 +178,7 @@ function namedBy(row: Row): string[] {
  * Every top-level comment in `rows` has an entry.
  */
 export function participantsByThread(rows: ReadonlyArray<Row>): Map<string, string[]> {
-  const byId = new Map<string, Row>();
-  for (const row of rows) {
-    const id = idOf(row.id);
-    if (id) byId.set(id, row);
-  }
-  const rootIdOf = (row: Row): string | null => {
-    let current = row;
-    for (let hop = 0; hop < THREAD_ROOT_MAX_HOPS; hop++) {
-      if (!isReplyRow(current)) return idOf(current.id);
-      const parent = byId.get(String(current.parent_id));
-      if (!parent) return null;
-      current = parent;
-    }
-    return null;
-  };
+  const rootIdOf = threadRootResolver(rows);
   const threads = new Map<string, string[]>();
   for (const row of rows) {
     if (isReplyRow(row)) continue;
@@ -176,6 +193,50 @@ export function participantsByThread(rows: ReadonlyArray<Row>): Map<string, stri
     for (const uid of namedBy(row)) if (!list.includes(uid)) list.push(uid);
   }
   return threads;
+}
+
+/**
+ * The rule that places a row in a thread, over ONE record's discussion: the
+ * id of the top-level comment `row`'s `parent_id` chain reaches within `rows`
+ * (a top-level row's own id), or `null` when the chain leaves `rows` or runs
+ * past {@link THREAD_ROOT_MAX_HOPS} hops.
+ */
+function threadRootResolver(rows: ReadonlyArray<Row>): (row: Row) => string | null {
+  const byId = new Map<string, Row>();
+  for (const row of rows) {
+    const id = idOf(row.id);
+    if (id) byId.set(id, row);
+  }
+  return (row: Row): string | null => {
+    let current = row;
+    for (let hop = 0; hop < THREAD_ROOT_MAX_HOPS; hop++) {
+      if (!isReplyRow(current)) return idOf(current.id);
+      const parent = byId.get(String(current.parent_id));
+      if (!parent) return null;
+      current = parent;
+    }
+    return null;
+  };
+}
+
+/**
+ * The stored thread root each row of ONE record's discussion should carry,
+ * keyed by row id: on a reply, its thread's top-level comment id by the rule
+ * {@link participantsByThread} places it with, or the reply's OWN id when the
+ * rule places it in no thread (its chain leaves `rows` or runs past the hop
+ * bound); `null` on a top-level comment. So a reply carrying `null` is one not
+ * yet stamped, and a grouped read by root never counts a reply in no thread
+ * (no top-level comment has a reply's id).
+ */
+export function threadRootByRow(rows: ReadonlyArray<Row>): Map<string, string | null> {
+  const rootIdOf = threadRootResolver(rows);
+  const out = new Map<string, string | null>();
+  for (const row of rows) {
+    const id = idOf(row.id);
+    if (!id) continue;
+    out.set(id, isReplyRow(row) ? rootIdOf(row) ?? id : null);
+  }
+  return out;
 }
 
 /** A stored list as ids, whatever the read handed back (an array, or its JSON text). */
@@ -245,27 +306,34 @@ async function currentUpdatedAt(engine: Pick<CommentParticipantsEngine, 'find'>,
 export interface ThreadParticipantsReconciliation {
   /** Top-level comments read. */
   threads: number;
-  /** Rows whose stored list differed from the rule's answer: rewritten (or, in dry-run, would be). */
+  /** Rows whose stored list or thread root differed from the rule's answer: rewritten (or, in dry-run, would be). */
   changed: number;
+  /** Of those, the rows whose stored thread root differed (a subset of `changed`). */
+  roots: number;
   /** Rewrites that threw (apply mode only). */
   failures: number;
 }
 
 /**
- * Bring every stored list of the discussion `threadId` names to the rule's
- * answer: a top-level comment's list to {@link participantsByThread}'s, and a
- * reply's to `null`. Rows already right are not written, so a second call
- * writes nothing. Dry-run unless `apply`. A failed read throws; a failed
+ * Bring every stored list and thread root of the discussion `threadId` names
+ * to the rule's answer: a top-level comment's list to
+ * {@link participantsByThread}'s and a reply's to `null`; each row's root to
+ * {@link threadRootByRow}'s. Rows already right are not written, so a second
+ * call writes nothing; a row written names only the columns that differ. The
+ * root is left alone when `roots` is `false` (a `sys_comment` that does not
+ * declare the column). Dry-run unless `apply`. A failed read throws; a failed
  * rewrite is counted (and named on `onRewriteFailure`) and the rest proceed.
  */
 export async function reconcileCommentThreadParticipants(
   engine: Pick<CommentParticipantsEngine, 'find' | 'update'>,
   threadId: string,
-  options: { apply: boolean; onRewriteFailure?: (commentId: string, error: unknown) => void },
+  options: { apply: boolean; roots?: boolean; onRewriteFailure?: (commentId: string, error: unknown) => void },
 ): Promise<ThreadParticipantsReconciliation> {
   const rows = await readDiscussion(engine, threadId);
   const derived = participantsByThread(rows);
-  const result: ThreadParticipantsReconciliation = { threads: derived.size, changed: 0, failures: 0 };
+  const keepRoots = options.roots !== false;
+  const roots = keepRoots ? threadRootByRow(rows) : undefined;
+  const result: ThreadParticipantsReconciliation = { threads: derived.size, changed: 0, roots: 0, failures: 0 };
   for (const row of rows) {
     const id = idOf(row.id);
     if (!id) continue;
@@ -273,8 +341,12 @@ export async function reconcileCommentThreadParticipants(
     const have = row[COMMENT_PARTICIPANTS_COLUMN] === undefined || row[COMMENT_PARTICIPANTS_COLUMN] === null
       ? null
       : storedList(row[COMMENT_PARTICIPANTS_COLUMN]);
-    if (sameList(want, have)) continue;
+    const listDiffers = !sameList(want, have);
+    const wantRoot = roots ? roots.get(id) ?? null : null;
+    const rootDiffers = roots !== undefined && wantRoot !== idOf(row[COMMENT_THREAD_ROOT_COLUMN]);
+    if (!listDiffers && !rootDiffers) continue;
     result.changed += 1;
+    if (rootDiffers) result.roots += 1;
     if (!options.apply) continue;
     try {
       if (typeof engine.update !== 'function') throw new Error('the data engine composed here serves no update');
@@ -289,7 +361,8 @@ export async function reconcileCommentThreadParticipants(
         COMMENT_OBJECT,
         {
           id,
-          [COMMENT_PARTICIPANTS_COLUMN]: want,
+          ...(listDiffers ? { [COMMENT_PARTICIPANTS_COLUMN]: want } : {}),
+          ...(rootDiffers ? { [COMMENT_THREAD_ROOT_COLUMN]: wantRoot } : {}),
           ...(updatedAt !== undefined && updatedAt !== null ? { updated_at: updatedAt } : {}),
         },
         { context: organization ? { ...SYSTEM_PRESERVING_CTX, tenantId: organization } : SYSTEM_PRESERVING_CTX },
@@ -302,14 +375,64 @@ export async function reconcileCommentThreadParticipants(
   return result;
 }
 
-/** Whether the registered `sys_comment` declares the column (an engine that cannot say is taken to). */
-function declaresParticipants(engine: Pick<CommentParticipantsEngine, 'getSchema'>): boolean {
+/** Whether the registered `sys_comment` declares `column` (an engine that cannot say is taken to). */
+function declaresColumn(engine: Pick<CommentParticipantsEngine, 'getSchema'>, column: string): boolean {
   if (typeof engine.getSchema !== 'function') return true;
   try {
     const schema = engine.getSchema(COMMENT_OBJECT) as { fields?: Record<string, unknown> } | undefined;
-    return !!schema?.fields && COMMENT_PARTICIPANTS_COLUMN in schema.fields;
+    return !!schema?.fields && column in schema.fields;
   } catch {
     return false;
+  }
+}
+
+const declaresParticipants = (engine: Pick<CommentParticipantsEngine, 'getSchema'>): boolean =>
+  declaresColumn(engine, COMMENT_PARTICIPANTS_COLUMN);
+
+/**
+ * The create stamp of the thread root, for the reply rows of one insert: one
+ * read of their parents, as the platform. A reply whose parent is top-level on
+ * the same record's discussion is stamped with the parent's id; one whose
+ * parent is a reply there that carries a root of a thread (not its own id) is
+ * stamped with that root. Anything else — a parent not found, on another
+ * discussion, unstamped, or itself in no thread — is stamped `null`, and the
+ * after-insert reconcile, which runs on every reply, brings it to the rule
+ * (as it does a reply the hop bound places in no thread). A top-level row is
+ * stamped `null`. Every value a writer sent is replaced.
+ */
+async function stampThreadRoots(engine: Pick<CommentParticipantsEngine, 'find'>, rows: Row[]): Promise<void> {
+  const parentIds = [...new Set(rows.filter(isReplyRow).map((r) => idOf(r.parent_id)).filter((id): id is string => id !== null))];
+  const parents = new Map<string, Row>();
+  if (parentIds.length > 0) {
+    for (const parent of asRows(
+      await engine.find(COMMENT_OBJECT, {
+        where: { id: { $in: parentIds } },
+        fields: PARENT_FIELDS,
+        limit: parentIds.length,
+        context: SYSTEM_CTX,
+      }),
+    )) {
+      const id = idOf(parent.id);
+      if (id) parents.set(id, parent);
+    }
+  }
+  for (const row of rows) {
+    if (!isReplyRow(row)) {
+      row[COMMENT_THREAD_ROOT_COLUMN] = null;
+      continue;
+    }
+    const parentId = idOf(row.parent_id);
+    const parent = parentId === null ? undefined : parents.get(parentId);
+    if (!parent || parentId === null || idOf(parent.thread_id) !== idOf(row.thread_id)) {
+      row[COMMENT_THREAD_ROOT_COLUMN] = null;
+      continue;
+    }
+    if (!isReplyRow(parent)) {
+      row[COMMENT_THREAD_ROOT_COLUMN] = parentId;
+      continue;
+    }
+    const parentRoot = idOf(parent[COMMENT_THREAD_ROOT_COLUMN]);
+    row[COMMENT_THREAD_ROOT_COLUMN] = parentRoot !== null && parentRoot !== parentId ? parentRoot : null;
   }
 }
 
@@ -349,6 +472,7 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
 
   const reconcile = async (ctx: any): Promise<void> => {
     if (!declaresParticipants(engine)) return;
+    const roots = declaresColumn(engine, COMMENT_THREAD_ROOT_COLUMN);
     for (const threadId of touchedThreads(ctx)) {
       try {
         // Re-check after any pass that wrote, until one writes nothing: a
@@ -357,6 +481,7 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
         for (let pass = 0; pass < MAX_RECONCILE_PASSES; pass++) {
           const done = await reconcileCommentThreadParticipants(engine, threadId, {
             apply: true,
+            roots,
             onRewriteFailure: (commentId, e) => reportFailure(threadId, commentId, e),
           });
           if (done.changed === 0 || done.failures > 0) break;
@@ -367,16 +492,31 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
     }
   };
 
-  // ── Create: the new row's own list, over whatever the writer sent ──
+  // ── Create: the new row's own list and thread root, over whatever the writer sent ──
   engine.registerHook(
     'beforeInsert',
-    (ctx: any) => {
+    async (ctx: any) => {
       if (!declaresParticipants(engine)) return;
       const data = ctx?.input?.data;
+      const rows: Row[] = [];
       for (const row of Array.isArray(data) ? data : [data]) {
         if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
         const r = row as Row;
         r[COMMENT_PARTICIPANTS_COLUMN] = isReplyRow(r) ? null : namedBy(r);
+        rows.push(r);
+      }
+      if (rows.length === 0 || !declaresColumn(engine, COMMENT_THREAD_ROOT_COLUMN)) return;
+      try {
+        await stampThreadRoots(engine, rows);
+      } catch (e) {
+        // The parents could not be read: stamp nothing (an unstamped reply is
+        // still counted by the threads read), and let the after-insert
+        // reconcile write the root. The write itself is not refused for it.
+        for (const r of rows) r[COMMENT_THREAD_ROOT_COLUMN] = null;
+        logger.warn(
+          `[audit] comment thread root: the parent of a new reply could not be read, so its thread root is left for ` +
+            `the after-insert reconcile to write. Cause: ${e instanceof Error ? e.message : String(e)}`,
+        );
       }
     },
     { object: COMMENT_OBJECT, packageId: PACKAGE_ID },
@@ -391,8 +531,9 @@ export function installCommentParticipants(engine: CommentParticipantsEngine, lo
       // referential-cleanup marker), land.
       if (ctx?.session?.isSystem === true || ctx?.referentialFieldClear === true) return;
       const data = ctx?.input?.data;
-      if (data && typeof data === 'object' && !Array.isArray(data) && hasOwn(data, COMMENT_PARTICIPANTS_COLUMN)) {
-        delete (data as Row)[COMMENT_PARTICIPANTS_COLUMN];
+      if (data && typeof data === 'object' && !Array.isArray(data)) {
+        if (hasOwn(data, COMMENT_PARTICIPANTS_COLUMN)) delete (data as Row)[COMMENT_PARTICIPANTS_COLUMN];
+        if (hasOwn(data, COMMENT_THREAD_ROOT_COLUMN)) delete (data as Row)[COMMENT_THREAD_ROOT_COLUMN];
       }
     },
     { object: COMMENT_OBJECT, packageId: PACKAGE_ID },
