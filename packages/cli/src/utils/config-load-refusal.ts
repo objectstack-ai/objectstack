@@ -229,7 +229,7 @@ export class ConfigLoadRefusalError extends Error {
  * ```text
  * src/views/ticket.view.ts:5:28 · defineView validation failed (1 issue):
  *
- *   ✗ list.columns: Invalid input
+ *   ✗ list.columns: `columns` mixes field-name strings and column objects, and one list takes one spelling: …
  *     ✗ list.columns.0: Invalid input: expected string, received object
  * ```
  */
