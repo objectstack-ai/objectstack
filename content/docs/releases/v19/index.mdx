@@ -57,7 +57,8 @@ the same 102 among those changesets at `6eb23c87`.
 - **Protocol 19.** `PROTOCOL_VERSION` reads `'19.0.0'`, so a runtime from this
   line refuses a manifest whose `engines.protocol` admits 18 and not 19
   (`'^18'`) with `OS_PROTOCOL_INCOMPATIBLE`, before any of its metadata
-  loads. Registered as `protocol-18-range-refused`, on the protocol-19 step.
+  loads; on `main`, `os validate` and `os build` refuse it too. Registered as
+  `protocol-18-range-refused`, on the protocol-19 step.
   [#37314](https://github.com/objectstack-ai/objectstack/pull/37314)
 - **67 translation keys retired from `@object-ui/i18n`.** Keys 18.6.0 shipped
   and no code reads any more are gone from every locale; an override of one
@@ -680,9 +681,12 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    [#38318](https://github.com/objectstack-ai/objectstack/pull/38318)
 
 <Callout type="warn">
-**Compiled from the changesets, not walked.** This page's steps were
-compiled from the changesets; none was run for it against a published
-`19.0.0-next.N` package.
+**Compiled from the changesets, then walked once.** These steps were compiled
+from the changesets and walked on 2026-12-01 from 18.6.0 to `19.0.0-next.3`,
+over two apps: a blank app given data and Studio customizations, and the
+18.6.0 showcase. Both reached a working 19 with their data and
+customizations, but only after edits this page did not name then; steps 2, 4,
+7 and 8 now carry them. The walk has not been repeated against `main`.
 </Callout>
 
 ## How a breaking change lands on this line
