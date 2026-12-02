@@ -91,7 +91,7 @@ export const EMAIL_TEMPLATE_FLOOR_LOCALE = 'en-US';
  */
 const EMAIL_TEMPLATE_CATEGORY_REMOVED =
   '`email_template.category` was removed in @objectstack/spec 18 (ADR-0049 enforce-or-remove) — '
-  + 'nothing read it: the Studio listing never offered the filter facet it promised, and delivery '
+  + 'nothing read it: the App Studio listing never offered the filter facet it promised, and delivery '
   + 'never depended on it. Delete the key. A template is found by its `name`, so group templates '
   + 'with a dotted namespace prefix instead (`auth.password_reset`, `crm.welcome`). '
   + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` '
@@ -100,7 +100,7 @@ const EMAIL_TEMPLATE_CATEGORY_REMOVED =
 const EMAIL_TEMPLATE_IS_SYSTEM_REMOVED =
   '`email_template.isSystem` was removed in @objectstack/spec 18 (ADR-0049 enforce-or-remove) — '
   + 'nothing enforced it: no door refused deleting a template that set it. Delete the key. A '
-  + "built-in template is a code package's declaration: a Studio save overrides it for the "
+  + "built-in template is a code package's declaration: an App Studio save overrides it for the "
   + "environment, and discarding that save restores the package's copy. "
   + 'Run `os migrate meta --from 17` to list the mechanical edits for existing sources; `--write` '
   + 'applies the ones it can prove, and you apply the rest by hand.';
@@ -136,7 +136,7 @@ export const EmailTemplateDefinitionVariableSchema = lazySchema(() => z.object({
   ),
   type: z.enum(['string', 'number', 'boolean', 'date', 'url', 'user', 'record']).default('string'),
   required: z.boolean().default(false),
-  description: z.string().optional().describe('Author hint shown in Studio'),
+  description: z.string().optional().describe('Author hint shown in App Studio'),
 }));
 export type EmailTemplateDefinitionVariable = z.input<typeof EmailTemplateDefinitionVariableSchema>;
 /** Post-parse shape of {@link EmailTemplateDefinitionVariable} — defaults applied, transforms run (ADR-0122). */
