@@ -70,7 +70,7 @@ async function boot(options: ConstructorParameters<typeof PrintServicePlugin>[0]
 describe('PrintServicePlugin.start — absence is loud, once', () => {
   it('registers the print service on every path', async () => {
     const { service } = await boot({});
-    expect(typeof service.printRecordToFile).toBe('function');
+    expect(typeof service.printRecordToPdf).toBe('function');
     expect(typeof service.status).toBe('function');
   });
 

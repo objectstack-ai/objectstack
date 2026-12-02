@@ -16,7 +16,8 @@ import { HonoHttpServer } from '@objectstack/plugin-hono-server';
 import { PRINT_SERVICE, PrintServicePlugin } from './print-service-plugin.js';
 import type { PrintService } from './print-service.js';
 import { PRINT_BROWSER_ENDPOINT_ENV, PRINT_CHROMIUM_PATH_ENV, PRINT_CONSOLE_URL_ENV } from './config.js';
-import { PRINT_RECORDS_ROUTE } from './print-routes.js';
+import { PRINT_RECORDS_ROUTE, registerPrintRoutes, type PrintRoutesDeps } from './print-routes.js';
+import { createPrintDoorMember } from './print-door-member.js';
 
 const ENV_KEYS = [PRINT_CHROMIUM_PATH_ENV, PRINT_BROWSER_ENDPOINT_ENV, PRINT_CONSOLE_URL_ENV];
 const saved: Record<string, string | undefined> = {};
@@ -99,5 +100,62 @@ describe('PrintService.handlePrintDoor — the print door for a kernel with no h
       expect(res.status).toBe(404);
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe('ENDPOINT_NOT_FOUND');
     }
+  });
+});
+
+describe('PrintService.handlePrintDoor — a print answers the PDF as a download on both faces', () => {
+  const PDF = Buffer.from('%PDF-1.4 member\n\u00ff\u0000binary tail');
+
+  /** The door over a print service that answers `PDF`, for a caller whose bearer is `alice`. */
+  function deps(): PrintRoutesDeps {
+    return {
+      print: {
+        status: () => ({ state: 'ready', placement: 'local', version: 'stand-in' }),
+        printRecordToPdf: async () => ({ pdf: PDF, size: PDF.byteLength, filename: '报价单.pdf', contentType: 'application/pdf' }),
+      },
+      getEngine: () => ({ find: async () => [] }),
+      getAuth: () =>
+        ({
+          api: {
+            getSession: async (input: { headers: Headers }) =>
+              input.headers.get('authorization') === 'Bearer alice'
+                ? { user: { id: 'usr_alice', email: 'alice@example.test' }, session: { id: 'ses_alice', userId: 'usr_alice' } }
+                : null,
+          },
+        }) as never,
+      resolveTenancyPosture: async () => undefined,
+    };
+  }
+
+  function signedIn(): Request {
+    return new Request(`http://tenant.example.test${PRINT_RECORDS_ROUTE}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer alice' },
+      body: JSON.stringify({ app: 'sales', object: 'invoice', recordId: 'inv_1', page: 'invoice_document' }),
+    });
+  }
+
+  async function download(res: Response) {
+    return {
+      status: res.status,
+      type: res.headers.get('content-type'),
+      disposition: res.headers.get('content-disposition'),
+      cache: res.headers.get('cache-control'),
+      bytes: Buffer.from(await res.arrayBuffer()),
+    };
+  }
+
+  it('the member and the http.server mount answer the same bytes and headers, unchanged', async () => {
+    const member = createPrintDoorMember((http) => registerPrintRoutes(http, deps()));
+    const mount = new HonoHttpServer(0);
+    registerPrintRoutes(mount, deps());
+    const viaMember = await download(await member(signedIn()));
+    const viaMount = await download(await mount.getRawApp().fetch(signedIn()));
+    expect(viaMember.status).toBe(200);
+    expect(viaMember.type).toBe('application/pdf');
+    expect(viaMember.disposition).toBe(`attachment; filename="___.pdf"; filename*=UTF-8''${encodeURIComponent('报价单.pdf')}`);
+    expect(viaMember.cache).toBe('no-store');
+    expect(viaMember.bytes.equals(PDF), 'the PDF bytes cross the member byte for byte').toBe(true);
+    expect(viaMember).toEqual(viaMount);
   });
 });

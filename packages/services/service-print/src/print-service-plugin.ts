@@ -2,12 +2,7 @@
 
 import type { Plugin, PluginContext, TenancyPostureSource } from '@objectstack/core';
 import { classifyAdmissionTenancyPosture } from '@objectstack/core';
-import {
-  FILE_ATTACHMENT_SERVICE,
-  type IAuthService,
-  type IFileAttachmentService,
-  type IHttpServer,
-} from '@objectstack/spec/contracts';
+import type { IAuthService, IHttpServer } from '@objectstack/spec/contracts';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { createChromiumDriver } from './chromium-driver.js';
 import {
@@ -34,8 +29,8 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
  * Composed explicitly: a deployment that prints lists this plugin, and one that
  * does not never loads a browser driver. Two doors reach the service: the
  * in-process `print` service, and `POST /api/v1/print/records` on the
- * kernel's HTTP server (`print-routes.ts`), which a console action calls to
- * print the record it is on. The plugin registers no action: an app declares
+ * kernel's HTTP server (`print-routes.ts`), which answers the record's PDF as
+ * a download. The plugin registers no action: an app declares
  * one (a `type: 'api'` action whose `target` is that path).
  *
  * Lifecycle:
@@ -50,7 +45,7 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
  *     engine makes the deployment visibly smaller and loses nothing, which is
  *     a `warn`.
  *   - `kernel:ready`: the services a print needs (the auth service's
- *     principal-session mint, `file-attachments`, the data engine)
+ *     principal-session mint and the data engine)
  *     are registered by other plugins, so their absence is reported only once
  *     every plugin has started. `status()` reads them at call time either way.
  *     The door is mounted then too, on every path — an engine that is not
@@ -90,7 +85,6 @@ export class PrintServicePlugin implements Plugin {
       placement,
       driver,
       getEngine: () => optional<PrintEngine>('objectql'),
-      getAttachments: () => optional<IFileAttachmentService>(FILE_ATTACHMENT_SERVICE),
       getMinter: () => principalSessionMinterOf(optional<IAuthService>('auth')),
       logger: ctx.logger,
       // [#36840] The print door for a kernel with no `http.server` (a hosted

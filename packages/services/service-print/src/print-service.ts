@@ -2,25 +2,28 @@
 
 import { createHash } from 'node:crypto';
 import { recordNotFoundError } from '@objectstack/core';
-import type { RegisteredErrorCode, StandardErrorCode } from '@objectstack/spec/api';
+import type { StandardErrorCode } from '@objectstack/spec/api';
 import { resolveDisplayField, type DisplayNameObjectMeta } from '@objectstack/spec/data';
-import type { EngineSchemaRegistryView, IDataEngine, IFileAttachmentService, IPrintDoorService } from '@objectstack/spec/contracts';
+import type { EngineSchemaRegistryView, IDataEngine, IPrintDoorService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
-import type { ICallerFileAttachmentService } from '@objectstack/service-storage';
 import type { ChromiumDriver } from './chromium-driver.js';
 import type { PrintPlacement, PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
 
 /**
  * The print service: render a record's print page in headless Chromium, as
- * the requesting user, and archive the PDF as a file attached to the record.
+ * the requesting user, and hand the PDF back to the caller. A print writes
+ * nothing: no file and no attachment. The record page's "generate PDF" is a
+ * download, and keeping the PDF on the record is a separate, explicit act
+ * (the maintainer's ruling on the print-download card, which supersedes the
+ * archive half of the record-print ruling).
  *
  * ## The order — every refusal before anything is minted or launched
  *
  * A call is judged in this order, and each step refuses with `code` and
- * `status` (ADR-0112) before the next one runs. Nothing is minted, no browser
- * is launched or connected and nothing is stored until every step has passed:
+ * `status` (ADR-0112) before the next one runs. Nothing is minted and no
+ * browser is launched or connected until every step has passed:
  *
  *  1. **The principal.** A human user acting for themselves: a context with a
  *     user, not the system, `principalKind` absent or `human`, and no
@@ -31,7 +34,7 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     `SERVICE_UNAVAILABLE` / `503`, carrying the reason `status()` gives.
  *     One exception keeps an engine recoverable without a restart: an engine
  *     that failed its last probe, with everything else composed, is probed
- *     once more AFTER step 5 — so even that probe never starts a browser
+ *     once more AFTER step 4 — so even that probe never starts a browser
  *     before every other refusal has had its say.
  *  3. **The page.** The request names the page it expects; it must exist
  *     (`RESOURCE_NOT_FOUND` / `404`), be a record page of the record's object,
@@ -41,31 +44,20 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     named record-page route ({@link printPageUrl}).
  *  4. **The record, read AS THE CALLER.** A record the caller cannot read and
  *     a record that does not exist answer the same `RECORD_NOT_FOUND` / `404`,
- *     so the answer says nothing about a record the caller may not see. A user
- *     never archives what they could not read. The row this read answers is
- *     the one the default file name is built from ({@link defaultPrintFilename}),
- *     so the name never shows a value the caller may not read.
- *  5. **The files opt-in, and the attach rule.** The record's object must
- *     declare `enable: { files: true }`, the opt-in every attachment of it
- *     needs (`FILES_DISABLED` / `403`), and the caller must be allowed to
- *     attach a file to the record, asked of the archive with the insert's own
- *     answers (`assertMayAttach`): may they create attachments at all
- *     (`PERMISSION_DENIED` / `403`), and edit access to the record, the attach
- *     rule (`ATTACHMENT_PARENT_ACCESS` / `403`). All are checked here so a
- *     refused archive never costs a render.
+ *     so the answer says nothing about a record the caller may not see. Read
+ *     access is the whole permission a print asks: a user who may read the
+ *     record may print it, whether or not they may edit it. The row this read
+ *     answers is the one the default file name is built from
+ *     ({@link defaultPrintFilename}), so the name never shows a value the
+ *     caller may not read.
  *
  * Then the session is minted for the caller's own principal, the page is
- * rendered with it, the PDF is archived through the `file-attachments` service,
- * and the session is revoked in a `finally` — after a failed render or a
- * refused archive as much as after a success. A revoke that itself fails never
- * replaces the print's outcome: it is logged at `error` by a fingerprint of the
- * session (never its token), and the session's 60 s TTL ends it.
- *
- * The archive is the one writer of `sys_file` and `sys_attachment`, run AS
- * THE CALLER (`attachFileAs`, `@objectstack/service-storage`): its size limit,
- * its organization wall and every gate on an attachment insert judge this file
- * for the requesting user exactly as they judge their own upload, and both
- * rows name that user (`sys_file.owner_id`, `sys_attachment.uploaded_by`).
+ * rendered with it, and the session is revoked in a `finally` — after a failed
+ * render as much as after a success. A revoke that itself fails never replaces
+ * the print's outcome: it is logged at `error` by a fingerprint of the session
+ * (never its token), and the session's 60 s TTL ends it. The rendered bytes go
+ * back to the caller ({@link PrintedRecordPdf}); the HTTP door answers them as
+ * a download (`print-routes.ts`).
  */
 
 /** A request to print one record. */
@@ -79,23 +71,27 @@ export interface PrintRecordRequest {
   /** The print page the caller expects the record to print on. */
   page: string;
   /**
-   * The archived file's name, used as given. Defaults to the record's display
-   * name (ADR-0079) as a safe file name plus `.pdf`, or to
+   * The PDF's file name, used as given (at most
+   * {@link PRINT_FILENAME_MAX_CHARS} characters). Defaults to the record's
+   * display name (ADR-0079) as a safe file name plus `.pdf`, or to
    * `<page>-<recordId>.pdf` when the record has no display value.
    */
   filename?: string;
 }
 
-/** What a print stored. */
-export interface PrintedRecordFile {
-  /** The `sys_file` row's id. */
-  fileId: string;
-  /** The `sys_attachment` row's id. */
-  attachmentId: string;
+/**
+ * What a print answers: the rendered PDF, handed back to the caller. Nothing
+ * is stored — no `sys_file`, no `sys_attachment`.
+ */
+export interface PrintedRecordPdf {
+  /** The PDF's bytes. */
+  pdf: Uint8Array;
   /** The PDF's size in bytes. */
   size: number;
-  /** The file name it was stored under. */
+  /** The file name the download is offered under. */
   filename: string;
+  /** Always `application/pdf`. */
+  contentType: 'application/pdf';
 }
 
 /**
@@ -122,8 +118,8 @@ export interface PrintEngineStatus {
 export interface IPrintService {
   /** The engine's state, read now. */
   status(): PrintEngineStatus;
-  /** Print one record to a PDF as the caller and attach it to the record. */
-  printRecordToFile(request: PrintRecordRequest, context: ExecutionContext): Promise<PrintedRecordFile>;
+  /** Print one record to a PDF as the caller and hand the PDF back. Nothing is stored. */
+  printRecordToPdf(request: PrintRecordRequest, context: ExecutionContext): Promise<PrintedRecordPdf>;
 }
 
 /**
@@ -141,7 +137,6 @@ export interface PrintServiceDeps {
   /** The engine for the configured placement; `null` exactly when none is configured. */
   driver: ChromiumDriver | null;
   getEngine(): PrintEngine | undefined;
-  getAttachments(): (IFileAttachmentService & Partial<ICallerFileAttachmentService>) | undefined;
   getMinter(): PrincipalSessionMinter | undefined;
   /** Where a failed revoke is reported. */
   logger?: { error(message: string): void };
@@ -169,11 +164,18 @@ export const PRINT_PROBE_TIMEOUT_MS = 15_000;
 const PDF_MIME_TYPE = 'application/pdf';
 
 /**
- * An ADR-0112-shaped refusal: an `Error` carrying `code` and `status`. Every
- * code the print service answers is from the standard catalog, plus the
- * registered `FILES_DISABLED`: it adds no wire vocabulary of its own.
+ * The most characters a request's own `filename` may carry. The name travels
+ * in the download's `Content-Disposition` header, so it is bounded; 255 is the
+ * longest name a common file system stores.
  */
-function printRefusal(code: StandardErrorCode | RegisteredErrorCode, status: number, message: string): never {
+export const PRINT_FILENAME_MAX_CHARS = 255;
+
+/**
+ * An ADR-0112-shaped refusal: an `Error` carrying `code` and `status`. Every
+ * code the print service answers is from the standard catalog: it adds no wire
+ * vocabulary of its own.
+ */
+function printRefusal(code: StandardErrorCode, status: number, message: string): never {
   const err = new Error(message) as Error & { code: string; status: number };
   err.code = code;
   err.status = status;
@@ -228,7 +230,7 @@ function printPageUrl(consoleUrl: string, req: ValidRequest, page: Record<string
 const DEFAULT_FILENAME_MAX_CHARS = 100;
 
 /**
- * A display name made a safe attachment name, without its extension: control
+ * A display name made a safe file name, without its extension: control
  * characters become spaces, the path and reserved characters
  * (`/ \ : * ? " < > |`) become `_`, whitespace runs collapse to one space,
  * leading dots and spaces are dropped (no hidden file, no `..`), a trailing
@@ -237,11 +239,9 @@ const DEFAULT_FILENAME_MAX_CHARS = 100;
  * with trailing dots and spaces dropped after the cut. `''` when nothing is
  * left.
  *
- * The archive stores the bytes under a key built from the file's id, never its
- * name, and the download header encodes the name, so this keeps the name
- * readable and storable on the user's own disk: `sys_attachment.file_name`
- * holds at most 255 characters, and a longer name would be refused only after
- * the render.
+ * The download header encodes the name (RFC 5987), so this keeps the name
+ * readable and storable on the user's own disk, well inside
+ * {@link PRINT_FILENAME_MAX_CHARS}.
  */
 function safeFileBase(name: string): string {
   const cleaned = name
@@ -255,7 +255,7 @@ function safeFileBase(name: string): string {
 }
 
 /**
- * The name a print is archived under when the request names none: the
+ * The name a print is downloaded under when the request names none: the
  * record's display name (ADR-0079), made safe by {@link safeFileBase}, plus
  * `.pdf` — `Q-2026-0042.pdf` rather than `quote_print-<recordId>.pdf`.
  *
@@ -266,8 +266,8 @@ function safeFileBase(name: string): string {
  * of that row, a value that is not text or a number, or one that is empty once
  * made safe — keeps `<page>-<recordId>.pdf`, never the `Record #<id>` floor.
  *
- * Two prints of one record carry the same name and are two attachments: the
- * archive keys each file by its own id and holds no unique name per record.
+ * Two prints of one record carry the same name: the browser that saves both
+ * decides how to tell them apart.
  */
 function defaultPrintFilename(
   objectDef: DisplayNameObjectMeta | undefined,
@@ -345,39 +345,24 @@ export class PrintService implements IPrintService, IPrintDoorService {
         "a page cannot be rendered as the requesting user. Compose an auth plugin that provides it."
       );
     }
-    const attachments = this.deps.getAttachments();
-    if (!attachments) {
-      return (
-        'No file-attachments service is registered, so a rendered PDF has nowhere to be archived. Compose ' +
-        "@objectstack/service-storage's StorageServicePlugin."
-      );
-    }
-    if (typeof attachments.attachFileAs !== 'function' || typeof attachments.assertMayAttach !== 'function') {
-      return (
-        'The registered file-attachments service cannot attach a file as the requesting user (attachFileAs / ' +
-        "assertMayAttach, @objectstack/service-storage's ICallerFileAttachmentService), so a PDF could only be archived " +
-        'as the system. Compose a StorageServicePlugin that provides them.'
-      );
-    }
     if (!this.deps.getEngine()) return 'No data engine is registered, so a page or a record cannot be read.';
     return undefined;
   }
 
-  async printRecordToFile(request: PrintRecordRequest, context: ExecutionContext): Promise<PrintedRecordFile> {
+  async printRecordToPdf(request: PrintRecordRequest, context: ExecutionContext): Promise<PrintedRecordPdf> {
     // ① The principal.
     this.refuseUnlessHumanCaller(context);
 
     // ② The engine, as configured and composed. An engine whose last probe
-    // failed is probed once more — but only after step ⑤, so no browser is
+    // failed is probed once more — but only after step ④, so no browser is
     // launched or connected before every other refusal has had its say.
     const status = this.status();
     const reprobe = status.state === 'unavailable' && this.lastProbe?.ok === false && !this.missingService();
     if (status.state !== 'ready' && !reprobe) {
-      printRefusal('SERVICE_UNAVAILABLE', 503, `Records cannot be printed to a file: ${status.reason}`);
+      printRefusal('SERVICE_UNAVAILABLE', 503, `Records cannot be printed to a PDF: ${status.reason}`);
     }
     const driver = this.deps.driver!;
     const engine = this.deps.getEngine()!;
-    const attachments = this.deps.getAttachments() as IFileAttachmentService & ICallerFileAttachmentService;
     const minter = this.deps.getMinter()!;
     const placement = this.deps.placement as Extract<PrintPlacementResolution, { state: 'configured' }>;
 
@@ -385,41 +370,26 @@ export class PrintService implements IPrintService, IPrintDoorService {
     const req = validateRequest(request);
     const page = this.refuseUnlessPrintPage(engine, req);
 
-    // ④ The record, read as the caller.
+    // ④ The record, read as the caller: the whole permission a print asks.
     const row = await this.readAsCaller(engine, req, context);
-
-    // ⑤ The files opt-in, and the attach rule for the caller.
-    this.refuseUnlessFilesEnabled(engine, req.object);
-    await attachments.assertMayAttach(req.object, req.recordId, context);
 
     // ② again, for an engine that failed its last probe: probe it now, so an
     // endpoint that came up after boot serves without a restart.
     if (reprobe) {
       const probed = await this.probe();
       if (probed.state !== 'ready') {
-        printRefusal('SERVICE_UNAVAILABLE', 503, `Records cannot be printed to a file: ${probed.reason}`);
+        printRefusal('SERVICE_UNAVAILABLE', 503, `Records cannot be printed to a PDF: ${probed.reason}`);
       }
     }
 
-    // Mint, render, archive — and revoke, whatever happened.
+    // Mint, render — and revoke, whatever happened. Nothing is stored.
     const filename =
       req.filename ?? defaultPrintFilename(engine.registry.getObject(req.object) as DisplayNameObjectMeta | undefined, row, req);
     const url = printPageUrl(placement.resolved.consoleUrl, req, page);
     const session: PrintSession = await minter.mint(context, PRINT_SESSION_TTL_SECONDS);
     try {
       const pdf = await driver.renderPdf({ url, cookie: session.cookie, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
-      const attached = await attachments.attachFileAs(
-        {
-          parentObject: req.object,
-          parentId: req.recordId,
-          organizationId: nonEmptyString(context.tenantId) ? context.tenantId : null,
-          filename,
-          mimeType: PDF_MIME_TYPE,
-          data: pdf,
-        },
-        context,
-      );
-      return { fileId: attached.fileId, attachmentId: attached.attachmentId, size: attached.size, filename };
+      return { pdf, size: pdf.byteLength, filename, contentType: PDF_MIME_TYPE };
     } finally {
       await this.revokeQuietly(session, context);
     }
@@ -427,7 +397,7 @@ export class PrintService implements IPrintService, IPrintDoorService {
 
   /**
    * End the minted session. A revoke that fails never replaces the print's own
-   * outcome — the committed archive or the refusal — and is not silent either:
+   * outcome — the rendered PDF or the refusal — and is not silent either:
    * it is logged at `error`, naming the session by a fingerprint of its token
    * (never the token or the cookie), and the session's own TTL ends it.
    */
@@ -501,31 +471,22 @@ export class PrintService implements IPrintService, IPrintDoorService {
     if (!row) throw recordNotFoundError(req.object, req.recordId, context);
     return row;
   }
-
-  private refuseUnlessFilesEnabled(engine: PrintEngine, object: string): void {
-    const def = engine.registry.getObject(object) as { enable?: { files?: unknown } } | undefined;
-    if (def?.enable?.files !== true) {
-      printRefusal(
-        'FILES_DISABLED',
-        403,
-        `Files are not enabled on '${object}', so a printed PDF cannot be attached to its records. Declare ` +
-          `enable: { files: true } on the object.`,
-      );
-    }
-  }
 }
 
 type ValidRequest = Required<Omit<PrintRecordRequest, 'filename'>> & { filename?: string };
 
 /** The request, checked field by field: a JavaScript caller can hand anything. */
 function validateRequest(request: PrintRecordRequest): ValidRequest {
-  const fail = (message: string): never => printRefusal('VALIDATION_ERROR', 400, `printRecordToFile: ${message}`);
+  const fail = (message: string): never => printRefusal('VALIDATION_ERROR', 400, `printRecordToPdf: ${message}`);
   if (!request || typeof request !== 'object') fail('the request must be an object');
   for (const field of ['app', 'object', 'recordId', 'page'] as const) {
     if (!nonEmptyString(request[field])) fail(`'${field}' must be a non-empty string`);
   }
   if (request.filename !== undefined && !nonEmptyString(request.filename)) {
     fail("'filename' must be a non-empty string when given");
+  }
+  if (request.filename !== undefined && Array.from(request.filename).length > PRINT_FILENAME_MAX_CHARS) {
+    fail(`'filename' must be at most ${PRINT_FILENAME_MAX_CHARS} characters`);
   }
   return request as ValidRequest;
 }
