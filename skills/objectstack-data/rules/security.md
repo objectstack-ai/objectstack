@@ -32,7 +32,8 @@ export const salesUser = definePermissionSet({
   `ownership: 'user'`. ⚠️ On `public_read_write` neither does (403, Modify All
   included); an authored `delete` row policy does, on any object:
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
-  A `cascade` child is checked likewise (`controlled_by_parent`: `allowDelete` only).
+  Each `cascade` child needs its own `allowDelete` and row rule too (`controlled_by_parent`:
+  edit on the master row).
 - **`isDefault: true` = the `everyone` baseline (ADR-0090 D5).** A published package
   declares **exactly one**, anchor-safe: `describeAnchorForbiddenBits(set, 'everyone')`
   (`@objectstack/spec/security`) returns `null`, else lint

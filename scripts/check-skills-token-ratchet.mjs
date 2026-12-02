@@ -1991,7 +1991,14 @@ export const CEILINGS = new Map([
   // meaning, fewer words). Same ruling and choice as the two blocks above. 19793 -> 19834
   // bytes -> 4959 tokens, ceiling +10, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19834 / 4)
-  ['skills/objectstack-data/rules/security.md', 4959],
+  // 4959 -> 4967 (objectstack#38963, same PR): the cascade sentence said a `controlled_by_parent`
+  // child needs "`allowDelete` only". Measured wrong on the next scratch build and a second
+  // probe: that child's delete asks edit access to its master row (`rules/relationships.md`, §
+  // Writes under `controlled_by_parent`), so the sentence now says that. A correction of the
+  // sentence above, nothing restated. 19834 -> 19868 bytes -> 4967 tokens, ceiling +8, pinned
+  // AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19868 / 4)
+  ['skills/objectstack-data/rules/security.md', 4967],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
