@@ -260,6 +260,7 @@ const ROSTER: Record<string, Member> = {
   'option-codes': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'text-scalars': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'comment-parent-pair': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
+  'comment-participants': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'comment-reactions': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   'files-to-references': { argv: ['--apply'], confirm: '--yes', writes: BOOT },
   // `--apply` deletes only with its pre-delete export named; the gate sits before the boot.
