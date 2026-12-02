@@ -14,8 +14,9 @@
  * administrator (ADR-0146 D1, as amended 2026-11-26: Setup administers, and
  * this directory is the one catalog it holds): its heading is the navigation
  * entry's name, Positions and permissions, the string Studio's switcher gives
- * the same catalog, and its tiles name each type by its label, not its machine
- * name (objectstack#39046). Studio's directory keeps its own title and tiles.
+ * the same catalog, and it is drawn on its administrator's face: tiles name
+ * each type by its label, with no machine name, lock count or state chip, and
+ * no Quick Find (objectstack#39046). Studio's directory keeps its own.
  *
  * Gated by {@link ACCESS_DIRECTORY_CAPABILITY}, read exactly as Studio's entry
  * gate reads it (`holdsAccessDirectoryCapability`): opening the directory from
@@ -92,7 +93,7 @@ export function AccessDirectoryPage(): React.ReactElement {
           <Routes>
             <Route
               index
-              element={<MetadataDirectoryPage title={t('engine.studio.menu.environment', locale)} hideTypeNames />}
+              element={<MetadataDirectoryPage title={t('engine.studio.menu.environment', locale)} setupFace />}
             />
             <Route path=":type" element={<MetadataResourceListPage />} />
           </Routes>

@@ -30,10 +30,13 @@
  *
  * A host that mounts this directory as one of its own pages names it and draws
  * it for its readers through {@link MetadataDirectoryPageProps}: Setup's
- * Positions and permissions page is titled as its navigation entry, and its
- * tiles name each type by its label alone (ADR-0146 D1: Setup is the
- * administrator's surface; the directory is the one catalog it holds). Studio
- * passes none, and the page is drawn as it always was.
+ * Positions and permissions page is titled as its navigation entry and drawn
+ * on its administrator's face (ADR-0146 D1: Setup is the administrator's
+ * surface; the directory is the one catalog it holds): each tile names its type
+ * by its label alone, and the metadata browser's own instruments — the machine
+ * names, the lock counts, the per-type state chips with the lead sentence that
+ * explains them, and Quick Find — are not drawn. Studio passes none, and the
+ * page is drawn as it always was.
  */
 
 import * as React from 'react';
@@ -128,11 +131,16 @@ const DOMAIN_ORDER = [
 export interface MetadataDirectoryPageProps {
   /** The heading, in place of the type directory's own (`engine.directory.title`). */
   title?: string;
-  /** The tiles name each type by its label alone, without its machine name. */
-  hideTypeNames?: boolean;
+  /**
+   * Setup's administrator face: tiles name each type by its label alone, with
+   * no machine name, lock count or state chip, and the page draws neither the
+   * lead sentence that explains those chips nor Quick Find (its hint and its
+   * palette).
+   */
+  setupFace?: boolean;
 }
 
-export function MetadataDirectoryPage({ title, hideTypeNames = false }: MetadataDirectoryPageProps = {}) {
+export function MetadataDirectoryPage({ title, setupFace = false }: MetadataDirectoryPageProps = {}) {
   const client = useMetadataClient();
   const { loading, error, entries } = useMetadataTypes(client);
   const locale = useMetadataLocale();
@@ -305,9 +313,11 @@ export function MetadataDirectoryPage({ title, hideTypeNames = false }: Metadata
             <StudioTitleRowEnd divider={false} />
           </span>
         </div>
-        <p className="text-sm text-muted-foreground mt-1 max-w-3xl" data-testid="directory-description">
-          {t('engine.directory.description', locale)}
-        </p>
+        {!setupFace && (
+          <p className="text-sm text-muted-foreground mt-1 max-w-3xl" data-testid="directory-description">
+            {t('engine.directory.description', locale)}
+          </p>
+        )}
         {/* The package's one line (ADR-0146 D3; objectstack#37958, ADR-0084 amended
             2026-11-28): what is customized on the base and, where the served read
             counts any, what is switched off on it. Both numbers are the server's. */}
@@ -364,9 +374,11 @@ export function MetadataDirectoryPage({ title, hideTypeNames = false }: Metadata
               </Link>
             </Button>
           )}
-          <div className="text-xs text-muted-foreground flex items-center gap-1.5">
-            {t('engine.directory.quickFind', locale)} <Kbd>⌘</Kbd><Kbd>⇧</Kbd><Kbd>M</Kbd>
-          </div>
+          {!setupFace && (
+            <div className="text-xs text-muted-foreground flex items-center gap-1.5" data-testid="directory-quick-find-hint">
+              {t('engine.directory.quickFind', locale)} <Kbd>⌘</Kbd><Kbd>⇧</Kbd><Kbd>M</Kbd>
+            </div>
+          )}
         </div>
 
         {/* Domain chips */}
@@ -435,7 +447,7 @@ export function MetadataDirectoryPage({ title, hideTypeNames = false }: Metadata
                       notHeld={notHeldTypes.has(e.type)}
                       customizedCount={customizedByType?.[e.type]}
                       packageReadOnly={packageReadOnly}
-                      hideTypeName={hideTypeNames}
+                      setupFace={setupFace}
                       packageFilter={activePackage ?? undefined}
                       environmentScope={!!host && host.packageId === null}
                       // ADR-0146 D1 — under the area, the datasource tile
@@ -453,7 +465,7 @@ export function MetadataDirectoryPage({ title, hideTypeNames = false }: Metadata
       {/* Mount Cmd+Shift+M quickfind palette globally while this page
           is on screen. The palette itself is a Dialog so it can render
           anywhere in the tree. */}
-      <MetadataQuickFind />
+      {!setupFace && <MetadataQuickFind />}
     </div>
   );
 }
@@ -500,7 +512,7 @@ function TypeTile({
   customizedCount,
   packageReadOnly = false,
   notHeld = false,
-  hideTypeName = false,
+  setupFace = false,
 }: {
   entry: RichMetadataTypeEntry;
   locale?: string;
@@ -521,8 +533,8 @@ function TypeTile({
   customizedCount?: number;
   /** The package holds no item of this type yet (objectstack#37360): marked so, with no count. */
   notHeld?: boolean;
-  /** The tile names the type by its label alone, without its machine name (Setup's page, objectstack#39046). */
-  hideTypeName?: boolean;
+  /** Setup's administrator face (objectstack#39046): the label alone, with no machine name, lock count or state chip. */
+  setupFace?: boolean;
 }) {
   // Prefer the locale-table translation; fall back to server's `label` (typically English).
   const label = translateMetadataType(entry.type, locale, entry.label);
@@ -558,7 +570,7 @@ function TypeTile({
             )}
             {label}
           </div>
-          {!hideTypeName && (
+          {!setupFace && (
             <code className="text-xs text-muted-foreground font-mono">
               {entry.type}
             </code>
@@ -616,7 +628,7 @@ function TypeTile({
               {warnCount}
             </Badge>
           )}
-          {lockedCount > 0 && (
+          {!setupFace && lockedCount > 0 && (
             <Badge
               variant="outline"
               className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/[0.06] inline-flex items-center gap-0.5 px-1.5"
@@ -627,7 +639,7 @@ function TypeTile({
               {lockedCount}
             </Badge>
           )}
-          <WritabilityBadge entry={entry} readOnly={packageReadOnly} locale={locale ?? 'en'} />
+          {!setupFace && <WritabilityBadge entry={entry} readOnly={packageReadOnly} locale={locale ?? 'en'} />}
         </div>
       </div>
       {entry.description && (
