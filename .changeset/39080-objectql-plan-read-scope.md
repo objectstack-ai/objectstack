@@ -1,5 +1,5 @@
 ---
-'@objectstack/objectql': minor
+'@objectstack/objectql': patch
 ---
 
 feat(objectql): `ObjectQL#planReadScope` scopes a pointer column by a caller-run read of its target object, in one statement
