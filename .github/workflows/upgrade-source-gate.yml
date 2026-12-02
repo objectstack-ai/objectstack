@@ -1,0 +1,122 @@
+# Upgrade-source gate — the v18 → v19 SOURCE upgrade, walked the way a real
+# 18.x user walks it, against this checkout's packed tarballs, with no model key.
+#
+# Every upgrade-path defect found on the GA path passed its own unit tests and
+# was caught only by a hand-run acceptance: the migration tool's tests use
+# stacks written as literals, while a user's project is the template's
+# `exportsOf(…)` wiring over barrels, with a database an 18.x install wrote.
+# The two neighbouring gates cover other ground: `scaffold-e2e.yml` builds and
+# boots a NEW scaffold, and `upgrade-harness-optin.yml` boots an 18.0 DATABASE
+# on main; neither runs the source migration.
+#
+# The job and its assertions live in `packages/qa/upgrade-source/run.mjs`
+# (header: what is walked, and how an assertion that waits on an open card is
+# reported); the committed 18.6.0 project and the database the PUBLISHED 18.6.0
+# CLI wrote for it sit beside it, with their provenance. The install step is
+# scaffold-e2e.yml's: this checkout's publishable packages packed with
+# `scripts/publish-smoke-pack.mjs`, and the project's `@objectstack/*` pins
+# moved to that version and resolved through the project's own pnpm overrides.
+#
+# NOT a required check. It lands while fixes it asserts are still open, so its
+# first state is red on purpose; the run's summary names the card each red
+# waits on, and a red with no card as UNEXPECTED. It joins the required set
+# only by a later, deliberate edit of `scripts/check-required-contexts.mjs`.
+#
+# Every step below is part of an install/build/migrate/boot pipeline, not a
+# named local verification script a dev pre-runs with `pnpm check:x` — there is
+# no check family here to discover, deliberately (the scaffold-e2e.yml shape):
+# dispatch-gates: no-check-families -- steps are an e2e pipeline, not named local checks
+
+name: Upgrade Source Gate
+
+on:
+  pull_request:
+    paths:
+      # The source migration and its writer.
+      - 'packages/cli/**/migrate*'
+      - 'packages/cli/**/migrate*/**'
+      - 'packages/cli/src/utils/authored-source-*'
+      # The ADR-0087 conversion entries and the chain that replays them.
+      - 'packages/spec/src/**/migrations/**'
+      # The template a user's project starts from.
+      - 'packages/cli/src/commands/init.ts'
+      - 'packages/create-objectstack/**'
+      # The gate itself.
+      - 'packages/qa/upgrade-source/**'
+      - '.github/workflows/upgrade-source-gate.yml'
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer run for the same pull request supersedes this one; the schedule and
+# dispatch runs share a group keyed on their own event and wait for each other
+# (scaffold-e2e.yml's shape).
+concurrency:
+  group: upgrade-source-gate-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.after || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  upgrade-source:
+    name: v18 → v19 source upgrade
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Setup turbo cache
+        uses: actions/cache@v6
+        with:
+          path: .turbo/cache
+          key: ${{ runner.os }}-turbo-${{ github.job }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-${{ github.job }}-
+            ${{ runner.os }}-turbo-
+
+      # The runner's pure judgements, on fixtures, before anything is built.
+      - name: Self-test the runner
+        run: node packages/qa/upgrade-source/run.mjs --self-test
+
+      # The build set is read off the fixture's own package.json, never a hand
+      # list: each `@objectstack/*` dependency it declares, with turbo's
+      # `^build` bringing that package's workspace dependencies along.
+      - name: Build the framework the fixture depends on
+        run: |
+          FILTERS=$(node -p '
+            const pkg = require("./packages/qa/upgrade-source/fixture-18.6.0/package.json");
+            const names = [pkg.dependencies, pkg.devDependencies]
+              .flatMap((deps) => Object.keys(deps ?? {}))
+              .filter((name) => name.startsWith("@objectstack/"));
+            if (names.length === 0) throw new Error("the fixture declares no @objectstack/* dependency");
+            names.map((name) => "--filter=" + name).join(" ");
+          ')
+          echo "turbo run build $FILTERS"
+          # shellcheck disable=SC2086 # FILTERS is a word list on purpose.
+          pnpm exec turbo run build $FILTERS
+
+      - name: Pack this checkout's publishable packages
+        run: node scripts/publish-smoke-pack.mjs "$RUNNER_TEMP/tarballs"
+
+      # Template wiring (migrate meta --write, re-run, range, validate, build),
+      # the 18.6.0 database (migrate apply, the protocol-19 switch, --stored),
+      # the boot and its reads, then the helper-built wiring. The summary lists
+      # every assertion, and names the card each red waits on.
+      - name: Walk the v18 → v19 upgrade
+        run: node packages/qa/upgrade-source/run.mjs --tarballs "$RUNNER_TEMP/tarballs" --work "$RUNNER_TEMP/upgrade-source"
+
+      - name: Upload the walk's logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: upgrade-source-logs
+          path: |
+            ${{ runner.temp }}/upgrade-source/logs
+            ${{ runner.temp }}/upgrade-source/results.json
+          if-no-files-found: ignore
+          retention-days: 14
