@@ -3315,6 +3315,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "排隊中",
           sent: "已傳送",
+          logged: "僅記錄（未投遞）",
           failed: "失敗"
         }
       },
