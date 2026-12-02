@@ -60,7 +60,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import type { FilterCondition, FilterLoweringOptions, QueryAST } from '@objectstack/spec/data';
+import type { FilterCondition, FilterLoweringOptions, QueryAST, ReadableIds } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { assertHavingResolvedTemporalTokensInRange } from './temporal-comparand-door.js';
@@ -74,14 +74,20 @@ import {
   type RelationReplacement,
 } from './relation-filter-lowering.js';
 import {
+  driverCompilesReadableIdsLeaf,
+  driverNameOf,
   planRelationSemiJoinLeaf,
+  readScopeCapError,
+  readScopeDriverRefusal,
   RELATION_SCOPE_PLAN,
   type RelationScopePlan,
 } from './relation-semi-join.js';
+import { objectNotFoundError } from '@objectstack/core';
 import type { EngineReadOptions } from './engine-top-level.js';
 import { aggregatedRowColumnClasses } from './having-filter.js';
 import { relationSitesOf, resolveThenLowerWhere, SECURITY_SERVICE_SOURCE_SLOT } from './engine.js';
 import type { ObjectQL } from './engine.js';
+import type { DeleteAndAggregateHost } from './engine-delete-and-aggregate.js';
 
 /**
  * The `ObjectQL` members the functions below read — every one of them, and no
@@ -286,6 +292,130 @@ export async function lowerRelationConditions<W>(
     schemaOf: this.relatedSchemaOf,
     replace: () => replacements[next++],
   });
+}
+
+/** What `ObjectQL#planReadScope` takes besides the two object names. */
+export interface PlanReadScopeOptions {
+  /** The condition on the target, as a read of it takes it (any wire form `find` lowers). Absent: every record the caller reads. */
+  where?: FilterCondition;
+  /** The caller. Absent: a context-less read, as `find` without one. */
+  context?: ExecutionContext;
+}
+
+/**
+ * The `$in` comparand `ObjectQL#planReadScope` answers: the planned
+ * `ReadableIds` leaf over the target (composed at the outer read's executor
+ * boundary into one nested subquery), or — on every case the planned read is
+ * not provably the id read — the ids of the target the caller reads, under
+ * {@link RELATION_FILTER_ID_CAP}.
+ */
+export type ReadScopeComparand = ReadableIds | unknown[];
+
+/**
+ * The `$in` comparand that scopes a column of `object` to the ids of the
+ * `target` records the caller reads and `where` matches — the caller-run
+ * read of `target`, PLANNED, so the read of `object` that carries the
+ * comparand reaches its driver as ONE statement:
+ * `col IN (SELECT id FROM target WHERE <target's read scope> AND <where> AND
+ * <tenant wall>)`, with no id list read first and no cap.
+ *
+ * ```ts
+ * const scope = await engine.planReadScope('sys_comment', 'account', { where: { status: 'open' }, context });
+ * await engine.find('sys_comment', { where: { object_name: 'account', record_id: { $in: scope } }, context });
+ * ```
+ *
+ * It is the read a single-valued nested-relation condition already runs
+ * (`relation-semi-join.ts`), offered to in-process callers whose column is
+ * not a declared relation — a platform-stamped pointer such as
+ * `sys_comment.record_id`. Nothing a request can write changes: this is no
+ * filter operator and no wire key, and the leaf it may return is branded
+ * (ADR-0139 D1) and known to the engine by identity, so a JSON copy of it in
+ * a `where` is refused as a non-list comparand (`INVALID_FILTER` / 400).
+ *
+ * **As the caller.** `target` is read by this engine's own `find` under
+ * `options.context`: its CRUD gate, row scope, the filter-oracle guard on
+ * `where`'s fields (a field the caller cannot read is a loud
+ * `PERMISSION_DENIED`, never an empty answer), its `beforeFind` hooks, its
+ * comparand doors and its token and nested-relation lowering all run. A
+ * refusal from that read is the answer.
+ *
+ * **The outcomes are a relation condition's:**
+ *
+ * - one subquery where it is provably the id read — the answer is the
+ *   planned `ReadableIds` leaf over `target`, composed at the outer read's
+ *   executor boundary only when that read's driver options are the planned
+ *   read's own;
+ * - every other case (`relation-semi-join.ts` names them: a read rule
+ *   `target` applies after its driver call, another datasource, a federated
+ *   `target`, a different tenancy class under a walled posture, a plan that
+ *   did not reach exactly one driver call) — the answer is the ids of
+ *   `target` the caller reads, under the engine's cap, and past it the call
+ *   is refused (`INVALID_FILTER` / 400), never a cut-off list;
+ * - the driver of `object` does not declare
+ *   `DriverCapabilities.readableIdsLeaf` (MongoDB, OData) — refused
+ *   `INVALID_FILTER` / 400 before anything is planned or read (SQL first:
+ *   AGENTS.md Prime Directive 5);
+ * - `object` is not registered — `OBJECT_NOT_FOUND`.
+ *
+ * ## Where the method lives
+ *
+ * `ObjectQL#planReadScope` is a one-line forwarder in `engine.ts` (a facade
+ * file that does not grow, `check:facade-delegation-only`); this function is
+ * its body and this docblock its contract. It reads the engine through the
+ * delete-and-aggregate facet's host, which already carries every member it
+ * needs — the registry, the driver router, the semi-join verdict and the
+ * engine itself for `find` — as `getRecordLock` reads it through the update
+ * host.
+ *
+ * Place the answer as the `$in` comparand of a read verb's `where` on
+ * `object` (`find`, `findOne`, `count`, `aggregate`), under the same
+ * context. A write verb's `where` refuses a leaf, as it always has.
+ *
+ * ## The body
+ *
+ * The read is EXACTLY the one {@link lowerRelationConditions} runs for a
+ * single-valued relation condition on a read verb — same planned `find`, same
+ * projection, limit and context, same fallback id read and the same refusals —
+ * entered by the target's name instead of through a relation field. Order, as
+ * the relation lowering orders it: the outer object must be registered; its
+ * driver must compile the leaf, judged before anything is planned or read;
+ * then the planned read, where `relationSemiJoinServes` lets it be one; else,
+ * or when the plan does not prove the read, the id read as the caller,
+ * refused past the cap.
+ */
+export async function planReadScope(
+  host: Pick<DeleteAndAggregateHost, '_registry' | 'getDriver' | 'relationSemiJoinServes' | 'facade'>,
+  object: string,
+  target: string,
+  options?: PlanReadScopeOptions,
+): Promise<ReadScopeComparand> {
+  if (!host._registry.getObject(object)) throw objectNotFoundError(object);
+  const driver = host.getDriver(object);
+  if (!driverCompilesReadableIdsLeaf(driver)) throw readScopeDriverRefusal(object, target, driverNameOf(driver));
+  const engine = host.facade;
+  const query = {
+    ...(options?.where !== undefined ? { where: options.where } : {}),
+    fields: ['id'],
+    limit: RELATION_FILTER_ID_CAP + 1,
+    ...(options?.context ? { context: options.context } : {}),
+  };
+  // The id read the relation lowering runs: the target read as the caller,
+  // `id` only, one id past the cap.
+  const readIds = async (): Promise<unknown[]> => {
+    const rows = await engine.find(target, { ...query });
+    const matched = Array.isArray(rows) ? rows : [];
+    if (matched.length > RELATION_FILTER_ID_CAP) throw readScopeCapError(object, target, RELATION_FILTER_ID_CAP);
+    return matched.map((row) => (row as { id?: unknown } | null)?.id).filter((id) => id !== undefined && id !== null);
+  };
+  if (host.relationSemiJoinServes(object, target)) {
+    const leaf = await planRelationSemiJoinLeaf(
+      target,
+      (plan: RelationScopePlan) => engine.find(target, { ...query }, { [RELATION_SCOPE_PLAN]: plan } as EngineReadOptions),
+      readIds,
+    );
+    if (leaf !== null) return leaf;
+  }
+  return readIds();
 }
 
 /**
