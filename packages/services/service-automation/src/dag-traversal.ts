@@ -37,7 +37,6 @@ import {
     isRefusalSignal,
     isSuspendSignal,
     MAX_STEP_CHILD_RUN_IDS,
-    nestedChildRunId,
     type ExecutionLogEntry,
     type NodeExecutionResult,
     type StepLogEntry,
@@ -67,6 +66,8 @@ import { ExpressionEngine, validateExpression } from '@objectstack/formula';
 import type { ExprValidationCode } from '@objectstack/formula';
 import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
+import { isBranchSuspensionRefusal, runConcurrentBranches, runSequentialBranch } from './branch-suspension-refusal.js';
+import { cancelParkedChild } from './parked-child-cancel.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
 import { stampRunFlowChecksum } from './run-flow-checksum.js';
@@ -664,7 +665,7 @@ export async function executeNode(
 
 /** The body of {@link AutomationEngine.traverseNext}, moved unedited; that method's docblock is its contract. */
 export async function traverseNext(
-    this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode'>,
+    this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun'>,
     node: FlowNodeParsed,
     flow: FlowParsed,
     variables: Map<string, unknown>,
@@ -792,8 +793,26 @@ export async function traverseNext(
     // its migration cover the gateway, and nothing else was measured to
     // carry two conditioned out-edges (the corpus census on #15429).
     const exclusive = node.type === 'decision' && !decisionTakesEveryBranch(node);
+    // [#38876] The edges this traversal still takes after a branch that
+    // suspends, judged at the pause (`branch-suspension-refusal.ts`): an edge
+    // that would have run is one the resumed run never takes, because it
+    // resumes from the node that parked, never back here. Only ever asked
+    // after a suspension, so a traversal that does not pause evaluates
+    // exactly what it evaluated before.
+    const hasTarget = (e: FlowEdgeParsed): boolean => flow.nodes.some(n => n.id === e.target);
+    const wouldHold = (e: FlowEdgeParsed): boolean => {
+        try {
+            return this.evaluateCondition(e.condition!, variables, context);
+        } catch {
+            // A condition that fails to evaluate would have failed the run:
+            // the run could not have gone past it either way.
+            return true;
+        }
+    };
+    const takenAfterwards = (rest: readonly FlowEdgeParsed[]): FlowEdgeParsed[] =>
+        [...rest, ...unconditionalEdges].filter(hasTarget);
     let anyConditionMet = false;
-    for (const edge of conditionalEdges) {
+    for (const [i, edge] of conditionalEdges.entries()) {
         const nextNode = flow.nodes.find(n => n.id === edge.target);
         if (exclusive && anyConditionMet) {
             // A sibling already won: passed over, not evaluated.
@@ -803,7 +822,11 @@ export async function traverseNext(
         if (this.evaluateCondition(edge.condition!, variables, context)) {
             anyConditionMet = true;
             if (nextNode) {
-                await this.executeNode(nextNode, flow, variables, context, steps);
+                await runSequentialBranch(
+                    this, node, flow, edge,
+                    () => this.executeNode(nextNode, flow, variables, context, steps),
+                    () => takenAfterwards(exclusive ? [] : conditionalEdges.slice(i + 1).filter(wouldHold)),
+                );
             }
         } else if (nextNode) {
             recordSkipped(nextNode, edge);
@@ -817,11 +840,15 @@ export async function traverseNext(
     // of every sibling condition, and forgetting to do that ran both
     // branches. A default edge passed over because a real branch won records
     // the same `skipped` trace a closed gate does (#4354).
-    for (const edge of defaultEdges) {
+    for (const [k, edge] of defaultEdges.entries()) {
         const nextNode = flow.nodes.find(n => n.id === edge.target);
         if (!anyConditionMet) {
             if (nextNode) {
-                await this.executeNode(nextNode, flow, variables, context, steps);
+                await runSequentialBranch(
+                    this, node, flow, edge,
+                    () => this.executeNode(nextNode, flow, variables, context, steps),
+                    () => takenAfterwards(defaultEdges.slice(k + 1)),
+                );
             }
         } else if (nextNode) {
             const at = new Date().toISOString();
@@ -842,14 +869,18 @@ export async function traverseNext(
         }
     }
 
-    // Unconditional edges: execute in parallel (Promise.all)
+    // Unconditional edges: execute in parallel. [#38876] Every branch is
+    // settled before the node answers, and two suspensions are the
+    // concurrent refusal rather than one kept and one dropped
+    // (`branch-suspension-refusal.ts`); otherwise the first rejection is
+    // thrown, as `Promise.all` threw it.
     if (unconditionalEdges.length > 0) {
         const parallelTasks = unconditionalEdges
             .map(edge => flow.nodes.find(n => n.id === edge.target))
             .filter((n): n is FlowNodeParsed => n != null)
             .map(nextNode => this.executeNode(nextNode, flow, variables, context, steps));
 
-        await Promise.all(parallelTasks);
+        await runConcurrentBranches(this, node, flow, parallelTasks);
     }
 }
 
@@ -927,6 +958,20 @@ export async function runRegion(
         // this error is not a suspend signal and must not reach the generic
         // rethrow below with an enclosing region's identity stamped on it.
         if (isRegionSuspensionRefusal(err)) throw err;
+        // [#38876] A branch refusal raised inside this body: a region cannot
+        // carry a pause on ANY branch, so the region rule names the fault,
+        // exactly as it would for a lone suspension, and the containers that
+        // know the region type re-throw it. The branch refusal has already
+        // cancelled every child run its suspensions parked.
+        if (isBranchSuspensionRefusal(err)) {
+            const first = err.suspended[0];
+            throw refuseRegionSuspension({
+                regionNodeId: grouping?.parentNodeId ?? entryId,
+                regionKind: grouping?.regionKind ?? 'region',
+                suspendedNodeId: first?.nodeId ?? err.forkNodeId,
+                ...(first?.subFlowName !== undefined ? { subFlowName: first.subFlowName } : {}),
+            });
+        }
         // [#18881] The runtime half of #15646's ruling D: a region body
         // cannot carry a durable pause, and the refusal is now NAMED
         // (region node, suspending node, sub-flow) instead of a plain
@@ -956,55 +1001,16 @@ export async function runRegion(
             // resume ran the rest of the child for a caller that had already
             // failed, then failed to resume that caller. So the child run is
             // cancelled, with every run it is itself parked on, deepest
-            // first, through the engine's own `cancelRun`. ⛔ The refusal is
-            // thrown exactly as before: a failed cancellation is logged, never
-            // put in its place.
-            const childRunId = nestedChildRunId(err.correlation);
-            if (childRunId !== undefined) {
-                try {
-                    // [#29333] The chain is read through the STRICT loader,
-                    // the read `cancelRun` itself takes. The degrading one
-                    // answered an unreadable link as "nothing suspended", so
-                    // the walk stopped there and every run below that link
-                    // stayed parked with only a `warn` said (#29166 covered
-                    // the case where the unreadable link is the child itself).
-                    const { chain, unreadable } = await this.resolveSuspensionChainForCancel(childRunId);
-                    const reason = `the run that started it failed at a region boundary: ${refusal.message}`;
-                    if (unreadable) {
-                        // The deepest link the walk knows of. Its id is known
-                        // (the link above names it, or it is the child), so it
-                        // is cancelled anyway, deepest first: `cancelRun`
-                        // reads it again and owns the `error` record for THAT
-                        // run when the store still cannot be read, and it is a
-                        // no-op when the run is in fact gone.
-                        await this.cancelRun(unreadable.runId, reason);
-                        // What `cancelRun` cannot say: the walk never read
-                        // this link, so a run it is itself parked on was never
-                        // reached and may still be parked. #4632 verdict:
-                        // DURABILITY, `error`.
-                        this.logger.error(
-                            `[automation] node '${err.nodeId}' suspended inside region '${refusal.regionNodeId}', and ` +
-                                `the suspended run '${unreadable.runId}' in the chain of the child run '${childRunId}' could not be ` +
-                                `read while cancelling that chain, so any run '${unreadable.runId}' is itself parked on ` +
-                                `was not reached and may still be parked. Once the suspended-run store answers, cancel ` +
-                                `each with cancelRun(runId). The read failure is in this record's meta.`,
-                            undefined,
-                            describeThrownForLog(unreadable.cause),
-                        );
-                    }
-                    for (const run of [...chain].reverse()) await this.cancelRun(run.runId, reason);
-                } catch (cancelErr) {
-                    // #4632 verdict: DURABILITY, `error`, as `cancelRun`'s own
-                    // store failure: the child may still be parked.
-                    this.logger.error(
-                        `[automation] node '${err.nodeId}' suspended inside region '${refusal.regionNodeId}', and ` +
-                            `cancelling the child run '${childRunId}' it parked failed, so that run may still be ` +
-                            `parked. Cancel it with cancelRun('${childRunId}'). The failure is in this record's meta.`,
-                        undefined,
-                        describeThrownForLog(cancelErr),
-                    );
-                }
-            }
+            // first, through the engine's own `cancelRun` — the one copy in
+            // `parked-child-cancel.ts`, which the branch refusal calls too
+            // (#38876). ⛔ The refusal is thrown exactly as before: a failed
+            // cancellation is logged, never put in its place.
+            await cancelParkedChild(
+                this,
+                { nodeId: err.nodeId, correlation: err.correlation },
+                `inside region '${refusal.regionNodeId}'`,
+                `the run that started it failed at a region boundary: ${refusal.message}`,
+            );
             throw refusal;
         }
         // [#15788] The refusing `end` node's signal, converted at exactly

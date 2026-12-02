@@ -6860,6 +6860,8 @@ export class AutomationEngine implements IAutomationService {
             logger: this.logger,
             evaluateCondition: (...a) => this.evaluateCondition(...a),
             executeNode: (...a) => this.executeNode(...a),
+            resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
+            cancelRun: (...a) => this.cancelRun(...a),
         };
         return traverseNext.call(host, node, flow, variables, context, steps, branchLabel);
     }
