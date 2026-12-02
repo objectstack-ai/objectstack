@@ -325,7 +325,9 @@ against, never as the file you ship.
 it can prove the site.** A change is written when it traces to one object or
 array literal in one project file: through `define*` calls and `.create`
 factories, `const` bindings, relative imports and re-exports, and
-`Object.values()` over a namespace import. A change inside a package body of a
+`Object.values()` over a namespace import, and, from the first 19 release
+after `19.0.0-next.3`, through a project's own one-line wrapper of it, such as
+the `exportsOf(…)` every `create-objectstack` project uses. A change inside a package body of a
 `composeStacks([…])` project (a path under `packages[i].manifest`) traces into
 input i, but only when input i and every input before it is a stack literal
 that writes its own `manifest` and no `packages`: only then is package i that
@@ -333,9 +335,16 @@ one input's body. Only that site's bytes change; a renamed key keeps its value
 and its comments. Every other change — a value built by any other function call
 or an expression, a key a spread supplies, a binding something else also uses,
 a file in a package — is listed with the reason it was not written, for you to
-port by hand. The command then re-runs the chain over
-the written files and restores them all unless it comes back with exactly the
-changes it left. Commit first, and review the diff like any other change.
+port by hand. The command then re-runs the chain over the written files. From
+the first 19 release after `19.0.0-next.3`, it keeps every edit that stands on
+its own when part of the write cannot be made: a change reported at several
+sites is written whole or not at all, the re-run puts back only the edits it
+disagrees with, and only a disagreement it cannot tie to one edit restores
+every file. Such a partial write says `Wrote N of M mechanical change(s)` and
+exits `1`, as does any `--write` that leaves a change or the declared range
+for you. (Earlier, the re-run restored every file unless it came back with
+exactly the changes it left.) Commit first, and review the diff like any other
+change.
 </Callout>
 
 <Callout type="warn">
