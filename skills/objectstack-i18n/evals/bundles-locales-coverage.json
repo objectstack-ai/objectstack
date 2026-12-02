@@ -73,7 +73,7 @@
     },
     {
       "id": 8,
-      "prompt": "In zh-CN the `Products` grid heading on the `crm_opportunity` form and the `Open Tasks` block heading of the joined `showcase_task_overview` report are still English.",
+      "prompt": "In zh-CN the `Products` grid heading on the `crm_opportunity` form, drawn by the `opportunity` field of `crm_opportunity_line_item`, and the `Open Tasks` heading of the block named `open_block` in the joined `showcase_task_overview` report are still English.",
       "expected_output": "`objects.crm_opportunity_line_item.fields.opportunity.inlineTitle` — the field lives on the child object, so the key is the child's, and an untranslated `inlineTitle` keeps its authored text (no fallback to the child's plural label); `reports.showcase_task_overview.blocks.open_block.label`, keyed by the block's required `name`.",
       "files": [],
       "assertions": {
@@ -168,6 +168,10 @@
       "files": [],
       "assertions": {
         "must_contain": ["apps", "setup", "navigation", "nav_users", "用户"],
+        "must_contain_any": [
+          ["nav_users: {", "\"nav_users\": {", "navigation.nav_users.label"],
+          ["label: '设置'", "label: \"设置\"", "\"label\": \"设置\""]
+        ],
         "must_not_contain": ["defineApp", "name: 'setup'"]
       }
     }
