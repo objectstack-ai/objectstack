@@ -54,7 +54,7 @@ export const zhHant: TranslationData = {
         nav_packages: { label: '已安裝應用程式', keywords: ['套件'] },
         nav_cloud_connection: { label: '雲端連線' },
 
-        nav_system_overview: { label: '系統概覽' },
+        nav_system_overview: { label: '系統概覽', keywords: ['總覽'] },
         nav_connect_agent: { label: '連接 AI 助理' },
 
         nav_users: { label: '使用者' },

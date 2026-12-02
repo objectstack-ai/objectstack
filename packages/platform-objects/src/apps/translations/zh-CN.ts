@@ -54,7 +54,7 @@ export const zhCN: TranslationData = {
         nav_packages: { label: '已安装应用', keywords: ['软件包'] },
         nav_cloud_connection: { label: '云连接' },
 
-        nav_system_overview: { label: '系统概览' },
+        nav_system_overview: { label: '系统概览', keywords: ['总览'] },
         nav_connect_agent: { label: '连接 AI 助手' },
 
         nav_users: { label: '用户' },

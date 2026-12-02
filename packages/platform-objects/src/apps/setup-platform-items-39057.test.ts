@@ -296,6 +296,25 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     );
   });
 
+  it('the retired Overview group\'s name still finds the pinned System Overview entry', () => {
+    // `group_overview` left no group to carry its former name (cef9a803^), so
+    // the pinned entry does: in its label, matched as the palette matches
+    // (lower case, substring), or in its bundle node's keywords.
+    const FORMER_OVERVIEW: Record<Locale, string> = {
+      'en': 'Overview', 'zh-CN': '总览', 'zh-Hant': '總覽', 'ja-JP': '概要', 'ko': '개요', 'es-ES': 'Resumen',
+      'fr': 'Aperçu', 'pt-BR': 'Visão geral', 'ru': 'Обзор', 'de': 'Übersicht', 'ar': 'نظرة عامة',
+    };
+    for (const locale of LOCALES) {
+      const node = bundleNode(locale, 'nav_system_overview');
+      const name = FORMER_OVERVIEW[locale];
+      const inLabel = (node?.label ?? '').toLowerCase().includes(name.toLowerCase());
+      expect({ locale, found: inLabel || (node?.keywords ?? []).includes(name) }).toEqual({ locale, found: true });
+    }
+    // The two locales whose label does not contain it carry it as a keyword.
+    expect(bundleNode('zh-CN', 'nav_system_overview')).toEqual({ label: '系统概览', keywords: ['总览'] });
+    expect(bundleNode('zh-Hant', 'nav_system_overview')).toEqual({ label: '系統概覽', keywords: ['總覽'] });
+  });
+
   it('"All Settings" (`nav_settings_hub`) is in no navigation and no bundle', () => {
     expect(platformItem('nav_settings_hub')).toBeUndefined();
     const hub = '/apps/setup/system/settings';

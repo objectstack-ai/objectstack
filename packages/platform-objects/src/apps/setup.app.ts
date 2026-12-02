@@ -63,7 +63,9 @@ export const SETUP_APP: App = {
   // former source-language name in `keywords`, and each locale's former name
   // sits on that locale's bundle node, so an administrator who searches by the
   // old group name still finds the group. `group_overview` left no group to
-  // carry its name; the pinned System Overview entry already contains it.
+  // carry its name, so the pinned System Overview entry carries it: its label
+  // contains the former name in most locales; where it does not (zh-CN 总览,
+  // zh-Hant 總覽), the entry's bundle node lists the name in `keywords`.
   navigation: [
     // Pinned at the top, outside every group. Written here because a
     // contribution without `group` is appended at the END of the top level, so
