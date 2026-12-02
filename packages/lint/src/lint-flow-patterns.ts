@@ -1213,8 +1213,14 @@ function scanErrorLabelledEdges(
  *      both branches.
  *  (2) `flow-decision-unconditional-branch` — an out-edge nothing can gate: no
  *      `condition`, no `isDefault`, and no label the decision can select. It is
- *      traversed on EVERY pass, in parallel with whichever branch did match, so
- *      the guard next to it does not guard. #16093 gave the same id a second
+ *      traversed on EVERY pass, AFTER whichever guarded branch did match has
+ *      run (the engine awaits the conditioned out-edges in declaration order,
+ *      then an `isDefault` one when none held, and only then takes the
+ *      unconditional out-edges, those together), so the guard next to it does
+ *      not guard. The one pass it is not traversed on is the one where the
+ *      guarded branch parks the run: the pause unwinds the traversal before
+ *      the unconditional out-edges are reached and the resume does not come
+ *      back to this node, a shape the flow schema refuses. #16093 gave the same id a second
  *      message for the strictly worse shape it could not previously see: NO
  *      out-edge gated and no `conditions[]` declared either. The rule was framed
  *      as "an unconditional edge undercuts a guarded one", so zero guarded edges
@@ -1513,8 +1519,10 @@ function scanBranchRouting(
         message:
           `has guarded out-edge(s) alongside unconditional one(s) ` +
           `(${ungated.map((e) => `'${String(e.target)}'`).join(', ')}) — an unconditional out-edge is ` +
-          `traversed on EVERY pass, in parallel with whichever guarded branch matched, so the ` +
-          `decision does not actually exclude it. A \`label\` alone does not select a path unless the ` +
+          `traversed on EVERY pass, after whichever guarded branch matched has run, so the ` +
+          `decision does not actually exclude it. (Where that guarded branch parks the run — an ` +
+          `approval, a screen, a wait — the unconditional out-edge is never taken at all, and the flow ` +
+          `schema refuses the flow.) A \`label\` alone does not select a path unless the ` +
           `decision declares a matching \`conditions[].label\`.`,
         hint:
           `Mark the fallback \`isDefault: true\` so it is taken only when no sibling condition matched ` +
