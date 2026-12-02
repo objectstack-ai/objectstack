@@ -896,7 +896,7 @@ describe('tree-scoped absence: no form view inside the declared radius still aut
     // Witnesses of two readers that walk RAW, unparsed input by key name and
     // still read a pre-19 `subforms`: the field-consumer lint and the doctor's
     // unused-object pass. Each test hands its reader that shape directly and
-    // never through this schema; over a parsed stack neither arm is reachable.
+    // never through this schema; the lint's own suite pins the door's refusal.
     'packages/lint/src/validate-field-consumers.test.ts',
     'packages/cli/test/doctor-refs.test.ts',
   ]);
