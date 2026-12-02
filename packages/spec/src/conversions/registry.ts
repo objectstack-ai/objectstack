@@ -140,6 +140,7 @@ import { actionTypeAskAiRemoved } from './entries/19/action-type-ask-ai-removed.
 import { agentModelProviderRemoved } from './entries/19/agent-model-provider-removed.js';
 import { fieldInlineEditBooleanRemoved } from './entries/19/field-inline-edit-boolean-removed.js';
 import { formViewModalSizeRemoved } from './entries/19/form-view-modal-size-removed.js';
+import { formViewSubformsRemoved } from './entries/19/form-view-subforms-removed.js';
 import { knowledgeSourceContentFieldsToContent } from './entries/19/knowledge-source-content-fields-to-content.js';
 import { knowledgeSourceIdToName } from './entries/19/knowledge-source-id-to-name.js';
 import { knowledgeSourceInertKeysRemoved } from './entries/19/knowledge-source-inert-keys-removed.js';
@@ -343,6 +344,10 @@ const MAJOR_18_CONVERSIONS: readonly OrderedConversion[] = [
  * value included. It applies before this delete, so such a value still counts
  * there, and that is its conservative side: the action is kept for the author.
  *
+ * The form's `subforms` delete (`order: 6`) writes the same payloads and
+ * applies after the move for the same reason. It and the `modalSize` delete
+ * remove different keys, so their order between themselves is for reading.
+ *
  * Three apply first (`order` below 1): the `object-grid` `singleClickEdit`
  * delete, the view `columnState` delete and the relationship field's boolean
  * `inlineEdit` delete. They first shipped in a 19 prerelease, after the last
@@ -360,6 +365,10 @@ const MAJOR_19_CONVERSIONS: readonly OrderedConversion[] = [
   { conversion: agentModelProviderRemoved, order: 2 },
   { conversion: fieldInlineEditBooleanRemoved, order: 0.2 },
   { conversion: formViewModalSizeRemoved, order: 4 },
+  // AFTER `viewFormsToFormItems`, as `formViewModalSizeRemoved` is: the move
+  // hands each form to `forms[]`, where this delete reads it. It deletes another
+  // key of the payloads that entry writes, so the two commute.
+  { conversion: formViewSubformsRemoved, order: 6 },
   { conversion: knowledgeSourceContentFieldsToContent, order: 2 },
   { conversion: knowledgeSourceIdToName, order: 1 },
   { conversion: knowledgeSourceInertKeysRemoved, order: 3 },

@@ -42,8 +42,8 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
 ];
 
 /**
- * [ADR-0159 D7] Released step-18 fixtures whose surface a LATER major's retired
- * entry rewrites, where this door replays that entry in the same window: its
+ * [ADR-0159 D7, ADR-0049] Released step-18 fixtures whose surface a LATER
+ * major's retired entry rewrites or deletes, where this door replays that entry in the same window: its
  * `retiredAfter` is at or above the artifact's floor, so the per-entry half
  * opens it beside the step. The fixture is a released major's and is never
  * edited. The rule is the one `packages/spec`'s `conversions.test.ts` states
@@ -51,7 +51,9 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
  * retiring entries applied, in the order listed, to the fixture's `after`,
  * and every notice beyond the fixture's own is one of theirs, at the site
  * they report. Each of these authors its form in `views[]`, which the
- * major-19 form move, replayed at this door, moves to `forms[]`.
+ * major-19 form move, replayed at this door, moves to `forms[]`; one also
+ * carries the form's `subforms` list, which `form-view-subforms-removed`
+ * (protocol 19) deletes from the moved form. The order is the registry's.
  */
 const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
   'form-view-option-default-removed': ['view-forms-to-form-items'],
@@ -59,7 +61,7 @@ const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
   'view-overlay-owner-hidden-removed': ['view-forms-to-form-items'],
   'form-layout-inline-grid-to-vertical': ['view-forms-to-form-items'],
   'view-list-tabs-removed': ['view-forms-to-form-items'],
-  'form-view-subform-columns-canonicalized': ['view-forms-to-form-items'],
+  'form-view-subform-columns-canonicalized': ['view-forms-to-form-items', 'form-view-subforms-removed'],
   'form-field-public-picker-removed': ['view-forms-to-form-items'],
   'view-list-filterable-fields-removed': ['view-forms-to-form-items'],
   'form-view-presentation-types-removed': ['view-forms-to-form-items'],

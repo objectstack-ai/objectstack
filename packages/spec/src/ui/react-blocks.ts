@@ -99,7 +99,12 @@ export const REACT_OVERLAY_SHADOWS: Readonly<Record<string, readonly string[]>> 
   // (the console's New / Edit dialog sizes itself), so `FormViewSchema`
   // tombstones the key, while this block's `formType='modal'` container still
   // reads it. The overlay is the block's only declaration of it.
-  ObjectForm: ['drawerSide', 'drawerWidth', 'modalSize'],
+  // `subforms` — [#38140] the same shape again: no form surface draws a form
+  // VIEW's child tables (a record's New / Edit forms take them from the
+  // object's field groups), so `FormViewSchema` tombstones the key, while this
+  // block's master-detail arm still reads the prop it is handed. The overlay is
+  // the block's only declaration of it.
+  ObjectForm: ['drawerSide', 'drawerWidth', 'modalSize', 'subforms'],
 };
 
 /**
@@ -256,7 +261,9 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
     // moved to the overlay below: the block's drawer container still reads them.
     // [#36544] `modalSize` followed them: no form view opens in a dialog, and
     // the block's modal container still reads it.
-    dataProps: ['layout', 'columns', 'tabPosition', 'sections', 'subforms', 'submitBehavior'],
+    // [#38140] `subforms` followed them: no form surface draws a form view's
+    // child tables, and the block's master-detail arm still reads the prop.
+    dataProps: ['layout', 'columns', 'tabPosition', 'sections', 'submitBehavior'],
     interactions: [
       OBJECT_NAME,
       { name: 'mode', type: "'create' | 'edit' | 'view'", kind: 'controlled', description: 'Create a new record, or edit/view an existing one — drive from React state.' },
@@ -293,6 +300,15 @@ export const REACT_BLOCKS: ReactBlockDef[] = [
       // (`ObjectFormPropsSchema.modalSize`), plus what an unset value does.
       { name: 'modalSize', type: "'sm' | 'default' | 'lg' | 'xl' | 'full'", kind: 'binding', description: "Size bucket of the block's modal container (formType 'modal'). Unset, the modal picks a size from the form's columns and field count." },
       { name: 'modalCloseButton', type: 'boolean', kind: 'binding', description: "Show the close button of the block's modal container (formType 'modal')." },
+      // [#38140] Retired from FormViewSchema (no form surface draws a form
+      // view's child tables: a record's New / Edit forms take them from the
+      // object's field groups) and declared here: only this block's
+      // master-detail arm (objectui `ObjectForm` → `MasterDetailForm`) reads
+      // it. The schema published the prop as `object[]`; with the member
+      // gone this row is the one place an entry's keys are published, so the
+      // type spells them (objectui `ObjectFormSchema.subforms`; `columns` is
+      // the spec's inline grid column).
+      { name: 'subforms', type: '{ childObject: string; relationshipField?: string; columns?: InlineGridColumn[]; amountField?: string; totalField?: string; title?: string; addLabel?: string; minRows?: number; maxRows?: number }[]', kind: 'binding', description: 'Inline master-detail child collections: an editable grid per entry under the record\'s own fields, saved with the record in one transaction. `childObject` is enough; the relationship field and the grid columns are derived from the child object unless written.' },
       { name: 'contentLayout', type: "'simple' | 'tabbed'", kind: 'binding', description: "How the modal presentation lays out sections; 'tabbed' needs more than one section to differ from 'simple'." },
       { name: 'confirmOnDiscard', type: 'boolean', kind: 'binding', description: 'Ask before discarding unsaved edits when a drawer/modal form is dismissed. Set false to close immediately.' },
       { name: 'submitText', type: 'string', kind: 'binding', description: 'Label of the submit button.' },

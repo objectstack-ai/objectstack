@@ -44,6 +44,7 @@ import {
   vectorIndexShape,
   vectorLiteral,
 } from './sql.js';
+import { timedClient, timedQueueEntry, timedSearch } from './search-timing.js';
 
 /** Options of {@link TursoKnowledgeAdapter}. */
 export interface TursoKnowledgeAdapterOptions {
@@ -476,15 +477,17 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
       );
     }
     this.vectorIndexOverfetch = overfetch;
-    this.client =
+    const client =
       opts.client === undefined || opts.requestTimeoutMs === undefined
         ? opts.client
         : boundedClient(opts.client, opts.requestTimeoutMs);
+    // A search's requests are counted and timed for the service's timing line (`search-timing.ts`).
+    this.client = client === undefined ? undefined : timedClient(client);
   }
 
   /** `work` on the queue of the client as given, shared with every adapter on that client. */
   private queued<T>(_client: Client, work: () => Promise<T>): Promise<T> {
-    return serial(this.queueKey ?? _client, work);
+    return serial(this.queueKey ?? _client, timedQueueEntry(work));
   }
 
   /** What the adapter reports about its embedder (ADR-0161 K8, item 6), read now. */
@@ -690,7 +693,8 @@ export class TursoKnowledgeAdapter implements IKnowledgeAdapter {
   }
 
   async search(query: string, opts: AdapterSearchOptions): Promise<KnowledgeHit[]> {
-    return this.searchAttempt(query, opts, 1);
+    // Its queue wait and requests go to the service's timing line (`search-timing.ts`).
+    return timedSearch(() => this.searchAttempt(query, opts, 1));
   }
 
   /**
