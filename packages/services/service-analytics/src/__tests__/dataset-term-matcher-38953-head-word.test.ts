@@ -126,7 +126,7 @@ async function ask(terms: string[]): Promise<ListOut> {
 const offered = (terms: string[], datasets: Parameters<typeof findDatasetTermCandidates>[1] = BUILD) =>
   findDatasetTermCandidates(terms, datasets).map((c) => `${c.term} → ${c.dataset}.${c.member}`);
 
-describe('[#38953] a phrase near nothing by itself is read word by word', () => {
+describe('[#38953] a phrase near nothing by itself is read by its head word', () => {
   it('the card\'s case at the door: "booking total" ⇒ candidates_only with Booked amount, never a match', async () => {
     const out = await ask(['booking total']);
     expect(out.nextStep!.decision).toBe('candidates_only');
