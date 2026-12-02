@@ -125,7 +125,7 @@ interface Fixture {
 
 /** The manifest collection each fixture type is declared under. */
 const COLLECTION: Record<string, string> = {
-    object: 'objects', view: 'views', action: 'actions', permission: 'permissions', flow: 'flows', hook: 'hooks',
+    object: 'objects', view: 'views', form: 'forms', action: 'actions', permission: 'permissions', flow: 'flows', hook: 'hooks',
     capability: 'capabilities',
 };
 
@@ -244,11 +244,13 @@ const PROSE = 'Linked from dupsrc_customer; see x_dupsrc_customer.';
 const NOTE_PROSE = 'Attached to dupsrc_note; see x_dupsrc_note.';
 const RULE = { readable: true, editable: false };
 const grid = (object: string, columns: string[]) => ({ type: 'grid', data: { provider: 'object', object }, columns });
-const form = (object: string, fields: string[]) => ({
-    type: 'simple', data: { provider: 'object', object }, sections: [{ label: 'Main', fields }],
-});
-const viewItem = (object: string, key: string, viewKind: 'list' | 'form', config: unknown) => ({
+const form = (fields: string[]) => ({ type: 'simple', sections: [{ label: 'Main', fields }] });
+const viewItem = (object: string, key: string, viewKind: 'list', config: unknown) => ({
     name: `${object}.${key}`, object, viewKind, label: key, config,
+});
+/** A form as major 19 stores it (ADR-0159 D7): a `form` item, its body at the top level, named `OBJECT.KEY`. */
+const formItem = (object: string, key: string, body: Record<string, unknown>) => ({
+    name: `${object}.${key}`, object, label: key, ...body,
 });
 const formAction = (name: string, objectName: string, target: string) => ({
     name, label: name, type: 'form', objectName, target,
@@ -291,8 +293,8 @@ const namesInStep: Fixture[] = [
     { type: 'view', item: viewItem('dupsrc_customer', 'board', 'list', grid('dupsrc_customer', ['full_name', 'dupsrc_customer', 'x_dupsrc_customer'])) },
     { type: 'view', item: viewItem('dupext_account', 'board', 'list', grid('dupext_account', ['name'])) },
     { type: 'view', item: viewItem('dupsrc_ext', 'board', 'list', grid('dupsrc_ext', ['name'])) },
-    { type: 'view', item: viewItem('ticket', 'entry', 'form', form('ticket', ['title'])) },
-    { type: 'view', item: viewItem('dupsrc_customer', 'entry', 'form', form('dupsrc_customer', ['full_name', 'dupsrc_customer'])) },
+    { type: 'form', item: formItem('ticket', 'entry', form(['title'])) },
+    { type: 'form', item: formItem('dupsrc_customer', 'entry', form(['full_name', 'dupsrc_customer'])) },
     { type: 'action', item: formAction('dupsrc_new_ticket', 'ticket', 'ticket.entry') },
     { type: 'action', item: formAction('dupsrc_new_customer', 'dupsrc_customer', 'dupsrc_customer.entry') },
     { type: 'action', item: formAction('dupsrc_new_account', 'dupext_account', 'dupext_account.entry') },
@@ -447,11 +449,14 @@ describe('[#30794] the duplicate battery, replayed through the unmanaged import 
                 .toEqual(['full_name', 'dupsrc_customer', 'x_dupsrc_customer']);
             expect(Object.keys(itemsOf(imp.h, Q)).filter((k) => k.startsWith('view/'))).toEqual([
                 'view/dupdst_customer.board',
-                'view/dupdst_customer.entry',
                 'view/dupdst_ticket.board',
-                'view/dupdst_ticket.entry',
                 'view/dupext_account.board',
                 'view/dupsrc_ext.board',
+            ]);
+            // A form is its own type on major 19 (ADR-0159 D7): its `OBJECT.KEY` name follows the object the same way.
+            expect(Object.keys(itemsOf(imp.h, Q)).filter((k) => k.startsWith('form/'))).toEqual([
+                'form/dupdst_customer.entry',
+                'form/dupdst_ticket.entry',
             ]);
             expect(storedBody(imp.h, 'action', 'dupdst_new_ticket', Q)).toMatchObject({
                 objectName: 'dupdst_ticket', target: 'dupdst_ticket.entry',

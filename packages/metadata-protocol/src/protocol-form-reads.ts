@@ -44,7 +44,7 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
-import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
+import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { holdsServedOverlayCandidate, servedOverlayRowCandidates } from './protocol-overlay-merge.js';
@@ -222,7 +222,9 @@ async function storedEntries(host: FormReadHost, type: 'form' | 'view'): Promise
  * container as the items the runtime door expands it to (the same expansion
  * the `view` list serves, {@link FormReadHost.expandStoredViewContainers}).
  * So a member of a named container on another package's object is named
- * `OBJECT.CONTAINER.KEY`, as the `view` list and the doors serve it.
+ * `OBJECT.CONTAINER.KEY`, as the `view` list and the doors serve it; from
+ * protocol 19 a stored row is read under the name its package's form is
+ * served under (`expandUnderOwnName`).
  *
  * THE one naming of a stored row's forms: the `form` read
  * ({@link storedFormPlaces}) and the `form` write's old-shape row removal
@@ -369,17 +371,57 @@ function projectedServed(item: Record<string, unknown>, packageId: string | unde
 }
 
 /**
- * [ADR-0159 D5] The effective `form` list ({@link FormReadHost}): the generic
- * `form` list, the projection of the served `view` list, and the cross-type
- * resolution at each address whose package authors the form as a `form` item.
- * See the module header for the three readings and how they combine.
+ * [ADR-0159 D7] Which reading of the stored old shapes a `form` read takes.
+ *
+ * - `'major-19'`, every read that serves or executes a form: the projection
+ *   serves no content. A stored old-shape row is never a served item, and
+ *   where the served-row order picks one at a package's address nothing of
+ *   that name is served from the package while it stands (rule 11's kept
+ *   replacement check, "After the major").
+ * - `'before-the-switch'`, the readings that identify what the stored old
+ *   shapes hold and serve no document from it: what the read served before
+ *   the switch, the projected items included. Two readers: the stored-form
+ *   census (`listStoredForms`, ADR-0159 D7-c), so that the ceremony moves
+ *   exactly the forms served before it; and the public-address clash
+ *   judgement of a `form` write (`formAddressClashRefusal`), so that a form a
+ *   stored old-shape row holds an address by still holds it.
+ */
+export type StoredShapeReading = 'major-19' | 'before-the-switch';
+
+/**
+ * [ADR-0159 D7] The by-name `view` answer a `view` read serves: every item
+ * but a `viewKind: 'form'` one ({@link isServedViewItem}), for which it
+ * answers no `item`, which both transports answer `404`: the answer of a name
+ * the served `view` list does not hold (`servedViewList`,
+ * `protocol-meta-list-reads.ts`). So a list passes, and so does a stored
+ * old-shape container, which is served by name as stored, its form members
+ * included. A stored `viewKind: 'form'` row at the name is not rewritten and
+ * not refused: it is left out of this served answer alone, and every reader
+ * of stored forms reads it raw ({@link storedViewRowHoldings},
+ * `getViewItemsWithStoredForms`, the layered read). A new envelope: the
+ * answer it came from may be a cached one and is never mutated.
+ */
+export function servedViewItemAnswer<T>(answer: T): T {
+    const item = (answer as { item?: unknown } | null | undefined)?.item;
+    if (item === undefined || item === null || isServedViewItem(item)) return answer;
+    const { item: _item, ...rest } = answer as Record<string, unknown>;
+    return rest as T;
+}
+
+/**
+ * [ADR-0159 D5, D7] The effective `form` list ({@link FormReadHost}): the
+ * generic `form` list, the projection of the served `view` list, and the
+ * cross-type resolution at each address whose package authors the form as a
+ * `form` item. See the module header for the three readings and how they
+ * combine, and {@link StoredShapeReading} for what the projection serves.
  */
 export async function readEffectiveForms(
     host: FormReadHost,
     request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
     audience: 'served' | 'execution',
+    reading: StoredShapeReading = 'major-19',
 ): Promise<unknown[]> {
-    return (await readEffectiveFormList(host, request, audience)).items;
+    return (await readEffectiveFormList(host, request, audience, reading)).items;
 }
 
 /**
@@ -411,9 +453,12 @@ export async function readEffectiveFormList(
     host: FormReadHost,
     request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean },
     audience: 'served' | 'execution',
+    reading: StoredShapeReading = 'major-19',
 ): Promise<{ type: string; items: unknown[] } & Record<string, unknown>> {
     // Every reading below reads through one request scope: each stored row set once.
     host = formRequestScope(host);
+    // [ADR-0159 D7] Whether a projected item is served (the census's reading only).
+    const servesProjection = reading === 'before-the-switch';
     const { packageId: scope, names, ...rest } = request;
     const unscoped = { ...rest, type: 'form', ...(names !== undefined ? { names } : {}) };
     const genericList = await host.readFlattenedMetaItems(unscoped, audience) as { items: unknown[] } & Record<string, unknown>;
@@ -506,8 +551,10 @@ export async function readEffectiveFormList(
             put(key, item);
             continue;
         }
-        // A stored `view` row is the served row at this address.
-        if (served.holding.kind === 'form') put(key, projectedServed(served.holding.item, pkg));
+        // A stored `view` row is the served row at this address. [ADR-0159 D7]
+        // Since protocol 19 it serves no content: nothing of the name is served
+        // from the package while it stands (rule 11's kept replacement check).
+        if (servesProjection && served.holding.kind === 'form') put(key, projectedServed(served.holding.item, pkg));
         // …else the closed reading: nothing is served for the name from the package.
     }
     // A package that authors the form but has no item in the generic list (its
@@ -541,7 +588,8 @@ export async function readEffectiveFormList(
                 continue;
             }
         }
-        put(key, item);
+        // [ADR-0159 D7] Since protocol 19 a projected item is not served.
+        if (servesProjection) put(key, item);
     }
     // …and a package-less `form` row that stood in at no such address is
     // listed as its own item, as the generic list serves it.

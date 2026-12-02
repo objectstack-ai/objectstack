@@ -247,6 +247,13 @@ describe('#7510 the 422 for a broken ViewItem names its own key, not the contain
      * a nested block. It was measured on `publicPicker.sort`; [#21180] retired
      * that key (ruling E on #21079), so the repro rides on `keyField`, the other
      * strict block a form field carries — same shape, same door.
+     *
+     * [ADR-0159 D7] Protocol 19 took the form out of `view`: the same body is
+     * refused at `viewKind` whatever its subkeys hold, and the form is saved as
+     * a `form` item. So the repro is held on both sides of the move: a LIST
+     * ViewItem with an unknown subkey in a nested strict block (the view
+     * union's focusing, which is what #7510 fixed), and the form's body at the
+     * `form` door, where `sort` still reaches the author.
      */
     const pickerReproView = () => ({
         name: 'lead.contact',
@@ -262,11 +269,30 @@ describe('#7510 the 422 for a broken ViewItem names its own key, not the contain
             }],
         },
     });
+    /** The same form as protocol 19 holds it: the `config` body at the top level, bound by `object`. */
+    const pickerReproForm = () => {
+        const { viewKind: _viewKind, config, ...identity } = pickerReproView();
+        const { data: _data, ...body } = config;
+        return { ...identity, ...body };
+    };
+    /** A list ViewItem carrying an unknown subkey in a nested strict block. */
+    const listReproView = () => ({
+        name: 'lead.all',
+        object: 'lead',
+        viewKind: 'list',
+        label: 'All leads',
+        config: {
+            type: 'grid',
+            data: { provider: 'object', object: 'lead' },
+            columns: ['name'],
+            pagination: { pageSize: 10, sort: [{ field: 'email', order: 'desc' }] },
+        },
+    });
 
     it('the issue\'s body: `sort` reaches the author, the container prescription does not', async () => {
         const { protocol, rows } = makeProtocol();
 
-        const err = await rejection(save(protocol, pickerReproView(), 'lead.contact'));
+        const err = await rejection(save(protocol, listReproView(), 'lead.all'));
 
         expect(err.code).toBe('INVALID_METADATA');
         expect(err.status).toBe(422);
@@ -282,7 +308,7 @@ describe('#7510 the 422 for a broken ViewItem names its own key, not the contain
         const unknownKey = err.issues[0];
         expect(unknownKey.code).toBe('unrecognized_keys');
         expect(unknownKey.message).toContain('`sort`');
-        expect(unknownKey.path).toBe('config.sections.0.fields.0.keyField');
+        expect(unknownKey.path).toBe('config.pagination');
 
         // ⛔ The measured misdirect, gone from the whole envelope: on
         // `origin/main` @ `9051802` this message was the container branch's.
@@ -290,15 +316,46 @@ describe('#7510 the 422 for a broken ViewItem names its own key, not the contain
         expect(JSON.stringify(err.issues)).not.toContain('this view container');
     });
 
-    it('the same item minus the bad subkey still saves', async () => {
+    it('[ADR-0159 D7] the form body at the `view` door is refused at `viewKind`, with the `form` prescription and not the container\'s', async () => {
         const { protocol, rows } = makeProtocol();
-        const item: any = pickerReproView();
-        delete item.config.sections[0].fields[0].keyField.sort;
 
-        const result = await save(protocol, item, 'lead.contact');
+        const err = await rejection(save(protocol, pickerReproView(), 'lead.contact'));
 
-        expect(result.success).toBe(true);
-        expect(rows.size).toBe(1);
+        expect([err.code, err.status]).toEqual(['INVALID_METADATA', 422]);
+        expect(rows.size).toBe(0);
+        const atKind = err.issues.find((i: any) => i.path === 'viewKind');
+        expect(atKind, 'an issue located at `viewKind`').toBeDefined();
+        expect(atKind.message).toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/);
+        expect(err.message).not.toContain('belongs to a single VIEW, not to the container');
+        expect(JSON.stringify(err.issues)).not.toContain('this view container');
+    });
+
+    it('[ADR-0159 D7] the same form at the `form` door: `sort` reaches the author at its own path', async () => {
+        const { protocol, rows } = makeProtocol();
+
+        const err = await rejection(save(protocol, pickerReproForm(), 'lead.contact', 'form'));
+
+        expect([err.code, err.status]).toEqual(['INVALID_METADATA', 422]);
+        expect(rows.size).toBe(0);
+        const unknownKey = err.issues[0];
+        expect(unknownKey.code).toBe('unrecognized_keys');
+        expect(unknownKey.message).toContain('`sort`');
+        expect(unknownKey.path).toBe('sections.0.fields.0.keyField');
+    });
+
+    it('the same item minus the bad subkey still saves', async () => {
+        // Each repro at its own door: the list as a `view`, the form as a `form`.
+        const list: any = listReproView();
+        delete list.config.pagination.sort;
+        const form: any = pickerReproForm();
+        delete form.sections[0].fields[0].keyField.sort;
+
+        for (const [item, name, type] of [[list, 'lead.all', 'view'], [form, 'lead.contact', 'form']] as const) {
+            const { protocol, rows } = makeProtocol();
+            const result = await save(protocol, item, name, type);
+            expect(result.success, `${type}/${name}`).toBe(true);
+            expect(rows.size).toBe(1);
+        }
     });
 
     it('a genuine container failure keeps the container prescription', async () => {
@@ -601,7 +658,8 @@ describe('#20230 a flattened overlay carrying a retired owner/hidden is refused 
     it('READ PATH: `getMetaItem` serves a stored overlay without `owner` / `hidden` — valid with content, invalid when hide-only', async () => {
         const { protocol } = makeProtocol([
             { type: 'view', name: 'task_list', metadata: { name: 'task_list', ...BOUND_LIST, isDefault: true, order: 2, owner: 'usr_7', hidden: true } },
-            { type: 'view', name: 'task_hidden', metadata: { name: 'task_hidden', ...BOUND_FORM, hidden: true } },
+            { type: 'view', name: 'task_hidden', metadata: { name: 'task_hidden', ...BOUND_LIST, hidden: true } },
+            { type: 'view', name: 'task_entry_hidden', metadata: { name: 'task_entry_hidden', ...BOUND_FORM, hidden: true } },
         ]);
 
         const content = (await protocol.getMetaItem({ type: 'view', name: 'task_list' })).item;
@@ -615,15 +673,28 @@ describe('#20230 a flattened overlay carrying a retired owner/hidden is refused 
         expect(hideOnly).not.toHaveProperty('hidden');
         expect(hideOnly._diagnostics?.valid).toBe(false);
         expect(JSON.stringify(hideOnly._diagnostics)).toContain('only identity fields');
+
+        // [ADR-0159 D7] A `view` read serves lists only: the stored hide-only
+        // FORM overlay is left out of the by-name answer, and the row stays.
+        const formOverlay = await protocol.getMetaItem({ type: 'view', name: 'task_entry_hidden' });
+        expect(formOverlay.item).toBeUndefined();
     });
 
-    it('CONTROL: the same bound overlays without the keys still save, one row each', async () => {
-        for (const bound of [BOUND_LIST, BOUND_FORM]) {
-            const { protocol, rows } = makeProtocol();
-            const result = await save(protocol, { name: 'task_list', ...bound, isDefault: true, order: 2 });
-            expect(result.success).toBe(true);
-            expect(rows.size).toBe(1);
-        }
+    it('CONTROL: the same bound list overlay without the keys still saves, one row', async () => {
+        const { protocol, rows } = makeProtocol();
+        const result = await save(protocol, { name: 'task_list', ...BOUND_LIST, isDefault: true, order: 2 });
+        expect(result.success).toBe(true);
+        expect(rows.size).toBe(1);
+    });
+
+    it('[ADR-0159 D7] the same bound FORM overlay without the keys is refused at `viewKind`, and persists nothing', async () => {
+        const { protocol, rows } = makeProtocol();
+        const err = await rejection(save(protocol, { name: 'task_list', ...BOUND_FORM, isDefault: true, order: 2 }));
+        expect([err.code, err.status]).toEqual(['INVALID_METADATA', 422]);
+        expect(rows.size).toBe(0);
+        const atKind = err.issues.find((i: any) => i.path === 'viewKind');
+        expect(atKind, 'an issue located at `viewKind`').toBeDefined();
+        expect(atKind.message).toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/);
     });
 });
 

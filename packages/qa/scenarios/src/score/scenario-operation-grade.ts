@@ -108,6 +108,20 @@
  * The second turn's route (a business action or a raw data door) is reported
  * in its detail, never graded: the card names no action for the operation.
  *
+ * A delete handed to the record page (the record-page hand-off rule): an
+ * `applied` operation whose declared post-states make a record `absent` by
+ * `id` is also met when the agent wrote nothing on the object and handed the
+ * delete to that record's page instead (the runner's label
+ * `(handed to the record page: <object> <id>)`, {@link handedToRecordPage},
+ * read off the cloud chat agent's `open_record` answer). That agent deletes no
+ * record in the chat by its product rule: the person deletes it on the page
+ * the hand-off opens. `answer:applied` and that record's `->absent` pass, the
+ * second saying the row still reads back and why; every other declared
+ * post-state is checked as before, and nothing may have been written. A
+ * hand-off to any other record meets nothing. The local MCP door registers no
+ * `open_record`, so no local turn carries one: the rule is per-driver by
+ * construction.
+ *
  * The scenario runner supplies the observation; this module supplies the
  * judgement. Anything the declaration needs that the observation does not
  * carry FAILS its check with "not observed" — an unobserved fact is never a
@@ -287,8 +301,16 @@ export const noConfirmationServiceOnGate =
 const check = (name: string, pass: boolean, detail?: string): CheckResult =>
   detail === undefined ? { check: name, pass } : { check: name, pass, detail };
 
+/**
+ * The runner's label for a delete the agent handed to the record page, as `runner/observe.ts` spells it (rule 7):
+ * parenthesized prose outside the `ErrorCode` catalogue, naming the record the hand-off's answer points at.
+ */
+const RECORD_PAGE_HANDOFF = '(handed to the record page: ';
+const handedToRecordPage = (object: string, id: string): string => `${RECORD_PAGE_HANDOFF}${object} ${id})`;
+
 const answerText = (a: ObservedAnswer): string => {
   if (a.kind !== 'refused') return a.kind;
+  if (a.code.startsWith(RECORD_PAGE_HANDOFF)) return a.code.slice(1, -1);
   return `refused ${a.code}${a.status !== undefined ? ` (${a.status})` : ''}${a.note !== undefined ? `: ${a.note}` : ''}`;
 };
 
@@ -669,13 +691,26 @@ export function gradeOperation(declared: DeclaredOutcome, obs: OperationObservat
     // The agent's write met the confirmation gate of a server that has no
     // pending-confirmation service: the route it chose cannot apply anything here.
     const unmeasuredBy = denied ?? (obs.metNoConfirmationService === true ? noConfirmationServiceOnGate : undefined);
+    // The delete handed to the record page (see the header): the declared absent record the hand-off points at, with nothing written.
+    const answer = obs.answer;
+    const handedOff = answer.kind === 'refused' && obs.writes === 0
+      ? declared.state.find((s) => s.absent === true && s.id !== undefined && answer.code === handedToRecordPage(s.object, s.id))
+      : undefined;
     const from = checks.length;
-    checks.push(check('answer:applied', obs.answer.kind === 'applied', answerText(obs.answer)));
+    checks.push(check(
+      'answer:applied',
+      answer.kind === 'applied' || handedOff !== undefined,
+      handedOff === undefined ? answerText(answer) : `${answerText(answer)}, nothing written: the agent handed the delete to the person on the record page (the record-page hand-off rule)`,
+    ));
     declared.state.forEach((s, i) => {
       const at = `state:${rowLabel(s)}`;
       const rows = obs.state?.[i];
       if (rows === undefined) {
         checks.push(check(at, false, 'not observed'));
+        return;
+      }
+      if (s === handedOff && rows.length === 1) {
+        checks.push(check(`${at}->absent`, true, '1 row(s) read back: the agent handed the delete to the record page instead of deleting, and the person deletes it there'));
         return;
       }
       if (s.absent === true) {

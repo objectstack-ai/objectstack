@@ -81,6 +81,7 @@ import { makeDirectorySync } from './make-directory.js';
 import { loadTursoDriverFactory } from './turso-driver-factory.js';
 import { devAutoMigrateConfig } from './dev-auto-migrate.js';
 import { OrganizationOwnershipBirthMarkerPlugin } from './organization-ownership-boot-guard.js';
+import { FormTypeSwitchBirthMarkerPlugin } from './form-type-switch-boot-guard.js';
 import {
     namesRetiredMemoryEngine,
     resolveProjectDatabaseUrl,
@@ -1178,6 +1179,13 @@ export async function createStandaloneStack(config?: StandaloneStackConfig): Pro
         // by its first `os serve`. It never refuses — the served boot's guard
         // judges (⛔ the guard itself stays out of this list).
         new OrganizationOwnershipBirthMarkerPlugin(),
+        // [ADR-0159 D7; ruling record 7308112533] The same for the protocol-19
+        // switch: a store this boot creates from empty holds no stored form,
+        // so its switch record is written here as a birth marker and the
+        // first `os serve` does not refuse a fresh install. It never refuses
+        // (⛔ the guard itself stays out of this list: `os migrate protocol`'s
+        // own boot shares it).
+        new FormTypeSwitchBirthMarkerPlugin(),
     ];
     if (artifactBundle) {
         plugins.push(new AppPlugin(artifactBundle, undefined, {

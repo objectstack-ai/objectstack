@@ -170,12 +170,19 @@ describe('where the reason is located, and the reason itself', () => {
             .toEqual(['form.sharing', 'formViews.contact.sharing', 'config.sharing']);
     });
 
-    it('anonymousFormObjectName: the form\'s own data.object first, then the view\'s', () => {
+    it('anonymousFormObjectName: the form\'s own data.object first, then the body\'s form and object', () => {
         const view = { object: 'v_obj', list: { data: { object: 'list_obj' } } };
         expect(anonymousFormObjectName(view, { data: { object: 'form_obj' } })).toBe('form_obj');
-        expect(anonymousFormObjectName(view, {})).toBe('list_obj');
+        expect(anonymousFormObjectName({ ...view, form: { data: { object: 'slot_obj' } } }, {})).toBe('slot_obj');
         expect(anonymousFormObjectName({ object: 'v_obj' }, {})).toBe('v_obj');
         expect(anonymousFormObjectName(undefined, undefined)).toBeUndefined();
+    });
+
+    // [ADR-0159 D7] Since @objectstack/spec 19 a form reads no binding off a list.
+    it('anonymousFormObjectName: a list beside the form lends it no object', () => {
+        const view = { object: 'v_obj', list: { data: { object: 'list_obj' } } };
+        expect(anonymousFormObjectName(view, {})).toBe('v_obj');
+        expect(anonymousFormObjectName({ list: { data: { object: 'list_obj' } } }, {})).toBeUndefined();
     });
 
     it('the message names the slug, the object, the column and the posture, and ends with the remedy', () => {

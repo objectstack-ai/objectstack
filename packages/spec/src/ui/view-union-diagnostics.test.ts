@@ -60,12 +60,13 @@ function unionOptions(): readonly unknown[] {
 }
 
 describe('the union members are contractual, not positional', () => {
-  it('exposes exactly four branches, in the union\'s own order', () => {
+  // [ADR-0159 D7] Three since protocol 19: the flattened FORM overlay was
+  // retired with the rest of the view-held forms (a view is a list).
+  it('exposes exactly three branches, in the union\'s own order', () => {
     expect([...VIEW_METADATA_BRANCHES]).toEqual([
       'viewItem',
       'container',
       'listOverlay',
-      'formOverlay',
     ]);
     expect(Object.keys(VIEW_METADATA_MEMBERS)).toEqual([...VIEW_METADATA_BRANCHES]);
   });
@@ -94,8 +95,11 @@ describe('the union members are contractual, not positional', () => {
     // [#7741] The overlay arms require the `object` + `viewKind` binding.
     expect(VIEW_METADATA_MEMBERS.listOverlay.safeParse({ type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'list' }).success).toBe(true);
     expect(VIEW_METADATA_MEMBERS.listOverlay.safeParse({ type: 'grid', columns: ['name'] }).success).toBe(false);
-    expect(VIEW_METADATA_MEMBERS.formOverlay.safeParse({ type: 'wizard', object: 'crm_lead', viewKind: 'form' }).success).toBe(true);
-    expect(VIEW_METADATA_MEMBERS.formOverlay.safeParse({ type: 'wizard' }).success).toBe(false);
+    // [ADR-0159 D7] The form overlay is gone; a form-bound flat body is the
+    // list overlay's to refuse, with the retired value's prescription.
+    expect(VIEW_METADATA_MEMBERS.listOverlay.safeParse({ type: 'wizard', object: 'crm_lead', viewKind: 'form' }).success).toBe(false);
+    expect(VIEW_METADATA_MEMBERS.listOverlay.safeParse({ object: 'crm_lead', viewKind: 'form' }).error!.issues[0]!.message)
+      .toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0/);
   });
 });
 
@@ -105,9 +109,12 @@ describe('selectViewMetadataBranch reads the members\' own discriminants', () =>
     ['…even when the config is the broken part', { viewKind: 'list', config: { type: 'grid', columns: 1 } }, 'viewItem'],
     ['a container slot is a container', { object: 'a', list: LIST_CFG }, 'container'],
     ['listViews too', { object: 'a', listViews: {} }, 'container'],
-    ['an inherited viewKind settles a flat overlay', { viewKind: 'form', title: 'T' }, 'formOverlay'],
+    // [ADR-0159 D7] `viewKind: 'form'` claims the list overlay, whose parse
+    // names the retired value's prescription; a form-family `type` alone
+    // settles nothing, as an unknown type does.
+    ['an inherited viewKind settles a flat overlay', { viewKind: 'form', title: 'T' }, 'listOverlay'],
     ['so does a list-family type', { type: 'kanban' }, 'listOverlay'],
-    ['and a form-family type', { type: 'wizard' }, 'formOverlay'],
+    ['a form-family type settles nothing since 19', { type: 'wizard' }, null],
     ['nothing settles a bare aux PUT', { isPinned: true }, null],
     ['nor an unknown type', { type: 'sideways' }, null],
     ['non-objects claim nothing', 'nope', null],
@@ -119,11 +126,11 @@ describe('selectViewMetadataBranch reads the members\' own discriminants', () =>
 
   // The `type` enums are read off the member schemas, never re-listed here, so
   // a new view type cannot make the dispatch disagree with the members.
-  it('covers every declared list/form type', () => {
+  it('covers every declared list type; a form type claims nothing since 19', () => {
     const listTypes = ['grid', 'kanban', 'gallery', 'calendar', 'timeline', 'gantt', 'map', 'chart', 'tree'];
     const formTypes = ['simple', 'tabbed', 'wizard'];
     for (const type of listTypes) expect(selectViewMetadataBranch({ type })).toBe('listOverlay');
-    for (const type of formTypes) expect(selectViewMetadataBranch({ type })).toBe('formOverlay');
+    for (const type of formTypes) expect(selectViewMetadataBranch({ type })).toBe(null);
   });
 
   // [#27155] The retired form `type` members left the enum, so on their own
@@ -132,7 +139,7 @@ describe('selectViewMetadataBranch reads the members\' own discriminants', () =>
   it('a retired form type settles nothing on its own; viewKind still does', () => {
     for (const type of ['split', 'drawer', 'modal']) {
       expect(selectViewMetadataBranch({ type })).toBe(null);
-      expect(selectViewMetadataBranch({ type, viewKind: 'form' })).toBe('formOverlay');
+      expect(selectViewMetadataBranch({ type, viewKind: 'form' })).toBe('listOverlay');
     }
   });
 });
@@ -164,7 +171,7 @@ describe('diagnoseViewMetadata names the failing branch', () => {
       errors: unknown[][];
     };
     expect(root.code).toBe('invalid_union');
-    expect(root.errors).toHaveLength(4);
+    expect(root.errors).toHaveLength(3);
     expect(root.errors[2]).toMatchObject([{ path: ['columns'] }]);
   });
 
@@ -254,9 +261,6 @@ describe('diagnoseViewMetadata names the failing branch', () => {
 // parse output re-measured, and the unbound original moves to REFUSED so the
 // flip itself is pinned rather than silently absorbed.
 describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostics work; every move since is deliberate and pinned', () => {
-  // A section's `columns` has no default: an undeclared density is the renderer's,
-  // so the parse adds no `columns` key (it added `columns: 1` before the default was dropped).
-  const SECTION = { label: 'Main', collapsible: false, collapsed: false, fields: ['name'] };
   /** [#7741] The binding pair the write path inherits onto a shadowing overlay. */
   const BOUND_LIST = { object: 'crm_lead', viewKind: 'list' } as const;
   const BOUND_FORM = { object: 'crm_lead', viewKind: 'form' } as const;
@@ -282,15 +286,10 @@ describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostic
   const ACCEPTED: Array<[string, unknown, unknown]> = [
     ['viewItem.list', { name: 'crm_lead.all', object: 'crm_lead', viewKind: 'list', config: LIST_CFG },
       { viewKind: 'list', config: LIST_CFG, name: 'crm_lead.all', object: 'crm_lead' }],
-    ['viewItem.form', { name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form', config: FORM_CFG },
-      { viewKind: 'form', config: { type: 'simple', sections: [SECTION] }, name: 'crm_lead.edit', object: 'crm_lead' }],
     ['viewItem.wire.aux', { name: 'a.b', object: 'a', viewKind: 'list', config: LIST_CFG, isPinned: true, sortOrder: 3 },
       { viewKind: 'list', config: LIST_CFG, name: 'a.b', object: 'a', isPinned: true, sortOrder: 3 }],
     ['container.list', { object: 'crm_lead', list: LIST_CFG }, { object: 'crm_lead', list: LIST_CFG }],
-    ['container.form', { object: 'crm_lead', form: FORM_CFG }, { object: 'crm_lead', form: { type: 'simple', sections: [SECTION] } }],
     ['container.listViews', { object: 'crm_lead', listViews: { my: LIST_CFG } }, { object: 'crm_lead', listViews: { my: LIST_CFG } }],
-    ['container.formViews', { object: 'crm_lead', formViews: { my: FORM_CFG } },
-      { object: 'crm_lead', formViews: { my: { type: 'simple', sections: [SECTION] } } }],
     ['overlay.list.columns', { columns: ['name', 'stage'], ...BOUND_LIST },
       { type: 'grid', columns: ['name', 'stage'], ...BOUND_LIST }],
     // [#20230] `hidden` left this row: the overlay's `owner` / `hidden` are
@@ -298,11 +297,6 @@ describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostic
     // same row WITH `hidden` is now in REFUSED as `overlay.list.aux.retiredHidden`.
     ['overlay.list.aux', { type: 'grid', columns: ['name'], isDefault: true, order: 2, ...BOUND_LIST },
       { type: 'grid', columns: ['name'], isDefault: true, order: 2, ...BOUND_LIST }],
-    ['overlay.form.min', { type: 'simple', ...BOUND_FORM }, { type: 'simple', ...BOUND_FORM }],
-    ['overlay.form.sections', { sections: [{ label: 'Main', fields: ['name'] }], ...BOUND_FORM },
-      { type: 'simple', sections: [SECTION], ...BOUND_FORM }],
-    ['overlay.form.identity', { name: 'x', object: 'crm_lead', viewKind: 'form', type: 'wizard' },
-      { type: 'wizard', name: 'x', object: 'crm_lead', viewKind: 'form' }],
     ['overlay.list.consoleSortId', { sort: [{ id: 'row-1', field: 'name', order: 'asc' }], ...BOUND_LIST },
       { type: 'grid', sort: [{ field: 'name', order: 'asc' }], ...BOUND_LIST }],
     ['overlay.list.consoleFilterId', { filter: [{ id: 'row-1', field: 'name', operator: 'equals', value: 'x' }], ...BOUND_LIST },
@@ -320,6 +314,18 @@ describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostic
   ];
 
   const REFUSED: Array<[string, unknown, string[]]> = [
+    // [ADR-0159 D7] Formerly ACCEPTED: a view holds lists only since protocol
+    // 19. Each form shape is refused, and the claimed member's message is the
+    // retired key's (or value's) prescription naming the `form` item — pinned
+    // below. `overlay.form.sections` names no view key the identity check
+    // knows any more (`sections` was the form overlay's), so it is refused
+    // before the union runs, as any non-view body is.
+    ['viewItem.form', { name: 'crm_lead.edit', object: 'crm_lead', viewKind: 'form', config: FORM_CFG }, ['invalid_union']],
+    ['container.form', { object: 'crm_lead', form: FORM_CFG }, ['invalid_union']],
+    ['container.formViews', { object: 'crm_lead', formViews: { my: FORM_CFG } }, ['invalid_union']],
+    ['overlay.form.min', { type: 'simple', ...BOUND_FORM }, ['invalid_union']],
+    ['overlay.form.sections', { sections: [{ label: 'Main', fields: ['name'] }], ...BOUND_FORM }, ['custom']],
+    ['overlay.form.identity', { name: 'x', object: 'crm_lead', viewKind: 'form', type: 'wizard' }, ['invalid_union']],
     ['viewItem.badKind', { name: 'a.b', object: 'a', viewKind: 'chart', config: LIST_CFG }, ['invalid_union']],
     ['viewItem.badConfig', { name: 'a.b', object: 'a', viewKind: 'list', config: { type: 'grid', columns: 'nope' } }, ['invalid_union']],
     ['viewItem.typoConfg', { name: 'a.b', object: 'a', viewKind: 'list', confg: LIST_CFG }, ['custom']],
@@ -336,7 +342,10 @@ describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostic
     // `put.hidden`): the overlay's `hidden` / `owner` are retired, and a bound
     // overlay carrying either is refused at the key with the prescription.
     ['overlay.list.aux.retiredHidden', { type: 'grid', columns: ['name'], isDefault: true, order: 2, hidden: false, ...BOUND_LIST }, ['invalid_union']],
-    ['put.hidden', { hidden: true, ...BOUND_FORM }, ['invalid_union']],
+    // [ADR-0159 D7] Bound as a list now: a form binding is itself retired, and
+    // its prescription would come first (`put.hidden.formBound` keeps that row).
+    ['put.hidden', { hidden: true, ...BOUND_LIST }, ['invalid_union']],
+    ['put.hidden.formBound', { hidden: true, ...BOUND_FORM }, ['invalid_union']],
     ['put.owner', { owner: 'usr_7', ...BOUND_LIST }, ['invalid_union']],
     // [#26711] Formerly ACCEPTED with `filter` / `sort` stripped by the form
     // overlay, which declares neither: the save stored a bare form overlay.
@@ -351,7 +360,9 @@ describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostic
     ['unbound.overlay.list.columns', { columns: ['name', 'stage'] }, ['invalid_union']],
     ['unbound.overlay.list.aux', { type: 'grid', columns: ['name'], isDefault: true, order: 2, hidden: false }, ['invalid_union']],
     ['unbound.overlay.form.min', { type: 'simple' }, ['invalid_union']],
-    ['unbound.overlay.form.sections', { sections: [{ label: 'Main', fields: ['name'] }] }, ['invalid_union']],
+    // [ADR-0159 D7] `sections` is no view key the identity check knows since
+    // the form overlay was retired, so the body is refused before the union.
+    ['unbound.overlay.form.sections', { sections: [{ label: 'Main', fields: ['name'] }] }, ['custom']],
     ['unbound.overlay.badOperator', { filter: [{ field: 'name', operator: 'sorta_equals', value: 'x' }] }, ['invalid_union']],
     ['unbound.overlay.consoleSortId', { sort: [{ id: 'row-1', field: 'name', order: 'asc' }] }, ['invalid_union']],
     ['unbound.overlay.consoleFilterId', { filter: [{ id: 'row-1', field: 'name', operator: '=', value: 'x' }] }, ['invalid_union']],
@@ -414,13 +425,33 @@ describe('the acceptance face of ViewMetadataSchema — frozen by the diagnostic
     }
   });
 
+  // [ADR-0159 D7] The form rows are refused BY the retirement: the claimed
+  // member's first message is the prescription that names the `form` item.
+  it('the view-held form rows are refused by the D7 tombstones, with their prescription', () => {
+    const expected: Record<string, RegExp> = {
+      'viewItem.form': /^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0/,
+      'container.form': /^`view\.form` was removed in @objectstack\/spec 19\.0\.0/,
+      'container.formViews': /^`view\.formViews` was removed in @objectstack\/spec 19\.0\.0/,
+      'put.hidden.formBound': /^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0/,
+    };
+    for (const [label, pattern] of Object.entries(expected)) {
+      const row = REFUSED.find(([l]) => l === label);
+      expect(row, label).toBeDefined();
+      const d = diagnoseViewMetadata(row![1]);
+      expect(d.success, label).toBe(false);
+      if (d.success) continue;
+      expect(d.issues[0]!.message, label).toMatch(pattern);
+      expect(d.issues[0]!.message, label).toMatch(/`form` item/);
+    }
+  });
+
   // The JSON-Schema face the `/api/v1/meta/types/view` endpoint serves is
   // pinned in `view-metadata-schema.test.ts`; re-asserted here in the one
   // dimension this change could have moved — the member COUNT.
-  it('still emits an anyOf of exactly four members', () => {
+  it('still emits an anyOf of exactly three members (four before the form overlay was retired)', () => {
     const json = z.toJSONSchema(ViewMetadataSchema, { unrepresentable: 'any', io: 'input' }) as {
       anyOf?: unknown[];
     };
-    expect(json.anyOf).toHaveLength(4);
+    expect(json.anyOf).toHaveLength(3);
   });
 });

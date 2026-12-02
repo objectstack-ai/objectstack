@@ -111,10 +111,11 @@ const CENSUS: readonly Row[] = [
   byName('aiContexts', 'AI context pack', { name: 'dupe_pack', label: 'Pack', object: 'dupe_thing', fields: ['title'] }),
   {
     // The second container binds the same object the other way round: no
-    // top-level `object`, the binding read off its form.
+    // top-level `object`, the binding read off its list. [ADR-0159 D7] It read
+    // the binding off a `form` until protocol 19; a view holds lists only now.
     key: 'views',
     first: { object: 'dupe_thing', list: listOf('dupe_thing') },
-    second: { form: { type: 'simple', data: { provider: 'object', object: 'dupe_thing' }, sections: [{ fields: ['title'] }] } },
+    second: { list: listOf('dupe_thing') },
     subject: "View container 'dupe_thing'",
   },
   {

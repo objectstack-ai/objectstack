@@ -5,12 +5,12 @@
  * (ruling C on #25572: a guest form takes no attachment, and there is no guest
  * upload door).
  *
- * A form view is open to anonymous intake when its `sharing` declares
- * `enabled: true`, `allowAnonymous: true` and a `publicLink`. Which form
- * candidates of a view that opens is ONE rule, `anonymousFormIntakeCandidates`
- * (`@objectstack/spec/ui`), the same function both anonymous doors
- * (`GET /forms/:slug`, `POST /forms/:slug/submit`) serve from, so this rule
- * judges exactly the forms a visitor can reach and no other.
+ * A form is open to anonymous intake when its `sharing` declares
+ * `enabled: true`, `allowAnonymous: true` and a `publicLink`. That reading is
+ * ONE rule, `anonymousFormIntakeSlug` (`@objectstack/spec/ui`), the same
+ * function both anonymous doors (`GET /forms/:slug`,
+ * `POST /forms/:slug/submit`) admit a form by, so this rule judges exactly the
+ * forms a visitor can reach and no other.
  *
  * Such a form collects the fields its sections declare: a section field entry
  * is a bare field name or `{ field }`, and both doors read the same two
@@ -26,14 +26,18 @@
  *
  * ## Where it runs
  *
- * A field's type lives on the object and the `sharing` on the view, so the
+ * A field's type lives on the object and the `sharing` on the form, so the
  * rule needs both. It is a stack-level authoring rule (`authoring-rules.ts`):
  * `os validate`, `os build` and `os lint` run it over the whole stack, and the
- * runtime publish gate runs it on a `view` write, whose snapshot carries the
+ * runtime publish gate runs it on a `form` write, whose snapshot carries the
  * `objects` collection as resolution context (`runtime-gate.ts`). An `object`
- * write's snapshot carries no views, so changing a field's type under a
- * published public form is caught by the CLI commands and by that view's next
+ * write's snapshot carries no forms, so changing a field's type under a
+ * published public form is caught by the CLI commands and by that form's next
  * publish, not by the object's own write.
+ *
+ * [ADR-0159 D9] The forms judged are the `forms[]` items: from protocol 19 a
+ * form is its own item and a view holds lists only, so no form is read out of
+ * a `views[]` entry.
  *
  * Both section spellings are read, `sections` and the legacy `groups` alias
  * (folded onto `sections` at parse), because `os lint` hands this rule the
@@ -44,12 +48,7 @@
  */
 
 import { FILE_REFERENCE_TYPES } from '@objectstack/spec/data';
-import {
-  anonymousFormIntakeCandidates,
-  anonymousFormIntakeSlug,
-  anonymousFormObjectName,
-  type AnonymousFormIntakeCandidate,
-} from '@objectstack/spec/ui';
+import { anonymousFormIntakeSlug } from '@objectstack/spec/ui';
 
 import { collectionEntries } from './collection-entries.js';
 import { objectsAsServed, objectsWithoutTiedFields, recordsOf } from './object-graph.js';
@@ -60,9 +59,9 @@ export interface PublicFormFileFieldFinding {
   severity: 'error';
   /** Diagnostic rule id: always {@link PUBLIC_FORM_FILE_FIELD}. */
   rule: string;
-  /** Human-readable location, e.g. `view "supplier_intake" · formViews.apply`. */
+  /** Human-readable location, e.g. `form "supplier.apply"`. */
   where: string;
-  /** Config path of the section field entry, e.g. `views[0].formViews.apply.sections[1].fields[2]`. */
+  /** Config path of the section field entry, e.g. `forms[0].sections[1].fields[2]`. */
   path: string;
   message: string;
   hint: string;
@@ -112,15 +111,6 @@ function indexFieldTypes(stack: AnyRec): Map<string, Map<string, string>> {
   return idx;
 }
 
-/** Where a candidate sits in its view: `form`, `formViews.KEY` or `config`. */
-function candidateSlot(view: AnyRec, candidate: AnonymousFormIntakeCandidate): string {
-  if (candidate.form === view.form) return 'form';
-  if (candidate.key !== undefined && isRec(view.formViews) && view.formViews[candidate.key] === candidate.form) {
-    return `formViews.${candidate.key}`;
-  }
-  return 'config';
-}
-
 /** A section field entry is a bare field name or `{ field, … }`. */
 function fieldNameOf(entry: unknown): string | undefined {
   if (typeof entry === 'string') return strName(entry);
@@ -132,47 +122,8 @@ export function validatePublicFormFileFields(stack: AnyRec): PublicFormFileField
   const findings: PublicFormFileFieldFinding[] = [];
   const fieldTypes = indexFieldTypes(stack);
 
-  for (const { rec: view, path: viewPath } of collectionEntries(stack.views, 'views')) {
-    const viewName = strName(view.name) ?? strName(view.object) ?? viewPath;
-    for (const candidate of anonymousFormIntakeCandidates(view)) {
-      const objectName = anonymousFormObjectName(view, candidate.form);
-      const types = objectName ? fieldTypes.get(objectName) : undefined;
-      if (!types) continue;
-      const slot = candidateSlot(view, candidate);
-      const where = `view "${viewName}" · ${slot}`;
-
-      for (const bucket of ['sections', 'groups'] as const) {
-        const sections = Array.isArray(candidate.form[bucket]) ? (candidate.form[bucket] as unknown[]) : [];
-        for (let s = 0; s < sections.length; s++) {
-          const section = sections[s];
-          const entries = isRec(section) && Array.isArray(section.fields) ? (section.fields as unknown[]) : [];
-          for (let f = 0; f < entries.length; f++) {
-            const fieldName = fieldNameOf(entries[f]);
-            const type = fieldName ? types.get(fieldName) : undefined;
-            if (!fieldName || !type || !FILE_REFERENCE_TYPES.has(type)) continue;
-            findings.push({
-              severity: 'error',
-              rule: PUBLIC_FORM_FILE_FIELD,
-              where,
-              path: `${viewPath}.${slot}.${bucket}[${s}].fields[${f}]`,
-              message:
-                `${viewName}: the form at ${slot} is open to anonymous intake (its sharing publishes ` +
-                `/forms/${candidate.slug} with allowAnonymous: true) and declares "${fieldName}", a ` +
-                `${type} field on object "${objectName}". A public form takes no attachment: an ` +
-                `anonymous visitor has no upload door, so this field can never be filled.`,
-              hint:
-                `Take "${fieldName}" off this public form. To collect a file from a visitor, have ` +
-                `them register and sign in, then fill a form that is not open to anonymous intake ` +
-                `and declares "${fieldName}".`,
-            });
-          }
-        }
-      }
-    }
-  }
-
-  // [ADR-0159] …and every authored `form` item open to anonymous intake, the
-  // same judgement at the form's own root.
+  // [ADR-0159 D9] Every `form` item open to anonymous intake, judged at the
+  // form's own root.
   for (const { rec: form, path: formPath } of collectionEntries(stack.forms, 'forms')) {
     const formName = strName(form.name) ?? formPath;
     const slug = anonymousFormIntakeSlug(form.sharing);

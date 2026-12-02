@@ -292,7 +292,8 @@ describe('build-schemas.ts — the drift notice names the direction it measured 
   /** Only in `mainTip`: what origin/main added after the anchor. */
   const LANDED_KEY = 'data/Object:description';
   /** A key in a DIFFERENT shard, so the unordered fixture's two sides merge without conflict. */
-  const UI_KEY = 'ui/View:form';
+  // [ADR-0159 D7] `ui/View:form` until protocol 19 tombstoned it ([RETIRED] in the baseline).
+  const UI_KEY = 'ui/View:listViews';
 
   /** The branch's fork point: upstream, and behind the committed anchor. */
   let older: string;

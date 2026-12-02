@@ -447,4 +447,4 @@ export { QUESTION_SKIP_STORAGE_PREFIX } from './chat/questionSkip';
 // part), with Studio review links. `ChatbotEnhanced` draws it itself; the
 // reader is exported for hosts that render their own transcript.
 export { DraftReviewCard } from './chat/DraftReviewCard';
-export type { DraftReviewCardProps } from './chat/DraftReviewCard';
+export type { DraftReviewCardProps, DraftReviewPublishResult } from './chat/DraftReviewCard';

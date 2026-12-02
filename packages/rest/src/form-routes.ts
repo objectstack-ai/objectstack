@@ -68,20 +68,16 @@
  */
 
 import {
-    anonymousFormIntakeCandidates,
     anonymousFormIntakePosture,
     anonymousFormIntakeUnavailability,
-    anonymousFormObjectName,
 } from '@objectstack/metadata-core';
 import { isEmptyForRequired, isMissing } from '@objectstack/core';
 import type { CreateDataRequest, GetMetaItemsRequest, PublicFormSubmitResponse } from '@objectstack/spec/api';
 import { PUBLIC_FORM_SERVER_MANAGED_FIELDS } from '@objectstack/spec/security';
 import { renderValidationMessage } from '@objectstack/spec/system';
 import {
-    PROJECTED_FORM_SOURCE_KEY,
     formIntakeLayer,
     openFormAt,
-    projectViewForms,
     thankYouRecordFieldNames,
     type FormIntakeLayer,
     type UnreadableFormBody,
@@ -215,12 +211,10 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
     // dependent package's same-named row, the base's form the override
     // removed — is not offered: that narrows intake, the direction a layer
     // may take.
-    // [ADR-0159 D6] Since card ②, over BOTH types. The candidates are the
-    // open forms of the effective `form` read — authored `form` items and the
-    // projection of the old shapes (a container's `form`, a `formViews`
-    // entry, a `viewKind: 'form'` item), resolved over both types, so a
-    // stored row that closes an address by replacing its base's body keeps
-    // closing it. The withdrawal layer is the effective lists AND the
+    // [ADR-0159 D6, D7] Over BOTH types. The candidates are the open forms of
+    // the effective `form` read, resolved over both types, so a stored row
+    // that closes an address by replacing its base's body keeps closing it
+    // (rule 11). The withdrawal layer is the effective lists AND the
     // per-package layers of both `form` and `view`, the old shapes passed
     // through the projection first (`formIntakeLayer`): narrowing only, in
     // both directions. Identity is the served name and, inside one name, the
@@ -229,38 +223,19 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
     // different form. A stored body the projection cannot read closes the
     // links it names (rule 7, `getUnreadableFormBodies`).
     //
-    // A projected form whose served `view` item the effective `view` list
-    // still serves is answered through that item exactly as before (the same
-    // `form` object, the same label and translation), so an old-shape form
-    // answers byte-equal on the resolve door.
+    // [ADR-0159 D7] Since protocol 19 the candidates are `form` items only:
+    // the projection serves no content, so no candidate is answered through a
+    // `view` item. The stored old-shape bodies are read for the withdrawal
+    // layer alone (rule 10, the kept reader).
     const findPublicForm = (
         forms: any[],
-        views: any[],
         layer: FormIntakeLayer,
         slug: string,
-    ): { view: any; form: any; object: string; formItem: any } | null => {
+    ): { form: any; object: string; formItem: any } | null => {
         const open = openFormAt(forms ?? [], layer, slug);
         if (!open) return null;
         const item = open.form;
-        if (item?.[PROJECTED_FORM_SOURCE_KEY] === 'view') {
-            const pkg = item?._packageId ?? undefined;
-            for (const view of views ?? []) {
-                if (!view || typeof view !== 'object') continue;
-                // The served item of that name, or (from a protocol that hands
-                // the doors a container) the container whose projection it is.
-                if (view.name !== item.name && !projectViewForms(view).forms.some((f) => f.name === item.name)) continue;
-                if ((view._packageId ?? undefined) !== pkg) continue;
-                const c = anonymousFormIntakeCandidates(view).find((candidate) => candidate.slug === slug);
-                if (!c) continue;
-                const objectName = anonymousFormObjectName(view, c.form);
-                if (objectName !== open.object) continue;
-                return { view, form: c.form, object: objectName, formItem: item };
-            }
-        }
-        // An authored `form` item, or a projected one the `view` list does
-        // not serve at its address (a stored `view` row over a base that left
-        // the type): served as the form body, without its item envelope.
-        return { view: undefined, form: formBodyOf(item), object: open.object, formItem: item };
+        return { form: formBodyOf(item), object: open.object, formItem: item };
     };
 
     // [ADR-0131 D6, C7] WHICH metadata an anonymous form request reads:
@@ -292,7 +267,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         environmentId: string | undefined,
         req: any,
         slug: string,
-    ): Promise<{ view: any; form: any; object: string; formItem: any } | null> => {
+    ): Promise<{ form: any; object: string; formItem: any } | null> => {
         const p = await this.resolveProtocol(environmentId, req);
         if (typeof (p as any).getMetaItems !== 'function') return null;
         const tenancy = await this.resolveAnonymousFormTenancy(environmentId, req);
@@ -314,8 +289,16 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
         const inOneReading = <T>(read: () => Promise<T>): Promise<T> => (typeof (p as any).readFormRequest === 'function'
             ? (p as any).readFormRequest(read)
             : read());
-        const { forms, views, layer } = await inOneReading(async () => {
-            const views = listOf(await p.getMetaItems(viewsRequest));
+        const { forms, layer } = await inOneReading(async () => {
+            // [ADR-0159 D7, D6 rule 10] The withdrawal layer reads every
+            // stored body the doors honoured, the form items of a stored
+            // old-shape row included, which the served `view` list leaves out
+            // since protocol 19 (`getViewItemsWithStoredForms`, a server-only
+            // extension, feature-detected). A protocol without it serves the
+            // whole `view` list on its own read.
+            const views = listOf(typeof (p as any).getViewItemsWithStoredForms === 'function'
+                ? await (p as any).getViewItemsWithStoredForms(viewsRequest)
+                : await p.getMetaItems(viewsRequest));
             // [ADR-0159 D5, D6 rules 1 and 3] The candidates are the effective
             // `form` read, which projects the old shapes itself: ONE read, and no
             // second candidate source inside the door. A protocol that serves no
@@ -333,14 +316,24 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
             const unreadable: UnreadableFormBody[] = typeof (p as any).getUnreadableFormBodies === 'function'
                 ? await (p as any).getUnreadableFormBodies()
                 : [];
+            // [ADR-0146 D8, ADR-0159 D7] The base's own document of each
+            // candidate name, from the code layer: a declared override is
+            // served in its place, and the `form` per-package layer holds
+            // stored rows only, so without it a base whose own form is
+            // switched off (or not anonymous) would be judged by its
+            // override alone. Added to the layer, never a candidate: it can
+            // only close (a withdrawal layer only narrows).
+            const packagedBases = [...new Set(forms.map((f: any) => f?.name).filter((n: unknown) => typeof n === 'string'))]
+                .map((name) => this.packagedObjectBase(p, 'form', name))
+                .filter((base: unknown) => base !== null && typeof base === 'object');
             const layer = formIntakeLayer({
-                forms: [...forms, ...(await perPackage(formsRequest))],
+                forms: [...forms, ...(await perPackage(formsRequest)), ...packagedBases],
                 views: [...views, ...(await perPackage(viewsRequest))],
                 unreadable,
             });
-            return { forms, views, layer };
+            return { forms, layer };
         });
-        const match = findPublicForm(forms, views, layer, slug);
+        const match = findPublicForm(forms, layer, slug);
         if (!match) return null;
         // [#21476] A form that cannot take intake on this posture is not
         // offered: `null` here IS the withdrawn form's answer on both
@@ -407,12 +400,12 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                 // sections' `label` / `description` localized beside the
                 // schema's field labels (see the translation block).
                 let servedForm: any = match.form;
-                // The top-level `label`, served from the TRANSLATED view
-                // when the view authors one (see the translation block). A
-                // view that authors none keeps the route's own reading, so
+                // The top-level `label`, served from the TRANSLATED form
+                // when the form authors one (see the translation block). A
+                // form that authors none keeps the route's own reading, so
                 // the console's `label ?? form.title ?? objectSchema.label`
                 // still reaches the form's (translated) title.
-                let servedLabel: any = match.view !== undefined ? (match.view?.label ?? match.form?.label) : match.formItem?.label;
+                let servedLabel: any = match.formItem?.label;
                 try {
                     const p = await this.resolveProtocol(environmentId, req);
                     if (typeof (p as any).getMetaItems === 'function') {
@@ -470,7 +463,7 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     // rank sits above it: an object is extended,
                                     // never replaced (ADR-0146 D10), so it never
                                     // answers `servedOverrideBaseOf` and this call
-                                    // passes no `pairBundle` (the view call below does).
+                                    // passes no `pairBundle` (the form call below does).
                                     const patchBundles = await patchTranslationBundlesOf(p, 'object', objectSchema?.name);
                                     objectSchema = translateMetadataDocument('object', objectSchema, bundle, {
                                         ...this.translateOptionsFor(i18n, locale),
@@ -479,69 +472,28 @@ export function registerFormEndpoints(this: FormRouteHost, basePath: string): vo
                                     });
                                     // [#23497] The section headings. An anonymous
                                     // visitor cannot load the bundle client-side (the
-                                    // `/i18n` domain answers it 401), so a section's
-                                    // `objects.OBJECT._sections.NAME` copy reaches it
-                                    // here or not at all. ONE call into the spec's view
-                                    // translator, which owns every rule: the key is the
-                                    // section's `name` (a nameless section is returned
-                                    // as authored), a missing key keeps the authored
-                                    // text, only authored copy is translated, and an
-                                    // explicit override beats the catalog against the
-                                    // packaged view, handed over exactly as the object
-                                    // call above hands its own base. ⛔ No walk of
-                                    // `_sections` and no locale chain here.
+                                    // `/i18n` domain answers it 401), so the form's copy
+                                    // reaches it here or not at all. ONE call into the
+                                    // spec's form translator, which owns every rule:
+                                    // `forms.NAME` first, `objects.OBJECT._sections` as
+                                    // a section's object-level default, a missing key
+                                    // keeps the authored text, and an explicit override
+                                    // beats the catalog against the packaged form. It
+                                    // runs BEFORE the strip below and returns each
+                                    // section's `fields` untouched, so it cannot
+                                    // re-introduce a stripped field.
                                     //
-                                    // The protocol's view list serves view ITEMS only
-                                    // (a container is dropped and served as the
-                                    // `viewKind: 'form'` items it expands to), so the
-                                    // matched form is the item's `config`, the address
-                                    // `translateView` translates sections at. A form
-                                    // matched in any other slot is served as matched,
-                                    // never swapped for the item's `config`. It runs
-                                    // BEFORE the strip below and returns each section's
-                                    // `fields` untouched, so it cannot re-introduce a
-                                    // stripped field. The same call translates the
-                                    // form's `title` (`objects.OBJECT._views.VIEW.title`,
-                                    // at `config.title`), so the served form carries it.
-                                    //
-                                    // The top-level `label` is taken from the translated
-                                    // view only when the view AUTHORS one: the translator
-                                    // falls back to the view's machine name, which must
-                                    // never shadow the form's title in the console's
-                                    // `label ?? form.title ?? objectSchema.label`.
-                                    //
-                                    // A form view a `.custom` pair overrides (ADR-0146
-                                    // D2) is also handed the pair's own translations,
-                                    // the first rank of a string the override changed
-                                    // (ruling record 6631250894): the same
-                                    // `pairTranslationBundleOf` question the `/meta/view`
-                                    // reads ask, of the view as the protocol served it
-                                    // (its envelope names the base). `undefined` keeps
-                                    // the override's own text, as before.
-                                    if (match.view !== undefined) {
-                                        const pairBundle = await pairTranslationBundleOf(p, 'view', match.view);
-                                        const view = translateMetadataDocument('view', match.view, bundle, {
-                                            ...this.translateOptionsFor(i18n, locale),
-                                            packagedBase: this.packagedObjectBase(p, 'view', match.view?.name),
-                                            ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
-                                        });
-                                        if (match.form === match.view?.config) servedForm = view?.config;
-                                        if (match.view?.label !== undefined && view?.label !== undefined) {
-                                            servedLabel = view.label;
-                                        }
-                                    } else {
-                                        // [ADR-0159 D8] A `form` item: `forms.NAME` first,
-                                        // its old-shape `_views` tails as the fallback.
-                                        const pairBundle = await pairTranslationBundleOf(p, 'form', match.formItem);
-                                        const form = translateMetadataDocument('form', match.formItem, bundle, {
-                                            ...this.translateOptionsFor(i18n, locale),
-                                            packagedBase: this.packagedObjectBase(p, 'form', match.formItem?.name),
-                                            ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
-                                        });
-                                        servedForm = formBodyOf(form);
-                                        if (match.formItem?.label !== undefined && form?.label !== undefined) {
-                                            servedLabel = form.label;
-                                        }
+                                    // [ADR-0159 D8] A `form` item, translated from `forms.NAME`;
+                                    // the `.custom` pair's own strings rank first (ADR-0146 D2).
+                                    const pairBundle = await pairTranslationBundleOf(p, 'form', match.formItem);
+                                    const form = translateMetadataDocument('form', match.formItem, bundle, {
+                                        ...this.translateOptionsFor(i18n, locale),
+                                        packagedBase: this.packagedObjectBase(p, 'form', match.formItem?.name),
+                                        ...(pairBundle !== undefined ? { pairBundle: pairBundle as any } : {}),
+                                    });
+                                    servedForm = formBodyOf(form);
+                                    if (match.formItem?.label !== undefined && form?.label !== undefined) {
+                                        servedLabel = form.label;
                                     }
                                 }
                             } catch (e: any) {

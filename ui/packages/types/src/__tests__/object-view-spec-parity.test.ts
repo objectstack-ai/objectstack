@@ -287,7 +287,6 @@ const SPEC_COUNTERPART: Record<string, { schema: unknown; key: string; note: str
   showRefresh: { schema: SpecUserActionsConfigSchema, key: 'refresh', note: 'the local field has zero readers; wire the affordance to userActions.refresh rather than resurrecting it' },
   showCreate: { schema: SpecAddRecordConfigSchema, key: 'enabled', note: 'the boolean is a lossy shorthand for the spec config (position/mode/formView)' },
   table: { schema: SpecViewSchema, key: 'list', note: 'container restructure — spec ViewSchema is the ADR-0047 composite' },
-  form: { schema: SpecViewSchema, key: 'form', note: 'container restructure — spec ViewSchema is the ADR-0047 composite' },
   listViews: { schema: SpecViewSchema, key: 'listViews', note: 'container restructure; isDefault lives on each view item upstream' },
 };
 
@@ -346,6 +345,17 @@ const SANCTIONED_LOCAL = new Set<string>([
   // spec's own prescription, the footing `viewTabBar` stands on. Read by
   // nothing since objectui#13118.
   'filterableFields',
+  // RE-TRIAGED at `@objectstack/spec` 19 (objectstack#37112), out of
+  // SPEC_COUNTERPART, where its anchor was `ViewSchema.form` ("container
+  // restructure"): ADR-0159 D7 retired that slot at protocol major 19 with an
+  // ADR-0087 tombstone. A view holds lists only, and a form is its own `form`
+  // metadata item, named `OBJECT.KEY`; so the node's `form` key has no live
+  // spec key to be renamed onto, and its counterpart upstream is another TYPE,
+  // not a key of the view. It stays declared on both faces as objectui-only
+  // surface. The sentinel that caught this is the `it.each` below, which is
+  // kept: it reads SPEC_COUNTERPART, where `table` and `listViews` still
+  // anchor on the same container.
+  'form',
 ]);
 
 // ── the suite ────────────────────────────────────────────────────────────────

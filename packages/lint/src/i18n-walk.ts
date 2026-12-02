@@ -76,8 +76,6 @@
  *   objects.<name>._views.<view>.label
  *   objects.<name>._views.<view>.description
  *   objects.<name>._views.<view>.emptyState.title / .message
- *   objects.<name>._views.<form>.title
- *   objects.<name>._views.<form>.submitBehavior.title / .message
  *   objects.<name>._views.<view>.bulkActions.<def>.label / .confirmText
  *                                                       / .confirmLabel
  *   objects.<name>._views.<view>.bulkActions.<def>.params.<param>.label
@@ -316,18 +314,17 @@ export interface ExpectedEntry {
 /**
  * The object a view binds to.
  *
- * The last two arms cover the aggregated View CONTAINER (`{ list, listViews,
- * formViews }`), which per spec carries no object of its own and is keyed
- * implicitly by its inner data source — the same fallback chain objectql's
- * `resolveMetadataItemName` uses to register it.
+ * The last arm covers the aggregated View CONTAINER (`{ list, listViews }`),
+ * which per spec carries no object of its own and is keyed implicitly by its
+ * inner data source — the fallback objectql's `resolveMetadataItemName` uses
+ * to register it.
  */
 function viewObjectName(view: any): string | undefined {
   return (
     view?.objectName ??
     view?.object ??
     view?.data?.object ??
-    view?.list?.data?.object ??
-    view?.form?.data?.object
+    view?.list?.data?.object
   );
 }
 
@@ -420,56 +417,9 @@ function pushViewEntries(out: ExpectedEntry[], objectName: string, viewName: str
 }
 
 /**
- * Emit `_views.<view>.title` for every FORM view a view container serves —
- * each `formViews.<key>` entry and the default `form` — the key
- * `translateView` overlays a form's `title` (`FormViewSchema.title`) from.
- *
- * **The key is the composer's, asked, never re-derived.** A container form is
- * served as the item `expandViewContainer` expands it to, and `translateView`
- * keys its title by that item's registry name with the object prefix
- * stripped: `formViews.<key>` is `<key>` (renamed on a collision, e.g.
- * `default_2` beside a default list), the default `form` is its `name` or
- * `form`. Reading the expanded items is the same discipline
- * {@link defaultListViewKey} keeps for the default list, so the key written
- * here is the key the runtime reads.
- *
- * **Title and thank-you panel only** ({@link pushFormViewCopy}). The other
- * `_views` tails stay unemitted for a form: a container's form entry carries
- * no `label`, and its `description` is not overlaid by anything a form
- * renders. A form that authors no title still records the key
- * (`pushOptional`), so the coverage gate notices a bundle that translates one
- * the source never wrote.
- */
-function pushContainerFormTitles(out: ExpectedEntry[], containerObject: string, container: any): void {
-  if (!container?.form && !container?.formViews) return;
-  const prefix = `${containerObject}.`;
-  for (const item of expandViewContainer(containerObject, container)) {
-    if (item.viewKind !== 'form') continue;
-    const key = item.name.startsWith(prefix) ? item.name.slice(prefix.length) : item.name;
-    pushFormViewCopy(out, containerObject, key, item.config);
-  }
-}
-
-/**
- * Emit the `_views` tails ONE served form view carries: its heading
- * (`_views.<key>.title`, `config.title`) and its thank-you panel
- * (`_views.<key>.submitBehavior.title` / `.message`, the `title` / `message`
- * of a `kind: 'thank-you'` `config.submitBehavior`) — the strings
- * `translateView` overlays. A panel of another kind authors no copy, so its
- * two keys are recorded unauthored (`pushOptional`), exactly as an untitled
- * form's `title` is.
- */
-function pushFormViewCopy(out: ExpectedEntry[], objectName: string, key: string, config: unknown): void {
-  const form = config && typeof config === 'object' ? config as { title?: unknown; submitBehavior?: any } : undefined;
-  const root = ['objects', objectName, '_views', key];
-  pushOptional(out, [...root, 'title'], form?.title, 'view', { objectName });
-  pushThankYouPanel(out, root, form?.submitBehavior, 'view', { objectName });
-}
-
-/**
  * Emit `<root>.submitBehavior.title` / `.message` for one form's
  * `submitBehavior` — the panel's two slots, under whichever address its
- * carrier has: a form view's `_views.<key>` ({@link pushFormViewCopy}) or a
+ * carrier has: a `form` item's `forms.<name>` ({@link walkForms}) or a
  * page `object-form` component's `pages.<page>.components.<id>`
  * ({@link emitPageComponentCopy}). Only a `kind: 'thank-you'` panel authors
  * copy; any other kind records both keys unauthored (`pushOptional`), so the
@@ -1283,25 +1233,13 @@ function walkObjectSections(config: any, out: ExpectedEntry[]): void {
     }
   }
 
-  // (b) authored form-view sections.
+  // (b) authored sections of a `views[]` entry that is a bare form view. A
+  // container holds lists only and carries none.
   const views: any[] = Array.isArray(config?.views) ? config.views : [];
   for (const view of views) {
     const containerObject = viewObjectName(view);
     addSectionList(index, view?.sections, containerObject);
     addSectionEntries(entries, view?.sections, containerObject);
-    if (view?.form && typeof view.form === 'object') {
-      const formObject = viewObjectName(view.form) ?? containerObject;
-      addSectionList(index, view.form.sections, formObject);
-      addSectionEntries(entries, view.form.sections, formObject);
-    }
-    if (view?.formViews && typeof view.formViews === 'object') {
-      for (const form of Object.values<any>(view.formViews)) {
-        if (!form || typeof form !== 'object') continue;
-        const formObject = viewObjectName(form) ?? containerObject;
-        addSectionList(index, form.sections, formObject);
-        addSectionEntries(entries, form.sections, formObject);
-      }
-    }
   }
 
   // (b) [ADR-0159 D8] An authored `form` item's sections are NOT walked here:
@@ -1744,7 +1682,7 @@ export function collectExpectedEntries(
   //      object via `object`.
   //
   //   2. The aggregated View CONTAINER `defineView()` emits:
-  //      `{ list, listViews, formViews }`. Per spec (`view.zod.ts`) it has NO
+  //      `{ list, listViews }`. Per spec (`view.zod.ts`) it has NO
   //      top-level `name` — it is keyed implicitly by its target object, which
   //      lives at `list.data.object` (objectql's `resolveMetadataItemName`
   //      says the same).
@@ -1756,12 +1694,10 @@ export function collectExpectedEntries(
   // `i18n/missing-view` had zero producers repo-wide while the ratchet
   // reported green (#4123).
   //
-  // A container's form views (`formViews.*`, the default `form`) emit the
-  // `_views` tails `translateView` overlays — the form heading `title` and the
-  // thank-you panel's `submitBehavior.title` / `.message` (see
-  // `pushFormViewCopy`). Their `label` / `description` stay
-  // unemitted: a container form entry carries no label, and nothing a form
-  // renders reads a `_views` description.
+  // [ADR-0159 D8] A view holds lists only, so no `_views` key is emitted for a
+  // form: a form's heading and its thank-you panel are keyed at the form's own
+  // node, `forms.<name>` ({@link walkForms}), and the `_views` form tails are
+  // refused by the translation schema.
   const views: any[] = Array.isArray(config?.views) ? config.views : [];
   for (const view of views) {
     const containerObject = viewObjectName(view);
@@ -1769,15 +1705,8 @@ export function collectExpectedEntries(
 
     if (view.name) {
       pushViewEntries(out, containerObject, view.name, view);
-      // A `viewKind: 'form'` item carries its form under `config`, title and
-      // thank-you panel included.
-      if (view.viewKind === 'form' && view.config && typeof view.config === 'object') {
-        pushFormViewCopy(out, containerObject, view.name, view.config);
-      }
       continue;
     }
-
-    pushContainerFormTitles(out, containerObject, view);
 
     // The container's default list, keyed exactly as the runtime registry keys
     // it — see `defaultListViewKey`. `undefined` means the container declares
@@ -2331,10 +2260,9 @@ function walkPackages(config: any, out: ExpectedEntry[]): void {
 /**
  * [ADR-0159 D8] Emit `forms.<name>.{label, description, title}` and its
  * thank-you panel's `forms.<name>.submitBehavior.{title, message}` for each
- * authored `form` item — the address `translateForm` reads first. ⛔ No
- * `objects.<object>._views.<key>` tail is emitted for an authored `form`: that
- * address is the old shapes' fallback, read, never scaffolded for the new
- * type.
+ * authored `form` item — the address `translateForm` reads. ⛔ No
+ * `objects.<object>._views.<key>` tail is emitted for a form: the translation
+ * schema refuses the form tails there from protocol 19.
  *
  * Section copy is the form's own too: `forms.<name>.sections.<section>.{label,
  * description}` and `.fields.<field>.{label, placeholder, helpText}`, for a

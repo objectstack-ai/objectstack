@@ -14,8 +14,10 @@
 import * as React from 'react';
 import type { OpenListLink } from '../recordLink';
 import type { RecordWrite, SampleDataCleanup, PackageRemoval } from '../mapMessages';
+import type { DraftReviewPublishResult } from './DraftReviewCard';
 import type {
   DatasetProvenance,
+  DraftReviewItemParsed,
   DraftReviewListParsed,
   ObjectQuerySource,
   RecordCitationParsed,
@@ -68,7 +70,8 @@ export interface ChatbotEnhancedMessage {
   /**
    * The drafts the turn saved, lifted from the message's `data-draft-review`
    * part by `extractDraftReview`. Drawn as a review card under the answer,
-   * with Studio review links through `onOpenReviewLink`. Live only: a
+   * with Studio review links through `onOpenReviewLink` and, with a host
+   * `onPublishDraft`, a pinned Publish per draft. Live only: a
    * history rebuild does not carry it.
    */
   draftReview?: DraftReviewListParsed;
@@ -540,6 +543,13 @@ export interface ChatbotEnhancedProps extends React.HTMLAttributes<HTMLDivElemen
    * path itself.
    */
   reviewLinkHref?: (path: string) => string;
+  /**
+   * Publish one draft of the draft review card as the signed-in person,
+   * pinned to the version the turn saved (the publish body's `draftVersion`),
+   * and report the result (`DraftReviewCard`'s `onPublishDraft`). Absent → the
+   * card offers no Publish; every draft is published in Studio.
+   */
+  onPublishDraft?: (draft: DraftReviewItemParsed) => Promise<DraftReviewPublishResult>;
   /** cloud#1658 — the record hand-off card's title. */
   recordHandoffTitleLabel?: string;
   /** cloud#1658 — the record hand-off card's action label. */

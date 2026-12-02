@@ -61,6 +61,13 @@ import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-security';
 
+// Pay the first load of what the source under test reaches through dynamic
+// `import()`s at MODULE LOAD, outside the clocked cases.
+import '@objectstack/driver-sql';
+import '@objectstack/driver-turso';
+import '@objectstack/rest';
+import '@objectstack/service-datasource';
+
 const CASE_TIMEOUT_MS = 180_000;
 const PACKAGE_ID = 'com.example.ownership-catalog';
 const ENV_KEYS = ['OS_ARTIFACT_PATH', 'OS_DATABASE_URL', 'DATABASE_URL', 'OS_DATABASE_DRIVER', 'OS_HOME', 'NODE_ENV',
@@ -148,8 +155,8 @@ async function ceremony(posture: string, db: Database.Database): Promise<Organiz
     catalog,
     // What the command hands it: the boot's own answer for the security plugin.
     securityPlugin: stack.composition.securityPlugin,
-    // No view is served here: the form-withdrawal carry has nothing to judge.
-    views: { list: async () => [] },
+    // No form is served here: the form-withdrawal carry has nothing to judge.
+    forms: { list: async () => [] },
     // The save door's own verdict, as the command reads it: the item read's `editable`.
     lock: {
       verdict: async (type, name, packageId) => {

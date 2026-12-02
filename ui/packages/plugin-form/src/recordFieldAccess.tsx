@@ -41,14 +41,15 @@
  * `writable: false` the scope refuses every field of the record and the
  * record's update, so the form draws read-only, says why and offers no Save.
  * A host that reads a lock the projection leaves out — a pending approval
- * that locks the record — passes it as `lockedBy`, and it reaches the same
+ * that locks the record, or the record being closed (ADR-0162) — passes it as
+ * `lockedBy`, and it reaches the same
  * gates the same way. A form edits a stored record under that lock even on a
  * data source without the projection: the scope then has no answer to ask
  * for, and only the host's lock narrows the row.
  */
 
 import React, { useEffect, useState } from 'react';
-import { RecordFieldAccessScope } from '@object-ui/permissions';
+import { RecordFieldAccessScope, type RecordFieldAccessScopeProps } from '@object-ui/permissions';
 import { useDataInvalidation } from '@object-ui/react';
 import type { DataSource } from '@object-ui/types';
 
@@ -56,7 +57,7 @@ export interface RecordFieldAccessForFormProps {
   schema: { objectName?: string; mode?: string; recordId?: string | number | null };
   dataSource?: DataSource | null;
   /** A lock the host reads on the record and the projection leaves out (`RecordFieldAccessScope`'s `lockedBy`). */
-  lockedBy?: 'approval';
+  lockedBy?: RecordFieldAccessScopeProps['lockedBy'];
   children: React.ReactNode;
 }
 

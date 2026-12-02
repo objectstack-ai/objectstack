@@ -61,7 +61,8 @@ import {
 } from './stdio-data-bridge.js';
 import { SEARCH_KNOWLEDGE_TOOL_NAME, knowledgeToolDefinition, registerKnowledgeTools, type McpDataBridge } from './mcp-http-tools.js';
 import { CONNECT_AGENT_UI_BUNDLE } from './connect-ui.js';
-import { configureReadFileExtraction } from './file-content.js';
+// The shared document extractor's two host bounds, read at boot (`read_file` reads through it).
+import { configureReadFileExtraction } from '@objectstack/core/document-text';
 
 /**
  * [#15348] Resolve the deployment's EFFECTIVE tenancy posture for the stdio

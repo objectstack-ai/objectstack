@@ -499,25 +499,32 @@ describe('authoring-rule registry wiring (#4409)', () => {
       expect(
         typeSets.size,
         `the family's members declare different runtimeTypes (${[...typeSets].join(' vs ')}) — `
-          + `a view write would reach some of them and not others`,
+          + `a form write would reach some of them and not others`,
       ).toBe(1);
 
-      // Non-vacuous, and the record of where #7220 left this: both are wired,
-      // for `view`. Flipping the family back to CLI-only is a legal edit that
-      // must go through this line rather than around it.
+      // Non-vacuous, and the record of where #7220 left this: both are wired.
+      // Flipping the family back to CLI-only is a legal edit that must go
+      // through this line rather than around it.
       expect(wired.map((e) => e.name)).toEqual(FAMILY);
-      // `view` writes also dispatch `validatePresetComparands` (#8793) — a
-      // different judgement (filter comparands, not predicates), registered
-      // ahead of the family — and `validateReferenceIntegrity` (#9313), whose
-      // suite runs exactly its two list-view FIELD members on a view snapshot
-      // (`runtime-gate.view-writes.test.ts` pins that member surface). Both
-      // are named here rather than folded into the family.
+      // [ADR-0159 D9] The family is wired for `form`, where a form's predicates
+      // are authored from protocol 19; a view holds lists only, so a `view`
+      // write reaches none of it.
+      expect(typeSets).toEqual(new Set(['app,form,page']));
+      // `view` writes dispatch `validatePresetComparands` (#8793) — filter
+      // comparands, not predicates — and `validateReferenceIntegrity` (#9313),
+      // whose suite runs exactly its two list-view FIELD members on a view
+      // snapshot (`runtime-gate.view-writes.test.ts` pins that member surface).
       // `validateStackExpressions` (#24798) runs ONE pass on a view write —
       // the bulk `confirmText` template slots — registered ahead of the rest.
       expect(runtimeAuthoringRulesFor('view').map((r) => r.name)).toEqual([
         'validateStackExpressions',
         'validatePresetComparands',
         'validateReferenceIntegrity',
+      ]);
+      // The form-only rules moved with the form. This is the whole `form`
+      // dispatch, in registry order, so a rule joining or leaving it goes
+      // through this line.
+      expect(runtimeAuthoringRulesFor('form').map((r) => r.name)).toEqual([
         // #29309 — a form section naming an unknown field or field group.
         'validateFormLayout',
         // #25650 — a form open to anonymous intake declaring a file field.

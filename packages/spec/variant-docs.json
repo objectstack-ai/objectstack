@@ -125,10 +125,10 @@
       "reason": "Declared by a settings manifest that Setup/Studio ships and consumes; it is not part of the metadata a tenant authors. (Was labelled generated-reference-only, though its own reason already said so.)"
     },
     {
-      "key": "viewKind:form|list",
+      "key": "viewKind:list",
       "label": "view item kind",
       "exempt": "not-authorable",
-      "reason": "Loader-derived. Authors write the `list` / `listViews` / `formViews` containers; the loader expands them and stamps `viewKind`. No author ever types it."
+      "reason": "Loader-derived. Authors write the `list` / `listViews` containers; the loader expands them and stamps `viewKind`. No author ever types it. `form` left the variant set in protocol 19 (ADR-0159 D7): a form is a `form` item, and a `viewKind: 'form'` body is refused with that prescription."
     },
     {
       "key": "code:QUOTA_EXCEEDED|RATE_LIMIT_EXCEEDED|UNAUTHENTICATED",

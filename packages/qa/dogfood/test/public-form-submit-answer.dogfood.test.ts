@@ -33,7 +33,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { bootStack } from '@objectstack/verify';
-import { defineStack, defineView } from '@objectstack/spec';
+import { defineForm, defineStack, defineView } from '@objectstack/spec';
 import { ObjectSchema, Field } from '@objectstack/spec/data';
 import { definePermissionSet } from '@objectstack/spec/security';
 
@@ -77,21 +77,21 @@ const PfansRequest = ObjectSchema.create({
 const data = { provider: 'object' as const, object: REQUEST };
 const PfansRequestViews = defineView({
   list: { label: 'Requests', type: 'grid', data, columns: [{ field: 'subject' }] },
-  formViews: {
-    intake: {
-      type: 'simple',
-      data,
-      sections: [
-        {
-          name: 'intake',
-          label: 'Intake',
-          columns: 1,
-          fields: [{ field: 'subject', required: true }, { field: 'email' }],
-        },
-      ],
-      sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
+});
+/** The public form, a `form` item (ADR-0159): `OBJECT.KEY`, bound by `object`. */
+const PfansRequestIntakeForm = defineForm({
+  name: `${REQUEST}.intake`,
+  object: REQUEST,
+  type: 'simple',
+  sections: [
+    {
+      name: 'intake',
+      label: 'Intake',
+      columns: 1,
+      fields: [{ field: 'subject', required: true }, { field: 'email' }],
     },
-  },
+  ],
+  sharing: { enabled: true, allowAnonymous: true, publicLink: `/forms/${SLUG}` },
 });
 
 /** Look the submitted email up among existing contacts, elevated, and stamp the match. */
@@ -135,6 +135,7 @@ const noGuestSetStack = defineStack({
   manifest: manifest('no-guest-set', 'An anonymous form whose elevated hook stamps a match from existing records; no guest set.'),
   objects: [PfansContact, PfansRequest],
   views: [PfansRequestViews],
+  forms: [PfansRequestIntakeForm],
   hooks: [matchExistingHook],
 } as any);
 
@@ -142,6 +143,7 @@ const guestSetStack = defineStack({
   manifest: manifest('guest-set', 'An anonymous form whose elevated hook stamps a match from existing records, and a guest set.'),
   objects: [PfansContact, PfansRequest],
   views: [PfansRequestViews],
+  forms: [PfansRequestIntakeForm],
   hooks: [matchExistingHook],
   permissions: [PfansGuestSet],
 } as any);

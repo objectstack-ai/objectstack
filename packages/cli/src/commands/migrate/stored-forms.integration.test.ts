@@ -7,8 +7,9 @@
  * ## The fixture
  *
  * A compiled artifact (`dist/objectstack.json`) whose package ships an object
- * and a linked public form in an old shape (`formViews.contact`), over a
- * database an older release left behind with, bound to no package:
+ * and a linked public form as a `forms:` item named `OBJECT.contact` (the
+ * shape a package authors a form in from protocol 19), over a database an
+ * older release left behind with, bound to no package:
  *
  *  - a `viewKind: 'form'` row of the package's form that switches it off
  *    (moves into the package's pair as a declared override);
@@ -51,6 +52,7 @@ const OBJECT = 'm37111_inquiry';
 const FORM = `${OBJECT}.contact`;
 const BROKEN = `${OBJECT}.broken`;
 const SLUG = 'contact-m37111';
+/** The form body an older release stored under a view row's `config`: the old shape, kept as written. */
 const formBody = (enabled: boolean) => ({
   type: 'simple',
   sections: [{ fields: ['name'] }],
@@ -65,7 +67,16 @@ const ARTIFACT = {
     sharingModel: 'private',
     fields: { name: { name: 'name', label: 'Name', type: 'text' } },
   }],
-  views: [{ object: OBJECT, list: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } }, formViews: { contact: formBody(true) } }],
+  views: [{ object: OBJECT, list: { type: 'grid', columns: ['name'], data: { provider: 'object', object: OBJECT } } }],
+  // The package's form as authored at protocol 19: a `forms:` item, bound by
+  // `object`. The old-shape data this command reads is the stored rows below.
+  forms: [{
+    name: FORM,
+    object: OBJECT,
+    type: 'simple',
+    sections: [{ fields: ['name'] }],
+    sharing: { publicLink: `/forms/${SLUG}`, enabled: true, allowAnonymous: true },
+  }],
 };
 
 interface SeedRow { type: string; name: string; state: string; body: Record<string, unknown>; packageId?: string }

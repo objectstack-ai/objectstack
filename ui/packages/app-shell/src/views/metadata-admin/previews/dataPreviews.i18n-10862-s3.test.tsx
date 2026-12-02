@@ -398,12 +398,15 @@ describe('ViewPreview reads the designer locale (objectui#10862)', () => {
       expectEqual('the code span', document.body.querySelector('code')?.textContent, field);
     });
 
-    pin(`${lang}: the three error-boundary hints (raw schema, form view, list view)`, async () => {
+    // A view is a list since `@objectstack/spec` 19 (ADR-0159 D7): the preview
+    // has no form route, so a draft that names the retired family reads the
+    // list hint. `engine.viewPreview.formFailed` is drawn by no branch.
+    pin(`${lang}: the two error-boundary hints (raw schema, list view); a draft naming the retired form family reads the list one`, async () => {
       quietBoundary();
       state.schema = 'throw';
       const drafts: Array<[Record<string, unknown>, string]> = [
         [{ name: 'raw', type: 'x_widget' }, 'engine.viewPreview.schemaFailed'],
-        [{ name: 'intake', viewKind: 'form', config: { type: 'simple', object: 'account' } }, 'engine.viewPreview.formFailed'],
+        [{ name: 'intake', viewKind: 'form', config: { type: 'simple', object: 'account' } }, 'engine.viewPreview.listFailed'],
         [{ name: 'all', config: { type: 'grid', object: 'account' } }, 'engine.viewPreview.listFailed'],
       ];
       for (const [draft, key] of drafts) {

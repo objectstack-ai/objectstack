@@ -230,6 +230,7 @@
     "ai/DraftReviewItem:verdictError",
     "ai/DraftReviewItem:verdictRead",
     "ai/DraftReviewItem:verdictWithheld",
+    "ai/DraftReviewItem:version",
     "ai/DraftReviewLinks:changes",
     "ai/DraftReviewLinks:item",
     "ai/DraftReviewList:drafts",

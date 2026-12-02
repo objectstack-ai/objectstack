@@ -126,7 +126,9 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * ## A word that is not the user's own is sent again, not asked about
  *
  * [#34996] The candidate finder offers a member for any word that contains or
- * is contained in one of its names, so a word the client cut out of the
+ * is contained in one of its names, and, for a phrase near no member at all,
+ * a measure near the phrase's head word (`dataset-term-matcher.ts`,
+ * `phraseHead`), so a word the client cut out of the
  * user's phrase ("claims" out of "number of claims") or put in its own words
  * comes back with a measure among its candidates, and the question the note
  * then orders is about a word the user never wrote. Whose word it is, only

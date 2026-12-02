@@ -57,7 +57,8 @@ import type { ConversionNotice } from '../conversions/types';
 import { MIGRATIONS_BY_MAJOR, RETIRED_KEYS_BY_MAJOR } from '../migrations/registry';
 import { defineStack } from '../stack.zod';
 import { ObjectFormPropsSchema, ObjectMasterDetailFormPropsSchema } from './component.zod';
-import { FormSectionSchema, FormViewSchema, VIEW_METADATA_MEMBERS, ViewItemSchema, ViewSchema } from './view.zod';
+import { FormSectionSchema, FormViewSchema, ViewItemSchema, ViewSchema } from './view.zod';
+import { FORM_ITEM_DOOR, RETIRED_VIEW_FORM_DOORS, expectRetiredViewFormDoorRefuses } from './retired-view-form-doors.testkit';
 
 const CONVERSION_ID = 'form-view-presentation-types-removed';
 const D3_ID = 'ui-form-view-type-layout-only';
@@ -107,21 +108,18 @@ type Door = { name: string; parse: (form: Record<string, unknown>) => Parse; at:
 
 const SECTIONS = [{ label: 'Main', fields: ['name'] }];
 
-/** Every door a form view payload is parsed through, with the path the payload sits at. */
+/**
+ * Every door a form view payload is parsed through, with the path the payload sits at.
+ *
+ * [ADR-0159 D7] Since protocol 19 a form body is judged by `FormViewSchema` and the `form` item
+ * only. The four view-held doors this table also listed (`view.form`, `view.formViews.*`, a
+ * `viewKind: 'form'` record, the flattened form overlay) refuse the whole form at their own key
+ * with the D7 prescription, whatever it carries — pinned below from
+ * {@link RETIRED_VIEW_FORM_DOORS}.
+ */
 const DOORS: readonly Door[] = [
   { name: 'FormViewSchema', parse: (f) => FormViewSchema.safeParse(f), at: [] },
-  { name: 'view.form', parse: (f) => ViewSchema.safeParse({ form: f }), at: ['form'] },
-  { name: 'view.formViews.*', parse: (f) => ViewSchema.safeParse({ formViews: { quick: f } }), at: ['formViews', 'quick'] },
-  {
-    name: 'ViewItem form record',
-    parse: (f) => ViewItemSchema.safeParse({ name: 'crm_lead.quick', object: 'crm_lead', viewKind: 'form', config: f }),
-    at: ['config'],
-  },
-  {
-    name: 'flattened form overlay',
-    parse: (f) => VIEW_METADATA_MEMBERS.formOverlay.safeParse({ ...f, object: 'crm_lead', viewKind: 'form' }),
-    at: [],
-  },
+  FORM_ITEM_DOOR,
 ];
 
 /** The issues a door reports under the payload — a wrapper may report others of its own. */
@@ -148,6 +146,10 @@ describe('FormView.type — `simple | tabbed | wizard`, default `simple`', () =>
     }
   });
 
+  it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))('[ADR-0159 D7] %s refuses a form of any layout — at its own key, with the D7 prescription', (_, door) => {
+    for (const type of [...RETIRED_TYPES, ...LIVE_TYPES]) expectRetiredViewFormDoorRefuses(door, { type, sections: SECTIONS });
+  });
+
   it.each(DOORS.map((d) => [d.name, d] as const))('%s accepts each live layout', (_, door) => {
     for (const type of LIVE_TYPES) {
       expect(door.parse({ type, sections: SECTIONS }).success, type).toBe(true);
@@ -165,18 +167,19 @@ describe('FormView.type — `simple | tabbed | wizard`, default `simple`', () =>
     for (const type of RETIRED_TYPES) {
       let refusal: unknown;
       try {
-        defineStack({ views: [{ object: 'crm_lead', formViews: { quick: { type, sections: SECTIONS } } }] } as never);
+        // [ADR-0159 D7] The form is a `form` item since protocol 19 (it was a `formViews` entry).
+        defineStack({ forms: [{ name: 'crm_lead.quick', object: 'crm_lead', type, sections: SECTIONS }] } as never);
       } catch (error) {
         refusal = error;
       }
       expect(refusal, type).toMatchObject({ code: 'STACK_SCHEMA_INVALID', status: 422 });
       const issues = (refusal as { issues: { path: PropertyKey[]; message: string }[] }).issues;
-      expect(issues.map((i) => i.path.join('.'))).toEqual(['views.0.formViews.quick.type']);
+      expect(issues.map((i) => i.path.join('.'))).toEqual(['forms.0.type']);
       expect(issues[0]!.message.startsWith(TYPE_FIRST_SENTENCE[type])).toBe(true);
     }
     for (const type of LIVE_TYPES) {
       const sections = [{ label: 'Step', fields: ['name'] }];
-      expect(() => defineStack({ views: [{ object: 'crm_lead', formViews: { quick: { type, sections } } }] } as never)).not.toThrow();
+      expect(() => defineStack({ forms: [{ name: 'crm_lead.quick', object: 'crm_lead', type, sections }] } as never)).not.toThrow();
     }
   });
 
@@ -439,11 +442,15 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
       { conversionId: CONVERSION_ID, path: 'views[0].formViews.beside.sections[1].pane', from: 'pane', to: '(removed)' },
       { conversionId: CONVERSION_ID, path: 'views[0].formViews.quick.type', from: 'drawer', to: '(removed)' },
     ]);
-    const parsed = ViewSchema.parse(out);
-    expect(parsed.formViews?.beside?.type).toBe('simple');
-    expect(parsed.formViews?.beside).not.toHaveProperty('splitDirection');
-    expect(parsed.formViews?.quick?.type).toBe('simple');
-    expect(parsed.formViews?.quick?.columns).toBe(2);
+    // [ADR-0159 D7] The replayed row still holds view-held forms, which the 19 door refuses; each
+    // replayed form body is what the form door accepts, landing on `simple`.
+    expect(ViewSchema.safeParse(out).success).toBe(false);
+    const beside = FormViewSchema.parse(out.formViews.beside);
+    const quick = FormViewSchema.parse(out.formViews.quick);
+    expect(beside.type).toBe('simple');
+    expect(beside).not.toHaveProperty('splitDirection');
+    expect(quick.type).toBe('simple');
+    expect(quick.columns).toBe(2);
     // A live layout is the author's and is never touched.
     expect(out.form).toBe(row.form);
     // Copy-on-write: the stored row is not mutated.
@@ -456,7 +463,8 @@ describe(`the D2 conversion ${CONVERSION_ID}`, () => {
     const out = applyConversionsToStoredItem('view', row, { onNotice: (n) => notices.push(n) }) as typeof row;
     expect(notices.filter(ours).map((n) => n.path)).toEqual(['views[0].config.type']);
     expect(out.config).toEqual({ columns: 2, sections: SECTIONS });
-    expect(ViewItemSchema.safeParse(out).success).toBe(true);
+    // [ADR-0159 D7] A form view item is refused by the 19 door whatever its config carries.
+    expect(ViewItemSchema.safeParse(out).success).toBe(false);
   });
 
   it('is idempotent by construction: a second replay converts nothing', () => {

@@ -20,7 +20,7 @@
 
 import { ITEM_KEY_DISCRIMINATORS, isTenantAuthored, packageDependencyClosure, pairsOf } from '@objectstack/metadata-core';
 import { PLURAL_TO_SINGULAR, SINGULAR_TO_PLURAL } from '@objectstack/spec/shared';
-import { isAggregatedViewContainer } from '@objectstack/spec/ui';
+import { isAggregatedViewContainer, isServedViewItem } from '@objectstack/spec/ui';
 import {
     type ItemAddress,
     type ItemLock,
@@ -34,7 +34,8 @@ import {
 } from './protocol-authoring-refusals.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { formRequestScope, inFormRequestScope, readEffectiveFormList, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
+import { formRequestScope, inFormRequestScope, readEffectiveFormList, servedViewItemAnswer, withProjectedPerPackageForms, type FormReadHost } from './protocol-form-reads.js';
+import { getMetaItem } from './protocol-meta-item-reads.js';
 import { canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { mergePackageAwareOverlay, servedViewExpansion, withoutServedRowName } from './protocol-overlay-merge.js';
 import {
@@ -96,7 +97,49 @@ export async function getMetaItems(host: FormReadHost, request: { type: string; 
     // generic read where the list names no package (`readEffectiveFormList`).
     if (canonical.type === 'form') return effectiveFormList(host, canonical, 'served');
     // Inside a form request's reading (`readInFormRequest`), through its scope.
-    return inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
+    const answer = await inFormRequestScope(host).readFlattenedMetaItems(canonical, 'served');
+    // [ADR-0159 D7] A `view` read serves lists only.
+    return canonical.type === 'view' ? servedViewList(answer) : answer;
+}
+
+/**
+ * [ADR-0159 D7] The `view` list a `view` read serves: lists only. A stored
+ * old-shape row is not rewritten and not refused (constraint: the stored seam
+ * stays on STORED_ROWS_NOT_REWRITTEN): its form items are left out of the
+ * served answer, and every reader of stored forms reads them raw
+ * ({@link getViewItemsWithStoredForms}, the stored-row reads of
+ * `protocol-form-reads.ts`). A new envelope; the scoped read it came from is
+ * shared by the request's other readings and is never mutated.
+ */
+function servedViewList<T extends { items: unknown[] }>(answer: T): T {
+    const items = answer.items.filter(isServedViewItem);
+    return items.length === answer.items.length ? answer : { ...answer, items };
+}
+
+/**
+ * [ADR-0159 D7] The body of `ObjectStackProtocolImplementation#getMetaItem`:
+ * the by-name read of any type (`getMetaItem`, `protocol-meta-item-reads.ts`),
+ * and at a `view` name the lists-only answer (`servedViewItemAnswer`), in
+ * every state the read serves. The filter sits here, at the one door every
+ * transport reads through; the read under it stays raw for the readers of
+ * stored forms.
+ */
+export async function getServedMetaItem(host: Parameters<typeof getMetaItem>[0], request: Parameters<typeof getMetaItem>[1]) {
+    // #4432 — CANONICAL TYPE KEY, folded HERE as {@link getMetaItems} folds: the
+    // filter below asks the canonical type, never a spelling of it.
+    const canonical = canonicalizeMetaRequestType(request);
+    const answer = await getMetaItem(host, canonical);
+    return canonical.type === 'view' ? servedViewItemAnswer(answer) : answer;
+}
+
+/**
+ * The body of `ObjectStackProtocolImplementation#getViewItemsWithStoredForms`;
+ * the method's docblock there is its contract.
+ */
+export async function getViewItemsWithStoredForms(host: FormReadHost, request: { type?: string; packageId?: string; previewDrafts?: boolean }) {
+    // Inside a form request's reading (`readInFormRequest`), through its scope:
+    // the same read the served `view` list filters.
+    return inFormRequestScope(host).readFlattenedMetaItems({ ...request, type: 'view' }, 'served');
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItemsForExecution`; the method's docblock there is its contract. */

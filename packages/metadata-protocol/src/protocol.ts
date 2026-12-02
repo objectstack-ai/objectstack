@@ -588,6 +588,8 @@ import {
     getMetaItems,
     getMetaItemsForExecution,
     getMetaItemsPerPackage,
+    getServedMetaItem,
+    getViewItemsWithStoredForms,
     readFlattenedMetaItems,
 } from './protocol-meta-list-reads.js';
 // [#25467 E2 cut 1b] The metadata item reads and the layered reads.
@@ -3050,7 +3052,7 @@ export class ObjectStackProtocolImplementation implements
         return ProtocolDiscoveryAndBasesFacet.getPackagedMappingBase(protocolHost(this), name);
     }
 
-    /** Contract: the shared docblock on {@link getPackagedPageBase}; [ADR-0159 D5] an old-shape base's form is its projection. */
+    /** Contract: the shared docblock on {@link getPackagedPageBase}; [ADR-0159 D7] the base is the package's authored `form` item. */
     getPackagedFormBase(name: string): unknown {
         return ProtocolDiscoveryAndBasesFacet.getPackagedFormBase(protocolHost(this), name);
     }
@@ -3530,6 +3532,23 @@ export class ObjectStackProtocolImplementation implements
     async getMetaItemsPerPackage(request: { type: string; packageId?: string; previewDrafts?: boolean }) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
         return getMetaItemsPerPackage(protocolHost(this), request);
+    }
+
+    /**
+     * [ADR-0159 D7] The `view` list {@link getMetaItems} serves, WITH the form
+     * items of the stored old-shape rows it leaves out: a `view` read serves
+     * lists only since protocol 19, and a stored old-shape row is neither
+     * rewritten nor dropped by a read. A server-only extension, kept for one
+     * reader: **the anonymous form doors' withdrawal judgement**
+     * (`form-routes.ts` in `@objectstack/rest`), which reads every body the
+     * doors honoured (ADR-0159 D6 rule 10, the kept reader) and is never judged
+     * against a narrower layer than this one.
+     *
+     * ⛔ Never call this from a door that serves a caller a document: every
+     * such door serves {@link getMetaItems}.
+     */
+    async getViewItemsWithStoredForms(request: { packageId?: string; previewDrafts?: boolean } = {}) {
+        return getViewItemsWithStoredForms(protocolHost(this), request);
     }
 
     /** Contract: {@link readUnreadableFormBodies} [ADR-0159 D6 rule 7]; a server-only extension the anonymous form doors feature-detect. */
@@ -4145,7 +4164,8 @@ export class ObjectStackProtocolImplementation implements
         userTextLocales?: readonly string[],
     }) {
         // [#25467 E1] The body moved to `protocol-meta-item-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItem(protocolHost(this), request);
+        // [ADR-0159 D7] A `view` read serves lists only, in every state it serves (`getServedMetaItem`).
+        return getServedMetaItem(protocolHost(this), request);
     }
 
     /**
@@ -8291,7 +8311,9 @@ export class ObjectStackProtocolImplementation implements
      * under the copy's name ({@link shippedViewContainerOf}), bound to the
      * same object. The loaders registered that container's views under
      * `<object>.<key>` for that package, so the copy's names are that
-     * package's, and the copy expands to them.
+     * package's, and the copy expands to them. [ADR-0159 D7] So is a copy one
+     * of whose form members is a `form` item the package ships under that
+     * name, bound to the same object.
      */
     private copiesOwnShippedViewContainer(
         type: string,
@@ -8301,6 +8323,7 @@ export class ObjectStackProtocolImplementation implements
     ): boolean {
         // [#25467 cut 33] The body moved to `protocol-registry-view-predicates.ts` (see `RegistryViewPredicatesHost`).
         const host: ThisParameterType<typeof copiesOwnShippedViewContainer> = {
+            lookupArtifactItem: (...a) => this.lookupArtifactItem(...a),
             runtimeViewContainerObject: (...a) => this.runtimeViewContainerObject(...a),
             shippedViewContainerOf: (...a) => this.shippedViewContainerOf(...a),
         };
@@ -8354,6 +8377,10 @@ export class ObjectStackProtocolImplementation implements
      *
      * A container with no name of its own has nothing to expand under, and
      * expands nothing.
+     *
+     * [ADR-0159 D7] One exception: from protocol 19 a stored row is read
+     * under the name its package's form is served under
+     * (`formMembersAPackageShips` in `protocol-view-expansion-names.ts`).
      */
     private expandUnderOwnName(
         type: string,
@@ -8364,6 +8391,7 @@ export class ObjectStackProtocolImplementation implements
         // [#25467 cut 22] The body moved to `protocol-view-expansion-names.ts` (see `ViewExpansionNamesHost`).
         const host: ThisParameterType<typeof expandUnderOwnName> = {
             isShippedByAnotherPackage: (...a) => this.isShippedByAnotherPackage(...a),
+            shippedArtifactsOf: (...a) => this.shippedArtifactsOf(...a),
         };
         return expandUnderOwnName.call(host, type, object, container, ownPackageId);
     }
