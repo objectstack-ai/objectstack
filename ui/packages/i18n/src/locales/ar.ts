@@ -2836,6 +2836,7 @@ const ar = {
       cancel: "إلغاء",
       continue: "متابعة",
       showList: "عرض القائمة",
+      accountMenuItem: "الإعداد الأولي",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "البيانات الأساسية للمؤسسة",

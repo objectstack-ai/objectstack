@@ -2558,6 +2558,7 @@ const ja = {
       cancel: "キャンセル",
       continue: "続ける",
       showList: "リストを表示",
+      accountMenuItem: "初期設定",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "組織の基本情報",

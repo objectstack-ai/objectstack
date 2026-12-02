@@ -16,6 +16,11 @@
  *   under the list hides the pill and Home's card. On a desktop app page this
  *   is the checklist's only place: nothing is drawn above the Setup app's
  *   first page (objectstack#39042).
+ * - `dialog`: reopened from the account menu's 「Initial setup」 item once the
+ *   pill has stood aside, every row done or the checklist hidden on this device
+ *   (objectstack#39042). The full list, done rows shown, for looking back; the
+ *   dialog's own X closes it, and it offers no hide action, since the pill is
+ *   already gone.
  * - `top` and `afterApps`: Home's checklist slot (app-shell's `HomePage`): on a
  *   desktop that is the no-apps empty state, on a phone the card after the apps
  *   (`afterApps`, which starts folded to one line, objectstack#34596). Both
@@ -401,7 +406,7 @@ function OrganizationBasicsEditor({
 }
 
 /** Where the checklist is drawn; see the module doc. */
-export type FirstRunChecklistPlacement = 'top' | 'afterApps' | 'popover';
+export type FirstRunChecklistPlacement = 'top' | 'afterApps' | 'popover' | 'dialog';
 
 /**
  * One row as the checklist draws it: the full row (`node`), and what the
@@ -419,7 +424,7 @@ export function FirstRunChecklist({
   onClose,
 }: {
   placement?: FirstRunChecklistPlacement;
-  /** The popover's: called when the checklist is hidden from inside it. */
+  /** The popover's and the dialog's: called when the checklist is hidden or closed from inside it. */
   onClose?: () => void;
 } = {}) {
   const { t, language } = useObjectTranslation();
@@ -428,8 +433,9 @@ export function FirstRunChecklist({
   const aiLabels = useSettingsLabel(AI_NAMESPACE);
 
   const [editing, setEditing] = useState(false);
-  // Whether the rows that are done are drawn: folded on every visit.
-  const [showDone, setShowDone] = useState(false);
+  // Whether the rows that are done are drawn: folded on every visit, except in
+  // the dialog, which is opened to look back at them.
+  const [showDone, setShowDone] = useState(placement === 'dialog');
   // A phone's card starts folded to one line.
   const [unfolded, setUnfolded] = useState(false);
 
@@ -612,8 +618,9 @@ export function FirstRunChecklist({
   // In the popover the X only closes it, as a popover's X does; hiding there
   // is its own labelled action under the list, so a press meant to close the
   // popover never hides the pill for good.
+  // The dialog brings its own X.
   const dismissButton =
-    placement === 'popover' ? (
+    placement === 'dialog' ? null : placement === 'popover' ? (
       <button
         type="button"
         onClick={() => onClose?.()}
@@ -736,10 +743,11 @@ export function FirstRunChecklist({
   }
 
   const popover = placement === 'popover';
+  const dialog = placement === 'dialog';
   const card = (
     <section
       className={cn(
-        popover ? 'px-4 pt-3 pb-1' : 'rounded-xl border border-border bg-card px-5 pt-4 pb-1',
+        popover || dialog ? 'px-4 pt-3 pb-1' : 'rounded-xl border border-border bg-card px-5 pt-4 pb-1',
         placement === 'top' && 'mx-auto max-w-[1120px]',
       )}
       data-testid="first-run-checklist"
@@ -747,7 +755,7 @@ export function FirstRunChecklist({
       data-folded={foldable ? 'false' : undefined}
       aria-labelledby="first-run-checklist-title"
     >
-      <div className="flex items-start justify-between gap-4">
+      <div className={cn('flex items-start justify-between gap-4', dialog && 'pr-8')}>
         <div className="min-w-0">
           <h2 id="first-run-checklist-title" className="text-base font-medium tracking-tight">
             {t('console.firstRunChecklist.title')}
@@ -814,7 +822,7 @@ export function FirstRunChecklist({
     </section>
   );
 
-  // In the content column (a phone's placement) and in the popover the host
-  // gives the width and the gutters; above a page the card brings its own.
-  return placement === 'afterApps' || popover ? card : <div className="px-4 pt-4 sm:px-6 lg:px-8">{card}</div>;
+  // In the content column (a phone's placement), the popover and the dialog the
+  // host gives the width and the gutters; above a page the card brings its own.
+  return placement === 'afterApps' || popover || dialog ? card : <div className="px-4 pt-4 sm:px-6 lg:px-8">{card}</div>;
 }

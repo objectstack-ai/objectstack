@@ -11,13 +11,13 @@
 
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { Route, useParams, useLocation, Navigate } from 'react-router-dom';
-import { DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
+import { AccountMenuSlotProvider, DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
 import { AdapterCtx } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, releaseMePermissionsRequest, startMePermissionsRequest, usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import type { DataSource } from '@object-ui/types';
 import { LocalizationFetchProvider } from './LocalizationFetchProvider';
-import { FirstRunChecklistPill } from './pages/settings/FirstRunChecklistPill';
+import { FirstRunChecklistLookBack, FirstRunChecklistMenuItem, FirstRunChecklistPill } from './pages/settings/FirstRunChecklistPill';
 import { FirstRunChecklistProvider } from './pages/settings/firstRunChecklistState';
 import { InAppFormRoute } from './components/InternalFormRoute';
 import { APPROVAL_ACTION_OBJECT, APPROVAL_REQUEST_OBJECT, routeApprovalRecordReads } from './services/approvalRequestsDataSource';
@@ -454,6 +454,16 @@ function sidebarFooterPill(where: SidebarFooterSlotPlace) {
 }
 
 /**
+ * objectstack#39042 — the way back once the pill has stood aside: an
+ * administrator's 「Initial setup」 item in the account menu, reopening the
+ * full checklist in a dialog (`FirstRunChecklistLookBack`, mounted beside the
+ * pill's slot, holds it outside the menu).
+ */
+function accountMenuEntries() {
+  return <FirstRunChecklistMenuItem />;
+}
+
+/**
  * The console's ONE `/auth/me/permissions` source, shared by Home and every app
  * (objectui#12700).
  *
@@ -510,10 +520,15 @@ export function ConsolePermissionsScope({ children }: { children: ReactNode }) {
           every app, so this common ancestor holds it, beside the answer above. */}
       <LauncherAppsProvider endpoint={`${serverUrl}/api/v1/me/apps`} fetcher={authFetch}>
         {/* objectstack#36739 — the first-run checklist's reads, made once for
-            every place it is drawn (the sidebar pill, Home), so moving
-            between apps asks nothing again. */}
+            every place it is drawn (the sidebar pill, the account menu's
+            look-back dialog, Home), so moving between apps asks nothing
+            again. */}
         <FirstRunChecklistProvider>
-          <SidebarFooterSlotProvider value={sidebarFooterPill}>{children}</SidebarFooterSlotProvider>
+          <FirstRunChecklistLookBack>
+            <AccountMenuSlotProvider value={accountMenuEntries}>
+              <SidebarFooterSlotProvider value={sidebarFooterPill}>{children}</SidebarFooterSlotProvider>
+            </AccountMenuSlotProvider>
+          </FirstRunChecklistLookBack>
         </FirstRunChecklistProvider>
       </LauncherAppsProvider>
     </MePermissionsProvider>

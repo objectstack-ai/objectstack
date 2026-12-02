@@ -20,13 +20,27 @@
  *   accessible name and tooltip. On a phone, which has no
  *   resident sidebar, it sits after the app's menu on the app's home page.
  *
+ * Once it has stood aside, the account menu carries the way back
+ * (objectstack#39042): <FirstRunChecklistMenuItem>, drawn into app-shell's
+ * `AccountMenuSlotProvider`, reopens the full list in a dialog that
+ * <FirstRunChecklistLookBack> holds outside the menu.
+ *
  * @module
  */
 
-import { useState } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { ListChecks } from 'lucide-react';
-import { Popover, PopoverContent, PopoverTrigger, cn } from '@object-ui/components';
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DropdownMenuItem,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  cn,
+} from '@object-ui/components';
 import type { SidebarFooterSlotPlace } from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { FirstRunChecklist } from './FirstRunChecklist';
@@ -101,5 +115,60 @@ export function FirstRunChecklistPill({ where }: { where: SidebarFooterSlotPlace
         </PopoverContent>
       </Popover>
     </div>
+  );
+}
+
+/**
+ * Opens the look-back dialog; `null` where no <FirstRunChecklistLookBack> is
+ * mounted.
+ */
+const LookBackContext = createContext<(() => void) | null>(null);
+
+/**
+ * Holds the dialog the account menu's 「Initial setup」 item opens: outside the
+ * menu, which closes as the item is chosen. Like the pill's popover, the
+ * dialog is open on the page it was opened on, so a row's link that opens
+ * another page closes it, and coming Back does not open it again.
+ */
+export function FirstRunChecklistLookBack({ children }: { children: ReactNode }) {
+  const { t } = useObjectTranslation();
+  const location = useLocation();
+  const here = `${location.pathname}${location.search}`;
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  if (openOn !== null && openOn !== here) setOpenOn(null);
+  const open = openOn === here;
+  return (
+    <LookBackContext.Provider value={() => setOpenOn(here)}>
+      {children}
+      <Dialog open={open} onOpenChange={(next) => setOpenOn(next ? here : null)}>
+        <DialogContent
+          className="max-h-[min(40rem,calc(100dvh-2rem))] w-[min(32rem,calc(100vw-1rem))] max-w-none gap-0 overflow-y-auto p-0"
+          aria-describedby={undefined}
+          data-testid="first-run-checklist-dialog"
+        >
+          <DialogTitle className="sr-only">{t('console.firstRunChecklist.accountMenuItem')}</DialogTitle>
+          {open ? <FirstRunChecklist placement="dialog" onClose={() => setOpenOn(null)} /> : null}
+        </DialogContent>
+      </Dialog>
+    </LookBackContext.Provider>
+  );
+}
+
+/**
+ * 「Initial setup」 in the account menu, for the administrator the checklist is
+ * for, once the sidebar's entry has stood aside: every row done, or the
+ * checklist hidden on this device. While the entry is shown it is the way in,
+ * and the menu carries nothing.
+ */
+export function FirstRunChecklistMenuItem() {
+  const { t } = useObjectTranslation();
+  const data = useFirstRunChecklist();
+  const openLookBack = useContext(LookBackContext);
+  if (!data || !openLookBack || !(data.dismissed || data.completion.allDone)) return null;
+  return (
+    <DropdownMenuItem onSelect={openLookBack} className="cursor-pointer" data-testid="first-run-checklist-menu-item">
+      <ListChecks className="mr-2 h-4 w-4" aria-hidden />
+      {t('console.firstRunChecklist.accountMenuItem')}
+    </DropdownMenuItem>
   );
 }

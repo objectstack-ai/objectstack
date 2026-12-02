@@ -93,6 +93,10 @@ export {
   type SidebarFooterSlotPlace,
 } from './layout/sidebarFooterSlot.js';
 
+// objectstack#39042 — what a host adds to the account menu (the console's
+// 「Initial setup」 item, which reopens the first-run checklist).
+export { AccountMenuSlotProvider, type AccountMenuSlot } from './layout/AccountMenu.js';
+
 // objectstack#37150 — the shell sidebar's place for an app's docs navigation,
 // drawn by the console's docs pages (the provider and the target are the
 // shell's side, mounted by `ConsoleLayout` and `UnifiedSidebar`); and the page

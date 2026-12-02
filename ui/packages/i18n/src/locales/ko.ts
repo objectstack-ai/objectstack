@@ -2556,6 +2556,7 @@ const ko = {
       cancel: "취소",
       continue: "계속",
       showList: "목록 보기",
+      accountMenuItem: "초기 설정",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "조직 기본 정보",

@@ -2556,6 +2556,7 @@ const de = {
       cancel: "Abbrechen",
       continue: "Fortsetzen",
       showList: "Liste anzeigen",
+      accountMenuItem: "Ersteinrichtung",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "Grunddaten der Organisation",

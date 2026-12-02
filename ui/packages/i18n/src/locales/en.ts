@@ -2918,6 +2918,8 @@ const en = {
       // The folded card's way back in, on a phone (objectstack#34596).
       continue: 'Continue',
       showList: 'Show list',
+      // objectstack#39042 — the account menu's item that reopens the checklist once the pill has stood aside.
+      accountMenuItem: 'Initial setup',
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: 'Organization basics',
