@@ -50,6 +50,7 @@ import { REST_ROUTE_LEDGER } from '../../rest/src/rest-route-ledger';
 import { STORAGE_ROUTE_LEDGER } from '../../services/service-storage/src/storage-route-ledger';
 import { I18N_ROUTE_LEDGER } from '../../services/service-i18n/src/i18n-route-ledger';
 import { AUTH_ROUTE_LEDGER } from '../../plugins/plugin-auth/src/auth-route-ledger';
+import { COMMENT_ROUTE_LEDGER } from '../../plugins/plugin-audit/src/comment-route-ledger';
 
 const BASE = 'http://localhost:9';
 
@@ -119,6 +120,10 @@ const PATTERNS: Pattern[] = [
   ...STORAGE_ROUTE_LEDGER.map((r) => r.route).flatMap((r) => compile(r, '', 'storage')),
   ...I18N_ROUTE_LEDGER.map((r) => r.route).flatMap((r) => compile(r, '', 'i18n')),
   ...AUTH_ROUTE_LEDGER.map((r) => r.route).flatMap((r) => compile(r, '', 'auth')),
+  // The comment registrar's own mount (plugin-audit, self-hosted only): the
+  // threads read is SDK surface (`comments.queryThreads`), so the URL that
+  // method builds is matched against the ledger of the registrar that mounts it.
+  ...COMMENT_ROUTE_LEDGER.map((r) => r.route).flatMap((r) => compile(r, '', 'comments')),
 ]
   // Exact rows before wildcard families, so a URL that a real route covers is
   // never CREDITED to a `**` prefix claim that happens to sit earlier in the
@@ -479,5 +484,32 @@ describe('client URL conformance ↔ the union of all four route ledgers (#3642)
       'methods matched only by a wildcard `**` family — weaker evidence than an exact ' +
         `route, and demonstrably able to be wrong (#3718). Enumerate the family instead:\n${wildcardOnly.join('\n')}`,
     ).toBe(0);
+  });
+});
+
+describe('the comment registrar ledger ↔ @objectstack/client', () => {
+  it('every comment ledger row naming a client method resolves to a real function', () => {
+    const client = new ObjectStackClient({ baseUrl: BASE });
+    const broken = COMMENT_ROUTE_LEDGER.filter((e) => e.client != null)
+      .filter((e) => typeof e.client!.split('.').reduce<unknown>((o, k) => (o == null ? o : (o as Record<string, unknown>)[k]), client) !== 'function')
+      .map((e) => `${e.route} → client.${e.client}`);
+    expect(broken).toEqual([]);
+    expect(COMMENT_ROUTE_LEDGER.filter((e) => e.disposition === 'sdk').map((e) => e.client)).toEqual(['comments.queryThreads']);
+  });
+
+  it('comments.queryThreads POSTs the request as the JSON body to the threads read, and resolves the answer\'s data', async () => {
+    const data = { threads: [], nextCursor: null };
+    const calls: Array<{ verb: string; url: string; body: unknown }> = [];
+    const client = new ObjectStackClient({
+      baseUrl: BASE,
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ verb: (init?.method ?? 'GET').toUpperCase(), url: String(input), body: init?.body });
+        return makeResponse({ success: true, data });
+      },
+    });
+    const request = { object: 'account', filter: [['status', '=', 'open']], showResolved: true, limit: 10, cursor: 'c' };
+    await expect(client.comments.queryThreads(request)).resolves.toEqual(data);
+    expect(calls.map((c) => `${c.verb} ${c.url}`)).toEqual([`POST ${BASE}/api/v1/comments/threads/query`]);
+    expect(JSON.parse(String(calls[0].body))).toEqual(request);
   });
 });
