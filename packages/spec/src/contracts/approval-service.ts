@@ -773,6 +773,121 @@ export interface ApprovalDecisionInput {
   outputs?: Record<string, unknown>;
 }
 
+/**
+ * The verbs a decision admission is asked about
+ * ({@link ApprovalDecisionAdmission}): the approver's verdicts that finalise a
+ * request (or, for `approve` under a co-sign behaviour, count toward it) and
+ * move the owning flow — an `approve`, a `reject`, and an ADR-0044 send-back
+ * (`revise`). Spelled as the {@link ApprovalActionKind} each one records.
+ */
+export type ApprovalDecisionVerb = Extract<ApprovalActionKind, 'approve' | 'reject' | 'revise'>;
+
+/**
+ * What a decision admission check is asked
+ * ({@link ApprovalDecisionAdmission.check}): one decision, before the approvals
+ * service records any of it. Every fact is read off the pending request as
+ * stored and off the decider's context — nothing here is the caller's claim.
+ */
+export interface ApprovalDecisionAdmissionInput {
+  /** The pending request the decision is about. */
+  requestId: string;
+  /** The name of the flow the request's approval step belongs to — the name the admission was registered under. */
+  flow: string;
+  /** The package the request's flow is filed under, or `null` for a flow no package holds. */
+  packageId: string | null;
+  /** The approval step (flow node id) the request was opened on. */
+  nodeId: string | null;
+  /** The suspended flow run the decision would resume. */
+  runId: string | null;
+  /** The object and record the request is about. */
+  object: string;
+  recordId: string;
+  /** The request's organization, or `null` for none. */
+  organizationId: string | null;
+  /** Who submitted the request, or `null` when its run named no user. */
+  submitterId: string | null;
+  /** The decision about to be recorded. */
+  decision: ApprovalDecisionVerb;
+  /**
+   * The person the decision would be recorded against — the user the
+   * context vouches for, the value written to `sys_approval_action.actor_id`
+   * — or `null` for a machine decider (the SLA sweep's auto-decision).
+   */
+  actorId: string | null;
+  /**
+   * `true` when the decider holds no slot on the request and is admitted only
+   * by the administrator override — the fact `sys_approval_action.via_override`
+   * records. Always `false` for a send-back, which the override does not reach.
+   */
+  viaOverride: boolean;
+  /** The decision's comment, when the decider wrote one. */
+  comment?: string;
+  /** The decider's resolved execution context. */
+  context: ExecutionContext;
+}
+
+/**
+ * A decision admission check's refusal ({@link ApprovalDecisionAdmission.check}).
+ * The decision is answered `403 FORBIDDEN`, nothing is recorded and the
+ * request stays pending.
+ */
+export interface ApprovalDecisionRefusal {
+  /**
+   * What the decider is told, in their language: carried on the refusal as
+   * its `userMessage` (`ApiErrorSchema.userMessage`). A blank or non-string
+   * value is no marking — the decision is still refused, without one.
+   */
+  userMessage: string;
+  /**
+   * The rule that refused, in English, for the refusal's `error` text and the
+   * operator's log. Defaults to {@link userMessage}.
+   */
+  message?: string;
+}
+
+/**
+ * **A declared check the service that owns an approval step runs before a
+ * decision on it is recorded** (ruling record 7344644972, option A).
+ *
+ * The approvals service records a decision — the audit row, the request's
+ * terminal status, the approver index, the status mirror — and only then
+ * resumes the owning flow. A rule the owning flow enforces in a node after
+ * the approval therefore met a decision already recorded: it could only fail
+ * the resume, which answered `500 RESUME_FAILED`, left the request reading
+ * decided and told the submitter nothing. A service that owns such a rule
+ * registers it here instead, keyed by the flow's name, and every decision on
+ * an approval step of that flow is asked of it first.
+ *
+ * - **When it runs:** on every decision verb ({@link ApprovalDecisionVerb}),
+ *   through every door that decides (the REST routes, the action door, the
+ *   action link, the SLA sweep's auto-decision), for a slot holder and for
+ *   the administrator override alike — after the service's own refusals and
+ *   before the first write.
+ * - **Refusal:** {@link check} answers an {@link ApprovalDecisionRefusal}. The
+ *   decision answers `403 FORBIDDEN` with its `userMessage`; nothing is
+ *   recorded, the request stays pending, its approvers and the approver index
+ *   are unchanged, the run stays parked and no one is notified.
+ * - **Admission:** {@link check} answers `undefined` (or `null`).
+ * - **Failure:** a check that throws fails closed. Its throw reaches the
+ *   caller as thrown — a throw declaring its own `status` and `code` answers
+ *   them, any other a 5xx — and nothing is recorded.
+ * - **Sync or async:** {@link check} may return its answer or a promise of it.
+ */
+export interface ApprovalDecisionAdmission {
+  /**
+   * The flow whose approval steps this check guards — its `name`, as the
+   * owning service registered it. Every request opened by an approval node
+   * of a flow so named is asked; the check reads
+   * {@link ApprovalDecisionAdmissionInput.packageId} and
+   * {@link ApprovalDecisionAdmissionInput.nodeId} to narrow further.
+   */
+  flow: string;
+  /** Judge one decision: a refusal, or `undefined` to admit it. */
+  check(
+    input: ApprovalDecisionAdmissionInput,
+  ): ApprovalDecisionRefusal | undefined | null | Promise<ApprovalDecisionRefusal | undefined | null>;
+}
+
 /** Input for recalling (withdrawing) an undecided request. */
 export interface ApprovalRecallInput {
   /**
@@ -1262,6 +1377,22 @@ export interface IApprovalService {
    * comment optional.
    */
   decide(requestId: string, input: ApprovalDecisionInput, context: ExecutionContext): Promise<ApprovalDecisionResult>;
+
+  /**
+   * Attach a decision admission ({@link ApprovalDecisionAdmission}): the check
+   * the service that owns an approval step's flow runs before any decision on
+   * that step is recorded — {@link decide} and {@link sendBack} alike.
+   *
+   * One owner per flow: registering a second admission for a flow name that
+   * already holds one throws, and nothing is replaced. Returns the function
+   * that removes this registration.
+   *
+   * **Optional, and its absence is loud:** an implementation without it still
+   * satisfies this contract, so a service whose rule must hold probes for
+   * presence and refuses to start its flow without it — never assumes the
+   * check ran.
+   */
+  registerDecisionAdmission?(admission: ApprovalDecisionAdmission): () => void;
 
   /**
    * Withdraw a request that has not been decided. Finalises it as `recalled`
