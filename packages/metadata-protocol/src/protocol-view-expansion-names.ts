@@ -140,13 +140,15 @@ export function expandUnderOwnName(
  * served under. The item carries no package, as its row carries none, so a
  * row whose package cannot be told apart is read at every package that ships
  * the name, and reads closed at each. Every list, and every form member no
- * package ships, keeps the name it had.
+ * package ships, keeps the name it had; so does every member of a container
+ * filed under another key than the loaders file one under (#21334).
  */
 function formMembersAPackageShips(
     this: Pick<ViewExpansionNamesHost, 'shippedArtifactsOf'>,
     object: string,
     container: Record<string, any>,
 ): Array<Record<string, unknown> | undefined> {
+    if (container.name !== object) return [];
     const members = expandViewContainer(object, container).filter((member) => member.viewKind === 'form');
     if (members.length === 0) return [];
     return members.map((member) => {
