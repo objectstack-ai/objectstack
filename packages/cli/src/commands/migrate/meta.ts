@@ -21,6 +21,7 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@objectstack/spec/system';
 import { loadConfig } from '../../utils/config.js';
+import { printNoneProvenAbsent, printUnansweredRelevance } from './meta-relevance.js';
 import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
 import {
   printHeader,
@@ -1183,7 +1184,12 @@ function absentKeysText(t: MigrationTodo): string {
  */
 function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
   const count = result.absentTodos.length;
-  if (count === 0) return;
+  // Zero is a count too: printed whenever a crossed entry asks, with
+  // why a question stayed open (`meta-relevance.ts`).
+  if (count === 0) {
+    printNoneProvenAbsent(result);
+    return;
+  }
   if (!all) {
     console.log(
       chalk.dim(
@@ -1197,6 +1203,7 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
         + '(Studio, the metadata API) is not read here.',
       ),
     );
+    printUnansweredRelevance(result);
     console.log('');
     return;
   }
@@ -1205,6 +1212,7 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
     printNotice(t);
     console.log(chalk.dim(`        absent: nothing is declared under ${absentKeysText(t)}`));
   }
+  printUnansweredRelevance(result);
   console.log('');
 }
 

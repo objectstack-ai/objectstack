@@ -64,6 +64,7 @@ import {
 } from '@objectstack/spec/migrations';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { printMigrationReport, type MigrationReport } from './meta.js';
+import { NONE_PROVEN_ABSENT_LINE } from './meta-relevance.js';
 // The packages the command reaches through dynamic imports, loaded at module top so the
 // first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
 import '@objectstack/cloud-connection';
@@ -613,9 +614,11 @@ describe('the notices proven absent leave ③ for one counting line, and --all l
     for (const t of result.absentTodos) expect(t.relevantWhen, `${t.id} carries relevantWhen`).toBeDefined();
   });
 
-  it('prints no ④ at all when the chain proved nothing absent', () => {
+  it('prints only the zero count as ④ when the chain proved nothing absent', () => {
     const { lines } = run(FINDINGS_STACK, MIGRATION_SUPPORT_FLOOR, TERMINUS, (r) => ({ ...r, absentTodos: [] }));
     expect(lines.filter((l) => ABSENT_COUNT_RE.test(l) || ABSENT_SCOPE_RE.test(l) || ABSENT_HEADER_RE.test(l))).toEqual([]);
+    // The count is printed at zero too (`meta.relevance-count.test.ts` pins its conditions).
+    expect(lines.filter((l) => l === NONE_PROVEN_ABSENT_LINE)).toHaveLength(1);
   });
 
   it('a run whose only notices are proven absent still counts them and still writes --out', () => {
