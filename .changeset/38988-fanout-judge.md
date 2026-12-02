@@ -14,9 +14,10 @@ The maintainer ruled that when the run ends, an approval step on another branch 
 How a branch is read as unfinished:
 
 - The judge reads the flow's out-edges that run together, and the steps the run logged by its end. It follows each branch of a fan-out past the nodes it had already logged, to the first node it had not reached. A branch counts where a step can still follow that node.
-- A node that routes by its decision (an approval's `approve` and `reject` edges) runs one label's edges. A group of edges counts as taken only where the run logged a target that no other label of the node names. So the branch a decision did not take is not read as open, even where two labels share a target.
+- An approval step's branch is the one its request's decision took (`approve`, `reject` or `revise`), so the branch a decision did not take is not read as open, even where two labels share a target. For another node that routes by a label, the judge reads which targets the run logged. Where that cannot tell the labels apart, every branch counts, which errs toward putting the record back.
+- On a branch, a target of a conditional or default edge counts as decided only once the run logged a step for it, or a `skipped` step that passed it over. Otherwise it is undecided or still running, and counts as unfinished.
 - A step logged as `skipped` (a gate that did not open) does not count as the node having run.
 
-A run refused after the approval's latest request was rejected keeps `rejected`, even with another branch still open. The ruling concerns a record marked approved with an approver missing, and a rejection is an approver's decision.
+A run that ends `refused` after the approval's latest request was rejected keeps `rejected`, even with another branch still open. The ruling concerns a record marked approved with an approver missing, and a rejection is an approver's decision. This applies to a refused run only. A run that failed, was cancelled or timed out was already put back before this change when it stopped between two steps, whatever the latest decision, and it still is.
 
 A failure another branch logged after the run ended is also no longer read as a failure the flow went on from. The outcome was abandoned before as well; the timeline now names the branch that was still open instead.
