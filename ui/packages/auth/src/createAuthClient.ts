@@ -1350,10 +1350,13 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       return asAuthInvitation(data, 'inviteMember');
     },
 
-    async removeMember(removeData: { organizationId: string; memberIdOrUserId: string }): Promise<void> {
-      const { error } = await (betterAuth as any).organization.removeMember({
+    async removeMember(removeData: { organizationId: string; memberIdOrEmail: string }): Promise<void> {
+      // Typed against better-auth's own `organization.removeMember` (no `as any`):
+      // its remove-member endpoint reads `memberIdOrEmail`, so the compiler now
+      // refuses any other spelling of the key at this call site.
+      const { error } = await betterAuth.organization.removeMember({
         organizationId: removeData.organizationId,
-        memberIdOrUserId: removeData.memberIdOrUserId,
+        memberIdOrEmail: removeData.memberIdOrEmail,
       });
       if (error) throw toAuthError(error, 'Failed to remove member');
     },
