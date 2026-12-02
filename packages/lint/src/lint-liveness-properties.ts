@@ -593,6 +593,16 @@ const TYPE_COLLECTIONS: Array<{ type: string; key: string }> = [
   // reads them. A flat collection whose top-level keys are the ledger's props,
   // so the flat walk below is the right shape for it.
   { type: 'report', key: 'reports' },
+  // `form` (ADR-0159) was governed — `form.json`, seven `dead` rows — and walked
+  // by nobody: the silent-ledger shape the comment above names. Its shape was
+  // read before the row was added, not assumed: a `FormSchema` item carries
+  // `name` / `object` / `label`, then a form view's body spread at its TOP
+  // level (`formItemBodyShape()`; no `config` wrapper, ruled question 5), and
+  // every warned row in `form.json` is one of those top-level keys. So the flat
+  // walk is the right shape, unlike `translation` above. All seven rows are
+  // tombstones today, so a parsed stack never carries one; an unparsed one is
+  // graded dead, the same posture as the dashboard's `refreshInterval`.
+  { type: 'form', key: 'forms' },
 ];
 
 /**
