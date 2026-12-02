@@ -818,6 +818,39 @@ const PINS: { readonly [C in ExpressionRefusalCode]: readonly [Pin<C>, ...Pin<C>
         'first with `date(…)`, which reads null where the text is not a date. To compare the texts on ' +
         'purpose, write the date side as `string(…)`.',
     },
+    // [#38959 item 4, L2 S1] The params are the ordering's own in a mixed
+    // source: the Timestamp typing faults first on the concatenation (`+`),
+    // yet the operator, operands and counterpart named are the `<`'s.
+    {
+      produce: () =>
+        onlyWarning('predicate', "'Due: ' + record.due == 'x' && record.due < record.name", {
+          scope: 'record', fieldTypes: { due: 'date', name: 'text' },
+        }),
+      params: { operands: 'google.protobuf.Timestamp < string', operator: '<', reference: 'record.name' },
+      message:
+        'date ordered against text `google.protobuf.Timestamp < string` — `<` orders a date field against ' +
+        '`record.name`, which holds text. The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as ' +
+        'its ISO-8601 instant), so this comparison evaluates as a text comparison and does not fault: it answers ' +
+        'which text sorts first, character by character, not which date is later. To compare dates, parse the text ' +
+        'first with `date(record.name)`, which reads null where the text is not a date. To compare the texts on ' +
+        'purpose, write the date side as `string(…)`.',
+    },
+    // [L2 S1] A text field read elsewhere in the source is not the
+    // counterpart: `isoDate(today())` is computed text, so no reference.
+    {
+      produce: () =>
+        onlyError('predicate', "record.name == 'a' && record.due > isoDate(today())", {
+          scope: 'record', fieldTypes: { due: 'date', name: 'text' }, faultOutcome: 'fail-closed',
+        }),
+      params: { operands: 'google.protobuf.Timestamp > string', operator: '>' },
+      message:
+        'date ordered against text `google.protobuf.Timestamp > string` — `>` orders a date field against ' +
+        'a text value. The runtime holds a date field as its text (`YYYY-MM-DD`; a datetime as ' +
+        'its ISO-8601 instant), so this comparison evaluates as a text comparison and does not fault: it answers ' +
+        'which text sorts first, character by character, not which date is later. To compare dates, parse the text ' +
+        'first with `date(…)`, which reads null where the text is not a date. To compare the texts on ' +
+        'purpose, write the date side as `string(…)`.',
+    },
   ],
   'field-near-miss': [
     {

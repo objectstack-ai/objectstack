@@ -321,10 +321,18 @@ export interface ExpressionRefusalParams {
    * formula field, a flow condition with no declared outcome or an unproven
    * bare name, and an ERROR at a site that declares its fault outcome (a
    * fail-closed site, an advisory rule, a record-triggered flow, a sweep of
-   * its object). `operands` are the CEL operand types as the Timestamp typing
-   * reports them (`google.protobuf.Timestamp > string`), and `reference` is
-   * the text counterpart as written, when it is a field read. Served under the
-   * `type-mismatch*` codes until this code gave the sentence its own name.
+   * its object). Every param is that comparison's own, wherever else the
+   * source faults the Timestamp typing first (`'Due: ' + record.due_date ==
+   * 'x' && record.due_date < record.title` names `<`): `operator` is its
+   * operator — an ordering wherever the source holds one, else the `==` / `!=`
+   * the #32595 walk also keeps; `operands` are its operand types as the
+   * Timestamp typing spells them (`google.protobuf.Timestamp > string`); and
+   * `reference` is its text counterpart as written, present only where that
+   * counterpart is a text field read (`record.title`, an index read by its
+   * member spelling, a bare `title` in a flow condition) — absent for computed
+   * text (`isoDate(today())`), whatever other text field the source reads.
+   * Served under the `type-mismatch*` codes until this code gave the sentence
+   * its own name.
    */
   'date-text-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
   /**

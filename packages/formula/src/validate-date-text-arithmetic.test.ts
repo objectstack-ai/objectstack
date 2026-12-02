@@ -1177,6 +1177,25 @@ describe('a date ordered against a text field is served under its own code, with
     }
   });
 
+  it.each(SITES)('at %s the params and sentence are the ordering\'s own in a mixed source (L2 S1)', (_site, hint, grade) => {
+    // The Timestamp typing faults first on the concatenation (`+`); the ordering is the `<`.
+    const concat = "'Due: ' + record.due_date == 'x' && record.due_date < record.title";
+    expect(graded(concat, hint), concat).toEqual([`${grade}:date-text-ordering`]);
+    const a = only(concat, hint);
+    expect(a.params).toEqual({ operands: 'google.protobuf.Timestamp < string', operator: '<', reference: 'record.title' });
+    expect(a.message).toMatch(/^date ordered against text `google\.protobuf\.Timestamp < string` — `<` orders a date field against `record\.title`, /);
+    expect(a.message).toContain('`date(record.title)`');
+    // A text field read elsewhere is not the counterpart: `isoDate(today())` is.
+    const computed = "record.title == 'a' && record.due_date > isoDate(today())";
+    expect(graded(computed, hint), computed).toEqual([`${grade}:date-text-ordering`]);
+    const b = only(computed, hint);
+    expect(b.params).toEqual({ operands: 'google.protobuf.Timestamp > string', operator: '>' });
+    expect(b.message).toContain('`>` orders a date field against a text value.');
+    expect(b.message).not.toContain('record.title');
+    expect(run(concat), concat).toEqual({ ok: true, value: expect.any(Boolean) });
+    expect(run(computed), computed).toEqual({ ok: true, value: expect.any(Boolean) });
+  });
+
   it.each(SITES)('at %s a date-text fault in the same source is the finding, never the ordering sentence', (_site, hint) => {
     const source = "record.due_date > record.title && record.due_date - record.borrow_date > duration('1h')";
     const [got] = graded(source, hint);

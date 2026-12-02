@@ -684,15 +684,24 @@ function typeSoundnessIssue(
     // `type-mismatch*` sentence, which says the expression faults: the run
     // holds the date field as its text and answers the comparison as a text
     // comparison. One sentence at every site, so one code.
-    const counterpart = ref ? `${ref}, which holds text` : 'a text value';
-    const parse = reference !== undefined ? `\`date(${reference})\`` : '`date(…)`';
+    // Its params and sentence are the kept comparison's own, never the
+    // Timestamp typing's first fault: in a mixed source that may sit elsewhere
+    // (`'Due: ' + record.due_date == 'x' && record.due_date < record.title`
+    // faults first on `+`), and the field it names need not be the counterpart
+    // (`record.title == 'a' && record.due_date > isoDate(today())`).
+    const kept = mismatch.ordering ?? {};
+    const operator = kept.operator ?? mismatch.operator;
+    const operands = kept.operands ?? mismatch.operands;
+    const counterpartRef = kept.counterpart;
+    const counterpart = counterpartRef !== undefined ? `\`${counterpartRef}\`, which holds text` : 'a text value';
+    const parse = counterpartRef !== undefined ? `\`date(${counterpartRef})\`` : '`date(…)`';
     return dateTextOver({
       severity: outcome !== undefined ? 'error' : 'warning',
       issue: refusal(
         'date-text-ordering',
-        { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) },
+        { operands, operator, ...(counterpartRef !== undefined ? { reference: counterpartRef } : {}) },
         source,
-        `date ordered against text \`${mismatch.operands}\` — \`${mismatch.operator}\` orders a date field against ` +
+        `date ordered against text \`${operands}\` — \`${operator}\` orders a date field against ` +
           `${counterpart}. The runtime holds a date field as its text (\`YYYY-MM-DD\`; a datetime as its ISO-8601 ` +
           `instant), so this comparison evaluates as a text comparison and does not fault: it answers which text ` +
           `sorts first, character by character, not which date is later. To compare dates, parse the text first ` +
