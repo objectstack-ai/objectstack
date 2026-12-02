@@ -60,7 +60,10 @@ const foldAtWarn = (contributions: Contribution[]) => {
     } finally {
       console.warn = ow;
     }
-    return { warns, nav: app.navigation ?? [] };
+    // A snapshot: the fold pushes contributed items by reference, so a group
+    // that arrived by contribution is the registered object itself, and a
+    // second read appends into it again. Not this card's to judge.
+    return { warns, nav: structuredClone(app.navigation ?? []) };
   };
   return { first: read(), second: read(), registry };
 };
