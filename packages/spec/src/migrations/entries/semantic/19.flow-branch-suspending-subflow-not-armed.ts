@@ -28,7 +28,9 @@ export const entry: SemanticMigration = {
     + 'siblings, with no unconditional sibling beside it), so the work after the pause runs on resume. Where '
     + 'only one branch should run, route them through a `decision` (exclusive by default) whose fallback edge '
     + 'is marked `isDefault: true`. Or republish the child without a node that suspends. The flow arms the '
-    + 'moment the shape is gone; nothing else is needed.',
+    + 'moment the shape is gone; nothing else is needed. For a `decision` that declares `config.conditions` but '
+    + 'no fallback edge, the fix that keeps the routing is to mark one of its branch edges `isDefault: true` (or '
+    + 'label it `default`), so a run that matches no condition takes exactly one branch.',
   reason:
     'A run parks at ONE place, and a resumed run continues from the node that parked, never back at the node '
     + 'whose out-edges led there. The engine already fails such a run at run time, by name (the branch '
@@ -39,9 +41,13 @@ export const entry: SemanticMigration = {
     + 'accepts the flow, because whether the call suspends is a fact of another record (ruling D), so it '
     + 'still registers and saves; only its trigger is not armed. A flow that armed before and has this shape '
     + 'stops arming: this is a narrowing. ⛔ NOT losslessly convertible: the rewrite is a graph rewrite whose '
-    + 'intended shape no artifact records, so this is a D3 structured TODO. Not reached by this gate, and met '
-    + 'at run time only: a child registered after the caller armed is re-judged on registration, and a '
-    + 'pausing node type contributed by a plugin is invisible to both.',
+    + 'intended shape no artifact records, so this is a D3 structured TODO. Reached by this gate: a flow is '
+    + 're-judged whenever a flow its calls reach is registered, so an armed flow is un-armed when a child it '
+    + 'calls is registered, or republished, with a node that suspends. Not reached by it, and met at run time '
+    + 'only, where the engine fails the run by name: a run started without a trigger (this is the arming '
+    + 'gate); the same shape inside a called child\'s own graph when that child has no trigger of its own '
+    + '(the gate reads the armed flow\'s top-level graph, one level deep, as the region decline does); and a '
+    + 'pausing node type contributed by a plugin, invisible to both.',
   acceptanceCriteria:
     'No trigger-declaring flow of the stack has a top-level `subflow` / `map` node whose child can suspend on '
     + 'a fan-out beside another branch that reaches a pausing node, or on a conditioned / `isDefault` branch '

@@ -142,7 +142,35 @@ describe('the arming gate declines a call whose child can suspend, on a branch t
         const row = stateOf(engine, 'deal_submit');
         expect(row).toMatchObject({ enabled: true, bound: false, unboundCause: 'suspending_subflow_on_branch' });
         expect(row?.reason).toContain("its node 'x1' takes edge 'e1' ('x1' → 'sub') before 'e2' ('x1' → 's_after')");
+        expect(row?.reason).toContain('route them through a `decision`');
         expect(declineWarnings(logger, 'deal_submit')).toHaveLength(1);
+    });
+
+    it('a `decision` with conditions and no fallback edge, routing to the call and a pausing step: declined with the fix that keeps the routing', () => {
+        const { engine, logger, isBound } = rig();
+        engine.registerFlow('deal_review', pausingChild('deal_review'));
+        const route = (fallback: boolean) => flow('deal_route', [
+            { id: 'route', type: 'decision', label: 'Route', config: { conditions: [
+                { label: 'big', expression: 'record.amount > 100' }, { label: 'small', expression: 'record.amount <= 100' },
+            ] } },
+            call('sub', 'deal_review'), wait('own_hold'), end('ok'), end('ok2'),
+        ], [
+            ['start', 'route'], ['route', 'sub', { label: 'big' }], ['route', 'own_hold', { label: 'small', ...(fallback ? { isDefault: true } : {}) }],
+            ['sub', 'ok'], ['own_hold', 'ok2'],
+        ]);
+        engine.registerFlow('deal_route', route(false));
+        expect(isBound('deal_route')).toBe(false);
+        const row = stateOf(engine, 'deal_route');
+        expect(row).toMatchObject({ enabled: true, bound: false, unboundCause: 'suspending_subflow_on_branch' });
+        expect(row?.reason).toContain("its `decision` node 'route' declares conditions but no fallback edge");
+        expect(row?.reason).toContain("Mark one of 'route''s branch edges isDefault: true");
+        expect(row?.reason).not.toContain('Chain');
+        expect(declineWarnings(logger, 'deal_route')).toHaveLength(1);
+
+        // CONTROL: the same routing with its fallback edge marked arms (one branch is taken on every run).
+        engine.registerFlow('deal_route', route(true));
+        expect(isBound('deal_route')).toBe(true);
+        expect(stateOf(engine, 'deal_route')?.unboundCause).toBeUndefined();
     });
 
     it('is asked again on every child registration: armed while the child is absent or runs through, declined while it suspends', () => {

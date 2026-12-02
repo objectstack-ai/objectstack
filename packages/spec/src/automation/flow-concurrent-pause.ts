@@ -195,16 +195,26 @@ export interface FlowPauseEdgeRef { readonly id?: string; readonly source: strin
 
 /**
  * One refusal, anchored on the edge that opens a further pausing branch
- * (`concurrent`) or on the first branch that parks before later edges of its
- * traversal (`sequential`). `path` and `message` are the parse issue; the other
- * fields say the same thing structurally, for a caller that composes its own
- * sentence (the engine's arming gate).
+ * (`concurrent`, `decision_without_fallback`) or on the first branch that
+ * parks before later edges of its traversal (`sequential`). `path` and
+ * `message` are the parse issue. The other fields carry the facts a caller
+ * needs to compose its own sentence (the engine's arming gate): which reading
+ * and which group refused, the node, the branches and what each reaches, and
+ * the edges left untaken. They are not the message: its prescription is
+ * derived from `shape` and the node, never stored here.
  */
 export interface ConcurrentPauseRefusal {
   readonly path: ReadonlyArray<string | number>;
   readonly message: string;
-  /** Which reading refused: two pausing branches of one fan-out, or a branch that parks before later edges. */
-  readonly shape: 'concurrent' | 'sequential';
+  /**
+   * Which reading and group refused: `concurrent`, two pausing branches among a
+   * node's out-edges that run together; `decision_without_fallback`, the same
+   * reading over a `decision` that declares `config.conditions` and no fallback
+   * edge, whose branches run together only on a run matching none of them
+   * (its fix keeps the routing: mark one branch edge `isDefault: true`);
+   * `sequential`, a branch that parks before later edges of its traversal.
+   */
+  readonly shape: 'concurrent' | 'decision_without_fallback' | 'sequential';
   /** The node whose out-edges are read. */
   readonly nodeId: string;
   /** Each branch that reaches a pausing node: the edge it leaves `nodeId` by, and the pausing nodes it reaches. */
@@ -380,7 +390,7 @@ export function concurrentPauseRefusals(
           `edge ${named(edge)} reaches ${reached.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}`)
         .join('; ');
       const structured = {
-        shape: 'concurrent' as const,
+        shape: unclaimedDefault ? 'decision_without_fallback' as const : 'concurrent' as const,
         nodeId: node.id,
         branches: pausing.map(({ edge, pauses: reached }) => ({ edge: edgeRef(edge), pauses: reached })),
       };

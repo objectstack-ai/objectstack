@@ -1115,7 +1115,10 @@ export interface FlowRuntimeState {
  *   node types that always park (`flow-concurrent-pause.ts`), judged with the
  *   child in hand. Author remedy: chain the call and the other pausing step
  *   onto one branch, or make the call's branch the last one its node takes,
- *   or republish the child without a node that suspends, and the flow arms.
+ *   or route alternatives through a `decision`; for a `decision` that declares
+ *   conditions but no fallback edge (its branches run together only on a run
+ *   matching none of them), mark one branch edge `isDefault: true`; or
+ *   republish the child without a node that suspends, and the flow arms.
  * - `retried_callout_in_subflow` — the arming gate declined the flow because it
  *   runs after a record change and a `subflow` / `map` node of it reaches a
  *   child flow holding an inline outbound call (`http` without `durable: true`,

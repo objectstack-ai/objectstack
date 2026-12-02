@@ -1841,10 +1841,16 @@ start, or calling a flow that does). A flow of either shape still registers and
 saves, but its trigger is not armed: `GET /api/v1/automation/_status` reads
 `bound: false` with `unboundCause: suspending_subflow_on_branch` and a reason
 naming the branching node, the call and where its child pauses, and the engine
-logs one `warn`. The question is asked again whenever a flow its calls reach is
-registered, so the flow arms the moment the shape or the child changes, and a
-child registered after the flow armed is met by the run-time error above. A
-call inside a region body keeps its own cause, `suspending_subflow_in_region`.
+logs one `warn`. For a `decision` that declares conditions but no fallback edge,
+the reason says so and names the fix that keeps the routing: mark one branch
+edge `isDefault: true`. The question is asked again whenever a flow its calls
+reach is registered: the flow arms the moment the shape or the child changes,
+and an armed flow is un-armed when a child it calls is registered, or
+republished, with a step that pauses. Only the run-time error above meets a run
+started without a trigger, and the same shape inside a called child's own graph
+when that child has no trigger of its own (the check reads the armed flow's own
+graph, one level deep). A call inside a region body keeps its own cause,
+`suspending_subflow_in_region`.
 
 ### Batch approval — a `map` node, one item at a time
 

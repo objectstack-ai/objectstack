@@ -28,10 +28,14 @@
  * readings refuse with no call on it is the parse's, which never lets it
  * register.
  *
- * The run-time refusal stays as the second door: a child that registers, or
- * starts to suspend, after the caller armed is re-judged by
- * {@link AutomationEngine.rejudgeSubflowCallers}, and a run that meets the
- * shape before that is failed by name.
+ * A caller is re-judged by {@link AutomationEngine.rejudgeSubflowCallers}
+ * whenever a flow its calls reach is registered, so a child that registers, or
+ * starts to suspend, after the caller armed un-arms it. Not reached here, and
+ * met only by the run-time refusal, which fails such a run by name: a run that
+ * starts without a trigger (this is the arming gate); the shape inside a
+ * called child's own graph, when the child has no trigger of its own (the
+ * reading is the armed flow's top-level graph, one level deep, as the region
+ * half's is); and a pausing node type a plugin registers.
  */
 
 import {
@@ -39,14 +43,18 @@ import {
     concurrentPauseRefusals,
     sequentialPauseRefusals,
 } from '@objectstack/spec/automation';
-import type { FlowParsed, FlowPauseEdgeRef, FlowPauseNodeView } from '@objectstack/spec/automation';
+import type { ConcurrentPauseRefusal, FlowParsed, FlowPauseEdgeRef, FlowPauseNodeView } from '@objectstack/spec/automation';
 import { describeSuspendingNode, suspendingNode, type FlowCallKey } from './subflow-notice-guard.js';
 import type { SuspendingNode } from './subflow-notice-guard.js';
 
 /** A top-level `subflow` / `map` call whose child can suspend, on a branch that loses work when it parks. */
 export interface BranchSuspendingCall {
-    /** Which shape: two pausing branches of one fan-out, or a branch that parks before later edges. */
-    readonly shape: 'concurrent' | 'sequential';
+    /**
+     * Which shape, as the spec reading names it: two pausing branches of one
+     * fan-out, the same over a `decision` without a fallback edge, or a branch
+     * that parks before later edges.
+     */
+    readonly shape: ConcurrentPauseRefusal['shape'];
     /** The node whose out-edges branch. */
     readonly nodeId: string;
     /** Every branch the reading names: the edge it leaves `nodeId` by and the pausing nodes it reaches. */
@@ -123,10 +131,20 @@ export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string
     const call =
         `\`${callNode.type}\` node '${callNode.id}' calls child flow '${child}', which can suspend the run at ` +
         describeSuspendingNode(child, suspends);
+    const reached = branches
+        .map(({ edge, pauses }) => `edge ${edgeName(edge)} reaches ${pauses.map((p) => `'${p.id}'`).join(', ')}`)
+        .join('; ');
+    if (shape === 'decision_without_fallback') {
+        return (
+            `its \`decision\` node '${nodeId}' declares conditions but no fallback edge (none labelled 'default' or ` +
+            `marked isDefault: true), and its branches reach steps that park the run (${reached}); its ${call}. A ` +
+            `run that matches none of the conditions takes every branch together, and a run parks at one place ` +
+            `only, so that run would be failed by name the first time that child suspends. Mark one of ` +
+            `'${nodeId}''s branch edges isDefault: true (or label it 'default'), so a run that matches no ` +
+            `condition takes exactly one branch`
+        );
+    }
     if (shape === 'concurrent') {
-        const reached = branches
-            .map(({ edge, pauses }) => `edge ${edgeName(edge)} reaches ${pauses.map((p) => `'${p.id}'`).join(', ')}`)
-            .join('; ');
         return (
             `its node '${nodeId}' fans out to branches that run together and that each reach a step that parks the ` +
             `run (${reached}), and its ${call}. A run parks at one place only, so the run would be failed by name the ` +
@@ -140,6 +158,7 @@ export function describeBranchSuspendingCall(trap: BranchSuspendingCall): string
         `edge's branch reaches '${callNode.id}', and its ${call}. A resumed run continues from where it parked, ` +
         `never back at '${nodeId}', so the run would be failed by name the first time that child suspends, and ` +
         `the later edges would never be taken. Make that branch the last one '${nodeId}' takes, or chain the work ` +
-        `after it onto that branch`
+        `after it onto that branch, or, where only one of the branches should run, route them through a ` +
+        `\`decision\`, which takes only the first edge whose condition holds`
     );
 }

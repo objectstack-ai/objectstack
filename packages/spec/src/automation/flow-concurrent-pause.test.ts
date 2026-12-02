@@ -643,6 +643,14 @@ describe('the pause readings judge a type list or a node predicate over one trav
         { edge: { id: 'e1', source: 'start', target: 'b_review' }, pauses: [{ id: 'b_review', type: 'approval' }] },
       ],
     });
+    // A `decision` with conditions and no fallback edge is its own group: its fix keeps the routing.
+    const [unclaimed] = concurrentPauseRefusals(SHAPES[2], FLOW_PAUSE_CAPABLE_NODE_TYPES);
+    expect(unclaimed).toMatchObject({ shape: 'decision_without_fallback', nodeId: 'route' });
+    expect(unclaimed.message).toContain('declares `config.conditions` but no fallback edge');
+    const withFallback = flowOf([{ id: 'route', type: 'decision', label: 'Route', config: { conditions: [{ label: 'a', expression: 'x == 1' }] } }, approval('a_review'), screen('ask')], [
+      ['start', 'route'], ['route', 'a_review', { label: 'a' }], ['route', 'ask', { label: 'b', isDefault: true }],
+    ]);
+    expect(concurrentPauseRefusals(withFallback, FLOW_PAUSE_CAPABLE_NODE_TYPES)).toEqual([]);
     const [dropped] = sequentialPauseRefusals(SHAPES[3], FLOW_PAUSE_CAPABLE_NODE_TYPES);
     expect(dropped).toMatchObject({
       shape: 'sequential',
