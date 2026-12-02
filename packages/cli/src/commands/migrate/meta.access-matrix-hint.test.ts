@@ -50,6 +50,7 @@ import '@objectstack/driver-sql';
 import '@objectstack/driver-turso';
 import '@objectstack/metadata';
 import '@objectstack/metadata-protocol';
+import '@objectstack/objectql/core';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-hono-server';
 import '@objectstack/plugin-security';
