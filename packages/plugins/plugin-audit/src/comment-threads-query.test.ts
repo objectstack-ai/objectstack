@@ -207,6 +207,14 @@ describe('the comment threads read — answers given before the engine is asked'
       // not left to the engine's temporal door to refuse as a filter.
       encodeThreadsCursor({ createdAt: 'x', id: 'y' }),
       encodeThreadsCursor({ createdAt: '2026-13-45T99:00:00Z', id: 'y' }),
+      // Filter placeholders and blanks in either member: the engine's token
+      // resolver would answer them as a filter the client never wrote.
+      encodeThreadsCursor({ createdAt: '{not_a_token}', id: 'y' }),
+      encodeThreadsCursor({ createdAt: '{30_days_ago}', id: 'y' }),
+      encodeThreadsCursor({ createdAt: '   ', id: 'y' }),
+      encodeThreadsCursor({ createdAt: '2026-12-02T10:00:02.000Z', id: '{not_a_token}' }),
+      encodeThreadsCursor({ createdAt: '2026-12-02T10:00:02.000Z', id: '{current_user_id}' }),
+      encodeThreadsCursor({ createdAt: '2026-12-02T10:00:02.000Z', id: '   ' }),
     ]) {
       const engine = recordingEngine();
       const answer = await call(as(ANN, engine), { body: { object: ACCOUNT, cursor } });

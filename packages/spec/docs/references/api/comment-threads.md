@@ -46,7 +46,9 @@ none is skipped.
 
 A body key this schema does not declare, any query parameter, a `limit`
 out of range or a `cursor` the server did not issue is
-`VALIDATION_ERROR` / 400. An unknown object is `OBJECT_NOT_FOUND` / 404,
+`VALIDATION_ERROR` / 400; a `filter` the list read cannot lower is
+`INVALID_FILTER` / 400, the answer `GET /data/{object}` gives the same
+value, and `null` or `[]` is no filter. An unknown object is `OBJECT_NOT_FOUND` / 404,
 an object the data door does not serve answers the data door's own refusal,
 `sys_comment` itself is `VALIDATION_ERROR` / 400, and an object whose
 comments are switched off (`enable.feeds: false`) is `FEEDS_DISABLED` / 403.

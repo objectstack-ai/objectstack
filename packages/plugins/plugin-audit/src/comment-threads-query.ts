@@ -28,6 +28,7 @@ import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec
 import {
   VALID_AST_OPERATORS,
   apiExposureDenialReason,
+  classifyFilterToken,
   isFilterAST,
   parseFilterAST,
   resolveDisplayField,
@@ -199,6 +200,13 @@ export function encodeThreadsCursor(position: CursorPosition): string {
   return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/**
+ * The spelling of a stored instant a cursor may carry: a calendar day, a time
+ * of day and an optional zone, as `toISOString` and the SQL drivers write it.
+ * A filter placeholder (`{30_days_ago}`) or blank text is not one.
+ */
+const CURSOR_INSTANT_RE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}(?::?\d{2})?)?$/;
+
 /** Decode a cursor this read issued; `null` for anything else. */
 export function decodeThreadsCursor(cursor: string): CursorPosition | null {
   if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
@@ -207,11 +215,13 @@ export function decodeThreadsCursor(cursor: string): CursorPosition | null {
     const parsed: unknown = JSON.parse(decodeURIComponent(atob(padded)));
     if (!Array.isArray(parsed) || parsed.length !== 2) return null;
     const [createdAt, id] = parsed;
-    if (typeof createdAt !== 'string' || createdAt === '' || typeof id !== 'string' || id === '') return null;
-    // A creation time the `datetime` rule cannot read was never issued here;
-    // refused now, not by the engine's temporal door about a condition the
-    // client never wrote.
-    if (isUninterpretableTemporalComparand('datetime', createdAt)) return null;
+    if (typeof createdAt !== 'string' || typeof id !== 'string') return null;
+    // Only what the encoder writes: a stored instant's text and a stored id.
+    // Anything else was never issued here, and is refused now rather than by
+    // the engine (its temporal door, its filter-token resolver) about a
+    // condition the client never wrote.
+    if (!CURSOR_INSTANT_RE.test(createdAt) || isUninterpretableTemporalComparand('datetime', createdAt)) return null;
+    if (id === '' || id.trim() !== id || classifyFilterToken(id) !== null) return null;
     return { createdAt, id };
   } catch {
     return null;
