@@ -124,6 +124,7 @@ function engine(step: (ms: number) => void): IDataEngine {
       step('id' in where ? 3 : 2);
       const matched = readable.filter((row) =>
         Object.entries(where).every(([key, value]) => {
+          if (key.startsWith('$')) throw new Error(`this double does not implement the combinator ${key}`);
           const among = (value as { $in?: unknown[] } | null)?.$in;
           return Array.isArray(among) ? among.includes(row[key]) : row[key] === value;
         }),

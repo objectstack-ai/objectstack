@@ -67,6 +67,7 @@ function gatedClient() {
 function engine(rows: Array<Record<string, unknown>>): IDataEngine {
   const holds = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([key, value]) => {
+      if (key.startsWith('$')) throw new Error(`this double does not implement the combinator ${key}`);
       const op = value !== null && typeof value === 'object' ? (value as { $in?: unknown[]; $gt?: unknown }) : undefined;
       if (op === undefined) return row[key] === value;
       if (op.$in !== undefined) return op.$in.map(String).includes(String(row[key]));
