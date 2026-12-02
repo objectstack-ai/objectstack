@@ -22,7 +22,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button, ObjectIconTile } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
-import { DiscussionContextProvider } from '@object-ui/react';
+import { DiscussionContextProvider, type DiscussionContextValue } from '@object-ui/react';
 import {
   CommentHoverActions,
   CommentThread,
@@ -81,8 +81,9 @@ function useMentionRoster(dataSource: DataSource, currentUser: ViewCommentsUser)
     const me = selfRef.current;
     readRef.current = (async () => {
       try {
-        const res: any = await dataSource.find('sys_user', { $top: 50, $select: ['id', 'name', 'email', 'image'] } as any);
-        const rows: any[] = Array.isArray(res) ? res : res?.data || [];
+        type UserRow = { id?: unknown; name?: string | null; email?: string | null; image?: string | null };
+        const res: unknown = await dataSource.find('sys_user', { $top: 50, $select: ['id', 'name', 'email', 'image'] });
+        const rows: UserRow[] = Array.isArray(res) ? res : ((res as { data?: UserRow[] } | null)?.data ?? []);
         const fetched = rows
           .map((u) => ({ id: String(u.id), label: u.name || u.email || String(u.id), avatarUrl: u.image || undefined }))
           .filter((s) => s.label && s.id !== me.id);
@@ -262,19 +263,19 @@ function ViewCommentThreadLive({
   return (
     <div onPointerEnter={discussion.engageComments} onFocusCapture={discussion.engageComments} data-view-comment-live={thread.id}>
       <DiscussionContextProvider
-        items={discussion.items as any}
+        items={discussion.items as DiscussionContextValue['items']}
         loading={reading}
         commentsDenied={verdict === 'refused'}
         commentsFailed={verdict === 'failed'}
         onRetryFeed={verdict === 'failed' ? () => setReads((n) => n + 1) : undefined}
-        onAddReply={discussion.onAddReply as any}
+        onAddReply={discussion.onAddReply as DiscussionContextValue['onAddReply']}
         onEditComment={discussion.onEditComment}
         onDeleteComment={discussion.onDeleteComment}
         ownCommentDeletesOnly={discussion.ownCommentDeletesOnly}
         onResolveComment={discussion.onResolveComment}
         moderatesComments={discussion.moderatesComments}
         updatesOthersComments={discussion.updatesOthersComments}
-        onToggleReaction={discussion.onToggleReaction as any}
+        onToggleReaction={discussion.onToggleReaction as DiscussionContextValue['onToggleReaction']}
         mentionSuggestions={roster.suggestions}
         onMentionSuggestionsWanted={roster.want}
       >
