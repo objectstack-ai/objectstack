@@ -31,7 +31,7 @@ import { apiTriggerSecretRefRefusals } from './api-trigger-secret-ref.zod';
 import { apiTriggerSignatureRefusals } from './api-trigger-signature.zod';
 import { flowStartConfigRefusals } from './flow-start-config-refusals';
 import { saveNoticePlacementRefusals } from './save-notice-placement';
-import { concurrentPauseRefusals } from './flow-concurrent-pause';
+import { concurrentPauseRefusals, sequentialPauseRefusals } from './flow-concurrent-pause';
 // [#23543 F3] The loose `config` keys of the two sibling-block node types — one
 // table, shared with the two D2 lifts that still run at rehydration.
 import { siblingBlockLooseConfigRefusals } from './flow-sibling-block-loose-keys';
@@ -1654,6 +1654,16 @@ export const FlowSchema = lazySchema(() => strictObject(
   // as concurrent, what "reach" means, the measured shapes and the boundaries
   // (`subflow` / `map`, plugin types) are `flow-concurrent-pause.ts`'s header.
   for (const refusal of concurrentPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)) {
+    ctx.addIssue({ code: 'custom', path: [...refusal.path], message: refusal.message });
+  }
+
+  // Its sequential twin (#38875): a node takes its conditioned out-edges one
+  // after another, then its default edge, then its unconditional ones, and a
+  // run that parks inside an earlier branch resumes from where it parked,
+  // never back at the node — so the edges after a branch that may pause are
+  // silently never taken. Same population, same "any path" reading; the
+  // shapes and the boundaries are `flow-concurrent-pause.ts`'s header.
+  for (const refusal of sequentialPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)) {
     ctx.addIssue({ code: 'custom', path: [...refusal.path], message: refusal.message });
   }
 
