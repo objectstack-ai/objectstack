@@ -3,7 +3,7 @@
 /**
  * `os migrate meta` — group ④ counts the notices proven absent, zero
  * included, and says why a question it could not answer left its notice on
- * the list (`meta-relevance.ts`).
+ * the list (`utils/migrate-meta-relevance.ts`).
  *
  * The input is the scaffold's own blank template, loaded the way the command
  * loads it (`loadConfig(…, { authoredSource: true })`, then the map → array
@@ -24,7 +24,7 @@ import { MIGRATION_MAJORS, type MigrationChainResult } from '@objectstack/spec/m
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { loadConfig } from '../../utils/config.js';
 import { applyMetaMigrationsToPackages, printMigrationReport, type MigrationReport } from './meta.js';
-import { NONE_PROVEN_ABSENT_LINE } from './meta-relevance.js';
+import { NONE_PROVEN_ABSENT_LINE } from '../../utils/migrate-meta-relevance.js';
 // The packages the command reaches through dynamic imports, loaded at module top so the
 // first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
 import '@objectstack/cloud-connection';

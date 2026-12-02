@@ -3,7 +3,7 @@
 /**
  * `os migrate meta` — the two lines group ④ adds beside its count of the
  * notices proven absent (ADR-0087 D3; the count itself is printed by
- * `printAbsentNotices` in `meta.ts`).
+ * `printAbsentNotices` in `commands/migrate/meta.ts`).
  *
  * - The count is printed even when it is zero, whenever the run crossed an
  *   entry that carries a relevance question: an author reading a full list

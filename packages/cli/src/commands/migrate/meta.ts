@@ -21,7 +21,7 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@objectstack/spec/system';
 import { loadConfig } from '../../utils/config.js';
-import { printNoneProvenAbsent, printUnansweredRelevance } from './meta-relevance.js';
+import { printNoneProvenAbsent, printUnansweredRelevance } from '../../utils/migrate-meta-relevance.js';
 import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
 import {
   printHeader,
@@ -1185,7 +1185,7 @@ function absentKeysText(t: MigrationTodo): string {
 function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
   const count = result.absentTodos.length;
   // Zero is a count too: printed whenever a crossed entry asks, with
-  // why a question stayed open (`meta-relevance.ts`).
+  // why a question stayed open (`utils/migrate-meta-relevance.ts`).
   if (count === 0) {
     printNoneProvenAbsent(result);
     return;

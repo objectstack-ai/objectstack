@@ -64,7 +64,7 @@ import {
 } from '@objectstack/spec/migrations';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { printMigrationReport, type MigrationReport } from './meta.js';
-import { NONE_PROVEN_ABSENT_LINE } from './meta-relevance.js';
+import { NONE_PROVEN_ABSENT_LINE } from '../../utils/migrate-meta-relevance.js';
 // The packages the command reaches through dynamic imports, loaded at module top so the
 // first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
 import '@objectstack/cloud-connection';
