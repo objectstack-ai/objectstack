@@ -71,6 +71,7 @@ import {
   NAV_CONTRIBUTION_GROUP_MISSING,
   NAV_CONTRIBUTION_GROUP_RENAMED,
   checkNavContributionGroups,
+  checkNavContributionGroupRenames,
 } from './nav-contribution-diagnostics.js';
 import { ObjectQLPlugin } from './plugin.js';
 import type { ObjectQL } from './engine.js';
@@ -688,10 +689,11 @@ describe('#39053 — a contribution naming a retired group id lands in the group
   });
 
   it('the compile-time half reports the same finding for the same aim, and nothing for an exact id', () => {
-    const findings = checkNavContributionGroups([hostApp()], [
+    const contributions = [
       { app: 'crm_app', group: 'group_old', items: [cpq], packageId: 'com.acme.crm.cpq' },
       { app: 'crm_app', group: 'group_new', items: [cpq], packageId: 'com.acme.crm.cpq' },
-    ]);
+    ];
+    const findings = checkNavContributionGroupRenames([hostApp()], contributions);
     expect(findings).toHaveLength(1);
     expect(findings[0]).toMatchObject({
       code: NAV_CONTRIBUTION_GROUP_RENAMED,
@@ -702,5 +704,23 @@ describe('#39053 — a contribution naming a retired group id lands in the group
       renamedTo: 'group_new',
       items: ['nav_cpq'],
     });
+    // The published relocation check keeps its contract: a rename moved
+    // nothing, so it is not in that list (L1 M1 on #39092).
+    expect(checkNavContributionGroups([hostApp()], contributions)).toEqual([]);
+  });
+
+  it('the relocation check and the rename check split one mixed list by what happened to the items', () => {
+    const contributions = [
+      { app: 'crm_app', group: 'group_old', items: [cpq], packageId: 'com.acme.crm.cpq' },
+      { app: 'crm_app', group: 'group_gone', items: [cpq], packageId: 'com.acme.crm.cpq' },
+    ];
+    const relocated = checkNavContributionGroups([hostApp()], contributions);
+    expect(relocated.map((d) => [d.code, d.group, d.relocated])).toEqual([
+      [NAV_CONTRIBUTION_GROUP_MISSING, 'group_gone', ['nav_cpq']],
+    ]);
+    const renamed = checkNavContributionGroupRenames([hostApp()], contributions);
+    expect(renamed.map((d) => [d.code, d.group, d.renamedTo])).toEqual([
+      [NAV_CONTRIBUTION_GROUP_RENAMED, 'group_old', 'group_new'],
+    ]);
   });
 });

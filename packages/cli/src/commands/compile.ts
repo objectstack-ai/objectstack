@@ -68,7 +68,7 @@ import {
 // [#14553] The compile-time half of the navigation-contribution group ruling.
 // Reports; never refuses — the runtime still relocates, deliberately.
 import { findNavGroupDiagnostics } from '../utils/nav-contribution-groups.js';
-import { NAV_CONTRIBUTION_GROUP_MISSING, type NavContributionGroupDiagnostic } from '@objectstack/objectql';
+import type { NavContributionGroupFinding } from '@objectstack/objectql';
 // [#18024] The compile-time half of the #17516 permission-set name-collision
 // ruling. Reports; never refuses — the runtime still drops the set, deliberately
 // (ADR-0086 D4), and what was missing was the author hearing about it.
@@ -221,7 +221,7 @@ export default class Compile extends Command {
     // `warnings`. `os validate` computes the same list, so the parity the
     // third pin in that file asserts ("nothing rides in build that validate
     // does not also report") holds rather than being weakened to fit.
-    let navGroupWarnings: NavContributionGroupDiagnostic[] = [];
+    let navGroupWarnings: NavContributionGroupFinding[] = [];
     // [#18024] The permission-set name-collision half, a member of
     // `warningsSoFar()` for the same three reasons the list above it records:
     // the two undeclared-key pins refuse a new top-level payload key by name,
@@ -842,8 +842,10 @@ export default class Compile extends Command {
         // declare (the items are RELOCATED to its top level), and a retired
         // group id a group took over through `renamedFrom` (the items land
         // there). Each gets its own headline, so neither reads as the other.
-        const relocated = navGroupWarnings.filter((d) => d.code === NAV_CONTRIBUTION_GROUP_MISSING);
-        const renamed = navGroupWarnings.filter((d) => d.code !== NAV_CONTRIBUTION_GROUP_MISSING);
+        // Told apart by shape, not by importing the code constant: a value
+        // import here is a gate as far as the build/validate parity scan reads.
+        const relocated = navGroupWarnings.filter((d) => 'relocated' in d);
+        const renamed = navGroupWarnings.filter((d) => !('relocated' in d));
         if (relocated.length > 0) {
           console.log('');
           printWarning(

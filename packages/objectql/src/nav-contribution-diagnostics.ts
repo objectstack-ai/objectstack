@@ -105,7 +105,7 @@ export const NAV_CONTRIBUTION_GROUP_MISSING = 'nav_contribution_group_missing';
 export const NAV_CONTRIBUTION_GROUP_RENAMED = 'nav_contribution_group_renamed';
 
 /** One relocated-contribution finding (ADR-0038 BuildIssue family; ADR-0112 D6c). */
-export interface NavContributionGroupMissingDiagnostic {
+export interface NavContributionGroupDiagnostic {
   /** Always {@link NAV_CONTRIBUTION_GROUP_MISSING}. */
   readonly code: typeof NAV_CONTRIBUTION_GROUP_MISSING;
   /** Never `error`: the platform relocates and carries on — no refusal (option A not taken). */
@@ -147,11 +147,16 @@ export interface NavContributionGroupRenamedDiagnostic {
 }
 
 /**
- * Every navigation-contribution finding, discriminated on `code`. Both doors
- * (the registry fold and `os build` / `os validate`) carry this one union.
+ * Either navigation-contribution finding, discriminated on `code` (#39053).
+ *
+ * ⛔ A NEW name, and {@link NavContributionGroupDiagnostic} keeps its published
+ * meaning — the relocation finding, `relocated` included — because it is the
+ * return type of {@link checkNavContributionGroups} and of
+ * `SchemaRegistry#getAppNavDiagnostics`; turning that name into this union
+ * would break every consumer reading `d.relocated`.
  */
-export type NavContributionGroupDiagnostic =
-  | NavContributionGroupMissingDiagnostic
+export type NavContributionGroupFinding =
+  | NavContributionGroupDiagnostic
   | NavContributionGroupRenamedDiagnostic;
 
 /** The shape this module needs from an app — its name and its nav tree. */
@@ -249,7 +254,7 @@ export function navContributionGroupDiagnostic(input: {
   group: string;
   packageId?: string;
   items?: unknown;
-}): NavContributionGroupMissingDiagnostic {
+}): NavContributionGroupDiagnostic {
   const relocated = relocatedIds(input.items);
   const who = input.packageId ?? '(unknown package)';
   const what = relocated.length === 1 ? '1 navigation item' : `${relocated.length} navigation items`;
@@ -305,15 +310,19 @@ export function navContributionGroupRenamedDiagnostic(input: {
 }
 
 /** One line carrying the whole finding — the text both doors print. */
-export function formatNavContributionGroupDiagnostic(d: NavContributionGroupDiagnostic): string {
+export function formatNavContributionGroupDiagnostic(d: NavContributionGroupFinding): string {
   return `[Registry] [${d.code}] ${d.message} Fix: ${d.fix}`;
 }
 
 /**
  * The COMPILE-TIME half: every contribution in one composed artifact whose
- * `group` names no group in the target app, and — as a deprecation notice —
- * every one whose `group` is a retired id a group of the target app took over
- * through `renamedFrom` (#39053).
+ * `group` names no group in the target app.
+ *
+ * A `group` that is a retired id a group of the target app took over through
+ * `renamedFrom` resolves, so it is NOT reported here: its items are not
+ * relocated. Its deprecation notice comes from
+ * {@link checkNavContributionGroupRenames} (#39053), so this list stays what
+ * it was published as — relocations only.
  *
  * ⚠️ A contribution whose target app is NOT among `apps` yields nothing, and
  * that silence is a decision rather than an oversight. A package may legally
@@ -338,21 +347,49 @@ export function checkNavContributionGroups(
     if (!Array.isArray(c.items) || c.items.length === 0) continue;
     const target = byName.get(c.app);
     if (!target) continue;
-    const resolved = resolveNavGroup(target.navigation, c.group);
-    if (resolved?.matchedBy === 'id') continue;
-    if (resolved) {
-      found.push(navContributionGroupRenamedDiagnostic({
-        app: c.app,
-        group: c.group,
-        renamedTo: String(resolved.group.id),
-        ...(c.packageId === undefined ? {} : { packageId: c.packageId }),
-        items: c.items,
-      }));
-      continue;
-    }
+    if (findNavGroup(target.navigation, c.group)) continue;
     found.push(navContributionGroupDiagnostic({
       app: c.app,
       group: c.group,
+      ...(c.packageId === undefined ? {} : { packageId: c.packageId }),
+      items: c.items,
+    }));
+  }
+  return found;
+}
+
+/**
+ * [#39053] The COMPILE-TIME deprecation notices: every contribution in one
+ * composed artifact whose `group` is a retired id that a group of the target
+ * app lists in `renamedFrom`. Its items land in that group, exactly as the
+ * registry's fold places them, so this is a notice to the contributing
+ * package to name the new id, never a relocation.
+ *
+ * Same population and the same silences as {@link checkNavContributionGroups}
+ * (a target app outside `apps`, a malformed or empty contribution); a `group`
+ * matching a group's own id is never reported — the exact id wins.
+ */
+export function checkNavContributionGroupRenames(
+  apps: readonly NavGroupHostApp[],
+  contributions: readonly NavGroupContribution[],
+): NavContributionGroupRenamedDiagnostic[] {
+  const byName = new Map<string, NavGroupHostApp>();
+  for (const app of apps) {
+    if (typeof app?.name === 'string' && app.name !== '') byName.set(app.name, app);
+  }
+
+  const found: NavContributionGroupRenamedDiagnostic[] = [];
+  for (const c of contributions) {
+    if (typeof c?.app !== 'string' || typeof c?.group !== 'string' || c.group === '') continue;
+    if (!Array.isArray(c.items) || c.items.length === 0) continue;
+    const target = byName.get(c.app);
+    if (!target) continue;
+    const resolved = resolveNavGroup(target.navigation, c.group);
+    if (resolved?.matchedBy !== 'renamedFrom') continue;
+    found.push(navContributionGroupRenamedDiagnostic({
+      app: c.app,
+      group: c.group,
+      renamedTo: String(resolved.group.id),
       ...(c.packageId === undefined ? {} : { packageId: c.packageId }),
       items: c.items,
     }));

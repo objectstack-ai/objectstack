@@ -46,10 +46,11 @@ export {
   navContributionGroupRenamedDiagnostic,
   formatNavContributionGroupDiagnostic,
   checkNavContributionGroups,
+  checkNavContributionGroupRenames,
 } from './nav-contribution-diagnostics.js';
 export type {
   NavContributionGroupDiagnostic,
-  NavContributionGroupMissingDiagnostic,
+  NavContributionGroupFinding,
   NavContributionGroupRenamedDiagnostic,
   NavGroupResolution,
   NavGroupHostApp,

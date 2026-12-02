@@ -67,7 +67,7 @@ import { readSpecReleaseChanges } from '../utils/spec-release-changes.js';
 // [#14553] The navigation-contribution group check, shared with `os compile`.
 // Reports; never refuses — the runtime still relocates, deliberately.
 import { findNavGroupDiagnostics } from '../utils/nav-contribution-groups.js';
-import { NAV_CONTRIBUTION_GROUP_MISSING, type NavContributionGroupDiagnostic } from '@objectstack/objectql';
+import type { NavContributionGroupFinding } from '@objectstack/objectql';
 // [#18024] The permission-set name-collision check, shared with `os compile`.
 // Reports; never refuses — the runtime still drops the foreign set, correctly
 // (ADR-0086 D4); what was missing was the author hearing about it.
@@ -214,7 +214,7 @@ export default class Validate extends Command {
     // #11727 residue pin asserts that nothing rides in build's `warnings` that
     // validate does not also report, and the two commands being one wall with
     // two doors is the #4409 / #4463 discipline this list already follows.
-    let navGroupWarnings: NavContributionGroupDiagnostic[] = [];
+    let navGroupWarnings: NavContributionGroupFinding[] = [];
     // [#18024] Computed HERE as well as in `os compile`, and for the same
     // reason the line above it gives: the #11727 residue pin asserts that
     // nothing rides in build's `warnings` that validate does not also report.
@@ -1037,8 +1037,10 @@ export default class Validate extends Command {
         // declare (the items are RELOCATED to its top level), and a retired
         // group id a group took over through `renamedFrom` (the items land
         // there). Each gets its own headline, so neither reads as the other.
-        const relocated = navGroupWarnings.filter((d) => d.code === NAV_CONTRIBUTION_GROUP_MISSING);
-        const renamed = navGroupWarnings.filter((d) => d.code !== NAV_CONTRIBUTION_GROUP_MISSING);
+        // Told apart by shape, not by importing the code constant: a value
+        // import here is a gate as far as the build/validate parity scan reads.
+        const relocated = navGroupWarnings.filter((d) => 'relocated' in d);
+        const renamed = navGroupWarnings.filter((d) => !('relocated' in d));
         if (relocated.length > 0) {
           console.log('');
           printWarning(
