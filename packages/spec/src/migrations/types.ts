@@ -231,6 +231,32 @@ export interface MigrationChainResult {
    * the stack answers `absent`.
    */
   absentTodos: MigrationTodo[];
+  /**
+   * Why a relevance question stayed open: the entries of {@link todos} whose
+   * {@link SemanticMigration.relevantWhen} question answered `unknown` over
+   * the stack and its checkpoints, and what the evaluation could not read.
+   * Each such entry stays listed (it is never in {@link absentTodos}); this
+   * field only says why, so a printer can tell the author why a notice it
+   * could not prove irrelevant is still on the list.
+   *
+   * `unread` names each thing the evaluation could not read, as a stack path:
+   * `plugins`, `devPlugins` or `tiers` while one lists an entry (a plugin, or
+   * the platform plugins a tier preset loads, can register metadata at boot
+   * that the stack does not show), a key whose value is not a list or a map
+   * (`agents`), a package body that cannot be read (`packages`,
+   * `packages[1]`, `packages[1].manifest.agents`), or `(stack)` when the stack
+   * itself is not a plain object or a read of it threw.
+   *
+   * Absent when no question answered `unknown`. An entry that judges a
+   * conversion which applied an edit in this run is listed for that reason and
+   * is not named here.
+   */
+  unanswered?: {
+    /** The entries, a subset of {@link todos}: the same objects, in chain order. */
+    todos: MigrationTodo[];
+    /** What could not be read, each named once, in the order first met. */
+    unread: string[];
+  };
   /** Per-hop checkpoints, in order (for `--step` bisection). */
   hops: MigrationHopResult[];
 }

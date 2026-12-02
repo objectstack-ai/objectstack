@@ -37,4 +37,5 @@ export const entry: SemanticMigration = {
     + 'publishes the flow; a write that should start it runs past the condition instead of failing there. A stored '
     + 'flow carrying the shape still registers (registerFlow logs it as an advisory) and keeps failing at that '
     + 'condition on every run until it is rewritten and published.',
+  relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };

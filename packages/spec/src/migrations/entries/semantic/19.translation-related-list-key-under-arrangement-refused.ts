@@ -34,4 +34,5 @@ export const entry: SemanticMigration = {
     'Run objectstack validate: no translation-target-unknown finding names an objects._relatedLists key. For '
     + 'each key the finding named, either the key is gone, or the .custom arrangement\'s entry for that list '
     + 'carries a label and the record page shows the translated title in that locale.',
+  relevantWhen: { kind: 'stack-declares', keys: ['translations'] },
 };

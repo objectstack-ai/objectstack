@@ -26,4 +26,5 @@ export const entry: SemanticMigration = {
     + 'fix named.',
   acceptanceCriteria:
     'os validate reports no list-view-field-dotted error; a publish of every view and object the package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'objects'] },
 };

@@ -29,4 +29,5 @@ export const entry: SemanticMigration = {
     + 'Enter, F2 or typing that opens its editor, with each cell saved on its own and no "Save All". No '
     + 'editable grid relies on `keyboardNavigation: false` to keep its cells separate Tab stops.',
   conversionIds: ['object-grid-single-click-edit-removed'],
+  relevantWhen: { kind: 'stack-declares', keys: ['pages'] },
 };

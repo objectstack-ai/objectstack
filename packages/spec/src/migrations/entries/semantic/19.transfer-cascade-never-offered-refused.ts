@@ -41,4 +41,5 @@ export const entry: SemanticMigration = {
     'Load every stack (`os validate` or `os build`): no `transfer-cascade-parent-without-change-owner`, '
     + '`transfer-cascade-extension-child-ineligible` or `transfer-cascade-child-update-unexposed` finding. For a '
     + 'cascade kept, GET /api/v1/data/PARENT/change-owner/cascades lists the relationship.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

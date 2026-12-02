@@ -25,4 +25,5 @@ export const entry: SemanticMigration = {
     + 'a grid grouping is refused with the fix named.',
   acceptanceCriteria:
     'os validate reports no list-view-group-field-ungroupable error; a publish of every view and object the package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'objects'] },
 };

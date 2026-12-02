@@ -32,4 +32,5 @@ export const entry: SemanticMigration = {
     'Run objectstack validate: no object-field-ref-unknown finding at fields.NAME.dependsOn[N] of a tree field. For '
     + 'each entry it named, the filter key is a stored field of the object that declares the tree, or the entry is '
     + 'gone, and importing the column resolves its cells within the scope.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

@@ -43,4 +43,5 @@ export const entry: SemanticMigration = {
     + 'actions[N].body.source or objects[N].actions[N].body.source. PUT /api/v1/meta/action/NAME with each such body '
     + 'corrected answers 200, and running the action on POST /api/v1/actions/OBJECT/ACTION/ID answers the body\'s '
     + 'result instead of 500.',
+  relevantWhen: { kind: 'stack-declares', keys: ['actions', 'objects'] },
 };

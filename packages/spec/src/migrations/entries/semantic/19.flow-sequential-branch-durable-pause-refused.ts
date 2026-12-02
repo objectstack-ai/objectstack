@@ -66,4 +66,5 @@ export const entry: SemanticMigration = {
     + 'Behaviour to re-check after the rewrite, because it changes on purpose: the branch that used to be '
     + 'dropped now runs (before the pause, or after it on resume), or a `decision` now takes exactly one '
     + 'branch.',
+  relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };
