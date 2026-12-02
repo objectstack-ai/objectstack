@@ -24,11 +24,12 @@
  * `POST /api/v1/forms/:slug/submit`) over a real `ObjectQL` engine and SQL
  * store, and that the stored row is byte-equal after the reads.
  *
- * Ablation (run by hand, rebuilt and restored; recorded in the PR): with
- * `oldShapeFormWithdrawals` (`@objectstack/metadata-protocol`) answering no
- * withdrawal, every withdrawal cell turns red (200 at the link) while the
- * controls stay green — the stored row, not the artifact, is what closes the
- * address.
+ * Two placements answer 200 today, over the replayed artifact and over the
+ * same package rebuilt at 19 alike: an old-shape CONTAINER row stored in the
+ * package's declared override (`.custom`) or in a dependent package. Those
+ * cells are red on purpose until the seat decides; the ablation
+ * (`oldShapeFormWithdrawals`, `@objectstack/spec`, answering no withdrawal) is
+ * owed once the matrix is settled.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectKernel, resolveArtifactPackageEntries } from '@objectstack/core';
