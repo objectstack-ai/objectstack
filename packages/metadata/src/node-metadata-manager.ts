@@ -11,6 +11,7 @@ import { watch as chokidarWatch, type FSWatcher } from 'chokidar';
 import type {
   MetadataWatchEvent,
 } from '@objectstack/spec/system';
+import { canonicalMetaUrlType } from '@objectstack/spec/shared';
 import { FilesystemLoader } from './loaders/filesystem-loader.js';
 import { MetadataManager, type MetadataManagerOptions } from './metadata-manager.js';
 
@@ -27,13 +28,28 @@ export class NodeMetadataManager extends MetadataManager {
     // This logic replaces the removed logic from base class
     if (!config.loaders || config.loaders.length === 0) {
       const rootDir = config.rootDir || process.cwd();
-      this.registerLoader(new FilesystemLoader(rootDir, this.serializers, this.logger));
+      this.registerLoader(new FilesystemLoader(rootDir, this.serializers, this.logger, {
+        admitsType: (type) => this.admitsFilesystemType(type),
+      }));
     }
 
     // Start watching if enabled
     if (config.watch) {
       this.startWatching();
     }
+  }
+
+  /**
+   * Whether a directory under the root may be read as metadata of `type`:
+   * only when `type` (or its canonical singular) is a metadata type this
+   * manager knows — a declared type of its type registry, or a type it holds
+   * items of. A manager with no type registry set declares nothing, so it
+   * admits every type, as it always has.
+   */
+  private async admitsFilesystemType(type: string): Promise<boolean> {
+    if (this.typeRegistry.length === 0) return true;
+    const known = await this.getRegisteredTypes();
+    return known.includes(type) || known.includes(canonicalMetaUrlType(type));
   }
 
   /**

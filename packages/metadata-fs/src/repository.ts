@@ -50,6 +50,7 @@ import {
 import {
   type FsLayout,
   itemPath,
+  isOnDiskInside,
   parseItemPath,
   typeDir,
   logFile,
@@ -267,7 +268,11 @@ export class FileSystemRepository implements MetadataRepository {
   async get(ref: MetaRef): Promise<MetadataItem | null> {
     this.assertScope(ref);
     const file = itemPath(this.layout, ref.type, ref.name);
-    if (!existsSync(file)) return null;
+    // A name that cannot stay under <root>/<type>/ is a miss, never a read.
+    if (file === null || !existsSync(file)) return null;
+    // The path rule is lexical; a file reached through a link that leaves the
+    // root is not an item of this store.
+    if (!(await isOnDiskInside(this.layout.root, file))) return null;
     const body = await readJson(file);
     if (!body) return null;
     // [#21790] Every hash here is taken AS THE ITEM'S TYPE, so a reorder of a
@@ -366,6 +371,8 @@ export class FileSystemRepository implements MetadataRepository {
 
   put(ref: MetaRef, spec: unknown, opts: PutOptions): Promise<PutResult> {
     this.assertScope(ref);
+    const uncontained = this.uncontainedRefusal(ref);
+    if (uncontained) return Promise.reject(uncontained);
     return this.mutex.run(refKey(ref), async () => {
       const key = refKey(ref);
       const currentHead = this.heads.get(key) ?? null;
@@ -394,10 +401,13 @@ export class FileSystemRepository implements MetadataRepository {
 
       const seq = this.nextSeq++;
       const ts = this.now().toISOString();
-      const file = itemPath(this.layout, ref.type, ref.name);
+      const file = itemPath(this.layout, ref.type, ref.name)!;
       // First write of the process materializes the root (#7000).
       await this.ensureRoot();
       await fs.mkdir(typeDir(this.layout, ref.type), { recursive: true });
+      if (!(await isOnDiskInside(this.layout.root, typeDir(this.layout, ref.type)))) {
+        throw this.uncontainedRefusal(ref, true)!;
+      }
       await writeJsonAtomic(file, spec);
       // The watcher must not depend on its own directory scan to notice a
       // path we created ourselves (#7282). See `trackWrittenPath`.
@@ -442,13 +452,15 @@ export class FileSystemRepository implements MetadataRepository {
 
   delete(ref: MetaRef, opts: DeleteOptions): Promise<DeleteResult> {
     this.assertScope(ref);
+    const uncontained = this.uncontainedRefusal(ref);
+    if (uncontained) return Promise.reject(uncontained);
     return this.mutex.run(refKey(ref), async () => {
       const key = refKey(ref);
       const currentHead = this.heads.get(key) ?? null;
       if (currentHead !== opts.parentVersion) {
         throw new ConflictError(ref, opts.parentVersion, currentHead);
       }
-      const file = itemPath(this.layout, ref.type, ref.name);
+      const file = itemPath(this.layout, ref.type, ref.name)!;
       // A delete appends a tombstone to the change log, so it is a write too.
       await this.ensureRoot();
       // Retire the head BEFORE touching the disk, not after (#7335).
@@ -490,6 +502,14 @@ export class FileSystemRepository implements MetadataRepository {
 
   // ── Internals ───────────────────────────────────────────────────────
 
+  /** A by-name write stays under <root>/<type>/, exactly as a read does ({@link itemPath}). */
+  private uncontainedRefusal(ref: MetaRef, onDisk = false): Error | null {
+    if (!onDisk && itemPath(this.layout, ref.type, ref.name) !== null) return null;
+    return new Error(
+      `FileSystemRepository cannot store ${JSON.stringify(ref.type)}/${JSON.stringify(ref.name)} under its root`,
+    );
+  }
+
   private assertScope(ref: MetaRef): void {
     if (ref.org !== this.org) {
       throw new Error(
@@ -526,7 +546,10 @@ export class FileSystemRepository implements MetadataRepository {
           type: type as MetadataType,
           name,
         };
-        const body = await readJson(path.join(dir, file));
+        // Indexed only when `get()` can serve it: what is listed is what is readable.
+        const itemFile = itemPath(this.layout, ref.type, ref.name);
+        if (itemFile === null || !(await isOnDiskInside(this.layout.root, itemFile))) continue;
+        const body = await readJson(itemFile);
         if (!body) continue;
         this.heads.set(refKey(ref), hashSpec(body, ref.type));
       }
@@ -899,6 +922,8 @@ export class FileSystemRepository implements MetadataRepository {
       // Absent from `onDisk` because we could not look, not because it is gone.
       if (unreadableTypes.has(ref.type)) continue;
       const file = itemPath(this.layout, ref.type, ref.name);
+      // A head this store could never have written names no file to sweep.
+      if (file === null) continue;
       await this.mutex.run(key, async () => {
         // Re-checked UNDER the lock. The enumeration above ran outside it, so
         // a `put()` that created this file in between would otherwise be
@@ -1027,6 +1052,8 @@ export class FileSystemRepository implements MetadataRepository {
         await this.publishExternalDelete(ref, key);
         return;
       }
+      // A file reached through a link that leaves the root is not an item.
+      if (!(await isOnDiskInside(this.layout.root, absPath))) return;
       const body = await readJson(absPath);
       if (!body) return;
       const hash = hashSpec(body, ref.type);

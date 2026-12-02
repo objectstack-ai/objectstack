@@ -853,7 +853,7 @@ export class MetadataManager implements IMetadataService {
   }
 
   // Type registry for metadata type info
-  private typeRegistry: MetadataTypeRegistryEntryParsed[] = [];
+  protected typeRegistry: MetadataTypeRegistryEntryParsed[] = [];
 
   // Dependency tracking: "type:name" -> dependencies
   private dependencies = new Map<string, MetadataDependency[]>();
