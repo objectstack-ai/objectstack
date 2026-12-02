@@ -32,11 +32,17 @@ const ZH = await loadStudioCatalogue('zh');
 
 const PKG = 'com.example.crm';
 
-/** The environment catalog's types, as the server serves them. */
-const TYPES = ['position', 'capability', 'permission', 'sharing_rule'] as const;
+/** The environment catalog's types, with the labels the type registry serves for them. */
+const SERVED_LABELS = {
+  position: 'Position',
+  capability: 'Capability',
+  permission: 'Permission Set',
+  sharing_rule: 'Sharing Rule',
+} as const;
+const TYPES = Object.keys(SERVED_LABELS) as (keyof typeof SERVED_LABELS)[];
 const ENTRIES: RichMetadataTypeEntry[] = TYPES.map((type) => ({
   type,
-  label: type,
+  label: SERVED_LABELS[type],
   domain: 'security',
   allowEnvironmentOverlay: false,
   allowRuntimeCreate: true,
@@ -86,6 +92,8 @@ vi.stubGlobal(
 );
 
 import { AccessDirectoryPage } from './AccessDirectoryPage';
+// The page loads the directory lazily, by this specifier; pay that load during collection, not in a test's window.
+import '../metadata-admin/index.js';
 import { MetadataDirectoryPage } from '../metadata-admin/DirectoryPage';
 
 const SETUP = '/apps/setup/component/security/access-directory';
