@@ -493,9 +493,17 @@ export async function installPackage(input: {
    * the control plane's own default stands.
    */
   targetNamespace?: string;
+  /**
+   * The schema upgrade verdict's finding-set token (`schemaUpgradePlan.ts`),
+   * sent as `confirm_schema_upgrade` on the control-plane door only, and only
+   * when set: it confirms exactly the findings the dialog showed. Absent, the
+   * request is the one every install sent before it.
+   */
+  confirmSchemaUpgrade?: string;
 }): Promise<InstallResponse> {
   const cloudBase = getCloudBase();
   const withMode = input.installMode ? { install_mode: input.installMode } : {};
+  const withConfirm = input.confirmSchemaUpgrade ? { confirm_schema_upgrade: input.confirmSchemaUpgrade } : {};
   const namespace = input.installMode === 'unmanaged' ? input.targetNamespace?.trim() : undefined;
   const withNamespace = namespace ? { target_namespace: namespace } : {};
 
@@ -553,6 +561,7 @@ export async function installPackage(input: {
         environment_id: input.environmentId,
         seed_sample_data: !!input.seedSampleData,
         ...withMode,
+        ...withConfirm,
       },
     }),
   });

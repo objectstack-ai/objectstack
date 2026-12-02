@@ -134,6 +134,22 @@ const en = {
           required: 'Choose an install mode to install this package.',
         },
         // objectstack#32040 — the namespace a hosted unmanaged copy takes (MarketplacePackagePage).
+        // The schema changes a hosted upgrade asks to confirm (SchemaUpgradeFindings).
+        schemaUpgrade: {
+          heading: 'This update changes fields that already hold data',
+          intro: 'Review each change below. Confirming updates the environment with these changes as listed.',
+          reading: 'Checking what this update changes in stored fields…',
+          unreadable: 'The changes this update makes to stored fields could not be read. If any need your confirmation, the update stops and lists them here.',
+          suspectedRename: '{{name}} is removed while {{added}} is added, and the package does not declare it a rename. If it is one, the new field starts empty and the existing values stay in a column nothing reads.',
+          typeChange: '{{name}} changes type from {{from}} to {{to}}. The existing values stay as stored and are not converted.',
+          typeChangeDestructive: '{{name}} changes type from {{from}} to {{to}}. The new type stores no column, so the existing values are no longer read.',
+          renamedSubject: '{{name}} (renamed from {{renamedFrom}})',
+          installedRecordUnreadable: 'The record of the installed version could not be read, so this update cannot be compared with it.',
+          installedRecordMissing: 'No copy of the installed version is held, so this update cannot be compared with it.',
+          rows: 'Records holding a value: {{rows}}.',
+          confirm: 'Confirm changes and update',
+          refused: 'This update changes fields that already hold data, and those changes must be confirmed first. Review the changes shown above, then confirm.',
+        },
         targetNamespace: {
           label: 'Target namespace',
           placeholder: 'e.g. crm_copy',
