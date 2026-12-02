@@ -4162,6 +4162,13 @@ export class ObjectStackProtocolImplementation implements
         member?: string,
         /** [#34818] The draft read's user-sentence locales (`GetMetaItemRequestSchema.userTextLocales`). */
         userTextLocales?: readonly string[],
+        /**
+         * [#39001] In-process only, never a wire key: a caller judging several
+         * drafts in one pass hands its per-pass closure map, so the strict
+         * draft read's folded verdict collects each package's closure once
+         * (`readMetaItem`'s `packageClosures`). Absent ⇒ as before.
+         */
+        packageClosures?: Map<string, Promise<RuntimePendingDeclarations | undefined>>,
     }) {
         // [#25467 E1] The body moved to `protocol-meta-item-reads.ts`; it reaches this class through `protocol-host.ts`.
         // [ADR-0159 D7] A `view` read serves lists only, in every state it serves (`getServedMetaItem`).
