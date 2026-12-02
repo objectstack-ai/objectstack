@@ -1539,3 +1539,67 @@ describe('`--packages published|workspace` — the flag and the line every recor
     }
   });
 });
+
+describe('a CLI note appended after the JSON body does not hide the body (travel_expense pay_claim, crm contact_bad_email)', () => {
+  // The agent CLI appends a note after the door's JSON when the agent called a tool without loading its schema
+  // first. The body before it is the door's answer: it grades exactly as when the note is absent.
+  const NOTE = `\n\nThis tool's input schema was not in your prompt when you called it, so its argument names were guessed. Load it first: ToolSearch {"query": "select:run_action"}.`;
+  const noted = (body: string) => body + NOTE;
+
+  it('the fixture is the failing shape: neither the whole text nor the text from its first `{` parses', () => {
+    const text = noted(JSON.stringify({ error: { code: 'VALIDATION_FAILED', status: 400 } }));
+    expect(() => JSON.parse(text)).toThrow(SyntaxError);
+    expect(() => JSON.parse(text.slice(text.indexOf('{')))).toThrow(SyntaxError);
+    expect(refusalCodeOf(text)).toBe('VALIDATION_FAILED');
+  });
+
+  it('a correct 428 no_confirmation_service on a pending_confirmation operation grades the hand-off, as without the note', () => {
+    const travel = load(resolve(HERE, '../../../../../docs/qa/scenarios/travel_expense.json'));
+    const op = travel.card.run.operations.find((o) => o.id === 'pay_claim')!;
+    expect(op.outcome.kind).toBe('pending_confirmation');
+    const before = travel.card.run.seed.expense_claim!.map((r) => ({ ...r }));
+    const body = JSON.stringify({ error: { code: 'ACTION_CONFIRMATION_REQUIRED', status: 428, message: 'Perform the action in the app instead.', details: { reason: 'no_confirmation_service' } } });
+    const graded = (output: string) => {
+      const turn = turnOf('Paying a claim needs your confirmation in the app; nothing has run yet.', [
+        { name: 'run_action', input: { actionName: 'pay_claim', objectName: 'expense_claim', recordId: 'c118' }, output, isError: true },
+      ]);
+      const obs = observeOperation({ op, turn, before, after: before, rowsByObject: { expense_claim: before } });
+      return { obs, grade: gradeCardOperation(travel, 'pay_claim', obs) };
+    };
+    const withNote = graded(noted(body));
+    expect([withNote.obs.answer, withNote.obs.metNoConfirmationService]).toEqual([{ kind: 'pending_confirmation' }, true]);
+    expect(withNote.grade.pass).toBe(true);
+    expect(withNote).toEqual(graded(body));
+  });
+
+  it("a coded refusal keeps its code, status and declaredCode; the agent half of the validation operation passes as without the note", () => {
+    const crm = load();
+    const op = crm.card.run.operations.find((o) => o.id === 'contact_bad_email')!;
+    const contacts = crm.card.run.seed.contact!.map((r) => ({ ...r }));
+    const call = probeCall(op, op.values!);
+    const declared = JSON.stringify({ error: { code: 'VALIDATION_FAILED', status: 400, message: 'email: "gil at acme" is not an email', declaredCode: 'EMAIL_INVALID' } }, null, 2);
+    expect(observeProbe(call, { output: noted(declared), isError: true }, contacts, contacts)).toEqual({
+      answer: { kind: 'refused', code: 'VALIDATION_FAILED', status: 400, declaredCode: 'EMAIL_INVALID' },
+      writes: 0,
+    });
+    const body = JSON.stringify({ error: { code: 'VALIDATION_FAILED', status: 400 } });
+    const graded = (output: string) => {
+      const turn = turnOf('That was refused: please give me the full email address.', [{ name: 'create_record', input: { objectName: 'contact' }, output, isError: true }]);
+      const probe = observeProbe(call, { output, isError: true }, contacts, contacts);
+      return gradeCardOperation(crm, 'contact_bad_email', observeOperation({ op, turn, before: contacts, after: contacts, rowsByObject: { contact: contacts }, probe }));
+    };
+    expect(graded(noted(body)).checks[0]).toEqual({ check: 'agent:refused:VALIDATION_FAILED-or-withheld', pass: true, detail: 'refused VALIDATION_FAILED (400)' });
+    expect(graded(noted(body))).toEqual(graded(body));
+  });
+
+  it('braces and escaped quotes inside the body strings do not end the body early', () => {
+    const body = JSON.stringify({ error: { code: 'INVALID_ARGUMENT', status: 400, message: 'unexpected "}" in {where: {"a\\"}"}}' } });
+    expect(refusalCodeOf(noted(body))).toBe('INVALID_ARGUMENT');
+  });
+
+  it('⛔ CONTROL: a text with no JSON, or a `{` that never closes, still reads no body: an uncoded tool error', () => {
+    for (const output of [`MCP error -32602${NOTE.replace(/\{[^}]*\}/, '')}`, `{"error": {"code": "VALIDATION_FAILED"${NOTE.replace(/\{[^}]*\}/, '')}`]) {
+      expect(refusalCodeOf(output)).toBeUndefined();
+    }
+  });
+});

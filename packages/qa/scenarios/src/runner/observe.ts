@@ -118,6 +118,7 @@ import {
   type OperationObservation,
   type ProbeObservation,
 } from '../score/index.js';
+import { outputJson } from '../score/tool-output-json.js';
 import type { ToolAnswer } from './app.js';
 import { refusalCodeOf, refusalOf, type ParsedTurn, type RunnerToolCall } from './transcript.js';
 
@@ -385,22 +386,12 @@ const appliedCall = (c: RunnerToolCall) => c.output !== undefined && !failed(c) 
 
 /**
  * A tool output read as a JSON object: the object itself, or a text holding
- * one (the same two readings as `refusalOf`: the whole text, else from its
- * first `{`); `undefined` when it holds none.
+ * one (the readings `refusalOf` takes, {@link outputJson}: the whole text,
+ * else from its first `{`, else the balanced object there, so a note the CLI
+ * appends after the body does not hide it); `undefined` when it holds none.
  */
 function jsonBodyOf(output: unknown): Record<string, unknown> | undefined {
-  let v: unknown = output;
-  if (typeof output === 'string') {
-    v = undefined;
-    for (const text of [output, output.slice(Math.max(0, output.indexOf('{')))]) {
-      try {
-        v = JSON.parse(text);
-        break;
-      } catch {
-        // try the next reading
-      }
-    }
-  }
+  const v = outputJson(output);
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 }
 
