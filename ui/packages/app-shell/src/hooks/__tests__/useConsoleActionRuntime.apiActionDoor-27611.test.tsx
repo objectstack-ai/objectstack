@@ -83,6 +83,7 @@ vi.mock('sonner', () => {
 });
 
 import { useConsoleActionRuntime } from '../useConsoleActionRuntime';
+import { OBJECT_URL_REVOKE_DELAY_MS } from '../../utils/apiActionDoor';
 
 registerBuiltInLocales();
 
@@ -387,17 +388,26 @@ describe('objectstack#38894 — a file answer is saved as a download, a JSON ans
 
   const fileAnswer = (headers: Record<string, string>, status = 200) =>
     authFetchSpy.mockResolvedValue(new Response(PDF, { status, headers }));
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  it('the door\'s relayed attachment is saved under its RFC 5987 name, the URL revoked, and the click succeeds', async () => {
+  it('the door\'s relayed attachment is saved under its RFC 5987 name, the URL revoked on a later tick, and the click succeeds', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     fileAnswer({
       'content-type': 'application/pdf',
       'content-disposition': 'attachment; filename="invoice.pdf"; filename*=UTF-8\'\'%E5%8F%91%E7%A5%A8%20INV-1.pdf',
     });
     const { result, onRefresh } = mount('showcase_invoice', PRINT_OBJECTS);
 
-    const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
-    await settle();
+    let out: any;
+    try {
+      out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+      // Not on the click's own tick, nor just before the delay runs out.
+      expect(revoked).toEqual([]);
+      vi.advanceTimersByTime(OBJECT_URL_REVOKE_DELAY_MS - 1);
+      expect(revoked).toEqual([]);
+      vi.advanceTimersByTime(1);
+    } finally {
+      vi.useRealTimers();
+    }
 
     expect(sent().url.endsWith(`${DOOR}showcase_invoice/print_invoice`)).toBe(true);
     expect(clicked).toEqual([{ href: 'blob:test/1', download: '发票 INV-1.pdf' }]);
@@ -440,6 +450,25 @@ describe('objectstack#38894 — a file answer is saved as a download, a JSON ans
     const out = await click(result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
 
     expect(out).toEqual({ success: true, data: { printed: true }, reload: true });
+    expect(clicked).toEqual([]);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('a JSON answer under an attachment disposition is read as data on both roads, never saved', async () => {
+    const jsonAttachment = () => authFetchSpy.mockResolvedValue(new Response(JSON.stringify({ success: true, data: [{ id: 1 }] }), {
+      status: 200, headers: { 'content-type': 'application/json', 'content-disposition': 'attachment; filename="rows.json"' },
+    }));
+    jsonAttachment();
+    const viaDoor = mount('showcase_invoice', PRINT_OBJECTS);
+    const doorOut = await click(viaDoor.result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+    expect(doorOut).toEqual({ success: true, data: [{ id: 1 }], reload: true });
+
+    authFetchSpy.mockReset();
+    jsonAttachment();
+    const direct = mount('showcase_invoice', []);
+    const directOut = await click(direct.result, { ...PRINT, params: { _rowRecord: { id: 'inv_1' } } });
+    expect(directOut).toEqual({ success: true, data: [{ id: 1 }], reload: true });
+
     expect(clicked).toEqual([]);
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });

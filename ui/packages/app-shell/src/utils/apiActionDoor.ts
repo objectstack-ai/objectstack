@@ -58,10 +58,11 @@
  *
  * ## A file answer is saved, not read (objectstack#38894, ruling A)
  *
- * The door relays a target's `2xx` answer that carries
+ * The door relays a target's `2xx` non-JSON answer that carries
  * `Content-Disposition: attachment` byte for byte (a print route's PDF, an
- * export), and refuses every other non-JSON `2xx` as its own `502`. So a door
- * answer that is an attachment is saved as a download
+ * export), and refuses every other non-JSON `2xx` as its own `502`; a JSON
+ * answer stays JSON whatever its disposition. So a door answer that is a
+ * non-JSON attachment is saved as a download
  * ({@link saveAttachmentAnswer}) and reads as a success with no data; the
  * direct fetch saves a target's own attachment answer the same way.
  */
@@ -177,14 +178,27 @@ interface AttachmentReadable {
   blob?: () => Promise<Blob>;
 }
 
+/** `true` when a `Content-Type` value names JSON: `application/json` or a `+json` type (RFC 6839). */
+function isJsonMediaType(type: string | null): boolean {
+  if (typeof type !== 'string') return false;
+  const media = type.split(';', 1)[0].trim().toLowerCase();
+  return media === 'application/json' || media.endsWith('+json');
+}
+
 /**
- * `true` for a `2xx` answer whose `Content-Disposition` type is `attachment`
- * (RFC 6266: the token before the first `;`, case-insensitive).
+ * `true` for a file to save: a `2xx` answer with a body (not `204` / `205`)
+ * whose `Content-Disposition` type is `attachment` (RFC 6266: the token
+ * before the first `;`, case-insensitive) and whose `Content-Type` is not
+ * JSON. A JSON answer is read as data whatever its disposition (the data
+ * export's `format=json` answers JSON as `attachment`), exactly as the
+ * action door reads it.
  */
 export function isAttachmentAnswer(res: AttachmentReadable): boolean {
-  if (!res.ok || typeof res.headers?.get !== 'function' || typeof res.blob !== 'function') return false;
+  if (!res.ok || res.status === 204 || res.status === 205) return false;
+  if (typeof res.headers?.get !== 'function' || typeof res.blob !== 'function') return false;
   const disposition = res.headers.get('content-disposition');
-  return typeof disposition === 'string' && disposition.split(';', 1)[0].trim().toLowerCase() === 'attachment';
+  if (typeof disposition !== 'string' || disposition.split(';', 1)[0].trim().toLowerCase() !== 'attachment') return false;
+  return !isJsonMediaType(res.headers.get('content-type'));
 }
 
 /**
@@ -195,14 +209,21 @@ export function isAttachmentAnswer(res: AttachmentReadable): boolean {
  */
 function isDoorFileAnswer(res: AttachmentReadable): boolean {
   if (isAttachmentAnswer(res)) return true;
-  if (!res.ok || typeof res.headers?.get !== 'function' || typeof res.blob !== 'function') return false;
+  if (!res.ok || res.status === 204 || res.status === 205) return false;
+  if (typeof res.headers?.get !== 'function' || typeof res.blob !== 'function') return false;
   const type = res.headers.get('content-type');
   if (typeof type !== 'string' || type.trim() === '') return false;
-  const media = type.split(';', 1)[0].trim().toLowerCase();
-  return media !== 'application/json' && !media.endsWith('+json');
+  return !isJsonMediaType(type);
 }
 
 const FALLBACK_FILENAME = 'download';
+
+/**
+ * How long a saved file's object URL lives after the click. Some engines
+ * (older Safari and Firefox) lose a blob download whose URL is revoked on the
+ * same tick, so it is revoked well after the browser has taken the file.
+ */
+export const OBJECT_URL_REVOKE_DELAY_MS = 10_000;
 
 /** A filename safe to hand the browser: no path separator, no control character. */
 function safeFilename(name: string): string {
@@ -262,8 +283,8 @@ export async function saveAttachmentAnswer(res: AttachmentReadable): Promise<Sav
     anchor.click();
   } finally {
     anchor.remove();
-    // After the click has handed the URL to the download, never before it.
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    // Well after the click has handed the URL to the download, never before it.
+    setTimeout(() => URL.revokeObjectURL(url), OBJECT_URL_REVOKE_DELAY_MS);
   }
   return { filename, size: blob.size };
 }
