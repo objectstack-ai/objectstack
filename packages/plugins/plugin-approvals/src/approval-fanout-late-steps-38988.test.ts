@@ -29,7 +29,7 @@ import { ObjectKernel } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
-import { ApprovalService } from './approval-service.js';
+import { ApprovalService, RECONCILER_AGE_BOUND_MS } from './approval-service.js';
 import { registerApprovalNode } from './approval-node.js';
 import { SysApprovalRequest } from './sys-approval-request.object.js';
 import { SysApprovalAction } from './sys-approval-action.object.js';
@@ -146,6 +146,17 @@ const FLOWS = [
   flow('labelled_fork', [step('first', 'approver'), mark('fork'), mark('note'), mark('late'), step('second', 'approver2')],
     [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
       edge('fork', 'note', 'notice'), edge('fork', 'late', 'go'), edge('note', 'end'), edge('late', 'second'), ...decided('second', 'end')]),
+  // A decision that routes by its conditions, beside a sibling that runs the
+  // same node: after the first step `fork` fans out to `audit` and to `dec`;
+  // `dec` answers `high` (to `prep`, on its way to the second step), and its
+  // `low` label names `audit` too. `audit`, run by the sibling, fails after
+  // `dec` was logged; `prep` is still running.
+  flow('dec_sibling', [step('first', 'approver'), mark('fork'), mark('audit'),
+    { id: 'dec', type: 'decision', label: 'dec', config: { conditions: [{ label: 'high', expression: 'true' }, { label: 'low', expression: 'false' }] } },
+    mark('prep'), step('second', 'approver2')],
+  [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+    edge('fork', 'audit'), edge('fork', 'dec'), edge('dec', 'prep', 'high'), edge('dec', 'audit', 'low'),
+    edge('audit', 'end'), edge('prep', 'second'), ...decided('second', 'end')]),
   // A control: the first step's reject edge reaches `fork`, which fans out
   // to a refusing end and to `late` (on its way to a second step). The run is
   // refused while the branch through `late` was never seen through: an
@@ -490,6 +501,68 @@ describe('[#38988] a fan-out where one branch fails: abandoned, never approved',
       expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
       expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the open branch is named`).toMatch(/its branch at node 'late'/);
     }
+  });
+
+  it('a decision\'s label is not recorded, and the target only its other label names was run by a sibling: no evidence, the branch still running is open', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('audit', async () => { await sleep(30); throw new Error('audit failed'); });
+    h.during.set('prep', async () => { await sleep(150); throw new Error('prep failed'); });
+
+    await start('dec_sibling', 'crm_invoice', 'i_sib_rec');
+    await withoutDoor(() => settle(decide('i_sib_rec', 'approve', 'approver')));
+    const rec = await settled('i_sib_rec', 'prep');
+    expect(rec.run.status).toBe('failed');
+    const order = rec.run.steps.filter((s: any) => !s.parentNodeId).map((s: any) => s.nodeId);
+    expect(order.indexOf('dec'), 'the decision was logged before the sibling\'s audit').toBeLessThan(order.indexOf('audit'));
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    await start('dec_sibling', 'crm_invoice', 'i_sib_door');
+    await settle(decide('i_sib_door', 'approve', 'approver'));
+    const door = await settled('i_sib_door', 'prep');
+
+    for (const [id, first] of [['i_sib_door', door.first], ['i_sib_rec', rec.first]] as const) {
+      expect(await field('crm_invoice', id), id).toBe('recalled');
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+      expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the open branch is named`).toMatch(/its branch at node 'prep'/);
+    }
+  });
+
+  it('the flow\'s body cannot be read and the open branch has logged nothing: undetermined within the age bound, put back past it, never approved', async () => {
+    const { start, decide, withoutDoor, settle, requestsOn, timeline, field } = helpers(h);
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    h.during.set('note', async () => { await sleep(30); throw new Error('note failed'); });
+    h.during.set('late', async () => { await held; throw new Error('late failed'); });
+
+    await start('fork_fail_both', 'crm_invoice', 'i_blind');
+    await withoutDoor(() => settle(decide('i_blind', 'approve', 'approver')));
+    const [first] = await requestsOn('i_blind');
+    let run: any;
+    for (let i = 0; i < 100 && run?.status !== 'failed'; i++) { await sleep(10); run = await h.automation.getRun(String(first.record_run_id)); }
+    expect(run.status).toBe('failed');
+    expect(run.steps.some((s: any) => s.nodeId === 'late'), 'the open branch has logged nothing').toBe(false);
+    // The flow is no longer registered under the run's key or its name.
+    const engine = h.automation as any;
+    const [byKey, byName] = [engine.getRunFlow, engine.getFlow];
+    engine.getRunFlow = () => null;
+    engine.getFlow = async () => null;
+    try {
+      expect((await h.svc.reconcileMarkedApprovals()).judged, 'within the age bound').toEqual({ undetermined: 1 });
+      expect(await field('crm_invoice', 'i_blind')).not.toBe('approved');
+      const past = new Date(Date.now() - 2 * RECONCILER_AGE_BOUND_MS).toISOString();
+      for (const r of await requestsOn('i_blind')) {
+        if (r.unjudged_since != null) await h.ql.update('sys_approval_request', { id: r.id, unjudged_since: past }, { context: SYS });
+      }
+      expect((await h.svc.reconcileMarkedApprovals()).judged, 'past the age bound').toEqual({ abandoned: 1 });
+    } finally {
+      engine.getRunFlow = byKey;
+      engine.getFlow = byName;
+      release();
+    }
+    expect(await field('crm_invoice', 'i_blind')).toBe('recalled');
+    expect((await requestsOn('i_blind')).length, 'no later step opened').toBe(1);
+    expect(String((await timeline(String(first.id))).at(-1)![2])).toMatch(/cannot be read/);
+    await sleep(20);
   });
 
   it('control: two labels share a target, and the label not taken is no open branch: a rejection stays rejected', async () => {
