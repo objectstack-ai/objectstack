@@ -1,0 +1,15 @@
+{
+  "what": "The SQLite database a 18.6.0 install of fixture-18.6.0/ wrote, populated over HTTP, dumped to SQL text.",
+  "packages": "published 18.6.0 (npm registry): @objectstack/cli 18.6.0, @objectstack/spec 18.6.0",
+  "scaffold": "npx create-objectstack@18.6.0 crm18 --skip-skills, then the metadata authored with that install's `os generate` and edited by hand; see ../README.md",
+  "command": "node packages/qa/upgrade-source/generate-fixture-db.mjs",
+  "boot": "os start --artifact ./dist/objectstack.json (the installed 18.6.0 CLI), OS_DATABASE_URL=file:<scratch>/fixture.db, OS_AUTH_SECRET and OS_SECRET_KEY = FIXTURE_ENV in the generator (published, not secret)",
+  "generated": "2026-12-02",
+  "node": "v22.23.5",
+  "pnpm": "10.31.0",
+  "sha256": {
+    "database.sql": "0082f0cef4d3b12968bf13070c4adfcb35df959dea9574e365d02ae0ce6c8eab",
+    "fixture.db (the binary 18.6.0 wrote, not committed)": "8a54ccb6d0b514d085e47b90dc6aabe1858e00346db786bdaf2c75402a00a788",
+    "manifest.json": "b977f8d9c31a8d1a2f24c21dbbdcca1afd5b8a6f38685a943a518604de0d732f"
+  }
+}

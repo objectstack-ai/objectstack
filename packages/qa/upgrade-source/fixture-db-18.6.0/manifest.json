@@ -1,0 +1,136 @@
+{
+  "people": {
+    "owner": {
+      "email": "owner@crm18.test",
+      "password": "Crm18!Owner-pass",
+      "name": "Owner",
+      "id": "rNzbhEjTMinCLOfyfD5pQCMVJdWcqB1F"
+    },
+    "member": {
+      "email": "member@crm18.test",
+      "password": "Crm18!Member-pass",
+      "name": "Member",
+      "permissionSet": "crm18_member",
+      "id": "UWXtg0G2hZpY8bqWdlZYbAU3FEIQSBHt"
+    },
+    "auditor": {
+      "email": "auditor@crm18.test",
+      "password": "Crm18!Auditor-pass",
+      "name": "Auditor",
+      "permissionSet": "crm18_auditor",
+      "id": "VMSY3MUCnwHbLpMjr6if9L0JKmZhXJWA"
+    }
+  },
+  "records": [
+    {
+      "object": "crm18_account",
+      "id": "OoBy_k1tBPiKKNTn",
+      "name": "Acme",
+      "values": {
+        "name": "Acme",
+        "industry": "technology",
+        "status": "active",
+        "annual_revenue": 1200000,
+        "notes": "Key account, renewal in Q1"
+      }
+    },
+    {
+      "object": "crm18_account",
+      "id": "YQF1eYV1Q7n28R-H",
+      "name": "Globex",
+      "values": {
+        "name": "Globex",
+        "industry": "finance",
+        "status": "inactive",
+        "annual_revenue": 500000,
+        "notes": "Paused after the audit"
+      }
+    },
+    {
+      "object": "crm18_account",
+      "id": "YK-p_7-HSRQRvoCc",
+      "name": "Initech",
+      "values": {
+        "name": "Initech",
+        "industry": "retail",
+        "status": "inactive",
+        "annual_revenue": 75000,
+        "notes": "Small, steady"
+      }
+    },
+    {
+      "object": "crm18_contact",
+      "id": "BvM-utlKDAhrNB2b",
+      "name": "Ada Lovelace",
+      "createdBy": "owner",
+      "values": {
+        "name": "Ada Lovelace",
+        "account": "OoBy_k1tBPiKKNTn",
+        "email": "ada@acme.test",
+        "salary": 150000
+      }
+    },
+    {
+      "object": "crm18_contact",
+      "id": "8fuF6uotg5x9pDfy",
+      "name": "Grace Hopper",
+      "createdBy": "owner",
+      "values": {
+        "name": "Grace Hopper",
+        "account": "OoBy_k1tBPiKKNTn",
+        "referred_by": "YQF1eYV1Q7n28R-H",
+        "email": "grace@acme.test",
+        "salary": 140000
+      }
+    },
+    {
+      "object": "crm18_contact",
+      "id": "OdM9kmNgQbuEMuW8",
+      "name": "Linus Pauling",
+      "createdBy": "owner",
+      "values": {
+        "name": "Linus Pauling",
+        "account": "YQF1eYV1Q7n28R-H",
+        "email": "linus@globex.test",
+        "salary": 120000
+      }
+    },
+    {
+      "object": "crm18_contact",
+      "id": "7M6fymZ4Xn6zkke7",
+      "name": "Margaret Hamilton",
+      "createdBy": "member",
+      "values": {
+        "name": "Margaret Hamilton",
+        "account": "YK-p_7-HSRQRvoCc",
+        "email": "margaret@initech.test",
+        "salary": 90000
+      }
+    }
+  ],
+  "storedView": {
+    "name": "crm18_contact",
+    "droppedColumn": "email",
+    "columns": [
+      "name",
+      "account",
+      "status",
+      "salary"
+    ],
+    "bulkActions": [
+      "crm18_close_contact",
+      "crm18_flag_contact"
+    ]
+  },
+  "observedOn18": {
+    "auditorContactRows": 4,
+    "auditorReadsSalary": true,
+    "memberAccountRows": 3,
+    "memberReadsAccountNotes": false,
+    "negativeRevenueStatus": 400,
+    "storedView": {
+      "provenance": "package",
+      "valid": true
+    }
+  }
+}
