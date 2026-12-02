@@ -51,6 +51,7 @@ import '@objectstack/service-datasource';
 import '@objectstack/service-settings';
 import '@objectstack/service-storage';
 import MigrateMeta from '../src/commands/migrate/meta.js';
+import { ownFieldRowNarrowingSites } from '../src/utils/own-field-row-narrowing.js';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 
@@ -149,6 +150,20 @@ describe('os migrate meta --from 18 — the own field rows beside Modify All pro
     );
     expect(text).not.toContain('own field row(s) beside Modify All');
   }, 60_000);
+
+  it('reads each package body of an assembled stack under its own prefix, as the chain reports its edits', () => {
+    const set = {
+      name: 'hr_manager',
+      objects: { contact: { allowRead: true, allowEdit: true, modifyAllRecords: true } },
+      fields: { 'contact.salary': { readable: false } },
+    };
+    const sites = ownFieldRowNarrowingSites({ packages: [{ manifest: { permissions: [set] } }] }, MAJOR - 1, MAJOR);
+    expect(sites.map((s) => [s.at, s.set, s.field, s.protocol19])).toEqual([
+      ['packages[0].manifest.permissions[0]', 'hr_manager', 'contact.salary', 'hidden'],
+    ]);
+    // A run that does not cross into the conversion's major names nothing.
+    expect(ownFieldRowNarrowingSites({ permissions: [set] }, MAJOR, MAJOR)).toEqual([]);
+  });
 
   it('--json carries the list under `ownFieldRowNarrowing` only when non-empty; every other key is unchanged', async () => {
     const withRows = JSON.parse(await runMeta('fixture', ['--json']));

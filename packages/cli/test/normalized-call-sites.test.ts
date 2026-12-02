@@ -148,6 +148,10 @@ const SITES: Readonly<Record<string, { reads: Reads; why: string }>> = {
     reads: 'packages',
     why: 'the protocol-19 form move\'s per-site lines (#37112): asks the move and its translation companion over the stack entering the 19 hop and over each `packages[i].manifest` body, each under its own prefix, as `applyMetaMigrationsToPackages` reports edits. Measured on an assembled stack in `meta.form-move-sites.test.ts` (a body\'s site reads `packages[0].manifest.views[0].formViews.other`).',
   },
+  'migrate/meta.ts :: ownFieldRowNarrowingSites(normalized': {
+    reads: 'packages',
+    why: 'the own field rows beside Modify All that protocol 19 narrows (#38924): read over the stack entering the 19 hop and over each `packages[i].manifest` body, each under its own prefix, as `formMoveSites` reads them. Measured on an assembled stack in `migrate-meta-own-field-row-38924.test.ts` (a body\'s site reads `packages[0].manifest.permissions[0]`).',
+  },
   'migrate/meta.ts :: planProtocolRange(normalized': {
     reads: 'top-level',
     why: 'reads the handshake range off `manifest`, where the load seam reads it (`AppPlugin`: `bundle.manifest || bundle`); a `preserve` artifact keeps `manifest` at the top level.',
