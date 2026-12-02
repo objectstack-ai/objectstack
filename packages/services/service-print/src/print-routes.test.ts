@@ -7,18 +7,19 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ChromiumDriver } from './chromium-driver.js';
 import type { PrintPlacementResolution } from './config.js';
 import { currentCredentialUseClient, hashApiKey } from '@objectstack/core';
-import { PRINT_RECORDS_ROUTE, registerPrintRoutes } from './print-routes.js';
+import { PRINT_RECORDS_ROUTE, pdfContentDisposition, registerPrintRoutes } from './print-routes.js';
 import { PrintService, type IPrintService } from './print-service.js';
 
 /**
  * The print door, `POST /api/v1/print/records`, driven through the handler it
  * mounts: the real platform resolver turns the request's bearer into an
  * execution context, and the real `PrintService` judges the print over
- * recording doubles of the data engine, the archive, the mint and the browser.
+ * recording doubles of the data engine, the mint and the browser.
  *
+ * A print answers the PDF itself as a download and writes nothing: the data
+ * engine double carries every write verb as a trap, and none is ever called.
  * Each refusal is asserted by its envelope (`code` and `status`, ADR-0112),
- * and each one by what it did NOT start: no session minted, no page read, no
- * file stored.
+ * and each one by what it did NOT start: no session minted, no page read.
  */
 
 const PDF = Buffer.from('%PDF-1.4 door');
@@ -94,24 +95,8 @@ function door(setup: DoorSetup = {}) {
     },
   };
 
-  // The archive: an in-memory `sys_file` / `sys_attachment` store, written as the caller.
-  const rows = { sys_file: [] as Record<string, unknown>[], sys_attachment: [] as Record<string, unknown>[] };
-  const attachFileAs = vi.fn(
-    async (input: { parentObject: string; parentId: string; filename: string; data: Buffer }, context: ExecutionContext) => {
-      const fileId = `file_${rows.sys_file.length + 1}`;
-      const attachmentId = `att_${rows.sys_attachment.length + 1}`;
-      rows.sys_file.push({ id: fileId, owner_id: context.userId, name: input.filename, size: input.data.byteLength });
-      rows.sys_attachment.push({
-        id: attachmentId,
-        file_id: fileId,
-        parent_object: input.parentObject,
-        parent_id: input.parentId,
-        uploaded_by: context.userId,
-      });
-      return { fileId, attachmentId, size: input.data.byteLength };
-    },
-  );
-  const systemAttachFile = vi.fn();
+  // Every write verb the data engine has, as a trap: a print writes nothing.
+  const writes = { insert: vi.fn(), update: vi.fn(), delete: vi.fn(), upsert: vi.fn() };
   const findOne = vi.fn(async (_object: string, query: { where: { id: string } }, opts: { context: ExecutionContext }) => {
     const row = RECORDS[query.where.id];
     return row && row.owner === opts.context.userId ? row : null;
@@ -133,16 +118,16 @@ function door(setup: DoorSetup = {}) {
     getEngine: () =>
       ({
         findOne,
+        ...writes,
         registry: {
           getItem: (_type: string, name: string) => (name === PAGE ? page : undefined),
           getObject: () => ({ name: 'invoice', enable: { files: true } }),
         },
       }) as never,
-    getAttachments: () => ({ attachFile: systemAttachFile, attachFileAs, assertMayAttach: async () => undefined }) as never,
     getMinter: () => ({ mint }),
   });
   const service = setup.service ?? real;
-  const printRecordToFile = vi.spyOn(service, 'printRecordToFile');
+  const printRecordToPdf = vi.spyOn(service, 'printRecordToPdf');
 
   registerPrintRoutes(http as never, {
     print: service,
@@ -170,7 +155,11 @@ function door(setup: DoorSetup = {}) {
   ) {
     const handler = handlers.get(`POST ${PRINT_RECORDS_ROUTE}`);
     if (!handler) throw new Error('the door mounted no POST handler at its route');
-    const answer: { status: number; body: any } = { status: 0, body: undefined };
+    const answer: { status: number; body: any; bytes?: Uint8Array; headers: Record<string, string> } = {
+      status: 0,
+      body: undefined,
+      headers: {},
+    };
     const res = {
       status: (code: number) => {
         answer.status = code;
@@ -179,8 +168,13 @@ function door(setup: DoorSetup = {}) {
       json: (body: unknown) => {
         answer.body = body;
       },
-      header: () => res,
-      send: () => undefined,
+      header: (name: string, value: string) => {
+        answer.headers[name.toLowerCase()] = value;
+        return res;
+      },
+      send: (bytes: Uint8Array) => {
+        answer.bytes = bytes;
+      },
     };
     await handler(
       {
@@ -193,11 +187,13 @@ function door(setup: DoorSetup = {}) {
       },
       res,
     );
-    expect(envelopeViolations(answer.body), JSON.stringify(answer.body)).toEqual([]);
+    // A JSON answer is an envelope; a PDF answer is bytes and never both.
+    if (answer.bytes === undefined) expect(envelopeViolations(answer.body), JSON.stringify(answer.body)).toEqual([]);
+    else expect(answer.body).toBeUndefined();
     return answer;
   }
 
-  return { call, real, ready: () => real.probe(), rows, mint, revoke, renderPdf, findOne, attachFileAs, systemAttachFile, printRecordToFile, auth, sessionReads };
+  return { call, real, ready: () => real.probe(), writes, mint, revoke, renderPdf, findOne, printRecordToPdf, auth, sessionReads };
 }
 
 type Door = ReturnType<typeof door>;
@@ -225,13 +221,17 @@ function quietFaultLog() {
   };
 }
 
-/** Nothing minted, rendered or stored, and the record never read. */
+/** Nothing written through the data engine. */
+function expectNothingWritten(d: Door): void {
+  for (const [verb, trap] of Object.entries(d.writes)) expect(trap, verb).not.toHaveBeenCalled();
+}
+
+/** Nothing minted, rendered or written, and the record never read. */
 function expectNothingStarted(d: Door): void {
   expect(d.mint).not.toHaveBeenCalled();
   expect(d.renderPdf).not.toHaveBeenCalled();
   expect(d.findOne).not.toHaveBeenCalled();
-  expect(d.rows.sys_attachment).toHaveLength(0);
-  expect(d.systemAttachFile).not.toHaveBeenCalled();
+  expectNothingWritten(d);
 }
 
 describe('the print door — mounted', () => {
@@ -244,31 +244,40 @@ describe('the print door — mounted', () => {
 });
 
 describe('the print door — a print', () => {
-  it('prints as the caller and answers 201 with the file the service stored: exactly one attachment, never a second', async () => {
+  it('prints as the caller and answers 200 with the PDF itself as a download, writing nothing', async () => {
     const d = door();
     await d.ready();
     const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice' } });
-    expect(answer.status).toBe(201);
-    expect(answer.body).toEqual({
-      success: true,
-      data: { fileId: 'file_1', attachmentId: 'att_1', size: PDF.byteLength, filename: `${PAGE}-inv_alice.pdf` },
+    expect(answer.status).toBe(200);
+    expect(answer.bytes).toBe(PDF);
+    expect(answer.body, 'no JSON envelope names a stored file').toBeUndefined();
+    expect(answer.headers).toEqual({
+      'content-type': 'application/pdf',
+      'content-disposition': `attachment; filename="${PAGE}-inv_alice.pdf"; filename*=UTF-8''${PAGE}-inv_alice.pdf`,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
     });
-    const forTheInvoice = d.rows.sys_attachment.filter((r) => r.parent_object === 'invoice' && r.parent_id === 'inv_alice');
-    expect(forTheInvoice).toHaveLength(1);
-    expect(d.rows.sys_attachment).toHaveLength(1);
-    expect(forTheInvoice[0]).toMatchObject({ id: 'att_1', file_id: 'file_1', uploaded_by: 'usr_alice' });
-    expect(d.rows.sys_file).toEqual([expect.objectContaining({ id: 'file_1', owner_id: 'usr_alice' })]);
-    expect(d.attachFileAs).toHaveBeenCalledTimes(1);
-    expect(d.systemAttachFile).not.toHaveBeenCalled();
+    expectNothingWritten(d);
     expect(d.revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('a non-ASCII file name: an ASCII fallback, and the RFC 5987 form that keeps the name', async () => {
+    const d = door();
+    await d.ready();
+    const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice', filename: '报价单 "Q1".pdf' } });
+    expect(answer.status).toBe(200);
+    expect(answer.headers['content-disposition']).toBe(
+      `attachment; filename="___ _Q1_.pdf"; filename*=UTF-8''${encodeURIComponent('报价单 "Q1".pdf')}`,
+    );
+    expect(decodeURIComponent(answer.headers['content-disposition']!.split("UTF-8''")[1]!)).toBe('报价单 "Q1".pdf');
   });
 
   it('hands the service the request and the caller\'s own context, which reaches the mint unchanged', async () => {
     const d = door();
     await d.ready();
     await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice', filename: 'INV-1.pdf' } });
-    expect(d.printRecordToFile).toHaveBeenCalledTimes(1);
-    const [request, context] = d.printRecordToFile.mock.calls[0]!;
+    expect(d.printRecordToPdf).toHaveBeenCalledTimes(1);
+    const [request, context] = d.printRecordToPdf.mock.calls[0]!;
     expect(request).toEqual({ ...INVOICE, recordId: 'inv_alice', filename: 'INV-1.pdf' });
     expect(context).toMatchObject({ userId: 'usr_alice', tenantId: 'org_1', principalKind: 'human', isSystem: false });
     expect(d.mint.mock.calls[0]![0]).toBe(context);
@@ -278,8 +287,18 @@ describe('the print door — a print', () => {
     const d = door();
     await d.ready();
     const answer = await d.call({ bearer: 'notImpersonated', body: { ...INVOICE, recordId: 'inv_alice' } });
-    expect(answer.status).toBe(201);
+    expect(answer.status).toBe(200);
     expect(d.auth.api.getSession).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('pdfContentDisposition — total over every name', () => {
+  it('writes a lone UTF-16 surrogate as U+FFFD instead of throwing, and keeps a paired one', () => {
+    const lone = pdfContentDisposition('Q\ud83d.pdf');
+    expect(lone).toBe(`attachment; filename="Q_.pdf"; filename*=UTF-8''Q%EF%BF%BD.pdf`);
+    const paired = pdfContentDisposition('Q\u{1F600}.pdf');
+    expect(paired).toBe(`attachment; filename="Q__.pdf"; filename*=UTF-8''${encodeURIComponent('Q\u{1F600}.pdf')}`);
+    expect(decodeURIComponent(paired.split("UTF-8''")[1]!)).toBe('Q\u{1F600}.pdf');
   });
 });
 
@@ -302,6 +321,19 @@ describe('the print door — the refusals card ③ pins, relayed through the doo
     expectNothingStarted(d);
   });
 
+  it('a file name holding a lone UTF-16 surrogate: VALIDATION_ERROR / 400, before anything is minted or rendered', async () => {
+    const d = door();
+    await d.ready();
+    // JSON "\ud83d.pdf": a high surrogate with no low one after it, which no
+    // download header can carry (encodeURIComponent throws on it).
+    for (const filename of ['\ud83d.pdf', 'a\udc00.pdf']) {
+      const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice', filename } });
+      expect(envelope(answer)).toEqual(['VALIDATION_ERROR', 400]);
+      expect(answer.bytes, 'a refusal carries no PDF').toBeUndefined();
+    }
+    expectNothingStarted(d);
+  });
+
   it('a caller who cannot read the record: RECORD_NOT_FOUND / 404, judged as the caller', async () => {
     const d = door();
     await d.ready();
@@ -309,7 +341,8 @@ describe('the print door — the refusals card ③ pins, relayed through the doo
     expect(envelope(answer)).toEqual(['RECORD_NOT_FOUND', 404]);
     expect(d.findOne).toHaveBeenCalledTimes(1);
     expect(d.mint).not.toHaveBeenCalled();
-    expect(d.rows.sys_attachment).toHaveLength(0);
+    expect(answer.bytes, 'a refusal carries no PDF').toBeUndefined();
+    expectNothingWritten(d);
   });
 
   const declared: Array<[string, number]> = [
@@ -318,18 +351,15 @@ describe('the print door — the refusals card ③ pins, relayed through the doo
     ['RESOURCE_NOT_FOUND', 404],
     ['VALIDATION_ERROR', 400],
     ['RECORD_NOT_FOUND', 404],
-    ['FILES_DISABLED', 403],
-    ['ATTACHMENT_PARENT_ACCESS', 403],
     ['TIMEOUT', 504],
     ['INTERNAL_ERROR', 500],
-    ['PAYLOAD_TOO_LARGE', 413],
   ];
   for (const [code, status] of declared) {
     it(`relays ${code} / ${status} with its code and status unchanged`, async () => {
       const text = `the service's own text for ${code}, naming /srv/secret/host-path`;
       const stub: IPrintService = {
         status: () => ({ state: 'ready', placement: 'local', version: 'stand-in' }),
-        printRecordToFile: async () => {
+        printRecordToPdf: async () => {
           throw Object.assign(new Error(text), { code, status });
         },
       };
@@ -353,7 +383,7 @@ describe('the print door — the refusals card ③ pins, relayed through the doo
   it('an undeclared throw is a fault: INTERNAL_ERROR / 500, its text withheld', async () => {
     const stub: IPrintService = {
       status: () => ({ state: 'ready', placement: 'local', version: 'stand-in' }),
-      printRecordToFile: async () => {
+      printRecordToPdf: async () => {
         throw new Error('ECONNRESET at /srv/secret/host-path');
       },
     };
@@ -372,7 +402,7 @@ describe("the print door — its own 5xx sentences, in the request's language", 
   function throwing(error: unknown): IPrintService {
     return {
       status: () => ({ state: 'ready', placement: 'local', version: 'stand-in' }),
-      printRecordToFile: async () => {
+      printRecordToPdf: async () => {
         throw error;
       },
     };
@@ -479,7 +509,7 @@ describe('the print door — its own refusals, before the service is asked', () 
     const answer = await d.call({ bearer: 'impersonated', body: { ...INVOICE, recordId: 'inv_alice' } });
     expect(envelope(answer)).toEqual(['PERMISSION_DENIED', 403]);
     expect(answer.body.error.message).toMatch(/impersonation/);
-    expect(d.printRecordToFile).not.toHaveBeenCalled();
+    expect(d.printRecordToPdf).not.toHaveBeenCalled();
     expectNothingStarted(d);
   });
 
@@ -488,7 +518,7 @@ describe('the print door — its own refusals, before the service is asked', () 
     await d.ready();
     const answer = await d.call({ body: { ...INVOICE, recordId: 'inv_alice' } });
     expect(envelope(answer)).toEqual(['UNAUTHENTICATED', 401]);
-    expect(d.printRecordToFile).not.toHaveBeenCalled();
+    expect(d.printRecordToPdf).not.toHaveBeenCalled();
     expectNothingStarted(d);
   });
 
@@ -497,7 +527,7 @@ describe('the print door — its own refusals, before the service is asked', () 
     await d.ready();
     const answer = await d.call({ bearer: 'held', body: { ...INVOICE, recordId: 'inv_alice' } });
     expect(envelope(answer)).toEqual(['PASSWORD_EXPIRED', 403]);
-    expect(d.printRecordToFile).not.toHaveBeenCalled();
+    expect(d.printRecordToPdf).not.toHaveBeenCalled();
   });
 
   it('a body field outside the request\'s closed set: VALIDATION_ERROR / 400, never ignored', async () => {
@@ -506,7 +536,7 @@ describe('the print door — its own refusals, before the service is asked', () 
     const answer = await d.call({ bearer: 'alice', body: { ...INVOICE, recordId: 'inv_alice', fileName: 'INV-1.pdf' } });
     expect(envelope(answer)).toEqual(['VALIDATION_ERROR', 400]);
     expect(answer.body.error.message).toContain('fileName');
-    expect(d.printRecordToFile).not.toHaveBeenCalled();
+    expect(d.printRecordToPdf).not.toHaveBeenCalled();
   });
 
   it('a body that is not an object: VALIDATION_ERROR / 400', async () => {
@@ -514,7 +544,7 @@ describe('the print door — its own refusals, before the service is asked', () 
     await d.ready();
     const answer = await d.call({ bearer: 'alice', body: ['inv_alice'] });
     expect(envelope(answer)).toEqual(['VALIDATION_ERROR', 400]);
-    expect(d.printRecordToFile).not.toHaveBeenCalled();
+    expect(d.printRecordToPdf).not.toHaveBeenCalled();
   });
 
   it('a query parameter: VALIDATION_ERROR / 400 — the door reads none', async () => {
@@ -522,7 +552,7 @@ describe('the print door — its own refusals, before the service is asked', () 
     await d.ready();
     const answer = await d.call({ bearer: 'alice', query: { recordId: 'inv_alice' }, body: { ...INVOICE, recordId: 'inv_alice' } });
     expect(envelope(answer)).toEqual(['VALIDATION_ERROR', 400]);
-    expect(d.printRecordToFile).not.toHaveBeenCalled();
+    expect(d.printRecordToPdf).not.toHaveBeenCalled();
   });
 
   it('a missing field reaches the service, which refuses it: VALIDATION_ERROR / 400', async () => {
@@ -583,7 +613,7 @@ describe('[#31898] the print door hands its client facts to the key\'s use stamp
     const KEY_31898 = 'osk_print_31898';
     registerPrintRoutes(http as never, {
       // What the print answers is not this pin's question: the caller is resolved before it is asked.
-      print: { printRecordToFile: async () => ({ fileId: 'f' }) } as never,
+      print: { printRecordToPdf: async () => ({ pdf: new Uint8Array(), size: 0, filename: 'f.pdf', contentType: 'application/pdf' }) } as never,
       getEngine: () => keyEngine31898(KEY_31898, 'u_key_31898', stamps),
       getAuth: () => ({ api: { getSession: async () => null }, resolveClientAddress: trustRule31898(handed) }) as never,
       resolveTenancyPosture: async () => undefined,

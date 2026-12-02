@@ -9,8 +9,8 @@
  * door needs no slot of its own.
  *
  * The door, `POST /api/v1/print/records`, prints a record's print page to a
- * PDF as the signed-in caller and archives it on the record. A console action
- * reaches it as a same-origin `type: 'api'` action whose `target` is that path.
+ * PDF as the signed-in caller and answers the PDF itself as a download; a
+ * print stores nothing on the record.
  *
  * A self-hosted kernel serves it from the print plugin's own mount on the
  * kernel's `http.server`. A hosted tenant kernel owns no socket and so has no
@@ -34,8 +34,10 @@ export interface IPrintDoorService {
    *  - It resolves the caller from the request's own credentials, the rule the
    *    self-hosted mount applies. With no signed-in caller it answers `401`; a
    *    sign-in that still owes an authentication step answers `403`.
-   *  - Every refusal and answer is the door's own, in the
-   *    `{ success, data | error: { code, message } }` envelope: a print engine
+   *  - Every answer is the door's own. A print answers `200` with the PDF
+   *    bytes as the body (`application/pdf`, `Content-Disposition:
+   *    attachment`); every refusal is the
+   *    `{ success: false, error: { code, message } }` envelope: a print engine
    *    this deployment has not configured is the door's
    *    `503 SERVICE_UNAVAILABLE`, as on the self-hosted mount.
    *  - A request whose method and path do not match the door answers
@@ -59,7 +61,7 @@ export interface IPrintDoorService {
    *
    * @param request - The forwarded request: the caller's credentials are in its
    *   headers and the print request in its JSON body
-   * @returns The door's JSON answer
+   * @returns The door's answer: the PDF download, or a JSON refusal
    */
   handlePrintDoor?(request: Request): Promise<Response>;
 }

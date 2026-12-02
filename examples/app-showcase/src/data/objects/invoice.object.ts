@@ -60,8 +60,8 @@ export const Invoice = ObjectSchema.create({
   color: 'green',
   description: 'A customer invoice entered together with its line items.',
 
-  // Files on an invoice: its printed PDF is archived as an attachment of the
-  // record (`showcase_invoice_document` is its print page).
+  // Files on an invoice: users attach files to the record. A print stores
+  // none: `@objectstack/service-print` answers the PDF as a download.
   enable: { files: true },
 
   // A PAID invoice is closed (ADR-0162). The platform refuses a caller's

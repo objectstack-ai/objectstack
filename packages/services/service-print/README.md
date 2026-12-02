@@ -1,7 +1,9 @@
 # @objectstack/service-print
 
 Prints a record's print page to a PDF in headless Chromium, as the requesting
-user, and archives it as a file attached to the record.
+user, and hands the PDF back as a download. A print stores nothing: no file
+and no attachment on the record. Keeping a PDF on the record is a separate,
+explicit act (an upload, or an action of the app's own).
 
 ```ts
 import { PrintServicePlugin } from '@objectstack/service-print';
@@ -20,11 +22,15 @@ absent, misconfigured or unreachable one once, with the setting to fix.
 
 ```ts
 const print = kernel.getService<IPrintService>('print');
-await print.printRecordToFile({ app, object, recordId, page }, context);
+const { pdf, filename } = await print.printRecordToPdf({ app, object, recordId, page }, context);
 ```
+
+A print asks one permission: the caller must be able to read the record.
 
 The plugin also mounts `POST /api/v1/print/records` on the kernel's HTTP server:
 the same request as a JSON body, printed as the signed-in caller, answering
-`201` with the stored file. A console `type: 'api'` action targets it.
+`200` with the PDF itself (`Content-Type: application/pdf`,
+`Content-Disposition: attachment`), which a browser saves as a download. A
+refusal is the usual JSON error envelope.
 
 Documentation: [Print Pages](https://objectstack.ai/docs/ui/print-pages).

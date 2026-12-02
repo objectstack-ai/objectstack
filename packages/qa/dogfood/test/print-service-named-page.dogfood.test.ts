@@ -10,8 +10,8 @@
 // kernel services, then:
 //
 //  - prints a project on the brief, rendering the console's named record-page
-//    route (`…/record/ID/page/PAGE`, `RECORD_NAMED_PAGE_ROUTE`), and archives
-//    the PDF on the project as the requester;
+//    route (`…/record/ID/page/PAGE`, `RECORD_NAMED_PAGE_ROUTE`), and hands the
+//    PDF back under the project's display name, writing no attachment;
 //  - still refuses the working page (it declares no `print`) and a print page
 //    of another object, `VALIDATION_ERROR` / 400, before anything is minted.
 //
@@ -29,7 +29,7 @@ import { AuditPlugin } from '@objectstack/plugin-audit';
 import { bootShowcase } from './showcase-boot.js';
 import { PrintServicePlugin } from '../../../services/service-print/src/print-service-plugin.js';
 import { PrintService, type PrintEngine } from '../../../services/service-print/src/print-service.js';
-import { FILE_ATTACHMENT_SERVICE, type IDataEngine, type IFileAttachmentService } from '@objectstack/spec/contracts';
+import type { IDataEngine } from '@objectstack/spec/contracts';
 import { PROJECT_BRIEF_PAGE } from './print-named-page.fixture.js';
 
 const SYS = { isSystem: true } as const;
@@ -92,7 +92,6 @@ describe('a record printed on a print page that is not its object’s default re
       placement: { state: 'configured', resolved: { placement: 'local', target: '/stand-in/chromium', consoleUrl: CONSOLE } },
       driver: { placement: 'local', probe: async () => ({ version: 'stand-in' }), renderPdf },
       getEngine: () => stack.kernel.getService<PrintEngine>('objectql'),
-      getAttachments: () => stack.kernel.getService<IFileAttachmentService>(FILE_ATTACHMENT_SERVICE),
       getMinter: () => ({ mint }),
     });
     await service.probe();
@@ -121,28 +120,30 @@ describe('a record printed on a print page that is not its object’s default re
     expect(brief?.isDefault).toBeUndefined();
   });
 
-  it('prints the project on the brief through the console’s named record-page route, archived as the requester', async () => {
+  it('prints the project on the brief through the console’s named record-page route, and writes no attachment', async () => {
     const ctx = await stack.contextFor(await stack.signIn());
     mint.mockClear();
     revoke.mockClear();
     renderPdf.mockClear();
-    const out = await service.printRecordToFile(request(PROJECT_BRIEF_PAGE.name), ctx);
+    const out = await service.printRecordToPdf(request(PROJECT_BRIEF_PAGE.name), ctx);
     expect(renderPdf).toHaveBeenCalledTimes(1);
     expect(renderPdf).toHaveBeenCalledWith(
       expect.objectContaining({ url: `${CONSOLE}/apps/showcase/showcase_project/record/${project}/page/${PROJECT_BRIEF_PAGE.name}` }),
     );
     expect(revoke).toHaveBeenCalledTimes(1);
     // No filename in the request: the PDF is named from the project's display name (ADR-0079).
-    expect(out).toMatchObject({ size: PDF.byteLength, filename: `${projectName}.pdf` });
-    const attachment = await ql.findOne('sys_attachment', { where: { id: out.attachmentId } }, { context: SYS });
-    expect(attachment).toMatchObject({ parent_object: 'showcase_project', parent_id: project, file_id: out.fileId, uploaded_by: ctx.userId });
+    expect(out).toMatchObject({ size: PDF.byteLength, filename: `${projectName}.pdf`, contentType: 'application/pdf' });
+    expect(Buffer.from(out.pdf).equals(PDF)).toBe(true);
+    expect(
+      await ql.find('sys_attachment', { where: { parent_object: 'showcase_project', parent_id: project } }, { context: SYS }),
+    ).toEqual([]);
   });
 
   it('the working default page, which declares no print, is still refused: VALIDATION_ERROR / 400, nothing minted', async () => {
     const ctx = await stack.contextFor(await stack.signIn());
     mint.mockClear();
     renderPdf.mockClear();
-    expect(await refusalOf(service.printRecordToFile(request('showcase_project_detail'), ctx))).toEqual({
+    expect(await refusalOf(service.printRecordToPdf(request('showcase_project_detail'), ctx))).toEqual({
       code: 'VALIDATION_ERROR',
       status: 400,
     });
@@ -156,7 +157,7 @@ describe('a record printed on a print page that is not its object’s default re
     mint.mockClear();
     renderPdf.mockClear();
     expect(
-      await refusalOf(service.printRecordToFile(request(PROJECT_BRIEF_PAGE.name, 'showcase_invoice', String(invoice!.id)), ctx)),
+      await refusalOf(service.printRecordToPdf(request(PROJECT_BRIEF_PAGE.name, 'showcase_invoice', String(invoice!.id)), ctx)),
     ).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
     expect(mint).not.toHaveBeenCalled();
     expect(renderPdf).not.toHaveBeenCalled();
