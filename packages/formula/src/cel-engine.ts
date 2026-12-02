@@ -1431,6 +1431,15 @@ export function firstTypeMismatch(
    */
   root?: 'record' | 'previous';
   category: 'date-arith' | 'type-mismatch';
+  /**
+   * [#38959] Set when the `type-mismatch` is the ordering of a date field's
+   * text against a text counterpart no declared text names (#32595,
+   * {@link comparesDateTextAgainstUndeclared}): the verdict stands, but the
+   * run answers that comparison as a text comparison and does not fault, so
+   * `validate.ts` serves it under its own code (`date-text-ordering`), not a
+   * `type-mismatch*` sentence that says the expression faults.
+   */
+  dateTextOrdering?: true;
 } | null {
   if (typeof source !== 'string' || !source.trim()) return null;
   // An all-`dyn` record can never fault an overload — skip the parse entirely.
@@ -1515,6 +1524,7 @@ export function firstTypeMismatch(
       return {
         operator, operands, celType, category: 'type-mismatch',
         field: offendingField(source, bareTypes, celType, scope),
+        ...(keptOrdering ? { dateTextOrdering: true as const } : {}),
       };
     }
     // [#29959] A flattened condition reads the same field as `record.<field>`
@@ -1559,14 +1569,16 @@ export function firstTypeMismatch(
     // Not for the kept ordering of a date against a text field, which the run
     // answers: the name is what proves the read a record's under
     // `bareNamesUnproven` (#30025), and an index read takes no part in that
-    // verdict (#32595, the question item 4 of #38959 leaves open), so only a
-    // member read is named there, as before #38959, and
-    // `record.due_date > record['title']` keeps the warning it had.
+    // verdict (#32595, which stands; item 4 of #38959 gave it its own code,
+    // `date-text-ordering`), so only a member read is named there, as before
+    // #38959, and `record.due_date > record['title']` keeps the warning grade
+    // it had.
     const read = offendingRecordRead(source, fieldCelTypes, celType, !keptOrdering);
     return {
       operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`, celType, category: 'type-mismatch',
       field: read?.field ?? null,
       ...(read ? { root: read.root } : {}),
+      ...(keptOrdering ? { dateTextOrdering: true as const } : {}),
     };
   } catch {
     // A parse/other fault is the syntax checker's job (celEngine.compile); this

@@ -310,6 +310,24 @@ export interface ExpressionRefusalParams {
    */
   'type-mismatch-run-may-fail': TypeMismatchParams;
   /**
+   * [#38959] A date field ordered (`<` `<=` `>` `>=`) against a text
+   * counterpart no declared text names — a text field read directly or
+   * through a ternary, or text computed by `+`, `upper(…)`, `string(…)`,
+   * `isoDate(…)` (#32595, which keeps the verdict). The runtime holds the date
+   * field as its text, so the comparison evaluates as a text comparison and
+   * does not fault: it answers by spelling, not by date. One sentence at every
+   * site, so one code with no outcome suffix (no fault, so no outcome to name),
+   * graded by the site as the `type-mismatch` verdict there is: a WARNING at a
+   * formula field, a flow condition with no declared outcome or an unproven
+   * bare name, and an ERROR at a site that declares its fault outcome (a
+   * fail-closed site, an advisory rule, a record-triggered flow, a sweep of
+   * its object). `operands` are the CEL operand types as the Timestamp typing
+   * reports them (`google.protobuf.Timestamp > string`), and `reference` is
+   * the text counterpart as written, when it is a field read. Served under the
+   * `type-mismatch*` codes until this code gave the sentence its own name.
+   */
+  'date-text-ordering': { readonly operands: string; readonly operator: string; readonly reference?: string };
+  /**
    * WARNING, never an error: a bare identifier in a flattened condition that
    * is one typo away from a field. Absent `objectName` reads "the trigger object".
    */
@@ -412,6 +430,7 @@ const CODE_TABLE = {
   'type-mismatch-sweep-run-fails': true,
   'type-mismatch-fail-open': true,
   'type-mismatch-run-may-fail': true,
+  'date-text-ordering': true,
   'field-near-miss': true,
   'traversal-bare-and-traversed': true,
   'traversal-multi-hop': true,

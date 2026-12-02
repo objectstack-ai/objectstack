@@ -551,6 +551,10 @@ const DATE_FAIL_CLOSED_CLAUSE =
  *    worded for the failed run a fault there is (#29959); a flattened
  *    condition's `record.<field>` / `previous.<field>` read is judged as its
  *    bare name is.
+ *  - `date-text-ordering` (#38959 item 4): the one `type-mismatch` the run
+ *    does not fault on — a date field ordered against a text counterpart no
+ *    declared text names (#32595). Graded as the `type-mismatch` verdict at
+ *    the same site is, under one code whose sentence says what the run does.
  *  - `date-text-arithmetic` / `date-duration-value` (**error**, #28944): what
  *    the Timestamp typing passes, re-checked with a date field declared as the
  *    text the runtime holds — see {@link dateTextIssue}; in a flow condition
@@ -626,8 +630,15 @@ function typeSoundnessIssue(
    * asked first there too, and every verdict it gave before keeps its code.
    */
   const indexReadOnly = mismatch.root !== undefined && !RECORD_ROOT_READ_RE.test(source);
-  const dateTextOver = <T extends { issue: ExprValidationError; severity: 'error' | 'warning' }>(verdict: T) => {
-    if (verdict.severity !== 'warning' && !indexReadOnly) return verdict;
+  // `always`: asked whatever the grade — the `date-text-ordering` verdict says
+  // its comparison does not fault, so a date-text fault in the same source
+  // (`record.due_date > record.title && record.due_date - record.borrow_date >
+  // duration('1h')`) is the finding, never that sentence.
+  const dateTextOver = <T extends { issue: ExprValidationError; severity: 'error' | 'warning' }>(
+    verdict: T,
+    always = false,
+  ) => {
+    if (verdict.severity !== 'warning' && !indexReadOnly && !always) return verdict;
     const datesOnly = Object.fromEntries(
       Object.entries(celFieldTypes).map(([name, t]): [string, FieldCelType] => [name, t === 'timestamp' ? t : 'dyn']),
     );
@@ -665,6 +676,30 @@ function typeSoundnessIssue(
           `${head}this faults at runtime, so the field silently evaluates to null. ${use}`,
         ),
     };
+  }
+  if (mismatch.dateTextOrdering) {
+    // [#38959 item 4] The date-against-text ordering (#32595) keeps its verdict
+    // and its grade — an error where the site declares its fault outcome, a
+    // warning where the `type-mismatch` verdict there is one — but not the
+    // `type-mismatch*` sentence, which says the expression faults: the run
+    // holds the date field as its text and answers the comparison as a text
+    // comparison. One sentence at every site, so one code.
+    const counterpart = ref ? `${ref}, which holds text` : 'a text value';
+    const parse = reference !== undefined ? `\`date(${reference})\`` : '`date(…)`';
+    return dateTextOver({
+      severity: outcome !== undefined ? 'error' : 'warning',
+      issue: refusal(
+        'date-text-ordering',
+        { operands: mismatch.operands, operator: mismatch.operator, ...(reference !== undefined ? { reference } : {}) },
+        source,
+        `date ordered against text \`${mismatch.operands}\` — \`${mismatch.operator}\` orders a date field against ` +
+          `${counterpart}. The runtime holds a date field as its text (\`YYYY-MM-DD\`; a datetime as its ISO-8601 ` +
+          `instant), so this comparison evaluates as a text comparison and does not fault: it answers which text ` +
+          `sorts first, character by character, not which date is later. To compare dates, parse the text first ` +
+          `with ${parse}, which reads null where the text is not a date. To compare the texts on purpose, write the ` +
+          `date side as \`string(…)\`.`,
+      ),
+    }, true);
   }
   const heldKind: 'boolean' | 'text' = mismatch.celType === 'bool' ? 'boolean' : 'text';
   const held = heldKind === 'boolean' ? 'a boolean' : 'text';
