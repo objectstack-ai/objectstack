@@ -24,6 +24,7 @@ import type {
   ImportJobStatus,
   ImportRowResult,
   ImportWriteMode,
+  RecordLock,
   RecordPageExplainOperation,
   RecordPagePartRefusal,
   RecordPageRequest,
@@ -422,6 +423,15 @@ export interface RecordPagePayload {
   approvals?:
     | { requests: Record<string, any>[]; lock: { locked: boolean; lockSource?: 'record' | 'master' } | null }
     | { error: RecordPagePartRefusal };
+  /**
+   * The record's data lock, exactly as `GET /data/{object}/{id}/lock` answers
+   * the caller (`RecordLockSchema`, ADR-0162 D9): `locked`, and on a locked
+   * record `lockSource` and `lockReason` (`closed_state` wins when both hold),
+   * or that read's refusal (`501` where the data engine has no lock read).
+   * Asked by `dataLock: true`; the approval part's own `lock` is a different
+   * read.
+   */
+  dataLock?: RecordLock | { error: RecordPagePartRefusal };
   /**
    * The record's comment thread and those comments' reactions
    * (objectstack#28470), or the comment read's refusal. The reactions carry
