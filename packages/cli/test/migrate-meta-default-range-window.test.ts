@@ -190,7 +190,7 @@ describe('os migrate meta: the default --to in the window the card was found in 
   it('the human run prints the rewrites instead of the canonical verdict', async () => {
     const { stdout, exitCode } = await runMeta(['--from', String(AUTHORED)]);
     expect(exitCode).toBeUndefined();
-    expect(stdout).toContain('Applied 5 mechanical change(s)');
+    expect(stdout).toContain('Would apply 5 mechanical change(s)');
     expect(stdout).toContain(RENAME_CONVERSION);
     // ⛔ The whole sentence, never the phrase: step-18 semantic entries open a
     // `replacement` with "Nothing to migrate to, because …".

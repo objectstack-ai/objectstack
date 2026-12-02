@@ -156,7 +156,7 @@ function run(
 }
 
 const VERDICT_RE = /^ {2}[✓⚠] (?:Migrated stack|Stack does not)/;
-const APPLIED_HEADER_RE = /^ {2}Applied (\d+) mechanical change\(s\):$/;
+const APPLIED_HEADER_RE = /^ {2}Would apply (\d+) mechanical change\(s\) \(a dry run: no source is written without --write\):$/;
 const SEMANTIC_HEADER_RE = /^ {2}(\d+) manual change\(s\) require your judgment:$/;
 
 function indexOf(lines: string[], re: RegExp): number {
@@ -266,7 +266,7 @@ describe('each group opens with one header line that counts it', () => {
         + 'left after the chain. Resolve them, then run `os validate`:',
     ]);
     expect(lines.filter((l) => APPLIED_HEADER_RE.test(l))).toEqual([
-      `  Applied ${result.applied.length} mechanical change(s):`,
+      `  Would apply ${result.applied.length} mechanical change(s) (a dry run: no source is written without --write):`,
     ]);
     expect(lines.filter((l) => SEMANTIC_HEADER_RE.test(l))).toEqual([
       `  ${listedOf(result).length} manual change(s) require your judgment:`,
@@ -436,7 +436,7 @@ describe('an applied edit a semantic entry judges prints that entry beside it, m
     // ②'s own lines are the chain's, byte-identical and in order, review lines aside.
     expect(lines.filter((l) => l.startsWith('    • '))).toEqual(appliedLines(result));
     expect(lines.filter((l) => APPLIED_HEADER_RE.test(l))).toEqual([
-      `  Applied ${result.applied.length} mechanical change(s):`,
+      `  Would apply ${result.applied.length} mechanical change(s) (a dry run: no source is written without --write):`,
     ]);
   });
 

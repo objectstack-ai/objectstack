@@ -220,7 +220,7 @@ describe('os migrate meta — the invocation the tombstones prescribe (#17134)',
   it('the human run prints the rewrites instead of `Nothing to migrate`', async () => {
     const { stdout, code } = await runMeta(['--from', AUTHORED], retiredDir);
     expect(code).toBe(0);
-    expect(stdout).toContain('Applied 5 mechanical change(s)');
+    expect(stdout).toContain('Would apply 5 mechanical change(s)');
     expect(stdout).toContain(RENAME_CONVERSION);
     // ⛔ The whole sentence, never the phrase. Two step-18 semantic entries open
     // their `replacement` with "Nothing to migrate to, because …", so a bare
