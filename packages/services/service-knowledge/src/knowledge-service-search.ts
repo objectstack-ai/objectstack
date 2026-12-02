@@ -243,7 +243,9 @@ export async function searchByKey(
   const first = await this.searchRound(query, sources, firstAsk, opts.filter, refused);
   if (first.size === 0 && refused.length > 0) throw wholeRefusal(this.facedRefusals(refused));
   const raw = [...first.values()].flatMap((answer) => answer.hits);
-  let kept = await served(await timedSegment('permission_recheck', () => this.applyPermissionFilter(raw, ctx, byRecord)));
+  let kept = await served(
+    await timedSegment('permission_recheck', () => this.applyPermissionFilter(raw, ctx, byRecord), filtered),
+  );
   let removed = raw.length - kept.length;
 
   if ((filtered || byRecord) && distinctGroups(kept, groupOf) < topK) {
@@ -259,7 +261,7 @@ export async function searchByKey(
       // first-round survivors are dropped and the whole answer re-checked.
       const refilledHits = [...refill.values()].flatMap((answer) => answer.hits);
       const refilledKept = await served(
-        await timedSegment('permission_recheck', () => this.applyPermissionFilter(refilledHits, ctx, byRecord)),
+        await timedSegment('permission_recheck', () => this.applyPermissionFilter(refilledHits, ctx, byRecord), filtered),
       );
       const firstRaw = raw.filter((hit) => refill.has(hit.sourceId)).length;
       const firstKept = kept.filter((hit) => refill.has(hit.sourceId)).length;
@@ -1005,7 +1007,8 @@ export async function searchRound(
     const queryVector =
       question === undefined || embedQuery === undefined
         ? undefined
-        : (question.queryVector ??= memoisedQuestion(() => timedSegment('embed', () => embedQuery.call(adapter, query))));
+        : (question.queryVector ??= memoisedQuestion(() =>
+            timedSegment('embed', () => embedQuery.call(adapter, query))));
     try {
       const hits = await adapter.search(query, {
         source,

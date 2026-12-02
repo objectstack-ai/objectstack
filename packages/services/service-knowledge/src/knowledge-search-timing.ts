@@ -228,14 +228,17 @@ export async function timedSearch<T extends { hits: readonly unknown[]; refused:
 
 /**
  * `work`, its time added to `segment` of the search it runs in; outside a
- * timed search, `work` alone.
+ * timed search, or when `reads` says the call reads nothing (the permission
+ * re-check of a system caller answers the hits as they are), `work` alone,
+ * so the segment stays `null`.
  */
 export async function timedSegment<T>(
   segment: 'embed' | 'visible_ids' | 'permission_recheck',
   work: () => Promise<T>,
+  reads = true,
 ): Promise<T> {
   const record = searches.getStore();
-  if (record === undefined) return work();
+  if (record === undefined || !reads) return work();
   const started = now();
   try {
     return await work();
