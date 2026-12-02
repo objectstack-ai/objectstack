@@ -12,6 +12,9 @@
  * The step now refuses to open on a run whose status is terminal: no request
  * row, no notice to the approver, nothing left pending. The record's outcome
  * is the one the fan-out judge gives such a run: abandoned, never approved.
+ * Without that judge (#38988) the same refusal leaves `approved` on a record
+ * that closes on its approval, so the outcome assertions below also hold the
+ * order the two land in.
  *
  * A run that is still running, or still being resumed (its status reads
  * `paused` until the resume ends), opens the step as before.
@@ -51,7 +54,7 @@ const statusField = {
   options: ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'].map((value) => ({ label: value, value })),
 };
 /** Closes on its approval's outcome, both ways. */
-const invoice = { name: 'crm_invoice', label: 'Invoice', fields: { name: text('name'), approval_status: statusField } };
+const invoice = { name: 'crm_invoice', label: 'Invoice', fields: { name: text('name'), approval_status: statusField }, closedStates: { approval_status: ['approved', 'rejected'] } };
 
 const step = (id: string, approver: string) => ({
   id, type: 'approval', label: id,
