@@ -31,4 +31,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'os validate reports no `book-gated-catch-all-include` and accepts every book audience; a save of every book the '
     + 'package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['books'] },
 };

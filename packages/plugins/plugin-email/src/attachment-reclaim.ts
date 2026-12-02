@@ -25,7 +25,7 @@
  *    deleting content the moment the row says `failed` deletes it out from
  *    under the queue's own retry.
  *  - **A sweep** (the #5161/#5191 shape) needs a query whose result set
- *    *shrinks*. `status IN ('sent','failed') AND old` does not: after the
+ *    *shrinks*. `status IN ('sent','logged','failed') AND old` does not: after the
  *    first pass, every row it returns is one it already reclaimed, so each
  *    boot re-scans the same page of ancient rows forever. Driving the sweep
  *    from the storage side instead — list the prefix, ask about each blob —
@@ -73,6 +73,7 @@
  * only works on one adapter.
  */
 
+import type { EmailDeliveryStatus } from '@objectstack/spec/contracts';
 import {
   EMAIL_ATTACHMENT_RECLAIM_GRACE_MS,
   deleteAttachmentKeys,
@@ -96,9 +97,17 @@ export const RECLAIM_OBJECT = TENANT_EMAIL_OBJECT;
  * `sys_email.status` values after which content is never needed again.
  *
  * `queued` is excluded and that is the whole guard: a row still at `queued`
- * has a delivery ahead of it, whatever this job was told a day ago.
+ * has a delivery ahead of it, whatever this job was told a day ago. `logged`
+ * (a log-only transport recorded the message and delivered nothing) is as
+ * final as `sent`: no path re-delivers it.
  */
-export const TERMINAL_EMAIL_STATUSES: readonly string[] = ['sent', 'failed'];
+export const TERMINAL_EMAIL_STATUSES: readonly string[] = Object.keys({
+  sent: true,
+  logged: true,
+  failed: true,
+  // Exhaustive by construction: a status added to `EmailDeliveryStatus`
+  // fails to compile here until it is classified terminal or not.
+} satisfies Record<Exclude<EmailDeliveryStatus, 'queued'>, true>);
 
 /**
  * The two engine operations reclamation issues, declared structurally.

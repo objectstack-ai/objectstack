@@ -40,6 +40,7 @@ import {
 } from './protocol-translated-echo.js';
 import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
+import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
 import type {
     StoredFlowCanonicalization,
     StoredMigrationNotice,
@@ -2688,6 +2689,7 @@ export class ProtocolSaveFacet {
             rewritten: 0,
             skipped: 0,
             failed: 0,
+            servedInvalid: 0,
             rows: [],
             decisionModeReview: [],
             viewAllFieldsReview: [],
@@ -2761,6 +2763,8 @@ export class ProtocolSaveFacet {
                     return;
                 }
                 report[entry.outcome]++;
+                // [#38923] The runtime's own verdict, counted whatever the outcome.
+                if (entry.servedInvalid) report.servedInvalid++;
                 report.rows.push(entry);
             };
 
@@ -2886,6 +2890,7 @@ export class ProtocolSaveFacet {
                 if (!canonicalizeFlow) {
                     record({
                         ...base,
+                        ...servedInvalidOf(singular, body),
                         outcome: 'skipped',
                         reason: 'flows canonicalize at AutomationEngine.registerFlow — its registration '
                             + 'checks need the live node registry, and no automation service '
@@ -2901,6 +2906,7 @@ export class ProtocolSaveFacet {
                     // already broken at runtime. Report it; never persist a guess.
                     record({
                         ...base,
+                        ...servedInvalidOf(singular, body),
                         outcome: 'failed',
                         reason: `the flow does not canonicalize: ${e?.message ?? String(e)}`,
                     });
@@ -2913,6 +2919,7 @@ export class ProtocolSaveFacet {
             if (!overlayAllowed && !runtimeCreateAllowed) {
                 record({
                     ...base,
+                    ...servedInvalidOf(singular, flowResult ? body : host.convertStoredItemDetailed(singular, body).item),
                     outcome: 'skipped',
                     reason: `type '${singular}' has no repository write path (allowEnvironmentOverlay and `
                         + 'allowRuntimeCreate are both false), so a rewrite would record no history',
@@ -2942,11 +2949,26 @@ export class ProtocolSaveFacet {
             // [#25279] A stored object's `external` binding is judged against the
             // datasource the save door reads for it, so the listing names the
             // row exactly when that door refuses its next save.
-            const { item, notices, todos } = flowResult
+            const converted = flowResult
                 ? { item: flowResult.storable, notices: flowResult.notices, todos: flowResult.todos ?? [] }
                 : host.convertStoredItemDetailed(
                     singular, body, undefined, await host.storedRowKnownDatasources(singular, body),
                 );
+            // [#38923] What the runtime serves for this row today (`convertStoredItem`
+            // converts every type but `flow`, which is served as stored), judged
+            // below by the runtime's own verdict ({@link servedInvalidVerdict}).
+            const servedBody = flowResult ? body : converted.item;
+            // [#38923] A stored view's `bulkActions`, re-judged by the same entry
+            // with the deployment's declared actions beside the row, which the
+            // stored seam does not see ({@link judgeStoredViewBulkActions}).
+            const judged = !flowResult && singular === 'view'
+                ? judgeStoredViewBulkActions(converted.item, converted.todos, host.engine.registry)
+                : { kind: 'unchanged' as const };
+            const { item, notices, todos }: { item: unknown; notices: StoredMigrationNotice[]; todos: StoredMigrationTodo[] } =
+                judged.kind === 'moves'
+                    ? { item: judged.item, notices: [...converted.notices, ...judged.notices], todos: judged.todos }
+                    : judged.kind === 'unchanged' ? converted : { ...converted, todos: judged.todos };
+            const asServed = servedBody === undefined ? {} : servedInvalidOf(singular, servedBody);
             // [#29673] …and, for an `object` row, the save door's translated-echo
             // restoration ({@link restoreTranslatedObjectEchoes}), asked of the
             // row against itself and the platform's injected columns: a row a
@@ -2982,8 +3004,21 @@ export class ProtocolSaveFacet {
                 message: t.message,
             }));
             if (!changed) {
-                if (flattenedTodos.length === 0) {
+                if (flattenedTodos.length === 0 && !asServed.servedInvalid) {
                     record({ ...base, outcome: 'canonical' });
+                    continue;
+                }
+                // [#38923] Nothing to convert, and the runtime serves the row
+                // invalid: not on protocol, and outside what this pass can rewrite.
+                if (flattenedTodos.length === 0) {
+                    record({
+                        ...base,
+                        ...asServed,
+                        outcome: 'skipped',
+                        reason: 'the conversion chain rewrites nothing here, and the runtime serves the row invalid: '
+                            + 'its body fails the current spec schema at the site named below, which no conversion '
+                            + 'covers. Correct the row by hand.',
+                    });
                     continue;
                 }
                 // Nothing to persist, and not on protocol either: every site the
@@ -2995,6 +3030,7 @@ export class ProtocolSaveFacet {
                 // `storedMigrationClean`: no run of this pass could ever clear it.
                 record({
                     ...base,
+                    ...asServed,
                     todos: flattenedTodos,
                     outcome: 'skipped',
                     reason: `the conversion chain rewrites nothing here: it left ${flattenedTodos.length} `
@@ -3037,7 +3073,7 @@ export class ProtocolSaveFacet {
             }
 
             if (!apply) {
-                record({ ...base, notices: flattened, todos: flattenedTodos, outcome: 'pending' });
+                record({ ...base, ...asServed, notices: flattened, todos: flattenedTodos, outcome: 'pending' });
                 continue;
             }
 
@@ -3059,7 +3095,9 @@ export class ProtocolSaveFacet {
                     // #4556 default). The pass's name is on `source` above.
                     ...(request.actor ? { actor: request.actor } : {}),
                 });
-                const entry: StoredMigrationRow = { ...base, notices: flattened, todos: flattenedTodos, outcome: 'rewritten' };
+                const entry: StoredMigrationRow = {
+                    ...base, ...servedInvalidOf(singular, item), notices: flattened, todos: flattenedTodos, outcome: 'rewritten',
+                };
                 // [#32369] Read back BEFORE the row is recorded rewritten: a read
                 // that fails records the row failed alone (the `catch` below).
                 if (judging && state === 'active' && organizationId === null && isBatchObjectType(singular)) {
@@ -3106,6 +3144,7 @@ export class ProtocolSaveFacet {
                 // below, whole.
                 record({
                     ...base,
+                    ...asServed,
                     notices: flattened,
                     todos: flattenedTodos,
                     outcome: 'failed',

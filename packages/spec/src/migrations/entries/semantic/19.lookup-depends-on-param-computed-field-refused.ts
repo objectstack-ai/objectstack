@@ -28,4 +28,5 @@ export const entry: SemanticMigration = {
     'Run objectstack validate: no object-field-ref-unknown finding says a dependsOn entry names a field '
     + 'computed on read. For each entry it named, the filter key is a stored field of the referenced object, or '
     + 'the entry is gone, and the record picker lists candidates once the field it depends on has a value.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects', 'objectExtensions'] },
 };

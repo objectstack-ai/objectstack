@@ -34,4 +34,5 @@ export const entry: SemanticMigration = {
     + 'On an app that comes from 18.x, New and Edit on each object whose form carried the key open at a size '
     + 'you accept.',
   conversionIds: ['form-view-modal-size-removed'],
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'forms'] },
 };

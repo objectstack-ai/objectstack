@@ -300,12 +300,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "佇列",
     description: "一組有名稱的成員；尚未指派負責人的記錄可在此等候，直到其中一人認領。",
     fields: {
-      name: {
-        label: "名稱",
-        help: "在所有使用此佇列的地方識別它：記錄上、指派規則、核准與共用規則中。只能使用小寫字母、數字和底線。"
-      },
       label: {
         label: "顯示名稱"
+      },
+      name: {
+        label: "API 名稱",
+        help: "在所有使用此佇列的地方識別它：記錄上、指派規則、核准與共用規則中。只能使用小寫字母、數字和底線。"
       },
       description: {
         label: "描述"
@@ -314,6 +314,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "全部"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "API 名稱須以小寫字母開頭，且只能包含小寫字母、數字和底線，如 after_sales。記錄、指派規則、核准與共用規則都透過它參照此佇列。"
       }
     }
   },

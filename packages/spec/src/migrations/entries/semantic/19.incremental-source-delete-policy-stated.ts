@@ -36,4 +36,5 @@ export const entry: SemanticMigration = {
     + 'check it by hand). A mapping stored at run time, which no build parses, is judged on both arms by '
     + 'its next pull: a failed sys_sync_run naming delete_policy_unhonourable or mapping_target_refused is '
     + 'the signal to apply the replacement.',
+  relevantWhen: { kind: 'stack-declares', keys: ['mappings'] },
 };

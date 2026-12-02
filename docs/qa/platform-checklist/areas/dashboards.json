@@ -958,7 +958,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the built-in Setup app + the platform `system_overview` dashboard (packages/platform-objects/src/apps/dashboards/system_overview.dashboard.ts) reached at Setup → System Overview (nav_system_overview, setup-nav.contributions.ts) — present in any booted app, not a showcase fixture",
+          "the built-in Setup app + the platform `system_overview` dashboard (packages/platform-objects/src/apps/dashboards/system_overview.dashboard.ts) reached at Setup → System Overview (nav_system_overview, setup.app.ts, pinned at the top of the Setup sidebar outside every group) — present in any booted app, not a showcase fixture",
           "the five backing datasets over `sys_*` objects (packages/platform-objects/src/apps/dashboards/system.datasets.ts: sys_user_metrics, sys_session_metrics, sys_organization_metrics, sys_package_installation_metrics, sys_audit_log_metrics)",
           "at least one signed-in session (the admin's own) so sys_session count is non-zero, and the seeded sys_user population"
         ],
@@ -967,7 +967,7 @@
         ]
       },
       "steps": [
-        "sign in as admin, open the Setup app, and navigate to System Overview (nav_system_overview → dashboard system_overview); let the board settle and screenshot the whole dashboard BEFORE reading any DOM",
+        "sign in as admin, open the Setup app, and navigate to System Overview, the first entry of the Setup sidebar (nav_system_overview → dashboard system_overview); let the board settle and screenshot the whole dashboard BEFORE reading any DOM",
         "capture the dataset queries the widgets issue on load (the network trace) — each metric tile queries its sys_*_metrics dataset (count aggregate)",
         "first make the live-session predicate discriminate — a fresh boot holds no revoked or expired sys_session row, so the live count and the table count are equal and clause 1 proves nothing (QA run #23927 F3): sign the admin in a SECOND time (POST /api/v1/auth/sign-in/email; keep the returned token) and, from the first session, revoke the second one (POST /api/v1/auth/revoke-session {\"token\": the second token}). An interactive revoke TOMBSTONES the row in place — revoked_at and revoke_reason 'user_revoked' stamped, expires_at moved into the past (packages/plugins/plugin-auth/src/session-tombstone.ts#INTERACTIVE_REVOKE_REASON) — whereas sign-out deletes it, so use the revoke. Confirm the unfiltered sys_session count now exceeds the live-predicate count, then reload the board. THEN establish ground truth via the data API: a count aggregate on sys_user, and a count aggregate on sys_session restricted to LIVE sessions (revoked_at is null AND expires_at after now — the Active Sessions widget's own filter), recording both numbers and the unfiltered sys_session count",
         "read the rendered value of widget_total_users (Total Users) and widget_active_sessions (Active Sessions) from the DOM (only after the screenshot confirmed render) and compare each to its API count",
@@ -1028,7 +1028,7 @@
       "source": [
         "packages/platform-objects/src/apps/dashboards/system_overview.dashboard.ts#requiresService (9 widget ids; requiresService / requiresObject gates; widget_active_sessions' live-session filter, #7531; the Row 2 note on the removed Permission Changes tile; globalFilters date range) + packages/rest/src/meta-item-read-gate.ts#filterDashboardForUser (the server strip of an unmet requiresService widget, ADR-0057 D10)",
         "packages/platform-objects/src/apps/dashboards/system.datasets.ts (the five sys_*_metrics datasets and their count measures)",
-        "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_system_overview (nav_system_overview → dashboard system_overview in the Setup app)"
+        "packages/platform-objects/src/apps/setup.app.ts#nav_system_overview (nav_system_overview → dashboard system_overview, pinned at the top of the Setup app)"
       ],
       "history": [
         {

@@ -300,12 +300,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Files d’attente",
     description: "Un groupe nommé de personnes où les enregistrements non attribués attendent que l’une d’elles les prenne.",
     fields: {
-      name: {
-        label: "Nom",
-        help: "Identifie la file d’attente partout où elle sert — sur les enregistrements, dans les règles d’attribution, les approbations et les règles de partage. Lettres minuscules, chiffres et tirets bas uniquement."
-      },
       label: {
         label: "Libellé affiché"
+      },
+      name: {
+        label: "Nom API",
+        help: "Identifie la file d’attente partout où elle sert — sur les enregistrements, dans les règles d’attribution, les approbations et les règles de partage. Lettres minuscules, chiffres et tirets bas uniquement."
       },
       description: {
         label: "Description"
@@ -314,6 +314,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "Tout"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "Le nom API doit commencer par une lettre minuscule et ne contenir que des lettres minuscules, des chiffres et des tirets bas, par exemple after_sales. Les enregistrements, les règles d’attribution, les approbations et les règles de partage désignent la file d’attente par ce nom."
       }
     }
   },

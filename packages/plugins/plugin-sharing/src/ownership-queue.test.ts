@@ -666,8 +666,15 @@ describe('[ADR-0142 D1] sys_queue / sys_queue_member guards', () => {
   const queues = { isDeclaredQueueName: (n: string) => n === 'support_tier1' };
   bindQueueGuards(engine as any, queues);
 
-  it('refuses a non-machine name and a declared queue\'s name', async () => {
-    await expect(engine.fire('beforeInsert', 'sys_queue', { input: { data: { name: 'Billing Team' } } })).rejects.toBeInstanceOf(QueueValidationError);
+  it('refuses a declared queue\'s name and a name that is not text; leaves a bad shape to the declared rule', async () => {
+    // The shape is `sys_queue`'s `queue_name_shape` rule, worded in the
+    // caller's locale after the hooks; `queue-name-shape.test.ts` pins it on a
+    // real engine. The hook steps aside so it does not answer first in English.
+    await expect(engine.fire('beforeInsert', 'sys_queue', { input: { data: { name: 'Billing Team' } } })).resolves.toBeUndefined();
+    await expect(engine.fire('beforeInsert', 'sys_queue', { input: { data: { name: 42 } } })).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      fields: [{ field: 'name', code: 'invalid_format' }],
+    });
     await expect(engine.fire('beforeInsert', 'sys_queue', { input: { data: { name: 'support_tier1' } } })).rejects.toMatchObject({
       code: 'VALIDATION_FAILED',
       fields: [{ field: 'name', code: 'invalid_value' }],
@@ -677,7 +684,7 @@ describe('[ADR-0142 D1] sys_queue / sys_queue_member guards', () => {
 
   it('an update that leaves the name alone is not re-judged', async () => {
     await expect(engine.fire('beforeUpdate', 'sys_queue', { input: { data: { label: 'X' } } })).resolves.toBeUndefined();
-    await expect(engine.fire('beforeUpdate', 'sys_queue', { input: { data: { name: 'Bad Name' } } })).rejects.toBeInstanceOf(QueueValidationError);
+    await expect(engine.fire('beforeUpdate', 'sys_queue', { input: { data: { name: 'support_tier1' } } })).rejects.toBeInstanceOf(QueueValidationError);
   });
 
   it('a member row names its queue by machine name', async () => {

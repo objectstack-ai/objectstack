@@ -3315,6 +3315,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "в очереди",
           sent: "отправлено",
+          logged: "только в журнале (не доставлено)",
           failed: "ошибка"
         }
       },

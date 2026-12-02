@@ -1162,14 +1162,14 @@
       "title": "Forgot-password: request → token captured at the dev mail transport → reset; old password refused, expired/reused token refused loudly",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "api",
       "personas": ["anonymous visitor (holds no session)", "the account owner (before and after reset)"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "email+password sign-in enabled and an email transport configured — a stock boot sends through the dev `log` transport, so nothing leaves the box, and /auth/config answers features.emailDelivery false (the log transport is not live delivery, auth-manager.ts isEmailDeliveryLive) while the reset mail still lands with status sent: do not read the flag as 'no mail'; the mail is read from its sys_identity_email row (admin GET /api/v1/data/sys_identity_email — body_text / body_html hold the rendered body and its link). The reset mail is identity mail: plugin-auth's auth.password_reset send passes identityMail: true, and the mail service records identity mail in the deployment-level sys_identity_email, never in the tenant log sys_email (ADR-0131 D7, packages/plugins/plugin-email/src/email-log-objects.ts), so GET /api/v1/data/sys_email holds no reset row: the dev `log` transport is not an env switch (EMAIL_TRANSPORT_PROVIDERS is a const list of what the package can build, packages/plugins/plugin-email/src/transports/index.ts) and LogTransport logs only to, subject and hasText/hasHtml — never the body or the link (packages/plugins/plugin-email/src/email-service.ts)",
+          "email+password sign-in enabled and an email transport configured — a stock boot sends through the dev `log` transport, so nothing leaves the box, and /auth/config answers features.emailDelivery false (the log transport is not live delivery, auth-manager.ts isEmailDeliveryLive) while the reset mail still lands, with status logged (the log transport records it and delivers nothing): do not read the flag as 'no mail'; the mail is read from its sys_identity_email row (admin GET /api/v1/data/sys_identity_email — body_text / body_html hold the rendered body and its link). The reset mail is identity mail: plugin-auth's auth.password_reset send passes identityMail: true, and the mail service records identity mail in the deployment-level sys_identity_email, never in the tenant log sys_email (ADR-0131 D7, packages/plugins/plugin-email/src/email-log-objects.ts), so GET /api/v1/data/sys_email holds no reset row: the dev `log` transport is not an env switch (EMAIL_TRANSPORT_PROVIDERS is a const list of what the package can build, packages/plugins/plugin-email/src/transports/index.ts) and LogTransport logs only to, subject and hasText/hasHtml — never the body or the link (packages/plugins/plugin-email/src/email-service.ts)",
           "a target user with a known current password"
         ],
         "knownGaps": [
@@ -1256,6 +1256,12 @@
           "date": "2026-11-14",
           "change": "steps[7] and fixtures.requires[0] re-pointed (stale spec, QA run #33092, comment 6850793622; ledger row 229 of #32908). The history ring fills only while password_history_count > 0, and a PASSWORD_REUSE refusal leaves the token usable (auth-manager-password-session-policy.ts). features.emailDelivery reads false on the log transport although the mail row is written (auth-manager.ts isEmailDeliveryLive). No clause changed. Read at base 82838e83",
           "ref": "#33328"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-02",
+          "change": "fixtures.requires[0]: the reset mail sent through the dev `log` transport lands in sys_identity_email with status 'logged', not 'sent'. A log-only transport's send is now recorded as 'logged' (EmailDeliveryStatus gained 'logged'). No clause changed.",
+          "ref": "#39139"
         }
       ]
     },

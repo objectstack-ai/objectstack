@@ -63,6 +63,7 @@ import type { AIActionConfirmation, ActionConfirmationPending } from '@objectsta
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import * as actionExec from './action-execution.js';
 import type { ActionExecutionDeps } from './action-execution.js';
+import { apiActionAttachmentResponse, type ApiActionAttachmentAnswer } from './action-forward-attachment.js';
 import {
     actionInvocationBranch,
     actionInvocationBulkReading,
@@ -104,8 +105,12 @@ export interface ActionRefusal {
 
 /** What a dispatched arm answered. */
 export type ActionDispatchOutcome =
-    /** The action ran: its result, and the headers an api forward relays. */
-    | { kind: 'answered'; result: unknown; headers?: Record<string, string | string[]> }
+    /**
+     * The action ran: its result, and the headers an api forward relays.
+     * [#38894] `attachment` is the file an api forward's target answered, at
+     * the REST door only: the door answers it as the file, not as `result`.
+     */
+    | { kind: 'answered'; result: unknown; headers?: Record<string, string | string[]>; attachment?: ApiActionAttachmentAnswer }
     /**
      * The arm refused without a throw: the api forward's own refusals (a
      * forward loop, no in-process transport, a request the declaration cannot
@@ -777,11 +782,17 @@ async function dispatchAdmittedAction(
             // named environment): the forward targets the action's own path,
             // so a scoped URL's environment does not cross with it.
             const placedEnvironment = resolverPlacedEnvironmentOf(requestContext);
+            // [#38894, ruling A] Only the REST door carries a file the target
+            // answers as an attachment; MCP's tool result and the host door's
+            // `{ status, body }` answer cannot, and keep the 502.
             const forward = await actionExec.forwardApiAction(inject, requestContext, built, {
                 objectName, actionName, target: actionDef?.target,
                 ...(recordId ? { recordId: String(recordId) } : {}),
-            }, placedEnvironment !== undefined ? { environmentId: placedEnvironment } : undefined);
+            }, placedEnvironment !== undefined ? { environmentId: placedEnvironment } : undefined, { relayAttachment: door === 'rest' });
             if (forward.status >= 200 && forward.status < 300) {
+                if (forward.attachment) {
+                    return { kind: 'answered', result: undefined, headers: forward.headers, attachment: forward.attachment };
+                }
                 return { kind: 'answered', result: actionExec.apiActionResultOf(forward), headers: forward.headers };
             }
             return { kind: 'forward-refused', forward };
@@ -992,7 +1003,13 @@ export async function runResolvedActionAsRest(
     // hands off; a REST-rendered call never does. Answered as the success it
     // is, should a door ever set it here, and like a refusal it writes no row.
     if ('handedOff' in run) return { handled: true, response: deps.success(run.handedOff) };
-    const { response } = restAnswerOf(deps, run.admitted, run.outcome);
+    // [#38894] A file an api forward's target answered: the door's answer is
+    // that file (`result`, a `Response` the transports write as it is), and
+    // its row records the status the file came with.
+    const attachment = run.outcome.kind === 'answered' ? run.outcome.attachment : undefined;
+    const { response } = attachment
+        ? { response: { status: attachment.status, body: undefined as any } }
+        : restAnswerOf(deps, run.admitted, run.outcome);
     // [#27908] THE INVOCATION ROW: one row for every call that cleared the
     // gates, whatever the arm answered. A call a gate refused writes none.
     const { actionDef, objectName, actionName, recordId } = run.admitted;
@@ -1018,6 +1035,9 @@ export async function runResolvedActionAsRest(
             ? actionInvocationBulkReading(run.admitted.params, run.outcome.result)
             : undefined,
     });
+    if (attachment) {
+        return { handled: true, result: apiActionAttachmentResponse(attachment, run.outcome.kind === 'answered' ? run.outcome.headers : undefined) };
+    }
     return { handled: true, response };
 }
 

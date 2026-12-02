@@ -37,6 +37,8 @@ export type { ConditionCandidateField } from './ListView';
 // compare it against the `en` pack from a package that depends on both.
 export { LIST_DEFAULT_TRANSLATIONS } from './ListView';
 export type { ListViewProps, ListViewHandle, ListViewRowGroup, ListExportDoor, ListToolbarTrailingState } from './ListView';
+// objectstack#39085 — what `onEffectiveFilterChange` tells a host.
+export type { ListEffectiveFilter } from './listEffectiveFilter';
 export type { ObjectGalleryProps } from './ObjectGallery';
 // The switcher's views are `@object-ui/core`'s `ListViewVisualization`. This
 // barrel no longer re-exports them as `ViewType`, the name `@object-ui/types`

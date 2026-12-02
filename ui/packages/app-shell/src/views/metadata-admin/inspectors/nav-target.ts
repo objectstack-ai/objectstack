@@ -64,6 +64,9 @@ export function isNavEntryType(value: unknown): value is NavigationItemType {
 const NAV_ENTRY_BASE_KEYS = [
   'id',
   'label',
+  // The entry's search aliases (objectstack#39052): they describe the entry,
+  // not what it opens, so a change of type keeps them.
+  'keywords',
   'icon',
   'order',
   'badge',

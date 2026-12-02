@@ -34,4 +34,5 @@ export const entry: SemanticMigration = {
     + 'the stack does not define (`os validate` reports no `action-name-undefined` finding); every source '
     + 'parses under the new schema.',
   conversionIds: ['action-type-ask-ai-removed'],
+  relevantWhen: { kind: 'stack-declares', keys: ['actions', 'objects', 'pages', 'dashboards'] },
 };

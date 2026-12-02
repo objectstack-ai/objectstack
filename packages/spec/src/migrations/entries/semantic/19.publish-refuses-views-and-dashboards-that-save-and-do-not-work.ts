@@ -28,4 +28,5 @@ export const entry: SemanticMigration = {
     + 'or object carrying such a filter is refused with the fix named; the warnings never refuse.',
   acceptanceCriteria:
     'os validate reports no list-view-filter-field-virtual error; a publish of every view and object the package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['views', 'viewItems', 'objects', 'dashboards', 'apps'] },
 };

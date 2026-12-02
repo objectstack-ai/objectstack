@@ -21,6 +21,7 @@ import { PROTOCOL_MAJOR, PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { FILE_REFERENCE_TYPES, REFERENCE_VALUE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 import { FILE_REFERENCES_MIGRATION_ID, VALUE_SHAPES_MIGRATION_ID } from '@objectstack/spec/system';
 import { loadConfig } from '../../utils/config.js';
+import { printNoneProvenAbsent, printUnansweredRelevance } from '../../utils/migrate-meta-relevance.js';
 import { authoringRuleUnionStack } from '../../utils/stack-collections.js';
 import {
   printHeader,
@@ -56,6 +57,14 @@ import {
   type WritePair,
   type WriteVerification,
 } from '../../utils/authored-source-codemod.js';
+import {
+  accessMatrixDrift,
+  accessMatrixDriftJson,
+  accessMatrixDriftSubject,
+  printAccessMatrixDrift,
+  type AccessMatrixDrift,
+  type AccessMatrixDriftSubject,
+} from '../../utils/migrate-access-matrix-drift.js';
 
 async function confirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false; // non-interactive → require --yes
@@ -1048,6 +1057,8 @@ export interface MigrationReport {
   elapsed: string;
   /** The per-site edits the protocol-19 form move left ({@link formMoveSites}); absent or empty when none. */
   formMoveSites?: readonly FormMoveSite[];
+  /** The committed access matrix's drift `os build` will report, and whose sources it is about; absent when none. */
+  accessMatrix?: { drift: AccessMatrixDrift; subject: AccessMatrixDriftSubject };
 }
 
 /**
@@ -1183,7 +1194,12 @@ function absentKeysText(t: MigrationTodo): string {
  */
 function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
   const count = result.absentTodos.length;
-  if (count === 0) return;
+  // Zero is a count too: printed whenever a crossed entry asks, with
+  // why a question stayed open (`utils/migrate-meta-relevance.ts`).
+  if (count === 0) {
+    printNoneProvenAbsent(result);
+    return;
+  }
   if (!all) {
     console.log(
       chalk.dim(
@@ -1194,9 +1210,10 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
     console.log(
       chalk.dim(
         '    Absent is proven over the stack this run loaded; metadata a deployment stores '
-        + '(Studio, the metadata API) is not read here.',
+        + '(Studio, the metadata API), and what an `onEnable` hook registers at start, is not read here.',
       ),
     );
+    printUnansweredRelevance(result);
     console.log('');
     return;
   }
@@ -1205,6 +1222,7 @@ function printAbsentNotices(result: MigrationChainResult, all: boolean): void {
     printNotice(t);
     console.log(chalk.dim(`        absent: nothing is declared under ${absentKeysText(t)}`));
   }
+  printUnansweredRelevance(result);
   console.log('');
 }
 
@@ -1277,6 +1295,7 @@ export function printMigrationReport(report: MigrationReport): void {
     console.log('');
     if (report.out) writeStackSnapshot(report.out, result.stack);
     printWriteGroup(report, 0);
+    printAccessMatrixDrift(report.accessMatrix?.drift, report.accessMatrix?.subject ?? 'unedited');
     printPendingDataMigrations(report.dataMigrations);
     // Returning is safe only because ① has already printed: the schema verdict
     // is the one line that can contradict a "nothing to do" answer, and
@@ -1321,6 +1340,9 @@ export function printMigrationReport(report: MigrationReport): void {
   // ⑤ `--write`: the mechanical changes written into the sources, and the rest;
   // or, on a dry run, the declared-range edit `--write` would make (#22219).
   printWriteGroup(report, result.applied.length);
+
+  // ⑥ The committed access matrix the migrated stack no longer matches, and the step `os build` needs.
+  printAccessMatrixDrift(report.accessMatrix?.drift, report.accessMatrix?.subject ?? 'unedited');
 
   printPendingDataMigrations(report.dataMigrations);
 }
@@ -1573,6 +1595,12 @@ export default class MigrateMeta extends Command {
           })
         : undefined;
 
+      // The drift `os build` reports over the migrated stack against the
+      // committed `access-matrix.json` (ADR-0090 D6): named with its step, never
+      // written (D7), and no failure of this command.
+      const matrixDrift = accessMatrixDrift(
+        absolutePath, (parsed.success ? parsed.data : result.stack) as Record<string, unknown>);
+
       if (flags.json) {
         const replayedNothing = readReplayedNothing(normalized, result);
         await emitJson({
@@ -1595,6 +1623,10 @@ export default class MigrateMeta extends Command {
               // subset the chain proved irrelevant to this stack (ADR-0087 D3),
               // so a machine consumer reads the default list as the difference.
               absentTodos: result.absentTodos,
+              // Only when a relevance question stayed open: those entries (all
+              // still in `todos`) and what the chain could not read, as the
+              // human report's why line prints them.
+              ...(result.unanswered ? { unanswered: result.unanswered } : {}),
               // Only when the run crosses into protocol 19 and the form move
               // left a site: without one the payload is what it always was.
               ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),
@@ -1618,6 +1650,8 @@ export default class MigrateMeta extends Command {
               dataMigrations,
               // Only with `--write`: without it the payload is what it always was.
               ...(write ? { write: writeOutcomeJson(write) } : {}),
+              // Only when the committed access matrix drifts: without one the payload is what it always was.
+              ...(matrixDrift ? { accessMatrixDrift: accessMatrixDriftJson(matrixDrift) } : {}),
               duration: timer.elapsed(),
             });
         if (flags.out) writeFileSync(resolve(flags.out), JSON.stringify(result.stack, null, 2));
@@ -1654,6 +1688,16 @@ export default class MigrateMeta extends Command {
         ...(range ? { range } : {}),
         elapsed: timer.display(),
         formMoveSites: formSites,
+        ...(matrixDrift
+          ? {
+              accessMatrix: {
+                drift: matrixDrift,
+                subject: accessMatrixDriftSubject(
+                  result.applied.length,
+                  write && (write.status === 'written' && !leftByHand(write) ? 'complete' : 'partial')),
+              },
+            }
+          : {}),
       });
       // A write refused or undone, or one that left a change by hand, is a
       // failed run, reported above: what it did write stays written (#38922).
@@ -1939,6 +1983,7 @@ export default class MigrateMeta extends Command {
         rewritten: 0,
         skipped: 0,
         failed: 0,
+        servedInvalid: 0,
         rows: [],
         decisionModeReview: [],
         viewAllFieldsReview: [],
@@ -2008,10 +2053,21 @@ export default class MigrateMeta extends Command {
               : '')
             + '.',
           );
-        } else {
+        } else if (report.pending > 0) {
           printWarning(
             `${report.pending} row(s) carry a pre-protocol shape. They read canonically today (the chain `
             + 'runs on every load); re-run with --apply to persist it.',
+          );
+        }
+        // [#38923] Beside whichever line above: a row the runtime serves
+        // invalid is what a green run must never hide. The report lists each
+        // one with its id and fix; this line says it is why the run is red.
+        const servedInvalid = report.servedInvalid ?? 0;
+        if (servedInvalid > 0) {
+          printError(
+            `${servedInvalid} stored row(s) are served INVALID by the runtime on protocol ${report.protocol} — `
+            + 'each is listed above with its id, the site the schema refuses and its fix. The run is not clean '
+            + 'until each is fixed.',
           );
         }
       }

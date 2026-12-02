@@ -36,4 +36,5 @@ export const entry: SemanticMigration = {
     + 'verifying one organization with --org reads the rows sealed before the change as late and unsealed '
     + '(ADR-0154 D10 note); expect those findings for that object only. An object that had no tenant_id field had no '
     + 'checkpoints, and verifies ok once it seals.',
+  relevantWhen: { kind: 'stack-declares', keys: ['objects'] },
 };

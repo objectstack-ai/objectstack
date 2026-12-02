@@ -22,6 +22,7 @@ import {
   type CommentDoorsEngine,
   type CommentDoorsRoutesDeps,
 } from './comment-routes.js';
+import { COMMENT_THREADS_QUERY_ROUTE } from './comment-threads-query.js';
 
 type Handler = (req: unknown, res: unknown) => unknown;
 
@@ -62,11 +63,15 @@ function untouchedEngine() {
 const MEMBER = { userId: 'u_member', positions: ['org_member'], permissions: [] } as any;
 
 describe('the comment doors — what the registrar mounts', () => {
-  it('mounts the resolution door and the own-comment delete door, and touches nothing before a request', () => {
+  it('mounts the resolution door, the own-comment delete door and the threads read, and touches nothing before a request', () => {
     const getEngine = vi.fn();
     const resolveCaller = vi.fn();
     const routes = mount({ getEngine, resolveCaller });
-    expect([...routes.keys()].sort()).toEqual([`DELETE ${COMMENT_REMOVE_ROUTE}`, `PUT ${COMMENT_RESOLUTION_ROUTE}`]);
+    expect([...routes.keys()].sort()).toEqual([
+      `DELETE ${COMMENT_REMOVE_ROUTE}`,
+      `POST ${COMMENT_THREADS_QUERY_ROUTE}`,
+      `PUT ${COMMENT_RESOLUTION_ROUTE}`,
+    ]);
     expect(getEngine).not.toHaveBeenCalled();
     expect(resolveCaller).not.toHaveBeenCalled();
   });

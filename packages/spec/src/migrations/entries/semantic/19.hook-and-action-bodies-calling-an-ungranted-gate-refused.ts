@@ -53,4 +53,5 @@ export const entry: SemanticMigration = {
     + 'hooks[N].body.capabilities, and no `action-body-capability-undeclared` finding at '
     + 'actions[N].body.capabilities or objects[N].actions[M].body.capabilities. PUT /api/v1/meta/hook/NAME and PUT /api/v1/meta/action/NAME with each such body '
     + 'granted or corrected answer 200, and the call runs instead of answering 403.',
+  relevantWhen: { kind: 'stack-declares', keys: ['hooks', 'actions', 'objects'] },
 };

@@ -49,4 +49,5 @@ export const entry: SemanticMigration = {
   acceptanceCriteria:
     'os validate reports none of the seven errors it runs and no `flow-subflow-unknown` warning for a flow the '
     + 'deployment lacks; a publish or package install of every flow the package carries succeeds.',
+  relevantWhen: { kind: 'stack-declares', keys: ['flows'] },
 };

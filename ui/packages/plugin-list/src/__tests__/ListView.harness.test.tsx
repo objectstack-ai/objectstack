@@ -1559,6 +1559,106 @@ describe('ListView.onFindParamsChange-36554', () => {
   });
 });
 
+// ── ListView.onEffectiveFilterChange-39085 ───────────────────────────────────
+
+/**
+ * objectstack#39085 — the list tells its host the filter it applies, for the
+ * list page's comments column: the saved view's filter AND the reader's
+ * choices, exactly the `$filter` its own read sends, on a grid and on a board
+ * alike (a board answers `onFindParamsChange` with `null`). The search box is
+ * not in it. A filter the list cannot lower is reported as such, never as no
+ * filter.
+ */
+describe('ListView.onEffectiveFilterChange-39085', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'crm_lead';
+  const objectDef = {
+    name: OBJECT,
+    label: 'Lead',
+    fields: {
+      id: { name: 'id', type: 'text' },
+      name: { name: 'name', type: 'text', label: 'Name' },
+      status: {
+        name: 'status', type: 'select', label: 'Status',
+        options: [{ value: 'new', label: 'New' }, { value: 'won', label: 'Won' }],
+      },
+    },
+  };
+  const ROWS = [
+    { id: 'l_3', name: 'Mira Costa', status: 'new' },
+    { id: 'l_1', name: 'Kai Watanabe', status: 'won' },
+  ];
+
+  function mount(schemaExtra: Record<string, unknown>, props: Record<string, unknown> = {}) {
+    const dataSource = {
+      find: vi.fn(async () => ({ data: ROWS, total: 2 })),
+      findOne: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      getObjectSchema: vi.fn(async (name: string) => (name === OBJECT ? objectDef : null)),
+    } as any;
+    const onEffectiveFilterChange = vi.fn();
+    render(
+      <SchemaRendererProvider dataSource={dataSource}>
+        <ListView
+          schema={{ type: 'list-view', objectName: OBJECT, columns: ['name', 'status'], ...schemaExtra } as any}
+          dataSource={dataSource}
+          onEffectiveFilterChange={onEffectiveFilterChange}
+          {...props}
+        />
+      </SchemaRendererProvider>,
+    );
+    return { dataSource, onEffectiveFilterChange };
+  }
+
+  afterEach(() => cleanup());
+
+  it('a grid reports the $filter its own read sends, once', async () => {
+    const { dataSource, onEffectiveFilterChange } = mount({ viewType: 'grid', filter: [['status', '=', 'new']] });
+    await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
+    await waitFor(() => expect(onEffectiveFilterChange).toHaveBeenCalled());
+    const report = onEffectiveFilterChange.mock.calls.at(-1)?.[0];
+    expect(report.kind).toBe('filter');
+    expect(report.filter).toEqual(dataSource.find.mock.calls.at(-1)?.[1].$filter);
+    expect(JSON.stringify(report.filter)).toContain('new');
+    // A re-render with an equal filter is no change.
+    expect(onEffectiveFilterChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('a board reports its filter too', async () => {
+    const { onEffectiveFilterChange } = mount({
+      viewType: 'kanban',
+      filter: [['status', '=', 'won']],
+      options: { kanban: { groupBy: 'status' } },
+    });
+    await waitFor(() => expect(onEffectiveFilterChange).toHaveBeenCalled());
+    const report = onEffectiveFilterChange.mock.calls.at(-1)?.[0];
+    expect(report.kind).toBe('filter');
+    expect(JSON.stringify(report.filter)).toContain('won');
+  });
+
+  it('leaves the search term out', async () => {
+    const { dataSource, onEffectiveFilterChange } = mount(
+      { viewType: 'grid', filter: [['status', '=', 'new']] },
+      { initialSearchTerm: 'Mira' },
+    );
+    await waitFor(() => expect(dataSource.find).toHaveBeenCalled());
+    await waitFor(() => expect(onEffectiveFilterChange).toHaveBeenCalled());
+    const report = onEffectiveFilterChange.mock.calls.at(-1)?.[0];
+    expect(report.kind).toBe('filter');
+    expect(JSON.stringify(report.filter)).toContain('new');
+    expect(JSON.stringify(report.filter)).not.toContain('Mira');
+  });
+
+  it('reports a filter it cannot lower as unlowerable, never as no filter', async () => {
+    const { onEffectiveFilterChange } = mount({ viewType: 'grid', filter: { name: { $regex: '^A' } } });
+    await waitFor(() => expect(onEffectiveFilterChange).toHaveBeenCalled());
+    expect(onEffectiveFilterChange.mock.calls.map(([report]) => report)).toEqual([{ kind: 'unlowerable' }]);
+  });
+});
+
 // ── ListView.printButtonSemantics ────────────────────────────────────────────
 
 /**

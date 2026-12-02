@@ -917,6 +917,15 @@ decision still lands. The approver slate, the `sys_approval_action` row and the
 status mirror all live on this path; it is the only one that produces a
 consistent outcome.
 
+A service that owns a flow's approval steps can refuse a decision **before it is
+recorded** by registering a decision admission on the approvals service
+(`registerDecisionAdmission({ flow, check })`, `ApprovalDecisionAdmission` in
+`@objectstack/spec/contracts`). Every approve, reject and send-back on a step of
+that flow is asked first (a send-back past its revision budget is asked as the
+`reject` it records); a refusal answers 403 (`FORBIDDEN`) with the check's
+`userMessage`, and nothing is recorded — the request stays pending and the run
+stays parked. A recall is not asked.
+
 A decision may carry **file attachments** — `attachments: string[]` of `sys_file`
 ids — recorded on its audit row (e.g. a signed contract on the approve):
 

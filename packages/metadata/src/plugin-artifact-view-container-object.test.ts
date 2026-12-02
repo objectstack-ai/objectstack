@@ -210,22 +210,21 @@ describe('#13912 artifact door — a container binds by its own top-level `objec
     });
 
     // [ADR-0159 D7] Since @objectstack/spec 19 a container holds lists only.
-    // The door does not replay the form move (the switch owns it), so a
-    // container that still holds a form is refused by the strict parse, located
-    // at the member, and nothing of the artifact registers.
+    // This artifact declares no range, so the door replays the whole chain, the
+    // form move included: a container that still holds a form registers with
+    // its lists, a named `formViews` entry arrives as a `form` item under the
+    // name it is served as, and a default-slot `form` nothing opens is an
+    // internal record form the move deletes.
     it.each([
-        ['formViews', { ...objectOnlyContainer, formViews: { edit: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } } }],
-        ['form', { ...objectOnlyContainer, form: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } }],
-    ] as const)('a container that still holds `%s` is refused at the door, located at the member', async (member, container) => {
-        const plugin = newPlugin();
-        const definition = JSON.parse(JSON.stringify({ manifest: MANIFEST, views: [container] }));
-        const err: any = await plugin._parseAndRegisterArtifact(fakeCtx(), definition, 'fixture-13912-form')
-            .then(() => undefined, (e: unknown) => e);
-        expect(err?.name).toBe('ZodError');
-        const refused = (err.issues as any[]).map((issue) => [issue.path.join('.'), String(issue.message).split(' was removed')[0]]);
-        expect(refused).toEqual([[`views.0.${member}`, `\`view.${member}\``]]);
-        expect(await plugin.manager.get('view', 'crm_lead')).toBeUndefined();
-        expect(await plugin.manager.get('view', 'crm_lead.default')).toBeUndefined();
+        ['formViews', { ...objectOnlyContainer, formViews: { edit: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } } }, ['crm_lead.edit']],
+        ['form', { ...objectOnlyContainer, form: { type: 'simple', sections: [{ label: 'Info', fields: [{ field: 'name' }] }] } }, []],
+    ] as const)('a container that still holds `%s` registers its lists, its form moved by the replay', async (_member, container, forms) => {
+        const { plugin, total } = await loadViews([container]);
+        expect(await plugin.manager.get('view', 'crm_lead')).toBeDefined();
+        expect(names(await plugin.manager.getViewsByObject('crm_lead'))).toEqual(EXPANDED);
+        expect(names(await plugin.manager.list('form'))).toEqual([...forms]);
+        // One container + its two expanded lists + the forms that moved.
+        expect(total).toBe(1 + EXPANDED.length + forms.length);
     });
 
     it('CONTROL: a container with no derivable binding at all is still skipped', async () => {

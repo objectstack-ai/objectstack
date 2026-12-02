@@ -351,6 +351,42 @@ The components are exported from `@object-ui/plugin-detail` (`CommentsPanel`,
 `CommentComposer`, `useRecordComments`); each reads the discussion off the host's
 `DiscussionContext`, as the feed blocks do.
 
+## The list page's comments column
+
+An object's list page carries the same comments icon, without a number, in its
+header's button group, on a grid and on a board (objectstack#39085). It is
+there only on the desktop, on an object whose discussion is on
+(`enable.feeds` not `false`), against a server that answers the threads read
+(`POST /api/v1/comments/threads/query`). A press opens a 380 px column at the
+page's right and the list narrows to make room; the icon shows it pressed. ✕
+or Esc closes it, and the browser remembers whether it was left open. The
+record drawer still shows no comments.
+
+- **Which threads.** The comment threads on the records the list shows: the
+  view's saved filter together with the filters you have set on the list and
+  not saved. The search box does not narrow them. The server runs that filter
+  as your own read of the object, so someone who may read fewer records sees
+  fewer threads. Where the list's filter cannot be sent, the column says so
+  instead of listing every record's threads.
+- **The cards** are newest first, one per thread: the object's icon and the
+  record's name, who wrote the first comment and when, its text with the
+  people it mentions highlighted, and 「N 条回复」 with the faces of the latest
+  repliers. 「加载更多」 reads the next page. The record's name opens the
+  record the way a row of the list does.
+- **A thread in place.** The card, or its 「N 条回复」, opens the thread where
+  it is, with reply, ✓ resolve and reopen, reactions, Edit and Delete, each
+  offered exactly as on the record page. There is no box for a new thread:
+  a new thread starts on the record.
+- **The filter menu** holds 「显示已解决」 (off) and 「只看我参与的」, as on the
+  record page. With nothing left to show it offers 「显示全部」.
+- **It stays current.** The column reads again when the view, its filter or a
+  toggle changes, and when a comment is written: a reply raises the count, a
+  thread resolved while 「显示已解决」 is off leaves the column, and the row's
+  comment dot goes with it. Closed, it reads nothing.
+- **When it cannot read**, it says which: you may not read this object's
+  comments, the read failed (with a retry), or the server does not list a
+  view's comments.
+
 ## The `record:activity` block
 
 `RecordActivityTimeline` is a presenter: you hand it `items`. The SDUI block

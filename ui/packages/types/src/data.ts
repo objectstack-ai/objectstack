@@ -21,6 +21,8 @@
 // is what makes the claim true, and what makes a spec change break the build
 // instead of drifting quietly.
 import type {
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
   ImportJobStatus,
   ImportRowResult,
   ImportWriteMode,
@@ -384,6 +386,13 @@ export interface RecordFieldAccess {
 
 /** A record-grained operation a record page's header asks a verdict for. */
 export type RecordPageOperation = RecordPageExplainOperation;
+
+// The comment threads read a list page's comments column asks
+// (`POST /api/v1/comments/threads/query`, objectstack#39085): the spec's shapes.
+export type {
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
+} from '@objectstack/spec/api';
 
 // What a record page asks when it opens (`POST /data/{object}/{id}/page`) and
 // the refusal a replaced read answers are the spec's own shapes.
@@ -759,6 +768,27 @@ export interface DataSource<T = any> {
    * the same arguments takes it, and a write to the object drops it.
    */
   prefetchRecordPage?(resource: string, id: string, request: RecordPageRequest): void;
+
+  /**
+   * One page of the comment threads on the records a list filter selects
+   * (objectstack#39085): `POST /api/v1/comments/threads/query`, its request
+   * and answer the spec's `CommentThreadsQueryRequest` /
+   * `CommentThreadsQueryResponse`. The object's own read plans the records,
+   * as the caller, from the filter the request carries — any filter `find`
+   * takes as `$filter`, which the source normalises exactly as `find` does,
+   * so one stored filter selects the same records on both reads — and the
+   * answer names no thread on a record the caller cannot open.
+   *
+   * A refused or failed read is thrown, as a read's: the caller tells a
+   * server that does not mount the route (`404`, `501`) and a filter it
+   * cannot lower (`400`) from a refusal (`401` / `403`) and a failure.
+   *
+   * Optional, and presence is the capability: a list page offers its
+   * comments column only over a data source that declares it. A source that
+   * cannot plan the caller's read leaves it undeclared rather than answer
+   * part of the view.
+   */
+  queryCommentThreads?(request: CommentThreadsQueryRequest): Promise<CommentThreadsQueryResponse>;
 
   /**
    * Get object schema/metadata.
