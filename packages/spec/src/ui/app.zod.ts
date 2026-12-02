@@ -426,7 +426,7 @@ const BaseNavItemSchema = z.object({
    * `report`, `component` and `url`; and on a `group`, whose keywords (a
    * renamed group's old name) find the visible entries under it. An `action`
    * or `doc` entry accepts the key (it sits on the shared base) but nothing
-   * reads it there yet (CARRIER_CARD).
+   * reads it there yet (#39168).
    */
   keywords: navKeywordsSchema().optional().describe(
     'Search aliases: other words a person may type to find this entry, such as its old '
