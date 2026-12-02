@@ -157,6 +157,37 @@ const FLOWS = [
   [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
     edge('fork', 'audit'), edge('fork', 'dec'), edge('dec', 'prep', 'high'), edge('dec', 'audit', 'low'),
     edge('audit', 'end'), edge('prep', 'second'), ...decided('second', 'end')]),
+  // A decision that declares `high` and `low`, neither of which holds, and has
+  // no default route: it answers `default`, no edge carries it, and the engine
+  // runs every out-edge. `tidy` fails while `prep`, on its way to the second
+  // step, is still running.
+  flow('dec_nodefault', [step('first', 'approver'),
+    { id: 'dec', type: 'decision', label: 'dec', config: { conditions: [{ label: 'high', expression: 'false' }, { label: 'low', expression: 'false' }] } },
+    mark('prep'), mark('tidy'), step('second', 'approver2')],
+  [edge('start', 'first'), edge('first', 'dec', 'approve'), edge('first', 'end', 'reject'),
+    edge('dec', 'prep', 'high'), edge('dec', 'tidy', 'low'), edge('prep', 'second'), edge('tidy', 'end'), ...decided('second', 'end')]),
+  // A decision whose taken label `high` has a conditional edge into `audit`,
+  // which its `low` label also names: `dec` answers `high`, `audit` runs first
+  // and is logged, then `prep` (on its way to the second step) runs; `note`,
+  // on the sibling branch, fails meanwhile.
+  flow('dec_own_cond', [step('first', 'approver'), mark('fork'), mark('note'),
+    { id: 'dec', type: 'decision', label: 'dec', config: { conditions: [{ label: 'high', expression: 'true' }, { label: 'low', expression: 'false' }] } },
+    mark('audit'), mark('prep'), step('second', 'approver2')],
+  [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+    edge('fork', 'note'), edge('fork', 'dec'), edge('note', 'end'),
+    edge('dec', 'prep', 'high'), { id: 'dec_audit_high', source: 'dec', target: 'audit', label: 'high', condition: 'true' }, edge('dec', 'audit', 'low'),
+    { id: 'dec_end_default', source: 'dec', target: 'end', isDefault: true },
+    edge('audit', 'end'), edge('prep', 'second'), ...decided('second', 'end')]),
+  // The cost of reading every group of a decision whose label is not
+  // recorded: approved, `first` leads to `dec`, which answers `low` (to
+  // `notify`, which fails); its `high` label leads to the second step (a third
+  // follows it), which never ran. Read as open, the record is put back.
+  flow('dec_low_notify', [step('first', 'approver'),
+    { id: 'dec', type: 'decision', label: 'dec', config: { conditions: [{ label: 'high', expression: 'false' }, { label: 'low', expression: 'true' }] } },
+    mark('notify'), step('second', 'approver2'), step('third', 'approver2')],
+  [edge('start', 'first'), edge('first', 'dec', 'approve'), edge('first', 'notify', 'reject'),
+    edge('dec', 'second', 'high'), edge('dec', 'notify', 'low'), edge('notify', 'end'),
+    ...decided('second', 'third'), edge('third', 'end', 'approve'), edge('third', 'end', 'reject')]),
   // A control: the first step's reject edge reaches `fork`, which fans out
   // to a refusing end and to `late` (on its way to a second step). The run is
   // refused while the branch through `late` was never seen through: an
@@ -563,6 +594,61 @@ describe('[#38988] a fan-out where one branch fails: abandoned, never approved',
     expect((await requestsOn('i_blind')).length, 'no later step opened').toBe(1);
     expect(String((await timeline(String(first.id))).at(-1)![2])).toMatch(/cannot be read/);
     await sleep(20);
+  });
+
+  it('a decision answers a label no edge carries, and the engine runs every edge: the branch still running is open', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('tidy', async () => { await sleep(30); throw new Error('tidy failed'); });
+    h.during.set('prep', async () => { await sleep(150); throw new Error('prep failed'); });
+
+    await start('dec_nodefault', 'crm_invoice', 'i_nodef_rec');
+    await withoutDoor(() => settle(decide('i_nodef_rec', 'approve', 'approver')));
+    const rec = await settled('i_nodef_rec', 'prep');
+    expect(rec.run.status).toBe('failed');
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    await start('dec_nodefault', 'crm_invoice', 'i_nodef_door');
+    await settle(decide('i_nodef_door', 'approve', 'approver'));
+    const door = await settled('i_nodef_door', 'prep');
+
+    for (const [id, first] of [['i_nodef_door', door.first], ['i_nodef_rec', rec.first]] as const) {
+      expect(await field('crm_invoice', id), id).toBe('recalled');
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+      expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the open branch is named`).toMatch(/its branch at node 'prep'/);
+    }
+  });
+
+  it('a decision\'s own conditional edge of the label it took reaches a target its other label names: the branch still running is open', async () => {
+    const { start, decide, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('note', async () => { await sleep(40); throw new Error('note failed'); });
+    h.during.set('prep', async () => { await sleep(150); throw new Error('prep failed'); });
+
+    await start('dec_own_cond', 'crm_invoice', 'i_owncond');
+    await settle(decide('i_owncond', 'approve', 'approver'));
+    const door = await settled('i_owncond', 'prep');
+    const order = door.run.steps.filter((s: any) => !s.parentNodeId).map((s: any) => s.nodeId);
+    expect(order.indexOf('audit'), 'the conditional edge ran first').toBeGreaterThan(order.indexOf('dec'));
+    expect(await field('crm_invoice', 'i_owncond'), 'the door').toBe('recalled');
+    expect((await requestsOn('i_owncond')).length).toBe(1);
+    expect(String((await timeline(String(door.first.id))).at(-1)![2])).toMatch(/its branch at node 'prep'/);
+  });
+
+  it('control of the cost: a decision\'s label is not recorded, so every group is read, and a branch that never ran is read as open: put back, not approved', async () => {
+    const { start, decide, settle, requestsOn, timeline, field } = helpers(h);
+    h.during.set('notify', async () => { await sleep(20); throw new Error('notify failed'); });
+
+    await start('dec_low_notify', 'crm_invoice', 'i_cost');
+    await settle(decide('i_cost', 'approve', 'approver'));
+    const [first] = await requestsOn('i_cost');
+    let run: any;
+    for (let i = 0; i < 100 && run?.status !== 'failed'; i++) { await sleep(10); run = await h.automation.getRun(String(first.record_run_id)); }
+    expect(run.status).toBe('failed');
+    expect(run.steps.some((s: any) => s.nodeId === 'second'), 'the second step never ran').toBe(false);
+    // ADR-0162 D5 tolerates the put-back (a resubmission); a decision's label
+    // is not recorded, so `high` cannot be told apart from `low`.
+    expect(await field('crm_invoice', 'i_cost')).toBe('recalled');
+    expect((await requestsOn('i_cost')).length).toBe(1);
+    expect(String((await timeline(String(first.id))).at(-1)![2])).toMatch(/its branch at node 'second'/);
   });
 
   it('control: two labels share a target, and the label not taken is no open branch: a rejection stays rejected', async () => {
