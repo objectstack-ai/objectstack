@@ -1258,23 +1258,7 @@ export class AutomationEngine implements IAutomationService {
             cancelRun: (...a) => this.cancelRun(...a),
             logger: this.logger,
         };
-        const fault = (err: unknown): void => {
-            // #4632 verdict: DURABILITY, `error`: a run that had to be failed
-            // may still read paused, and a late child may still be parked.
-            this.logger.error(
-                `[automation] the late-branch watch of run '${runId}' (parked at node '${signal.nodeId}') failed, so a ` +
-                    `run that had to be failed may still read paused and a child run a late branch parked may still be ` +
-                    `parked. Cancel them with cancelRun(runId). The failure is in this record's meta.`,
-                undefined,
-                describeThrownForLog(err),
-            );
-        };
-        try {
-            return watchLateBranches.call(host, runId, signal).catch(fault);
-        } catch (err) {
-            fault(err);
-            return Promise.resolve();
-        }
+        return watchLateBranches.call(host, runId, signal);
     }
 
     /**

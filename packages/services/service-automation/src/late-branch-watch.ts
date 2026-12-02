@@ -75,27 +75,37 @@ import { cancelParkedChild, type ParkedChildSuspension } from './parked-child-ca
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /**
- * The engine's in-process resume gate: the `Set` of run ids a resume is
- * advancing in this process, as before, plus a way to wait for one to be let
- * go. `resume` still only asks `has` and answers `RESUME_IN_PROGRESS`; the
+ * The engine's in-process resume gate: the set of run ids a resume is
+ * advancing in this process (`has` / `add` / `delete`, as the `Set` it
+ * replaces), plus a way to wait for one to be let go. `resume` still only asks `has` and answers `RESUME_IN_PROGRESS`; the
  * late-branch watch waits its turn instead, since nobody retries it.
  */
-export class ResumeGate extends Set<string> {
+export class ResumeGate {
+    private readonly held = new Set<string>();
     private readonly waiters = new Map<string, Array<() => void>>();
 
-    override delete(runId: string): boolean {
-        const held = super.delete(runId);
+    has(runId: string): boolean {
+        return this.held.has(runId);
+    }
+
+    add(runId: string): this {
+        this.held.add(runId);
+        return this;
+    }
+
+    delete(runId: string): boolean {
+        const wasHeld = this.held.delete(runId);
         const waiting = this.waiters.get(runId);
         if (waiting) {
             this.waiters.delete(runId);
             for (const wake of waiting) wake();
         }
-        return held;
+        return wasHeld;
     }
 
     /** Resolves once `runId` is not held (at once when it is not). */
     whenFree(runId: string): Promise<void> {
-        if (!this.has(runId)) return Promise.resolve();
+        if (!this.held.has(runId)) return Promise.resolve();
         return new Promise<void>((resolve) => {
             const waiting = this.waiters.get(runId) ?? [];
             waiting.push(resolve);
@@ -144,14 +154,36 @@ export interface LateBranchHost extends CancelHost {
  * read its pause yet, and the branches the pause left running.
  *
  * #4632 verdict: a caller answered `paused` whose run is now `failed` holds a
- * stale answer: said once at `error`, naming the run and the refusal.
+ * stale answer: said once at `error`, naming the run and the refusal. Never
+ * rejects: the three store sites do not await it, so a fault inside is said at
+ * `error` here.
  */
 export function watchLateBranches(this: LateBranchHost, runId: string, signal: FlowSuspendSignal): Promise<void> {
+    const fault = (err: unknown): void => {
+        // #4632 verdict: DURABILITY, `error`: a run that had to be failed may
+        // still read paused, and a late child may still be parked.
+        this.logger.error(
+            `[automation] the late-branch watch of run '${runId}' (parked at node '${signal.nodeId}') failed, so a ` +
+                `run that had to be failed may still read paused and a child run a late branch parked may still be ` +
+                `parked. Cancel them with cancelRun(runId). The failure is in this record's meta.`,
+            undefined,
+            describeThrownForLog(err),
+        );
+    };
+    try {
+        return judgeLateBranches(this, runId, signal).catch(fault);
+    } catch (err) {
+        fault(err);
+        return Promise.resolve();
+    }
+}
+
+function judgeLateBranches(host: LateBranchHost, runId: string, signal: FlowSuspendSignal): Promise<void> {
     const work: Array<Promise<void>> = [];
-    const descendant = takePendingAncestorFailure(this, runId, signal);
-    if (descendant !== undefined) work.push(failForDescendant(this, runId, signal, descendant));
+    const descendant = takePendingAncestorFailure(host, runId, signal);
+    if (descendant !== undefined) work.push(failForDescendant(host, runId, signal, descendant));
     const entries = lateBranchesOf(signal);
-    if (entries.length > 0) work.push(watchEntries(this, runId, signal, entries));
+    if (entries.length > 0) work.push(watchEntries(host, runId, signal, entries));
     return Promise.all(work).then(() => undefined);
 }
 

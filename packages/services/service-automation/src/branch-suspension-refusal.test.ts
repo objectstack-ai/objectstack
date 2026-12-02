@@ -483,7 +483,7 @@ describe('[#38876] the late failure binds to the pause it watched (race arms, pi
         engine.registerFlow(shape.name, shape);
         const answer: any = await engine.execute(shape.name, {} as any);
         expect(answer.status).toBe('paused');
-        const gate = (engine as any).resuming as Set<string>;
+        const gate = (engine as any).resuming as { add(id: string): unknown; delete(id: string): unknown };
         gate.add(answer.runId); // what `resume` holds from its first line to its last
         open('sub_late');
         await tick(80);
