@@ -1815,7 +1815,9 @@ turns `failed` with the error, and a parent flow waiting on it as a `subflow`
 fails with it. A run a decision has moved on by then, finished or parked again
 at another step, is left as it is, with its new pause and that pause's child
 run untouched; the engine logs the lost branch at `error` and cancels the child
-run it parked. This check runs in the engine's memory, so an engine restarted
+run it parked. A decision that arrives while the engine is reading where the
+run waits is held until that read is done, and goes on when the run has moved
+on. This check runs in the engine's memory, so an engine restarted
 between the pause and the late branch leaves the run parked as before.
 
 Each child run a refused `subflow` or `map` started is cancelled, so nothing is

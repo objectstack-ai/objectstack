@@ -20,11 +20,14 @@
  *     `resume` takes), waiting while a resume holds it, so no resume of the run
  *     in this process overlaps it — the whole guarantee where the store cannot
  *     claim (no store, a store without `claimSuspension`, `unsupported`, a
- *     cache-only pause);
+ *     cache-only pause). Until step 3 has claimed the pause, a resume that
+ *     meets the gate waits for the watch instead of being refused
+ *     ({@link ResumeGate});
  *  2. it reads the run, and a run that is no longer parked at the watched node
  *     with the watched correlation — a decision resumed it, whether it then
  *     finished or parked again elsewhere, or it ended otherwise — is left
- *     alone, its new pause and that pause's child untouched;
+ *     alone, its new pause and that pause's child untouched, and a resume that
+ *     waited goes on;
  *  3. it claims that pause as a resume claims it, against the watched node and
  *     correlation, so a replica that moved the run first wins;
  *  4. it writes the `failed` record from the stored pause (its step log ends
@@ -77,12 +80,24 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 /**
  * The engine's in-process resume gate: the set of run ids a resume is
  * advancing in this process (`has` / `add` / `delete`, as the `Set` it
- * replaces), plus a way to wait for one to be let go. `resume` still only asks `has` and answers `RESUME_IN_PROGRESS`; the
- * late-branch watch waits its turn instead, since nobody retries it.
+ * replaces), plus a way to wait for one to be let go. The late-branch watch
+ * waits its turn, since nobody retries it.
+ *
+ * The watch takes the gate before it has read whether the run is still at the
+ * pause it watched, and it must never refuse a resume of a run it then leaves
+ * alone: nobody retries that resume either (a child's bubble to its parent, a
+ * decision the approval service has already recorded). So while the watch
+ * holds the gate UNDECIDED, a resume waits ({@link whenDecided}) instead of
+ * being refused; once the watch has claimed the pause it fails the run, and a
+ * resume is answered `RESUME_IN_PROGRESS` as at any held gate. It waits only
+ * for the watch's read and claim, never for a node's release hook, so a hook
+ * that resumes the run cannot deadlock it.
  */
 export class ResumeGate {
     private readonly held = new Set<string>();
     private readonly waiters = new Map<string, Array<() => void>>();
+    /** Runs the watch holds without having decided yet whether it acts, each with the resumes waiting for that. */
+    private readonly undecided = new Map<string, Array<() => void>>();
 
     has(runId: string): boolean {
         return this.held.has(runId);
@@ -95,12 +110,41 @@ export class ResumeGate {
 
     delete(runId: string): boolean {
         const wasHeld = this.held.delete(runId);
+        // The resumes the watch kept waiting go first: a watch let go undecided
+        // left the run alone, so they find it free.
+        this.decide(runId);
         const waiting = this.waiters.get(runId);
         if (waiting) {
             this.waiters.delete(runId);
             for (const wake of waiting) wake();
         }
         return wasHeld;
+    }
+
+    /** The watch takes the free gate before it knows whether it acts (see the class docblock). */
+    holdUndecided(runId: string): void {
+        this.held.add(runId);
+        this.undecided.set(runId, []);
+    }
+
+    /** The watch has claimed the pause and fails the run: a resume that waited is now refused, as at any held gate. */
+    decide(runId: string): void {
+        const waiting = this.undecided.get(runId);
+        if (waiting === undefined) return;
+        this.undecided.delete(runId);
+        for (const wake of waiting) wake();
+    }
+
+    /** The watch holds `runId` and has not decided yet whether it acts. */
+    isUndecided(runId: string): boolean {
+        return this.undecided.has(runId);
+    }
+
+    /** Resolves once the watch holding `runId` has decided (at once when none holds it undecided). */
+    whenDecided(runId: string): Promise<void> {
+        const waiting = this.undecided.get(runId);
+        if (waiting === undefined) return Promise.resolve();
+        return new Promise<void>((resolve) => waiting.push(resolve));
     }
 
     /** Resolves once `runId` is not held (at once when it is not). */
@@ -114,10 +158,10 @@ export class ResumeGate {
     }
 }
 
-/** Take the gate for `runId`, waiting while anything in this process holds it. */
+/** Take the gate for `runId` undecided, waiting while anything in this process holds it. */
 async function enterResumeGate(gate: ResumeGate, runId: string): Promise<void> {
     while (gate.has(runId)) await gate.whenFree(runId);
-    gate.add(runId);
+    gate.holdUndecided(runId);
 }
 
 /** A failed descendant handed to an ancestor whose pause was not readable as stored when the walk reached it. */
@@ -333,6 +377,11 @@ async function failParkedRun(
             );
             return 'not-failed';
         }
+        // The pause is the watch's now: a resume that waited on the read and
+        // the claim is refused from here on, as at any held gate. Before the
+        // release hook `forgetSuspendedRun` fires, so a hook that resumes the
+        // run is answered, never kept waiting on the watch that awaits it.
+        host.resuming.decide(runId);
         await host.forgetSuspendedRun(run, 'failed', claim.kind === 'claimed');
         recordFailedWhereItWaited(host, run, error);
         failedRun = run;
@@ -348,7 +397,20 @@ async function failParkedRun(
     } finally {
         host.resuming.delete(runId);
     }
-    await failAncestorsAfterLateFailure(host, failedRun, ancestorError);
+    try {
+        await failAncestorsAfterLateFailure(host, failedRun, ancestorError);
+    } catch (err) {
+        // The run itself is failed: its caller still cancels the child runs
+        // the suspensions parked and says so, whatever an ancestor's write did.
+        // #4632 verdict: DURABILITY, `error`: an ancestor may still read paused.
+        host.logger.error(
+            `[automation] run '${runId}' was failed because a branch beside its pause could not carry its own, but ` +
+                `failing a run that waits on it as a subflow threw, so that run may still read paused or have no ` +
+                `history row that says why. Cancel it with cancelRun(runId). The failure is in this record's meta.`,
+            undefined,
+            describeThrownForLog(err),
+        );
+    }
     return 'failed';
 }
 

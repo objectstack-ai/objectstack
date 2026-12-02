@@ -1018,6 +1018,28 @@ describe('[#38875] a branch that parks the run, taken before a sibling, is refus
   });
 });
 
+/** Holds one `load` of a run until the case lets it go: a remote store's round trip, in flight. */
+class HoldableStore extends InMemorySuspendedRunStore {
+  private held: { runId: string; reached: () => void; open: Promise<void> } | undefined;
+  holdNextLoad(runId: string): { reached: Promise<void>; release: () => void } {
+    let reached!: () => void;
+    let release!: () => void;
+    const reachedP = new Promise<void>((r) => { reached = r; });
+    const open = new Promise<void>((r) => { release = r; });
+    this.held = { runId, reached, open };
+    return { reached: reachedP, release };
+  }
+  override async load(runId: string) {
+    const held = this.held;
+    if (held !== undefined && held.runId === runId) {
+      this.held = undefined;
+      held.reached();
+      await held.open;
+    }
+    return super.load(runId);
+  }
+}
+
 /**
  * [#38876] A branch whose `subflow` / `map` child parks, where the run cannot
  * park, fails the run loud at run time — the shapes the two parse rules above
@@ -1072,12 +1094,13 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
   }
 
   /** A fresh engine with the built-ins, the approval node and `flows` registered: the door a published flow reaches. */
-  const bootEngine = (...flows: any[]) => {
+  const bootEngine = (...flows: any[]) => bootEngineOver(new InMemorySuspendedRunStore(), ...flows);
+  const bootEngineOver = (store: InMemorySuspendedRunStore, ...flows: any[]) => {
     const svc = new ApprovalService({ engine: engine as any, clock: { now: () => new Date(now += 1000) }, logger: silent });
     const errors: string[] = [];
     const automation = new AutomationEngine({ ...silent, error: (m: unknown) => { errors.push(String(m)); } });
     installBuiltinNodes(automation, { logger: silent, getService() { throw new Error('none'); } } as any);
-    automation.setSuspendedRunStore(new InMemorySuspendedRunStore());
+    automation.setSuspendedRunStore(store);
     svc.attachAutomation(automation as any);
     registerApprovalNode(automation as any, svc, silent);
     // `delay` finishes after 40 ms: it decides which branch of a fan-out settles first.
@@ -1438,6 +1461,29 @@ describe('[#38876] a branch whose subflow child parks, where the run cannot park
     expect((await automation.getRun(result.runId))?.status).toBe('paused');
     await decidePending(svc, record.id, 'b_review', 'u_fin');
     expect((await automation.getRun(result.runId))?.status, 'b_review\'s decision ends the run').toBe('completed');
+    expect(await parkedAfterSettling(automation), 'the late timer child is not left parked').toEqual([]);
+  });
+
+  it('`b_review` decided while the late watch\'s read of the run is out: the decision waits for it instead of being refused, and resumes the run', async () => {
+    const store = new HoldableStore();
+    const { svc, automation, openGate, errors } = bootEngineOver(store, WAITING_CHILD, approvalBesideGatedLate('branch_decided_in_window', true, false));
+    const { record, result } = await execute(automation, 'branch_decided_in_window');
+    expect(result.status).toBe('paused');
+    await decidePending(svc, record.id, 'a_review', 'u_mgr');
+    expect((await automation.getRun(result.runId))?.status, 'parked again, at b_review').toBe('paused');
+    const read = store.holdNextLoad(result.runId);
+    openGate();
+    await read.reached; // the watch holds the run's gate, its read of the run is out
+    const [row] = (await requests(record.id)).filter((r) => r.flow_node_id === 'b_review' && r.status === 'pending');
+    expect(row, 'b_review is pending').toBeDefined();
+    const deciding = svc.decide(row.id, { decision: 'approve', actorId: 'u_fin' }, asUser('u_fin'));
+    await tick(50);
+    read.release();
+    const out = await deciding;
+    expect([out.finalized, out.resumed], 'recorded AND resumed').toEqual([true, true]);
+    for (let i = 0; i < 300 && !errors.some((m) => m.includes(LEFT)); i++) await tick();
+    expect(errors.filter((m) => m.includes(result.runId)), 'judged once, and the run left alone').toEqual([expect.stringContaining(LEFT)]);
+    expect((await automation.getRun(result.runId))?.status, 'b_review\'s decision ended the run').toBe('completed');
     expect(await parkedAfterSettling(automation), 'the late timer child is not left parked').toEqual([]);
   });
 

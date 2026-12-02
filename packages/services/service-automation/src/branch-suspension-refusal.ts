@@ -240,7 +240,11 @@ async function refuse(
     refusal: FlowBranchSuspensionRefusalError,
 ): Promise<FlowBranchSuspensionRefusalError> {
     const where = `on a branch of node '${refusal.forkNodeId}'`;
-    const reason = `the run that started it failed at a branch that could not carry the pause: ${refusal.message}`;
+    // True whatever the run then does: a refusal on a branch still running
+    // beside a stored pause fails the run only while it waits at that pause
+    // (`late-branch-watch.ts`); one that meets a run a decision moved on
+    // leaves the run as it is, and this child is cancelled all the same.
+    const reason = `a branch of the run that started it was refused because it could not carry the pause, so nothing will resume this run: ${refusal.message}`;
     for (const signal of signals) {
         await cancelParkedChild(host, { nodeId: signal.nodeId, correlation: signal.correlation }, where, reason);
         // The run fails here, so a fan-out this suspension answered for has

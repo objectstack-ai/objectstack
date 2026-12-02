@@ -513,7 +513,75 @@ describe('[#38876] the late failure binds to the pause it watched (race arms, pi
         expect((await engine.getRun(answer.runId))?.status).toBe('completed');
         expect(errorLines().some((m) => m.includes('is now FAILED')), 'never failed').toBe(false);
     });
+
+    it('a child\'s bubble that meets the watch while its read of the run is out WAITS for it: the run has moved on, so the bubble completes it', async () => {
+        const store = new HoldableStore();
+        const { engine, open, errorLines } = rig({ store });
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate('deal_bubble_in_window', lateCall('sub_late'), 'call');
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        expect(await engine.resume(answer.runId, {} as any), 'the decision on the outer wait').toMatchObject({ success: true, status: 'paused' });
+        const reparked = await store.load(answer.runId);
+        expect(reparked?.nodeId, 'parked again, on the call `hold2`').toBe('hold2');
+        const child = String(reparked?.correlation).slice('subflow:'.length);
+        const read = store.holdNextLoad(answer.runId);
+        open('sub_late');
+        await read.reached; // the watch holds the run's gate, its read of the run is out
+        const decided = engine.resume(child, {} as any); // the child completes and bubbles to the parent
+        await tick(50);
+        read.release();
+        expect(await decided).toMatchObject({ success: true });
+        expect(await until(() => errorLines().some((m) => m.includes(LEFT))), 'the watch left the run alone').toBe(true);
+        const run = await settled(engine, answer);
+        expect(run.status, 'the bubble was not refused: the parent completed on its completed child').toBe('completed');
+        expect(errorLines().some((m) => m.includes('is now FAILED'))).toBe(false);
+        expect(await parkedAfterSettling(engine), 'nothing parked, the late child cancelled').toEqual([]);
+    });
+
+    it('a resume that meets the watch while its read is out, at the pause the watch watched, is refused once the watch claims it: one actor', async () => {
+        const store = new HoldableStore();
+        const { engine, open } = rig({ store });
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate('deal_resume_in_window', lateCall('sub_late'));
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        const read = store.holdNextLoad(answer.runId);
+        open('sub_late');
+        await read.reached;
+        const resumed = (engine as any).resumeInternal(answer.runId, {}, false); // past the public door's own read
+        await tick(50);
+        read.release();
+        expect(await resumed).toMatchObject({ success: false, code: 'RESUME_IN_PROGRESS' });
+        const run = await settled(engine, answer);
+        expect(run.status, 'the watch failed it where it waited').toBe('failed');
+        expect(await parkedAfterSettling(engine)).toEqual([]);
+    });
 });
+
+/** Holds one `load` of a run until the case lets it go: a remote store's round trip, in flight. */
+class HoldableStore extends InMemorySuspendedRunStore {
+    private held: { runId: string; reached: () => void; open: Promise<void> } | undefined;
+    holdNextLoad(runId: string): { reached: Promise<void>; release: () => void } {
+        let reached!: () => void;
+        let release!: () => void;
+        const reachedP = new Promise<void>((r) => { reached = r; });
+        const open = new Promise<void>((r) => { release = r; });
+        this.held = { runId, reached, open };
+        return { reached: reachedP, release };
+    }
+    override async load(runId: string) {
+        const held = this.held;
+        if (held !== undefined && held.runId === runId) {
+            this.held = undefined;
+            held.reached();
+            await held.open;
+        }
+        return super.load(runId);
+    }
+}
 
 /** Delays a store's round trips: `save` for the runs `slowSave` picks, every `load` by `loadMs`. */
 class LatentStore extends InMemorySuspendedRunStore {
@@ -604,6 +672,34 @@ describe('[#38876] the watch says what happened, and nothing it does escapes it'
         expect(errorLines().some((m) => m.includes("recording its terminal 'failed' history threw"))).toBe(true);
         expect(await engine.hasSuspendedRun(answer.runId), 'the pause is consumed').toBe(false);
         expect(await parkedAfterSettling(engine), 'the late child is cancelled').toEqual([]);
+    });
+
+    it('a history sink that throws on the PARENT\'s terminal write only, the parent read by the walk: the late child is still cancelled, and both are said', async () => {
+        class ParentSinkThrows extends InMemorySuspendedRunStore {
+            override recordTerminal(record: Parameters<InMemorySuspendedRunStore['recordTerminal']>[0]): Promise<void> {
+                if (record.status === 'failed' && record.flowName === 'deal_sink_parent') throw new Error('history sink down');
+                return super.recordTerminal(record);
+            }
+        }
+        const { engine, open, errorLines } = rig({ store: new ParentSinkThrows() });
+        engine.registerFlow(HOLD.name, HOLD);
+        const child = besideLate('deal_sink_child', lateCall('sub_late'));
+        engine.registerFlow(child.name, child);
+        engine.registerFlow('deal_sink_parent', flow('deal_sink_parent', [START, call('run_child', child.name), end('done')], [
+            edge('p1', 'start', 'run_child'), edge('p2', 'run_child', 'done'),
+        ]));
+        const answer: any = await engine.execute('deal_sink_parent', {} as any);
+        expect(answer.status).toBe('paused');
+        open('sub_late');
+        expect(await until(() => errorLines().some((m) => m.includes('is now FAILED')))).toBe(true);
+        expect(errorLines().some((m) => m.includes('failing a run that waits on it as a subflow threw'))).toBe(true);
+        let parked: string[] = [];
+        for (let i = 0; i < 300; i++) {
+            parked = (await engine.listSuspendedRunsDurable()).map((r) => r.flowName).filter((n) => n === HOLD.name);
+            if (parked.length === 0) break;
+            await tick();
+        }
+        expect(parked, 'the child run the late branch parked is cancelled').toEqual([]);
     });
 
     it.each(['load', 'claim'] as const)('a store whose %s fails after the pause: the line says the run may still read paused, never that a decision moved it', async (fault) => {

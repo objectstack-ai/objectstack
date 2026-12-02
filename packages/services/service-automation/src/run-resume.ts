@@ -1430,6 +1430,11 @@ export async function resumeInternal(
     // concurrent duplicate resume of the same run so side effects can't run
     // twice. A duplicate that arrives *after* this one finishes finds no
     // suspended run and returns the "no suspended run" error below.
+    // [#38876] The one wait before it: the late-branch watch holds the gate
+    // while it reads whether the run is still at the pause it watched, and a
+    // run it leaves alone must not have this resume refused on its account —
+    // nobody retries it. The loop ends in the same tick as the check below.
+    while (this.resuming.isUndecided(runId)) await this.resuming.whenDecided(runId);
     if (this.resuming.has(runId)) {
         return { success: false, code: 'RESUME_IN_PROGRESS', error: `Run '${runId}' is already being resumed` };
     }
