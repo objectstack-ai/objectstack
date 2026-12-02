@@ -16,8 +16,8 @@
  *
  * Unknown keys stay refused in both places, and the spellings an author is
  * likely to reach for (`aliases`, `synonyms`) are pointed at `keywords`. The
- * reader is the command palette card (#39055); the key is `planned` on
- * `liveness/app.json` until it ships, which is pinned here too.
+ * reader is the command palette (#39055); the key is `live` on
+ * `liveness/app.json`, which is pinned here too.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -166,9 +166,9 @@ describe('nav item `keywords` (#39052)', () => {
     expect(GroupNavItemSchema.safeParse({ ...BASE, type: 'group', renamedFrom: ['group_people_org'] }).success).toBe(true);
   });
 
-  it('describes itself as planned until the palette reads it', () => {
+  it('describes itself as read by the palette, with no planned marker (#39055)', () => {
     const shape = (ObjectNavItemSchema as unknown as { shape: Record<string, { description?: string }> }).shape;
-    expect(shape.keywords.description).toMatch(/^\[PLANNED — not yet read\]/);
+    expect(shape.keywords.description).not.toMatch(/PLANNED/);
     expect(shape.keywords.description).toContain('command palette');
     // Customer-facing prose carries no issue id (check:doc-authoring).
     expect(shape.keywords.description).not.toMatch(/#\d+/);
@@ -221,19 +221,19 @@ describe('translation bundle nav node `keywords` (#39052)', () => {
   });
 });
 
-describe('the liveness ledger names the reader (#39052)', () => {
+describe('the liveness ledger names the reader (#39052, #39055)', () => {
   const ledger = JSON.parse(
     readFileSync(fileURLToPath(new URL('../../liveness/app.json', import.meta.url)), 'utf8'),
-  ) as { props: { navigation: { children: Record<string, { status: string; note: string; authorWarn?: boolean }> } } };
+  ) as { props: { navigation: { children: Record<string, { status: string; evidence?: string; authorWarn?: boolean }> } } };
   const row = ledger.props.navigation.children.keywords;
 
-  it('grades `navigation.children.keywords` planned, with the palette card as its consumer', () => {
-    expect(row.status).toBe('planned');
-    expect(row.note).toContain('#39055');
-    expect(row.note).toContain('CommandPalette.tsx');
+  it('grades `navigation.children.keywords` live, citing translateApp and the palette as its readers', () => {
+    expect(row.status).toBe('live');
+    expect(row.evidence).toContain('i18n-resolver.ts#translateApp');
+    expect(row.evidence).toContain('CommandPalette.tsx');
   });
 
-  it('keeps authorWarn off: an unread alias costs a search hit, not a gate', () => {
+  it('keeps authorWarn off: writing an alias is never warned', () => {
     expect(row.authorWarn).toBeUndefined();
   });
 });
