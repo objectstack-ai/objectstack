@@ -77,7 +77,7 @@ const accountItems = (): NavItem[] => {
 
 describe('Setup → Users opens on the tenant-wide user list (#21960)', () => {
   it('names the `all_users` list view of `sys_user`', () => {
-    expect(usersContribution().group).toBe('group_people_org');
+    expect(usersContribution().group).toBe('group_users_org');
     expect(usersEntry()).toMatchObject({
       type: 'object',
       objectName: 'sys_user',

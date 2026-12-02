@@ -4,13 +4,17 @@
  * The Setup sidebar and the settings hub name the same pages the same way
  * (#27854).
  *
- * Two lists describe one set of settings pages. The hub (`All Settings`) is
- * drawn from the registered manifests: one card per namespace, titled
- * `settings.<namespace>.title` from {@link settingsBuiltinTranslations}, or the
- * manifest's `label` where a locale has none. The Configuration group of the
- * Setup sidebar is drawn from `@objectstack/platform-objects`'
- * `SETUP_NAV_CONTRIBUTIONS` plus the entries this package contributes with a
- * namespace (Branding), labelled from `apps.setup.navigation.<id>.label`. Nothing
+ * Two lists describe one set of settings pages. The hub, at
+ * `/apps/setup/system/settings`, is drawn from the registered manifests: one
+ * card per namespace, titled `settings.<namespace>.title` from
+ * {@link settingsBuiltinTranslations}, or the manifest's `label` where a locale
+ * has none; each page opens under the same title. The Setup sidebar is drawn
+ * from `@objectstack/platform-objects`' `SETUP_NAV_CONTRIBUTIONS` plus the
+ * entries this package contributes with a namespace (Branding), labelled from
+ * `apps.setup.navigation.<id>.label`. Since Setup was regrouped (epic #39050,
+ * #39057) the sidebar has no "All Settings" entry — the hub keeps its address —
+ * and the settings entries sit in several groups, so this file reads every
+ * group of the merged tree, not one. Nothing
  * tied the two, so the sidebar said "Email" where the hub said "Mail Delivery",
  * and SMS Delivery and Data Lifecycle had a hub card and no sidebar entry.
  *
@@ -73,8 +77,8 @@ async function bootHub(): Promise<{ manifests: SettingsManifest[]; registered: u
   return { manifests: service.listManifests(), registered };
 }
 
-/** The Configuration group of the Setup app as the registry folds it. */
-function configurationEntries(registered: unknown[]): NavItem[] {
+/** Every entry of the Setup app as the registry folds it, in every group. */
+function setupEntries(registered: unknown[]): NavItem[] {
   const engine = new ObjectQL();
   engine.registry.logLevel = 'silent';
   engine.registerApp({
@@ -83,8 +87,15 @@ function configurationEntries(registered: unknown[]): NavItem[] {
   });
   for (const m of registered) engine.registerApp(m);
   const navigation = (engine.registry.getApp('setup') as { navigation?: NavItem[] } | undefined)?.navigation ?? [];
-  // `group_company` took `group_configuration` over through `renamedFrom` (#39053).
-  return navigation.find((item) => item.id === 'group_company')?.children ?? [];
+  const out: NavItem[] = [];
+  const walk = (items: NavItem[]): void => {
+    for (const item of items) {
+      out.push(item);
+      if (Array.isArray(item.children)) walk(item.children);
+    }
+  };
+  walk(navigation);
+  return out;
 }
 
 function settingsPageEntries(entries: NavItem[]): Map<string, NavItem[]> {
@@ -105,7 +116,7 @@ const sidebarLabel = (locale: string, item: NavItem): string | undefined =>
 
 describe('Setup sidebar and settings hub list the same pages under the same names (#27854)', async () => {
   const { manifests, registered } = await bootHub();
-  const entries = settingsPageEntries(configurationEntries(registered));
+  const entries = settingsPageEntries(setupEntries(registered));
   const namespaces = manifests.map((m) => m.namespace);
 
   it('reads a real hub and a real sidebar', () => {
