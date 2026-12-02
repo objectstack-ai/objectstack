@@ -462,6 +462,9 @@ describe('the read tools answer from the metadata protocol\'s public reads', () 
     await call(authoring, 'get_metadata_item', { type: 'flow', name: 'lead_intake', state: 'draft' });
     await call(authoring, 'get_metadata_item', { type: 'flow', name: 'lead_intake', state: 'active' });
     expect(calls).toEqual([
+      // [#38982] The read without `state` reads the pending draft's token first,
+      // then the item it serves.
+      ['getMetaItem', { type: 'flow', name: 'lead_intake', state: 'draft' }],
       ['getMetaItem', { type: 'flow', name: 'lead_intake', previewDrafts: true }],
       ['getMetaItem', { type: 'flow', name: 'lead_intake', state: 'draft' }],
       ['getMetaItem', { type: 'flow', name: 'lead_intake' }],
