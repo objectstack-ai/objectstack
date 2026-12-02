@@ -104,7 +104,11 @@ const TABLE: ReadonlyArray<readonly [string, readonly string[], readonly string[
 // ── Renamed entries: the former and the new label in every locale ────────────
 //
 // The first twelve are this package's entries; the last four are contributed
-// by capability plugins and only labelled here.
+// by capability plugins and only labelled here. Their English label is the
+// plugin's own literal (each plugin's tests hold the English bundle to it), so
+// it changes with that literal when the plugin moves to the new groups; the
+// `en` column names the label it takes then. Until then the English bundle
+// keeps the former label and needs no alias.
 
 const NEW_LABEL: Record<string, Record<Locale, string>> = {
   nav_packages: { 'en': 'Installed Apps', 'zh-CN': '已安装应用', 'zh-Hant': '已安裝應用程式', 'ja-JP': 'インストール済みアプリ', 'ko': '설치된 앱', 'es-ES': 'Aplicaciones instaladas', 'fr': 'Applications installées', 'pt-BR': 'Aplicativos instalados', 'ru': 'Установленные приложения', 'de': 'Installierte Apps', 'ar': 'التطبيقات المثبتة' },
@@ -250,9 +254,11 @@ describe('Setup platform-owned entries: groups, order, names and aliases (#39057
     it(`${id}: the new label in every locale, the former one kept as an alias`, () => {
       for (const locale of LOCALES) {
         const node = bundleNode(locale, id);
-        expect({ locale, label: node?.label }).toEqual({ locale, label: NEW_LABEL[id]![locale] });
-        // The source locale carries no alias list where the item carries it.
-        const expected = locale === 'en' && !PLUGIN_ITEMS.has(id) ? undefined : [FORMER_LABEL[id]![locale]];
+        const pluginEnglish = locale === 'en' && PLUGIN_ITEMS.has(id);
+        const label = pluginEnglish ? FORMER_LABEL[id]!.en : NEW_LABEL[id]![locale];
+        expect({ locale, label: node?.label }).toEqual({ locale, label });
+        // The source locale's aliases sit on the item, never on its bundle node.
+        const expected = locale === 'en' ? undefined : [FORMER_LABEL[id]![locale]];
         expect({ locale, keywords: node?.keywords }).toEqual({ locale, keywords: expected });
       }
       if (!PLUGIN_ITEMS.has(id)) {

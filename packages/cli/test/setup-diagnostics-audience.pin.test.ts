@@ -16,13 +16,16 @@
 //
 // The gate moved off the group and onto the entries: Audit Log on
 // `view_all_audit_log`, Sessions and Notification Events on the
-// `manage_platform_settings` the group carried. Read over the wire, per caller:
+// `manage_platform_settings` the group carried. Since Setup was regrouped
+// (epic #39050, #39057) the three sit in three groups — Audit Log in Audit &
+// Data, Active Sessions in Login & Security, Delivery Log in Notifications —
+// and each still carries its own gate. Read over the wire, per caller:
 //
-//   - `view_all_audit_log` alone        → Diagnostics holds Audit Log, only;
-//   - `manage_platform_settings` alone  → Sessions and Notification Events, and
+//   - `view_all_audit_log` alone        → Audit Log, only, in Audit & Data;
+//   - `manage_platform_settings` alone  → Active Sessions and Delivery Log, and
 //                                         NOT Audit Log (no entry reaches a
 //                                         member who lacks its own gate);
-//   - neither                           → no Diagnostics group at all;
+//   - neither                           → none of the three;
 //   - the platform administrator        → all three, as before.
 //
 // ---------------------------------------------------------------------------
@@ -44,9 +47,12 @@ import { ADMIN_FULL_ACCESS_CAPABILITIES } from '@objectstack/spec';
 
 type AnyRec = Record<string, any>;
 
-// [#39053] The served anchor: `group_diagnostics` retired into it through
-// `renamedFrom`, and the contributions below still name the old id.
+// [#39053] The served anchor `group_diagnostics` retired into; the Audit Log
+// entry lands here. The two platform-settings entries moved out (#39057).
 const GROUP = 'group_audit_data';
+
+/** The three entries the retired Diagnostics group held. */
+const FORMER_DIAGNOSTICS = ['nav_audit_logs', 'nav_notifications', 'nav_sessions'] as const;
 
 /**
  * The manifests a plugin registers from `init()`, captured off a context that
@@ -152,20 +158,26 @@ function allIds(items: AnyRec[] | undefined): string[] {
     return (items ?? []).flatMap((i) => [String(i?.id), ...allIds(i?.children)]);
 }
 
+/** Which of the former Diagnostics entries the caller is served, anywhere in Setup. */
+function servedFormerDiagnostics(app: AnyRec): string[] {
+    const ids = new Set(allIds(app?.navigation));
+    return FORMER_DIAGNOSTICS.filter((id) => ids.has(id));
+}
+
 describe('Setup → Diagnostics: each entry is served to the holders of its own gate', () => {
     it('a member holding view_all_audit_log, and no platform-settings power, is served the Audit Log entry', async () => {
         const setup = await servedSetup(['setup.access', 'view_all_audit_log']);
+        expect(servedFormerDiagnostics(setup)).toEqual(['nav_audit_logs']);
         expect(diagnostics(setup)).toEqual(['nav_audit_logs']);
     });
 
     it('a member without view_all_audit_log is not served the Audit Log entry, anywhere in Setup', async () => {
         const settingsOnly = await servedSetup(['setup.access', 'manage_platform_settings']);
-        expect(diagnostics(settingsOnly)?.sort()).toEqual(['nav_notifications', 'nav_sessions']);
-        expect(allIds(settingsOnly.navigation)).not.toContain('nav_audit_logs');
+        expect(servedFormerDiagnostics(settingsOnly)).toEqual(['nav_notifications', 'nav_sessions']);
+        expect(diagnostics(settingsOnly)).not.toContain('nav_audit_logs');
 
         const neither = await servedSetup(['setup.access']);
-        expect(diagnostics(neither)).toBeUndefined();
-        expect(allIds(neither.navigation)).not.toContain('nav_audit_logs');
+        expect(servedFormerDiagnostics(neither)).toEqual([]);
         // Control: the app itself is served to this member, so the absence above
         // is the entry's gate and not a withheld app.
         expect(allIds(neither.navigation).length).toBeGreaterThan(0);
@@ -173,6 +185,7 @@ describe('Setup → Diagnostics: each entry is served to the holders of its own 
 
     it('the platform administrator is served all three entries, as before', async () => {
         const admin = await servedSetup(ADMIN_FULL_ACCESS_CAPABILITIES.systemPermissions ?? []);
-        expect(diagnostics(admin)?.sort()).toEqual(['nav_audit_logs', 'nav_notifications', 'nav_sessions']);
+        expect(servedFormerDiagnostics(admin)).toEqual(['nav_audit_logs', 'nav_notifications', 'nav_sessions']);
+        expect(diagnostics(admin)?.[0]).toBe('nav_audit_logs');
     });
 });

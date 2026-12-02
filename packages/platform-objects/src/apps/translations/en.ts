@@ -92,13 +92,13 @@ export const en: TranslationData = {
         // Contributed by @objectstack/plugin-security (ADR-0146 D7): the two
         // assignment pages, `security:position-holders` and
         // `security:permission-set-assignment`.
-        nav_position_holders: { label: 'Position Members', keywords: ['Position Holders'] },
-        nav_permission_set_assignment: { label: 'Permission Set Grants', keywords: ['Permission Set Assignment'] },
+        nav_position_holders: { label: 'Position Holders' },
+        nav_permission_set_assignment: { label: 'Permission Set Assignment' },
 
         // Access Control
         nav_sharing_rules: { label: 'Sharing Rules' },
-        nav_record_shares: { label: 'Sharing Details', keywords: ['Record Shares'] },
-        nav_queues: { label: 'Work Queues', keywords: ['Queues'] },
+        nav_record_shares: { label: 'Record Shares' },
+        nav_queues: { label: 'Queues' },
         nav_queue_members: { label: 'Queue Members' },
         nav_assignment_rules: { label: 'Assignment Rules' },
         // `nav_sso_providers` is contributed by `@objectstack/plugin-auth` only
