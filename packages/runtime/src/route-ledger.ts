@@ -737,6 +737,8 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
     note: 'the resolution door: whoever can read a thread (and may post on it) resolves or reopens it, body exactly { resolved: boolean }. Same forwarding, credential, absence and door notes as the unreact row' },
   { route: 'DELETE /comments/:id', domain: '/comments', disposition: 'server-only',
     note: 'the own-comment delete door: a member removes a comment they wrote, with no object delete grant. Same forwarding, credential, absence and door notes as the unreact row' },
+  { route: 'POST /comments/threads/query', domain: '/comments', disposition: 'sdk', client: 'comments.queryThreads',
+    note: 'the comment threads read (#39134): the threads on the records a list filter selects, read as the caller, the list page\'s comment panel\'s one request. Same forwarding, credential, absence and door notes as the unreact row: the member runs the very registration the self-hosted mount runs, so the strict body, the refusal of any query parameter and every refusal (400 VALIDATION_ERROR, 401, 403, PERMISSION_DENIED, FEEDS_DISABLED, INVALID_FILTER) are the mount\'s. The SDK method is the one the mount\'s own ledger row names (plugin-audit comment-route-ledger.ts): one URL, two deployment shapes. Pinned in `domains/comments.test.ts`' },
 
   // ── personal-view and attachment doors (the hosted doors) ────────────────
   { route: 'DELETE /personal-views/:id', domain: '/personal-views', disposition: 'server-only',

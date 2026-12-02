@@ -685,8 +685,10 @@ the approvals-family read and is unchanged.
 ## Comment threads
 
 The discussions on the records a list shows, in one read: what a list page's
-comment panel asks. Served by `@objectstack/plugin-audit` on a kernel with an
-HTTP server; the SDK method is `client.comments.queryThreads`.
+comment panel asks. Served by `@objectstack/plugin-audit`, on a self-hosted
+kernel from its own HTTP mount and on a hosted tenant kernel through the
+dispatcher's `/comments` domain, with the same caller rule, body and refusals;
+the SDK method is `client.comments.queryThreads`.
 
 ### `POST /comments/threads/query`
 
@@ -753,10 +755,6 @@ Refusals:
   empty answer;
 - an object on a driver that cannot run the subquery (MongoDB, OData):
   `400 INVALID_FILTER`.
-
-A kernel with no HTTP server (a hosted tenant kernel) serves the other comment
-doors through the dispatcher's `/comments` domain, which does not claim this
-read, so it is not served there.
 
 ---
 
