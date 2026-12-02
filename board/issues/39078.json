@@ -1,0 +1,38 @@
+{
+  "number": 39078,
+  "kind": "pull_request",
+  "title": "feat(chatbot): a mermaid block in a chat answer is drawn as a diagram the reader can enlarge, reorient and download",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T07:32:55Z",
+  "updated_at": "2026-12-02T08:19:17Z",
+  "closed_at": "2026-12-02T08:19:15Z",
+  "closed_by": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "merged_at": "2026-12-02T08:19:15Z",
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39078",
+  "body": "Fixes #39075\n\n## What changes\n\n- `@object-ui/plugin-chatbot`: a fenced `mermaid` block in an assistant answer is drawn by a new `AnswerDiagram` component, registered for the `mermaid` language through streamdown's public `plugins.renderers` in `CHAT_MARKDOWN_PLUGINS` (nothing depends on streamdown's internal markup).\n  - A flowchart reads left to right when the answer column is at least 560px wide and top to bottom when narrower, whatever direction the model wrote; a control beside the diagram switches it by hand (icon only inline, icon and text in the dialog).\n  - The inline view is capped at `min(180px, 25vh)` and fades out when cropped, with a \"click to view the full diagram\" hint; click, Enter or Space opens the full diagram in a dialog.\n  - No wheel zoom or drag-to-pan: the wheel and a drag scroll the conversation.\n  - Download saves a PNG (light theme, white background, 2x), named after the diagram's `accTitle`, or a dated fallback name.\n  - Mermaid loads on the first diagram, with `securityLevel: \"strict\"`. An unparseable source shows its text under a short notice; an incomplete block while streaming shows a placeholder.\n  - `MessageContent` takes the full column width when its answer carries a diagram (`has-[[data-answer-diagram]]:w-full`).\n  - `mermaid` becomes a direct dependency (same range as `@object-ui/plugin-markdown`).\n- `@object-ui/i18n`: the `chatbot.answer.diagram*` strings in every locale pack; `zh-Hant` regenerated with `gen:zh-hant`.\n- Docs: a \"Diagrams in answers\" section in the package README and in `content/docs/frontend/plugins/plugin-chatbot.mdx`.\n- Changeset: `.changeset/39075-chat-answer-diagram.md` (patch for both packages).\n\n## Why\n\nProcedure answers (\"who approves what, above which amount\") branch, and a flowchart reads far better than a numbered list. Today the model's `mermaid` block reaches the reader as a code box of arrow syntax. An app can only shape what the model writes; drawing it is the platform's job. Details in #39075.\n\n## Verification\n\n- `pnpm --dir ui exec vitest run packages/plugin-chatbot/ packages/i18n/ packages/app-shell/src/__tests__/product-neutral-renderer.ratchet.test.ts`: 198 files, 2759 passed, 13 skipped, 0 failed. New tests in `answerDiagram.test.ts` cover the pure helpers (`orientFlowchart`, `isFlowchart`, `diagramTitle`, `diagramFileName`).\n- `npx tsc --noEmit -p tsconfig.json` in `ui/packages/plugin-chatbot`: exit 0.\n- eslint on the changed files: 0 errors (the remaining warnings are pre-existing in `message.tsx` and `react-refresh/only-export-components` on the exported helpers).\n- `pnpm --dir ui check:new-line-citations`: 0 new citations.\n- Exercised by hand in a running Console against a real agent: wide and narrow columns, manual direction switch, crop and dialog, wheel and drag scrolling the conversation, PNG download and its name, a malformed block, and streaming.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

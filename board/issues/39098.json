@@ -1,0 +1,32 @@
+{
+  "number": 39098,
+  "kind": "issue",
+  "title": "cli: on 19, `os build` exits 0 on a manifest whose `engines.protocol` admits 18 and not 19, while the boot refuses it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T08:27:04Z",
+  "updated_at": "2026-12-02T08:27:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39098",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the #38928 dev on its branch (PR #39090), reported by the `build` zone of seat repo:objectstack@os-justin (mailbox PR #38811, comment 7339423199, out-of-scope class a). ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：项目升到 19 后如果 `engines.protocol` 还写着 `'^18'`，`os build` 只给一条漂移提示、照样成功退出；启动时却被拒绝。#38928 的裁决（A）只让 `os validate` 拒绝，`os build` 还是绿的。\n- 用户看到的：构建通过，部署后启动失败。\n- 要你做什么：无（分诊定级与路由）。是否让 `os build` 与 `os validate` 一致，按 #38928 的裁决 A 类推即可。\n\n## What is measured\n\n- On #39090's branch (the #38928 fix), a project whose `objectstack.config.ts` declares `engines.protocol: '^18'` on a 19 toolchain: `os validate` now exits non-zero with `OS_PROTOCOL_INCOMPATIBLE`, but `os build` exits 0 and prints only the drift advisory. `os dev` refuses to boot.\n\n## Expected\n\n`os build` on a 19 toolchain refuses a manifest range that admits 18 and not 19, with the same code and prescription as the boot and `os validate`: `OS_PROTOCOL_INCOMPATIBLE`, the registered entry `protocol-18-range-refused`, and the `os migrate meta --from 18` step. Pin: a `'^18'` manifest on 19 exits non-zero from `os build`.\n\nPrior ruling: #38928 ruling A (comment 7337736429): validate and boot agree on the one refusal that happens before any metadata loads. This card asks the same of `os build`.\n\nDedupe: searched `os build protocol range`, `engines.protocol os build` (open and closed). Only #38928 (validate, in flight) and #39009 (the CI gate) are related. No card covers `os build`.\n\nGrading: area:build · Bug · Suggested-grade: p1 (same path as #38928, a GA upgrade line on #38907 section B) · reach: every 18.x project whose range is not moved."
+}

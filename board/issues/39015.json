@@ -2,8 +2,8 @@
   "number": 39015,
   "kind": "issue",
   "title": "spec(draft-review): the verdictWithheld describe says only \"why the person may not read a verdict\", but list_drafts now also uses it for a draft past the verdict bound",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-02T00:50:15Z",
-  "updated_at": "2026-12-02T01:16:12Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T03:02:48Z",
+  "closed_at": "2026-12-02T03:02:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 2,
   "locked": false,

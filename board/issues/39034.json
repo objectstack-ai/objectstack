@@ -1,0 +1,38 @@
+{
+  "number": 39034,
+  "kind": "pull_request",
+  "title": "fix(spec): a mixed list view columns array is refused with a sentence naming the mix",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T04:23:04Z",
+  "updated_at": "2026-12-02T07:45:48Z",
+  "closed_at": "2026-12-02T07:45:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T07:45:46Z",
+  "comments": 10,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39034",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBGKvPvfNvqfqaEmXgPofkED)_\n\nFixes #38981\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 助手或开发者保存列表视图时，如果列配置把文字和对象两种写法混在一起，保存仍被拒，但报错现在直接说「两种写法混用了」，并给出改法；以前只说「期望文字」。\n- 属于搭建助手提效专题：试跑里一半的保存报错是这一条，模型每次要多绕一轮。\n- 只改报错文字，能保存的写法一条没变；出错最多是提示措辞不准，可直接撤回。\n- 无。\n\n## What changes\n\n`ListViewSchema.columns` stays `z.union([z.array(z.string()), z.array(ListColumnSchema)])`: the two spellings are exclusive, and every array that parsed before parses now. The union gains its own `error` callback, `listViewColumnsUnionError` (`packages/spec/src/ui/view.zod.ts`), which answers one sentence (`LIST_VIEW_COLUMNS_MIXED`) when the authored array holds at least one string and at least one object, and `undefined` otherwise, so every other `columns` failure keeps zod's default message with the branch detail beneath it. Same contract as the in-file precedent `exportOptionsPdfUnionError`.\n\nWhy not accept a mix (the card's first arm, not taken by the seat's ruling in the Claim): objectui reads the whole array in the spelling of its first entry (`normalizeColumns` in `ui/packages/plugin-grid/src/objectGridColumns.ts`, the object arm of `generateColumns`, `columnSpellingDiagnostics.ts`, and the Studio column/variant inspectors), so a mixed array accepted by the spec would have entries silently dropped or misread at render.\n\nBefore, the stored-view door answered a mix with the wire entry `config.columns.0: Invalid input: expected string, received object` (the bare union head is dropped by `zodIssuesToFields` when a branch explains it). Now the head carries the schema's own sentence, so the wire mapper keeps it, first, on `config.columns`; the branch entries follow as before.\n\nOne consequence in another package, fixed here (Claim amendment 7335267827): `packages/cli/test/config-load-zod-refusal.test.ts` used a mixed `columns` fixture and pinned the old union head `list.columns: Invalid input` at the `os validate` door, whose prose renderer prints every union head. It now pins the mix sentence (its `list.columns.0:` branch pin is unchanged); the matching example in the `configLoadRefusal` docblock (`packages/cli/src/utils/config-load-refusal.ts`, comment only) follows. Locally: that file 9/9 at b34018f0; the four gate families the cli paths add (`check:cli-test-child-env`, `check:i18n`, `check:i18n-coverage`, `check:i18n-walk-parity`) exit 0.\n\n## Tests\n\n`packages/spec/src/ui/view-columns-mix.test.ts` (new, 14 tests):\n\n1. the accept set did not move: all names parse, all objects parse, a mix in three orders is refused;\n2. each mix answers the union head at `columns` with code `invalid_union` and a message naming the mix and the repair spelling;\n3. the stored-view write door (`ViewMetadataSchema`) carries it, with one-spelling controls accepted by the same door; `zodIssuesToFields` puts it first on `config.columns`;\n4. cost direction: non-mix failures (`[1, 2]`, `['name', 3]`, an object beside a nested array) keep zod's `Invalid input`.\n\nAblation: with `{ error: listViewColumnsUnionError }` removed from the union, 6 of the 14 turn red (the head and door pins); restored, 14/14 green.\n\n## Acceptance notes\n\n- Two sibling declarations carry the same exclusive union and still answer a mix with the bare refusal: `PageSchema`-side `columns` in `packages/spec/src/ui/page.zod.ts` (the list page's own columns) and the `record:related_list` `columns` prop in `packages/spec/src/ui/component.zod.ts`. Outside this card's claimed surface; reach not measured through a public door. Filed by the seat as #39036, with the L2 record's N2 pin (the metadata-protocol walker) riding it.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run --maxWorkers=2 src/ui/view-columns-mix.test.ts` prints 14 passed.\n\nRead first: `packages/spec/src/ui/view.zod.ts` (the callback and its one use on `columns`), then the new test.\n\n<details><summary>Local readings at 61e66302</summary>\n\n- `pnpm --filter @objectstack/spec build` VERDICT command-exit 0; `pnpm --filter @objectstack/spec typecheck` VERDICT command-exit 0.\n- `vitest run src/ui src/api/zod-issues-to-fields.test.ts src/shared` (spec): 239 files, 7849 tests passed.\n- `dispatch-gates.mjs --ran`: 93 derived families accounted for, 91 run, 2 NOT-MEASURED. Diff 180 lines (+179 / -1), under the 3,000 human-review line.\n- 90 green. `check:closed-ceremony-text` exit 1 (ENOBUFS on the changeset listing: main-wide, any PR adding a file under packages or .changeset; card #39025 tracks it, open: `git ls-files` output past the 1 MiB spawn buffer; this diff does not cause it).\n- NOT MEASURED, exit 3 prerequisite: `check:dual-build-cjs-loads` and `check:lean-entry-closure` (read built dist of packages this diff does not touch; CI builds them).\n- `check-plugin-teardown-shape --self-test` and `check:doc-formula-expressions` first exited 3 (shallow fixture, unbuilt lint); after fetching the pinned fixture and building formula + lint, both exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfKmn9HqtN5P3DyxiB\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfKmn9HqtN5P3DyxiB -->\n\n\n"
+}

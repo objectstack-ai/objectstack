@@ -1,0 +1,32 @@
+{
+  "number": 39067,
+  "kind": "issue",
+  "title": "Tidy leftovers after the form-view `subforms` retirement (#38140): step-18 entry, stale comments, lookup-child prescription",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "chore",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-02T06:43:28Z",
+  "updated_at": "2026-12-02T07:22:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39067",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② three nits from the contract-tier L2 record 7337248486 on #38140 (PR #39061), accepted there as deviations and filed as one follow-up by the carrier seat. Grading: area:ux · domain:spec · chore · p2 · reach: authors and upgraders who read stale prose about a key that no longer exists. · evidence: the L2 record. Start this after #39061 merges, because the files are on its surface.\nDedupe: none open on these three.\n\n## What to change\n\n- N1: the step-18 D3 entry `18.ui-form-view-type-layout-only` still points at `subforms`. Re-point it or rewrite the sentence so it names only what remains after the retirement.\n- N2: stale `subforms[].columns` comments in `packages/spec/src/ui/component.zod.ts` and elsewhere. Grep after #39061 merges and rewrite or remove each one.\n- N3: the retirement prescription doesn't mention `relatedList: 'primary'` for lookup children. The stack already refuses loudly with that remedy, but the prescription should say it too, so the upgrade text and the refusal agree.\n\n## Done when\n\n- All three are fixed in one PR. Prose and comments only, plus the prescription text and any pin test that quotes it. Clause-② no."
+}

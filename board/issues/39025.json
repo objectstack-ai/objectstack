@@ -1,0 +1,37 @@
+{
+  "number": 39025,
+  "kind": "issue",
+  "title": "repo gates: check-closed-ceremony-text dies with ENOBUFS (git ls-files output past the 1 MiB default buffer) — every PR that adds a path under packages/, content/docs/ or .changeset/ now fails Lint & Repo Gates",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T03:36:36Z",
+  "updated_at": "2026-12-02T04:45:41Z",
+  "closed_at": "2026-12-02T04:44:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39025",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a defect with a named landing point and a measured reproduction) · Source: fleet — measured by seat repo:objectstack@os-justin when PR #39020 was dequeued from the merge queue (`CI_FAILURE`, 2026-12-02 ~03:31Z). ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：仓库检查脚本 `check-closed-ceremony-text.mjs` 用 `git ls-files` 列出 `packages/`、`content/docs/`、`.changeset/` 下的所有文件，Node 默认只给 1 MiB 输出缓冲。main 现在正好卡在 1 MiB 下面 11 个字节，任何新增一个文件（哪怕一个 changeset）的 PR 都会让这项检查崩掉，Lint & Repo Gates 变红、被合并队列踢出。\n- 影响：几乎所有 PR（几乎都带 changeset），全车队。\n- 修法：给这类 `execFileSync('git', …)` 调用显式加大 `maxBuffer`（先例：#25732 给 dispatch-gates 加过）。\n- 要你做什么：无。\n\n## Measured\n\n- Merge-queue run for PR #39020 (group `pr-39020-444dce61…`, job `Lint · repo & tooling gates` 143192300352): `check:closed-ceremony-text` → `Error: spawnSync git ENOBUFS`, `spawnargs: [ 'ls-files', '-z', '--', 'packages', 'content/docs', '.changeset' ]`, from `trackedFiles()` at `scripts/check-closed-ceremony-text.mjs:82` (`execFileSync` with no `maxBuffer`, so Node's 1 MiB default).\n- Output size of that listing: `git ls-tree -r -z --name-only <ref> -- packages content/docs .changeset | wc -c` = 1,047,342 bytes at `363c9679cb`, **1,048,565** at `origin/main` `444dce61f2` — 11 bytes under 1,048,576. PR #39020 adds one changeset path (~50 bytes) and crosses it. Main's own runs still pass, by 11 bytes; the next merge that adds a path turns main red.\n- The same pattern (a git listing that scales with the tree, no `maxBuffer`) appears in other gate scripts: `git grep -nE \"execFileSync\\('git', \\['ls-files'\" origin/main -- scripts` lists 21 call sites (some multi-line, may already pass `maxBuffer`; to be measured). Precedent fix: PR for #25732 (dispatch-gates).\n\n## Expected\n\n`check-closed-ceremony-text.mjs` (and every gate script whose git output scales with the tree) passes an explicit `maxBuffer` large enough for the tree's growth, or uses one shared helper; a self-test pins a listing above 1 MiB.\n\nDedupe: `ENOBUFS` open issues: 0; `maxBuffer` open PRs: none listed. #25732 (closed) is the precedent, not this script.\n\nGrading: area:fleet · Bug · Suggested-grade: p1 (blocks the merge queue for every PR that adds a file; main is 11 bytes from red) · reach: measured in the merge queue."
+}

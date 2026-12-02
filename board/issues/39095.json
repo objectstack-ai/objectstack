@@ -1,0 +1,31 @@
+{
+  "number": 39095,
+  "kind": "pull_request",
+  "title": "fix(metadata): a metadata file read stays inside the loader's root",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T08:19:42Z",
+  "updated_at": "2026-12-02T08:21:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39095",
+  "body": "Clause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感：元数据按名称读写时，只在应用自己的元数据目录内进行，正常名称（包括带斜杠的子目录名称）照常可读写。\n- 为什么做：按维护者指令立即处理的一项加固工作。\n- 出错会怎样：若规则写得过严，某个合法名称会读成“未找到”或保存被拒；改动只在两个包内，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nThe rule: **a metadata file read or written by name stays inside the loader's root, under its own type directory.**\n\n- `@objectstack/metadata`: a new helper, `loaders/contained-path.ts`, answers the path for a `(type, name)` pair, or nothing when the pair cannot stay under `ROOT/TYPE/`. A type must be one plain directory name. A name may contain `/` to reach a nested file under its type directory. Neither may be empty, absolute, or contain a backslash, a NUL, or a `.` or `..` segment, and every answer is also checked after the path is resolved. `FilesystemLoader` uses it at every place that builds a path from a caller's type or name: the by-name probe behind `load` / `exists` / `stat`, `list`, `loadMany`, `loadManyKeyed`, and a by-name `save`. A read is answered as the ordinary miss. A by-name save is refused before anything is written. An explicit `options.path` on `save()` is still used as given.\n- `@objectstack/metadata-fs`: `itemPath` applies the same rule. `get()` answers the miss, `put()` and `delete()` reject before touching the disk, and the external-delete sweep skips a head that names no file.\n- No door changes: the rule lives where the file path is built.\n\n## Tests\n\n- `packages/metadata/src/loaders/filesystem-loader-root-confinement.test.ts` (23 cases): names and types that would leave `ROOT/TYPE/`, in each resolvable format, give the miss on `load` / `exists` / `stat` / `list` / `loadMany` / `loadManyKeyed` and on the `NodeMetadataManager` read. By-name saves are refused and write nothing. Controls: a flat name and a compound name (`crm/nested_view`) still load and save under the type directory.\n- `packages/metadata-fs/test/item-path-stays-in-root.test.ts` (11 cases): the same rule on `FileSystemRepository.get` / `put` / `delete`, with an ordinary-name control.\n- `packages/runtime/src/domains/meta-item-read-stays-in-root.test.ts` (5 cases): a real kernel boot (MetadataPlugin, ObjectQL, AppPlugin), with `GET /meta/:type/:name` sent through the runtime dispatcher (percent-encoded name) and through `RestServer`'s registered handler, for names that would leave `ROOT/TYPE/`: the answer is the ordinary 404. Control: a file under `ROOT/view/` is served on both transports.\n\nReverse verification, each fix reverted on its own and then restored from HEAD:\n\n| Suite | Fix reverted | Result |\n|:--|:--|:--|\n| loader | `filesystem-loader.ts` back to the base | 16 failed, 7 passed (the controls) |\n| metadata-fs | `layout.ts` + `repository.ts` back to the base | 8 failed, 3 passed |\n| runtime door | `@objectstack/metadata` rebuilt from the base loader | 4 failed, 1 passed (the control) |\n\n## Acceptance notes\n\n- No door-level refusal is added; the by-name door's existing miss answer is what such a name now gets.\n- `FilesystemLoader.loadMany`'s caller-supplied glob `patterns` and `save()`'s explicit `options.path` are programmatic options with no request-path producer, so they keep their current behaviour.\n\n## Verification\n\n<details><summary>Package tests and typecheck</summary>\n\n- `pnpm --filter @objectstack/metadata test`: 85 files, 2945 tests passed. `typecheck`: exit 0.\n- `pnpm --filter @objectstack/metadata-fs test`: 12 files, 85 tests passed. `typecheck`: exit 0.\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/meta-item-read-stays-in-root.test.ts`: 5 passed. `pnpm --filter @objectstack/runtime typecheck`: exit 0.\n\n</details>\n\n<details><summary>Derived gate families</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 67 families at head 282b8a6d. 64 exited 0, and `--ran` reconciles all 67. Head 269a4bbb changes only comments after that: on 269a4bbb the three new suites passed again (23, 11 and 5) and `check:nul-bytes` exited 0. Three families are NOT MEASURED locally and left to CI:\n- `check-plugin-teardown-shape --self-test`: the shallow clone cannot reach its pinned fixture commit.\n- `check:dual-build-cjs-loads`: needs a full workspace dist.\n- `check:query-options-erasure`: killed at the 300 s per-gate cap during its repo-wide lint pass.\n\n</details>\n\nRead first:\n1. `packages/metadata/src/loaders/contained-path.ts`: the rule, and the riskiest part, `isPlainPath`.\n2. `packages/metadata/src/loaders/filesystem-loader.ts`, the `probeFile` and `save` hunks.\n3. `packages/metadata-fs/src/layout.ts` `itemPath`, and the `put` / `delete` refusals in `repository.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/metadata exec vitest run --maxWorkers=2 src/loaders/filesystem-loader-root-confinement.test.ts`. Expect 23 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_012dn2AfG9txpigxdt2zFADB)_\n"
+}

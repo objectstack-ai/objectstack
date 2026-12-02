@@ -1,0 +1,37 @@
+{
+  "number": 39022,
+  "kind": "pull_request",
+  "title": "fix(runtime): get_metadata_item without state answers the version a following save takes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T02:55:10Z",
+  "updated_at": "2026-12-02T05:42:14Z",
+  "closed_at": "2026-12-02T05:42:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T05:42:12Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39022",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB9eZJyiNVzkieFuPufqwCKz)_\n\nFixes #38982\n\nClause-②: no (the tool answer gains the `version` it already carries on a read with `state`; no input parameter added, no package export moved)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：助手通过连接读取一个已有配置时，即使没说读哪个状态，返回里也带上版本号，紧接着保存修改不再因为猜错版本号被拒。\n- 为什么做：属于「助手直接在环境里搭应用」这条主线第二阶段，替改现有对象、视图的助手省掉一轮失败重来。\n- 出错会怎样：最坏是读的过程中配置恰好被别人改了，这时不给版本号或给旧版本号，保存会被拒并提示重读，不会覆盖别人的改动；可直接撤回本改动。\n- 要你做什么：无。\n\n## What changes\n\n`get_metadata_item` read without `state` serves the pending draft where one exists and the published item otherwise, through the protocol's `previewDrafts` read, which answers no `version` on purpose (no single lifecycle's token describes it; it is the render path). The door therefore answered no token, and an agent that saved after such a read guessed `ifMatch` and was refused.\n\nThe door now reads each lifecycle's token by the strict read a `state` read makes (`state: 'draft'` first; on `NO_DRAFT`, the plain read), BEFORE the served read, and answers the token of the lifecycle the served item came from: the draft's when the answer says `draft: true`, the published item's otherwise. A read with `state` is unchanged, and so is the protocol (`packages/metadata-protocol/**` untouched; the `previewDrafts` read keeps omitting `version`).\n\nWhy before and not after: a change landing between the token read and the served read leaves the token OLDER than what was served, and a save pinned to it is refused (409, naming the current version). Read after, the token could be NEWER than what was served and would pin a save to content the caller never saw. A draft published, discarded or first saved in between leaves no token of the served lifecycle, and the answer carries no `version` then (PM mechanism assumption 3: no version rather than a wrong one).\n\nThe tool description's sentence \"a read without `state` answers none\" now says what the answer carries, and that `version: null` means save without `ifMatch` (the save refuses `ifMatch: null` with `VALIDATION_ERROR`; a read with `state: 'active'` of an item with no stored row already answered `null`). Seat rulings D1 to D4 and ruling 5856774816 quoted in the file are untouched.\n\nRead first, by risk:\n1. `packages/runtime/src/domains/mcp-authoring.ts`, the `get_metadata_item` branch: the token reads ahead of the `previewDrafts` read, and the `version` selection after the gate.\n2. `packages/runtime/src/domains/mcp-authoring-38982-read-version.test.ts`, the second `describe` (a writer landing between the token reads and the served read).\n3. `packages/runtime/src/domains/mcp-authoring.test.ts`, the one pin whose recorded protocol calls gain the leading `state: 'draft'` read.\n\n## Tests\n\nNew file, real metadata protocol over a SQLite file; every token is one a read answered and every save is the protocol's own judgement, no token built by hand:\n\n- no pending draft: the stateless read answers the published item's version, equal to a `state: 'active'` read's; a save pinned to it is written;\n- a pending draft: it answers the draft's version, equal to a `state: 'draft'` read's and different from the published one; the published version is refused `409 METADATA_CONFLICT` (the card's case) and the answered one is written;\n- a never-published item: the first draft's version, and a save pinned to it is written;\n- the draft saved again between the token read and the served read: the answered token is the older draft's, and a save pinned to it is refused, leaving the newer draft in place;\n- the draft discarded in between: the published item is served with no `version`;\n- a first draft saved in between: the draft is served with no `version`.\n\n<details><summary>Runs at head 8d6f9b47 (the merge of origin/main; 4ab29f33 after it is an empty trailer-carrying commit, same tree)</summary>\n\n- `pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2` over the four files that import the authoring registry plus `src/domains/mcp*`: `Test Files  15 passed (15)`, `Tests  451 passed (451)`, lock verdict `command-exit 0`.\n- `pnpm --filter @objectstack/runtime typecheck`: exit 0, `check:test-typecheck: OK — @objectstack/runtime's test layer compiles under packages/runtime/tsconfig.test.json`.\n- The full `@objectstack/runtime` suite did not finish inside the container's foreground cap: NOT MEASURED locally, left to CI's `Test Core`.\n\n</details>\n\n<details><summary>Ablations (on-disk mutation through scripts/ablation-replace.mjs, restored to the HEAD blob, git diff HEAD empty after each)</summary>\n\n- A: the stateless read answers only the protocol's own `version` (the old behaviour): 4 of 6 new cases red (the three version cases and the re-saved-draft race); the two no-version race cases stay green, as they should.\n- B: the lifecycle match dropped (`servedTokens.draft ?? servedTokens.active`): the two no-version race cases red, the other four green.\n\n</details>\n\n## Acceptance notes\n\n- Cost: a stateless read now makes two protocol reads where a draft is pending (the strict draft read, which also folds the draft's publish verdict, then the served read), and three where none is (the draft read's 404, the plain read, the served read). A read with `state` still makes one.\n- Boundary, not filed: the preview read considers a declared override's pending draft (`servedOverride`), the strict draft read does not. Where both an override draft and another draft of the name exist, the token answered is the one a `state: 'draft'` read answers, which may describe a different row from the one served. That is the existing `state: 'draft'` read's address, unchanged here.\n- AGENTS.md says a new pin for a component with a shared harness file goes into that file as a top-level `describe` (ruling record 6583487846). The dispatch's file surface names a new file and limits `mcp-authoring.test.ts` to pins reading a changed node, so the new pins are in their own file; raised in the report.\n- The card's other half (a skill line stating the read that does answer the token) is in `skills/**`, outside this card's surface.\n\n## Verification\n\n`pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/mcp-authoring-38982-read-version.test.ts` (after building the runtime package's dependencies) prints `Tests  6 passed (6)`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzivFXq32jQSCUnECPj)_\n"
+}

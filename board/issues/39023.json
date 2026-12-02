@@ -1,0 +1,34 @@
+{
+  "number": 39023,
+  "kind": "issue",
+  "title": "Document text extractor follow-ups after #39008: worker pool keeps a short-lived process alive, state-key pin, three review nits (checklist)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T03:00:33Z",
+  "updated_at": "2026-12-02T08:00:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39023",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② seat-filed, folded checklist card from card #39008 (PR #39016, `@objectstack/core/document-text`): the card thread's out-of-scope findings and the contract-tier review's accepted nits. Grading: area:ai · domain:services · p2 (item 1 is a measured defect; the rest are hardening) · reach: item 1 hits any CLI or batch script that reads a document through the extractor; a long-running server never notices. Each item can land on its own. Wait for PR #39016 to merge before starting. Not claimed.\n\n### 1. The worker pool keeps a short-lived process alive after a document read\n\nPre-existing since #31828. The pool pipes each worker's stdout to stderr, and that pipe keeps the event loop busy after a worker read, even after the worker is `unref`'d. Reproduced by the card thread with a bare `Worker`. A server never notices it; a CLI command or batch script that reads one document does not exit on its own.\nDone when: a process that reads one document through the extractor and does nothing else exits on its own, pinned by a test that spawns such a process and asserts it exits within a bound; the worker's output still reaches stderr.\n\n### 2. A pin for the worker state key\n\nThe pool keys its shared state on `documentText.state.v1` (contract review nit N4). Nothing fails if the worker protocol or the state shape changes without bumping that key, and a dual ESM/CJS load could then share an incompatible state.\nDone when: a test fails when the worker message protocol or the state shape changes while the key stays `documentText.state.v1`.\n\n### 3. Review nits accepted on PR #39016\n\n- N5: validate the `limits` argument (refuse a negative or non-finite cap instead of using it).\n- N8: the reset clears only the calling copy's verdict; make it clear the shared state, or document that it does not.\n- N9: one docs sentence on the bundle's file extension for the Node-only subpath.\n\nDone when: each is fixed or recorded as not worth doing, with a reason, on this card.\n\nCloud side (not this card): switching the AI service's PDF input to `extractFileContent` is acceptance 2 of #39008, asked of triage for objectstack-ai/cloud."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39035,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): the bare draft save beside a disabled package's rows writes the one enabled holder's draft",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T04:27:41Z",
+  "updated_at": "2026-12-02T05:53:10Z",
+  "closed_at": "2026-12-02T05:53:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T05:53:07Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39035",
+  "body": "Fixes #38753\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:作者在不指定包的情况下保存草稿时,如果同名条目有一个已停用包的数据和唯一一个启用包的数据,保存现在会写到启用包的草稿上,不再报冲突并点出已停用包的名字。\n- 为什么做:这是「停用的包一律不算数」这项工作的最后一格,前一个合并已修好删除和丢弃草稿,这次补上保存草稿。\n- 出错会怎样:最坏情况是这类草稿保存写到了启用包上而非报冲突;已停用包的数据不会被改动,撤回这次合并即可恢复原来的报错行为。\n- 要你做什么:无。\n\n## What changes\n\n- `packages/metadata-protocol/src/protocol-save.ts`, `saveMetaItem`: just before the ambiguous-draft-address refusal (`disabledRowHoldersRefusal`), a draft save naming no package whose draft rows are bound to a disabled package D and to the one enabled holder E the read naming no package counts is re-addressed to E (`soleEnabledRowHolder`): `request.packageId = E`, `draftAddress` cleared, `followedBase = E`, as the row-held-base follow a few lines above does, so the named-base rule and the late override re-judgment judge E. Before: `409 RESOURCE_CONFLICT` naming D and E, while the bare read serves E and the bare publish save writes E's row. With two or more enabled holders `soleEnabledRowHolder` answers nothing and the refusal naming only the enabled holders stands.\n- The `packagelessHolderRefusal` docblock's \"Known gap\" paragraph is reworded: the delete, the draft discard and now the draft save all act at the one enabled holder first.\n- `packages/rest/src/meta-disabled-package-doors.test.ts`: four new cells on PR #38948's fixture (both save orders, D shipping the name in code or not): the bare draft save's effect on the stored rows equals its effect without D (E's draft replaced, nothing else), D's rows byte-unchanged, no refusal. The second-enabled-shipper CONTROL now also pins the draft save's `409` naming the two enabled shippers, never D, with nothing written.\n- `.changeset/38753-draft-save-cell.md`: `patch` for `@objectstack/metadata-protocol`.\n\nThis is the last cell of #38753 (PR #38948 merged the rest as `Part of`), so this PR closes it.\n\n## Tests\n\n<details><summary>Red first, fix, ablation (local, under the verify lock)</summary>\n\n- Red on `742b2442` (test only, fix absent): the four new draft-save cells failed with `RESOURCE_CONFLICT:409:Name the package this save is for, then send it again ... dashboard 'one_shipper_dash' belongs to 2 packages ('app.disabled_demo', 'app.healthy_demo') ...`; the other 11 cells of `-t 38753` (the extended CONTROL included) passed.\n- Green on `d059c60f` after rebuilding `@objectstack/metadata-protocol`: `-t 38753` 15 passed / 82 skipped.\n- Ablation (`scripts/ablation-replace.mjs --hold`, anchor `if (sole !== undefined) {` turned into a branch that never runs): rebuilt, `ablation-dist-preflight` found the marker in `dist/index.cjs` and `dist/index.js`; the four draft-save cells went red with the same 409 naming D and E, 11 passed. Restore leg: blob equal to HEAD, `git diff HEAD` empty, `git status --porcelain` empty; rebuilt, preflight `--absent` (marker absent from all 24 built files, tree clean); `-t 38753` 15 passed.\n\n</details>\n\n<details><summary>Suites and typecheck on 4fecd593 (local, under the verify lock)</summary>\n\n- `@objectstack/metadata-protocol`, full suite: 381 files passed / 9 skipped; 23940 tests passed / 45 skipped.\n- `pnpm turbo run typecheck --filter=@objectstack/metadata-protocol --filter=@objectstack/rest`: 33 of 33 tasks passed (rest's test layer compiles under `check:test-typecheck`, 0 errors).\n- `@objectstack/rest` full suite and `test:repo`: not run locally; CI's Test Core shards are the evidence.\n\n</details>\n\n<details><summary>Gates on 4fecd593</summary>\n\n- `dispatch-gates --commands` derived 72 families; all 72 run locally with exit codes; `--ran` reconciliation: 69 run, 3 NOT MEASURED (`check:dual-build-cjs-loads` exits 3, it needs every package's `dist/`; `check-comment-mask-corpus.mjs` and `check:query-options-erasure` did not finish inside a 240 s per-gate cap). 68 of the 69 run exit 0.\n- `pnpm check:closed-ceremony-text` exits 1, and will be red in `Lint & Repo Gates`: see the acceptance notes.\n- `overlap-check`: clean against `origin/main` 444dce61, 0 open PR heads sharing a file.\n\n</details>\n\n## Acceptance notes\n\n- `protocol-enabled-holders.ts`'s module docblock and `soleEnabledRowHolder`'s own docblock still describe its callers as \"the bare delete and draft discard\"; the draft save is now a third caller. That file is read-only on this claim's surface, so the wording is left; noted, not filed.\n- **`check:closed-ceremony-text` goes red on this PR for a reason outside its diff.** `trackedFiles()` in `scripts/check-closed-ceremony-text.mjs` reads `git ls-files -z -- packages content/docs .changeset` through `execFileSync` with Node's default 1 MiB `maxBuffer` (1,048,576 bytes). That output is 1,048,565 bytes on `origin/main` 444dce61 and 1,048,601 bytes on this head; adding `.changeset/38753-draft-save-cell.md` (36 bytes with its NUL) crosses the limit, and the gate dies with `spawnSync git ENOBUFS` in both its self-test and its sweep. Any PR that adds a tracked file under those roots now trips it. The script is outside this claim's file surface, so it is not edited here; reported for filing as a reproducible defect.\n\n## Verification\n\nRun `pnpm --filter @objectstack/rest exec vitest run --maxWorkers=2 src/meta-disabled-package-doors.test.ts -t 38753` after building `@objectstack/metadata-protocol`: 15 pass, including the four \"the bare draft save writes E's draft\" cells.\n\nRiskiest hunks: `packages/metadata-protocol/src/protocol-save.ts` (the new re-address block in `saveMetaItem`, and that `followedBase` now also carries the sole enabled holder into the named-base rule and the late override re-judgment).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzhKEbEnW8pwZRgK2gJ)_\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ -->\n"
+}

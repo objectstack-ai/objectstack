@@ -1,0 +1,36 @@
+{
+  "number": 39031,
+  "kind": "pull_request",
+  "title": "docs(skills): teach the grouping fields a grid refuses, the ungranted hook body call and updateById under api.write",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T04:07:20Z",
+  "updated_at": "2026-12-02T05:51:17Z",
+  "closed_at": "2026-12-02T05:49:22Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-02T05:49:22Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39031",
+  "body": "Part of #38655\nClause-②: no\nMetadata-protocol: none\n\nThis PR lands the two pages that fit their token ceilings and the first `actions.md` item. Two `actions.md` items stay open on the card, because that file has no restatement left to pay for them: `action-body-capability-undeclared`, and the identity-assignment write an action body is refused. Their text is written and pushed on the backup branch `claude/issue-38655-skills-save-refusals-wip` (`8b30ebeb`, no PR); see Acceptance notes.\n\n## 维护者速读\n\n- 用户能看到什么变化:照技能包让 AI 写应用的人,在列表分组、数据钩子和动作按钮三处,会先读到哪些写法在保存时被拒、该怎么改;此前技能包没写,要到保存被拒才知道。\n- 为什么做:平台新增了三条保存期拒绝,技能包教的比平台拒的少;这是替照技能包写配置的 AI 作者补上。\n- 出错会怎样:最坏是某句教学写错,AI 作者照着写出仍被拒的配置;只改文字,可直接撤回。\n- 要你做什么:审阅这三页的文字改动。\n\n## What changes\n\nText only, in three published skill pages. Each sentence follows the merged rule explanation in `packages/lint/src/rule-explanations/` (`list-view-field-refs.ts`, `record-writes.ts`), read at `444dce61`.\n\n- `skills/objectstack-ui/rules/list-views.md`, Grouping: on a grid (the default `type`) a grouping level's `field` is a stored single-valued field of the object. A multi-valued, JSON-stored or `formula` field is refused at validate and publish as `list-view-group-field-ungroupable` (show it as a column). Dotted grouping is on main, so the same sentence covers it: a dotted path is refused as `list-view-field-dotted` (group by the lookup itself).\n- `skills/objectstack-data/references/data-hooks.md`, Capabilities: a hook body call whose token is missing is refused at save as `hook-body-capability-undeclared` (an error from `os validate`, `os build`, `os lint` and a runtime save, `422 INVALID_METADATA`); add the token the message names, or remove the call. The paragraph names the spellings the rule reads, and the token table under it is the list the rule judges. Its `api.write` row now lists every write leaf the sandbox gates, `updateById(id, patch)` included.\n- `skills/objectstack-ui/rules/actions.md`, opening paragraph: a body writes through `ctx.api.object(X).update(...)` or `.updateById(id, patch)` under `api.write`; without the grant the write is refused at save (`action-body-write-capability-undeclared`, which the page already named).\n- `.changeset/38655-skills-save-refusals.md`: `@objectstack/skills` patch, with the list of what was deleted to pay for each addition.\n\nSkills size, both readings (tokens are the ratchet's own count):\n\n| File | Lines before | Lines after | Bytes before | Bytes after | Tokens before | Tokens after |\n|:--|--:|--:|--:|--:|--:|--:|\n| `rules/list-views.md` | 407 | 409 | 18035 | 18035 | 4509 | 4509 |\n| `rules/actions.md` | 271 | 270 | 15669 | 15669 | 3918 | 3918 |\n| `references/data-hooks.md` | 851 | 847 | 40480 | 40477 | 10120 | 10120 |\n| Every `SKILL.md`, summed | 2144 | 2144 | | | | |\n| Every `.md` under `skills/` | 17093 | 17090 | | | | |\n| Ratcheted bundle | | | | | 182270 | 182270 |\n\nNo ceiling row moves. Each addition is paid for by deletion in its own file; the changeset lists every cut.\n\nRead first, by risk:\n\n1. `skills/objectstack-data/references/data-hooks.md`, the Capabilities hunk: the reworded paragraph is the one place an existing sentence changed meaning order (the save refusal now comes before the sandbox throw). The cuts in this file are the \"What Are Hooks?\" heading with its one sentence, and the Status row of the `body` / `handler` table.\n2. `skills/objectstack-ui/rules/list-views.md`, the Grouping hunk, then the `userFilters` hunk: it drops \"and the `validate` list-view-mode lint reports it\" after the parse rejection.\n3. `skills/objectstack-ui/rules/actions.md`, the new-tab warning: it no longer names the `ActionParam[]` type.\n\nTwo-minute verification: `node scripts/check-skills-token-ratchet.mjs` prints the three files at `4509`, `10120` and `3918` tokens with headroom 0 and ends on its `✓` line.\n\n## Tests\n\nNo package source changes, so no package test or typecheck is owed. No behaviour a test pins changed, so no ablation.\n\n## Acceptance notes\n\n- Held, not in this PR: the two remaining `actions.md` items. With them the file measures 16206 bytes, 4052 tokens, against a ceiling of 3918 (+134), after the one cut the file offers. The ratchet's earlier notes on this row say the same (\"Nothing else in the file restates another passage\"). Moving the row is outside this card's claimed file surface, so the text waits on the backup branch named above.\n- `data-hooks.md`: the method table under \"the cross-object repo\" still lists `update` and not `updateById`; the `api.write` token row now names it. Not widened here.\n- `check:closed-ceremony-text` crashes locally in its self-test with `spawnSync git ENOBUFS` (the tracked-file listing overflows the default buffer in this container). Not measured locally; CI reads it.\n\n## Verification\n\nLocal run at `e284151c`, the derived list of `node scripts/pm/dispatch-gates.mjs --commands` (51 commands).\n\n<details><summary>Gate readings</summary>\n\n- Exit 0 (46 of 51): `check-skills-token-ratchet` and its self-test, `check:skill-refs`, `check:skill-served-sections`, `check:skill-links`, `check:skill-identifier-liveness`, `check:skill-compatibility`, `check:skill-frame-sync`, `check:doc-authoring`, `check:doc-formula-expressions` (after building its closure), `check:pm-skill-id-lint`, `check:role-word`, `check:nul-bytes`, `check:published-files`, `check-empty-changeset`, `check-changeset-no-major`, `check-adr-0087-registration`, `check:changeset-gate-self-tests`, `check-comment-mask-corpus` (24733 files, 0 disagree; a second run with a longer limit after the first timed out), and the remaining whole-tree and self-test commands on the list.\n- NOT MEASURED, prerequisite not met (exit 3, no full build in this worktree): `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`. Reason: they read built output of every package; this diff touches no package. CI runs them.\n- NOT MEASURED: `check:closed-ceremony-text` (the crash above), and `check:skill-examples` (outside the derived list; needs the client SDK built; no checked example block changed).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzhKEbEnW8pwZRgK2gJ)_\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhKEbEnW8pwZRgK2gJ -->"
+}

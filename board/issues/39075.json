@@ -1,0 +1,38 @@
+{
+  "number": 39075,
+  "kind": "issue",
+  "title": "AI chat answers: a mermaid block shows as a code box — render it as a diagram the reader can enlarge, reorient and download",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "domain:ui",
+    "enhancement",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-02T07:23:52Z",
+  "updated_at": "2026-12-02T08:19:17Z",
+  "closed_at": "2026-12-02T08:19:17Z",
+  "closed_by": {
+    "login": "baozhoutao",
+    "id": 6194462,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39075",
+  "body": "### Edition\n\nObjectOS Community (self-hosted, this repository's code)\n\n### Version\n\n19.0.0-next.3 (`main` at 78148226fd)\n\n### What happened / What you expected\n\n**Today.** An AI answer in the chat page is rendered by `@object-ui/plugin-chatbot`'s `MessageResponse` (Streamdown). `CHAT_MARKDOWN_PLUGINS` only wires the CJK emphasis rule — nothing renders mermaid. When the model answers with a fenced `mermaid` block, the reader sees a code box labelled \"mermaid\" full of arrow syntax instead of a diagram. (The platform can already draw mermaid elsewhere — the `Mermaid` component in `@object-ui/plugin-markdown` used by the docs reader — but not in chat answers. Markdown tables already render well and are out of scope.)\n\n**Why it matters.** Apps that answer policy / procedure questions are constantly asked \"how do I get this done\": different approvers by amount or grade, an extra approval step under some condition. A numbered list can say it, but once there are branches a flowchart is much clearer. An app's skill can only decide what the model outputs; rendering it is the platform's job.\n\n**Expected.**\n\n1. A fenced `mermaid` block in an answer renders as a diagram that follows the light/dark theme. A syntax error shows \"This diagram can't be displayed\" with the source, and never throws.\n2. An answer that carries a diagram takes the full column width (today `MessageContent` is `w-fit`, which squeezes the diagram).\n3. Direction follows the column: left-to-right when the answer column is wide enough (560px or more), top-to-bottom on narrow screens (phones), whatever direction the model wrote. The reader can switch it by hand (icon only on the inline diagram, icon plus text in the enlarged view).\n4. The inline diagram is capped at `min(180px, 25vh)`; overflow fades out with a \"click to see the full diagram\" hint, and click / Enter opens a dialog with the full diagram.\n5. The inline diagram never captures wheel or drag — scrolling scrolls the conversation.\n6. Download is an image only: one-click PNG (light theme, white background, 2x scale), named after the diagram's `accTitle`, or a dated fallback name when it has none.\n7. While the answer is still streaming and the block is incomplete, a placeholder shows instead of repeated parse errors.\n\n**Proposed implementation.** Register an answer-owned component (`AnswerDiagram`) for the `mermaid` language through Streamdown's public `plugins.renderers`, so nothing depends on Streamdown's internal DOM. Mermaid is loaded on demand with `securityLevel: \"strict\"`. Its strings go into every `@object-ui/i18n` locale. A pull request follows.\n\n### Steps\n\n1. Open the AI chat page of any app whose agent may answer with a diagram.\n2. Ask a procedure question whose answer the model writes as a fenced `mermaid` flowchart (for example a reimbursement approval path that branches on the amount).\n3. The answer shows a code box with the mermaid source instead of a diagram.\n"
+}

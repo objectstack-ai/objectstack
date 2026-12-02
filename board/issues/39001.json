@@ -2,8 +2,8 @@
   "number": 39001,
   "kind": "issue",
   "title": "metadata-protocol: each strict draft read re-collects its package closure, so list_drafts verdicts cost P×(P+25) queries",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:data",
-    "pm:queue",
     "priority:p2",
     "repo:cloud"
   ],
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T20:24:25Z",
-  "updated_at": "2026-12-01T21:06:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T06:53:38Z",
+  "closed_at": "2026-12-02T06:52:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39001",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ\n\n## 维护者速读\n\n- **问题**:助手调用「列出草稿」时,每判定一份草稿,严格读取那一步都会把这份草稿所在包的全部草稿重新收集一遍(不复用门口已有的包缓存),发布判定也因此跑两遍。一个包里有 P 份草稿,判定全部要约 P×(P+25) 次查询:500 份约 26 万次,按托管库约每秒 100 次算要四十多分钟。\n- **本卡做**:让严格草稿读取复用调用方已收集的包闭包(或者不在列表判定里重复折叠发布判定),使每份草稿的查询数不再随包大小增长。\n- **不做会怎样**:#38965 给判定加了数量和时间上限,不会再卡死;但在大包上,20 秒内只能判定约 3 份,其余都显示「未判定」。\n\n## Evidence\n\nMeasured during #38965 (zone osa-ai dev): the real `ObjectStackProtocolImplementation` over better-sqlite3, P object drafts in one authored package, `list_drafts` through `createOpenAuthoringRegistry`, counting the driver's find/findOne/count calls:\n\n| P | queries | per verdict | ms |\n|--:|--:|--:|--:|\n| 10 | 352 | 35.2 | 565 |\n| 50 | 3752 | 75.0 | 4928 |\n| 100 | 12502 | 125.0 | 15004 |\n\nSo the cost per verdict is 25 + P. The strict draft read (`getMetaItem` with `state: 'draft'`) folds its own publish verdict into `_diagnostics`. To do that it collects the package closure (`listDrafts` plus one `repo.get` per closure-relevant draft) without the door's shared `packageClosures` map. Then the door's `draftPublishJudgement` judges again.\n\nSuspected: the `_diagnostics` fold of the strict draft read in `packages/metadata-protocol` (pending-declaration collection per read).\n\n## Acceptance\n\n1. A `list_drafts` verdict over one package costs a bounded number of queries per draft that does not grow with P (a measurement like the table above, before and after).\n2. The `_diagnostics` verdict of a single `/meta` draft read stays what it is today.\n3. A test pins the per-draft query count.\n\n## Source\n\n#38965's dev report (out-of-scope finding). That card bounds `list_drafts` by count and time; this card removes the quadratic cost under the bound."

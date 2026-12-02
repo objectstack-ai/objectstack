@@ -1,0 +1,33 @@
+{
+  "number": 39089,
+  "kind": "pull_request",
+  "title": "fix(deps): take the fixed releases for seven advisories, refresh undici, nodemailer and the MCP SDK",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T08:00:46Z",
+  "updated_at": "2026-12-02T08:03:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39089",
+  "body": "Part of #39068\nClause-②: no\nMetadata-protocol: none\n\nThis PR lands the seven advisory fixes and three of the four patch-level refreshes. The better-auth family lift (1.7.12 to 1.7.29) is left out: on 1.7.29 the plugin-auth suite goes red (48 failing tests in 12 files), so that half waits for a decision on the card. Merging this PR does not close #39068.\n\nIt supersedes the open bumps #39029, #39028 and #38822, and it answers the glob tracking card #38840. The seat closes those cards after this PR lands. This PR does not close them.\n\n## 维护者速读\n\n- 用户无感：七个已公开安全通告对应的依赖都换成已修复版本，主分支每日依赖扫描应恢复绿色；邮件、MCP 和网络请求库也顺带升到最新小版本。\n- 解决每日依赖安全扫描在主分支上持续标红的问题。\n- 只改依赖版本，出错时表现为构建或测试失败，可直接撤回本次合并。\n- 要你做的一件事：认证库升到 1.7.29 会让认证插件的 48 个测试失败，请决定是另开一张卡处理，还是并入本次修改。\n\n## What changes\n\n`pnpm audit` at `origin/main` 78148226 listed 7 advisories. On this branch it reports `No known vulnerabilities found`.\n\n| Package | Before | After | How |\n|:--|:--|:--|:--|\n| fast-xml-parser (GHSA-7cfw-w2rf-f3jc) | 5.12.0 | 5.12.1 | driver-odata `^5.12.1`. plugin-auth's exact pin moves to `5.12.1`, which is still the one copy `@better-auth/sso` resolves. |\n| glob (GHSA-qxr8-q827-836c) | 14.0.3 | 14.0.7 | metadata and `@object-ui/cli` `^14.0.6` |\n| ws (GHSA-37g9-w4hg-h9qr) | 8.22.0 | 8.23.1 | override `ws@>=8.0.0 <9.0.0` to `^8.23.0` (pulled by `@libsql/isomorphic-ws` and happy-dom) |\n| cross-spawn (GHSA-ghv9-86vm-4v8m) | 7.0.6 | 7.1.2 | override `cross-spawn@>=7.0.0 <8.0.0` to `^7.1.0`. The card called this dev-only, but `@modelcontextprotocol/sdk` and `@ai-sdk/mcp` also pull it, as well as eslint. |\n| minimatch (3 GHSAs) | 11.0.3 | 11.0.9 | override `minimatch@>=11.0.0 <12.0.0` to `^11.0.8` |\n| undici (refresh) | 8.12.3 | 8.14.0 | the existing 8.x override target moves to `^8.14.0` |\n| nodemailer (refresh) | 10.2.1 | 10.6.2 | plugin-email `^10.6.2` |\n| @modelcontextprotocol/sdk (refresh) | 1.32.1 | 1.32.2 | mcp, connector-mcp and example-showcase `^1.32.2` |\n\nThe overrides go in `pnpm-workspace.yaml` and not in the root `package.json`. pnpm 10 reads `overrides` only from the workspace file, and the root `pnpm.overrides` block is ignored without a warning, as that file's header says. Each selector is bounded at the major boundary, following the block's selector-shape rule, and a dated note records the batch. The undici 7.x copy (7.30.1) stays: `@objectstack/core` declares `^7.30.1` and `@ai-sdk/provider-utils` pulls it. It is not flagged, and the card does not name it.\n\nChangeset `.changeset/39068-deps-refresh.md` adds a patch bump for each published package whose declared floor moved.\n\n## Acceptance notes\n\n- **better-auth 1.7.29 is held back.** A commit with the full option-A state, including the regenerated `@better-auth/scim` patch, is on the backup branch `claude/issue-39068-deps-refresh-wip` (425d0823). On that state the plugin-auth suite fails 48 of 6358 tests in 12 files. The failures include 500s from the phone-OTP password reset, verification and change-email doors (upstream now answers `FAILED_TO_CREATE_VERIFICATION` when a verification hook declines), changes to organization role and invitation refusal codes and messages, five source-reading owner tests that no longer find vendor code, and oauth-register and SSO-only refusal shapes. `check:vendor-export-contract-resolve` is green on 1.7.29, so the export surface is fine; what changed is behaviour. The same suite is green on 1.7.12 with this PR's fast-xml-parser 5.12.1.\n- **The scim patch has to move with any lift.** `@better-auth/scim` 1.7.29 still does not recompose the name, so the temporary patch (ruling record 6845302116) has to be regenerated for the new version. The backup branch already has that patch.\n- **minimatch 10.x has no fix for GHSA-c859-jr93-m5j4.** Its affected range is 7.4.0 to 11.0.7. The existing `minimatch@>=6.0.0 <11.0.0` to `^10.2.3` selector would put a future 10.x holder on an affected copy. No 10.x copy resolves today. This is a note only.\n\n## Verification\n\nTwo-minute check: `pnpm install && pnpm audit` prints `No known vulnerabilities found`.\n\nFiles to read first: `pnpm-workspace.yaml` (the three new override rows and their note at the end of `overrides`), `packages/plugins/plugin-auth/package.json` (the exact fast-xml-parser pin), and `pnpm-lock.yaml`.\n\n<details><summary>Tests and gates (at 43fc955b)</summary>\n\n- `pnpm audit`: before (78148226) `7 vulnerabilities found`, `Severity: 4 moderate | 2 high | 1 critical`. After: `No known vulnerabilities found`.\n- `pnpm --filter @objectstack/plugin-auth test` on this branch: `Test Files 298 passed (298)`, `Tests 6348 passed | 10 skipped (6358)`. On the better-auth 1.7.29 state (backup branch 425d0823): `Test Files 12 failed | 286 passed (298)`, `Tests 48 failed | 6300 passed | 10 skipped`.\n- `pnpm --filter @objectstack/plugin-auth typecheck`: exit 0.\n- `turbo run test typecheck` for driver-odata, driver-turso, plugin-email, mcp, connector-mcp and `@object-ui/cli`: `Tasks: 64 successful, 64 total`. Test files: driver-odata 9, driver-turso 105 (1 skipped), plugin-email 54, mcp 89, connector-mcp 9, `@object-ui/cli` 31, all passing.\n- `turbo run test typecheck --filter=@objectstack/metadata`: `Tasks: 12 successful`, 84 test files passed.\n- `pnpm check:vendor-export-contract-resolve`: exit 0, on 1.7.29 as well.\n- `dispatch-gates --commands` derived 79 local gates. 76 exited 0. 3 are NOT MEASURED and left to CI: `check-plugin-teardown-shape --self-test` (shallow checkout, exit 3), `ui vitest run scripts/` (hit the local 200 s timeout, exit 124), and `check:dual-build-cjs-loads` (needs a whole-tree build, exit 3). The `--ran` reconciliation printed `79 derived, 76 run, 3 NOT-MEASURED, 0 UNRUN`.\n- Not run locally: the runtime auth tests. The dispatch asked for them only to check the better-auth bump, and this PR does not carry that bump.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_012dn2AfG9txpigxdt2zFADB)_\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39026,
+  "kind": "pull_request",
+  "title": "fix(lint): os validate and the publish gate refuse an affinity field that does not point at its caller fact's object",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T03:47:12Z",
+  "updated_at": "2026-12-02T05:58:58Z",
+  "closed_at": "2026-12-02T05:58:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T05:58:55Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39026",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBM2BgJfdCaABhc3QVsG6WE8)_\n\nFixes #38503\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：写应用的人在命令行校验或发布时，知识源的「按提问人排序」条目如果填了一个不指向用户或业务单元的字段，现在当场报错并告诉怎么改；以前只有在界面或接口里保存时才拦。\n- 为什么做：按提问人排序那张卡的第二部分（第一部分已合并），让随应用包发布的知识源和保存时走同一条规则。\n- 出错会怎样：只多报一种错误；规则写错的话，合法的排序条目会被拦下无法发布，撤回这个合并即可恢复。\n- 要你做什么：无。\n\n## What changes\n\nPR 2 of 2 for #38503. PR 1 (#38606, merged) added `source.affinity` and the save door's refusal of an entry whose `field` does not point at the object its `caller` names (`affinityTargetRefusalText` in `@objectstack/service-knowledge`). That door judges only a source written through the metadata API. This PR adds the same verdict where a source a package ships or code registers is judged:\n\n- `packages/lint/src/validate-knowledge-source.ts`: new rule `knowledge-source-affinity-field-not-caller-target` (`error`), in `validateKnowledgeSource`, so it runs in `os validate`, `os build`, `os lint` and at the runtime publish gate. The target is read through the spec's one answer for a field's target (`referenceTargetOf`, so a `user` field points at `sys_user`), compared with `sys_user` for `caller: 'user'` and `sys_business_unit` for `caller: 'business_unit'`. Same scope as the save door: only a field that `metadataFields` lists (otherwise the parse refuses it) and the object declares (a missing field is `knowledge-source-field-unknown`, once; a system column the platform adds is not judged). The message and hint are the save door's sentence, split at its fix; lint cannot import a runtime service, so the predicate is composed here from the same spec function, as `knowledge-source-document-by-not-parent-link` is.\n- `packages/lint/src/rule-explanations/knowledge-source.ts`, `rule-explanations.ts`, `index.ts`: the `os explain` entry and the barrel export.\n- `content/docs/protocol/knowledge.mdx`, `content/docs/ai/knowledge-rag.mdx`: the sentence \"Saving a source also refuses a `field` that does not point at the object its `caller` names\" was only true of the save; it now names the save, `os validate` and the publish gate, and the rule id (ADR-0161 K2: docs move with the code).\n- `.changeset/38503-validate-affinity-target.md`: `@objectstack/lint` patch.\n\n`Clause-②: no` / `Metadata-protocol: none`, as the claim (7333581918) and the `documentBy` precedent changeset declare: the save door already refuses this entry, and the key itself is new in this release line, so no released accept set narrows. No `packages/spec/src` change, so no contract-review face.\n\nThe card's measured three-arm comparison was taken on PR 1 (record in #38606's body: arm 2 82.6%, arm 3 86.7%, run-to-run 79.5–84.1 vs 86.4–87.5) and the maintainer ruled it needs no comparison (seat answer 7257868078 on #38503). This PR changes no ordering.\n\n## Tests\n\n- New `packages/lint/src/validate-knowledge-source.affinity.test.ts` (18 tests): six refusals at `os validate` (user caller on a lookup to another object, on a text field, on a lookup to the units; a unit boost on a user field; `nearest` on a lookup to `sys_user`; `nearest` on a lookup with no target), each pinning rule, severity, path, where, the field, what it points at and the fix; controls for every admitted pairing and for a source without `affinity`; per-index reporting; unlisted field left to the parse; unknown field reported once; system columns not judged; an unadmitted caller left to the parse; a fields array; the publish door refusing with the words `os validate` prints, and its control; the barrel export and `os explain`.\n- Ablation at b01aa19a: the rule made to admit everything (`target === expected || true`) reds 9 of the 18; restored from the commit.\n- `pnpm --filter @objectstack/lint test`: 260 files, 10,299 passed, 5 skipped, 1 failed (`covers` over 60 characters), fixed in 9161bc08; that file re-run: 9/9. `pnpm --filter @objectstack/lint typecheck`: 0.\n\n## Acceptance notes\n\n- none\n\n## Verification\n\nRead first: `validate-knowledge-source.ts` (`affinityTargetRefusal` and the loop at the end of `validateKnowledgeSource`), then the test's `REFUSED` table.\n\nTwo minutes: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-knowledge-source.affinity.test.ts` answers 18 passed.\n\n<details><summary>Local derived gates (dispatch-gates --commands)</summary>\n\nAt 9161bc08: 96 derived commands; 92 exit 0 (the two lint doc gates after building `@objectstack/lint`, which they read compiled). NOT MEASURED, left to CI: `check:dual-build-cjs-loads`, `check:lean-entry-closure` and `@objectstack/spec check:skill-examples` (PREREQUISITE NOT MET: they read built output of packages outside the lint closure); `check-plugin-teardown-shape.mjs --self-test` (checker-health only; its fixture commit is unreachable from this shallow clone); `check:query-options-erasure` and `check:type-check-debt` (stopped at a 240 s local cap).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzfW9cn6HikHhefGc4Q)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzfW9cn6HikHhefGc4Q\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfW9cn6HikHhefGc4Q -->\n"
+}

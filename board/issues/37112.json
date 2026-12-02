@@ -2,8 +2,8 @@
   "number": 37112,
   "kind": "issue",
   "title": "Major 19: `view` is lists only, the old form shapes are refused with a prescription, and the upgrade command converts stored forms, then switches (ADR-0159, card ⑤b)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,9 +22,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-24T19:52:16Z",
-  "updated_at": "2026-12-02T00:29:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T03:27:48Z",
+  "closed_at": "2026-12-02T03:27:48Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 36,
   "locked": false,

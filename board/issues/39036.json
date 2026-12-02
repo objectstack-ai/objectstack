@@ -1,0 +1,32 @@
+{
+  "number": 39036,
+  "kind": "issue",
+  "title": "Page and related-list columns answer a string/object mix with a bare union refusal (same class as #38981)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T04:30:45Z",
+  "updated_at": "2026-12-02T05:21:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39036",
+  "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② a card thread's class-c out-of-scope finding (os-dev report 7334875804 on #38981, PR #39034), filed by the carrier seat. Grading: area:ai · domain:spec · Bug · p2 (same family and grade as #38981) · reach: an author or AI builder that writes a `columns` array mixing column names and column objects on a page or a related list gets a refusal that only says \"expected string\" or \"expected object\", and spends a round guessing · evidence: read on `main` by the card thread.\nDedupe: `columns union mix error` → #38981 (the list view's `columns`, fixed by PR #39034 with an error callback that names the mix and the two legal spellings).\n\n## What happens\n\n- `packages/spec/src/ui/page.zod.ts` (page `columns`, near line 980) and `packages/spec/src/ui/component.zod.ts` (`record:related_list` `columns`, near line 1770) carry the same exclusive union of `string[]` and object columns as the list view.\n- A mixed array fails as one `invalid_union` whose branches say only \"expected string\" or \"expected object\". The list view now names the mix and the two legal spellings; these two do not.\n\n## Done when\n\n- Both unions answer a mixed array with an error that names the mix and the two legal spellings, as #38981's fix does for the list view (reuse its callback). The accepted shapes stay unchanged (Clause-② no). Check first whether any consumer reads these arrays by their first entry, as the list view's consumers do.\n- Pinned per union, with an ablation.\n- Also pin, from #38981's review nit N2: metadata-protocol's `collectMetadataIssues` keeps the union head with the non-default message (the same keep-the-head rule the wire mapper follows)."
+}

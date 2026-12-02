@@ -1,0 +1,31 @@
+{
+  "number": 39024,
+  "kind": "issue",
+  "title": "Phone card subtitle draws a percent highlight field as its table progress-bar cell, which truncates the other subtitle parts and grows the card (19.0.0-next.3)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T03:07:05Z",
+  "updated_at": "2026-12-02T04:09:12Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39024",
+  "body": "repo:hotcrm#1 · huangyiirene · session_01J8VVAk8tegvAi1ECkgCFfc\n\nFiling gate ① (product defect with reach) · Source: maintainer — Irene chose 「保留折扣，提平台卡」 on the hotcrm project thread's decision card (2026-12-02T03:05Z), after hotcrm#2828's dev measured it (report on hotcrm#2828; PR hotcrm#2878). · Type: Bug · Grade: left to objectstack triage.\n\nreach: HotCRM on `@objectstack/*` 19.0.0-next.3 with hotcrm#2878 (`crm_sales_order_line.highlightFields = ['total_price', 'quantity', 'unit_price', 'discount']`, `discount` is a percent field), headless Chrome en-US at 390 px. Open order SO-0002 → **Order Lines** tab. Each card's subtitle reads `Quantity 2 · Sales Price 6,000.00 · Discount % 10.00%`, but in a 244 px subtitle box the `Quantity` part draws 44 of 57 px and `Sales Price` 90 of 116 px (cut off with an ellipsis), and the card grows from 80 to 96 px. The `Discount %` part holds a `role=progressbar` div plus the value — the percent column's table cell — inside the inline subtitle span. The same tab at 1280 px is a correct table.\n\n## Why\n\n`@object-ui/plugin-grid` `ObjectGrid` `buildMobileCardRenderer` draws each highlighted subtitle part through its column renderer, so a percent field brings its table progress-bar block into a one-line text subtitle. Even as plain text, three labelled parts measure about 278 px against a 244 px box, so the subtitle also needs a wrap (or a second line) rather than truncating every part.\n\n## Expected\n\nA card subtitle part renders as plain text (`Discount % 10.00%`), never a table cell's widget; the subtitle wraps (or clamps to two lines) instead of truncating each part, and the card height stays stable.\n\nDedupe: searched `phone card subtitle percent`, `grid-card-subtitle progress`, `mobile card percent progress bar` (open and closed): no open hit. Related, closed: #37891 (highlightFields card subtitle), #34615 (card amount truncation), #28484 (card layout).\n\nConsumer: hotcrm#2828 (shipped with the discount kept on the card per the maintainer's choice; no HotCRM change expected once fixed). Same for `crm_quote_line_item`."
+}
