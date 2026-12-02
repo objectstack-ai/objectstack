@@ -154,7 +154,8 @@ describe('a define* helper ZodError at config load is one located refusal', { ti
     const payload = JSON.parse(r.stdout) as { valid: boolean; error: string };
     expect(payload.valid).toBe(false);
     expect(payload.error).toMatch(LOCATED_HEAD);
-    expect(payload.error).toContain('✗ list.columns: Invalid input');
+    // The union head carries the schema's own sentence for a mixed array, ahead of the branch line.
+    expect(payload.error).toContain('✗ list.columns: `columns` mixes field-name strings and column objects');
     expect(payload.error).toContain('✗ list.columns.0:');
     expect(payload.error.trimStart().startsWith('[')).toBe(false);
   });
