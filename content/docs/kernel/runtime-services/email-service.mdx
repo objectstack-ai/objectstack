@@ -59,9 +59,9 @@ A row written into the mail log (`sys_email`, `sys_identity_email`) at `queued` 
 - `id: string`
 - `status: 'queued' | 'sent' | 'logged' | 'failed'`
 - `messageId?: string`
-
-`logged` means the active transport only recorded the message and nothing was delivered: the `log` provider (Settings › Mail › "None (log only — no real delivery)"), which is also what runs when no mail provider is configured. The mail log (`sys_email`, `sys_identity_email`) stores the same status, so a log-only send never reads as `sent`. A `logged` message is final and is not retried. A transport reports this by answering `outcome: 'logged'` from `send()`.
 - `error?: string`
+
+`logged` means the active transport only recorded the message and nothing was delivered: the `log` provider (Settings › Mail › "None (log only — no real delivery)"), which is also what runs when no mail provider is configured. The mail log (`sys_email`, `sys_identity_email`) stores the same status, so a log-only send never reads as `sent`. A `logged` message is final and is not retried. A transport reports this by answering `outcome: 'logged'` from `send()`. `isConfigured()` still judges by the transport's class: only the built-in log transport reads as not configured.
 
 ## Typed Error Codes
 

@@ -3048,8 +3048,10 @@ export class ObjectStackClient {
   email = {
     /**
      * Send a message. Returns the service outcome verbatim — branch on
-     * `status` (`sent` / `queued` / `failed`); the route answers 200 for all
-     * three so failures carry their diagnostic body.
+     * `status` (`sent` / `logged` / `queued` / `failed`); the route answers
+     * 200 for all four so failures carry their diagnostic body. `logged`
+     * means the deployment's transport only recorded the message (the `log`
+     * provider): nothing was delivered, and it is not a failure to retry.
      *
      * The caller must hold `manage_platform_settings`. `sentBy` is always the
      * authenticated user, the sender is the deployment's configured sender,

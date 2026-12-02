@@ -120,7 +120,7 @@ describe('resolveEmailCapabilityArg', () => {
       const boot = () => resolveEmailCapabilityArg({}, { OS_EMAIL_PROVIDER: provider });
       expect(boot, provider).toThrow(new RegExp(`provider='${provider}'`));
       // Consequence AND fix in the one message (AGENTS.md degradation-log-level).
-      expect(boot, provider).toThrow(/sys_email as sent and nothing would leave the box/);
+      expect(boot, provider).toThrow(/sys_email as logged and nothing would leave the box/);
       expect(boot, provider).toThrow(/OS_EMAIL_API_KEY/);
       expect(boot, provider).toThrow(/OS_EMAIL_PROVIDER=log/);
       // …and never the old silent rewrite.

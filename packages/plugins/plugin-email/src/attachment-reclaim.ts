@@ -101,11 +101,13 @@ export const RECLAIM_OBJECT = TENANT_EMAIL_OBJECT;
  * (a log-only transport recorded the message and delivered nothing) is as
  * final as `sent`: no path re-delivers it.
  */
-export const TERMINAL_EMAIL_STATUSES: readonly string[] = [
-  'sent',
-  'logged',
-  'failed',
-] satisfies readonly Exclude<EmailDeliveryStatus, 'queued'>[];
+export const TERMINAL_EMAIL_STATUSES: readonly string[] = Object.keys({
+  sent: true,
+  logged: true,
+  failed: true,
+  // Exhaustive by construction: a status added to `EmailDeliveryStatus`
+  // fails to compile here until it is classified terminal or not.
+} satisfies Record<Exclude<EmailDeliveryStatus, 'queued'>, true>);
 
 /**
  * The two engine operations reclamation issues, declared structurally.

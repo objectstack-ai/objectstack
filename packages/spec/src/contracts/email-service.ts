@@ -147,6 +147,15 @@ export interface TransportSendResult {
    * instead of `sent`, so the log never reads as delivered. Absent: the
    * transport handed the message to a real mail system, and the row reads
    * `sent`. Free-form `response` text is never read for this.
+   *
+   * It is a per-send answer only. `IEmailService.isConfigured()` is a separate
+   * service-level question ("will mail sent through this service be
+   * delivered?"), and plugin-email answers it by the transport's class: only
+   * its own `LogTransport` reads as not configured. A host-supplied transport
+   * that answers `outcome: 'logged'` has its rows recorded `logged`, but the
+   * service still reports `isConfigured() === true` for it, so the readers of
+   * that flag (the messaging email channel's mount gate, the invitation
+   * `link_only` answer, the sign-up refusals) treat it as delivering.
    */
   outcome?: 'logged';
 }
