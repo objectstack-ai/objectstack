@@ -119,3 +119,24 @@ export const KNOWLEDGE_SOURCE_DOCUMENT_BY_NOT_PARENT_LINK_EXPLANATION: RuleExpla
     KNOWLEDGE_SOURCE_DOORS,
   ],
 };
+
+export const KNOWLEDGE_SOURCE_AFFINITY_FIELD_NOT_CALLER_TARGET_EXPLANATION: RuleExplanation = {
+  rule: 'knowledge-source-affinity-field-not-caller-target',
+  covers: 'why an affinity field must point at the object its caller fact names',
+  paragraphs: [
+    'A source\'s `affinity` orders its hits for the person asking: each entry compares a field the index stores ' +
+      'beside every passage with a fact about the caller, and moves the hits that match. `caller: \'user\'` compares ' +
+      'the field with the caller\'s user id; `caller: \'business_unit\'` compares it with their primary business ' +
+      'unit and each parent up to the root.',
+    'So the field must hold that kind of id: for `user`, a `user` field or a lookup to `sys_user`; for ' +
+      '`business_unit`, a lookup to `sys_business_unit`. A field that points at another object, or at none, holds ' +
+      'a value that is never the caller\'s, so the entry matches no hit and the source is ordered exactly as if ' +
+      'it were absent, with no error anywhere else. Only a field the object declares and `metadataFields` lists is ' +
+      'judged; the schema refuses an unlisted one.',
+    'To clear it, name a field that points at the object the caller fact names, or change `caller` to match the ' +
+      'field. `nearest` orders by business unit only, so a `nearest` entry on a field that points at `sys_user` ' +
+      'becomes a `boost` entry with `caller: \'user\'` and `places`. The same rule refuses the source when it is ' +
+      'saved through the metadata API.',
+    KNOWLEDGE_SOURCE_DOORS,
+  ],
+};
