@@ -47,6 +47,9 @@ import {
 } from '@objectstack/metadata-core';
 import { PROTOCOL_VERSION } from '@objectstack/spec/kernel';
 import { findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
+// The registry `findProtocolRangeRefusal` imports lazily on a refusal, loaded
+// here at collection so no clocked case pays its first transform.
+import '@objectstack/spec/migrations';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
 const CLI = resolve(HERE, '../../bin/run-dev.js');
