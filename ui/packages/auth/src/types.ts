@@ -599,7 +599,7 @@ export interface AuthClient {
     positions?: string[];
   }) => Promise<AuthInvitation>;
   /** Remove a member from an organization */
-  removeMember: (data: { organizationId: string; memberIdOrUserId: string }) => Promise<void>;
+  removeMember: (data: { organizationId: string; memberIdOrEmail: string }) => Promise<void>;
   /** Update a member's role */
   updateMemberRole: (data: { organizationId: string; memberId: string; role: string }) => Promise<void>;
   /** Update organization details */
