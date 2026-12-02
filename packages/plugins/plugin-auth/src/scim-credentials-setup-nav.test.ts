@@ -16,6 +16,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
+import { checkNavContributionGroupRenames } from '@objectstack/objectql';
+import { SETUP_APP } from '@objectstack/platform-objects/apps';
 import { AuthPlugin } from './auth-plugin';
 import type { AuthPluginOptions } from './auth-plugin';
 
@@ -60,7 +62,7 @@ describe('[#31123] the SCIM Credentials Setup entry follows isScimWired()', () =
     }
   });
 
-  it('is contributed to Setup > Access Control, platform-admin gated, when SCIM is wired', async () => {
+  it('is contributed to Setup > Login & Security, platform-admin gated, when SCIM is wired', async () => {
     const contributions = await contributionsFor({ scim: true });
     const entry = navItems(contributions).find((item) => item.id === 'nav_scim_credentials');
     expect(entry).toEqual({
@@ -73,7 +75,9 @@ describe('[#31123] the SCIM Credentials Setup entry follows isScimWired()', () =
       requiredPermissions: ['manage_platform_settings'],
     });
     const owner = contributions!.find((c) => c.items.some((item) => item.id === 'nav_scim_credentials'))!;
-    expect(owner).toMatchObject({ app: 'setup', group: 'group_access_control' });
+    // [#39058] Named directly: the retired `group_access_control` reached
+    // Access & Sharing only through `renamedFrom`, with a warning.
+    expect(owner).toMatchObject({ app: 'setup', group: 'group_login_security', priority: 200 });
   });
 
   it('is contributed when OS_SCIM_ENABLED wires SCIM and the config leaves it unset', async () => {
@@ -116,5 +120,21 @@ describe('[#31123] the SCIM Credentials Setup entry follows isScimWired()', () =
 
   it('SSO alone still contributes only SSO Providers', async () => {
     expect(navItems(await contributionsFor({ sso: true })).map((item) => item.id)).toEqual(['nav_sso_providers']);
+  });
+});
+
+// #39058 (epic #39050 ruling D1) — with both SSO and SCIM wired, the one
+// contribution names a current Setup group id, so the boot draws no
+// `nav_contribution_group_renamed` warning for plugin-auth.
+describe('#39058 — the SSO and SCIM entries name their new Setup group', () => {
+  it('draws no retired-group-id diagnostic against SETUP_APP', async () => {
+    const contributions = (await contributionsFor({ scim: true, sso: true }))!;
+    expect(contributions.map((c) => c.group)).toEqual(['group_login_security']);
+    expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions as any)).toEqual([]);
+    // Non-vacuity: the retired id this contribution used to spell is reported.
+    expect(
+      checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_access_control' }] as any)
+        .map((d) => d.renamedTo),
+    ).toEqual(['group_access_sharing']);
   });
 });

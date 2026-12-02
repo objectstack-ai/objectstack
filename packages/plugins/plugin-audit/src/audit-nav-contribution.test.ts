@@ -21,7 +21,7 @@
 // is pinned in `packages/cli/test/setup-diagnostics-audience.pin.test.ts`.
 
 import { describe, it, expect } from 'vitest';
-import { SchemaRegistry } from '@objectstack/objectql';
+import { SchemaRegistry, checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects/apps';
 import { NavigationContributionSchema } from '@objectstack/spec/ui';
 import { AuditPlugin } from './audit-plugin.js';
@@ -92,11 +92,11 @@ const isAuditSurface = (item: NavItem): boolean =>
   (typeof item.url === 'string' && /sys_audit_log|audit[/-]log/.test(item.url));
 
 describe('AuditPlugin — one Setup audit entry (#23890)', () => {
-  it('contributes exactly one entry into group_diagnostics, and it parses', async () => {
+  it('contributes exactly one entry into group_audit_data, and it parses', async () => {
     const manifest = await registeredManifest();
     expect(manifest.navigationContributions).toHaveLength(1);
     const [contribution] = manifest.navigationContributions;
-    expect(contribution).toMatchObject({ app: 'setup', group: 'group_diagnostics' });
+    expect(contribution).toMatchObject({ app: 'setup', group: 'group_audit_data', priority: 100 });
     expect((contribution.items as NavItem[]).map((i) => i.id)).toEqual(['nav_audit_logs']);
     expect(() => NavigationContributionSchema.parse(contribution)).not.toThrow();
   });
@@ -136,10 +136,34 @@ describe('AuditPlugin — one Setup audit entry (#23890)', () => {
 
     const audit = all.filter(isAuditSurface);
     expect(audit.map((i) => i.id)).toEqual(['nav_audit_logs']);
-    // Served under `group_audit_data`, which took the contribution's
-    // `group_diagnostics` over through `renamedFrom` (#39053).
+    // Served under `group_audit_data`, the group the contribution names (#39058).
     expect(audit[0]).toMatchObject({ type: 'component', componentRef: 'audit:log', group: 'group_audit_data' });
     // The page's former id is not served beside it.
     expect(all.map((i) => i.id)).not.toContain('nav_audit_log_browser');
+  });
+});
+
+// #39058 (epic #39050 ruling D1) — the contribution names a current Setup group
+// id, never a retired one the anchors answer only through `renamedFrom`, so a
+// boot carrying this plugin draws no `nav_contribution_group_renamed` warning;
+// and the Audit Log is the first entry of Audit & Data.
+describe('#39058 — the Audit Log names its new Setup group', () => {
+  it('draws no retired-group-id diagnostic against SETUP_APP', async () => {
+    const manifest = await registeredManifest();
+    const contributions = (manifest.navigationContributions as any[]).map((c) => ({ ...c, packageId: manifest.id }));
+    expect(contributions.length).toBeGreaterThan(0);
+    expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions)).toEqual([]);
+    // Non-vacuity: the same check names a contribution still spelling the
+    // retired id this one used to.
+    expect(
+      checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_diagnostics' }]).map((d) => d.renamedTo),
+    ).toEqual(['group_audit_data']);
+  });
+
+  it('serves the Audit Log first in Audit & Data, ahead of the platform entries', async () => {
+    const group = (await renderedSetup()).find((item) => item.id === 'group_audit_data');
+    const ids = (group?.children ?? []).map((child) => child.id);
+    expect(ids[0]).toBe('nav_audit_logs');
+    expect(ids).toEqual(expect.arrayContaining(['nav_recycle_bin', 'nav_settings_lifecycle', 'nav_settings_storage']));
   });
 });

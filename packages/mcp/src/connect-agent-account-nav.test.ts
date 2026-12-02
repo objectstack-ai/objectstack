@@ -20,11 +20,12 @@
 // principal sees `nav_connect_agent` in the `account` app's nav while
 // `GET /api/v1/meta/apps/setup` keeps answering 403 PERMISSION_DENIED — and
 // that fact cannot be measured from this package: `@objectstack/mcp` declares
-// no dependency on `@objectstack/rest` (the RBAC-by-route harness), on
-// `@objectstack/objectql` (`SchemaRegistry.applyNavContributions`, the fold) or
-// on `@objectstack/platform-objects` (`SETUP_APP` / `ACCOUNT_APP`). ⛔ So this
-// file does not reimplement any of them — a second copy of the fold is exactly
-// the divergence `cli/src/utils/nav-contribution-groups.ts` refuses to write.
+// no dependency on `@objectstack/platform-objects` (`SETUP_APP` /
+// `ACCOUNT_APP`). ⛔ So this file does not reimplement either app — nor the
+// fold or the filter: the #39058 case at the foot of this file reads the real
+// `SchemaRegistry` fold and the real `RestServer` filter over a fixture shell,
+// and a second copy of the fold is exactly the divergence
+// `cli/src/utils/nav-contribution-groups.ts` refuses to write.
 //
 // What it pins instead is the half this package OWNS, stated as the two
 // properties the wire fact rests on:
@@ -43,7 +44,9 @@
 // the bundle declares no permission key anywhere and no `apps` collection that
 // could redeclare `SETUP_APP` without its gate.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { SchemaRegistry } from '@objectstack/objectql';
+import { RestServer } from '@objectstack/rest';
 import { NavigationContributionSchema } from '@objectstack/spec/ui';
 
 import { CONNECT_AGENT_UI_BUNDLE } from './connect-ui.js';
@@ -108,14 +111,23 @@ describe('#16746 — Connect an Agent reaches the per-user Account app', () => {
     expect(item).not.toHaveProperty('visible');
   });
 
-  it('puts the Setup entry in the top group, behind System Overview (#30895)', () => {
+  it('puts the Setup entry last in Apps & AI, carrying the gate group_overview gave it (#39058)', () => {
     const setup = byApp('setup');
     expect(setup).toHaveLength(1);
-    // `group_overview` carries the same `manage_platform_settings` gate as the
-    // Integrations group it left, so who sees the entry is unchanged.
-    expect(setup[0]).toMatchObject({ app: 'setup', group: 'group_overview', priority: 110 });
+    // `group_overview` retired with no successor (#39053); Apps & AI carries
+    // no gate, so the entry carries `manage_platform_settings`, the gate the
+    // retired group (and the Integrations group before it) gave it: who sees
+    // the entry is unchanged. 400 orders it after AI Model Service (300).
+    expect(setup[0]).toMatchObject({ app: 'setup', group: 'group_apps_ai', priority: 400 });
     expect(itemsOf(setup[0])).toEqual([
-      { id: 'nav_connect_agent', type: 'page', pageName: 'connect_agent', label: 'Connect an AI Assistant', icon: 'bot' },
+      {
+        id: 'nav_connect_agent',
+        type: 'page',
+        pageName: 'connect_agent',
+        label: 'Connect an AI Assistant',
+        icon: 'bot',
+        requiredPermissions: ['manage_platform_settings'],
+      },
     ]);
   });
 
@@ -131,22 +143,26 @@ describe('#16746 — Connect an Agent reaches the per-user Account app', () => {
       .toEqual(['Connect an AI Assistant', 'Connect an AI Assistant']);
   });
 
-  it('⛔ cannot widen Setup — no permission key and no app redeclaration anywhere in the bundle', () => {
+  it('⛔ cannot widen Setup — one narrowing permission key, on the Setup entry, and no app redeclaration', () => {
     // The risk the green has to prove, not merely pass. A test asserting only
     // "the account entry exists" would go green just as happily on a diff that
     // reached the card by ungating Setup instead — measured to serve 14+
     // unrelated Setup surfaces (Users, Organization, Branding, Feature Flags,
     // …) to every signed-in user. This bundle is the one file that changed, so
     // it is where that accident would have to be written.
-    const keys = new Set(everyKey(JSON.parse(JSON.stringify(CONNECT_AGENT_UI_BUNDLE))));
-    expect([...keys].filter((k) => k === 'requiredPermissions')).toEqual([]);
+    //
+    // A `requiredPermissions` on an ITEM only narrows who is served that item.
+    // The bundle carries exactly one, on the Setup entry (#39058: the gate its
+    // retired group gave it), and none anywhere else.
+    const keys = everyKey(JSON.parse(JSON.stringify(CONNECT_AGENT_UI_BUNDLE)));
+    expect(keys.filter((k) => k === 'requiredPermissions')).toHaveLength(1);
+    expect(itemsOf(byApp('setup')[0])[0].requiredPermissions).toEqual(['manage_platform_settings']);
     // An `apps: [...]` collection here could redeclare `SETUP_APP` — last
     // registration wins — and drop its `setup.access` gate without touching
     // `platform-objects` at all.
     expect(CONNECT_AGENT_UI_BUNDLE).not.toHaveProperty('apps');
     // Every contribution aims at a named group. A contribution with no `group`
-    // appends at the app's TOP level, which for Setup would put the entry
-    // outside `group_integrations`' gate.
+    // appends at the app's TOP level.
     for (const c of contributions) expect(typeof c.group).toBe('string');
   });
 
@@ -181,5 +197,92 @@ describe('#16746 — Connect an Agent reaches the per-user Account app', () => {
       expect(parsed.error?.issues ?? []).toEqual([]);
       expect(parsed.success).toBe(true);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #39058 — the Setup entry's gate, over the wire
+// ---------------------------------------------------------------------------
+// `group_overview` retired with no successor (#39053) and the entry moved into
+// Apps & AI, which carries no group gate: its other entries gate themselves.
+// So the entry carries the gate the retired group gave it, and that gate is
+// what keeps the page off the sidebar of a `setup.access` holder who lacks
+// `manage_platform_settings` (the organization administrator's default set).
+//
+// Read through the real fold (`SchemaRegistry.applyNavContributions`) and the
+// real per-request filter behind `GET /api/v1/meta/:type/:name` (`RestServer`),
+// over a Setup shell that states the two facts the gate rests on: the app
+// declares `setup.access`, and `group_apps_ai` declares no gate. The composed
+// pin over the real `SETUP_APP` is `packages/cli/test/connect-agent-both-halves-wire.pin.test.ts`.
+
+type Rec = Record<string, any>;
+
+const SETUP_SHELL: Rec = {
+  name: 'setup',
+  label: 'Setup',
+  requiredPermissions: ['setup.access'],
+  navigation: [{ id: 'group_apps_ai', type: 'group', label: 'Apps & AI', children: [] }],
+};
+
+/** An ungated entry in the same group: the lit control that the read reached the group. */
+const CONTROL_CONTRIBUTION: Rec = {
+  app: 'setup',
+  group: 'group_apps_ai',
+  priority: 100,
+  items: [{ id: 'nav_control_entry', type: 'url', label: 'Control', url: '/apps/setup/control', icon: 'box' }],
+};
+
+function servedSetupFor(perms: string[]) {
+  const registry = new SchemaRegistry({ multiTenant: false, collisionPolicy: 'error' });
+  (registry as Rec).logLevel = 'silent';
+  registry.registerApp(structuredClone(SETUP_SHELL) as any, '@objectstack/platform-objects');
+  registry.registerAppNavContribution(structuredClone(CONTROL_CONTRIBUTION) as any, '@objectstack/platform-objects');
+  for (const c of byApp('setup')) registry.registerAppNavContribution(structuredClone(c) as any, '@objectstack/mcp');
+  const protocol: Rec = {
+    getDiscovery: vi.fn().mockResolvedValue({ version: 'v0', routes: { data: '', metadata: '', ui: '', auth: '/auth' } }),
+    getMetaTypes: vi.fn().mockResolvedValue([]),
+    getMetaItems: vi.fn(async () => registry.getAllApps()),
+    getMetaItem: vi.fn(async ({ name }: Rec) => {
+      const item = registry.getApp(String(name));
+      return item ? { type: 'app', name, item } : undefined;
+    }),
+    findData: vi.fn().mockResolvedValue([]),
+  };
+  const server = {
+    get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn(), patch: vi.fn(), use: vi.fn(),
+    listen: vi.fn().mockResolvedValue(undefined), close: vi.fn().mockResolvedValue(undefined),
+  };
+  const rest: Rec = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
+  rest.resolveExecCtx = async () => ({ userId: 'u1', systemPermissions: perms });
+  rest.registerRoutes();
+  return async () => {
+    const route = rest.getRoutes().find((r: Rec) => r.method === 'GET' && r.path === '/api/v1/meta/:type/:name');
+    if (!route) throw new Error('meta/:type/:name route not registered');
+    const res: Rec = { statusCode: 200 };
+    res.status = vi.fn((c: number) => { res.statusCode = c; return res; });
+    res.json = vi.fn((b: unknown) => { res.body = b; return res; });
+    res.header = vi.fn(); res.setHeader = vi.fn(); res.write = vi.fn(); res.end = vi.fn();
+    await route.handler({ method: 'GET', params: { type: 'apps', name: 'setup' }, query: {}, body: {}, headers: {} }, res);
+    return res;
+  };
+}
+
+const appsAiIds = (body: Rec | undefined): string[] =>
+  ((body?.item?.navigation ?? []) as Rec[]).find((n) => n?.id === 'group_apps_ai')?.children?.map((c: Rec) => String(c?.id)) ?? [];
+
+describe('#39058 — Connect an AI Assistant keeps its Setup audience in Apps & AI', () => {
+  it('a setup.access holder without manage_platform_settings is not served the entry; the control is', async () => {
+    const res = await servedSetupFor(['setup.access'])();
+    expect(res.statusCode).toBe(200);
+    const ids = appsAiIds(res.body);
+    // Lit control: the caller reached Apps & AI and its ungated entry.
+    expect(ids).toEqual(['nav_control_entry']);
+    expect(JSON.stringify(res.body)).not.toContain('nav_connect_agent');
+  });
+
+  it('a holder of manage_platform_settings is served it, last in Apps & AI', async () => {
+    const res = await servedSetupFor(['setup.access', 'manage_platform_settings'])();
+    expect(res.statusCode).toBe(200);
+    expect(appsAiIds(res.body)).toEqual(['nav_control_entry', 'nav_connect_agent']);
   });
 });
