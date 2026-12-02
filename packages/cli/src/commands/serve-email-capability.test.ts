@@ -19,7 +19,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { resolveEmailCapabilityArg } from './serve.js';
+// The declaration's home. `serve.ts` re-exports this same binding (never a
+// copy), and importing it through `serve.ts` would pull that command's whole
+// lazy-loaded graph into every case's clocked window (check:test-source-alias).
+import { resolveEmailCapabilityArg } from '@objectstack/plugin-email';
 
 describe('resolveEmailCapabilityArg', () => {
   it('defaults to the log provider when nothing is configured', () => {
