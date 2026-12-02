@@ -1320,6 +1320,22 @@ const SCALE_UPPER_BOUND_MESSAGE =
   + 'double carries ~17 significant digits, so a meaningful display precision is far below it).';
 
 /**
+ * The refusal text for a `precision` below 1. `precision` is the TOTAL digit
+ * count, so `0` admits only the value 0 and every other write is refused with
+ * `max_precision`; the measured author of `precision: 0` meant zero DECIMAL
+ * places, which is `scale`. The sentence says what the key counts and where
+ * decimal places go, so the author (an AI build agent included) can fix the
+ * declaration from the refusal alone. A negative value takes the same sentence:
+ * it is no more a digit count than 0 is.
+ */
+const PRECISION_LOWER_BOUND_MESSAGE =
+  '`precision` must be a positive integer: it is the total digit count of the value (the `p` of a '
+  + 'DECIMAL(p, s), integer and decimal digits together), so `precision: 0` would admit only the value 0 '
+  + 'and refuse every other write. Decimal places are `scale` — a whole number declares `scale: 0`, not '
+  + '`precision: 0`. Declare the total digits (`precision: 10, scale: 2` holds up to 99999999.99), or '
+  + 'omit `precision` for no digit limit.';
+
+/**
  * What `z.array(z.any())` cost on the two explicit column lists below (#9227):
  * every column object validated — right keys, wrong keys, misspelled keys,
  * empty objects — so a mis-keyed column published clean and surfaced only in
@@ -1961,7 +1977,14 @@ export const FieldSchema = lazySchema(() => {
   // stays the fixed exact decimal of NUMERIC_COLUMN_REPRESENTATION. The
   // describe states the counting rule because the field reference page is
   // generated from it, and that page is what an author reads.
-  precision: z.number().int().min(0).optional().describe('Total digits (non-negative integer) — the `p` of a DECIMAL(p, s): the digits of the value, integer and fraction together, counted at the field\'s decimal places, so `precision: 5, scale: 2` holds up to 999.99 and refuses 1234.5 (1234.50 is 6 digits). Enforced on writes of `number`, `currency`, `percent`, `rating` and `slider` fields: a value that needs more digits is refused with field code `max_precision`, never rounded. Counted on the STORED value: at the declared `scale` when one applies, else at the value\'s own decimal places (leading zeros never count) — so on a `currency` field, where `scale` is refused, an amount\'s written decimals count toward the total; a fraction-stored `percent` is counted two places further right (`scale + 2`, or 2 with no `scale`), which makes the count that of the percentage-point value as displayed. Not decimal places (that is `scale`; a currency\'s are its CLDR fraction digits) and not a column size: every numeric column keeps the platform\'s fixed exact decimal whatever this declares. Not read on any other field type.'),
+  // #39173 — the lower bound is 1, not 0: a TOTAL digit count of 0 admits
+  // only the value 0, so `precision: 0` published clean and then refused every
+  // non-zero write (`max_precision`). Measured: an in-app build agent wrote it
+  // meaning zero decimal places, which is `scale: 0`. "No digit limit" is
+  // expressed by omitting the key (the `minLength` lower-bound argument above),
+  // so the never-usable value is refused at authoring with the prescription
+  // ({@link PRECISION_LOWER_BOUND_MESSAGE}).
+  precision: z.number().int().min(1, { message: PRECISION_LOWER_BOUND_MESSAGE }).optional().describe('Total digits (positive integer; `precision: 0` is refused — it would admit only the value 0, and zero decimal places is `scale: 0`; omit the key for no digit limit) — the `p` of a DECIMAL(p, s): the digits of the value, integer and fraction together, counted at the field\'s decimal places, so `precision: 5, scale: 2` holds up to 999.99 and refuses 1234.5 (1234.50 is 6 digits). Enforced on writes of `number`, `currency`, `percent`, `rating` and `slider` fields: a value that needs more digits is refused with field code `max_precision`, never rounded. Counted on the STORED value: at the declared `scale` when one applies, else at the value\'s own decimal places (leading zeros never count) — so on a `currency` field, where `scale` is refused, an amount\'s written decimals count toward the total; a fraction-stored `percent` is counted two places further right (`scale + 2`, or 2 with no `scale`), which makes the count that of the percentage-point value as displayed. Not decimal places (that is `scale`; a currency\'s are its CLDR fraction digits) and not a column size: every numeric column keeps the platform\'s fixed exact decimal whatever this declares. Not read on any other field type.'),
   // #18972 — and an UPPER bound, for the same declared=enforced reason one
   // axis over: `scale` is unrenderable above 100 at every consumer, so a
   // larger declaration could only ever crash a reader. See
