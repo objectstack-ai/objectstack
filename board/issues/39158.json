@@ -1,0 +1,37 @@
+{
+  "number": 39158,
+  "kind": "pull_request",
+  "title": "test(rest): withdrawal reads over both artifacts and both withdrawal arms",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-support-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T15:13:28Z",
+  "updated_at": "2026-12-02T16:20:40Z",
+  "closed_at": "2026-12-02T16:20:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T16:20:38Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39158",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBNhux6rbqDUoGzg2Mq1nWur)_\nFixes #39111\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- #39113 的第二半：给公开表单入口的“撤下”判断补上老软件包制品（经 #39101 回放）那一侧的测试。\n- 源码只改注释和一个等价的小函数，运行行为不变。\n- 顺带修正 #39113 尚未发布的那条变更说明的第一句。\n- 无。\n\n## What changes\n\n- `packages/rest/src/public-form-withdrawal-reads-package-bindings.test.ts`: every cell now runs over both artifacts, a pre-19 artifact replayed through #39101's door and a native-19 artifact, and over both withdrawal arms (`allowAnonymous: false`, `enabled: false`). 20 tests become 66.\n- `@objectstack/metadata-protocol` (`protocol-view-expansion-names.ts`, `protocol-meta-list-reads.ts`, `protocol.ts`): the docblocks state the read's reach and its cost, and in `protocol-meta-list-reads.ts` one `heldKey` helper replaces the two inline dedupe-key spellings (behaviour-equivalent). No served answer changes.\n- `.changeset/withdrawal-reads-every-package-binding.md`: sentence 1 rewritten (see Acceptance notes).\n\n## Why\n\n#39113 landed the read with the cells that need no artifact door; the replayed cells needed #39101's door on `main` (#39120, merged 15:03Z). This adds them and carries #39113's L2 nits.\n\n## Tests\n\n- `public-form-withdrawal-reads-package-bindings.test.ts`: 66 passed at 1a3a2134 (after `pnpm --filter '@objectstack/rest^...' --filter @objectstack/rest build` on `main` b706ec6e).\n- Ablation (`scripts/ablation-replace.mjs` + `scripts/ablation-dist-preflight.mjs`): the added read replaced by an empty list, marker proven in `dist/` → 12 of 66 red; restored, marker proven absent and tree clean → 66 of 66 green.\n- Same-family readers re-run: rest `public-form-reads-once-37709.test.ts` and `public-form-39101-artifact-replay-withdrawal.test.ts` with the new file, 110 of 110; metadata-protocol `protocol.org-scoped-write-refused.test.ts`, 318 of 318.\n- `pnpm --filter @objectstack/metadata-protocol typecheck`, `pnpm --filter @objectstack/rest typecheck`: exit 0. `eslint --no-inline-config` over the changed `.ts` files: exit 0. `node scripts/check-nul-bytes.mjs`: OK.\n\n## Acceptance notes\n\n- **DELIBERATE CORRECTION** — `.changeset/withdrawal-reads-every-package-binding.md` (added by #39113, still pending release). Sentence 1 drops its list of bindings and now reads: \"The public form doors judge a stored form withdrawal held in a view container named after its object the same way whichever package its row is bound to.\" Sentences 2 and 3 are unchanged apart from \"such\" in sentence 2. `check-empty-changeset` is red on purpose; the seat's record confirms it.\n- No new changeset: the source diff changes no behaviour, and the pending note above already describes the change.\n\n## Verification\n\n`pnpm --filter @objectstack/rest exec vitest run src/public-form-withdrawal-reads-package-bindings.test.ts` → 66 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhBG7d5no8dcZDWpaR\n\n<!-- signed: repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhBG7d5no8dcZDWpaR -->\n"
+}

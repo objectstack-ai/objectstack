@@ -2,8 +2,8 @@
   "number": 38929,
   "kind": "issue",
   "title": "spec/cli: `os migrate meta --from 18` lists all 85 protocol-19 manual notices to a 3-object app and proves none absent — only 4 of 85 step-19 entries carry `relevantWhen`, and those 4 did not drop either",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:build",
     "bug",
     "domain:spec",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-justin"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T13:24:06Z",
-  "updated_at": "2026-12-02T14:16:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T17:10:20Z",
+  "closed_at": "2026-12-02T16:33:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38929",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect, reproduced through the public entry (`os migrate meta`) · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:spec · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18 → 19 upgrade, measured in S1 and S2 · evidence: measured (the count), read (the entry coverage).\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · C5\n\n## Business reason\n\n#22072 (closed completed, PR #22115) built the exit #20620's ruling named: a notice whose surface is proven absent from the stack leaves the default list and is counted. On the GA path that exit does not reach the user. A 3-object app is handed the same 85 manual notices as the showcase, the count never moves as fixes are made, and the few notices that do apply (the `viewAllFields` narrowing of the A1 card, the brace rule) sit among items about surfaces the app does not have. This is the noise #22072 was filed to end, back for the 19 step.\n\n## Measured (2026-12-01, framework `ea6e312a`)\n\n- S1, blank app with 2 objects plus a dataset, dashboard, flow and permission sets: `os migrate meta --from 18` lists 10 mechanical and **85 manual**, none marked as not applying. After every fix, still 85.\n- S2, the 18.6.0 showcase: 138 mechanical, **85 manual**, none proven absent.\n\n## Read (at `ea6e312a`)\n\n- `packages/spec/src/migrations/entries/semantic/` holds 85 step-19 entries. Only 4 carry `relevantWhen`: `19.action-locations-page-parts-retired` (`actions`, `objects`, `pages`), `19.agent-model-provider-retired` (`agents`), `19.knowledge-source-publish-refuses-missing-references-and-gated-objects` (`knowledgeSources`) and `19.view-bulk-actions-declared-on-the-action` (`views`, `objects`, `pages`). `19.permission-view-all-modify-all-cast-no-field-vote` explains why it has none.\n- S1 authors no agents and no knowledge sources, yet those two notices were not dropped either. `stackDeclaresVerdict` in `packages/spec/src/migrations/chain.ts` (lines 80–90) answers `absent` only for a plain-object stack whose every carrier was read; anything else is `unknown`. Why the S1 stack (the 18.6.0 blank template's `defineStack` with `exportsOf(…)` collections and no `plugins:`) answered `unknown` is not established; that is the first thing to measure.\n\n## Expected\n\n1. The two `stack-declares` entries above leave the default list for a stack that declares no agents / knowledge sources, or the output says why they could not be proven absent.\n2. The step-19 entries whose surface is a stack key get a `relevantWhen`, so a small app's list is the notices that can apply to it; entries that cannot be judged from the stack stay listed (no prose matching, per #20620).\n3. The upgrade output prints the counted-absent number, as #22072 specified.\n\n## Reader\n\nThe domain:spec lane dev owning the step-19 semantic entries and `chain.ts`'s relevance evaluation, with domain:cli for the printer. Acceptance pins: the blank-template stack proves `agents` and `knowledgeSources` absent; an entry-coverage check names the step-19 entries with a stack-key surface and no `relevantWhen`.\n\n## Dedupe\n\nSearches (open and closed):\n- `\"migrate meta\" manual notices relevance` → 5 hits: #22072 (closed completed, the mechanism this card says does not reach step 19);\n- `relevantWhen step 19` → 5 hits, none on step-19 coverage;\n- `\"migrate meta\" \"85 manual\"` → 4 hits: #38879 (open, the writer; it records HotCRM's 85 manual in passing), #38830, #38847.\n\nNo open card covers it.\n\nRelated: #22072, #20620, #22115, #38907 (section B)."

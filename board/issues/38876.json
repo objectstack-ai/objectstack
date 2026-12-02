@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T08:20:10Z",
-  "updated_at": "2026-12-02T13:55:21Z",
+  "updated_at": "2026-12-02T17:02:46Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 10,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38876",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the #38838 dev (os-dev-report 7304672031, shape S11, re-measured with the child step's own approver). ⛔ Not a claim. `domain:*` and the queue are triage's.\n\n## 维护者速读\n\n- 出了什么事：一个节点同时分叉到一个审批和一个 subflow，而 subflow 的子流程里也有审批时，两个审批都能正常决定，但父流程在 subflow 那条分支的后续永远不会执行。\n- 用户看到的：子流程审批通过了，后面本该接着做的事情没有发生，也没有报错。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured\n\n- Through `registerFlow` + execute (same door as above): two pending requests (root `a_review`, child `c_review`) and two suspensions (root `a_review`, child `c_review`). Each decision resumes its own run; the parent completes on `a_review`'s decision; the subflow branch's continuation after `sub` never runs. The parent's own wait on the subflow is dropped.\n- Not refused by the parse, by design: `subflow` and `map` are not judged by type (the region rule's ruling D, decision batch #153 item 1, quoted in `packages/spec/src/automation/flow.zod.ts`), because whether they pause depends on another flow record. So the remedy is engine-side, at run time — the same two-door shape the region rule has (`packages/services/service-automation/src/region-suspension-refusal.ts`: the arming gate, then a run-time refusal).\n\n## Expected\n\nA concurrent fan-out branch whose `subflow` / `map` child pauses is refused loud at run time (and at arming, where the child is known), as the region rule's engine half does for region bodies; no branch continuation is silently lost.\n\n## Notes\n\n- Lands in `packages/services/service-automation`, which #38667 (the `engine.ts` split) holds in flight: this card waits on it.\n- Dedupe: `subflow concurrent branch pause continuation lost` (15 hits: #38838 open; #27971, #24545, #15970 closed — a `map` resume, a QA run, an approvals recall: unrelated), `fan-out subflow child pause parent` (25: #38838; #33094, #26657 closed, unrelated). No open card covers it.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 (a branch continuation silently lost) · reach: measured through registerFlow + execute.\n\nBlocked-by: #38667"

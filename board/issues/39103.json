@@ -14,18 +14,20 @@
     "area:build",
     "documentation",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-02T08:46:39Z",
-  "updated_at": "2026-12-02T09:04:00Z",
+  "updated_at": "2026-12-02T20:20:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39103",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② a zone's out-of-scope finding (osa-build on #39101, claim 7339873059), filed by the carrier seat. Grading: area:build · domain:spec · Docs · p1 (rides with cloud#5304 epic card #39101) · reach: a reader of ADR-0159 believes no shipped package authors a view form and that the artifact door never replays the form move; both stop being true once #39101 lands. · evidence: read on `main` by the zone.\nDedupe: `ADR-0159 artifact` → none open.\n\n## What is wrong\n\n- ADR-0159 (forms leave view, protocol 19) never mentions package artifacts. Its measurement that no shipped package authors a view form covered this repo only, but HotCRM 6.x and 7.0 artifacts do author one (cloud#5362).\n- #39101 makes the metadata-core artifact door replay `view-forms-to-form-items` and `translation-view-form-tails-to-forms`, so a pre-19 artifact reads as the 19 package its migrated source would build.\n\n## Done when\n\n- ADR-0159 has a dated note: the artifact door replays the form move on a pre-19 body, does nothing on a 19 body, and keeps every stored form an admin retired before 19 retired after the replay. It also corrects the scope of the \"no shipped package authors a view form\" measurement.\n- Start after #39101 merges. `docs/adr/**` is Tier H and lands by the maintainer's hand."

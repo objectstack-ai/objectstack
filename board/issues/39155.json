@@ -1,0 +1,32 @@
+{
+  "number": 39155,
+  "kind": "issue",
+  "title": "Approvals: a refused SLA auto-decision is single-shot and silent; the request stays pending and overdue with no notice (follow-up of objectstack#39126)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "needs-user-decision",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T15:00:59Z",
+  "updated_at": "2026-12-02T15:06:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39155",
+  "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ③: a follow-up from the delta contract review of PR #39143 (objectstack#39126), record on that PR, item 1. Read on code at head `e0bed8150`.\n\n## 维护者速读\n\n- **问题**：审批步骤声明了「超时自动同意/驳回」时，如果拥有这个流程的服务用 #39126 的新检查拒绝了这次自动处理，这条申请就停在「待审、已超时」：\n  - 「已升级处理」的标记在做决定之前就写下了，所以之后的定时扫描不会再处理它。\n  - 提交人收不到超时通知，审批人也没人被提醒。\n  - 记录上写的是「自动同意」，看不出其实没生效。\n- **不会丢**：申请还在原审批人名下，有资格的人仍然可以手动处理，提交人也可以撤回。\n- **改法**：自动处理被拒时，退回到「通知」(`notify`)，并在记录上标明「未生效」。这会改变 ADR-0042 的行为，所以要你定。\n- **要你做什么**：定是否这样改。\n\n## Where\n\n`packages/plugins/plugin-approvals/src/approval-service.ts`:\n- the `escalate` marker is inserted around :12977-12992, before `decideAndResume` around :13011-13015;\n- `runEscalations` skips a request that already carries the marker, around :11502-11506;\n- the submitter's SLA notice runs from around :13032, after the throw.\n\n## Acceptance\n\nPer the ruling, a refused auto-decision either:\n- falls back to notifying the approvers and the submitter, with a \"not applied\" marker on the escalate row; or\n- the single-shot, silent behaviour is stated in the contract and in ADR-0042.\n\nA test covers it.\n\nDedupe: objectstack `SLA auto-decision refused notify` 0."
+}

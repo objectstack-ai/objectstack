@@ -13,18 +13,20 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-support-ai"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-02T13:01:36Z",
-  "updated_at": "2026-12-02T13:05:44Z",
+  "updated_at": "2026-12-02T20:01:23Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39134",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfHCzQWh6PeQnvToFz\n\n立卡门类别：③ 专题子卡的后续（#39084 交回时座位裁定「先只做自托管，托管另立卡」，座位消息 2026-12-02 12:59Z，认领修订 7346184382）。Source: #39084\nPart of #39077 · follow-up of #39084 (S3)\n定级：area:data · Feature · priority:p1 (the epic's priority; seat ruling on hand-back) · reach: a hosted deployment's list-page comment panel gets no answer from the threads read\n\n## 维护者速读\n\n- 列表页评论栏用的「按当前视图取评论串」读取口（#39084）目前只在自托管部署上挂载；托管部署（走调度器的 `/comments` 域）上这个读取口不存在，启动日志会说明。\n- 本卡把它也挂到托管调度器上，和另外两个评论接口（解决/重开、删自己的评论）一样。\n\n## Scope and acceptance\n\n- Layer: server (plugin-audit + runtime) · `area:data` · Feature · size S/M · p1\n- Today: `POST /api/v1/comments/threads/query` is mounted by `registerCommentDoorsRoutes` where `http.server` exists (self-hosted). The hosted dispatcher's `/comments` domain claims only the `PUT` / `DELETE` shapes of the two older comment doors, so on a kernel without `http.server` the read is not served (the boot log says so, #39084).\n- Scope: serve the same handler (`comment-threads-query.ts`, unchanged behaviour: caller context, strict body, refusals) through the dispatcher's comments domain, and advertise it there.\n- Files it needs (read against the tree when building):\n  - `packages/plugins/plugin-audit/src/comment-doors-member.ts` (`COMMENT_DOOR_ROUTES`)\n  - `packages/runtime/src/domains/comments.ts` and `packages/runtime/src/domains/comments.test.ts`\n  - `packages/runtime/src/route-ledger.ts` and `packages/runtime/src/route-ledger.conformance.test.ts`\n  - `packages/spec/src/contracts/comment-doors-service.ts` (its doc names the doors)\n  - `packages/qa/dogfood/test/route-ledger-live-mount-parity.dogfood.test.ts` — ⚠️ held by #38894 (claim 7336726260, os-justin) at the directory level; queue behind it or coordinate.\n- Acceptance:\n  - On a hosted kernel (dispatcher, no `http.server`), the read answers exactly what the self-hosted mount answers for the same caller and body, including every refusal (400 / 401 / 403 / `PERMISSION_DENIED`).\n  - The route ledgers and the live-mount parity test agree: the route is advertised where, and only where, it is mounted.\n  - The boot-log line #39084 added for the unmounted case is removed or no longer fires on the hosted kernel.\n- Clause-②: yes (widening) — the same public route reaches one more deployment shape.\n- Metadata-protocol: none\n\nDedupe: `comments/threads/query` (open issues) → only #39084 and #39077; `comment doors dispatcher`, `comments domain hosted` → none open."

@@ -1,0 +1,37 @@
+{
+  "number": 39164,
+  "kind": "pull_request",
+  "title": "fix(service-package): a platform-created customization pair rehydrates with an info line, not the no-range warning",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T16:20:44Z",
+  "updated_at": "2026-12-02T19:37:06Z",
+  "closed_at": "2026-12-02T19:37:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T19:37:04Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39164",
+  "body": "Fixes #38930\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:平台在 Studio 里为应用建的定制包,重启时不再报一条看似出错的警告,改为一条说明“这是平台建的”的普通信息;用户自己写的包照旧警告。\n- 为什么做:v19 升级文档那张卡的第 4 项,你选了方案 C:不改数据,只把平台自建定制包的启动日志降级。\n- 出错会怎样:最坏是某个包本该警告却只打了信息行(或反之),只影响启动日志,不影响加载与数据;直接撤回本改动即可恢复。\n- 要你做什么:无。\n\n## What changes\n\n`packages/services/service-package/src/index.ts`, the `sys_packages` rehydration loop at boot. The boot line this card's item 4 quotes, `[protocol] package 'APP.custom' declares no engines.protocol range; rehydrating without a compatibility check (ADR-0087).`, is emitted there (the `compat.status === 'no-range'` branch). For a customization pair the platform created, that branch now logs one `info` line instead:\n\n`[protocol] package 'crm.custom' is the customization package the platform created for 'crm' (ADR-0146 D3), which declares no engines.protocol range; rehydrating it without a compatibility check (ADR-0087). Nothing to act on.`\n\nEvery other no-range package keeps the `warn`, byte for byte. Ruling of record: 7350104973 (option C, maintainer 「同意」).\n\n**The marker is the App relation, not the name.** The ensure door (`ensurePairOnce` in `protocol-customization-package.ts`) writes the pair with no `engines` and no provenance field, and `sys_packages` has no source column. The new predicate `platformCreatedPairBase` recognises the pair by what the door writes, and by what the door itself uses to judge an existing pair (`customizationPairEnsureRefusal`): the id is pair-shaped (`customizationBasePackageId`), the base is installed in the registry, the package declares the base's pair namespace (`customizationNamespace`), and it declares a dependency on the base. A `.custom` id that fails any of these keeps the warning. Existing pairs already meet all four, so nothing is stamped and nothing is migrated. Hydration runs in `manifest.dependencies` order, so a pair's App is registered before the pair is judged.\n\nNot changed: `protocol-handshake.ts` (its judgement and its own copy of the sentence), `protocol-customization-package.ts`, stored rows, `engines.protocol` on pairs (option B is not ruled).\n\n## Tests\n\nNew `packages/services/service-package/src/hydration-platform-pair-log-level.test.ts`, 6 cases covering both arms of the ruling:\n- platform arm: a door-shaped pair with a code-registered App gets one info line and no warning; a pair whose App is itself a stored row (stored after the pair) gets the same.\n- user arm: a user package with no range warns with the exact old sentence; a `.custom` id with a different namespace, with no dependency on its base, or whose base is not installed all still warn.\n\n<details><summary>Readings</summary>\n\n- Repro on the unfixed code (test file committed first, 36b51ca10f): `Tests 2 failed | 4 passed (6)`. The two platform cases are red (`expected [ Array(1) ] to deeply equal []`: the warning fires), and the four user cases are green.\n- At fe698fe9eb (final head): `pnpm --filter @objectstack/service-package test`: `Test Files 14 passed (14)`, `Tests 150 passed (150)`; `typecheck` exit 0 (`--listFiles` includes the new test file). VERDICT command-exit 0.\n- Ablation 1 (`scripts/ablation-replace.mjs`): the info branch is disabled, so every no-range package warns. The 2 platform cases are red, `Tests 2 failed | 4 passed`. Restored: blob == HEAD, `git diff HEAD` empty.\n- Ablation 2: the predicate answers on the `.custom` id alone. The 3 lookalike cases are red, `Tests 3 failed | 3 passed`. Restored the same way.\n- Gates: `dispatch-gates --commands` derived 76 families for this diff. 75 exit 0. `check:dual-build-cjs-loads` exit 3 PREREQUISITE NOT MET (it needs every package's dist), so it is NOT MEASURED and left to CI. `dispatch-gates --ran`: 76 derived, 75 run, 1 NOT-MEASURED, 0 UNRUN. `overlap-check` VERDICT clean before each push.\n</details>\n\n## Acceptance notes\n\n- **Boundary of \"platform-created\".** An exported pair re-installed through `POST /packages` must already declare the same namespace and dependency (the install door's pair predicate refuses one that does not). So it is indistinguishable from a door-created pair and also gets the info line. Without a provenance field nothing can tell the two apart, and adding one would be a write-shape change that the ruling's no-migration clause rules out for existing pairs.\n- **The second copy of the sentence** (`protocol-handshake.ts` `assertProtocolCompat`, \"loading under protocol N without a compatibility check\") does not print at boot for a stored pair. It fires once, through `console.warn`, when the ensure door creates the pair (`installPackage` in `protocol-package-install.ts` calls `assertProtocolCompat`). It is out of this ruling's scope (\"the boot warning\") and is left unchanged.\n- `vitest.config.ts` gains one anchored alias, `@objectstack/spec/kernel` mapped to the spec source. The fix value-imports the pairing rules from there, and `check:test-source-alias` reds without it (the remedy that gate prescribes). Test config only.\n- The new test lives in its own per-card file, as the dispatch ordered; `hydration.test.ts` keeps its file-local harness.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/service-package exec vitest run src/hydration-platform-pair-log-level.test.ts`. Expected: 6 passed.\n\nRead first: `packages/services/service-package/src/index.ts`, `platformCreatedPairBase` and the `pairBase` branch in the rehydration loop (the only behavioural hunk).\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYoSKoNUygbCoMBTbGc)_\n\n"
+}

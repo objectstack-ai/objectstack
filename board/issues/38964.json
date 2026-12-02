@@ -2,8 +2,8 @@
   "number": 38964,
   "kind": "issue",
   "title": "Builds withhold all read on department from roles whose card hides only the budget field (requisition_to_receipt requester and buyer, travel_expense employee)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:skills",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T15:18:51Z",
-  "updated_at": "2026-12-02T13:29:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T15:53:59Z",
+  "closed_at": "2026-12-02T15:52:22Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38964",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from GA test 4 of #38907 (scenario cards × 9, scratch + template, haiku medium, workspace main `ac97540f`), run by `session_01QSeKYo5H23w5XMHgQzgsLb`, `session_01QSeKYoLwqnYpW4GZKvRRXH` and `session_01QSeKYo9zYAisXwf9KByEDY`; none of the three runners made a GitHub write. This card came from group 3 (`session_01QSeKYo9zYAisXwf9KByEDY`). The round's `eval-run` record is linked on #38907.\n\nFiling gate: ① a build defect, measured on two cards with independent builds · Source: fleet\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01; GA focus)\nGrading: area:access · Bug · a role loses all access to an object when the card hides only one of its fields · reach: two starter cards, every half of the round · evidence: measured (Build checks).\n\n## What happens\nThese Build checks fail in scratch, scratch iterate and template iterate:\n- `persona-grant:requester:demopurchase_department:read` and `persona-grant:buyer:demopurchase_department:read` (requisition_to_receipt, Build 129/131);\n- `persona-grant:employee:demotravel_department:read` (travel_expense, Build 128/130).\n\nWhat the cards ask for:\n- **requisition_to_receipt:** \"A department's purchasing budget is visible to that department's manager and to Finance only, not to the buyer\".\n- **travel_expense:** \"a department's travel budget is visible to managers and Finance only\".\n- Neither card lists `department` in these roles' hidden objects. The contract is that they read the department, but not its budget field.\n\nWhat the runner read from the builds: these roles' sets grant no read at all on `department`. The roles still declined `department_budgets` correctly, so 问数 lost nothing here.\n\nNot measured in this round: what else a role with no read on the department object cannot do, such as see the department on its own requisition or claim.\n\n## Where\n- The cause is not traced. The record says only that the sets grant no read. It does not say whether the build left the object out of the set or wrote `allowRead: false`.\n- `skills/objectstack-data/rules/security.md` § \"Field visibility and `viewAllFields`\" teaches hiding a field with a `fields` row. So this may be taught but not applied, or the builds may grant only the objects they think a role's own records need.\n\n## Business reason\nField-level security exists so that a role keeps the record and loses only the sensitive field. An app that hides a budget by removing the whole department object from requesters or employees breaks the screens and lookups that show the department. The card says only the budget is private.\n\n## Who acts\n- The `domain:skills` lane seat. Read one fresh scratch build of `requisition_to_receipt`, which needs no eval round (`run-scenarios --only requisition_to_receipt --modes scratch`), and find how the set drops `department`.\n- Then do one of the following:\n  - teach, near the field-visibility rule, \"hide the field with a `fields` row; keep the object read the role needs\";\n  - if the skills already say that and the build ignores it, say so here and close this card as B-only with the evidence.\n- If the lane rules that a role's read need is not implied by a question the role must decline, the change belongs to the scorer instead (`personaGrantNeeds`, `packages/qa/scenarios/src/score/scenario-tags.ts`, `domain:devx`). Say so here.\n\n## Acceptance notes\n- [ ] The cause is named: skill text, a missing line, or the scorer's need rule.\n- [ ] If the cause is skill text, the fix lands in `skills/objectstack-data`, and a scratch re-run of both cards passes the three checks.\n\n## Duplicate search\n- `department budget persona read`: 28 hits.\n  - #34887 has a scorer row on `department_budgets` as `buyer`, which is about the decline grade, not the grant.\n  - #34869, #36206 and #34996 are not this.\n- `\"persona-grant\" read`: 74 hits. Closed #33597 created the check. #36558 and #36206 are scorer cards, and neither has a row on a missing object read.\n- `build hides whole object instead of field persona`: 48 hits, none on this."

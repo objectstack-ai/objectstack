@@ -2,8 +2,8 @@
   "number": 39101,
   "kind": "issue",
   "title": "老软件包视图里的表单被新框架拒收：HotCRM 6.x/7.0 等已发布版本读不了（挡云端升级）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,9 +23,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T08:35:25Z",
-  "updated_at": "2026-12-02T14:22:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T15:03:28Z",
+  "closed_at": "2026-12-02T15:03:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 8,
   "locked": false,

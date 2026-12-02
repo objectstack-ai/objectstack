@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:data",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -21,7 +20,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T11:52:11Z",
-  "updated_at": "2026-12-02T13:00:51Z",
+  "updated_at": "2026-12-02T15:17:59Z",
   "closed_at": "2026-12-02T13:00:51Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",
@@ -29,7 +28,7 @@
     "type": "Bot"
   },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39127",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nPart of #39077 (follow-up of S1 #39080, PR #39100).\n\n## What fails\n`packages/plugins/plugin-security/src/comment-read-scope-semi-join.integration.test.ts`, the case \"no cap on the planned path: more than 1,000 matching parents…\" (added by #39100, 1e87dc17). It inserts 1,005 accounts on sqlite and runs both routes under the default 5,000 ms test timeout. In the merge group it timed out in both runs for PR #39113 (runs 46871252761 and 46871721865, job Test Core 10/12, where the whole plugin-security suite took about 720 s), and #39113 was dequeued. #39113 does not touch this path. Main's push CI does not show this file running in that shard, so main has not proven it either way.\n\n## Fix\nGive this one case a declared timeout that fits a loaded shard (for example 30 s as the third argument of `it`), or insert the rows in fewer statements if the insert is the slow part. Keep the 1,005-row count: the case exists to prove there is no 1,000-parent cap. Do not skip or weaken the assertions.\n\n## Done when\nThe case passes with the declared timeout locally, and a merge-group run that includes plugin-security goes green."

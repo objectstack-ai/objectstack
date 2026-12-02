@@ -2,8 +2,8 @@
   "number": 38930,
   "kind": "issue",
   "title": "docs(v19, upgrading): the 18 → 19 path cannot be followed from the docs alone — stale next.2 status, a false \"one major behind still runs\", and six missing upgrade steps and changes",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:build",
     "bug",
     "domain:docs",
-    "pm:dispatched",
     "priority:p1"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T13:24:51Z",
-  "updated_at": "2026-12-02T13:51:05Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T19:42:47Z",
+  "closed_at": "2026-12-02T19:37:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38930",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect in shipped documentation, each line measured against the running product · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:docs · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18.x user following the upgrade docs to 19, measured in two subjects · evidence: measured.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · B1 B3 B4 doc gaps\n\n## Business reason\n\n#38907 section B lists \"the 19 upgrade guide must be complete and correct when followed step by step\" as a GA line. Followed step by step on 2026-12-01, it was not: each item below is a point where the user has to leave the docs to get further, or where the docs say the opposite of what happens. The tool defects found in the same run are filed on their own cards (C2, C3, A1, B2); this card is the text.\n\n## What to fix (files at `ea6e312a`)\n\n`content/docs/releases/v19/index.mdx`:\n1. **Release status is stale.** Lines 7–14 say npm `next` is `19.0.0-next.2` (read 2026-11-29). npm `next` is `19.0.0-next.3`, the release this page ships in.\n2. **Bulk Change Owner is undocumented (B1).** On 19 every grid's selection bar shows Change Owner (in S1 under More, beside Delete; in S2's task list as a top-level action), from the feature changeset of #35403. Neither this page nor the bulk-action migration text mentions it. 18 users never saw it on these views.\n3. **The Studio address moved (B3).** `/_console/studio` on 18 is `/_console/studio/` plus the package name on 19; the old address redirects to Setup → Packages, and the header's \"Open … in Studio\" button is gone.\n4. **The `.custom` protocol-range warning has no remedy (B4).** After the upgrade, boot warns that the `.custom` package declares no protocol range. Nothing says whether to act or how.\n5. **The access-matrix step** from the B2 card, once that card rules where it lives: after the migration's `viewAllFields` edits, a project with a committed access matrix needs `os build --update-access-matrix`.\n\n`content/docs/upgrading.mdx`:\n\n6. **\"One major behind still runs\" is false on 19.** The callout at lines 20–26 and the list at lines 207–212 say metadata one major behind loads and runs with conversion notices. A 19 runtime refuses a `'^18'` manifest outright (`OS_PROTOCOL_INCOMPATIBLE`, registered `protocol-18-range-refused`); the v19 page (line 52) already says so. The general guide has to agree with it.\n7. **`os migrate apply` needs `--yes` when non-interactive.** The loop at lines 140–144 shows a bare `os migrate apply`. In a non-interactive shell it exits 1 with \"Confirmation required\"; `--yes` applied the plan (16 tables, 2 safe changes in S1).\n8. **The `edgesOut` note covers only one case.** Lines 118–120 tie `npm error Cannot read properties of null (reading 'edgesOut')` to running `npm install --save-dev` inside a pnpm project. A plain `npm install` of the standalone 18.6.0 showcase hit the same error; pnpm installed it. Say when npm 10 hits it and that pnpm is the way through.\n\n## Expected\n\nEach line above is corrected or added, and the page's \"compiled from the changesets, not walked\" note is revisited: walking it found C2, C3, B1 and B2.\n\n## Reader\n\nThe domain:docs lane dev editing `content/docs/releases/v19/index.mdx` and `content/docs/upgrading.mdx`. Each item names its file and line; item 5 waits for the B2 card. The upgrade skill's stale quickstart is a separate card in the skills lane, filed from the same record.\n\n## Dedupe\n\nSearches (open and closed):\n- `\"one major behind\"` → 4 hits, all closed, none on the guide's claim;\n- `v19 upgrade guide next.2` → 6 hits: #38300 (open, CHANGELOG entries, not the page), #38907;\n- `docs releases v19 index` → 13 hits, all closed (#37461, #37522, #37922, #38189 earlier recounts);\n- `\"Change Owner\" bulk` → 55 hits, the feature cards (#35402, #35403, #36395), no docs card;\n- `\"migrate apply\" \"--yes\" non-interactive` → 13 hits, closed CLI cards (#24949), none on this doc line;\n- `\".custom\" protocol range warning` → 119 hits; nearest #30326 (closed, no-range install skips the check).\n\nOpen docs cards #38851 and #38852 edit other pages. No open card covers these lines.\n\nRelated: #38907 (section B), #38300, #35403, #37401 (Studio packages view retirement)."
