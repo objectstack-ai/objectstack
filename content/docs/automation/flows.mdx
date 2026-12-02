@@ -1807,12 +1807,16 @@ run with a named error instead of keeping one pause and dropping the rest:
   branch pauses is no lost branch: the run parks as before.
 
 A fan-out still answers at the first branch that pauses, and that pause is
-stored at once, as before; nothing waits on the other branches. When one of
-them pauses too afterwards, or meets one of these errors or the region error,
-the run that had answered `paused` is failed then: its pause is withdrawn, its
-record turns `failed` with the error, and a parent flow waiting on it as a
-`subflow` fails with it. A pause the run had already resumed from by then is
-left alone, and the engine logs the lost branch at `error`.
+stored at once, as before; nothing waits on the other branches. At the first of
+them that pauses too afterwards, or meets one of these errors or the region
+error, the run that had answered `paused` is failed then, if it still waits at
+that same pause: the pause is withdrawn the way a resume takes it, the record
+turns `failed` with the error, and a parent flow waiting on it as a `subflow`
+fails with it. A run a decision has moved on by then, finished or parked again
+at another step, is left as it is, with its new pause and that pause's child
+run untouched; the engine logs the lost branch at `error` and cancels the child
+run it parked. This check runs in the engine's memory, so an engine restarted
+between the pause and the late branch leaves the run parked as before.
 
 Each child run a refused `subflow` or `map` started is cancelled, so nothing is
 left parked under the failed run. A request an `approval` opened before the run

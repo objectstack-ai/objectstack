@@ -612,7 +612,7 @@ export class RunFacet {
                     variables: variablesSnapshot,
                 }, context);
                 // [#38876] Stored first; a branch still running beside the
-                // pause is judged once it settles, never waited on here.
+                // pause is judged as it settles, never waited on here.
                 void this.watchLateBranches(runId, err);
                 return {
                     success: true,

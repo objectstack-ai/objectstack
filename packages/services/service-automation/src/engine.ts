@@ -197,7 +197,7 @@ import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root
 import { ConnectorInstances } from './connector-instances.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 import { regionSuspendingCall } from './subflow-region-guard.js';
-import { watchLateBranches } from './branch-suspension-refusal.js';
+import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
 // [#25222] The consumed-suspension restore's bodies: journaling a consumed
 // suspension, resolving its witnesses, and restoring, peeking at or inspecting
@@ -888,8 +888,16 @@ export class AutomationEngine implements IAutomationService {
     /**
      * Run ids currently mid-resume — an in-process idempotency guard so a
      * duplicate `resume(runId)` can't re-enter and double-run side effects.
+     * [#38876] A `Set` that can also be waited on: the late-branch watch
+     * (`late-branch-watch.ts`) takes this same gate, waiting its turn.
      */
-    private resuming = new Set<string>();
+    private resuming = new ResumeGate();
+    /**
+     * [#38876] Failed descendants handed to an ancestor whose own pause was
+     * not stored yet when the late-branch watch's ancestor walk read it; its
+     * store step takes the entry (`late-branch-watch.ts`).
+     */
+    private pendingAncestorFailures = new Map<string, PendingAncestorFailure>();
     /**
      * [#13909] Suspensions this process consumed on a resume that then failed
      * downstream — the hot half of {@link restoreConsumedSuspension}, mirrored
@@ -1226,24 +1234,47 @@ export class AutomationEngine implements IAutomationService {
      * just stored: when one of them later suspends too, or ends in a branch or
      * region refusal, the parked run cannot carry it and is failed where it
      * waited (claimed as a resume claims it, its ancestors failed, every
-     * child run the suspensions parked cancelled). Armed by the three places
-     * that store a pause, after they stored it, and never awaited, so it
-     * neither delays the pause nor waits on a branch that never settles.
+     * child run the suspensions parked cancelled), and a failed descendant
+     * left for this run by an ancestor walk that could not read its pause yet
+     * fails it too. Armed by the three places that store a pause, after they
+     * stored it, and never awaited, so it neither delays the pause nor waits
+     * on a branch that never settles; it never rejects: a fault in it is said
+     * at `error`.
      */
     private watchLateBranches(runId: string, signal: FlowSuspendSignal): Promise<void> {
-        // The body lives in ./branch-suspension-refusal.ts.
+        // The body lives in ./late-branch-watch.ts.
         const host: ThisParameterType<typeof watchLateBranches> = {
+            resuming: this.resuming,
+            pendingAncestorFailures: this.pendingAncestorFailures,
             loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
+            loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
             claimAdvance: (...a) => this.claimAdvance(...a),
             evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
             forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
+            failSuspendedRun: (...a) => this.failSuspendedRun(...a),
+            consumedSuspensions: this.consumedSuspensions,
             recordLog: (...a) => this.recordLog(...a),
-            failAncestors: (...a) => this.failAncestors(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
             logger: this.logger,
         };
-        return watchLateBranches.call(host, runId, signal);
+        const fault = (err: unknown): void => {
+            // #4632 verdict: DURABILITY, `error`: a run that had to be failed
+            // may still read paused, and a late child may still be parked.
+            this.logger.error(
+                `[automation] the late-branch watch of run '${runId}' (parked at node '${signal.nodeId}') failed, so a ` +
+                    `run that had to be failed may still read paused and a child run a late branch parked may still be ` +
+                    `parked. Cancel them with cancelRun(runId). The failure is in this record's meta.`,
+                undefined,
+                describeThrownForLog(err),
+            );
+        };
+        try {
+            return watchLateBranches.call(host, runId, signal).catch(fault);
+        } catch (err) {
+            fault(err);
+            return Promise.resolve();
+        }
     }
 
     /**

@@ -1,13 +1,9 @@
 import type { FlowEdgeParsed, FlowNodeParsed, FlowParsed } from '@objectstack/spec/automation';
 import type { DagTraversalHost } from './dag-traversal.js';
-import type { AutomationEngine, SuspendedRun } from './engine.js';
-import { waitOfPausedRun } from './engine-resume.js';
-import { buildRunTrigger } from './engine-run-trigger.js';
 import { isSuspendSignal, type FlowSuspendSignal } from './engine-signals.js';
 import { markGuardRefusal } from './guard-refusal.js';
 import { cancelParkedChild } from './parked-child-cancel.js';
 import { isRegionSuspensionRefusal } from './region-suspension-refusal.js';
-import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 
 /**
  * The "a branch's durable pause would drop another branch" refusal (#38876),
@@ -62,19 +58,24 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
  * its first rejection, as `Promise.all` did: when that is a suspension the run
  * parks and its continuation is stored exactly as before — the same moment,
  * the same step log ending at the node it parked on. The branches still
- * running are watched from there ({@link watchLateBranches}, armed by the
- * three places that store a pause): when one of them later suspends too, or
- * ends in this refusal or a region refusal, the PARKED run is failed after the
- * fact — its suspension claimed as a resume claims it, a `failed` record
- * written from its pause, its ancestors failed as a failed child fails them,
- * and every child run the suspensions parked cancelled. A run a decision has
- * already moved on is not touched; that is said at `error`, and the late
- * child is cancelled. A sibling that never settles keeps nothing waiting: the
- * run stays parked, as on base. A rejection collected before the node answers
- * decides at once: two suspensions, or a suspension beside one of these
- * refusals, fail the run before anything is stored. When the first rejection
- * is a failure the run fails as before, and a branch that suspends after it
- * has its child run cancelled, since nothing will resume it.
+ * running are watched from there (`late-branch-watch.ts`, armed by the three
+ * places that store a pause): at the FIRST of them that later suspends too,
+ * or ends in this refusal or a region refusal, the run is failed after the
+ * fact — but only while it still waits at the pause that was watched (same
+ * node, same correlation), claimed there as a resume claims it and inside the
+ * same in-process gate a resume takes; its `failed` record is written from
+ * that pause, its ancestors are failed as a failed child fails them, and every
+ * child run the suspensions parked is cancelled. A run a decision has already
+ * moved on — finished, or parked again elsewhere — is left as it is, its new
+ * pause and that pause's child untouched; that is said at `error`, and the
+ * late child is cancelled. A sibling that never settles holds nothing back and
+ * keeps nothing waiting. A rejection collected before the node answers decides
+ * at once: two suspensions, or a suspension beside one of these refusals, fail
+ * the run before anything is stored. When the first rejection is a failure the
+ * run fails as before, and a branch that suspends after it has its child run
+ * cancelled, since nothing will resume it. The watch lives in process memory:
+ * an engine restarted between the store write and the late settle keeps the
+ * old behaviour (the run stays parked, the late branch's work lost unsaid).
  *
  * Not changed: a sibling that FAILS (with anything but these refusals) after
  * another branch parked is dropped, as it always was — `Promise.all`'s
@@ -254,12 +255,20 @@ export function isPauseRefusal(err: unknown): boolean {
     return isBranchSuspensionRefusal(err) || isRegionSuspensionRefusal(err);
 }
 
+/**
+ * The rejections of one fan-out from some index on, AS THEY ARRIVE: a listener
+ * is handed the ones already in hand at once, then each later one the moment
+ * its branch rejects. Never "once every branch has settled": a sibling that
+ * never settles must not hold back what the others did.
+ */
+export type LateFeed = (listener: (err: unknown) => void) => void;
+
 /** The branches of one fan-out still running when its first suspension answered for it. */
-interface LateBranches {
+export interface LateBranches {
     readonly forkNodeId: string;
     readonly flow: FlowParsed;
-    /** Every rejection after the first, in arrival order, once every branch has settled. */
-    readonly rejections: Promise<readonly unknown[]>;
+    /** Every rejection after the first, each as it arrives. */
+    readonly feed: LateFeed;
 }
 
 /**
@@ -269,30 +278,29 @@ interface LateBranches {
  */
 const LATE_BRANCHES = new WeakMap<FlowSuspendSignal, LateBranches[]>();
 
-type CancelHost = Pick<DagTraversalHost, 'resolveSuspensionChainForCancel' | 'cancelRun' | 'logger'>;
+/** The fan-outs `signal` answered for with branches still running (empty for none). */
+export function lateBranchesOf(signal: FlowSuspendSignal): readonly LateBranches[] {
+    return LATE_BRANCHES.get(signal) ?? [];
+}
+
+export type CancelHost = Pick<DagTraversalHost, 'resolveSuspensionChainForCancel' | 'cancelRun' | 'logger'>;
 
 /**
  * The run failed (or is being failed) where `signal` would have parked it:
  * cancel the child run every suspension still to come from those fan-outs
- * parks, deepest first. Never awaited by the traversal; every failure inside
- * is logged by {@link cancelParkedChild}.
+ * parks, deepest first, as each arrives. Never awaited by the traversal; every
+ * failure inside is logged by {@link cancelParkedChild}.
  */
 export function drainLateBranches(host: CancelHost, signal: FlowSuspendSignal, reason: string): void {
-    for (const late of LATE_BRANCHES.get(signal) ?? []) cancelLateSuspensions(host, late.rejections, late.forkNodeId, reason);
+    for (const late of lateBranchesOf(signal)) cancelLateSuspensions(host, late.feed, late.forkNodeId, reason);
 }
 
-function cancelLateSuspensions(
-    host: CancelHost,
-    rejections: Promise<readonly unknown[]>,
-    forkNodeId: string,
-    reason: string,
-): void {
-    void rejections.then(async (late) => {
-        for (const err of late) {
-            if (!isSuspendSignal(err)) continue;
-            await cancelParkedChild(host, err, `on a branch of node '${forkNodeId}' after the run had failed`, reason);
-            drainLateBranches(host, err, reason);
-        }
+/** Cancel the child run of each suspension `feed` delivers, the moment it arrives. */
+export function cancelLateSuspensions(host: CancelHost, feed: LateFeed, forkNodeId: string, reason: string): void {
+    feed((err) => {
+        if (!isSuspendSignal(err)) return;
+        void cancelParkedChild(host, err, `on a branch of node '${forkNodeId}' after the run had failed`, reason)
+            .then(() => drainLateBranches(host, err, reason));
     });
 }
 
@@ -305,8 +313,9 @@ function cancelLateSuspensions(
  *
  *  - first a suspension, and nothing else collected yet: it is thrown, the
  *    run parks as before, and the branches still running are recorded on the
- *    signal for {@link watchLateBranches}, which fails the parked run if one
- *    of them later suspends or ends in a pause refusal;
+ *    signal for `watchLateBranches` (`late-branch-watch.ts`), which fails the
+ *    parked run at the first of them that later suspends or ends in a pause
+ *    refusal;
  *  - first a suspension, and before this frame resumed a second suspension or
  *    a pause refusal already arrived: the concurrent refusal (or that
  *    refusal) is thrown at once, nothing is stored, and the children parked
@@ -321,31 +330,40 @@ export async function runConcurrentBranches(
     branches: ReadonlyArray<Promise<void>>,
 ): Promise<void> {
     const rejections: unknown[] = [];
+    const listeners: Array<(err: unknown) => void> = [];
     let remaining = branches.length;
     let wake: () => void = () => {};
-    let allSettled: () => void = () => {};
-    const settled = new Promise<void>((resolve) => { allSettled = resolve; });
     const changed = (): Promise<void> => new Promise<void>((resolve) => { wake = resolve; });
     const settle = (): void => {
         remaining--;
-        if (remaining === 0) allSettled();
         wake();
     };
     for (const run of branches) {
-        run.then(settle, (err: unknown) => { rejections.push(err); settle(); });
+        run.then(settle, (err: unknown) => {
+            rejections.push(err);
+            for (const listener of listeners) listener(err);
+            settle();
+        });
     }
-    if (branches.length === 0) allSettled();
+    /** The rejections from index `from` on: those in hand now, then each as it arrives. */
+    const feedFrom = (from: number): LateFeed => (listener) => {
+        for (const err of rejections.slice(from)) listener(err);
+        listeners.push(listener);
+    };
     while (remaining > 0 && rejections.length === 0) await changed();
     if (rejections.length === 0) return;
     const first = rejections[0];
     const collected = rejections.slice(1);
-    const rest = settled.then(() => rejections.slice(1 + collected.length));
+    const rest = feedFrom(1 + collected.length);
     const reason = (message: string) => `the run that started it failed at a branch that could not carry the pause: ${message}`;
     if (!isSuspendSignal(first)) {
         // A failure answers for the node, as before; a suspension already
         // collected or still to come beside it parks a child nobody resumes.
         const message = first instanceof Error ? first.message : String(first);
-        cancelLateSuspensions(host, settled.then(() => rejections.slice(1)), node.id, reason(message));
+        cancelLateSuspensions(
+            host, feedFrom(1), node.id,
+            `another branch of node '${node.id}' failed first, so nothing will resume the pause this run parked on: ${message}`,
+        );
         throw first;
     }
     const collectedSignals = collected.filter(isSuspendSignal);
@@ -361,9 +379,9 @@ export async function runConcurrentBranches(
         throw collectedRefusal;
     }
     // Nothing collected but the suspension: the run parks on it now, and the
-    // branches still running are judged once they settle.
+    // branches still running are judged as they settle.
     const late = LATE_BRANCHES.get(first) ?? [];
-    late.push({ forkNodeId: node.id, flow, rejections: settled.then(() => rejections.slice(1)) });
+    late.push({ forkNodeId: node.id, flow, feed: feedFrom(1) });
     LATE_BRANCHES.set(first, late);
     throw first;
 }
@@ -374,7 +392,7 @@ async function refuseConcurrent(
     node: FlowNodeParsed,
     flow: FlowParsed,
     signals: readonly FlowSuspendSignal[],
-    rest: Promise<readonly unknown[]>,
+    rest: LateFeed,
 ): Promise<FlowBranchSuspensionRefusalError> {
     const refusal = await refuse(host, signals, new FlowBranchSuspensionRefusalError({
         shape: 'concurrent',
@@ -386,130 +404,14 @@ async function refuseConcurrent(
     return refusal;
 }
 
-/** What {@link watchLateBranches} reads and writes: the claim a resume takes, the failed record, the ancestor walk. */
-export interface LateBranchHost extends CancelHost {
-    readonly loadSuspendedRunStrict: AutomationEngine['loadSuspendedRunStrict'];
-    readonly claimAdvance: AutomationEngine['claimAdvance'];
-    readonly evictConsumedSuspension: AutomationEngine['evictConsumedSuspension'];
-    readonly forgetSuspendedRun: AutomationEngine['forgetSuspendedRun'];
-    readonly recordLog: AutomationEngine['recordLog'];
-    readonly failAncestors: AutomationEngine['failAncestors'];
-}
-
-/**
- * The body of `AutomationEngine.watchLateBranches`, armed by every place that
- * stores a pause (`execute`, a retry attempt, a resume that parks again) right
- * after it has stored it — so it never delays the pause, and a sibling that
- * never settles leaves the run parked as base did.
- *
- * When a branch that was still running behind `signal` later suspends, or
- * ends in a pause refusal (a branch or region refusal raised inside it), the
- * parked run `runId` cannot carry it, and is failed:
- *
- *  1. the suspension is CLAIMED as a resume claims it; a run a decision has
- *     already moved on (`lost`, or no row) is not touched, and an `error`
- *     says the late branch's work was not carried; an unreadable store says
- *     so at `error` too;
- *  2. a `failed` record is written from the stored pause (its step log ends
- *     at the node it parked on, as a run failed where it waited does), with
- *     the concurrent refusal — or the late refusal — as its error, and the
- *     run's ancestors are failed as a failed child run fails them;
- *  3. every child run the suspensions parked, the stored one's included, is
- *     cancelled.
- *
- * #4632 verdict: the caller was answered `paused` and the run is now
- * `failed`, so the answer it holds is stale: said once at `error`, naming the
- * run and the refusal.
- */
-export async function watchLateBranches(this: LateBranchHost, runId: string, signal: FlowSuspendSignal): Promise<void> {
-    const entries = LATE_BRANCHES.get(signal);
-    if (!entries || entries.length === 0) return;
-    const settled = await Promise.all(entries.map(async (e) => ({ entry: e, late: await e.rejections })));
-    const lateSignals: Array<{ entry: LateBranches; signal: FlowSuspendSignal }> = [];
-    let lateRefusal: Error | undefined;
-    for (const { entry, late } of settled) {
-        for (const err of late) {
-            if (isSuspendSignal(err)) lateSignals.push({ entry, signal: err });
-            else if (lateRefusal === undefined && isPauseRefusal(err)) lateRefusal = err as Error;
-        }
-    }
-    if (lateSignals.length === 0 && lateRefusal === undefined) return;
-    const message = lateSignals.length > 0
-        ? new FlowBranchSuspensionRefusalError({
-            shape: 'concurrent',
-            forkNodeId: lateSignals[0].entry.forkNodeId,
-            suspended: [signal, ...lateSignals.map((l) => l.signal)].map((s) => suspendedNodeOf(lateSignals[0].entry.flow, s)),
-            untakenEdges: [],
-        }).message
-        : (lateRefusal as Error).message;
-    const reason = `the run that started it failed at a branch that could not carry the pause: ${message}`;
-    const failed = await failParkedRun(this, runId, message);
-    if (failed) {
-        await cancelParkedChild(this, signal, `on a branch of the run '${runId}'`, reason);
-    }
-    for (const { entry, signal: late } of lateSignals) {
-        await cancelParkedChild(this, late, `on a branch of node '${entry.forkNodeId}'`, reason);
-        drainLateBranches(this, late, reason);
-    }
-    this.logger.error(
-        failed
-            ? `[automation] run '${runId}' was answered 'paused' at node '${signal.nodeId}', and a branch still running beside ` +
-                `it then could not carry its own pause, so the run is now FAILED: ${message}`
-            : `[automation] run '${runId}' parked at node '${signal.nodeId}', and a branch still running beside it then could ` +
-                `not carry its own pause, but the run had already moved on from that pause (a decision resumed it), so ` +
-                `nothing was failed and that branch's work is lost; its child run was cancelled: ${message}`,
-    );
-}
-
-/** Claim the stored pause of `runId` and fail the run where it waited; `false` when there is no pause left to fail. */
-async function failParkedRun(host: LateBranchHost, runId: string, error: string): Promise<boolean> {
-    let run: SuspendedRun | null;
-    try {
-        run = await host.loadSuspendedRunStrict(runId);
-    } catch (err) {
-        // #4632 verdict: DURABILITY, `error`: the run may still read paused
-        // over a branch it can never carry.
-        host.logger.error(
-            `[automation] run '${runId}' had to be failed because a branch beside its pause could not carry its own, ` +
-                `but the suspended-run store could not be read, so the run may still read paused. Once the store ` +
-                `answers, cancel it with cancelRun('${runId}'). The read failure is in this record's meta.`,
-            undefined,
-            describeThrownForLog(err),
-        );
-        return false;
-    }
-    if (!run) return false;
-    const claim = await host.claimAdvance(run);
-    if (claim.kind === 'lost') {
-        host.evictConsumedSuspension(runId);
-        return false;
-    }
-    if (claim.kind === 'unavailable') {
-        host.logger.error(
-            `[automation] run '${runId}' had to be failed because a branch beside its pause could not carry its own, ` +
-                `but the suspended-run store did not answer the claim, so whether the pause was consumed is unknown ` +
-                `and the run may still read paused. Once the store answers, cancel it with cancelRun('${runId}'): ` +
-                `${claim.message}`,
-        );
-        return false;
-    }
-    await host.forgetSuspendedRun(run, 'failed', claim.kind === 'claimed');
-    const durationMs = Date.now() - run.startTime;
-    host.recordLog({
-        id: run.runId,
-        flowName: run.flowName,
-        flowVersion: run.flowVersion,
-        status: 'failed',
-        startedAt: run.startedAt,
-        completedAt: new Date().toISOString(),
-        durationMs,
-        waitMs: waitOfPausedRun(run, durationMs),
-        trigger: buildRunTrigger(run.context),
-        steps: run.steps,
-        error,
-    }, run.context);
-    await host.failAncestors(run.context, error);
-    return true;
+/** The concurrent refusal's sentence for the watched pause and the branch that suspended after it. */
+export function lateConcurrentRefusalMessage(entry: LateBranches, watched: FlowSuspendSignal, late: FlowSuspendSignal): string {
+    return new FlowBranchSuspensionRefusalError({
+        shape: 'concurrent',
+        forkNodeId: entry.forkNodeId,
+        suspended: [watched, late].map((s) => suspendedNodeOf(entry.flow, s)),
+        untakenEdges: [],
+    }).message;
 }
 
 /**

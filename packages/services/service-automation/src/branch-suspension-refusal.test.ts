@@ -33,12 +33,12 @@ import { FlowBranchSuspensionRefusalError, isBranchSuspensionRefusal } from './b
 import { isGuardRefusal } from './guard-refusal.js';
 import { withLoaderSetFromPull } from './loader-set.test-support.js';
 
-function rig() {
+function rig<S extends InMemorySuspendedRunStore = InMemorySuspendedRunStore>(options: { store?: S | null } = {}) {
     const logger: any = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
     logger.child = () => logger;
     const engine = withLoaderSetFromPull(new AutomationEngine(logger));
-    const store = new InMemorySuspendedRunStore();
-    engine.setSuspendedRunStore(store);
+    const store = (options.store === undefined ? new InMemorySuspendedRunStore() : options.store) as S;
+    if (store) engine.setSuspendedRunStore(store);
     const ctx = { logger, getService: () => undefined } as any;
     for (const register of [
         registerSubflowNode, registerMapNode, registerLoopNode, registerParallelNode,
@@ -66,7 +66,30 @@ function rig() {
             return { success: true };
         },
     } as any);
-    return { engine, logger, store, release };
+    // `gate` waits until the test opens the gate its `config.key` names: it puts
+    // a decision, a store write or a second late branch inside a window.
+    const gates = new Map<string, { open: Promise<void>; release: () => void }>();
+    const gateOf = (key: string) => {
+        let gate = gates.get(key);
+        if (!gate) {
+            let release!: () => void;
+            const open = new Promise<void>((r) => { release = r; });
+            gate = { open, release };
+            gates.set(key, gate);
+        }
+        return gate;
+    };
+    engine.registerNodeExecutor({
+        type: 'gate',
+        descriptor: defineActionDescriptor({ type: 'gate', version: '1.0.0', name: 'Gate' }),
+        async execute(n: { config?: { key?: string } }) {
+            await gateOf(String(n.config?.key)).open;
+            return { success: true };
+        },
+    } as any);
+    const open = (key: string) => gateOf(key).release();
+    const errorLines = (): string[] => logger.error.mock.calls.map((c: unknown[]) => String(c[0]));
+    return { engine, logger, store, release, open, errorLines };
 }
 
 type Node = Record<string, unknown>;
@@ -341,5 +364,275 @@ describe('[#38876] the branch refusal on the engine', () => {
         expect(run?.status, 'nothing fails it afterwards').toBe('paused');
         expect(run?.steps.filter((s) => s.status === 'success').map((s) => s.nodeId), 'both branches ran')
             .toEqual(expect.arrayContaining(['s_sync', 'sub_a']));
+    });
+});
+
+/** Poll `probe` until it answers truthy (3 s at most); answers its last value. */
+async function until<T>(probe: () => T | Promise<T>): Promise<T> {
+    let value = await probe();
+    for (let i = 0; i < 300 && !value; i++) {
+        await tick();
+        value = await probe();
+    }
+    return value;
+}
+
+/** A gate in front of the late branch: `late` → `x1`, whose true edge enters `sub` (child parks) before a true edge to `s_sync`. */
+const LATE_SEQUENTIAL = { nodes: [node('late', 'gate', { key: 'late' }), node('x1'), call('sub'), node('s_sync'), end('ok'), end('synced')], edges: [
+    edge('l0', 'start', 'late'), edge('l1', 'late', 'x1'),
+    edge('c1', 'x1', 'sub', { condition: 'true' }), edge('c2', 'x1', 's_sync', { condition: 'true' }),
+    edge('c3', 'sub', 'ok'), edge('c4', 's_sync', 'synced'),
+] };
+/** A gate in front of a call whose child parks: the late branch SUSPENDS. */
+const lateCall = (id: string, key = id) => ({ nodes: [node(`g_${id}`, 'gate', { key }), call(id), end(`${id}_done`)], edges: [
+    edge(`g0_${id}`, 'start', `g_${id}`), edge(`g1_${id}`, `g_${id}`, id), edge(`g2_${id}`, id, `${id}_done`),
+] });
+
+/**
+ * `start` fans out to `outer_hold` (a wait) and to `late`. What follows the
+ * outer wait is `then`: nothing (the run ends on its decision), a second wait,
+ * or a call whose child parks.
+ */
+const besideLate = (name: string, late: { nodes: Node[]; edges: Array<Record<string, unknown>> }, then: 'end' | 'wait' | 'call' | 'gate' = 'end') => {
+    const second = then === 'wait' ? [WAIT('hold2')] : then === 'call' ? [call('hold2')] : then === 'gate' ? [node('hold2', 'gate', { key: 'resume' })] : [];
+    return flow(name, [START, WAIT('outer_hold'), ...second, end('outer_done'), ...late.nodes], [
+        edge('o1', 'start', 'outer_hold'),
+        ...(second.length > 0 ? [edge('o2', 'outer_hold', 'hold2'), edge('o3', 'hold2', 'outer_done')] : [edge('o2', 'outer_hold', 'outer_done')]),
+        ...late.edges,
+    ]);
+};
+
+describe('[#38876] the late failure binds to the pause it watched (race arms, pinned with gates)', () => {
+    const LEFT = 'had already left that pause';
+
+    it.each(['wait', 'call'] as const)('RE-PARK on a %s: a decision moved the run to its next pause before the late refusal; the run stays parked there, intact, and completes', async (then) => {
+        const { engine, store, open, errorLines } = rig();
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate(`deal_repark_${then}`, LATE_SEQUENTIAL, then);
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        expect(await engine.resume(answer.runId, {} as any), 'the decision on the outer wait').toMatchObject({ success: true, status: 'paused' });
+        const reparked = await store.load(answer.runId);
+        expect(reparked?.nodeId).toBe('hold2');
+        const secondChild = then === 'call' ? reparked?.correlation?.slice('subflow:'.length) : undefined;
+        open('late');
+        expect(await until(() => errorLines().some((m) => m.includes(LEFT))), 'the late refusal was judged and said').toBe(true);
+        expect((await store.load(answer.runId))?.nodeId, 'left parked at its new pause').toBe('hold2');
+        expect((await engine.getRun(answer.runId))?.status).toBe('paused');
+        if (secondChild !== undefined) expect(await store.load(secondChild), 'the child its new pause parked is untouched').not.toBeNull();
+        expect(errorLines().some((m) => m.includes('is now FAILED')), 'nothing was failed').toBe(false);
+        expect(await engine.resume(answer.runId, {} as any), 'its next decision ends it').toMatchObject({ success: true });
+        expect((await engine.getRun(answer.runId))?.status).toBe('completed');
+    });
+
+    it('RESUME WINS: the run completes on its decision before the late branch suspends; it stays completed and the late child is cancelled', async () => {
+        const { engine, open, errorLines } = rig();
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate('deal_resume_wins', lateCall('sub_late'));
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        expect(await engine.resume(answer.runId, {} as any)).toMatchObject({ success: true });
+        expect((await engine.getRun(answer.runId))?.status).toBe('completed');
+        open('sub_late');
+        expect(await until(() => errorLines().some((m) => m.includes(LEFT) && m.includes('the child run that branch parked was cancelled')))).toBe(true);
+        expect((await engine.getRun(answer.runId))?.status).toBe('completed');
+        expect(await parkedAfterSettling(engine), 'the late child is not left parked').toEqual([]);
+    });
+
+    it('TWO late branches: the first fails the run, the second\'s child is cancelled as it parks; one failed record, one line', async () => {
+        const { engine, open, errorLines } = rig();
+        engine.registerFlow(HOLD.name, HOLD);
+        const a = lateCall('sub_a'), b = lateCall('sub_b');
+        const shape = besideLate('deal_two_late', { nodes: [...a.nodes, ...b.nodes], edges: [...a.edges, ...b.edges] });
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        open('sub_a');
+        const run = await settled(engine, answer);
+        expect(run.status).toBe('failed');
+        expect(run.error).toContain("node 'outer_hold', node 'sub_a' (sub-flow 'deal_hold')");
+        open('sub_b');
+        expect(await parkedAfterSettling(engine), 'both late children are cancelled').toEqual([]);
+        expect(errorLines().filter((m) => m.includes('is now FAILED')), 'said once').toHaveLength(1);
+        expect((await engine.getRun(answer.runId))?.status).toBe('failed');
+    });
+
+    it('the FIRST late suspension acts: a sibling that never settles does not hold the failure back', async () => {
+        const { engine, open, release } = rig();
+        engine.registerFlow(HOLD.name, HOLD);
+        const a = lateCall('sub_a');
+        const shape = besideLate('deal_first_acts', {
+            nodes: [...a.nodes, node('stall', 'stuck'), end('s_done')],
+            edges: [...a.edges, edge('s0', 'start', 'stall'), edge('s1', 'stall', 's_done')],
+        });
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        open('sub_a');
+        const run = await settled(engine, answer);
+        expect(run.status, 'failed while `stall` is still running').toBe('failed');
+        expect(await parkedAfterSettling(engine)).toEqual([]);
+        release();
+    });
+
+    it('NO STORE (no claim to take): while a resume of the run holds the in-process gate the watch waits; let go at the same pause, it fails the run', async () => {
+        const { engine, open, errorLines } = rig({ store: null });
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate('deal_no_store_gate', lateCall('sub_late'));
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        const gate = (engine as any).resuming as Set<string>;
+        gate.add(answer.runId); // what `resume` holds from its first line to its last
+        open('sub_late');
+        await tick(80);
+        expect((await engine.getRun(answer.runId))?.status, 'the watch did not act inside the gate').toBe('paused');
+        expect(errorLines().some((m) => m.includes('is now FAILED'))).toBe(false);
+        gate.delete(answer.runId); // that resume was refused before it consumed anything
+        const run = await settled(engine, answer);
+        expect(run.status, 'then it judged the pause it watched, still in place').toBe('failed');
+        expect(await engine.hasSuspendedRun(answer.runId)).toBe(false);
+    });
+
+    it('NO STORE: a resume in flight when the late branch suspends finishes the run, and the watch leaves it alone', async () => {
+        const { engine, open, errorLines } = rig({ store: null });
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate('deal_no_store', lateCall('sub_late'), 'gate');
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        const resumed = engine.resume(answer.runId, {} as any); // runs into `hold2`, a gate: the resume is in flight
+        await tick(20);
+        open('sub_late'); // the late branch suspends while the resume holds the run
+        await tick(50);
+        expect(errorLines().some((m) => m.includes('is now FAILED')), 'the watch did not act inside the resume').toBe(false);
+        open('resume');
+        expect(await resumed).toMatchObject({ success: true });
+        expect(await until(() => errorLines().some((m) => m.includes(LEFT)))).toBe(true);
+        expect((await engine.getRun(answer.runId))?.status).toBe('completed');
+        expect(errorLines().some((m) => m.includes('is now FAILED')), 'never failed').toBe(false);
+    });
+});
+
+/** Delays a store's round trips: `save` for the runs `slowSave` picks, every `load` by `loadMs`. */
+class LatentStore extends InMemorySuspendedRunStore {
+    onSaveStart: (run: { runId: string; flowName: string }) => void = () => {};
+    constructor(private readonly delays: { save: (flowName: string) => number; load: () => number }) {
+        super();
+    }
+    override async save(run: Parameters<InMemorySuspendedRunStore['save']>[0]): Promise<void> {
+        this.onSaveStart(run);
+        await new Promise((r) => setTimeout(r, this.delays.save(run.flowName)));
+        return super.save(run);
+    }
+    override async load(runId: string) {
+        await new Promise((r) => setTimeout(r, this.delays.load()));
+        return super.load(runId);
+    }
+}
+
+describe('[#38876] a parent whose own pause is not stored yet when the late failure reaches it', () => {
+    const CHILD = besideLate('deal_late_child', LATE_SEQUENTIAL);
+    const callerOf = (name: string, callee: string) => flow(name, [START, call('run_child', callee), end('done')], [
+        edge('p1', 'start', 'run_child'), edge('p2', 'run_child', 'done'),
+    ]);
+
+    it.each([
+        ['the parent', ['deal_late_parent'], 'deal_late_parent'],
+        ['the grandparent (the walk fails the parent, the grandparent fails itself)', ['deal_late_mid', 'deal_late_top'], 'deal_late_top'],
+    ] as const)('save 60 ms, read 2 ms, the late refusal released as %s starts saving: every ancestor ends failed, nothing parked', async (_who, chain, slow) => {
+        const store = new LatentStore({ save: (flowName) => (flowName === slow ? 60 : 0), load: () => 2 });
+        const { engine, open } = rig({ store });
+        engine.registerFlow(HOLD.name, HOLD);
+        engine.registerFlow(CHILD.name, CHILD);
+        let callee = CHILD.name;
+        for (const name of chain) {
+            engine.registerFlow(name, callerOf(name, callee));
+            callee = name;
+        }
+        store.onSaveStart = (run) => { if (run.flowName === slow) open('late'); };
+        const answer: any = await engine.execute(slow, {} as any);
+        expect(answer.status, 'the whole chain parked first').toBe('paused');
+        const run = await settled(engine, answer);
+        expect(run.status).toBe('failed');
+        expect(run.error).toContain('subflow descendant failed: durable pause before a later branch');
+        expect(await parkedAfterSettling(engine), 'no ancestor left parked on a failed child').toEqual([]);
+    });
+
+    it('ObjectStore-shaped latency (save = two round trips, load = one, each 1-6 ms), 40 trials: no parent is left parked', async () => {
+        let seed = 38876;
+        const roundTrip = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return 1 + (seed % 6); };
+        const SHORT = besideLate('deal_short_child', {
+            nodes: [node('x1'), call('sub'), node('s_sync'), end('ok'), end('synced')],
+            edges: [
+                edge('l0', 'start', 'x1'),
+                edge('c1', 'x1', 'sub', { condition: 'true' }), edge('c2', 'x1', 's_sync', { condition: 'true' }),
+                edge('c3', 'sub', 'ok'), edge('c4', 's_sync', 'synced'),
+            ],
+        });
+        const stranded: string[] = [];
+        for (let trial = 0; trial < 40; trial++) {
+            const store = new LatentStore({ save: () => roundTrip() + roundTrip(), load: roundTrip });
+            const { engine } = rig({ store });
+            engine.registerFlow(HOLD.name, HOLD);
+            engine.registerFlow(SHORT.name, SHORT);
+            engine.registerFlow('deal_short_parent', callerOf('deal_short_parent', SHORT.name));
+            const run = await settled(engine, await engine.execute('deal_short_parent', {} as any));
+            if (run.status !== 'failed' || (await parkedAfterSettling(engine)).length > 0) stranded.push(`trial ${trial}: ${run.status}`);
+        }
+        expect(stranded).toEqual([]);
+    }, 30_000);
+});
+
+describe('[#38876] the watch says what happened, and nothing it does escapes it', () => {
+    it('a history sink whose terminal write throws: the run is still failed, the late child cancelled, the write failure said', async () => {
+        class ThrowingSink extends InMemorySuspendedRunStore {
+            override recordTerminal(record: Parameters<InMemorySuspendedRunStore['recordTerminal']>[0]): Promise<void> {
+                if (record.status === 'failed') throw new Error('history sink down');
+                return super.recordTerminal(record);
+            }
+        }
+        const { engine, open, errorLines } = rig({ store: new ThrowingSink() });
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate('deal_sink_throws', lateCall('sub_late'));
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        open('sub_late');
+        expect(await until(() => errorLines().some((m) => m.includes('is now FAILED')))).toBe(true);
+        expect(errorLines().some((m) => m.includes("recording its terminal 'failed' history threw"))).toBe(true);
+        expect(await engine.hasSuspendedRun(answer.runId), 'the pause is consumed').toBe(false);
+        expect(await parkedAfterSettling(engine), 'the late child is cancelled').toEqual([]);
+    });
+
+    it.each(['load', 'claim'] as const)('a store whose %s fails after the pause: the line says the run may still read paused, never that a decision moved it', async (fault) => {
+        class FaultyStore extends InMemorySuspendedRunStore {
+            failing = false;
+            override async load(runId: string) {
+                if (this.failing && fault === 'load') throw new Error('store down');
+                return super.load(runId);
+            }
+            override async claimSuspension(...a: Parameters<InMemorySuspendedRunStore['claimSuspension']>) {
+                if (this.failing && fault === 'claim') throw new Error('store down');
+                return super.claimSuspension(...a);
+            }
+        }
+        const store = new FaultyStore();
+        const { engine, open, errorLines } = rig({ store });
+        engine.registerFlow(HOLD.name, HOLD);
+        const shape = besideLate(`deal_store_${fault}`, LATE_SEQUENTIAL);
+        engine.registerFlow(shape.name, shape);
+        const answer: any = await engine.execute(shape.name, {} as any);
+        expect(answer.status).toBe('paused');
+        store.failing = true;
+        open('late');
+        const said = fault === 'load' ? 'the suspended-run store could not be read' : 'did not answer the claim';
+        expect(await until(() => errorLines().some((m) => m.includes(`run '${answer.runId}' had to be failed`) && m.includes(said)))).toBe(true);
+        await tick(50);
+        expect(errorLines().some((m) => m.includes(`run '${answer.runId}' parked at node`)), 'no line says a decision moved it').toBe(false);
+        expect(errorLines().some((m) => m.includes('is now FAILED'))).toBe(false);
+        store.failing = false;
+        expect((await store.load(answer.runId))?.nodeId, 'still parked where it was').toBe('outer_hold');
     });
 });
