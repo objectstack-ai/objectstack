@@ -554,7 +554,7 @@ describe('@objectstack/platform-objects', () => {
       for (const item of SETUP_APP.navigation ?? []) {
         for (const old of (item as { renamedFrom?: string[] }).renamedFrom ?? []) {
           expect(owner.has(old)).toBe(false);
-          owner.set(old, item.id);
+          owner.set(old, String(item.id));
         }
       }
       expect(Object.fromEntries(owner)).toEqual({
