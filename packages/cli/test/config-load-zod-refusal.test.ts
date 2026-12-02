@@ -28,6 +28,10 @@ import Validate from '../src/commands/validate';
 import { BUNDLE_REQUIRE_EXTERNALS, loadConfig } from '../src/utils/config';
 import { configLoadRefusal } from '../src/utils/config-load-refusal';
 import { linkSpec } from './helpers/define-stack-fixture.js';
+// Paid at collection, not inside a clocked case: `compile` reaches these through dynamic imports.
+import '@objectstack/objectql/core';
+import '@objectstack/plugin-security';
+import '@objectstack/runtime';
 
 const CLI_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..');
 
