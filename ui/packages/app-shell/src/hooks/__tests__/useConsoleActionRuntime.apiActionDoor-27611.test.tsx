@@ -373,11 +373,13 @@ describe('objectstack#38894 — a file answer is saved as a download, a JSON ans
     created = [];
     revoked = [];
     clicked = [];
-    (URL as any).createObjectURL = vi.fn((blob: Blob) => {
-      created.push(blob);
-      return `blob:test/${created.length}`;
+    Object.assign(URL, {
+      createObjectURL: vi.fn((blob: Blob) => {
+        created.push(blob);
+        return `blob:test/${created.length}`;
+      }),
+      revokeObjectURL: vi.fn((url: string) => { revoked.push(url); }),
     });
-    (URL as any).revokeObjectURL = vi.fn((url: string) => { revoked.push(url); });
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
       clicked.push({ href: this.getAttribute('href') ?? '', download: this.download });
     });

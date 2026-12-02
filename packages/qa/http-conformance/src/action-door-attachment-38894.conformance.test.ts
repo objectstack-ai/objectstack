@@ -26,7 +26,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { LiteKernel } from '@objectstack/core';
+import { LiteKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
@@ -139,12 +139,12 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
     } as any);
     kernel.use(new HonoServerPlugin({ port: 0 }));
     if (shape === 'self-hosted') kernel.use(createDispatcherPlugin({ prefix: API, securityHeaders: false }));
-    kernel.use({
+    const target: Plugin = {
         name: 'com.test.c38894-target',
         version: '0.0.0',
         init: () => undefined,
-        start: (c: any) => {
-            const server = c.getService('http.server') as IHttpServer;
+        start: (c: PluginContext) => {
+            const server = c.getService<IHttpServer>('http.server');
             server.post(`${API}/c38894/file`, async (_req, res) => {
                 calls++;
                 res.status(200);
@@ -152,15 +152,16 @@ async function boot(shape: 'self-hosted' | 'catch-all'): Promise<Door> {
                 res.header('Content-Disposition', DISPOSITION);
                 res.header('Cache-Control', 'no-store');
                 res.header('X-Content-Type-Options', 'nosniff');
-                await (res as any).send(PDF);
+                await res.send(PDF);
             });
             server.post(`${API}/c38894/csv`, async (_req, res) => {
                 calls++;
                 res.status(200);
-                await (res as any).send('id,name\n1,ada\n');
+                await res.send('id,name\n1,ada\n');
             });
         },
-    } as any);
+    };
+    kernel.use(target);
     await kernel.bootstrap();
 
     const ql = kernel.getService<ObjectQL>('objectql');

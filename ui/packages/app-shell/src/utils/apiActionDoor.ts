@@ -272,7 +272,7 @@ export async function saveAttachmentAnswer(res: AttachmentReadable): Promise<Sav
 export async function sendApiActionThroughDoor(input: ApiActionDoorInput): Promise<ApiActionDoorExchange> {
   let answered: { res: { ok: boolean; status: number }; json: unknown; download?: SavedAttachment } | undefined;
   const keepAnswer: ServerActionFetch = async (url, init) => {
-    const res: AttachmentReadable & { json(): Promise<any> } = await input.fetch(url, init);
+    const res: AttachmentReadable & { json(): Promise<unknown> } = await input.fetch(url, init);
     // A relayed file is saved and reads as a success with no data: its body
     // is bytes, never handed to the JSON reader.
     if (isDoorFileAnswer(res)) {
