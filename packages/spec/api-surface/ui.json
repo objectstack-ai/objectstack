@@ -573,6 +573,7 @@
     "chartAggregateValueKey (function)",
     "checkAiChatNavParams (function)",
     "checkAppLandingItems (function)",
+    "checkAppNavGroupRenamedFrom (function)",
     "checkAppSingleAiChatEntry (function)",
     "checkDashboardReservedDateRangeGlobalFilters (function)",
     "checkDashboardWidgetChartMeasureArity (function)",

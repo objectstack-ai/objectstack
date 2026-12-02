@@ -377,7 +377,9 @@ const SITES = [
     // and was attached by objectstack#28450 with the console's landing redirect: a landing `item`
     // must name an openable entry of the app's own navigation, and its `visible` reads no `data`.
     // `checkAppSingleAiChatEntry` joined with the `ai:chat` navigation entry: at most one per app.
-    attached: ['checkAppLandingItems', 'checkAppSingleAiChatEntry'],
+    // `checkAppNavGroupRenamedFrom` joined with a navigation group's `renamedFrom` (objectstack#39053):
+    // it reads only `navigation` / `areas[].navigation` ids, types and `renamedFrom`, which this node carries.
+    attached: ['checkAppLandingItems', 'checkAppSingleAiChatEntry', 'checkAppNavGroupRenamedFrom'],
     notAttachable: [],
   },
   {

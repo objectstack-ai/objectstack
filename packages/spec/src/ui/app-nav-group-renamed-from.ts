@@ -10,8 +10,10 @@
  * read by the registry's fold and by `os build` / `os validate` alike). The
  * key and its grammar follow the field and position precedents
  * (`data/field.zod.ts`, `identity/position.zod.ts`); this module carries the
- * rules that make each entry honest. Its own module, and not re-exported from
- * `ui/index.ts`: the public surface is the key itself.
+ * rules that make each entry honest. Its own module, re-exported from
+ * `ui/index.ts` like the other app-level checks (`checkAppSingleAiChatEntry`),
+ * so a mirror of `AppSchema` (objectui's `AppComponentSchema`) chains this same
+ * function instead of restating it.
  *
  * Five rules, all judged by {@link checkAppNavGroupRenamedFrom} on the whole
  * app: an entry is not the group's own id, no entry of one list repeats, an
