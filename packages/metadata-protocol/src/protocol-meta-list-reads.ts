@@ -48,6 +48,7 @@ import {
     withRowBinding,
 } from './protocol-package-bindings.js';
 import { storedEntryRow } from './protocol-stored-overlay-types.js';
+import { storedContainerFormsUnderShippedNames } from './protocol-view-expansion-names.js';
 import { viewIdentityPatch } from './protocol-view-normalization.js';
 import { isServedOverrideRowOf, type ServedOverrideRow } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
@@ -136,10 +137,25 @@ export async function getServedMetaItem(host: Parameters<typeof getMetaItem>[0],
  * The body of `ObjectStackProtocolImplementation#getViewItemsWithStoredForms`;
  * the method's docblock there is its contract.
  */
-export async function getViewItemsWithStoredForms(host: FormReadHost, request: { type?: string; packageId?: string; previewDrafts?: boolean }) {
+export async function getViewItemsWithStoredForms(
+    host: FormReadHost & Pick<ProtocolHost, 'runtimeViewContainerObject' | 'shippedArtifactsOf'>,
+    request: { type?: string; packageId?: string; previewDrafts?: boolean },
+) {
     // Inside a form request's reading (`readInFormRequest`), through its scope:
-    // the same read the served `view` list filters.
-    return inFormRequestScope(host).readFlattenedMetaItems({ ...request, type: 'view' }, 'served');
+    // the same read the served `view` list filters. Outside one, through this
+    // call's own scope, so the list and the stored containers below read the
+    // `view` rows once.
+    const scoped = formRequestScope(host);
+    const answer = await scoped.readFlattenedMetaItems({ ...request, type: 'view' }, 'served');
+    // [ADR-0159 D6 rule 10, D7] …and every package-bound stored container's
+    // form members under the names their package's forms are served under
+    // (`storedContainerFormsUnderShippedNames`), read through the same scope's
+    // stored rows. Only added, never served; a name the read already holds at
+    // the same package is not added twice.
+    const held = new Set(answer.items.map((item: any) => `${item?._packageId ?? ''}\u0000${String(item?.name)}`));
+    const more = (await storedContainerFormsUnderShippedNames(scoped, request))
+        .filter((item) => !held.has(`${String(item._packageId)}\u0000${String(item.name)}`));
+    return more.length === 0 ? answer : { ...answer, items: [...answer.items, ...more] };
 }
 
 /** The body of `ObjectStackProtocolImplementation#getMetaItemsForExecution`; the method's docblock there is its contract. */

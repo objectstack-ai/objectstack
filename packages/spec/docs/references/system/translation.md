@@ -242,7 +242,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `PlatformTranslationData.globalActions[string]`
 
@@ -453,7 +453,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `ServedTranslationData.globalActions[string]`
 
@@ -727,7 +727,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `TranslationData.globalActions[string]`
 
@@ -970,7 +970,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `TranslationItem.globalActions[string]`
 
