@@ -1,13 +1,13 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 //
 // A metadata item read by name answers only items under the metadata root,
-// and a composition whose metadata comes from a compiled artifact reads no
-// metadata files at all. Two rigs: one composed the way `createStandaloneStack`
-// composes a compiled artifact (as the sibling
-// `meta-bare-read-own-envelope-38659.test.ts` rig is), one with no artifact
-// source. Every labelled pair of the tables below is read on each; the
-// CONTROLS are an item of a declared type, under its singular and plural type
-// spelling, on the rig that reads files.
+// and a composition reads metadata files only when it opts in. Three rigs: one
+// composed the way `createStandaloneStack` composes a compiled artifact (as the
+// sibling `meta-bare-read-own-envelope-38659.test.ts` rig is), one with no
+// artifact source, and one with no artifact source that opts in. Every labelled
+// pair of the tables below is read on each; the CONTROLS are an item of a
+// declared type, under its singular and plural type spelling, on the rig that
+// opts in.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ const MISSES: ReadonlyArray<readonly [string, string, string]> = [
     ['pair 5', '.dot_dir', 'a/b'],
 ];
 
-/** [label, type, name]: served by the rig that reads files, a miss on the artifact rig. */
+/** [label, type, name]: served by the rig that opts in, a miss on the other two. */
 const IN_ROOT: ReadonlyArray<readonly [string, string, string]> = [
     ['singular', 'view', ITEM],
     ['plural', 'views', ITEM],
@@ -54,7 +54,10 @@ const IN_ROOT: ReadonlyArray<readonly [string, string, string]> = [
 
 interface Booted { kernel: ObjectKernel; engine: ObjectQL; base: string }
 
-async function boot(withArtifactSource: boolean): Promise<Booted> {
+type Rig = 'artifact' | 'no-opt-in' | 'opt-in';
+
+async function boot(rig: Rig): Promise<Booted> {
+    const withArtifactSource = rig === 'artifact';
     const base = mkdtempSync(join(tmpdir(), 'os-meta-item-root-'));
     for (const [rel, content] of FILES) {
         mkdirSync(dirname(join(base, rel)), { recursive: true });
@@ -70,7 +73,7 @@ async function boot(withArtifactSource: boolean): Promise<Booted> {
     }));
     await kernel.use(new MetadataPlugin(withArtifactSource
         ? { watch: false, artifactWatch: false, artifactSource: { mode: 'local-file', path: artifact }, rootDir: join(base, 'app') }
-        : { watch: false, config: { bootstrap: 'lazy' }, rootDir: join(base, 'app') } as any));
+        : { watch: false, config: { bootstrap: 'lazy' }, rootDir: join(base, 'app'), ...(rig === 'opt-in' ? { filesystemLoader: true } : {}) } as any));
     await kernel.use(new ObjectQLPlugin({ ql: engine }));
     const bundle = await loadArtifactBundle(artifact, { tag: '[meta root rig]', unwrapEnvelope: true });
     await kernel.use(new AppPlugin(bundle, undefined, withArtifactSource ? { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' } : { skipSeedData: true }));
@@ -127,16 +130,17 @@ const TRANSPORTS = [
     ['in-process', inProcess],
 ] as const;
 
-const RIGS = [
-    ['rig that reads files', false],
-    ['artifact rig', true],
-] as const;
+const RIGS: ReadonlyArray<readonly [string, Rig]> = [
+    ['rig that opts in to files', 'opt-in'],
+    ['rig without an artifact', 'no-opt-in'],
+    ['artifact rig', 'artifact'],
+];
 
-describe.each(RIGS)('a metadata item read by name answers only items under the metadata root — %s', (_rig, withArtifactSource) => {
+describe.each(RIGS)('a metadata item read by name answers only items under the metadata root — %s', (_name, rig) => {
     let booted: Booted;
 
     beforeAll(async () => {
-        booted = await boot(withArtifactSource);
+        booted = await boot(rig);
     }, 60_000);
 
     afterAll(async () => {
@@ -146,14 +150,14 @@ describe.each(RIGS)('a metadata item read by name answers only items under the m
     });
 
     describe.each(TRANSPORTS)('%s', (_label, read) => {
-        it.each(IN_ROOT)(withArtifactSource ? '%s: an in-root file is the miss' : 'CONTROL %s: an in-root file is served', async (_l, type, name) => {
+        it.each(IN_ROOT)(rig === 'opt-in' ? 'CONTROL %s: an in-root file is served' : '%s: an in-root file is the miss', async (_l, type, name) => {
             const answer = await read(booted, type, name);
-            if (withArtifactSource) {
-                expect(JSON.stringify(answer.body ?? null)).not.toContain('in root');
-                expect(answer.status).toBe(404);
-            } else {
+            if (rig === 'opt-in') {
                 expect(answer.status).toBe(200);
                 expect(JSON.stringify(answer.body)).toContain('in root');
+            } else {
+                expect(JSON.stringify(answer.body ?? null)).not.toContain('in root');
+                expect(answer.status).toBe(404);
             }
         });
 

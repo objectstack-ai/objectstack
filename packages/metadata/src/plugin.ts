@@ -729,9 +729,9 @@ function unclaimedTopLevelWarning(
 export interface MetadataPluginOptions {
     rootDir?: string;
     /**
-     * When `true`, NodeMetadataManager scans `rootDir` for source-file metadata
-     * (yaml/json/ts/js loaders) AND attaches a chokidar watcher to react to
-     * filesystem changes. In **artifact-mode** (this is the normal path when
+     * When `true`, NodeMetadataManager attaches a chokidar watcher to react to
+     * filesystem changes; the files it sees are read as metadata only with
+     * {@link filesystemLoader} set. In **artifact-mode** (this is the normal path when
      * a `defineStack()` config is compiled into `dist/objectstack.json`) this
      * filesystem scan is redundant and expensive — leave `watch: false`.
      *
@@ -752,6 +752,13 @@ export interface MetadataPluginOptions {
      * Default: `true` when `artifactSource` is set, otherwise `false`.
      */
     artifactWatch?: boolean;
+    /**
+     * Whether metadata files placed under `rootDir/<type>/` are read as
+     * metadata. Default `false`: metadata is served from the compiled
+     * artifact and from stored metadata. `true` opts in, still under the
+     * loader's root rules; `bootstrap: 'artifact-only'` never reads them.
+     */
+    filesystemLoader?: boolean;
     config?: Partial<MetadataPluginConfig>;
     /** Organization ID for metadata-scoped consumers; MetadataPlugin itself does not persist runtime metadata. */
     organizationId?: string;
@@ -894,9 +901,8 @@ export class MetadataPlugin implements Plugin {
         this.manager = new NodeMetadataManager({
             rootDir,
             watch: effectiveWatch,
-            // A boot whose metadata comes from a compiled artifact reads no
-            // metadata files under `rootDir`; a source-file watcher keeps them.
-            filesystemLoader: !this.options.artifactSource || effectiveWatch,
+            // Metadata files under `rootDir` are read only on an explicit opt-in.
+            filesystemLoader: bootstrapMode !== 'artifact-only' && this.options.filesystemLoader === true,
             formats: ['yaml', 'json', 'typescript', 'javascript'],
             // [#32154] The kernel's logger arrives in `init()`; until then the
             // manager holds its debug/info lines and replays them through it,

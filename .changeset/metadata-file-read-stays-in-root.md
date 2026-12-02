@@ -3,17 +3,20 @@
 '@objectstack/metadata-fs': patch
 ---
 
-fix(metadata): a metadata file read or written by name stays inside the loader's root
+fix(metadata): metadata is served from the compiled artifact and stored metadata, and a metadata file read or written by name stays inside the loader's root
 
 Clause-②: no
 Metadata-protocol: none
 
-The filesystem metadata loader and the file-system metadata repository read and write an item by name only under the directory of its type inside their root:
+**What changes for you.** An app's metadata is served from its compiled artifact (`objectstack.json`, built from the app's TypeScript source) and from stored metadata (what Studio and the save doors write). `MetadataPlugin` no longer reads metadata files placed under `<project>/<type>/` (for example `<project>/view/my_view.json`) unless you opt in with the new `filesystemLoader: true` option. `os serve`, `os start`, `os dev` and `os verify` do not opt in.
+
+**How to migrate.** If your app kept metadata as loose files under `<project>/<type>/`, move each one into your TypeScript source (for example into `defineStack({ views: [...] })` or a `*.view.ts` file) and run `os build`. To keep reading the files for now, construct `MetadataPlugin` with `filesystemLoader: true`.
+
+When files are read, by the opt-in or by a `NodeMetadataManager` you construct yourself, an item is read or written by name only under the directory of its type inside the root:
 
 - A type is one directory name with no glob characters. A name may contain `/` to reach a nested file under its type directory.
 - No part of a type or name may be empty, absolute, contain a backslash or NUL, begin with `.`, consist only of dots and spaces, or be `node_modules`.
 - A file is read only at its real path, and only when that path is inside the root after symbolic links are followed. A file is written only in a directory that is inside the root after symbolic links are followed.
-- A `NodeMetadataManager` that has a type registry reads a directory as metadata only for a type it knows exactly: a declared type or one it holds items of. A manager with no type registry reads every type. The new `filesystemLoader: false` option makes it read no metadata files at all.
-- `MetadataPlugin` with an `artifactSource` and no source-file watcher reads no metadata files under `rootDir`. Its metadata comes from the artifact.
+- A `NodeMetadataManager` that has a type registry reads a directory as metadata only for a type it knows exactly. A manager with no type registry reads every type. Its `filesystemLoader: false` option makes it read no metadata files at all.
 
-A read that breaks these rules is answered as not found, the same as a missing item. A by-name save that breaks them is refused before anything is written. An explicit `path` passed to `FilesystemLoader.save()` is used as given.
+A read that breaks these rules is answered as not found, the same as a missing item. A by-name save that breaks them is refused before anything is written. An explicit `path` passed to `FilesystemLoader.save()` is used as given. The file-system metadata repository (`@objectstack/metadata-fs`) follows the same name rules.

@@ -182,8 +182,22 @@ describe('a metadata file read stays inside the loader root', () => {
   });
 });
 
-describe('a composition whose metadata comes from a compiled artifact reads no metadata files', () => {
-  const artifactSource = () => ({ mode: 'local-file' as const, path: path.join(base, 'objectstack.json') });
+describe('a metadata plugin reads metadata files only when it opts in', () => {
+  const artifactSource = () => ({ mode: 'local-file' as const, path: 'objectstack.json' });
+  const pluginManager = (options: Record<string, unknown>) =>
+    (new MetadataPlugin({ watch: false, rootDir: root, ...options } as any) as any).manager as NodeMetadataManager;
+
+  /** [label, plugin options] that do not opt in. */
+  const NO_OPT_IN: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
+    ['composition 1', {}],
+    ['composition 2', { config: { bootstrap: 'lazy' } }],
+    ['composition 3', { config: { bootstrap: 'eager' } }],
+    ['composition 4', { artifactSource: artifactSource(), artifactWatch: false }],
+    ['composition 5', { config: { bootstrap: 'lazy' }, artifactSource: artifactSource(), artifactWatch: false }],
+    ['composition 6', { watch: true }],
+    ['composition 7', { filesystemLoader: false }],
+    ['composition 8', { filesystemLoader: true, config: { bootstrap: 'artifact-only' }, artifactSource: artifactSource(), artifactWatch: false }],
+  ];
 
   it('a manager told to read no files serves none', async () => {
     const m = new NodeMetadataManager({ rootDir: root, formats: ['json'], watch: false, filesystemLoader: false });
@@ -193,18 +207,36 @@ describe('a composition whose metadata comes from a compiled artifact reads no m
     expect(await m.list('view')).toEqual([]);
   });
 
-  it('the metadata plugin with an artifact source serves no file under its root', async () => {
-    const plugin = new MetadataPlugin({ watch: false, artifactWatch: false, rootDir: root, artifactSource: artifactSource() } as any);
-    const m = (plugin as any).manager as NodeMetadataManager;
-
-    expect((await m.get('view', 'flat_view')) ?? null).toBeNull();
+  it.each(NO_OPT_IN)('%s serves no file under its root', async (_label, options) => {
+    const m = pluginManager(options);
+    try {
+      expect((await m.get('view', 'flat_view')) ?? null).toBeNull();
+      expect((await m.get('view', 'crm/nested_view')) ?? null).toBeNull();
+      expect(await m.list('view')).toEqual([]);
+    } finally {
+      await (m as any).stopWatching?.();
+    }
   });
 
-  it('CONTROL: the metadata plugin without an artifact source still serves its files', async () => {
-    const plugin = new MetadataPlugin({ watch: false, rootDir: root } as any);
-    const m = (plugin as any).manager as NodeMetadataManager;
+  it('CONTROL: a plugin that opts in serves its files', async () => {
+    const m = pluginManager({ filesystemLoader: true });
 
     expect(await m.get('view', 'flat_view')).toMatchObject({ name: 'flat_view' });
+    expect(await m.get('view', 'crm/nested_view')).toMatchObject({ name: 'nested_view' });
+  });
+
+  it('a plugin that opts in still answers the miss for every name, type and pair above', async () => {
+    const m = pluginManager({ filesystemLoader: true });
+
+    for (const [label, name] of NAMES) {
+      expect((await m.get('view', name)) ?? null, label).toBeNull();
+    }
+    for (const [label, type] of TYPES) {
+      expect(JSON.stringify(await m.list(type)), label).not.toContain(MARKER);
+    }
+    for (const [label, type, name] of MANAGER_READS) {
+      expect((await m.get(type, name)) ?? null, label).toBeNull();
+    }
   });
 });
 
