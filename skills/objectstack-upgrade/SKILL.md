@@ -52,7 +52,8 @@ metadata:
    Else read the lockfile's history. If the two disagree, ask — ⛔ never default
    to the lower one.
 2. **Keep a control**: `os validate` on the un-upgraded source, in
-   `.upgrade/`. A rule finding already in it is pre-existing, not upgrade residue.
+   `.upgrade/`, taken before the pins move. A rule finding already in it is
+   pre-existing, not upgrade residue.
 3. **Read the prescriptions from the install, never from memory**: the chain's
    `--json` result, and the `spec-changes.json`, tombstone `[REMOVED] …` text
    and `CHANGELOG.md` inside `@objectstack/spec`. ⛔ Every count you report is a
@@ -63,13 +64,13 @@ metadata:
 ## Quickstart
 
 ```bash
-# 0 · preflight — the authored major (the floor: '^18' → 18), the installed one
+# 0 · preflight — the authored major (the floor: '^18' → 18), the control
 grep -rn "protocol" objectstack.config.ts package.json | head
-node -p "require('@objectstack/spec/package.json').version"
-
-# 1 · mechanical — replay from your floor (trap 1); 18 → 19 shown
 mkdir -p .upgrade
-os validate > .upgrade/validate-before.txt 2>&1 || true  # the control, kept
+os validate > .upgrade/validate-before.txt 2>&1 || true  # before the pins move
+
+# 1 · mechanical — the pins moved; replay from your floor (trap 1); 18 → 19 shown
+node -p "require('@objectstack/spec/package.json').version"
 os migrate meta --from 18 --step
 os migrate meta --from 18 --json > .upgrade/migrate.json
 os migrate meta --from 18 --out .upgrade/migrated.stack.json
@@ -77,16 +78,17 @@ os migrate meta --from 18 --out .upgrade/migrated.stack.json
 # 2 · semantic residue — harvest the prescriptions, then work each item
 cp node_modules/@objectstack/spec/spec-changes.json .upgrade/
 
-# 3 · acceptance — all four, not three
+# 3 · acceptance — all four, then the reverse check (reference 3.5)
 os validate   # green (compare against validate-before.txt)
 tsc --noEmit  # tombstones type the retired keys as `never`
 os migrate meta --from 18 --to 19 --json  # `applied` [] and no `replayedNothing` (trap 2)
 # → write .upgrade/REPORT.md (template: §3.4)
 
-# 4 · 18 → 19 also owes:
-os build --update-access-matrix  # only on "Access matrix drift"; the owner reviews the diff
-os migrate apply --yes  # per deployment, after `os migrate plan`
-os migrate meta --stored  # per deployment: a dry run, then --stored --apply --yes
+# 4 · 18 → 19 also owes (the last three per deployment)
+os build  # on "Access matrix drift": --update-access-matrix; the owner reviews the diff
+os migrate plan  # then os migrate apply --yes
+os migrate protocol --to 19  # before a 19 `os serve`; then --apply --yes
+os migrate meta --stored  # then --stored --apply --yes
 ```
 
 ## Traps
@@ -94,14 +96,12 @@ os migrate meta --stored  # per deployment: a dry run, then --stored --apply --y
 1. **By default `os migrate meta` rewrites no source file.** It prints each edit
    as `path: from → to (conversionId)` and writes only `--out`. `--write`
    rewrites an edit it can trace to one literal in one project file, lists every
-   other with the reason, and never writes a semantic change. Port by hand what
-   it lists; then replay (trap 2).
+   other with the reason, and never writes a semantic change. Port by hand
+   the edits it prints, or only lists; then replay (trap 2).
 2. **A green `validate` does not mean the chain has nothing left.** A
    migration-chain-only conversion (a default flip) has no tombstone, so the old
-   shape validates. Replay the range you ported,
-   `os migrate meta --from <authored-major> --to <target-major> --json`:
-   `applied` must be `[]` and `replayedNothing` absent. `--from <target-major>`
-   names an empty range and proves nothing.
+   shape validates. Replay the range you ported (Quickstart, step 3).
+   `--from <target-major>` names an empty range and proves nothing.
 3. **Stored `sys_metadata` rows are rewritten only at read**, by
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
@@ -147,9 +147,9 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 |:--|:--|
 | [0 · Preflight](./references/examples-upgrade.md#0--preflight) | the FROM major's sources, `.upgrade/`, the skills re-install |
 | [1 · Mechanical layer](./references/examples-upgrade.md#1--mechanical-layer) | what a run does and prints, stored rows, data gates |
-| [The 18 → 19 run](./references/examples-upgrade.md#the-18--19-run-as-it-ships) | the handshake, `--write`, the access matrix, `os migrate apply --yes`, stored rows |
+| [The 18 → 19 run](./references/examples-upgrade.md#the-18--19-run-as-it-ships) | each step this crossing adds, as it ships |
 | [2 · Semantic residue](./references/examples-upgrade.md#2--semantic-residue) | where the prescriptions ship, a worked R1 (`transform`), the R2 and R3 searches |
-| [3 · Acceptance](./references/examples-upgrade.md#3--acceptance) | the four artifacts, the `REPORT.md` template, the reverse check's outcomes |
+| [3 · Acceptance](./references/examples-upgrade.md#3--acceptance) | the four artifacts, the `REPORT.md` template; run the reverse check (3.5) |
 | [Failure modes](./references/examples-upgrade.md#failure-modes) | symptom → cause → fix, the `--json` error codes |
 | [The v17-canonical shapes](./references/examples-upgrade.md#the-v17-canonical-shapes-compiled) | the examples after the upgrade, type-checked |
 
