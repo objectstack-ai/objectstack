@@ -739,6 +739,11 @@ Refusals:
 - any query parameter, a body key outside the table, a `limit` out of range, a
   `cursor` the read did not issue, or `object: "sys_comment"`: `400 VALIDATION_ERROR`,
   before anything is read;
+- a filter the list read cannot lower (a filter array that is not a comparison,
+  a prefix `["and"|"or", ...]` node or a list of those, an infix join, or a
+  value that is neither a filter object nor a filter array): `400 INVALID_FILTER`,
+  before anything is read, the answer `GET /data/{object}` gives the same value;
+  `null` and `[]` are no filter;
 - no signed-in caller: `401 UNAUTHENTICATED`;
 - an unknown object: `404 OBJECT_NOT_FOUND`; an object the data door does not
   serve: the data door's own refusal; an object with `enable.feeds: false`:

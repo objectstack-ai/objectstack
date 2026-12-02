@@ -7,6 +7,7 @@ import {
   evaluateAuthGate,
   isApiKeyLifecycleRefusalError,
   isAuthzStoreUnavailableError,
+  isUninterpretableTemporalComparand,
   objectNotFoundError,
   shouldDenyAnonymous,
   type OwnRowDeleteRoutesDeps,
@@ -24,7 +25,14 @@ import {
   type ErrorCode,
 } from '@objectstack/spec/api';
 import type { IHttpRequest, IHttpResponse, IHttpServer } from '@objectstack/spec/contracts';
-import { apiExposureDenialReason, parseFilterAST, resolveDisplayField, resolveRecordDisplayName } from '@objectstack/spec/data';
+import {
+  VALID_AST_OPERATORS,
+  apiExposureDenialReason,
+  isFilterAST,
+  parseFilterAST,
+  resolveDisplayField,
+  resolveRecordDisplayName,
+} from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@objectstack/types';
 
@@ -48,9 +56,14 @@ import { COMMENT_RESOLVED_FIELD, isReplyRow } from './comment-resolution.js';
  *     a held sign-in: `403` with the authentication policy's own code.
  *  2. **The request**: no query parameter, and a body the strict schema
  *     takes; anything else is `VALIDATION_ERROR` / `400`, answered before the
- *     engine is asked anything. The `cursor` must be one this read issued,
- *     and the filter must be one the list read's own lowering
- *     (`parseFilterAST`) takes.
+ *     engine is asked anything. The `cursor` must be one this read issued
+ *     (its creation time an instant the `datetime` rule reads), else
+ *     `VALIDATION_ERROR` / `400`. The filter must be one the list read's own
+ *     lowering takes: a filter object, or a filter array `isFilterAST` takes
+ *     and `parseFilterAST` lowers to a condition (`[]` and `null` are no
+ *     filter). Anything else is the lowering's `INVALID_FILTER` / `400`, the
+ *     answer `GET /data/{object}` gives the same value: a filter that lowered
+ *     to nothing would answer every record the caller reads.
  *  3. **The object**: registered (else `OBJECT_NOT_FOUND` / `404`), served by
  *     the data door for a record read (`apiExposureDenialReason(enable,
  *     'get')`, the decision the comment read gate reads too — else the data
@@ -195,10 +208,55 @@ export function decodeThreadsCursor(cursor: string): CursorPosition | null {
     if (!Array.isArray(parsed) || parsed.length !== 2) return null;
     const [createdAt, id] = parsed;
     if (typeof createdAt !== 'string' || createdAt === '' || typeof id !== 'string' || id === '') return null;
+    // A creation time the `datetime` rule cannot read was never issued here;
+    // refused now, not by the engine's temporal door about a condition the
+    // client never wrote.
+    if (isUninterpretableTemporalComparand('datetime', createdAt)) return null;
     return { createdAt, id };
   } catch {
     return null;
   }
+}
+
+/** The refusal of a filter the list read cannot lower: `INVALID_FILTER` / `400`. */
+function filterRefusal(object: string, filter: unknown, why: string): Error {
+  return refusal(
+    'INVALID_FILTER',
+    400,
+    `The filter is not one the list read of '${object}' takes: ${JSON.stringify(filter)} ${why}. ` +
+      'A filter is a filter object, or a filter array: a comparison [field, operator, value], a logical node ' +
+      '["and"|"or", ...conditions], or a list of comparisons. Infix joins ([condA, "or", condB]) are not one of ' +
+      `the shapes; write the prefix form ["or", condA, condB]. Recognised operators: ${[...VALID_AST_OPERATORS].sort().join(', ')}.`,
+  );
+}
+
+/**
+ * Step 2's filter: the condition the caller's read of `object` is planned
+ * with, or `undefined` for no filter (absent, `null` or `[]`). A value the
+ * list read cannot lower is refused, never dropped: a dropped filter would
+ * answer the threads on every record the caller reads.
+ */
+export function lowerThreadsFilter(filter: unknown, object: string): Record<string, unknown> | undefined {
+  if (filter === undefined || filter === null) return undefined;
+  if (Array.isArray(filter)) {
+    if (filter.length === 0) return undefined;
+    if (!isFilterAST(filter)) throw filterRefusal(object, filter, 'is not a filter array');
+  } else if (typeof filter !== 'object') {
+    throw filterRefusal(object, filter, 'is neither a filter object nor a filter array');
+  }
+  let lowered: Record<string, unknown> | undefined;
+  try {
+    lowered = parseFilterAST(filter, `threads of '${object}'`) as Record<string, unknown> | undefined;
+  } catch (err) {
+    const thrown = resolveThrownHttpError(err, 400);
+    throw refusal(
+      thrown.status < 500 ? (thrown.code as ErrorCode) : 'INVALID_FILTER',
+      thrown.status < 500 ? thrown.status : 400,
+      `The filter is not one the list read of '${object}' takes: ${thrown.message}`,
+    );
+  }
+  if (lowered === undefined) throw filterRefusal(object, filter, 'lowers to no condition');
+  return lowered;
 }
 
 /** The object definition fields this read reads. */
@@ -235,19 +293,7 @@ export async function queryCommentThreads(
       );
     }
   }
-  let where: Record<string, unknown> | undefined;
-  if (request.filter !== undefined) {
-    try {
-      where = parseFilterAST(request.filter, `threads of '${object}'`) as Record<string, unknown> | undefined;
-    } catch (err) {
-      const thrown = resolveThrownHttpError(err, 400);
-      throw refusal(
-        thrown.status < 500 ? (thrown.code as ErrorCode) : 'INVALID_FILTER',
-        thrown.status < 500 ? thrown.status : 400,
-        `The filter is not one the list read of '${object}' takes: ${thrown.message}`,
-      );
-    }
-  }
+  const where = lowerThreadsFilter(request.filter, object);
 
   // Step 3: the object.
   if (object === COMMENT_OBJECT) {

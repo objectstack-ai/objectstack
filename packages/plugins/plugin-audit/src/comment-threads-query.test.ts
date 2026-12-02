@@ -199,7 +199,15 @@ describe('the comment threads read — answers given before the engine is asked'
   });
 
   it('a cursor this read did not issue is 400 VALIDATION_ERROR, engine never asked', async () => {
-    for (const cursor of ['not a cursor', 'abc', encodeThreadsCursor({ createdAt: 'x', id: 'y' }).slice(0, -2) + '!!']) {
+    for (const cursor of [
+      'not a cursor',
+      'abc',
+      encodeThreadsCursor({ createdAt: '2026-12-02T10:00:02.000Z', id: 'y' }).slice(0, -2) + '!!',
+      // Well-formed, but its creation time is no instant: never issued here, so
+      // not left to the engine's temporal door to refuse as a filter.
+      encodeThreadsCursor({ createdAt: 'x', id: 'y' }),
+      encodeThreadsCursor({ createdAt: '2026-13-45T99:00:00Z', id: 'y' }),
+    ]) {
       const engine = recordingEngine();
       const answer = await call(as(ANN, engine), { body: { object: ACCOUNT, cursor } });
       expect(answer.status, cursor).toBe(400);
@@ -213,6 +221,44 @@ describe('the comment threads read — answers given before the engine is asked'
     const answer = await call(as(ANN, engine), { body: { object: ACCOUNT, filter: [['status', 'between']] } });
     expect(answer.status).toBe(400);
     untouched(engine);
+  });
+
+  it('a filter array the list read cannot lower is 400 INVALID_FILTER, never dropped to "every record"', async () => {
+    const refused: unknown[] = [
+      [5],
+      [{ status: 'open' }],
+      // The infix join is not a shape; the prefix form is.
+      [['status', '=', 'open'], 'or', ['status', '=', 'won']],
+      // A malformed child of a logical node would be dropped by the lowering.
+      ['or', [5]],
+      ['and', ['status', '=', 'open'], [5]],
+      ['status', 'no-such-operator', 'open'],
+      5,
+      'status = open',
+      true,
+    ];
+    for (const filter of refused) {
+      const engine = recordingEngine();
+      const answer = await call(as(ANN, engine), { body: { object: ACCOUNT, filter } });
+      expect(answer.status, JSON.stringify(filter)).toBe(400);
+      expect(answer.body?.error?.code, JSON.stringify(filter)).toBe('INVALID_FILTER');
+      untouched(engine);
+    }
+  });
+
+  it('no filter, null and [] plan the caller\'s read with no where; the prefix "or" lowers to $or', async () => {
+    for (const filter of [undefined, null, []]) {
+      const engine = recordingEngine();
+      const answer = await call(as(ANN, engine), { body: { object: ACCOUNT, ...(filter === undefined ? {} : { filter }) } });
+      expect(answer.status, JSON.stringify(filter)).toBe(200);
+      expect(engine.recorded.plans[0]?.options.where, JSON.stringify(filter)).toBeUndefined();
+    }
+    const engine = recordingEngine();
+    const answer = await call(as(ANN, engine), {
+      body: { object: ACCOUNT, filter: ['or', ['status', '=', 'open'], ['status', '=', 'won']] },
+    });
+    expect(answer.status).toBe(200);
+    expect(engine.recorded.plans[0]?.options.where).toEqual({ $or: [{ status: 'open' }, { status: 'won' }] });
   });
 
   it('no engine that plans a read scope is 503 SERVICE_UNAVAILABLE', async () => {
