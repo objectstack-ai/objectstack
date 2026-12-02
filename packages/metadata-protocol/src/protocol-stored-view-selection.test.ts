@@ -24,7 +24,7 @@
 import { describe, expect, it } from 'vitest';
 // Paid during collection, not inside a clocked case: the diagnostics `import()` it in a function body (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/lint';
-import { assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { computeMetadataDiagnostics } from './metadata-diagnostics.js';
 import { NO_PACKAGE_SCOPED_READS } from './no-package-scoped-reads.testkit.js';
 import { ObjectStackProtocolImplementation } from './protocol.js';
@@ -87,8 +87,12 @@ function makeStubEngine(seedRows: SeedRow[], declared: Declared) {
             if (target) Object.assign(target, patch);
             return target ?? { id: 'x' };
         },
-        async delete() {
-            return { deleted: 0 };
+        async delete(t: string, opts?: Record<string, unknown>) {
+            assertEngineDeleteDispatch(opts);
+            const rows = rowsOf(t);
+            const at = rows.findIndex((r) => r.id === (opts as { where?: { id?: unknown } })?.where?.id);
+            if (at >= 0) rows.splice(at, 1);
+            return { deleted: at >= 0 ? 1 : 0 };
         },
         registry: {
             ...NO_PACKAGE_SCOPED_READS,
