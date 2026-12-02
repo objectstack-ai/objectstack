@@ -1477,17 +1477,22 @@ export function firstTypeMismatch(
    * ({@link RECORD_ROOT_DATE_TEXT_READ_RE}) does not take it, so
    * `record['due_date'] > record['title']`, which the runtime answers, keeps
    * the verdict it had before the index spelling reached this pass (clean).
+   * [#38959] `keptOrdering` records that the last answer was that exception:
+   * the mismatch kept is the ordering, not a fault the run meets.
    */
+  let keptOrdering = false;
   const confirmAgainstDateText = (
     m: RegExpExecArray,
     recordRoots?: Readonly<Record<string, FieldCelType>>,
     keepUndeclared = true,
   ): RegExpExecArray | null => {
+    keptOrdering = false;
     if (!DATE_CEL_TYPES.has(m[1]) && !DATE_CEL_TYPES.has(m[3])) return m;
     const dateTextEnv = buildTypedEnv(bareTypes, scope, 'date-text', recordRoots);
     const r = unsoundOverload(dateTextEnv);
     if (r && textOrBool(r)) return r[1] === DATE_TEXT_CEL_TYPE || r[3] === DATE_TEXT_CEL_TYPE ? m : r;
-    return keepUndeclared && comparesDateTextAgainstUndeclared(source, dateTextEnv, options.macroElements ?? true) ? m : null;
+    keptOrdering = keepUndeclared && comparesDateTextAgainstUndeclared(source, dateTextEnv, options.macroElements ?? true);
+    return keptOrdering ? m : null;
   };
   try {
     const timestampTyped = unsoundOverload(buildTypedEnv(bareTypes, scope));
@@ -1551,7 +1556,13 @@ export function firstTypeMismatch(
     if (!r || !celType) return null;
     // Either spelling is named, also where a member read opened the pass:
     // `record['title'] > 5 && record.status == 'open'` names `record.title`.
-    const read = offendingRecordRead(source, fieldCelTypes, celType, true);
+    // Not for the kept ordering of a date against a text field, which the run
+    // answers: the name is what proves the read a record's under
+    // `bareNamesUnproven` (#30025), and an index read takes no part in that
+    // verdict (#32595, the question item 4 of #38959 leaves open), so only a
+    // member read is named there, as before #38959, and
+    // `record.due_date > record['title']` keeps the warning it had.
+    const read = offendingRecordRead(source, fieldCelTypes, celType, !keptOrdering);
     return {
       operator: r[2], operands: `${r[1]} ${r[2]} ${r[3]}`, celType, category: 'type-mismatch',
       field: read?.field ?? null,

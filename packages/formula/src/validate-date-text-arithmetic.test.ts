@@ -994,6 +994,9 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
     expect(graded('[due_date].exists(d, [title].exists(d, d > 5))')).toEqual(['error:type-mismatch-run-fails']);
     // A date's text ordered against a text field: the verdict `due_date > title` takes.
     expect(graded('[due_date].exists(d, d > title)')).toEqual(graded('due_date > title'));
+    // The inner `map` rebinds `d`: its body reads `[title]`'s element, never the outer date.
+    expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(graded('due_date > title'));
+    expect(graded('[due_date].exists(d, d > [title].map(d, d)[0])')).toEqual(['error:type-mismatch-run-fails']);
     expect(graded('[due_date].exists(d, d > title)')).toEqual(['error:type-mismatch-run-fails']);
   });
 
@@ -1039,6 +1042,28 @@ describe('flow-condition verdicts agree with the run: severity, the index spelli
       // Record-triggered and unproven alike: an error, as the index read alone takes.
       expect(graded(index, arms[2]), index).toEqual(['error:type-mismatch-run-fails']);
     }
+  });
+
+  // [#38959, review S3] The ordering of a date against a text field keeps the
+  // mismatch (#32595) although the run answers it; under `bareNamesUnproven` a
+  // named `record.FIELD` read is what makes that an error (#30025). An index
+  // read takes no part in that verdict, so it supplies no name there, and each
+  // source keeps the warning it had (item 4 of #38959 leaves the verdict open).
+  it('an index read does not name a kept date-against-text ordering: the warning stays under bareNamesUnproven', () => {
+    const types = { ...fieldTypes, notes: 'text' };
+    const unproven: ExprSchemaHint = { fields: Object.keys(types), fieldTypes: types, faultOutcome: 'run-fails', bareNamesUnproven: true };
+    const row = { ...ROW, notes: 'n' };
+    for (const source of [
+      "record.due_date > record['title']",
+      "record['due_date'] > record['title'] && record.status == 'open'",
+      "record.due_date > title && record['notes'] == 'n'",
+    ]) {
+      expect(graded(source, unproven), source).toEqual(['warning:type-mismatch-run-may-fail']);
+      // The run answers it: a date's text ordered against a text.
+      expect(celEngine.evaluate({ dialect: 'cel', source }, { extra: { ...row, record: row, previous: row } }).ok, source).toBe(true);
+    }
+    // CONTROL: the member spelling names the text read and keeps its standing error.
+    expect(graded('record.due_date > record.title', unproven)).toEqual(['error:type-mismatch-run-fails']);
   });
 
   // [#38959, review M1] A flow value envelope's date-text check stands down
