@@ -223,8 +223,13 @@ export function useViewCommentThreads({
       },
       (err: unknown) => {
         if (seq !== readSeq.current) return;
-        // A failed re-read leaves the cards on screen as they were.
-        if (again) return;
+        // A failed re-read leaves the cards on screen as they were; a
+        // load-more it superseded is released, so 「加载更多」 can be pressed
+        // again.
+        if (again) {
+          setHeld((h) => (h && h.key === key && h.loadingMore ? { ...h, loadingMore: false } : h));
+          return;
+        }
         setHeld({ key, threads: NO_THREADS, nextCursor: null, state: viewCommentsStateOfError(err), loadingMore: false, loadMoreFailed: false });
       },
     );

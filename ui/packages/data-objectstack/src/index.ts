@@ -8511,9 +8511,11 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
    * client's `comments.queryThreads`. The filter is normalised exactly as
    * `find` normalises its `$filter` (`translateFilterToAST`: a view rule
    * list, any-of groups, the object form), so one stored filter means the
-   * same records on both reads; an empty one is no filter, and one it
-   * refuses throws its `FilterOperatorError` (`INVALID_FILTER`, `400`) before
-   * any request. The answer comes back as the route gave it; every refusal
+   * same records on both reads; an empty one is no filter, and so is a bare
+   * string, number or boolean, as on `find`'s read. One it refuses throws
+   * before any request, as `find` does: `FilterOperatorError` for an operator
+   * it does not know, `MalformedFilterError` for a rule entry it cannot read
+   * (both `INVALID_FILTER`, `400`). The answer comes back as the route gave it; every refusal
    * and failure is thrown, so the caller can tell a server that does not
    * mount the route (`404`, `501`) and a filter it cannot lower (`400`) from
    * a refused (`401` / `403`) or failed read.

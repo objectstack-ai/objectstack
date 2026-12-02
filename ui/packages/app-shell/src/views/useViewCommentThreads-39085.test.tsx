@@ -179,6 +179,28 @@ describe('objectstack#39085 — useViewCommentThreads', () => {
     expect(result.current.threads.map((t) => t.id)).toEqual(['c1', 'c2']);
   });
 
+  it('releases a load-more that a failed re-read superseded', async () => {
+    let releaseMore: (v: unknown) => void = () => {};
+    const door = vi.fn()
+      .mockResolvedValueOnce({ threads: [served('c1')], nextCursor: 'p2' })
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseMore = resolve; }))
+      .mockRejectedValueOnce(Object.assign(new Error('down'), { httpStatus: 503 }))
+      .mockResolvedValue({ threads: [served('c2')], nextCursor: null });
+    const { result } = mountHook(door);
+    await waitFor(() => expect(result.current.hasMore).toBe(true));
+    act(() => result.current.loadMore());
+    expect(result.current.loadingMore).toBe(true);
+
+    act(() => notifyDataChanged({ objectName: 'sys_comment' }));
+    await waitFor(() => expect(result.current.loadingMore).toBe(false));
+    releaseMore({ threads: [served('c9')], nextCursor: null });
+    await act(async () => {});
+    expect(result.current.threads.map((t) => t.id)).toEqual(['c1']);
+    expect(result.current.hasMore).toBe(true);
+    act(() => result.current.loadMore());
+    await waitFor(() => expect(result.current.threads.map((t) => t.id)).toEqual(['c1', 'c2']));
+  });
+
   it('drops the answer to a superseded request', async () => {
     let releaseFirst: (value: unknown) => void = () => {};
     const door = vi.fn()
