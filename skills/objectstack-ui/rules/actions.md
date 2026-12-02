@@ -9,10 +9,10 @@ is refused at validate and publish (`action-no-object-binding`; set it, or
 `locations: []` if headless). With neither `locations` nor a view naming it in
 `rowActions` / `bulkActionDefs` it renders nowhere (`action-no-placement`). A body
 that returns or assigns values writes nothing
-(`action-record-write-discarded`): it calls `ctx.api.object(...).update(...)`
-in `language: 'js'` (an `expression` body has no I/O) with
-`capabilities: ['api.write']`; without that grant, a write is refused too
-(`action-body-write-capability-undeclared`).
+(`action-record-write-discarded`): it calls `ctx.api.object(X).update(...)`
+or `.updateById(id, patch)` in `language: 'js'` (an `expression` body has no
+I/O) with `capabilities: ['api.write']`; without it, a write is refused at
+save (`action-body-write-capability-undeclared`).
 
 ## Where Actions Appear (`locations`)
 
@@ -213,9 +213,8 @@ export const OpenInvoicePdfAction = defineAction({
 
 > A printable document (an invoice) is a page that declares `print` — [Print pages](./pages.md#print-pages).
 
-> ⚠️ **Never express new-tab behavior via `params`** — it is `ActionParam[]` for
-> **user input** only: `params: [{ name: 'newTab', type: 'checkbox' }]` draws a
-> checkbox.
+> ⚠️ **Never express new-tab behavior via `params`**, which is **user input**
+> only: `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
 
 ## Action Parameter Patterns
 
