@@ -344,6 +344,7 @@ export type {
   CommentsPanelProps,
   CommentsButtonProps,
   CommentsPageProps,
+  CommentsPageThreadTitle,
   ViewCommentsPanelProps,
   ViewCommentsState,
   ViewCommentThreadItem,

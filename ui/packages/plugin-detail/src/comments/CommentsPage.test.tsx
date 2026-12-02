@@ -350,6 +350,48 @@ describe('CommentsPage — the top bar', () => {
   });
 });
 
+describe('CommentsPage — a host-supplied thread title (objectstack#39171)', () => {
+  const heading = () => page().querySelector('header h2') as HTMLElement;
+
+  it("a thread's header reads the host's title, and pressing it is the host's press", () => {
+    const onPress = vi.fn();
+    renderPage({ threadId: 'c1', threadTitle: { label: 'Write the spec', onPress } });
+    expect(heading()).toHaveTextContent('Write the spec');
+    expect(heading()).not.toHaveTextContent('Thread');
+    expect(page()).toHaveAttribute('aria-label', 'Write the spec');
+    // A long name is held to half the header and truncates inside its button.
+    expect(heading()).toHaveClass('max-w-[50vw]', 'truncate');
+    const press = within(heading()).getByRole('button', { name: 'Write the spec' });
+    expect(within(press).getByText('Write the spec')).toHaveClass('truncate');
+    fireEvent.click(press);
+    expect(onPress).toHaveBeenCalledTimes(1);
+    // The back button is unchanged: it still returns to the list.
+    expect(within(page().querySelector('[data-comments-page-back]') as HTMLElement).getByText('Comments')).toBeInTheDocument();
+  });
+
+  it('a title with no press is plain text', () => {
+    renderPage({ threadId: 'c1', threadTitle: { label: 'Write the spec' } });
+    expect(heading()).toHaveTextContent('Write the spec');
+    expect(within(heading()).queryByRole('button')).toBeNull();
+  });
+
+  it("the list level's header keeps its own title", () => {
+    renderPage({ threadId: null, threadTitle: { label: 'Write the spec', onPress: vi.fn() } });
+    expect(heading()).toHaveTextContent('Comments');
+    expect(heading()).not.toHaveAttribute('data-comments-page-title');
+    expect(within(heading()).queryByRole('button')).toBeNull();
+  });
+
+  it("CONTROL: with no title (the record page's own host) a thread's header reads the generic title", () => {
+    renderPage({ threadId: 'c1' });
+    expect(heading()).toHaveTextContent('Thread');
+    expect(heading()).not.toHaveClass('max-w-[50vw]');
+    expect(heading()).not.toHaveAttribute('data-comments-page-title');
+    expect(within(heading()).queryByRole('button')).toBeNull();
+    expect(page()).toHaveAttribute('aria-label', 'Thread');
+  });
+});
+
 describe('CommentsPage — opened at a comment (objectstack#36410)', () => {
   it('a thread opened at a reply scrolls to it and marks it', () => {
     const box = (top: number, height: number) =>
