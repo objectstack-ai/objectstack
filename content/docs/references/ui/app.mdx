@@ -281,6 +281,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'group'` | ✅ |  |
 | **expanded** | `boolean` | optional (default: `true`) | Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed until the user opens it. A group holding the current route opens whatever it declares. |
+| **renamedFrom** | `string[]` | optional | Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. `renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution (`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by `os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several retired groups merged into this one are all listed. Each entry once; never this group's own id; never an id another entry of the app still declares; never an old id another group also claims; only on groups in the app's `navigation` (contributions never fold into `areas`). |
 | **children** | `({ id: string; label?: string \| Record<string, string>; icon?: string; order?: number; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | ✅ | Child navigation items |
 
 ### Nested Shape: `App.areas[number]`
@@ -496,6 +497,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'group'` | ✅ |  |
 | **expanded** | `boolean` | optional (default: `true`) | Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed until the user opens it. A group holding the current route opens whatever it declares. |
+| **renamedFrom** | `string[]` | optional | Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. `renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution (`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by `os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several retired groups merged into this one are all listed. Each entry once; never this group's own id; never an id another entry of the app still declares; never an old id another group also claims; only on groups in the app's `navigation` (contributions never fold into `areas`). |
 
 ### Nested Shape: `GroupNavItem.dataSource`
 
@@ -701,6 +703,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'group'` | ✅ |  |
 | **expanded** | `boolean` | optional (default: `true`) | Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed until the user opens it. A group holding the current route opens whatever it declares. |
+| **renamedFrom** | `string[]` | optional | Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. `renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution (`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by `os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several retired groups merged into this one are all listed. Each entry once; never this group's own id; never an id another entry of the app still declares; never an old id another group also claims; only on groups in the app's `navigation` (contributions never fold into `areas`). |
 | **children** | `({ id: string; label?: string \| Record<string, string>; icon?: string; order?: number; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | ✅ | Child navigation items |
 
 
@@ -715,7 +718,7 @@ A navigation contribution: a package injecting nav items into an app it does not
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **app** | `string` | ✅ | Target app name to contribute navigation into (e.g. "setup") |
-| **group** | `string` | optional | Target group nav-item id to append into (e.g. "group_integrations"); omit to append at the app top level. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time. |
+| **group** | `string` | optional | Target group nav-item id to append into (e.g. "group_integrations"); omit to append at the app top level. A retired id that a group of the target app lists in its `renamedFrom` lands in that group, with a `nav_contribution_group_renamed` warning naming the new id. Naming a group the target app does not declare is not refused: the items are appended at the app top level anyway and a `nav_contribution_group_missing` diagnostic is emitted — by the runtime at `warn`, and by `os build` and `os validate` at compile time. |
 | **priority** | `integer` | optional (default: `200`) | Merge priority within the target group — lower applied first (matches object extender priority) |
 | **items** | `({ id: string; label?: string \| Record<string, string>; icon?: string; order?: number; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | ✅ | Navigation items contributed into the target app/group |
 
@@ -900,6 +903,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'group'` | ✅ |  |
 | **expanded** | `boolean` | optional (default: `true`) | Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed until the user opens it. A group holding the current route opens whatever it declares. |
+| **renamedFrom** | `string[]` | optional | Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. `renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution (`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by `os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several retired groups merged into this one are all listed. Each entry once; never this group's own id; never an id another entry of the app still declares; never an old id another group also claims; only on groups in the app's `navigation` (contributions never fold into `areas`). |
 | **children** | `({ id: string; label?: string \| Record<string, string>; icon?: string; order?: number; … } \| { type: 'separator'; id?: string; order?: number } \| … +8 more)[]` | ✅ | Child navigation items |
 
 
@@ -1221,6 +1225,7 @@ Documentation entry on the app menu (ADR-0046). Targets a `book` and/or a `doc` 
 | **requiresService** | `string` | optional | Hide/disable this entry unless the named kernel service is registered |
 | **type** | `'group'` | ✅ |  |
 | **expanded** | `boolean` | optional (default: `true`) | Whether the group starts open in the sidebar. Omitted, it opens; write `false` to keep it closed until the user opens it. A group holding the current route opens whatever it declares. |
+| **renamedFrom** | `string[]` | optional | Earlier ids of THIS navigation group, in the nav-id grammar (lowercase snake_case), e.g. `renamedFrom: ['group_people_org']` on a group now `group_users_org`. A navigation contribution (`navigationContributions[]`) whose `group` names one of them lands in this group, and the contributing package is warned to name the new id (`nav_contribution_group_renamed`, by the runtime at `warn` and by `os build` / `os validate`). A group whose own id matches always wins over a `renamedFrom` entry. Several retired groups merged into this one are all listed. Each entry once; never this group's own id; never an id another entry of the app still declares; never an old id another group also claims; only on groups in the app's `navigation` (contributions never fold into `areas`). |
 | **children** | `[NavigationItem](#navigationitem)[]` | ✅ | Child navigation items |
 
 ### Nested Shape: `NavigationItem[type='group'].dataSource`

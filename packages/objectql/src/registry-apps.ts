@@ -31,8 +31,8 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import { formatNavContributionGroupDiagnostic, navContributionGroupDiagnostic, findNavGroup as resolveNavGroup } from './nav-contribution-diagnostics.js';
-import type { NavContributionGroupDiagnostic } from './nav-contribution-diagnostics.js';
+import { formatNavContributionGroupDiagnostic, navContributionGroupDiagnostic, navContributionGroupRenamedDiagnostic, findNavGroup as resolveNavGroup } from './nav-contribution-diagnostics.js';
+import type { NavContributionGroupDiagnostic, NavContributionGroupRenamedDiagnostic } from './nav-contribution-diagnostics.js';
 import type { SchemaRegistry } from './registry.js';
 
 /**
@@ -135,7 +135,7 @@ export class AppsFacet {
   }
 
   /** The body of `SchemaRegistry#applyNavContributions`; the method's docblock there is its contract. */
-  static applyNavContributions(this: Pick<AppsHost, 'appNavContributions' | 'findNavGroup' | 'isPackageDisabled' | 'recordNavGroupMiss'>, app: any): any {
+  static applyNavContributions(this: Pick<AppsHost, 'appNavContributions' | 'findNavGroup' | 'isPackageDisabled' | 'navGroupDiagnostics' | 'recordNavGroupMiss' | 'warn'>, app: any): any {
     const contributions = this.appNavContributions.get(app?.name);
     if (!contributions || contributions.length === 0) return app;
 
@@ -157,6 +157,10 @@ export class AppsFacet {
         if (group) {
           if (!Array.isArray(group.children)) group.children = [];
           group.children.push(...c.items);
+          // [#39053] Found under a retired id that this group lists in
+          // `renamedFrom`: the items land where their author meant, and the
+          // contributing package is told to name the new id.
+          if (group.id !== c.group) recordNavGroupRename(this, String(app.name), c, String(group.id));
         } else {
           // [#14553] The relocation itself is UNCHANGED — the fold stays
           // order-independent and contributions into optional groups keep
@@ -213,4 +217,50 @@ export class AppsFacet {
   static getAppNavDiagnostics(this: Pick<AppsHost, 'navGroupDiagnostics'>, appName: string): NavContributionGroupDiagnostic[] {
     return [...(this.navGroupDiagnostics.get(appName)?.values() ?? [])];
   }
+}
+
+/**
+ * [#39053] The retired-id notices already announced, per registry: keyed by
+ * the registry's own `navGroupDiagnostics` map (one per registry, and
+ * collected with it), then by app, then by `packageId|group`.
+ *
+ * ⛔ Not in `navGroupDiagnostics` itself: that map is what
+ * `getAppNavDiagnostics` answers, a published list of RELOCATIONS
+ * (`NavContributionGroupDiagnostic`, `relocated` included), and a reader of
+ * it — the upgrade-impact report — counts every entry as a relocated
+ * contribution. A rename moved nothing.
+ */
+const announcedRenames = new WeakMap<object, Map<string, Map<string, NavContributionGroupRenamedDiagnostic>>>();
+
+/**
+ * [#39053] Record — and, the first time, announce — one contribution that
+ * named a retired group id and landed in `renamedTo`, the group listing that
+ * id in `renamedFrom`.
+ *
+ * Deduplicated per registry for the same reason as `recordNavGroupMiss`: the
+ * fold runs on every read of the app. A module function rather than a facet
+ * method, because a facet method mirrors a `SchemaRegistry` method of the
+ * same name and this one has none.
+ */
+function recordNavGroupRename(
+  host: Pick<AppsHost, 'navGroupDiagnostics' | 'warn'>,
+  appName: string,
+  c: { packageId?: string; group?: string; items: any[] },
+  renamedTo: string,
+): void {
+  const perRegistry = announcedRenames.get(host.navGroupDiagnostics) ?? new Map<string, Map<string, NavContributionGroupRenamedDiagnostic>>();
+  announcedRenames.set(host.navGroupDiagnostics, perRegistry);
+  const perApp = perRegistry.get(appName) ?? new Map<string, NavContributionGroupRenamedDiagnostic>();
+  perRegistry.set(appName, perApp);
+  const key = `${c.packageId ?? ''}|${c.group}`;
+  if (perApp.has(key)) return;
+  const diagnostic = navContributionGroupRenamedDiagnostic({
+    app: appName,
+    group: String(c.group),
+    renamedTo,
+    ...(c.packageId === undefined ? {} : { packageId: c.packageId }),
+    items: c.items,
+  });
+  perApp.set(key, diagnostic);
+  host.warn(formatNavContributionGroupDiagnostic(diagnostic));
 }

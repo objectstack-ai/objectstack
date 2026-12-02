@@ -83,7 +83,8 @@ function configurationEntries(registered: unknown[]): NavItem[] {
   });
   for (const m of registered) engine.registerApp(m);
   const navigation = (engine.registry.getApp('setup') as { navigation?: NavItem[] } | undefined)?.navigation ?? [];
-  return navigation.find((item) => item.id === 'group_configuration')?.children ?? [];
+  // `group_company` took `group_configuration` over through `renamedFrom` (#39053).
+  return navigation.find((item) => item.id === 'group_company')?.children ?? [];
 }
 
 function settingsPageEntries(entries: NavItem[]): Map<string, NavItem[]> {

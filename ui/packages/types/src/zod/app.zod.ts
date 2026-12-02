@@ -41,6 +41,9 @@ import {
   // entry per app, chained on `AppComponentSchema`.
   checkAiChatNavParams,
   checkAppSingleAiChatEntry,
+  // RAW for the same reason: the spec's own `renamedFrom` rules for a navigation
+  // group, chained on `AppComponentSchema` below (objectstack#39053).
+  checkAppNavGroupRenamedFrom,
 } from '@objectstack/spec/ui';
 import {
   EvaluatedExpressionInputSchema as SpecEvaluatedExpressionInputSchema,
@@ -334,6 +337,12 @@ const NavigationItemObject = z.looseObject({
   expanded: z.boolean().optional().describe('Group default expanded state (spec field name)'),
   /** @deprecated legacy objectui spelling of `expanded`; the renderer honours either. */
   defaultOpen: z.boolean().optional().describe('Group default expanded state (legacy alias of `expanded`)'),
+  // Declared for the reason `runAction` is (objectstack#4115): this schema
+  // strips unknown keys, so a group's `renamedFrom` would have validated clean
+  // here and been thrown away. Spec: `GroupNavItemSchema.renamedFrom`
+  // (objectstack#39053) — the retired group ids a group took over, read by the
+  // server's navigation-contribution fold; the console draws nothing from it.
+  renamedFrom: z.array(z.string()).optional().describe("Retired group ids this group took over (type: group): a navigation contribution still naming one lands here (spec field name)"),
   pinned: z.boolean().optional().describe('Pinned item'),
   order: z.number().optional().describe('Sort order weight'),
 }).superRefine((item, ctx) => {
@@ -826,7 +835,12 @@ export const AppComponentSchema = BaseSchema.extend(SpecAppFields.shape).extend(
   .superRefine(checkAppLandingItems)
   // The spec's own at-most-one-`ai:chat`-entry check, over the same `navigation`
   // and `areas[].navigation` this node carries.
-  .superRefine(checkAppSingleAiChatEntry);
+  .superRefine(checkAppSingleAiChatEntry)
+  // The spec's own `renamedFrom` rules (objectstack#39053), over the same
+  // `navigation` and `areas[].navigation` this node carries: an entry is not the
+  // group's own id, does not repeat, names no live id, is claimed by one group,
+  // and sits on no group inside `areas`.
+  .superRefine(checkAppNavGroupRenamedFrom);
 
 /**
  * objectui#11440 — ONE refusal string for both content channels of

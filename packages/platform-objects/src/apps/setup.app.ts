@@ -13,7 +13,7 @@
  *   `SETUP_NAV_CONTRIBUTIONS` (see `setup-nav.contributions.ts`), registered
  *   alongside this app.
  * - Items owned by a capability plugin are contributed by that plugin — e.g.
- *   `@objectstack/plugin-webhooks` fills `group_integrations` with its
+ *   `@objectstack/plugin-webhooks` fills `group_integrations_dev` with its
  *   `sys_webhook` entry (ADR-0029 K2.a).
  *
  * The runtime merges all contributions into this app's `navigation` tree by
@@ -45,57 +45,70 @@ export const SETUP_APP: App = {
     primaryColor: '#475569', // Slate-600 — neutral admin palette
   },
   requiredPermissions: ['setup.access'],
-  // Shell only — the stable group anchors. Children are supplied by
-  // `navigationContributions` from the packages that own the objects.
+  // Shell only — the pinned overview entry and the stable group anchors.
+  // Children are supplied by `navigationContributions` from the packages that
+  // own the objects.
+  //
+  // [#39053, epic #39050 ruling D1] Ten groups, in the ruled order: the first
+  // five (day-to-day administration) open by default, the last five (set once)
+  // start closed. Every group id was replaced; each retired id survives only in
+  // the `renamedFrom` of the group that took it over, so a third-party
+  // contribution still naming it lands there, and the contributing package is
+  // warned (`nav_contribution_group_renamed`) to name the new id. Each retired
+  // id maps to exactly one group. `group_overview` maps to none: its one entry
+  // is the pinned item below, and a contribution into it moves to the top
+  // level with the missing-group warning.
   navigation: [
+    // Pinned at the top, outside every group. Written here because a
+    // contribution without `group` is appended at the END of the top level, so
+    // it cannot pin itself. It carries the gate `group_overview` gave it.
     {
-      id: 'group_overview',
-      type: 'group',
-      label: 'Overview',
-      icon: 'layout-dashboard',
+      id: 'nav_system_overview',
+      type: 'dashboard',
+      label: 'System Overview',
+      dashboardName: 'system_overview',
+      icon: 'activity',
       requiredPermissions: ['manage_platform_settings'],
-      children: [],
     },
     {
-      id: 'group_apps',
+      id: 'group_users_org',
       type: 'group',
-      label: 'Apps',
-      icon: 'package',
-      children: [],
-    },
-    {
-      id: 'group_people_org',
-      type: 'group',
-      label: 'People & Organization',
+      label: 'Users & Organization',
       icon: 'users',
+      renamedFrom: ['group_people_org'],
       children: [],
     },
     {
-      id: 'group_access_control',
+      id: 'group_access_sharing',
       type: 'group',
-      label: 'Access Control',
+      label: 'Access & Sharing',
       icon: 'shield',
+      renamedFrom: ['group_access_control'],
       children: [],
     },
     {
-      id: 'group_approvals',
+      id: 'group_apps_ai',
       type: 'group',
-      label: 'Approvals',
+      label: 'Apps & AI',
+      icon: 'package',
+      renamedFrom: ['group_apps'],
+      children: [],
+    },
+    {
+      id: 'group_routing_approvals',
+      type: 'group',
+      label: 'Routing & Approvals',
       icon: 'check-circle',
+      // The gate `group_approvals` carried, kept so the entries landing here
+      // through `renamedFrom` are served to exactly the members they were.
       requiredPermissions: ['manage_platform_settings'],
+      renamedFrom: ['group_approvals'],
       children: [],
     },
     {
-      id: 'group_configuration',
+      id: 'group_audit_data',
       type: 'group',
-      label: 'Configuration',
-      icon: 'sliders-horizontal',
-      children: [],
-    },
-    {
-      id: 'group_diagnostics',
-      type: 'group',
-      label: 'Diagnostics',
+      label: 'Audit & Data',
       icon: 'stethoscope',
       // No group gate: each entry carries its own. A group's
       // `requiredPermissions` prunes its whole subtree before any child is
@@ -103,28 +116,55 @@ export const SETUP_APP: App = {
       // console's sidebar guard alike), so a group gate here hid the Audit
       // Log entry from a holder of `view_all_audit_log`, its own read
       // capability, who does not also hold `manage_platform_settings` — the
-      // separation-of-duties auditor. The gate moved down onto the entries
-      // that need it (`setup-nav.contributions.ts`; `@objectstack/plugin-audit`
-      // gates its entry on `view_all_audit_log`), as `group_configuration`
-      // already does. ⛔ A contributor into this slot gates its own entry: the
-      // slot no longer gates it.
+      // separation-of-duties auditor. The gate sits on the entries that need
+      // it (`setup-nav.contributions.ts`; `@objectstack/plugin-audit` gates
+      // its entry on `view_all_audit_log`). ⛔ A contributor into this slot
+      // gates its own entry: the slot does not gate it.
+      renamedFrom: ['group_diagnostics'],
       children: [],
     },
     {
-      id: 'group_integrations',
+      id: 'group_company',
       type: 'group',
-      label: 'Integrations',
-      icon: 'plug',
-      requiredPermissions: ['manage_platform_settings'],
-      children: [],
-    },
-    {
-      id: 'group_advanced',
-      type: 'group',
-      label: 'Advanced',
-      icon: 'wrench',
+      label: 'Company Settings',
+      icon: 'building-2',
       expanded: false,
+      renamedFrom: ['group_configuration'],
+      children: [],
+    },
+    {
+      id: 'group_currency_units',
+      type: 'group',
+      label: 'Currency & Units',
+      icon: 'coins',
+      expanded: false,
+      children: [],
+    },
+    {
+      id: 'group_notifications',
+      type: 'group',
+      label: 'Notifications',
+      icon: 'bell',
+      expanded: false,
+      children: [],
+    },
+    {
+      id: 'group_login_security',
+      type: 'group',
+      label: 'Login & Security',
+      icon: 'lock-keyhole',
+      expanded: false,
+      children: [],
+    },
+    {
+      id: 'group_integrations_dev',
+      type: 'group',
+      label: 'Integrations & Developer',
+      icon: 'plug',
+      expanded: false,
+      // The gate both retired groups carried.
       requiredPermissions: ['manage_platform_settings'],
+      renamedFrom: ['group_integrations', 'group_advanced'],
       children: [],
     },
   ],

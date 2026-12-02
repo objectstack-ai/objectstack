@@ -184,13 +184,20 @@ export {
 // consumer asks these; it does not re-derive the walk.
 export {
   NAV_CONTRIBUTION_GROUP_MISSING,
+  NAV_CONTRIBUTION_GROUP_RENAMED,
   findNavGroup,
+  resolveNavGroup,
   navContributionGroupDiagnostic,
+  navContributionGroupRenamedDiagnostic,
   formatNavContributionGroupDiagnostic,
   checkNavContributionGroups,
+  checkNavContributionGroupRenames,
 } from './nav-contribution-diagnostics.js';
 export type {
   NavContributionGroupDiagnostic,
+  NavContributionGroupFinding,
+  NavContributionGroupRenamedDiagnostic,
+  NavGroupResolution,
   NavGroupHostApp,
   NavGroupContribution,
 } from './nav-contribution-diagnostics.js';

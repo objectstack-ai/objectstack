@@ -30,15 +30,11 @@ const BASE_PRIORITY = 100;
 // marketplace plugins (cloud ADR-0009: the nav lives and dies with the
 // capability — no plugin, no entry). What is installed is listed by this
 // package's own Packages entry below (objectstack#36834).
+//
+// The System Overview entry is not contributed: it is the pinned top item of
+// `setup.app.ts` itself (#39053), because a contribution without `group` is
+// appended at the end of the top level and cannot pin itself.
 export const SETUP_NAV_CONTRIBUTIONS: NavigationContribution[] = [
-  {
-    app: 'setup',
-    group: 'group_overview',
-    priority: BASE_PRIORITY,
-    items: [
-      { id: 'nav_system_overview', type: 'dashboard', label: 'System Overview', dashboardName: 'system_overview', icon: 'activity' },
-    ],
-  },
   {
     app: 'setup',
     group: 'group_apps',
