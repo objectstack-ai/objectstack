@@ -4,11 +4,12 @@ description: "The v19 line, which opens with the 19.0.0-next prereleases: the br
 ---
 
 > **Release status: prereleases only.** This page covers the
-> `19.0.0-next.N` prerelease line. Read on 2026-11-29, npm's `latest` tag
-> carries 18.6.0 and its `next` tag `19.0.0-next.2`. The line's prereleases on
-> npm are `19.0.0-next.0` (2026-11-26) and `19.0.0-next.2` (2026-11-28);
-> `19.0.0-next.1` was versioned on `main` and is not on npm, so its changes
-> first ship in `19.0.0-next.2`. A plain install stays on 18.x until 19.0 GA;
+> `19.0.0-next.N` prerelease line. Read on 2026-12-02, npm's `latest` tag
+> carries 18.6.0 and its `next` tag `19.0.0-next.3`. The line's prereleases on
+> npm are `19.0.0-next.0` (2026-11-26), `19.0.0-next.2` (2026-11-28) and
+> `19.0.0-next.3` (2026-12-01); `19.0.0-next.1` was versioned on `main` and is
+> not on npm, so its changes first ship in `19.0.0-next.2`. A plain install
+> stays on 18.x until 19.0 GA;
 > a prerelease is installed only on request, at an exact `19.0.0-next.N`. The
 > [v18](/docs/releases/v18) line is the current release.
 
@@ -21,9 +22,9 @@ prerelease. The second,
 [#37314](https://github.com/objectstack-ai/objectstack/pull/37314) (merged
 2026-11-26), moved `PROTOCOL_VERSION` to `19.0.0`. Every other breaking change
 below landed on `main` after 18.6.0, each with its own changeset saying what
-breaks and how to move. It ships in a `19.0.0-next.N` prerelease, except a
-line marked "on `main`": that one landed after `19.0.0-next.2` and ships in
-the next cut.
+breaks and how to move. It ships in a `19.0.0-next.N` prerelease. A line
+marked "on `main`" landed after `19.0.0-next.2` and first ships in
+`19.0.0-next.3`.
 
 ## Breaking changes
 
@@ -36,8 +37,13 @@ function that groups a GitHub Release body: **159 are breaking**, from 155
 pull requests. 98 need you to act and 61 carry a registered ADR-0087 entry
 that `os migrate meta` lists for you. 30 of the 159 (13 to act on, 17
 registered) are among the pending changesets, and their lines say "on
-`main`". Of the rest, 403 add capabilities, 12 declare a semantic change and
-830 are other fixes; they are not listed here. Each line below is the
+`main`"; the `19.0.0-next.3` version pass (2026-12-01) consumed all 219
+pending changesets. It also consumed 76 that landed after `6eb23c87`, and 19
+of those are breaking (6 to act on, 13 registered). This list does not carry
+those 19 yet: read them in each package's `CHANGELOG.md` under
+`19.0.0-next.3`. Of the other 1,245 changesets at `6eb23c87`, 403 add
+capabilities, 12 declare a semantic change and 830 are other fixes; they are
+not listed here. Each line below is the
 changeset's own summary, shortened, with the pull request that landed it; the
 changeset, and the `CHANGELOG.md` entry the version pass writes from it,
 carries the whole before and after. The 135 pull requests titled with `!`
@@ -51,7 +57,9 @@ the same 102 among those changesets at `6eb23c87`.
 - **Protocol 19.** `PROTOCOL_VERSION` reads `'19.0.0'`, so a runtime from this
   line refuses a manifest whose `engines.protocol` admits 18 and not 19
   (`'^18'`) with `OS_PROTOCOL_INCOMPATIBLE`, before any of its metadata
-  loads. Registered as `protocol-18-range-refused`, on the protocol-19 step.
+  loads; from the cut after `19.0.0-next.3`, `os validate` and `os build`
+  refuse it too. Registered as `protocol-18-range-refused`, on the protocol-19
+  step.
   [#37314](https://github.com/objectstack-ai/objectstack/pull/37314)
 - **67 translation keys retired from `@object-ui/i18n`.** Keys 18.6.0 shipped
   and no code reads any more are gone from every locale; an override of one
@@ -591,7 +599,9 @@ of the other 30 landed after 18.6.0 on the protocol-18 step, which
 ## Coming from 18.x
 
 Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
-[18.6.0 checklist](/docs/releases/v18/18-6#upgrade-checklist). Then:
+[18.6.0 checklist](/docs/releases/v18/18-6#upgrade-checklist). Where a step
+says "after `next.3`", it describes `main` on 2026-12-02, which ships in the
+cut that follows `19.0.0-next.3`. Then:
 
 1. **Move every pin together, to one exact `19.0.0-next.N`.** Every
    `@objectstack/*` and `@object-ui/*` dependency, with `@objectstack/skills`
@@ -608,7 +618,19 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
 
    A manifest `composeStacks` composes from several packages has no one
    literal to rewrite, so there the command writes nothing and lists the range;
-   change it by hand in each package manifest.
+   change it by hand in each package manifest. Until the range admits 19, a 19
+   runtime refuses the stack before any of it loads
+   (`OS_PROTOCOL_INCOMPATIBLE`), and after `next.3` so do `os validate` and
+   `os build`, naming `os migrate meta --from 18`; `19.0.0-next.3`'s
+   `os validate` and `os build` still pass `'^18'` with a warning.
+
+   On `19.0.0-next.3`, `--write` does not follow the `exportsOf(…)` call that
+   every `create-objectstack` project wires its collections through, so it
+   writes none of such a project's edits and lists each as
+   `not written [helper]`: make them by hand from that list. After `next.3` it
+   follows that wiring, writes what stands on its own when part of the write
+   cannot be made, says `Wrote N of M mechanical change(s)`, and exits `1`
+   while it leaves a change or the range for you.
 3. **List the line's registered entries.** `os migrate meta --from 17` also
    replays the protocol-18 step, where the entries of 30 of the
    [61 registered changesets](#migrated-for-you) sit. Most are semantic entries:
@@ -624,6 +646,14 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    Fix each refusal with its line in [需手动处理](#action-required) or
    [自动迁移](#migrated-for-you). The command flow is the loop in
    [Upgrading](/docs/upgrading#the-loop).
+
+   A project that commits `access-matrix.json` meets one more gate here. The
+   protocol-19 edits add `viewAllFields: true` beside every View All and
+   Modify All entry. That moves the matrix, so `os build` stops on
+   "Access matrix drift" (`os validate` does not run this gate). Run
+   `os build --update-access-matrix`, then review and commit the matrix
+   diff, the review of who can do what. After `next.3`, `os migrate meta`
+   lists this drift and prints the same step.
 5. **Remove overrides of the retired translation keys.** An i18next resource
    or Studio catalogue that overrides one of the 67 keys in
    [#37230](https://github.com/objectstack-ai/objectstack/pull/37230) is never
@@ -633,11 +663,44 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
    mode, and the doors listed under
    [需手动处理](#action-required) answer differently for a disabled package, an
    environment you are not a member of, and a reject without a reason.
+7. **Decide where Change Owner is offered.** 18.x offered it nowhere in the
+   Console. On 19 a record whose object has a reassignable owner shows
+   **Change Owner** in its page header, beside the owner on its edit form, and
+   in a list's selection bar for the selected rows, as a button or under
+   「More」 beside Delete, by what else the bar holds. It is drawn for a user the
+   server lets transfer the record (`allowTransfer` or `modifyAllRecords`), and
+   it makes the rows of such an object selectable even where the view offers
+   no other bulk action. An object turns it off with
+   `userActions: { transfer: false }`; it is off by default on a
+   `controlled_by_parent` detail.
+   [#36343](https://github.com/objectstack-ai/objectstack/pull/36343)
+8. **Move Studio bookmarks to a package.** Studio has no home page on 19. It
+   opens one package at `/_console/studio/PACKAGE`, on that package's
+   Overview. The bare `/_console/studio` opens the package you were last in,
+   and otherwise Setup → Packages (a developer who cannot open Setup →
+   Packages lands on Studio's list of loose flows). Enter Studio from Setup →
+   Packages or from an app.
+   [#37166](https://github.com/objectstack-ai/objectstack/pull/37166),
+   [#38318](https://github.com/objectstack-ai/objectstack/pull/38318)
+9. **Check each deployment's stored metadata.** Studio-saved rows are not
+   your sources: run `os migrate meta --stored` with the 19 CLI against the
+   deployment's database, then `--apply`. A stored list view that still
+   carries `bulkActions` is served invalid on 19 until it is rewritten or
+   re-saved without it. On `19.0.0-next.3` the pass tells such a view its
+   actions are "not declared as an action of that object" and stays green;
+   after `next.3` it judges the view with the actions the deployment declares,
+   rewrites it on `--apply` where those actions already carry `selection`,
+   and exits `1` while any stored row would be served invalid, naming the row
+   and its fix ([the stored half](/docs/upgrading#the-stored-half)).
+   [#39136](https://github.com/objectstack-ai/objectstack/pull/39136)
 
 <Callout type="warn">
-**Compiled from the changesets, not walked.** This page's steps were
-compiled from the changesets; none was run for it against a published
-`19.0.0-next.N` package.
+**Compiled from the changesets, then walked once.** These steps were compiled
+from the changesets and walked on 2026-12-01 from 18.6.0 to `19.0.0-next.3`,
+over two apps: a blank app given data and Studio customizations, and the
+18.6.0 showcase. Both reached a working 19 with their data and
+customizations, but only after edits this page did not name then; steps 2, 4,
+7, 8 and 9 now carry them. The walk has not been repeated after `next.3`.
 </Callout>
 
 ## How a breaking change lands on this line
