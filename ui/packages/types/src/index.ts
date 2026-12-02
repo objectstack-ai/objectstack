@@ -463,6 +463,8 @@ export type {
   RecordPageRequest,
   RecordPagePartRefusal,
   RecordPagePayload,
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
   GlobalSearchHit,
   GlobalSearchResult,
   BatchRef,

@@ -58,6 +58,7 @@ import {
   type CalendarVisibleRange,
   type CalendarWindow,
 } from './calendarWindow';
+import { useListEffectiveFilterReport, type ListEffectiveFilter } from './listEffectiveFilter';
 import { SchemaRenderer, useNavigationOverlay, classifyLoadError, answeredLoadFailure, isPermissionError, usePredicateScope, useDataInvalidation, useFilterScope, useResolvedFilter, NonGridRowCeilingNote, OwnWritesContext, createOwnWrites } from '@object-ui/react';
 import type { LoadErrorKind, AnsweredLoadFailure } from '@object-ui/react';
 import { useDensityMode, resolveInlineAriaProps } from '@object-ui/react';
@@ -780,6 +781,18 @@ export interface ListViewProps {
    * A HOST prop, never a schema key: the query is the list's runtime state.
    */
   onFindParamsChange?: (findParams: Readonly<Record<string, unknown>> | null) => void;
+  /**
+   * Called with the list's effective filter — the saved view's filter AND the
+   * reader's filter panel AND filter bar, the node this list's fetch sends as
+   * `$filter`, never the search box — each time it changes by content, on
+   * every layout (objectstack#39085). A host that reads past the rows with
+   * the list's own scope keys on it: the list page's comments column reads
+   * the threads on exactly the records this filter selects. `unlowerable`
+   * when the list cannot build one; see {@link ListEffectiveFilter}.
+   *
+   * A HOST prop, never a schema key: the filter is the list's runtime state.
+   */
+  onEffectiveFilterChange?: (report: ListEffectiveFilter) => void;
   /**
    * The page a paged grid shows, 1-based, for a host that keeps it
    * (objectstack#30850): the console keeps it in the address, so Back from a
@@ -2473,6 +2486,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   onTotalChange,
   onRowsChange,
   onFindParamsChange,
+  onEffectiveFilterChange,
   viewDefaults,
   onRestoreViewDefaults,
   onPersonalizationChange,
@@ -3291,6 +3305,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     queueFilterOffered && sittingInQueueOnly && !datasetChartOnScreen
       ? QUEUE_SITTING_CONDITIONS
       : NO_QUEUE_SITTING_CONDITIONS;
+
+  // objectstack#39085 — the effective filter, told to a host that asks
+  // (`listEffectiveFilter.ts`): the node the fetch sends, on every layout.
+  useListEffectiveFilterReport(
+    onEffectiveFilterChange,
+    () => buildEffectiveFilter(authoredFilter, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, queryDropFields),
+    objectDefLoaded,
+  );
 
   /**
    * objectstack#34807 — the draft-only fields a sort or filter on this list

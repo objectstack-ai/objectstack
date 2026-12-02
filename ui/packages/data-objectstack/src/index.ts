@@ -50,6 +50,8 @@ import {
 } from './metadata-client';
 import type { AnalyticsResult, DatasetSelection } from '@objectstack/spec/contracts';
 import type {
+  CommentThreadsQueryRequest,
+  CommentThreadsQueryResponse,
   DataSource,
   RecordFieldAccess,
   RecordPagePayload,
@@ -8501,6 +8503,20 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       const oldest = this.prefetchedRecordPages.keys().next().value as string;
       this.prefetchedRecordPages.delete(oldest);
     }
+  }
+
+  /**
+   * One page of the comment threads on the records a list filter selects
+   * (objectstack#39085): `POST /api/v1/comments/threads/query` through the
+   * client's `comments.queryThreads`. The request goes out as the caller
+   * wrote it and the answer comes back as the route gave it; every refusal
+   * and failure is thrown, so the caller can tell a server that does not
+   * mount the route (`404`, `501`) and a filter it cannot lower (`400`) from
+   * a refused (`401` / `403`) or failed read.
+   */
+  async queryCommentThreads(request: CommentThreadsQueryRequest): Promise<CommentThreadsQueryResponse> {
+    await this.connect();
+    return this.client.comments.queryThreads(request);
   }
 
   /** The one round trip behind {@link getRecordPage}, unshared. */
