@@ -10,15 +10,12 @@
  * ## Where it is drawn (`placement`)
  *
  * - `popover`: opened in place from the sidebar's 「Get started n/m」 pill
- *   (`FirstRunChecklistPill`), in every app, while a required row is left
- *   (objectstack#36739). Done rows fold away; its X only closes the popover,
- *   and 「Hide on this device」 under the list hides the pill and Home's card.
- * - `setupPage`: the top of the Setup app's first page (objectstack#36732),
- *   handed to app-shell's `SetupFirstPageSlotProvider` by the console's app
- *   route. The FULL list, done rows included, so an administrator can look
- *   back at it: it is drawn whether or not the list is finished or hidden on
- *   this device, and once the required rows are done it folds to one line that
- *   opens the list again.
+ *   (`FirstRunChecklistPill`), in every app, while any row is left, optional
+ *   ones included (objectstack#36739, objectstack#39042). Done rows fold away
+ *   behind a toggle; its X only closes the popover, and 「Hide on this device」
+ *   under the list hides the pill and Home's card. On a desktop app page this
+ *   is the checklist's only place: nothing is drawn above the Setup app's
+ *   first page (objectstack#39042).
  * - `top` and `afterApps`: Home's checklist slot (app-shell's `HomePage`): on a
  *   desktop that is the no-apps empty state, on a phone the card after the apps
  *   (`afterApps`, which starts folded to one line, objectstack#34596). Both
@@ -404,7 +401,7 @@ function OrganizationBasicsEditor({
 }
 
 /** Where the checklist is drawn; see the module doc. */
-export type FirstRunChecklistPlacement = 'top' | 'afterApps' | 'setupPage' | 'popover';
+export type FirstRunChecklistPlacement = 'top' | 'afterApps' | 'popover';
 
 /**
  * One row as the checklist draws it: the full row (`node`), and what the
@@ -431,10 +428,9 @@ export function FirstRunChecklist({
   const aiLabels = useSettingsLabel(AI_NAMESPACE);
 
   const [editing, setEditing] = useState(false);
-  // Whether the rows that are done are drawn: the Setup page's full list draws
-  // them; elsewhere they are folded on every visit.
-  const [showDone, setShowDone] = useState(placement === 'setupPage');
-  // A phone's card, and the Setup page's finished list, start folded to one line.
+  // Whether the rows that are done are drawn: folded on every visit.
+  const [showDone, setShowDone] = useState(false);
+  // A phone's card starts folded to one line.
   const [unfolded, setUnfolded] = useState(false);
 
   // One Home card per item (app-shell's `homeItemClaims`): this checklist's
@@ -617,7 +613,7 @@ export function FirstRunChecklist({
   // is its own labelled action under the list, so a press meant to close the
   // popover never hides the pill for good.
   const dismissButton =
-    placement === 'setupPage' ? null : placement === 'popover' ? (
+    placement === 'popover' ? (
       <button
         type="button"
         onClick={() => onClose?.()}
@@ -712,16 +708,13 @@ export function FirstRunChecklist({
     );
   }
 
-  // A phone's card, and the Setup page's list once its required rows are
-  // done, start folded to one line; the line's button opens the list in place.
-  const foldable = placement === 'afterApps' || (placement === 'setupPage' && completion.complete);
+  // A phone's card starts folded to one line; the line's button opens the
+  // list in place.
+  const foldable = placement === 'afterApps';
   if (foldable && !unfolded) {
-    const line = (
+    return (
       <section
-        className={cn(
-          'flex items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-1.5',
-          placement === 'setupPage' && 'mx-auto max-w-[1120px]',
-        )}
+        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card py-2 pl-4 pr-1.5"
         data-testid="first-run-checklist"
         data-folded="true"
         aria-labelledby="first-run-checklist-title"
@@ -735,12 +728,11 @@ export function FirstRunChecklist({
           aria-expanded={false}
           data-testid="first-run-checklist-continue"
         >
-          {placement === 'setupPage' ? t('console.firstRunChecklist.showList') : t('console.firstRunChecklist.continue')}
+          {t('console.firstRunChecklist.continue')}
           <ChevronRight className="h-4 w-4" aria-hidden />
         </Button>
       </section>
     );
-    return placement === 'setupPage' ? <div className="px-4 pt-4 sm:px-6 lg:px-8">{line}</div> : line;
   }
 
   const popover = placement === 'popover';
@@ -748,7 +740,7 @@ export function FirstRunChecklist({
     <section
       className={cn(
         popover ? 'px-4 pt-3 pb-1' : 'rounded-xl border border-border bg-card px-5 pt-4 pb-1',
-        (placement === 'top' || placement === 'setupPage') && 'mx-auto max-w-[1120px]',
+        placement === 'top' && 'mx-auto max-w-[1120px]',
       )}
       data-testid="first-run-checklist"
       data-placement={placement}

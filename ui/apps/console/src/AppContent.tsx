@@ -11,13 +11,12 @@
 
 import { lazy, Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import { Route, useParams, useLocation, Navigate } from 'react-router-dom';
-import { DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, LauncherAppsProvider, LoadingFallback, LoadingScreen, SetupFirstPageSlotProvider, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
+import { DefaultAppContent, ENVIRONMENT_SCOPE_QUERY, LauncherAppsProvider, LoadingFallback, LoadingScreen, SidebarFooterSlotProvider, holdsSetupAccess, setupMetadataStudioPath, useAdapter, type SidebarFooterSlotPlace } from '@object-ui/app-shell';
 import { AdapterCtx } from '@object-ui/react';
 import { MePermissionsProvider, ServerReadScope, releaseMePermissionsRequest, startMePermissionsRequest, usePermissions } from '@object-ui/permissions';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import type { DataSource } from '@object-ui/types';
 import { LocalizationFetchProvider } from './LocalizationFetchProvider';
-import { FirstRunChecklist } from './pages/settings/FirstRunChecklist';
 import { FirstRunChecklistPill } from './pages/settings/FirstRunChecklistPill';
 import { FirstRunChecklistProvider } from './pages/settings/firstRunChecklistState';
 import { InAppFormRoute } from './components/InternalFormRoute';
@@ -443,22 +442,12 @@ export function ConsolePermissionsRequest(): null {
 }
 
 /**
- * objectstack#36732 (item 5, option A) — an administrator's first-run
- * checklist at the top of the Setup app's first page, now that the desktop's
- * home page retired. Since objectstack#36739 this is the FULL list, done rows
- * included, kept for looking back once it is finished. The checklist decides
- * who sees it (a session that may write the settings it lists); this route
- * sits under `ConsolePermissionsScope`, which answers that.
- */
-function setupFirstPageChecklist() {
-  return <FirstRunChecklist placement="setupPage" />;
-}
-
-/**
  * objectstack#36739 — the administrator's 「Get started n/m」 pill at the bottom
  * of every app's sidebar (after the app's menu on a phone), opening the
- * first-run checklist in place. It stands aside for a member and once the
- * required rows are done.
+ * first-run checklist in place. It stands aside for a member, and once every
+ * row, optional ones included, is done or the checklist was hidden on this
+ * device. Since objectstack#39042 it is the checklist's only place in an app:
+ * nothing is drawn above the Setup app's first page.
  */
 function sidebarFooterPill(where: SidebarFooterSlotPlace) {
   return <FirstRunChecklistPill where={where} />;
@@ -521,8 +510,8 @@ export function ConsolePermissionsScope({ children }: { children: ReactNode }) {
           every app, so this common ancestor holds it, beside the answer above. */}
       <LauncherAppsProvider endpoint={`${serverUrl}/api/v1/me/apps`} fetcher={authFetch}>
         {/* objectstack#36739 — the first-run checklist's reads, made once for
-            every place it is drawn (the sidebar pill, Setup's first page,
-            Home), so moving between apps asks nothing again. */}
+            every place it is drawn (the sidebar pill, Home), so moving
+            between apps asks nothing again. */}
         <FirstRunChecklistProvider>
           <SidebarFooterSlotProvider value={sidebarFooterPill}>{children}</SidebarFooterSlotProvider>
         </FirstRunChecklistProvider>
@@ -576,12 +565,10 @@ export function AppContent() {
     <>
       <LocalizationFetchProvider endpoint={localizationEndpoint}>
         <ApprovalRecordReads>
-          <SetupFirstPageSlotProvider value={setupFirstPageChecklist}>
-            <DefaultAppContent
-              extraRoutes={appRoutes}
-              extraRoutesNoApp={systemRoutes}
-            />
-          </SetupFirstPageSlotProvider>
+          <DefaultAppContent
+            extraRoutes={appRoutes}
+            extraRoutesNoApp={systemRoutes}
+          />
         </ApprovalRecordReads>
       </LocalizationFetchProvider>
     </>

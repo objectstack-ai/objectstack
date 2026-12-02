@@ -9,8 +9,10 @@
  * - Only for the administrator the checklist is for (`useFirstRunChecklist`
  *   answers `null` for anyone else, a member included).
  * - It reads the rows done of the rows drawn, optional ones included, and
- *   stands aside once the REQUIRED rows are done (`completion.complete`), or
- *   once this administrator hid the checklist on this device.
+ *   stays until EVERY row drawn is done, optional ones included
+ *   (`completion.allDone`, objectstack#39042), or until this administrator
+ *   hid the checklist on this device. It is the checklist's only place on a
+ *   desktop app page, so a row left optional is never left without a way in.
  * - A press opens the checklist in place, in a popover beside the pill; a row's
  *   link closes it as the page it opens loads.
  * - From 768 px up it sits in the sidebar's footer; while the sidebar is folded
@@ -44,7 +46,7 @@ export function FirstRunChecklistPill({ where }: { where: SidebarFooterSlotPlace
   const open = openOn === here;
   const setOpen = (next: boolean) => setOpenOn(next ? here : null);
 
-  if (!data || data.dismissed || data.completion.complete) return null;
+  if (!data || data.dismissed || data.completion.allDone) return null;
   const { done, total } = data.completion;
   const label = t('console.firstRunChecklist.pill.label');
   const count = t('console.firstRunChecklist.pill.count', { done, total });

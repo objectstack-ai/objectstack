@@ -85,10 +85,6 @@ export {
   LoadingFallback,
 } from './console/ConsoleShell.js';
 
-// objectstack#36732 — what a host draws above the Setup app's first page (the
-// console's first-run checklist, now that the desktop's home page retired).
-export { SetupFirstPageSlotProvider, type SetupFirstPageSlot } from './console/setupFirstPageSlot.js';
-
 // objectstack#36739 — what a host draws at the bottom of an app's sidebar (the
 // console's 「Get started n/m」 pill), and after the app's menu on a phone.
 export {
