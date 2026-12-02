@@ -46,7 +46,7 @@ export { CommentsPanel, type CommentsPanelProps } from './CommentsPanel';
 export { CommentsButton, type CommentsButtonProps } from './CommentsButton';
 export { CommentsFilterMenu, type CommentsFilterMenuProps } from './CommentsFilterMenu';
 export { CommentActionSheet, type CommentActionSheetProps } from './CommentActionSheet';
-export { CommentsPage, type CommentsPageProps, type CommentsPageThreadTitle } from './CommentsPage';
+export { CommentsPage, type CommentsPageProps } from './CommentsPage';
 // objectstack#39085 — the list page's comments column: the threads on the
 // records a list's filter selects, one card each, expanded in place.
 export {

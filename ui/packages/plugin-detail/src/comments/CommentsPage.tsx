@@ -40,7 +40,12 @@ export interface CommentsPageProps {
    * opens it. Unset, a thread's header reads the generic title. The list
    * level's header is not affected.
    */
-  threadTitle?: CommentsPageThreadTitle;
+  threadTitle?: {
+    /** The text the header reads (a record's name, say). */
+    label: string;
+    /** Pressing the title: unset, the title is plain text. */
+    onPress?: () => void;
+  };
   /**
    * The reader began a press on a comment: the host may now ask what the
    * comment's actions take (`updatesOthers`), and not before
@@ -49,14 +54,6 @@ export interface CommentsPageProps {
    */
   onEngage?: () => void;
   className?: string;
-}
-
-/** A thread header's title as the host supplies it (`CommentsPageProps.threadTitle`). */
-export interface CommentsPageThreadTitle {
-  /** The text the header reads (a record's name, say). */
-  label: string;
-  /** Pressing the title: unset, the title is plain text. */
-  onPress?: () => void;
 }
 
 /**
