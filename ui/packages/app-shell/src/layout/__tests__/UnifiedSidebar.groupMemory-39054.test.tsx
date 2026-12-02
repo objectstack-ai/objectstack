@@ -169,8 +169,8 @@ beforeEach(() => {
   navigateTo = null;
 });
 afterEach(() => {
-  vi.restoreAllMocks();
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 describe('UnifiedSidebar — a collapsed group stays collapsed after a reload, keyed by user, app and group (objectstack#39054)', () => {
@@ -282,19 +282,32 @@ describe('UnifiedSidebar — moving to a page inside a collapsed group opens it 
 
 describe('UnifiedSidebar — storage that throws leaves the author\'s defaults (objectstack#39054)', () => {
   it('reads and writes that throw draw the authored state, and a toggle still works for the session', () => {
-    const denied = () => {
+    // A storage whose every call throws, as blocked site data answers. Stubbed
+    // as a whole object, not by patching `Storage.prototype`: happy-dom binds a
+    // method onto the instance the first time it is read, so a prototype patch
+    // made after the store was touched is never seen (vitest.setup.base.ts).
+    const calls: string[] = [];
+    const denied = (name: string) => (...args: unknown[]) => {
+      calls.push(`${name}:${String(args[0])}`);
       throw new DOMException('The operation is insecure.', 'SecurityError');
     };
-    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(denied);
-    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(denied);
+    vi.stubGlobal('localStorage', {
+      getItem: denied('getItem'),
+      setItem: denied('setItem'),
+      removeItem: denied('removeItem'),
+      clear: denied('clear'),
+      key: denied('key'),
+      length: 0,
+    });
+    expect(window.localStorage.getItem).toBe(globalThis.localStorage.getItem);
 
     load();
     expect(expanded('Configuration')).toBe('true');
     expect(expanded('Advanced')).toBe('false');
-    expect(getItem).toHaveBeenCalledWith(keyFor('user_ada', 'setup', 'group_advanced'));
+    expect(calls).toContain(`getItem:${keyFor('user_ada', 'setup', 'group_advanced')}`);
 
     fireEvent.click(disclosure('Advanced'));
     expect(expanded('Advanced')).toBe('true');
-    expect(setItem).toHaveBeenCalledWith(keyFor('user_ada', 'setup', 'group_advanced'), 'open');
+    expect(calls).toContain(`setItem:${keyFor('user_ada', 'setup', 'group_advanced')}`);
   });
 });
