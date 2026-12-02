@@ -300,12 +300,12 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "队列",
     description: "一组有名字的成员。尚未分配负责人的记录可以放进队列，等其中一人认领。",
     fields: {
-      name: {
-        label: "名称",
-        help: "在所有用到该队列的地方标识它：记录上、分配规则、审批和共享规则中。只能使用小写字母、数字和下划线。"
-      },
       label: {
         label: "显示名称"
+      },
+      name: {
+        label: "API 名称",
+        help: "在所有用到该队列的地方标识它：记录上、分配规则、审批和共享规则中。只能使用小写字母、数字和下划线。"
       },
       description: {
         label: "描述"
@@ -314,6 +314,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
     _views: {
       all_queues: {
         label: "全部"
+      }
+    },
+    _validations: {
+      queue_name_shape: {
+        message: "API 名称须以小写字母开头，且只能包含小写字母、数字和下划线，如 after_sales。记录、分配规则、审批和共享规则都通过它引用该队列。"
       }
     }
   },
