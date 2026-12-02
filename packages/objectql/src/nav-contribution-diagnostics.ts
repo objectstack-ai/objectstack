@@ -396,3 +396,228 @@ export function checkNavContributionGroupRenames(
   }
   return found;
 }
+
+/**
+ * [#39108] Who declared a navigation group the fold met: the app itself (its
+ * authored `navigation`), or a package through `navigationContributions[]`.
+ */
+export type NavGroupOwner =
+  | { readonly by: 'app' }
+  | { readonly by: 'package'; readonly packageId?: string };
+
+/**
+ * [#39108] A group arriving through `navigationContributions[]` whose
+ * `renamedFrom` lists an old id that the target app cannot hand to it.
+ *
+ * - `claimed` — another group of the app already lists the old id in its own
+ *   `renamedFrom` (the app's own group, or one an earlier contribution
+ *   brought). {@link resolveNavGroup}'s alias pass takes the first claimant in
+ *   tree order, so a contribution naming the old id lands in whichever group
+ *   sits first, and nothing said so.
+ * - `live` — a `type: 'group'` node of the app has the old id as its own id.
+ *   The exact pass wins, so the contributed entry is never read: a
+ *   contribution naming the id never reaches the contributed group.
+ *
+ * ⛔ Deliberately NOT in the ADR-0112 D6c `code` family beside it
+ * ({@link NAV_CONTRIBUTION_GROUP_MISSING}, {@link NAV_CONTRIBUTION_GROUP_RENAMED}):
+ * the finding is a registry log line with no reader that branches on it, and
+ * it is not on the `os build` / `os validate` `warnings` list, so a new code
+ * would be vocabulary nobody consumes. It is discriminated on `clash`.
+ */
+export interface NavGroupClaimConflict {
+  /** A warning only: the fold places every item exactly as before. */
+  readonly severity: 'warning';
+  /** The app the contribution folds into. */
+  readonly app: string;
+  /** The package whose contributed group lists {@link renamedFrom}, when the registration carried one. */
+  readonly packageId?: string;
+  /** The id of the contributed group. */
+  readonly group: string;
+  /** The old id the contributed group claims and cannot have. */
+  readonly renamedFrom: string;
+  /** `claimed` — another group already claims it; `live` — a group of the app has it as its own id. */
+  readonly clash: 'claimed' | 'live';
+  /** The id of the group on the other side of the clash. */
+  readonly otherGroup: string;
+  /** Who declared {@link otherGroup}. */
+  readonly otherOwner: NavGroupOwner;
+  readonly message: string;
+  readonly fix: string;
+}
+
+/** One group the ledger holds: its id and who declared it. */
+interface NavGroupHolder {
+  readonly group: string;
+  readonly owner: NavGroupOwner;
+}
+
+/** Every `type: 'group'` node under `items`, depth first (the order {@link resolveNavGroup} walks). */
+function groupNodes(items: unknown, into: Record<string, unknown>[] = []): Record<string, unknown>[] {
+  if (!Array.isArray(items)) return into;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const node = item as Record<string, unknown>;
+    if (node.type === 'group') into.push(node);
+    groupNodes(node.children, into);
+  }
+  return into;
+}
+
+/** A group node's own id, when it has a usable one. */
+function groupId(node: Record<string, unknown>): string | undefined {
+  return typeof node.id === 'string' && node.id !== '' ? node.id : undefined;
+}
+
+/** A group node's `renamedFrom` entries: strings, each once. */
+function claimedIds(node: Record<string, unknown>): string[] {
+  if (!Array.isArray(node.renamedFrom)) return [];
+  return [...new Set(node.renamedFrom.filter((e): e is string => typeof e === 'string' && e !== ''))];
+}
+
+/** How the far side of a clash is named in the message. */
+function describeHolder(app: string, h: NavGroupHolder): string {
+  return h.owner.by === 'app'
+    ? `group "${h.group}" of app "${app}"'s own navigation`
+    : `group "${h.group}" contributed by package "${h.owner.packageId ?? '(unknown package)'}"`;
+}
+
+/** Build the finding for one contributed group's claim on `renamedFrom`. */
+function navGroupClaimConflict(input: {
+  app: string;
+  packageId?: string;
+  group: string;
+  renamedFrom: string;
+  clash: 'claimed' | 'live';
+  other: NavGroupHolder;
+}): NavGroupClaimConflict {
+  const { app, group, renamedFrom: old, clash, other } = input;
+  const who = input.packageId ?? '(unknown package)';
+  const head =
+    `Package "${who}" contributes group "${group}" into app "${app}" with \`renamedFrom\` listing "${old}", but `;
+  const message = clash === 'claimed'
+    ? head +
+      `${describeHolder(app, other)} already lists "${old}" in its \`renamedFrom\`. Two groups claim one ` +
+      `retired id, so a contribution naming "${old}" lands in whichever of them comes first in the app's ` +
+      `navigation tree.`
+    : head +
+      `"${old}" is the id of a live group there (${describeHolder(app, other)}). A contribution naming ` +
+      `"${old}" lands in that group by its exact id and never reaches "${group}": the \`renamedFrom\` entry ` +
+      `is never read.`;
+  const fix = clash === 'claimed'
+    ? `One retired id names one group: remove "${old}" from the \`renamedFrom\` of group "${group}" ` +
+      `(package "${who}") unless that group took "${old}" over, in which case ${describeHolder(app, other)} ` +
+      `must drop it.`
+    : `Remove "${old}" from the \`renamedFrom\` of group "${group}" (package "${who}"): a live id was never ` +
+      `renamed away from.`;
+  return {
+    severity: 'warning',
+    app,
+    ...(input.packageId === undefined ? {} : { packageId: input.packageId }),
+    group,
+    renamedFrom: old,
+    clash,
+    otherGroup: other.group,
+    otherOwner: other.owner,
+    message,
+    fix,
+  };
+}
+
+/** One line carrying the whole claim finding — what the registry's fold prints. */
+export function formatNavGroupClaimConflict(d: NavGroupClaimConflict): string {
+  return `[Registry] ${d.message} Fix: ${d.fix}`;
+}
+
+/**
+ * [#39108] The `renamedFrom` claims of one app's navigation, as the registry's
+ * fold builds it up — the contribution-side counterpart of the spec's
+ * `checkAppNavGroupRenamedFrom` (`@objectstack/spec`, `ui/app-nav-group-renamed-from.ts`).
+ *
+ * That rule judges an app's OWN groups when the app parses. A group a package
+ * contributes is merged in later, by the fold, so the rule never sees it next
+ * to the app's groups. This ledger is seeded from the app's own navigation
+ * (left unjudged: that is the spec rule's job) and then {@link admit}s each
+ * folded contribution in fold order, reporting every contributed group whose
+ * `renamedFrom` lists an old id that is already claimed — by an app group or by
+ * an earlier contributed group, whichever package brought it — or that is a
+ * live group id of the app.
+ *
+ * A warning, never a refusal, for the reason the rest of this module gives:
+ * the fold is a read-time merge that relocates and carries on (option A of the
+ * missing-group card, a refusal, was weighed and not taken), so the items still
+ * land exactly where {@link resolveNavGroup} puts them.
+ *
+ * Fold order does not change the verdict on a live id: a contributed group
+ * whose own id arrives AFTER another contributed group claimed it is reported
+ * against the claimant, as if the order were reversed.
+ *
+ * Not judged here, on purpose:
+ * - an app group's claim shadowed by a contributed group whose own id is that
+ *   old id — the duplicate-exact-id case, possible on `main` before
+ *   `renamedFrom` existed;
+ * - a contributed group's `renamedFrom` listing its own id (the exact pass
+ *   finds the group first, so the entry is inert) or an id only a non-group
+ *   entry carries (the resolver never matches a non-group, so the claim works).
+ */
+export class NavGroupClaimLedger {
+  private readonly live = new Map<string, NavGroupHolder>();
+  private readonly claims = new Map<string, NavGroupHolder>();
+
+  constructor(private readonly app: string, navigation: unknown) {
+    const owner: NavGroupOwner = { by: 'app' };
+    for (const node of groupNodes(navigation)) {
+      const id = groupId(node);
+      if (id === undefined) continue;
+      if (!this.live.has(id)) this.live.set(id, { group: id, owner });
+      for (const old of claimedIds(node)) {
+        if (old !== id && !this.claims.has(old)) this.claims.set(old, { group: id, owner });
+      }
+    }
+  }
+
+  /**
+   * Take in one folded contribution's items, in fold order, and return the
+   * clashes its groups bring. Groups nested inside a contributed item count.
+   */
+  admit(items: unknown, packageId?: string): NavGroupClaimConflict[] {
+    const owner: NavGroupOwner = { by: 'package', ...(packageId === undefined ? {} : { packageId }) };
+    const found: NavGroupClaimConflict[] = [];
+    for (const node of groupNodes(items)) {
+      const id = groupId(node);
+      if (id !== undefined) {
+        const claimant = this.claims.get(id);
+        if (claimant && claimant.owner.by === 'package' && claimant.group !== id) {
+          found.push(navGroupClaimConflict({
+            app: this.app,
+            ...(claimant.owner.packageId === undefined ? {} : { packageId: claimant.owner.packageId }),
+            group: claimant.group,
+            renamedFrom: id,
+            clash: 'live',
+            other: { group: id, owner },
+          }));
+        }
+        if (!this.live.has(id)) this.live.set(id, { group: id, owner });
+      }
+      const self = id ?? UNNAMED_ITEM;
+      for (const old of claimedIds(node)) {
+        if (old === id) continue;
+        const live = this.live.get(old);
+        const claimed = live ? undefined : this.claims.get(old);
+        const other = live ?? claimed;
+        if (other) {
+          found.push(navGroupClaimConflict({
+            app: this.app,
+            ...(packageId === undefined ? {} : { packageId }),
+            group: self,
+            renamedFrom: old,
+            clash: live ? 'live' : 'claimed',
+            other,
+          }));
+          continue;
+        }
+        this.claims.set(old, { group: self, owner });
+      }
+    }
+    return found;
+  }
+}
