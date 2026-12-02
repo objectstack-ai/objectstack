@@ -90,7 +90,7 @@ export const ASSERTIONS = Object.freeze([
   { id: 'P1', title: 'the committed database.sql and manifest.json hash to the sha256 their provenance.json records' },
   { id: 'T1', title: "every name in this checkout's overrides.json that the install resolved came from its tarball, and every declared @objectstack/* dependency is pinned to one" },
   { id: 'T11', title: 'the dry run, --json and human, both exit 0 and the --json run prints its JSON report' },
-  { id: 'T2', title: 'the dry run names the permission entry whose own field row hides a field beside View All / Modify All (crm18_auditor, crm18_contact.salary)' },
+  { id: 'T2', title: "the dry run's --json names the auditor's own field row beside Modify All in ownFieldRowNarrowing: crm18_auditor, crm18_contact.salary, read-and-edit on 18 → hidden on 19" },
   { id: 'T10', title: 'the dry run applies exactly the pinned 12 mechanical changes (conversion id + path), no more and no fewer' },
   { id: 'T3', title: '`os migrate meta --from 18 --write` exits 0' },
   { id: 'T4', title: '`--write` writes every mechanical change and its re-check agrees' },
@@ -608,15 +608,16 @@ async function walk({ tarballs, work }) {
     // The dry run itself broke: T11 carries that red, and T2's own red is flagged as not its failure.
     record('T2', false, `the dry run did not run cleanly: --json exited ${dry.status} (${dryJson === null ? 'stdout is not JSON' : 'JSON parsed'}), the human run exited ${dryHuman.status}\n${tail(dry, 12)}\n${tail(dryHuman, 12)}`, { unexpected: true });
   } else {
-    // Named = one entry (JSON) or one line (human) carrying both the set and the field.
-    const auditor = /crm18_auditor|permissions\[0\]\.objects\.crm18_contact/;
-    const entries = Object.values(dryJson).filter(Array.isArray).flat()
-      .map((e) => JSON.stringify(e)).filter((t) => auditor.test(t));
-    const named = entries.some((t) => /salary/.test(t))
-      || stripAnsi(dryHuman.stdout).split('\n').some((l) => auditor.test(l) && /salary/.test(l));
+    // The dry run's --json report names each own field row that protocol 19 narrows
+    // beside Modify All (`ownFieldRowNarrowing`): the fixture's auditor row must be
+    // there, with its 18 and 19 outcomes.
+    const rows = Array.isArray(dryJson.ownFieldRowNarrowing) ? dryJson.ownFieldRowNarrowing : null;
+    const entry = rows?.find((r) => r.set === 'crm18_auditor' && r.field === 'crm18_contact.salary');
+    const named = entry?.protocol18 === 'read-and-edit' && entry?.protocol19 === 'hidden';
     record('T2', named, named
-      ? 'a dry-run entry names the auditor set and crm18_contact.salary together'
-      : `both dry runs exited 0 (applied ${dryJson.applied.length}, todos ${dryJson.todos?.length ?? 0}); no entry or line names crm18_auditor's own crm18_contact.salary row. Entries on that set: ${entries.join(' | ').slice(0, 900)}`);
+      ? `ownFieldRowNarrowing names crm18_auditor's crm18_contact.salary: protocol18 ${entry.protocol18}, protocol19 ${entry.protocol19} (${rows.length} entr${rows.length === 1 ? 'y' : 'ies'})`
+      : `both dry runs exited 0 (applied ${dryJson.applied.length}); ${rows === null ? 'the --json report carries no ownFieldRowNarrowing list' : `ownFieldRowNarrowing holds ${JSON.stringify(rows).slice(0, 700)}`}, `
+        + 'and no entry reads crm18_auditor / crm18_contact.salary going read-and-edit → hidden');
   }
   const dryDiff = appliedSetDiff(dryJson?.applied, EXPECTED_APPLIED.template);
   record('T10', dryJson !== null && dryDiff.missing.length === 0 && dryDiff.extra.length === 0,
