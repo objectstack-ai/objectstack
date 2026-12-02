@@ -39,7 +39,8 @@
  * `isMcpServerEnabled()`, so such an entry outlives its page and 404s on an
  * opted-out deployment. A contribution registers exactly when the page
  * registers, which is why both entries live in THIS bundle and neither carries
- * a gate of its own.
+ * a service gate of its own (the Setup entry's permission gate is another
+ * matter, below).
  *
  * ## Where each entry sits (#30895)
  *
