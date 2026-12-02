@@ -27,21 +27,19 @@ down to the chain's support floor, 16 today.
 ### Make the work reviewable before you change anything
 
 ```bash
-git checkout -b upgrade/protocol-17
+git checkout -b upgrade/protocol-19
 mkdir -p .upgrade
 ```
 
 The `.upgrade/` directory is the deliverable's workspace: the machine outputs
-(`migrate.json`, `migrated.stack.json`, `spec-changes.json`, `retired-names.txt`)
-and the human output (`REPORT.md`). Keeping them in the repo for the review, and
-deleting them on merge, is the usual arrangement — decide it with the owner.
+and the human output (`REPORT.md`). Keeping them in the repo for the review and
+deleting them on merge is usual; decide it with the owner.
 
 ### Re-install the skills from the moved catalog
 
 A 17.x project's skills came from `skills add`; their `skills-lock.json`
 entries are the ones the sync skips. Remove them (a missing name is
-skipped; `objectstack-pm-dispatch` is not in the 18 catalog, only an older
-install has it), add `@objectstack/skills` at the installed spec's version with
+skipped), add `@objectstack/skills` at the installed spec's version with
 the manager that installed the project, copy it:
 
 ```bash
@@ -57,24 +55,55 @@ npx skills@1.7.2 experimental_sync --agent claude-code --copy -y
 
 ### What `os migrate meta` actually does
 
-`os migrate meta --help` lists every flag and form; the Quickstart shows the
-ones a run needs.
-
 It loads the stack config, normalizes it **without** applying the load-time
 conversion pass, replays each major's conversions as a chain hop, and then
 parses the result against the current schema to prove the output is valid. What
 it prints:
 
-- **`Applied N mechanical change(s)`** — one line per rewritten site. This is
-  the diff, already attributed.
+- **`Applied N mechanical change(s)`** — one line per rewritten site.
 - **`N manual change(s) require your judgment`** — the chain's semantic entries
-  for the majors you crossed, each with a `why` and a `verify` line. These are
-  Layer 2's input, not a warning to dismiss.
+  for the majors you crossed, each with a `why` and a `verify` line: Layer
+  2's input.
 - **`Migrated stack is schema-valid`** — or the warning that it is not yet,
   which means a residue item is still blocking the parse.
 
-`--write` checks itself: if re-running the chain over the written files
-disagrees, it restores every file and exits 1.
+### The 18 → 19 run, as it ships
+
+"After `next.3`" is the cut that follows `19.0.0-next.3`. In full:
+[Coming from 18.x](https://objectstack.ai/docs/releases/v19#coming-from-18x).
+
+- **The handshake.** A 19 runtime refuses `engines: { protocol: '^18' }` before
+  it loads anything, `OS_PROTOCOL_INCOMPATIBLE`. After `next.3`, `os validate`
+  and `os build` refuse it too, so a control taken with the 19 CLI is that one
+  refusal: take it with the 18 CLI, before the pins move. Move the range with
+  the pins (an 18.x runtime refuses `'^19'`): `--write` rewrites a root
+  `defineStack` manifest's; in a `composeStacks` project, change each package
+  manifest by hand.
+- **`--write`.** On `19.0.0-next.3` it does not follow the `exportsOf(…)` call
+  a `create-objectstack` project wires its collections through: it writes none
+  of that project's edits, lists each `not written [helper]`, and exits `0`.
+  After `next.3` it follows that wiring, keeps each edit that stands on its
+  own, says `Wrote N of M mechanical change(s)`, and exits `1` while it leaves
+  an edit or the range to you; a disagreement its re-run cannot tie to one
+  edit still restores every file.
+- **The access matrix.** `os build` and `os compile` run this gate;
+  `os validate` does not. The protocol-19 edits add `viewAllFields: true`
+  beside View All and Modify All, so a project that commits
+  `access-matrix.json` stops on "Access matrix drift". Run `os build --update-access-matrix`; the owner reviews and
+  commits the matrix diff, the review of who can do what.
+- **`os migrate apply --yes`**, per deployment, after `os migrate plan`:
+  without `--yes` a non-interactive shell applies nothing and exits `1`.
+- **`os migrate protocol --to 19`**, per deployment: a preview, then
+  `--apply --yes`. Until that switch is recorded, a 19 `os serve`, `os dev` or
+  `os start` refuses to start on a database an earlier release created.
+- **Stored rows**, per deployment, with the 19 CLI: the stored pass below, a
+  dry run, then `--apply --yes`. After `next.3` it exits `1` while a row would
+  be served invalid, naming each row's fix.
+- **Stored permission sets are never rewritten.** The stored pass only lists,
+  under `viewAllFieldsReview`, each entry holding View All or Modify All and
+  no `viewAllFields`, and still exits `0`: on 19 its holders already read no
+  field another set hides. The owner decides each entry; to keep the reads,
+  add `viewAllFields: true` to it through the metadata API.
 
 ### Stored rows: rehydration replays what the release carries
 
@@ -83,8 +112,7 @@ metadata loader and the ObjectQL plugin pass each stored row through
 `applyConversionsToStoredItem`, which replays every conversion the release still
 carries, **including entries retired from the load path**.
 
-Rehydration is a read-time projection: the rows on disk keep their old shape.
-The stored pass is read-only by default:
+The rows on disk keep their old shape. The stored pass is read-only by default:
 
 ```bash
 os migrate meta --stored                     # preview, writes nothing
@@ -97,11 +125,9 @@ pass replays the whole chain.
 
 ### Data migrations are not metadata migrations
 
-When the chain crosses into a major carrying per-deployment data gates, the run
-ends by naming each one, what staying un-run costs, and that `--apply` is the
-only writing mode. Read that output rather than re-deriving it. The gates run
-against each deployment's own database. A gate nobody was told about is served
-by nobody.
+The run ends by naming each per-deployment data gate, what staying un-run
+costs, and that `--apply` is the only writing mode: read that output, do not
+re-derive it. Each runs against a deployment's own database.
 
 ## 2 · Semantic residue
 
@@ -110,17 +136,16 @@ declared block. It cannot make a decision. Everything it cannot do lands here.
 
 ### 2.1 Harvest the instruction sources — all of them ship
 
-The prescriptions are not on a docs site you have to be online for. They ship
-inside the installed package. **Measured** against the published
-`@objectstack/spec` file list:
+The prescriptions ship inside the installed package, offline. **Measured**
+against the published `@objectstack/spec` file list:
 
 | Source | Where, in a consumer project | Carries |
 |:--|:--|:--|
-| **Chain result** | `os migrate meta --from N --json` → `.specChanges` | The conversions + semantic entries for exactly the majors you cross. **Start here** — it is computed from the installed spec, so it can never be stale. |
+| **Chain result** | `os migrate meta --from N --json` → `.specChanges` | The conversions + semantic entries for exactly the majors you cross. **Start here**: computed from the installed spec, so never stale. |
 | **D4 projection** | `node_modules/@objectstack/spec/spec-changes.json` | The same data for every major, offline: `perMajor[].converted` and `perMajor[].migrated`. |
 | **Tombstone prescriptions** | `node_modules/@objectstack/spec/json-schema/**` and `src/**/*.zod.ts` | Every retired key's `[REMOVED] …` fix-it text, greppable. |
-| **FROM → TO tables** | `node_modules/@objectstack/spec/CHANGELOG.md` | The per-retirement narrative, including the "what to write instead" table. This is why the package ships its changelog. |
-| **The error itself** | Your parse / `tsc` output | The same prescription string, delivered at the moment you hit it. |
+| **FROM → TO tables** | `node_modules/@objectstack/spec/CHANGELOG.md` | The per-retirement narrative, including the "what to write instead" table. |
+| **The error itself** | Your parse / `tsc` output | The same prescription string, when you hit it. |
 
 ```bash
 # every tombstone prescription the installed spec carries, deduped (`| wc -l` sizes it)
@@ -139,9 +164,6 @@ node -e "
 # the FROM → TO table for one retired key
 grep -n -B4 -A20 'transform' node_modules/@objectstack/spec/CHANGELOG.md | less
 ```
-
-Measure each number at the start of the upgrade and again in the report; a
-pinned table is not a reading.
 
 > **Not reachable from a consumer project**, so do not send anyone there: the
 > conversion and migration registries (`src/conversions/registry.ts`,
@@ -176,8 +198,7 @@ The shape in a protocol-16 project:
 
 The chain deletes the key (`field-mapping-transform-removed`), then all of
 `fieldMappings` (`connector-sync-keys-removed`), whose tombstone *is* the
-prescription: **nothing ever ran any connector field mapping**. The customer
-wrote it because they wanted a transformation, and that need is real regardless.
+prescription: **nothing ever ran any connector field mapping**.
 
 The prescription names one live target; the rest is the business decision:
 
@@ -189,46 +210,30 @@ The prescription names one live target; the rest is the business decision:
 
 That third row is frequently the truth: no connector sync ever ran, so no value
 ever passed through this mapping. Where the data really comes from, and whether
-it is right, only the owner can answer — exactly the kind of finding the report
-exists to surface.
+it is right, only the owner can answer.
 
 ### 2.4 Decide alone, or ask the owner
 
 The rule is in `SKILL.md`. What each condition looks like:
 
-- **One target**: the tombstone or conversion summary gives a single FROM → TO.
 - **Evidence in the project**: the skill that already owns the tool, the import
   that already exists, the field the predicate already references.
-- **Two or more real targets**: the `transform` case above.
-- **Observable without a test failing**: security posture, row visibility
-  (an access predicate). A wrong call here ships silently and is discovered by
-  an auditor.
 - **Capability re-declared somewhere new**: agent tooling that has to move
   inside a specific skill is the canonical shape.
 
-**How to ask.** Never a bare "how should I handle `transform`?" — that hands
-the reading work back to the person with the least context about the diff.
-
-**While you wait, do not stall the upgrade.** A project can be schema-valid
-with open residue items; it just is not *done*.
-
 ### 2.5 Working an R2 — retired APIs in the project's own code
 
-The chain's semantic entries are the search list. For each one, the surface it
-names is a string you grep for in the project's own source:
+Grep the project's own source for each surface the chain's semantic entries name:
 
 ```bash
 # from the chain's own output — the surfaces it says it cannot fix for you
-os migrate meta --from 16 --json | node -e "
+os migrate meta --from 18 --json | node -e "
   let s=''; process.stdin.on('data',d=>s+=d).on('end',()=>{
     for (const t of JSON.parse(s).todos) console.log(t.surface);
   })"
 # then, for each surface, search the project (not node_modules)
 grep -rn "<surface-token>" src/ app/ --include='*.ts' --include='*.tsx'
 ```
-
-A key was retired because nothing enforced it or because exactly one spelling
-survives, so the fix in that code is never a tolerant read of the old one.
 
 ### 2.6 Working an R3 — the prose sweep
 
@@ -241,9 +246,7 @@ grep -rho '\[REMOVED\] `[^`]*`' node_modules/@objectstack/spec/json-schema/ \
 ```
 
 Then sweep the project's `*.md` (READMEs, ADRs), comments, seed fixtures, and
-its AI conventions file. The conventions file matters most: it is what the next agent loads before
-it writes anything, so a retired shape left there re-enters the codebase on the
-next feature, long after the upgrade closed.
+its AI conventions file, which the next agent loads before it writes anything.
 
 ## 3 · Acceptance
 
@@ -251,10 +254,9 @@ Four artifacts. Three are machine-checked; the fourth is the one a human reads.
 
 ### 3.1 Typed
 
-A retired key is not merely absent from the schema — it is declared as a
-tombstone whose input type is `never`. Assigning anything to it fails to
-compile, at the authoring site, before anything runs. A green `tsc --noEmit` is
-therefore positive evidence that no retired key survives in typed sources.
+A retired key is a tombstone whose input type is `never`: assigning to it fails
+to compile at the authoring site. A green `tsc --noEmit` is therefore positive
+evidence that no retired key survives in typed sources.
 
 ### 3.2 Parse-gated
 
@@ -278,12 +280,13 @@ the author-time rule set. Read the two separately — a rule finding about a
 missing sharing model or an options-less choice field is a project-quality
 issue the control already shows.
 
-Some conversions are **migration-chain-only**: the loader deliberately does not
-apply them and no tombstone rejects the old shape, because the change is a
-default flip rather than a rename — auto-applying it would stamp a constraint
-onto sources that deliberately omit it. This build ships none (every conversion
-it carries is tombstoned, so the parse refuses the old shape too), but a later
-one can, and the chain, not the parse, is what knows.
+Some conversions are **migration-chain-only**: the loader does not apply them
+and no tombstone rejects the old shape, because the change is a default flip,
+not a rename: auto-applying it would stamp a constraint onto sources that
+deliberately omit it. Protocol 19 ships such a flip,
+`permission-view-all-fields-beside-record-bypass`: View All with no
+`viewAllFields` still parses, and no longer reads every field. The chain, not
+the parse, knows.
 
 Why `--from <target-major>` proves nothing: `--to` defaults to the highest major
 this build carries a step for, so the range is empty — no step runs, `applied`
@@ -294,16 +297,15 @@ semantic residue, Layer 2's business, not a failure.
 
 ### 3.4 The report — the human half
 
-The upgrade is not finished by a passing command; it is finished by a document a
-maintainer can read in five minutes and a year from now. Write
-`.upgrade/REPORT.md`:
+Write `.upgrade/REPORT.md`, a document a maintainer can read in five minutes
+and a year from now:
 
 ```markdown
-# Protocol 16 → 17 upgrade — <project>
+# Protocol <from> → <to> upgrade — <project>
 
 **Status:** complete | complete with N open decisions
-**Spec:** <installed @objectstack/spec version>  ·  **Chain:** 16 → 18
-**Verified:** `os validate` green · `tsc --noEmit` green · replay 16 → 18 applies 0 mechanical changes
+**Spec:** <installed @objectstack/spec version>  ·  **Chain:** <from> → <to>
+**Verified:** `os validate` green · `tsc --noEmit` green · replay <from> → <to> applies 0 mechanical changes
 
 ## 1 · Mechanical (applied by the chain)
 
@@ -368,16 +370,15 @@ got — "it passed" is a different fact in every row:
 
 ### 3.6 Stored rows: assert them, do not believe them
 
-The four artifacts above cover the authored sources. For a **deployment**, the
-stored pass is itself the assertion — run it read-only and branch on the exit
-code:
+For a **deployment**, the stored pass is the assertion: run it read-only and
+branch on the exit code:
 
 ```bash
-os migrate meta --stored --json    # 0 = every row canonical, 1 = work left
+os migrate meta --stored --json    # 0 = nothing left to rewrite, 1 = work left
 ```
 
-That is what makes "this deployment is on protocol N" a CI check, valid only on
-the release you are leaving. Nothing gates on it having run.
+That is what makes "this deployment is on protocol N" a CI check. Nothing gates
+on it having run, and `0` does not cover the permission sets it only lists.
 
 ## The v17-canonical shapes, compiled
 
@@ -419,12 +420,10 @@ export const SupportBot = defineAgent({
 | Symptom | What it actually is | Fix |
 |:--|:--|:--|
 | The acceptance replay still applies changes | The port is incomplete, or a source builds metadata at runtime from a shape the chain never saw. | Diff against `--out`; grep for the `conversionId`'s surface in code that constructs metadata dynamically. |
-| `validate` green, but a feature silently stopped working | An R2 residue item: code reading a renamed key now reads `undefined`. | Exercise the path for real. A green parse says nothing about a `??` chain in the project's own code. |
 | A retired key round-trips without error | The schema carrying it is not strict and the key is being stripped, or the key still has a live load-path window. | Determine which — the two need different acceptance evidence. See [the reverse check](#reverse-check). |
 | `--apply` refused / stored-only flag rejected | `--apply`, `--yes`, `--force`, `--type`, `--database-url` mean something only with `--stored`. | Add `--stored`, or drop the flag; the authored-source chain writes only `--out` and, with `--write`, the sources. |
 | `MigrationFloorError` | `--from` is older than the chain's support floor. | Upgrade to the floor by an older route first; the floor is a release-policy boundary, not an oversight. |
 
-Scripting the run instead of reading it? Every `--json` failure above carries a
-stable `error` code to branch on — `stored_only_flag`, `missing_from_major`,
-`unsupported_from_major`, `confirmation_required`, `database_busy` — and the
-prose row is the same fact for a human.
+Every `--json` failure above carries a stable `error` code to branch on:
+`stored_only_flag`, `missing_from_major`, `unsupported_from_major`,
+`confirmation_required`, `database_busy`.

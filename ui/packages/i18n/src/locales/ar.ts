@@ -4408,6 +4408,7 @@ const ar = {
     accountMenu: 'قائمة الحساب',
     profile: "الملف الشخصي",
     connectAiAssistant: "ربط مساعد ذكاء اصطناعي",
+    setup: "إعدادات النظام",
     logout: "تسجيل الخروج",
     preferences: "التفضيلات",
     theme: "السمة",

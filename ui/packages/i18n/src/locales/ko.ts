@@ -4057,6 +4057,7 @@ const ko = {
     accountMenu: '계정 메뉴',
     profile: "프로필",
     connectAiAssistant: "AI 어시스턴트 연결",
+    setup: "시스템 설정",
     logout: "로그아웃",
     preferences: "환경설정",
     theme: "테마",
