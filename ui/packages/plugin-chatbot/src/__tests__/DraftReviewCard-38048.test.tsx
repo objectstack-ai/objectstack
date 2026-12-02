@@ -15,7 +15,12 @@
  * - N rows, the right badges, the right links with accessible names.
  * - A plain click goes through `onOpenReviewLink`; a modified click keeps the
  *   browser's own; the href is the host's `reviewLinkHref`.
- * - The card has no publish and no discard control.
+ * - With no host `onPublishDraft` the card has no publish and no discard
+ *   control.
+ * - objectstack#38983 — with one, a row with a `version` and a `publishable`
+ *   verdict publishes that one draft through it; any other row shows Publish
+ *   disabled with the reason; each result (published, conflict, refused with
+ *   the platform's code) stays on its row.
  * - A part the parse refuses draws nothing and does not throw, and the CONTROL
  *   (the same turn with a part that parses) draws the card.
  * - A turn without the part renders as before.
@@ -23,12 +28,13 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { DRAFT_REVIEW_PART_TYPE } from '@objectstack/spec/ai';
 import { ChatbotEnhanced } from '../ChatbotEnhanced';
 import { extractDraftReview, storedAnswerData, uiMessageToChatMessage } from '../mapMessages';
 import { STORED_ANSWER_DATA_PARTS } from '../toolResultParsers';
 import { groupDraftsByPackage } from '../chat/draftReviewGroups';
+import type { DraftReviewPublishResult } from '../chat/DraftReviewCard';
 
 afterEach(() => {
   cleanup();
@@ -92,7 +98,14 @@ const turn = (parts: unknown[]) =>
 
 const question = { id: 'u1', role: 'user' as const, content: 'Build me invoicing.' };
 
-function renderTurn(parts: unknown[], props: { onOpenReviewLink?: (path: string) => void; reviewLinkHref?: (path: string) => string } = {}) {
+function renderTurn(
+  parts: unknown[],
+  props: {
+    onOpenReviewLink?: (path: string) => void;
+    reviewLinkHref?: (path: string) => string;
+    onPublishDraft?: (draft: never) => Promise<DraftReviewPublishResult>;
+  } = {},
+) {
   return render(<ChatbotEnhanced messages={[question, turn(parts)]} {...props} />);
 }
 
@@ -162,7 +175,7 @@ describe('objectstack#38048 — the card under the answer', () => {
     expect(within(card).getByTestId('draft-review-omitted')).toHaveTextContent('+4 more');
   });
 
-  it('has no publish and no discard control: every control is a review link', () => {
+  it('with no host onPublishDraft, has no publish and no discard control: every control is a review link', () => {
     renderTurn([draftReviewPart(LIST)]);
     const card = screen.getByTestId('draft-review-card');
     expect(within(card).queryAllByRole('button')).toHaveLength(0);
@@ -212,5 +225,109 @@ describe('objectstack#38048 — live only', () => {
   it('is not a kept data part, so a history or cache rebuild draws no card', () => {
     expect(Object.values(STORED_ANSWER_DATA_PARTS)).not.toContain(DRAFT_REVIEW_PART_TYPE);
     expect(storedAnswerData([draftReviewPart(LIST)] as never)).toEqual({});
+  });
+});
+
+/** LIST with versions: the publishable invoice and the refused flow carry one, the withheld view too. */
+const VERSIONED = {
+  ...LIST,
+  drafts: [
+    { ...LIST.drafts[0], version: 'v-invoice-3' },
+    { ...LIST.drafts[1], version: 'v-flow-1' },
+    { ...LIST.drafts[2], version: 'v-view-2' },
+  ],
+};
+
+/** The rows of a rendered card, by draft name. */
+function rowsByName() {
+  const card = screen.getByTestId('draft-review-card');
+  const rows = within(card).getAllByTestId('draft-review-row');
+  const byName = (text: string) => rows.find((row) => row.textContent?.includes(text))!;
+  return { card, invoice: byName('Invoice'), flow: byName('close_invoices'), view: byName('acme_invoice_list') };
+}
+
+describe('objectstack#38983 — Publish on the card, pinned to the version the turn saved', () => {
+  it('publishes the one publishable, versioned draft through onPublishDraft and shows it published', async () => {
+    const onPublishDraft = vi.fn(async () => ({ kind: 'published' }) as const);
+    renderTurn([draftReviewPart(VERSIONED)], { onPublishDraft });
+    const { card, invoice } = rowsByName();
+    expect(card).toHaveTextContent('Publish a draft here, or review the drafts in App Studio.');
+
+    const button = within(invoice).getByRole('button', { name: 'Publish the draft Invoice' });
+    expect(button).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(onPublishDraft).toHaveBeenCalledTimes(1);
+    expect(onPublishDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'object', name: 'acme_invoice', package: 'acme', version: 'v-invoice-3' }),
+    );
+    expect(within(invoice).getByTestId('draft-review-publish-result')).toHaveAttribute('data-result', 'published');
+    expect(within(invoice).queryByTestId('draft-review-publish')).toBeNull();
+  });
+
+  it('offers no Publish on a row that is refused, withheld or carries no version, and says why', () => {
+    const onPublishDraft = vi.fn(async () => ({ kind: 'published' }) as const);
+    const noVersion = { ...VERSIONED, drafts: [LIST.drafts[0], VERSIONED.drafts[1], VERSIONED.drafts[2]] };
+    renderTurn([draftReviewPart(noVersion)], { onPublishDraft });
+    const { invoice, flow, view } = rowsByName();
+
+    const cases = [
+      [invoice, 'noVersion', 'Publish this draft in App Studio.'],
+      [flow, 'refusals', 'Fix the problems before publishing.'],
+      [view, 'withheld', 'No verdict was read for this draft, so it cannot be published here.'],
+    ] as const;
+    for (const [row, block, reason] of cases) {
+      const button = within(row).getByTestId('draft-review-publish');
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('data-block', block);
+      expect(button).toHaveAttribute('title', reason);
+      expect(button.getAttribute('aria-label')).toContain(reason);
+      fireEvent.click(button);
+    }
+    expect(onPublishDraft).not.toHaveBeenCalled();
+  });
+
+  it('shows a draft changed since the turn as a conflict, not published, with no second Publish', async () => {
+    const onPublishDraft = vi.fn(async () => ({ kind: 'conflict' }) as const);
+    renderTurn([draftReviewPart(VERSIONED)], { onPublishDraft });
+    const { invoice } = rowsByName();
+    await act(async () => {
+      fireEvent.click(within(invoice).getByTestId('draft-review-publish'));
+    });
+    const result = within(invoice).getByTestId('draft-review-publish-result');
+    expect(result).toHaveAttribute('data-result', 'conflict');
+    expect(result).toHaveTextContent('Changed since this turn, not published.');
+    expect(within(invoice).queryByTestId('draft-review-publish')).toBeNull();
+  });
+
+  it('shows the platform\'s refusal with its code, and keeps Publish for another try', async () => {
+    const onPublishDraft = vi.fn(async () => ({
+      kind: 'refused',
+      code: 'PERMISSION_DENIED',
+      message: 'You may not publish object metadata.',
+    }) as const);
+    renderTurn([draftReviewPart(VERSIONED)], { onPublishDraft });
+    const { invoice } = rowsByName();
+    await act(async () => {
+      fireEvent.click(within(invoice).getByTestId('draft-review-publish'));
+    });
+    const result = within(invoice).getByTestId('draft-review-publish-result');
+    expect(result).toHaveAttribute('data-result', 'refused');
+    expect(result).toHaveAttribute('data-code', 'PERMISSION_DENIED');
+    expect(result).toHaveTextContent('Not published (PERMISSION_DENIED): You may not publish object metadata.');
+    expect(within(invoice).getByTestId('draft-review-publish')).toBeEnabled();
+  });
+
+  it('shows a host that throws as a refusal, never swallows it', async () => {
+    const onPublishDraft = vi.fn(async () => {
+      throw Object.assign(new Error('Network down'), { code: 'NETWORK_ERROR' });
+    });
+    renderTurn([draftReviewPart(VERSIONED)], { onPublishDraft });
+    const { invoice } = rowsByName();
+    await act(async () => {
+      fireEvent.click(within(invoice).getByTestId('draft-review-publish'));
+    });
+    expect(within(invoice).getByTestId('draft-review-publish-result')).toHaveTextContent('Not published (NETWORK_ERROR): Network down');
   });
 });
