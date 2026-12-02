@@ -1,0 +1,379 @@
+/**
+ * ObjectUI
+ * Copyright (c) 2024-present ObjectStack Inc.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+/**
+ * objectstack#39086 (U4 of epic #39077) — the phone list page's comments.
+ * Through the real `ObjectView` and the real `ListView` at phone width; the
+ * data source answers the threads read (`queryCommentThreads`) and the
+ * record's discussion (`sys_comment`) as the server would.
+ *
+ * Pinned: the comments icon in the phone page bar's end, before ⋮, where the
+ * object's discussion is on, and none where feeds are off or the data source
+ * reads no threads; nothing read while the page is closed; pressed, a page
+ * over the list addressed by `?comments=` with the same threads read the
+ * desktop column sends for the same view and member, and no comment box;
+ * Back closes it with the list still the same mounted list (its scroll kept);
+ * a reload on the page, and on a thread, reopens it; a card opens its thread
+ * as the record phone page's thread level, with the docked reply box (a reply
+ * is written as the record page writes it), a long press raising the
+ * comment's actions, and 「‹」 back to the cards; a thread gone from its
+ * record's discussion falls back to the cards.
+ */
+
+// Paid at collection, not inside a case's clock (check:test-source-alias):
+// ObjectView reaches `import('@objectstack/lint')` through the CEL editor.
+import '@objectstack/lint';
+import * as React from 'react';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
+import { render, cleanup, screen, waitFor, act, fireEvent } from '@testing-library/react';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
+import { createI18n, I18nProvider } from '@object-ui/i18n';
+
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@object-ui/permissions')>();
+  // Stable identities — `ListView` names `perms` in its fetch dependencies.
+  const perms = {
+    check: () => ({ allowed: true }),
+    checkField: () => true,
+    getFieldPermissions: () => [],
+    getRowFilter: () => undefined,
+    getObjectApiOperations: () => undefined,
+    roles: [],
+    isLoaded: false,
+    hasCapabilities: () => true,
+    can: () => true,
+    cannot: () => false,
+  };
+  const fieldPerms = { canRead: () => true, canWrite: () => true, permissions: [] };
+  return { ...actual, usePermissions: () => perms, useFieldPermissions: () => fieldPerms };
+});
+
+/** The page's phone verdict: a phone, except where a case compares with the desktop. */
+let phoneViewport = true;
+vi.mock('../hooks/usePhoneViewport.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  usePhoneViewport: () => phoneViewport,
+}));
+
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useAuth: () => ({ user: { id: 'u1', name: 'Ada' }, activeOrganization: null }),
+  useWorkspaceAdminStatus: () => ({ isAdmin: true, isResolved: true }),
+  createAuthenticatedFetch: () => vi.fn(),
+}));
+
+vi.mock('@object-ui/collaboration', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useRealtimeSubscription: () => ({ lastMessage: null }),
+  useConflictResolution: () => ({ hasConflicts: false, resolveAllConflicts: () => {} }),
+}));
+
+vi.mock('sonner', () => ({
+  toast: Object.assign(vi.fn(), {
+    success: vi.fn(), error: vi.fn(), info: vi.fn(),
+    warning: vi.fn(), loading: vi.fn(), dismiss: vi.fn(),
+  }),
+}));
+
+vi.mock('./MetadataInspector', () => ({
+  MetadataPanel: () => null,
+  useMetadataInspector: () => ({ showDebug: false, toggle: () => {} }),
+}));
+vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
+
+vi.mock('./metadata-admin/useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useMetadataClient: () => ({ save: vi.fn(async () => ({})), get: vi.fn(async () => null) }),
+}));
+
+import { ObjectView } from './ObjectView';
+import { PhonePageBarProvider, PhonePageBarEnd } from '../layout/PhonePageBar';
+import { ExpressionProvider } from '../providers/ExpressionProvider';
+import { VIEW_COMMENTS_OPEN_KEY } from './objectViewComments';
+
+const FIELDS = {
+  id: { type: 'text', label: 'Id' },
+  title: { type: 'text', label: 'Title' },
+  status: { type: 'select', label: 'Status', options: [{ value: 'open', label: 'Open' }, { value: 'done', label: 'Done' }] },
+};
+
+function taskObject(enable?: Record<string, unknown>) {
+  return {
+    name: 'tracker_task',
+    label: 'Task',
+    pluralLabel: 'Tasks',
+    ...(enable ? { enable } : {}),
+    fields: FIELDS,
+    listViews: {
+      all: { name: 'all', label: 'All', type: 'grid', columns: ['title'], filter: [['status', '=', 'open']] },
+    },
+  };
+}
+
+const ROWS = [
+  { id: 't1', title: 'Write the spec', status: 'open' },
+  { id: 't2', title: 'Review the plan', status: 'open' },
+];
+
+const THREADS = {
+  threads: [{
+    comment: { id: 'c1', body: 'Looks good @Ada', author_id: 'u2', author_name: 'Grace', created_at: '2026-12-02T09:00:00Z', is_resolved: false },
+    record: { id: 't1', name: 'Write the spec' },
+    replyCount: 1,
+    repliers: [{ id: 'u3', name: 'Linus', avatarUrl: null }],
+  }],
+  nextCursor: null,
+};
+
+/** The record's discussion, as `sys_comment` answers for `tracker_task:t1`. */
+const DISCUSSION = [
+  { id: 'c1', thread_id: 'tracker_task:t1', author_id: 'u2', author_name: 'Grace', body: 'Looks good @Ada', parent_id: null, created_at: '2026-12-02T09:00:00Z', is_resolved: false },
+  { id: 'r1', thread_id: 'tracker_task:t1', author_id: 'u3', author_name: 'Linus', body: 'Agreed', parent_id: 'c1', created_at: '2026-12-02T09:05:00Z' },
+];
+
+function LocationProbe() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <>
+      <div data-testid="location" data-href={`${location.pathname}${location.search}`} />
+      <button type="button" data-testid="history-back" onClick={() => navigate(-1)} />
+    </>
+  );
+}
+
+beforeEach(() => {
+  phoneViewport = true;
+  try { window.localStorage.removeItem(VIEW_COMMENTS_OPEN_KEY); } catch { /* none */ }
+  // The thread's record verdicts (may the viewer moderate, update others'
+  // comments) ask the explain engine, as on the record page; it answers no.
+  // Any other request is a defect of the test, not a double to grow.
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    if (String(url).endsWith('/api/v1/security/explain')) {
+      return { ok: true, status: 200, json: async () => ({ allowed: false }) };
+    }
+    throw new Error(`unexpected request: ${String(url)}`);
+  }));
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  try { window.localStorage.removeItem(VIEW_COMMENTS_OPEN_KEY); } catch { /* none */ }
+});
+
+function mount(opts: { enable?: Record<string, unknown>; door?: boolean; search?: string; discussion?: unknown[] } = {}) {
+  const object = taskObject(opts.enable);
+  const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
+  const queryCommentThreads = vi.fn(async () => THREADS);
+  const discussion = opts.discussion ?? DISCUSSION;
+  const find = vi.fn(async (resource: string) => {
+    if (resource === 'tracker_task') return { data: ROWS, total: ROWS.length };
+    if (resource === 'sys_comment') return { data: discussion };
+    return { data: [] };
+  });
+  const create = vi.fn(async (_resource: string, data: Record<string, unknown>) => ({ ...data }));
+  const dataSource = {
+    find,
+    findOne: vi.fn(async () => null),
+    create,
+    update: vi.fn(async () => ({})),
+    delete: vi.fn(async () => ({})),
+    getObjectSchema: vi.fn(async () => ({ name: 'tracker_task', label: 'Task', fields: FIELDS })),
+    queryGroupHeaders: vi.fn(async () => []),
+    ...(opts.door === false ? {} : { queryCommentThreads }),
+  } as never;
+  render(
+    <I18nProvider instance={i18n}>
+      <ExpressionProvider user={{ id: 'u1', name: 'Ada', positions: ['org_admin'] }} features={{}}>
+        <PhonePageBarProvider>
+          <PhonePageBarEnd />
+          <MemoryRouter initialEntries={[`/apps/app.tracker/tracker_task/view/all${opts.search ?? ''}`]}>
+            <LocationProbe />
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/view/:viewId"
+                element={<ObjectView dataSource={dataSource} objects={[object]} onEdit={() => {}} />}
+              />
+              <Route path="*" element={<div data-testid="elsewhere" />} />
+            </Routes>
+          </MemoryRouter>
+        </PhonePageBarProvider>
+      </ExpressionProvider>
+    </I18nProvider>,
+  );
+  return { queryCommentThreads, find, create };
+}
+
+const settle = () => act(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+});
+
+const barEnd = () => screen.queryByTestId('phone-page-bar-end');
+const phoneIcon = () => barEnd()?.querySelector('[data-comments-button]') as HTMLElement | null;
+const page = () => document.querySelector('[data-view-comments-page]') as HTMLElement | null;
+const threadPage = () => document.querySelector('[data-comments-page]') as HTMLElement | null;
+const href = () => screen.getByTestId('location').getAttribute('data-href') ?? '';
+const listRow = () => screen.getByText('Review the plan');
+
+async function openPage() {
+  await screen.findByText('Write the spec', undefined, { timeout: 5000 });
+  await waitFor(() => expect(phoneIcon()).not.toBeNull());
+  fireEvent.click(phoneIcon()!);
+  await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
+}
+
+describe('objectstack#39086 — the phone list page comments page', () => {
+  it('puts the icon in the phone page bar before ⋮, and reads nothing while the page is closed', async () => {
+    const { queryCommentThreads } = mount();
+    await screen.findByText('Write the spec', undefined, { timeout: 5000 });
+    await settle();
+
+    const icon = phoneIcon();
+    expect(icon).not.toBeNull();
+    // Before the bar's ⋮ More: the icon is the end's first control.
+    expect(barEnd()!.querySelector('button')).toBe(icon);
+    expect(barEnd()!.querySelectorAll('button').length).toBeGreaterThan(1);
+    expect(page()).toBeNull();
+    expect(queryCommentThreads).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['feeds are off', { enable: { feeds: false } }],
+    ['the data source reads no threads', { door: false }],
+  ] as const)('offers no icon where %s', async (_case, opts) => {
+    const { queryCommentThreads } = mount(opts);
+    await screen.findByText('Write the spec', undefined, { timeout: 5000 });
+    await settle();
+    expect(barEnd()).not.toBeNull();
+    expect(phoneIcon()).toBeNull();
+    expect(document.querySelector('[data-comments-button]')).toBeNull();
+    expect(queryCommentThreads).not.toHaveBeenCalled();
+  });
+
+  it("opens a page addressed by ?comments= with the desktop column's read, and no comment box", async () => {
+    // The desktop column's request for this view and member, for comparison.
+    phoneViewport = false;
+    const desktop = mount();
+    await screen.findByText('Write the spec', undefined, { timeout: 5000 });
+    fireEvent.click(document.querySelector('[data-comments-button]') as HTMLElement);
+    await waitFor(() => expect(desktop.queryCommentThreads).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    const desktopRequest = (desktop.queryCommentThreads.mock.calls[0] as unknown[])[0];
+    cleanup();
+    window.localStorage.removeItem(VIEW_COMMENTS_OPEN_KEY);
+
+    phoneViewport = true;
+    const { queryCommentThreads } = mount();
+    await openPage();
+    await settle();
+
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
+    expect(page()!.getAttribute('data-view-comments-page')).toBe('list');
+    expect(page()!.getAttribute('role')).toBe('dialog');
+    // Over the list, not in its row: the list stays mounted under it.
+    expect(page()!.className).toContain('fixed');
+    expect(listRow()).toBeTruthy();
+    // The same one request the desktop column sends.
+    expect(queryCommentThreads).toHaveBeenCalledTimes(1);
+    expect((queryCommentThreads.mock.calls[0] as unknown[])[0]).toEqual(desktopRequest);
+    // The card, and no box anywhere for a new comment.
+    expect(page()!.textContent).toContain('Write the spec');
+    expect(page()!.textContent).toContain('Grace');
+    expect(page()!.querySelector('textarea, [contenteditable="true"], [data-comments-composer]')).toBeNull();
+    expect(window.localStorage.getItem(VIEW_COMMENTS_OPEN_KEY)).toBeNull();
+  });
+
+  it('closes on Back with the same list still mounted, and on ✕ too', async () => {
+    mount();
+    await screen.findByText('Write the spec', undefined, { timeout: 5000 });
+    const rowBefore = listRow();
+    await openPage();
+
+    fireEvent.click(screen.getByTestId('history-back'));
+    await waitFor(() => expect(page()).toBeNull());
+    expect(href()).not.toContain('comments');
+    // Not remounted: the very same row element, so the list's scroller kept its place.
+    expect(listRow()).toBe(rowBefore);
+
+    fireEvent.click(phoneIcon()!);
+    await waitFor(() => expect(page()).not.toBeNull());
+    fireEvent.click(page()!.querySelector('[data-comments-panel-close]') as HTMLElement);
+    await waitFor(() => expect(page()).toBeNull());
+    expect(href()).not.toContain('comments');
+    expect(listRow()).toBe(rowBefore);
+  });
+
+  it('reopens on a reload of the page, and leaves by replacing the URL', async () => {
+    const { queryCommentThreads } = mount({ search: '?comments=' });
+    await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
+    expect(queryCommentThreads).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(page()!.querySelector('[data-comments-panel-close]') as HTMLElement);
+    await waitFor(() => expect(page()).toBeNull());
+    expect(href()).toBe('/apps/app.tracker/tracker_task/view/all');
+  });
+
+  it("opens a card's thread with the docked reply box, writes a reply, and 「‹」 returns to the cards", async () => {
+    const { create } = mount();
+    await openPage();
+
+    fireEvent.click(document.querySelector('[data-view-comment-card="c1"] [data-view-comment-expand]') as HTMLElement);
+    await waitFor(() => expect(threadPage()?.getAttribute('data-comments-page')).toBe('thread'), { timeout: 5000 });
+    const sp = new URLSearchParams(href().split('?')[1]);
+    expect(sp.get('comments')).toBe('c1');
+    expect(sp.get('commentsRecord')).toBe('t1');
+    // The cards stay mounted under the thread, inert.
+    expect(page()!.getAttribute('data-view-comments-page')).toBe('thread');
+    expect(page()!.hasAttribute('inert')).toBe(true);
+    expect(threadPage()!.textContent).toContain('Agreed');
+    // A reply box, and no box for a new thread.
+    expect(threadPage()!.querySelector('[data-comments-composer="reply"]')).not.toBeNull();
+    expect(threadPage()!.querySelector('[data-comments-composer="comment"]')).toBeNull();
+
+    const box = threadPage()!.querySelector('[data-comments-composer="reply"] textarea') as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: 'On it' } });
+    fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => expect(create).toHaveBeenCalledWith('sys_comment', expect.objectContaining({
+      body: 'On it',
+      parent_id: 'c1',
+      thread_id: 'tracker_task:t1',
+    }), expect.anything()), { timeout: 5000 });
+
+    fireEvent.click(threadPage()!.querySelector('[data-comments-page-back]') as HTMLElement);
+    await waitFor(() => expect(threadPage()).toBeNull());
+    expect(page()!.getAttribute('data-view-comments-page')).toBe('list');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
+  });
+
+  it("raises the comment's actions on a long press in the thread", async () => {
+    mount({ search: '?comments=c1&commentsRecord=t1' });
+    await waitFor(() => expect(threadPage()?.getAttribute('data-comments-page')).toBe('thread'), { timeout: 5000 });
+    const reply = await waitFor(() => {
+      const el = threadPage()!.querySelector('[data-comment-id="r1"]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+
+    // The context menu is the press's other door to the same actions.
+    fireEvent.contextMenu(reply);
+    const sheet = await waitFor(() => {
+      const el = document.querySelector('[data-comment-action-sheet]') as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    expect(sheet.querySelector('[data-comment-sheet-emojis]')).not.toBeNull();
+  });
+
+  it('falls back to the cards when the thread is gone from its record', async () => {
+    mount({ search: '?comments=c9&commentsRecord=t1' });
+    await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(threadPage()).toBeNull(), { timeout: 5000 });
+    expect(page()!.getAttribute('data-view-comments-page')).toBe('list');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
+  });
+});
