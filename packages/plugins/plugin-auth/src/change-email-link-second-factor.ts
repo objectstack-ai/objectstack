@@ -23,8 +23,8 @@
  * auth secret (HS256), carrying `updateTo` and the bound `userId`. The
  * session is read through the hook-order-independent `resolveActor`, so a
  * bearer caller counts as signed in. Enrollment is `sys_user.two_factor_enabled`;
- * a read of it that fails refuses, and so does a host with no data engine
- * to read it from (an unreadable enrollment is not taken as none).
+ * a read of it that fails refuses (an unreadable enrollment is not taken as
+ * none). A manager with no data engine does not judge enrollment here.
  */
 
 import type { IDataEngine } from '@objectstack/core';
@@ -87,7 +87,10 @@ export async function refuseSessionlessChangeEmailLinkForSecondFactor(
   const actor = await this.resolveActor(ctx);
   if (actor && actor.userId === userId) return;
   const engine = this.getDataEngine();
-  if (engine && !(await enrolledInSecondFactor(engine, userId))) return;
+  // No data engine (an AuthManager on the vendor's own adapter, outside this
+  // plugin): enrollment is not read here and the vendor's answer stands.
+  if (!engine) return;
+  if (!(await enrolledInSecondFactor(engine, userId))) return;
   const { APIError } = await import('better-auth/api');
   throw new APIError('UNAUTHORIZED', { code: 'UNAUTHENTICATED', message: CHANGE_EMAIL_LINK_SIGN_IN_MESSAGE });
 }
