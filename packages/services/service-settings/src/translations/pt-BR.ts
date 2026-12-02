@@ -12,7 +12,7 @@ export const ptBR: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'Envio de e-mail',
+      title: 'Canal de e-mail',
       description: 'Configuração de SMTP e do provedor de e-mail transacional.',
       groups: {
         provider: { title: 'Provedor', description: 'Escolha como este sistema envia os e-mails de saída.' },
@@ -53,7 +53,7 @@ export const ptBR: PlatformTranslationData = {
       },
     },
     sms: {
-      title: 'Envio de SMS',
+      title: 'Canal de SMS',
       description: 'Configuração do provedor de SMS para login por OTP, convites e notificações.',
       groups: {
         provider: { title: 'Provedor', description: 'Escolha como este sistema envia os SMS de saída.' },
@@ -115,7 +115,7 @@ export const ptBR: PlatformTranslationData = {
       },
     },
     company: {
-      title: 'Empresa',
+      title: 'Informações da empresa',
       description: 'Identidade da pessoa jurídica — razão social, endereço, identificações fiscais e contato principal.',
       groups: {
         identity: { title: 'Identificação' },
@@ -149,7 +149,7 @@ export const ptBR: PlatformTranslationData = {
       },
     },
     localization: {
-      title: 'Localização',
+      title: 'Idioma e região',
       description: 'Fuso horário, idioma, país, moeda e ano fiscal padrão.',
       groups: {
         region: { title: 'Região' },
@@ -224,7 +224,7 @@ export const ptBR: PlatformTranslationData = {
       },
     },
     auth: {
-      title: 'Autenticação',
+      title: 'Métodos de login',
       description: 'Controles de login, cadastro e recursos de autenticação integrados.',
       groups: {
         email_password: {
@@ -485,7 +485,7 @@ export const ptBR: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'IA e Embedder',
+      title: 'Serviço de modelos de IA',
       description: 'Provedor de LLM, modelo e credenciais usados pelo serviço de IA da plataforma.',
       groups: {
         provider: { title: 'Provedores',
@@ -727,7 +727,7 @@ export const ptBR: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: 'Ciclo de vida dos dados',
+      title: 'Retenção de dados',
       description: 'Por quanto tempo os dados do sistema são mantidos: substitua as janelas de retenção, limite a quantidade de linhas por tabela e receba alertas quando uma tabela cresce inesperadamente. A plataforma aplica isso na limpeza periódica.',
       keys: {
         enabled: {

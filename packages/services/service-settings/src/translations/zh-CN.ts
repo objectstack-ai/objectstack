@@ -18,7 +18,7 @@ export const zhCN: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: '邮件投递',
+      title: '邮件通道',
       description: 'SMTP 与事务性邮件服务商配置。',
       groups: {
         provider: { title: '服务商', description: '选择本系统如何发送邮件。' },
@@ -58,7 +58,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     sms: {
-      title: '短信投递',
+      title: '短信通道',
       description: '用于 OTP 登录、邀请与通知的短信服务商配置。',
       groups: {
         provider: { title: '服务商', description: '选择本系统如何发送外发短信。' },
@@ -126,7 +126,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     company: {
-      title: '公司',
+      title: '公司信息',
       description: '法律实体信息——注册名称、地址、税号及主要联系人。',
       groups: {
         identity: { title: '主体信息' },
@@ -155,7 +155,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     localization: {
-      title: '本地化',
+      title: '语言与区域',
       description: '默认时区、语言、国家/地区、货币及财年。',
       groups: {
         region: { title: '区域' },
@@ -233,7 +233,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     auth: {
-      title: '认证',
+      title: '登录方式',
       description: '登录、注册以及内置认证功能的控制项。',
       groups: {
         email_password: {
@@ -481,7 +481,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     ai: {
-      title: 'AI 与向量化',
+      title: 'AI 模型服务',
       description: '平台 AI 服务使用的 LLM 提供商、模型与凭据。',
       groups: {
         provider: { title: '提供商',
@@ -623,7 +623,7 @@ export const zhCN: PlatformTranslationData = {
     },
 
     lifecycle: {
-      title: '数据生命周期',
+      title: '数据保留',
       description: '系统数据保留多久：覆盖保留期、为每张表设定行数上限，并在表意外增长时发出告警。平台在周期性清理时应用这些设置。',
       keys: {
         enabled: {

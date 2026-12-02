@@ -12,7 +12,7 @@ export const ar: PlatformTranslationData = {
   },
   settings: {
     mail: {
-      title: 'إرسال البريد',
+      title: 'قناة البريد الإلكتروني',
       description: 'إعداد SMTP ومزوّد البريد الإلكتروني للمعاملات.',
       groups: {
         provider: { title: 'المزوّد', description: 'اختر طريقة إرسال هذا النظام للبريد الصادر.' },
@@ -48,7 +48,7 @@ export const ar: PlatformTranslationData = {
       },
     },
     sms: {
-      title: 'إرسال الرسائل النصية',
+      title: 'قناة الرسائل النصية',
       description: 'إعداد مزوّد الرسائل النصية لتسجيل الدخول برمز OTP والدعوات والإشعارات.',
       groups: {
         provider: { title: 'المزوّد', description: 'اختر طريقة إرسال هذا النظام للرسائل النصية الصادرة.' },
@@ -110,7 +110,7 @@ export const ar: PlatformTranslationData = {
       },
     },
     company: {
-      title: 'الشركة',
+      title: 'معلومات الشركة',
       description: 'هوية الكيان القانوني — الاسم المسجَّل والعنوان والأرقام الضريبية وجهة الاتصال الرئيسية.',
       groups: {
         identity: { title: 'الهوية' },
@@ -138,7 +138,7 @@ export const ar: PlatformTranslationData = {
       },
     },
     localization: {
-      title: 'الترجمة والإعدادات المحلية',
+      title: 'اللغة والمنطقة',
       description: 'المنطقة الزمنية واللغة والبلد والعملة والسنة المالية الافتراضية.',
       groups: {
         region: { title: 'المنطقة' },
@@ -210,7 +210,7 @@ export const ar: PlatformTranslationData = {
       },
     },
     auth: {
-      title: 'المصادقة',
+      title: 'طرق تسجيل الدخول',
       description: 'عناصر التحكم في تسجيل الدخول والتسجيل وميزات المصادقة المدمجة.',
       groups: {
         email_password: {
@@ -462,7 +462,7 @@ export const ar: PlatformTranslationData = {
       },
     },
     ai: {
-      title: 'الذكاء الاصطناعي والتضمين (Embedder)',
+      title: 'خدمة نماذج الذكاء الاصطناعي',
       description: 'مزوّد LLM والنموذج وبيانات الاعتماد التي تستخدمها خدمة الذكاء الاصطناعي في المنصة.',
       groups: {
         provider: { title: 'المزوّدون',
@@ -694,7 +694,7 @@ export const ar: PlatformTranslationData = {
       },
     },
     lifecycle: {
-      title: 'دورة حياة البيانات',
+      title: 'الاحتفاظ بالبيانات',
       description: 'مدة الاحتفاظ ببيانات النظام: تجاوز فترات الاحتفاظ، وتحديد عدد الصفوف لكل جدول، وتلقّي تنبيه عندما ينمو جدول على نحو غير متوقع. تطبّق المنصة هذه الإعدادات في جولة التنظيف الدورية.',
       keys: {
         enabled: {
