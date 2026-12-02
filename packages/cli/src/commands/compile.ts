@@ -59,7 +59,7 @@ import {
   errorCodeFields,
   isReportedError,
 } from '../utils/format.js';
-import { checkProtocolVersionGap } from '../utils/protocol-version-gap.js';
+import { checkProtocolVersionGap, findProtocolRangeRefusal } from '../utils/protocol-version-gap.js';
 import {
   checkDependencyRanges,
   formatDependencyRangeDiagnostic,
@@ -68,7 +68,7 @@ import {
 // [#14553] The compile-time half of the navigation-contribution group ruling.
 // Reports; never refuses — the runtime still relocates, deliberately.
 import { findNavGroupDiagnostics } from '../utils/nav-contribution-groups.js';
-import type { NavContributionGroupDiagnostic } from '@objectstack/objectql';
+import type { NavContributionGroupFinding } from '@objectstack/objectql';
 // [#18024] The compile-time half of the #17516 permission-set name-collision
 // ruling. Reports; never refuses — the runtime still drops the set, deliberately
 // (ADR-0086 D4), and what was missing was the author hearing about it.
@@ -221,7 +221,7 @@ export default class Compile extends Command {
     // `warnings`. `os validate` computes the same list, so the parity the
     // third pin in that file asserts ("nothing rides in build that validate
     // does not also report") holds rather than being weakened to fit.
-    let navGroupWarnings: NavContributionGroupDiagnostic[] = [];
+    let navGroupWarnings: NavContributionGroupFinding[] = [];
     // [#18024] The permission-set name-collision half, a member of
     // `warningsSoFar()` for the same three reasons the list above it records:
     // the two undeclared-key pins refuse a new top-level payload key by name,
@@ -352,6 +352,39 @@ export default class Compile extends Command {
       if (!flags.json) {
         printKV('Config', path.relative(process.cwd(), absolutePath));
         printKV('Load time', `${duration}ms`);
+      }
+
+      // 1b'. The boot's protocol handshake (ADR-0087 D1), ahead of every check
+      //     of the stack's content and of every write: the boot refuses a range
+      //     that excludes its protocol (`'^18'` on 19) before any metadata
+      //     loads, so an artifact built from such a stack is one no server
+      //     will load. Ruling record 7337736429 (`os validate`), carried to
+      //     this door: a `'^18'` manifest on 19 exits non-zero here too, with
+      //     the boot's code (`OS_PROTOCOL_INCOMPATIBLE`), its
+      //     `migrate meta --from` step and the registered entry that command
+      //     lists. ⛔ One judge, not a second rule: the same call `os validate`
+      //     makes at its step 1b', so the two doors give one verdict per range
+      //     (`findProtocolRangeRefusal`'s header). An error whatever any flag
+      //     says. Nothing is written above this point, so a refused build
+      //     leaves no artifact, no runtime bundle and no access-matrix
+      //     snapshot behind. A range the boot admits passes here, and the
+      //     non-blocking drift advisory after the write still reads it.
+      const protocolRefusal = await findProtocolRangeRefusal(config);
+      if (protocolRefusal) {
+        if (flags.json) {
+          await emitJson({ success: false, errors: [protocolRefusal], warnings: warningsSoFar(), conversions: conversionNotices }, 0, { compact: true });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`The protocol handshake refuses this stack (${protocolRefusal.code})`);
+        console.log(`  • ${protocolRefusal.path}: ${protocolRefusal.message}`);
+        if (protocolRefusal.migrationEntries.length > 0) {
+          console.log(chalk.dim(
+            `    registered: ${protocolRefusal.migrationEntries.join(', ')}`
+            + ` — listed with its replacement by ${protocolRefusal.details.migrateCommand}`,
+          ));
+        }
+        this.exit(1);
       }
 
       // 2. Normalize map-formatted stack definition.
@@ -838,15 +871,36 @@ export default class Compile extends Command {
       //     is a read-time fold. Only the composed case can be judged here.
       navGroupWarnings = await findNavGroupDiagnostics(result.data as Record<string, unknown>);
       if (navGroupWarnings.length > 0 && !flags.json) {
-        console.log('');
-        printWarning(
-          `Navigation contributions aimed at a group the target app does not declare ` +
-            `(${navGroupWarnings.length}) — the items still install, RELOCATED to the app's top level`,
-        );
-        printBulletList(
-          navGroupWarnings.map((d) => `[${d.code}] ${d.message} Fix: ${d.fix}`),
-          { noun: 'navigation-contribution diagnostic' },
-        );
+        // [#39053] Two findings ride this list: a group the target app does not
+        // declare (the items are RELOCATED to its top level), and a retired
+        // group id a group took over through `renamedFrom` (the items land
+        // there). Each gets its own headline, so neither reads as the other.
+        // Told apart by shape, not by importing the code constant: a value
+        // import here is a gate as far as the build/validate parity scan reads.
+        const relocated = navGroupWarnings.filter((d) => 'relocated' in d);
+        const renamed = navGroupWarnings.filter((d) => !('relocated' in d));
+        if (relocated.length > 0) {
+          console.log('');
+          printWarning(
+            `Navigation contributions aimed at a group the target app does not declare ` +
+              `(${relocated.length}) — the items still install, RELOCATED to the app's top level`,
+          );
+          printBulletList(
+            relocated.map((d) => `[${d.code}] ${d.message} Fix: ${d.fix}`),
+            { noun: 'navigation-contribution diagnostic' },
+          );
+        }
+        if (renamed.length > 0) {
+          console.log('');
+          printWarning(
+            `Navigation contributions aimed at a retired group id (${renamed.length}) — ` +
+              `the items land in the group that replaced it; name the new id`,
+          );
+          printBulletList(
+            renamed.map((d) => `[${d.code}] ${d.message} Fix: ${d.fix}`),
+            { noun: 'navigation-contribution diagnostic' },
+          );
+        }
       }
 
       // 3b-ter. [#18024] Permission sets declared under a name another package

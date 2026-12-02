@@ -24,6 +24,10 @@ import type { ExtractionWorkerMessage, ExtractionWorkerRequest } from './documen
  *  - An extractor that throws answers `failed` and the worker stays usable;
  *    the caller's promise rejects, as in-process (`read_file` answers its
  *    could-not-read sentence).
+ *  - What it would print on stdout goes to stderr (stdout is the protocol
+ *    stream on a stdio transport), redirected here rather than by the pool
+ *    reading the worker's stdout, which would keep the process alive; and
+ *    what a job printed reaches the parent before the job's answer does.
  *  - `unpdf` stays a dynamic import (never loaded with the package), and the
  *    worker loads and sets it up before it says it is ready (`preloadPdfReader`), so the
  *    load is part of the worker's start and never of a job's ceiling.
@@ -48,17 +52,34 @@ function startThreadCpuBudget(budgetMs: number): CpuBudget {
 
 const port = parentPort;
 if (port) {
+  // Anything this worker prints is a diagnostic, and stdout is the protocol
+  // stream on a stdio transport, so what would go to stdout (`console.log`
+  // included) goes to stderr. It is done here, in the worker, because the
+  // pool must not read a worker's stdout to move it: a stdout the parent reads
+  // keeps the worker's message port referenced until the worker exits, and an
+  // idle worker would then keep a short-lived process from exiting
+  // (`document-text-pool.ts`, `startWorker`).
+  process.stdout.write = process.stderr.write.bind(process.stderr);
+  // What a worker prints travels to the parent's stderr apart from its
+  // messages, and a parent that is otherwise done (a script that read one
+  // document) exits as soon as it has the answer, so what this job printed
+  // must have reached the parent first: a write's callback runs once the
+  // parent has taken every chunk before it.
+  const printed = () => new Promise<void>((resolve) => process.stderr.write('', () => resolve()));
   const send = (message: ExtractionWorkerMessage) => port.postMessage(message);
   port.on('message', (job: ExtractionWorkerRequest) => {
     void (async () => {
+      let answer: ExtractionWorkerMessage;
       try {
         const result = await extractDocument(job.kind, job.bytes, startThreadCpuBudget(job.cpuBudgetMs), (progress) =>
           send({ type: 'progress', progress }),
         );
-        send({ type: 'done', result });
+        answer = { type: 'done', result };
       } catch (err) {
-        send({ type: 'failed', message: (err as Error)?.message ?? String(err) });
+        answer = { type: 'failed', message: (err as Error)?.message ?? String(err) };
       }
+      await printed();
+      send(answer);
     })();
   });
   // Ready only once pdf.js is loaded and set up: that belongs to the worker's start

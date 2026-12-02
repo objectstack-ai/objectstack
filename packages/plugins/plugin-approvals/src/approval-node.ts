@@ -28,7 +28,9 @@ import {
 // `IApprovalService.openNodeRequest` declares for its context parameter since
 // commit aa4b90d9a (the full-envelope ruling: no per-site subset contracts).
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import type { ApprovalRecordRun, ApprovalRootRun, ApprovalService } from './approval-service.js';
+import {
+  RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalResumeSurface, type ApprovalRootRun, type ApprovalService,
+} from './approval-service.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
 
 /** Minimal surface of the automation engine this provider depends on. */
@@ -68,6 +70,13 @@ export interface ApprovalAutomationSurface {
    * {@link rootRunOf} is.
    */
   recordRunOf?(context: unknown): ApprovalRecordRun | undefined;
+  /**
+   * [#38985] The run's log entry (`AutomationEngine.getRun`), read for its
+   * status, its end and its steps' ends: a step refuses to open on a run that
+   * has already ended while another branch went on ({@link runEndedAs}).
+   * Absent, every step opens as it did before.
+   */
+  getRun?: ApprovalResumeSurface['getRun'];
 }
 
 interface MinimalLogger {
@@ -194,6 +203,50 @@ export function registerApprovalNode(
       if (!object) return { success: false, error: `Approval node '${node.id}': no target object in context` };
       if (!recordId) return { success: false, error: `Approval node '${node.id}': no record id in $record` };
 
+      // [#38985, ruling 7329450068] A run that has already ended, while
+      // another branch of it went on to this step, opens no request: no row,
+      // no notice to the approver, nothing held pending. A fan-out reaches
+      // here so: the engine runs a node's unconditional
+      // out-edges together and does not stop the others when one fails, so a
+      // branch can arrive at this step after the failure ended the run. The
+      // record's outcome is then the fan-out judge's (abandoned, never
+      // approved). Answered as this node answers its other refusals, a failed
+      // step; the run's own status and error stay as the run ended.
+      const endedAs = await runEndedAs(automation, String(runId));
+      if (endedAs) {
+        logger?.info?.('[approvals] approval node opened no request: its run had already ended', {
+          node: node.id, run: String(runId), status: endedAs,
+        });
+        const refusal = `Approval node '${node.id}': its run '${String(runId)}' had already ended ${endedAs}, so no approval request was opened.`;
+        // [#38985, seat ruling 7338562363] The record ends where the dead-run
+        // sweep would put it, on every object: no request is left for that
+        // sweep to find, and on an object the fan-out judge does not judge the
+        // field still holds the last decision's value.
+        //
+        // A put-back that fails is said on the step's own error, the channel
+        // every run carries whatever logger the host passed: the run's log
+        // entry keeps it on the refused step. The log line beside it goes to
+        // `warn`, else `info`, when the host's sink has one; a sink with
+        // neither still leaves the step's error.
+        try {
+          await service.abandonAtRefusedStep({
+            runId: String(runId), nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
+            // The approval is the run's whole tree: its root's request, a parent's or a sibling child's.
+            rootRunId: automation.rootRunOf?.(context)?.runId ?? null,
+          });
+        } catch (err: any) {
+          (logger?.warn ?? logger?.info)?.call(
+            logger,
+            `[approvals] the approval of ${object}/${String(recordId)} was not put back after step '${node.id}' refused `
+              + `to open on its ended run '${String(runId)}': the record keeps the status its last decision wrote and `
+              + 'looks decided, and no sweep revisits it. Recall or resubmit the approval on the record.',
+            { node: node.id, run: String(runId), error: err?.message ?? String(err) },
+          );
+          return { success: false, error: `${refusal} The approval could not be put back: ${err?.message ?? String(err)}` };
+        }
+        return { success: false, error: refusal };
+      }
+
       // [ADR-0162 Execution item 7] The run's root run and record run,
       // recorded on the request it opens. An engine that has none for this run
       // (it could not read the run's tree whole: a run parked before runs
@@ -291,6 +344,60 @@ export function registerApprovalNode(
   });
 
   logger?.info?.('[approvals] approval node executor registered');
+}
+
+/**
+ * [#38985] The terminal status `runId` already ended in while another branch
+ * of it went on, or `null`: the run is live, or its status cannot be told, or
+ * nothing says it is still going on past its end.
+ *
+ * Two facts, both read off the run's log entry:
+ *
+ *  - its status is terminal, {@link RUN_STATUS_LIVENESS}'s classification
+ *    (the one the dead-run sweep acts on);
+ *  - and the run logged a step after that end: a step completed after the
+ *    run's `completedAt`, strictly, as the plugin's other readers of a
+ *    fan-out read a late step. That is the engine going on with another
+ *    branch after a failure (or an `end` that refuses) ended the run, the
+ *    traversal that has now reached this step.
+ *
+ * The status alone is not enough. A repaired strand is resumed again while
+ * its log still reads the end it stranded with: a restore records `paused`
+ * in this process, but the durable terminal row wins once the resume has
+ * consumed the pause (measured: the restored-continuation and resubmit
+ * replays read `failed` at their next step). That row is the snapshot of the
+ * strand, written at its end, so it carries no step after it, and the step
+ * opens. Every other answer opens the step as before too: a live status (a
+ * run being resumed onto this step reads `paused` until the resume ends), an
+ * unknown status, no entry, no readable end, an engine with no `getRun`, or a
+ * read that throws. An unreadable run is not an ended one, and the dead-run
+ * sweep still recalls a request a dead run left behind; so does it where a
+ * branch reaches this step before it has logged any step past the end (the
+ * step is the first node after the fan-out and the failure landed first).
+ */
+async function runEndedAs(automation: ApprovalAutomationSurface, runId: string): Promise<string | null> {
+  if (typeof automation.getRun !== 'function') return null;
+  let run: Awaited<ReturnType<NonNullable<ApprovalAutomationSurface['getRun']>>>;
+  try {
+    run = await automation.getRun(runId);
+  } catch {
+    return null;
+  }
+  const status = run?.status;
+  if (typeof status !== 'string'
+    || !Object.prototype.hasOwnProperty.call(RUN_STATUS_LIVENESS, status)
+    || RUN_STATUS_LIVENESS[status as keyof typeof RUN_STATUS_LIVENESS] !== 'terminal') return null;
+  const ended = instantOf(run?.completedAt);
+  if (!Number.isFinite(ended)) return null;
+  // `completedAt` is on every step the engine logs; the surface this reads
+  // through declares the step fields its other readers use.
+  const wentOn = (run?.steps ?? []).some((step) => instantOf((step as { completedAt?: unknown } | null)?.completedAt) > ended);
+  return wentOn ? status : null;
+}
+
+/** An ISO 8601 instant as epoch milliseconds; `NaN` where it is not one. */
+function instantOf(value: unknown): number {
+  return typeof value === 'string' ? Date.parse(value) : Number.NaN;
 }
 
 /**

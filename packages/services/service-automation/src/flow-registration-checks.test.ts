@@ -361,3 +361,44 @@ describe('registration: the invalid-expression header names the braces rule only
         expect(body(mixed)).toContain(body(refusalOf(loanFlow({ assign: DATE_TEXT }))));
     });
 });
+
+// [#38959, review M1] Typing a macro variable as an element of its list widens
+// flow conditions only: the value envelope's date-text check keeps the answer
+// it gave before, so a stored flow whose assignment value joins a macro over a
+// date read to a date-text fault registers as it did. That envelope shape is
+// carried by #39107.
+describe('registration: a macro over a date read in a value envelope registers as before (#38959)', () => {
+    const LOAN_SCHEMA = {
+        fields: ['title', 'borrow_date', 'due_date', 'picked_up_at'],
+        fieldTypes: { title: 'text', borrow_date: 'date', due_date: 'date', picked_up_at: 'datetime' },
+    };
+    /** A record-triggered flow on `library_loan` assigning `source` as a CEL envelope. */
+    const assigning = (source: string) => ({
+        name: 'loan_due', label: 'Loan due', type: 'record_change',
+        nodes: [
+            { id: 'start', type: 'start', label: 'Start', config: { objectName: 'library_loan', triggerType: 'record-after-update' } },
+            { id: 'set', type: 'assignment', label: 'Set', config: { assignments: { due: { dialect: 'cel', source } } } },
+            { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+            { id: 'e1', source: 'start', target: 'set' },
+            { id: 'e2', source: 'set', target: 'end' },
+        ],
+    });
+    const registering = (source: string) => () => {
+        const engine = new AutomationEngine(loggerCapturing([]));
+        engine.setObjectSchemaResolver((name) => (name === 'library_loan' ? LOAN_SCHEMA : undefined));
+        engine.registerFlow('loan_due', assigning(source) as never);
+    };
+
+    it.each([
+        "[record.due_date].exists(d, d > '2026-01-01') ? isoDate(record.picked_up_at) : 'x'",
+        "[record.due_date].exists(d, d > '2026-01-01') && record.due_date - record.borrow_date > duration('1h')",
+    ])('registers %s', (source) => {
+        expect(registering(source)).not.toThrow();
+    });
+
+    it('control: the date-text fault alone in the same slot is refused at registration, as before', () => {
+        expect(registering('isoDate(record.picked_up_at)')).toThrow(/date field|does not register/);
+    });
+});

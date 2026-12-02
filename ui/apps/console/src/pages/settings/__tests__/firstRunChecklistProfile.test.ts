@@ -55,6 +55,7 @@ describe('the served flag selects the profile', () => {
       done: 2,
       total: 3,
       complete: true,
+      allDone: false,
     });
     // CONTROL: without the profile the record row is required.
     expect(checklistCompletion(rows).complete).toBe(false);

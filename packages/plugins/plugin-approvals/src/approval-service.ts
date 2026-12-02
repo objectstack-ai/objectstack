@@ -12788,6 +12788,100 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     });
   }
 
+  /**
+   * [#38985, seat ruling 7338562363] An approval step refused to open on a run
+   * that had already ended while another branch of it went on (the approval
+   * node's `runEndedAs`): put the record where the dead-run sweep puts an
+   * approval whose run died ({@link abandonForDeadRun}), without the request
+   * that sweep acts on, since the step opened none. Called once, by the node,
+   * on that refusal.
+   *
+   * It reads the approval's latest request on the record that this run or
+   * one of its child runs opened, and writes the abandon path's steps against
+   * it: the audit `recall` row (nobody did this, so no actor; its step is the
+   * request's own node, as the sweep's, and the refused step is named in its
+   * comment), the status mirror `recalled` and the earlier marks cleared.
+   * ⛔ No request row is written: the latest request's decision stays as its
+   * approver recorded it.
+   *
+   * [#38985 S3, S4] "Opened by the approval" is one keyed read: a request
+   * whose `flow_run_id` is the run (the run opened it), or whose
+   * `root_run_id` is the run's root, `rootRunId` (any run of the run's tree
+   * opened it: the root itself, a `subflow` body or a `map` item, the
+   * refusing run's parent and its siblings included). A top-level run is its
+   * own root, so a request it opened carries its id in both columns; a child
+   * run's request carries the child's id in `flow_run_id` and the top-level
+   * run's in `root_run_id` (ADR-0162 Execution item 7, `rootRunOf`). Without
+   * `rootRunId` (an engine that hands no root run, or one that could not
+   * place the run) the run is taken for its own root.
+   *
+   * The newest request of the tree is the one judged: a record holds at most
+   * one pending request, and none opens while one is pending, so where the
+   * tree has a pending request it is the newest, and the answer is `open`.
+   *
+   * Nothing is written, and the answer says why, where:
+   *  - `judged`: the approval is stamped and its object closes on its
+   *    approval field ({@link holdsBackDecision}). The decision was held back
+   *    and the fan-out judge (the door, else the reconciler) puts the record
+   *    back, so writing here would put it back twice;
+   *  - `open`: the latest request is still pending or already closed by a
+   *    recall or a cancel: the dead-run sweep, or that act, owns it;
+   *  - `none`: no run of the run's tree opened a request on the record
+   *    (the refused step would have been the approval's first): nothing of
+   *    an approval to undo. Outside the read, so also `none`: a request that
+   *    records no root run (`root_run_id` empty: opened by an engine that
+   *    hands none) and that another run than this one opened; and, where the
+   *    run's root is not handed over, a request that another run's root
+   *    names.
+   */
+  async abandonAtRefusedStep(input: {
+    runId: string; nodeId: string; object: string; recordId: string; runStatus: string;
+    /** The root run of `runId`'s tree (`rootRunOf`). Absent or `null`: `runId` is taken for its own root. */
+    rootRunId?: string | null;
+  }): Promise<'abandoned' | 'judged' | 'open' | 'none'> {
+    const rows = await this.engine.find('sys_approval_request', {
+      where: {
+        object_name: input.object, record_id: input.recordId,
+        $or: [{ flow_run_id: input.runId }, { root_run_id: input.rootRunId || input.runId }],
+      },
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
+    });
+    const latest = Array.isArray(rows) ? rows[0] : undefined;
+    if (!latest) return 'none';
+    if (latest.status !== 'approved' && latest.status !== 'rejected') return 'open';
+    const config = parseJson<ApprovalNodeConfig>(
+      latest.node_config_json, { approvers: [], behavior: 'first_response' } as any,
+    );
+    if (config.approvalStatusField && this.holdsBackDecision(latest, config.approvalStatusField)) return 'judged';
+
+    const org = latest.organization_id ?? null;
+    const now = this.clock.now().toISOString();
+    await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
+      id: uid('aact'), request_id: latest.id, organization_id: org,
+      // The request's own node, as the sweep's row: `actionRow` labels the step from the request.
+      step_name: latest.flow_node_id ?? latest.current_step ?? null, step_index: 0, action: 'recall',
+      // ADR-0118 D1: no person did this, as in `abandonForDeadRun`.
+      actor_id: null,
+      comment: `owning flow run ${input.runId} is ${input.runStatus}: step '${input.nodeId}' opened no request, `
+        + 'so the approval was abandoned and the record put back',
+      created_at: now,
+    }), { context: SYSTEM_CTX });
+    if (config.approvalStatusField) {
+      // As the sweep: no human did this, and a field whose options do not
+      // declare `recalled` goes back to its value at submit (#24577).
+      await this.mirrorStatusField(
+        latest.object_name, latest.record_id, config.approvalStatusField, 'recalled', null, org,
+        { payloadJson: latest.payload_json }, { request: latest, step: latest.current_step ?? null },
+      );
+    }
+    await this.clearEarlierMarks(latest);
+    this.logger?.info?.('[approvals] an approval step on an ended run opened no request: the approval was abandoned', {
+      request: latest.id, run: input.runId, runStatus: input.runStatus, node: input.nodeId,
+      object: latest.object_name, record: latest.record_id,
+    });
+    return 'abandoned';
+  }
+
   /** Execute the configured escalation action for one overdue request. */
   private async escalateRequest(raw: any, esc: any): Promise<void> {
     const action: string = esc.action ?? 'notify';

@@ -39,11 +39,15 @@
  *    `afterInsert`): a reply posted into a resolved thread sets the
  *    top-level comment back to unresolved, as the platform.
  *  - **"Involving me"** ({@link threadsInvolvingUser}): the rule the comment
- *    panel filters a record's loaded thread set by. There is no server-side
- *    query for it: the record page reads a record's whole thread in one read
- *    (`RecordPageDiscussionSchema`, no page size), and the query engine serves
- *    no condition that selects a parent row by its children, which "I replied
- *    to it" needs. A cross-record "involving me" query is its own decision.
+ *    panel filters a record's loaded thread set by. The record page reads a
+ *    record's whole thread in one read (`RecordPageDiscussionSchema`, no page
+ *    size) and applies it there. The query engine serves no condition that
+ *    selects a parent row by its children, which "I replied to it" needs, so
+ *    the cross-record form reads a stored fact instead: each thread's
+ *    top-level comment carries this rule's answer as its `participants` list,
+ *    kept by the platform (`comment-participants.ts`, pinned equal to this
+ *    rule), and "involving me" across records is
+ *    `participants: { $contains: USER_ID }`.
  *
  * Resolving or reopening writes no entry on the record's activity tab: a
  * comment's own writes are recorded (audit ledger and an activity row whose

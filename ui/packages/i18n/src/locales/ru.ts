@@ -2702,6 +2702,7 @@ const ru = {
       cancel: "Отмена",
       continue: "Продолжить",
       showList: "Показать список",
+      accountMenuItem: "Начальная настройка",
       // objectstack#36739 — the one required platform row: one form, one save.
       organizationBasics: {
         title: "Основные сведения об организации",

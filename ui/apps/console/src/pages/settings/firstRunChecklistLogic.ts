@@ -47,7 +47,9 @@
  *
  * The progress counts every row drawn, optional ones included ("2 of 5
  * done"); whether the checklist is finished is judged on the required rows
- * alone ({@link checklistCompletion}).
+ * alone ({@link checklistCompletion}). The sidebar's entry is the one place
+ * that waits for the optional rows too (`allDone`), so an optional row left
+ * undone stays reachable from it.
  *
  * ## One offer
  *
@@ -156,18 +158,24 @@ export interface ChecklistCompletion {
   total: number;
   /**
    * Every REQUIRED row shown is done (or none is shown): the checklist is
-   * finished, whatever the optional rows say. The sidebar's progress pill and
-   * the cards that hide once finished read this.
+   * finished, whatever the optional rows say. Home's cards, which hide once
+   * finished, read this.
    */
   complete: boolean;
+  /**
+   * Every row shown is done, optional ones included (or none is shown). The
+   * sidebar's 「Get started n/m」 entry stays until this, so an optional row
+   * left undone is still one press away.
+   */
+  allDone: boolean;
 }
 
 /**
  * The checklist's completion. The progress (`done` of `total`) counts every
  * row shown; `complete` is judged on the rows that are not optional, so an
- * optional row never holds the checklist open. `isOptional` defaults to the
- * platform's own optional rows; the checklist passes its profile's answer
- * (`isProfileOptionalRow`), which a host can widen.
+ * optional row never holds the checklist open; `allDone` waits for every row.
+ * `isOptional` defaults to the platform's own optional rows; the checklist
+ * passes its profile's answer (`isProfileOptionalRow`), which a host can widen.
  */
 export function checklistCompletion(
   rows: ReadonlyArray<{ id: string; done: boolean }>,
@@ -175,7 +183,7 @@ export function checklistCompletion(
 ): ChecklistCompletion {
   const done = rows.filter((row) => row.done).length;
   const complete = rows.every((row) => row.done || isOptional(row.id));
-  return { done, total: rows.length, complete };
+  return { done, total: rows.length, complete, allDone: done === rows.length };
 }
 
 /**

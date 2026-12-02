@@ -62,15 +62,16 @@ export const en: TranslationData = {
       description: 'Platform settings and administration',
       navigation: {
         // Groups
-        group_overview: { label: 'Overview' },
-        group_apps: { label: 'Apps' },
-        group_people_org: { label: 'People & Organization' },
-        group_access_control: { label: 'Access Control' },
-        group_approvals: { label: 'Approvals' },
-        group_configuration: { label: 'Configuration' },
-        group_integrations: { label: 'Integrations' },
-        group_diagnostics: { label: 'Diagnostics' },
-        group_advanced: { label: 'Advanced' },
+        group_users_org: { label: 'Users & Organization' },
+        group_access_sharing: { label: 'Access & Sharing' },
+        group_apps_ai: { label: 'Apps & AI' },
+        group_routing_approvals: { label: 'Routing & Approvals' },
+        group_audit_data: { label: 'Audit & Data' },
+        group_company: { label: 'Company Settings' },
+        group_currency_units: { label: 'Currency & Units' },
+        group_notifications: { label: 'Notifications' },
+        group_login_security: { label: 'Login & Security' },
+        group_integrations_dev: { label: 'Integrations & Developer' },
 
         // Overview
         nav_system_overview: { label: 'System Overview' },

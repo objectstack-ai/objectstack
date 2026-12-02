@@ -118,6 +118,9 @@ const FAMILY: Record<string, string[]> = {
   // and writing nothing, its backfill logging through a sink `--json` points at
   // stderr.
   'migrate comment-parent-pair': [],
+  // The same shape again: a dry run reading `sys_comment`, its backfill logging
+  // through the stderr sink.
+  'migrate comment-participants': [],
   'migrate apply': [],
   // A dry run is its DEFAULT and the only form driven here: without `--apply`
   // it boots (plugin-audit's objects registered), reads `sys_audit_log` /
@@ -163,6 +166,12 @@ const FAMILY: Record<string, string[]> = {
   // the face driven here is its empty listing.
   'migrate packageless-overlays': [],
   'migrate plan': [],
+  // `--to` is required, so without it the run stops at flag parsing and never
+  // boots. A preview is its DEFAULT and the only form driven here: without
+  // `--apply` it boots read-only (`deferSchemaDdl` + `readOnlyProbe`) and
+  // moves nothing. No table exists in the fixture, so the face driven here is
+  // its empty census, which can switch.
+  'migrate protocol': ['--to', '19'],
   // [ADR-0144] `--object`, `--field` and `--code` are all required, so without
   // them the run stops at flag parsing and never boots; the pair named here is
   // the fixture's own. A dry run is its DEFAULT and the only form driven here:

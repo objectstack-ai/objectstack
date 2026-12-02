@@ -286,7 +286,7 @@ import { judgeFieldWriteLock, type FieldWriteLock } from './engine-field-write-l
 import * as RecordLockRead from './record-lock-read.js';
 // [#25522 cut 20] The `where`-lowering bodies (`QueryLoweringHost`), imported
 // after every module they import, so module evaluation order is unchanged.
-import { lowerRelationConditions, resolveSearchQueryableFields, resolveWhereTokens } from './engine-query-lowering.js';
+import { lowerRelationConditions, planReadScope, type PlanReadScopeOptions, resolveSearchQueryableFields, resolveWhereTokens } from './engine-query-lowering.js';
 import {
   auditDanglingReferences,
   type DanglingReferenceAuditOptions,
@@ -4722,6 +4722,7 @@ export class ObjectQL implements IObjectQLEngine {
 
   getRecordLock(object: string, recordId: string, options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLock(updateHost.of(this), this, object, recordId, options); }
   getRecordLocks(object: string, recordIds: readonly string[], options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLocks(updateHost.of(this), this, object, recordIds, options); }
+  planReadScope(object: string, target: string, options?: PlanReadScopeOptions) { return planReadScope(deleteAndAggregateHost.of(this), object, target, options); }
   private updateByIdExpecting(
     driver: IDataDriver,
     object: string,

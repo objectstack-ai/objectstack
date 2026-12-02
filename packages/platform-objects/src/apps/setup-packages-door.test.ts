@@ -87,8 +87,10 @@ describe('Setup opens the package list on its administration face; Studio keeps 
 
   it('Setup ships exactly one package-list entry: `nav_packages` in `group_apps`, administration face, unfiltered', () => {
     const items = setupItems();
-    // Control: the walk reads the real Setup shell and its contributions.
-    expect(items.some((i) => i.id === 'group_apps')).toBe(true);
+    // Control: the walk reads the real Setup shell and its contributions. The
+    // shell's anchor is `group_apps_ai`, which took `group_apps` over through
+    // `renamedFrom` (#39053); the contribution below still names the old id.
+    expect(items.some((i) => i.id === 'group_apps_ai')).toBe(true);
     expect(items.some((i) => i.id === 'nav_users')).toBe(true);
 
     const doors = items.filter(isPackagesDoor);
