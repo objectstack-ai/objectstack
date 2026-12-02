@@ -43,9 +43,14 @@
  *
  * The answer is per SET: another set the same holder carries can still grant
  * the field (union across sets is unchanged).
+ *
+ * It lives beside the conversion layer, on the package root, and not on the
+ * `@objectstack/spec/migrations` entry: the stored-row reader in
+ * `@objectstack/metadata-protocol` is runtime code, and that entry pins the
+ * whole `os migrate meta` guidance registry into whatever imports it.
  */
 
-import { permissionViewAllFieldsBesideRecordBypass } from '../conversions/entries/19/permission-view-all-fields-beside-record-bypass.js';
+import { permissionViewAllFieldsBesideRecordBypass } from './entries/19/permission-view-all-fields-beside-record-bypass.js';
 
 /** What a holder of the set read and edited on the field through this set on protocol 18. */
 export type OwnFieldRowProtocol18Outcome = 'read-and-edit';

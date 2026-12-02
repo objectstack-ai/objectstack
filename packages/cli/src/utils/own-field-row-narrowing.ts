@@ -18,14 +18,14 @@
  */
 
 import chalk from 'chalk';
-import { ALL_CONVERSIONS } from '@objectstack/spec';
 import {
-  applyMetaMigrations,
+  ALL_CONVERSIONS,
   ownFieldRowsBesideModifyAll,
   type OwnFieldRowBesideModifyAll,
   type OwnFieldRowProtocol18Outcome,
   type OwnFieldRowProtocol19Outcome,
-} from '@objectstack/spec/migrations';
+} from '@objectstack/spec';
+import { applyMetaMigrations } from '@objectstack/spec/migrations';
 
 /** The conversion whose rewritten entries the list is read beside. */
 const CONVERSION_ID = 'permission-view-all-fields-beside-record-bypass';

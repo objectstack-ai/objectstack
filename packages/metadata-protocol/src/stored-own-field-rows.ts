@@ -17,7 +17,7 @@
  * and renders them.
  */
 
-import { ownFieldRowsBesideModifyAll, type OwnFieldRowBesideModifyAll } from '@objectstack/spec/migrations';
+import { ownFieldRowsBesideModifyAll, type OwnFieldRowBesideModifyAll } from '@objectstack/spec';
 
 /** One own field row beside a listed entry's Modify All that protocol 19 narrows. */
 export type StoredOwnFieldRow = Omit<OwnFieldRowBesideModifyAll, 'object'>;

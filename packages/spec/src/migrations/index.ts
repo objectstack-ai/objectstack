@@ -36,12 +36,6 @@ export {
   MigrationFloorError,
 } from './chain.js';
 export {
-  ownFieldRowsBesideModifyAll,
-  type OwnFieldRowBesideModifyAll,
-  type OwnFieldRowProtocol18Outcome,
-  type OwnFieldRowProtocol19Outcome,
-} from './own-field-rows-beside-modify-all.js';
-export {
   composeReleaseChanges,
   composeSpecChanges,
   SpecChangesSchema,

@@ -25,4 +25,4 @@ The upgrade text no longer says that the `viewAllFields: true` written beside Vi
 
 `os migrate meta --stored` names the same rows of a stored permission set under its entry in the View All Fields review list, and its `--json` entries carry them as `ownFieldRows`, present only when there is one. View All alone is never listed: a set's own row already bound beside its own View All on 18.
 
-`@objectstack/spec/migrations` exports the predicate both commands read, `ownFieldRowsBesideModifyAll`.
+`@objectstack/spec` exports the predicate both commands read, `ownFieldRowsBesideModifyAll`, beside the conversion layer.
