@@ -119,6 +119,27 @@ const FLOWS = [
   flow('shared_notify', [step('first', 'approver'), mark('notify'), step('second', 'approver2'), step('third', 'approver2')],
     [edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'notify', 'approve'), edge('first', 'notify', 'reject'),
       edge('notify', 'end'), ...decided('second', 'third'), edge('third', 'end', 'approve'), edge('third', 'end', 'reject')]),
+  // A decision on the open branch: after the first step `fork` fans out to
+  // `note` (fails, on its way to the end) and to `late1`, then the decision
+  // `dec`, whose condition holds for `late2` (still running) on the way to
+  // the second step; its fallback edge goes to the end.
+  flow('fork_decision', [step('first', 'approver'), mark('fork'), mark('note'), mark('late1'), { id: 'dec', type: 'decision', label: 'dec' }, mark('late2'), step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'fork', 'approve'), edge('first', 'end', 'reject'),
+      edge('fork', 'note'), edge('fork', 'late1'), edge('note', 'end'), edge('late1', 'dec'),
+      { id: 'dec_late2', source: 'dec', target: 'late2', condition: 'true' }, { id: 'dec_end', source: 'dec', target: 'end', isDefault: true },
+      edge('late2', 'second'), ...decided('second', 'end')]),
+  // Approved, `first` runs `prep` (on its way to the second step) and `notify`
+  // together; rejected, `notify` alone. The only target logged by the end is
+  // the shared one.
+  flow('approved_shared', [step('first', 'approver'), mark('prep'), mark('notify'), step('second', 'approver2')],
+    [edge('start', 'first'), edge('first', 'prep', 'approve'), edge('first', 'notify', 'approve'), edge('first', 'notify', 'reject'),
+      edge('prep', 'second'), edge('notify', 'end'), ...decided('second', 'end')]),
+  // A control: approved, `first` runs the second step and `audit` together;
+  // rejected, `notify` then `audit`. Rejected, `audit` fails: the approve group
+  // never ran, though `audit` is logged.
+  flow('reject_audit', [step('first', 'approver'), mark('notify'), mark('audit'), step('second', 'approver2'), step('third', 'approver2')],
+    [edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'audit', 'approve'), edge('first', 'notify', 'reject'),
+      edge('notify', 'audit'), edge('audit', 'end'), ...decided('second', 'third'), edge('third', 'end', 'approve'), edge('third', 'end', 'reject')]),
   // A control: the first step's reject edge reaches `fork`, which fans out
   // to a refusing end and to `late` (on its way to a second step). The run is
   // refused while the branch through `late` was never seen through: an
@@ -369,6 +390,77 @@ describe('[#38988] a fan-out where one branch fails: abandoned, never approved',
     for (const [id, first] of [['i_deep_rec', rec.first], ['i_deep_door', door.first]] as const) {
       expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
       expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the branch's frontier is named`).toMatch(/its branch at node 'late2'/);
+    }
+  });
+
+  it('a decision on the open branch: a conditional target still running is open, at the door and at the reconciler', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('note', async () => { await sleep(40); throw new Error('note failed'); });
+    h.during.set('late2', async () => { await sleep(150); throw new Error('late2 failed'); });
+
+    await start('fork_decision', 'crm_invoice', 'i_dec_rec');
+    await withoutDoor(() => settle(decide('i_dec_rec', 'approve', 'approver')));
+    const rec = await settled('i_dec_rec', 'late2');
+    expect(rec.run.status).toBe('failed');
+    const ended = Date.parse(rec.run.completedAt);
+    const at = (node: string) => Date.parse(rec.run.steps.find((s: any) => s.nodeId === node).completedAt);
+    expect(at('dec'), 'the decision was logged by the end').toBeLessThanOrEqual(ended);
+    expect(at('late2'), 'its taken target after it').toBeGreaterThan(ended);
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    await start('fork_decision', 'crm_invoice', 'i_dec_door');
+    await settle(decide('i_dec_door', 'approve', 'approver'));
+    const door = await settled('i_dec_door', 'late2');
+
+    expect(await field('crm_invoice', 'i_dec_rec'), 'the reconciler').toBe('recalled');
+    expect(await field('crm_invoice', 'i_dec_door'), 'the door').toBe('recalled');
+    for (const [id, first] of [['i_dec_rec', rec.first], ['i_dec_door', door.first]] as const) {
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+      expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the branch's frontier is named`).toMatch(/its branch at node 'late2'/);
+    }
+  });
+
+  it('an approval step\'s label is its request\'s decision: approved, a shared target logged and the other branch running is open', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('notify', async () => { await sleep(30); throw new Error('notify failed'); });
+    h.during.set('prep', async () => { await sleep(150); throw new Error('prep failed'); });
+
+    await start('approved_shared', 'crm_invoice', 'i_appr_rec');
+    await withoutDoor(() => settle(decide('i_appr_rec', 'approve', 'approver')));
+    const rec = await settled('i_appr_rec', 'prep');
+    expect(rec.run.status).toBe('failed');
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ abandoned: 1 });
+
+    await start('approved_shared', 'crm_invoice', 'i_appr_door');
+    await settle(decide('i_appr_door', 'approve', 'approver'));
+    const door = await settled('i_appr_door', 'prep');
+
+    for (const [id, first] of [['i_appr_rec', rec.first], ['i_appr_door', door.first]] as const) {
+      expect(await field('crm_invoice', id), id).toBe('recalled');
+      expect((await requestsOn(id)).length, `${id}: no later step opened`).toBe(1);
+      expect(String((await timeline(String(first.id))).at(-1)![2]), `${id}: the open branch is named`).toMatch(/its branch at node 'prep'/);
+    }
+  });
+
+  it('control: rejected, a node the approve group also names is logged downstream of the reject edge: no open branch, rejected stays', async () => {
+    const { start, decide, withoutDoor, settle, settled, requestsOn, timeline, field } = helpers(h);
+    h.during.set('audit', async () => { await sleep(20); throw new Error('audit failed'); });
+
+    await start('reject_audit', 'crm_invoice', 'i_audit_rec');
+    await withoutDoor(() => settle(decide('i_audit_rec', 'reject', 'approver')));
+    const rec = await settled('i_audit_rec', 'audit');
+    expect(rec.run.status).toBe('failed');
+    expect((await h.svc.reconcileMarkedApprovals()).judged).toEqual({ finished: 1 });
+
+    await start('reject_audit', 'crm_invoice', 'i_audit_door');
+    await settle(decide('i_audit_door', 'reject', 'approver'));
+    const door = await settled('i_audit_door', 'audit');
+
+    for (const [id, first] of [['i_audit_rec', rec.first], ['i_audit_door', door.first]] as const) {
+      expect(await field('crm_invoice', id), id).toBe('rejected');
+      expect((await requestsOn(id)).length).toBe(1);
+      const lines = (await timeline(String(first.id))).map((a) => String(a[2] ?? ''));
+      expect(lines.some((l) => /did not go on/.test(l)), `${id}: no put-back line`).toBe(false);
     }
   });
 
