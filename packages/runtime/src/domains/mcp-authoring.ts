@@ -331,8 +331,10 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
             'Read one metadata item\'s full definition. Without `state`, a pending draft is read in place of '
             + 'the published version and the answer says `draft: true`. `state: "draft"` reads the pending '
             + 'draft only and is refused when there is none; `state: "active"` reads the published version. '
-            + 'A read with `state` answers that version\'s `version`, the token `save_metadata_draft` takes as '
-            + '`ifMatch`; a read without `state` answers none. '
+            + 'The answer\'s `version` is the token `save_metadata_draft` takes as `ifMatch`, the one of the '
+            + 'version it read: without `state`, the pending draft\'s when it says `draft: true` and the published '
+            + 'version\'s otherwise. It carries none when the item changed while it was read: read it again. '
+            + '`version: null` means save without `ifMatch`. '
             + 'A flow\'s answer also carries `runtimeState.enabled`: `false` means the flow is switched off and '
             + 'does not run, whatever its `status` reads.',
         parameters: {

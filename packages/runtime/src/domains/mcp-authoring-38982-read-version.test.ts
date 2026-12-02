@@ -52,13 +52,13 @@ const WRITER: OpenAuthoringWriter = {
   itemSaveRefusal: async () => undefined,
 };
 
-/** A record-triggered flow on the opportunity, labelled so each save differs. */
+/** An autolaunched flow, labelled so each save differs. */
 const flow = (label: string) => ({
   name: FLOW,
   label,
-  type: 'record_change',
+  type: 'autolaunched',
   nodes: [
-    { id: 'start', type: 'start', label: 'Start', config: { objectName: 'crm_opportunity', triggerType: 'record-after-create' } },
+    { id: 'start', type: 'start', label: 'Start' },
     { id: 'end', type: 'end', label: 'End' },
   ],
   edges: [{ id: 'e1', source: 'start', target: 'end' }],
