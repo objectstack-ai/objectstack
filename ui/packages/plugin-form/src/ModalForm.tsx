@@ -72,7 +72,7 @@ import {
   type LoadedRecordSnapshot,
 } from './sanitize';
 import { closedForRecord, closedFormAffordance, fieldWriteGate, gateFormFields } from './fieldWriteGate';
-import { RecordFieldAccessForForm } from './recordFieldAccess';
+import { RecordFieldAccessForForm, type RecordFieldAccessForFormProps } from './recordFieldAccess';
 import { ClosedAffordanceNotice } from './closedAffordanceNotice';
 import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
@@ -317,11 +317,12 @@ export interface ModalFormProps {
   /**
    * A lock on the edited record that the host reads and the record's field
    * projection leaves out: `'approval'` while a pending approval locks it
-   * (objectstack#27138). The dialog then draws the record read-only, says
+   * (objectstack#27138), `'closed'` while the record is closed (ADR-0162,
+   * objectstack#38997). The dialog then draws the record read-only, says
    * why, and offers no Save, as it does for a row the server answers
    * `writable: false`. Read on an `edit` form with a `recordId` only.
    */
-  lockedBy?: 'approval';
+  lockedBy?: RecordFieldAccessForFormProps['lockedBy'];
 }
 
 /**
