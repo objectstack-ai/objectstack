@@ -40,6 +40,8 @@
  * The vendored library is not patched.
  */
 
+import { resolveActor } from './auth-manager-actor-guards.js';
+
 /** The published endpoint whose refusal this codes. */
 export const INVITE_MEMBER_PATH = '/organization/invite-member';
 
@@ -126,6 +128,9 @@ export function blankInvitationRoleRefusal(requestedRole: unknown): InviteRoleRe
  * Only a signed-in caller is answered here: without a session the request
  * falls through, and the vendor answers it the way it answers any
  * unauthenticated invite. A session read that fails falls through as well.
+ * The caller is read through the hook-order-independent `resolveActor`, never
+ * a bare `getSessionFromCtx`: this global `before` hook runs ahead of
+ * `bearer()`'s conversion, so a bare read misses every bearer caller (#8049).
  */
 export async function refuseBlankInvitationRoleAtTheDoor(ctx: any): Promise<void> {
   if (ctx?.path !== INVITE_MEMBER_PATH) return;
@@ -133,8 +138,8 @@ export async function refuseBlankInvitationRoleAtTheDoor(ctx: any): Promise<void
   if (!body || typeof body !== 'object' || !('role' in body)) return;
   const refusal = blankInvitationRoleRefusal((body as { role?: unknown }).role);
   if (!refusal) return;
-  const { APIError, getSessionFromCtx } = await import('better-auth/api');
-  const session = await getSessionFromCtx(ctx).catch(() => null);
-  if (!session) return;
+  const actor = await resolveActor(ctx).catch(() => null);
+  if (!actor) return;
+  const { APIError } = await import('better-auth/api');
   throw new APIError('BAD_REQUEST', { message: refusal.message, code: refusal.code });
 }

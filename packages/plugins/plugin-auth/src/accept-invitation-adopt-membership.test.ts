@@ -592,6 +592,30 @@ describe('#29158 — invite-member refuses a blank role 400 ROLE_NOT_FOUND, like
     });
   }
 
+  // The bearer lane: the global before hook runs ahead of bearer()'s
+  // conversion, so a bare session read there misses this caller and the
+  // vendor (1.7.29) normalizes "member," to "member" and answers 200.
+  it('an empty entry in a role list, from a BEARER caller, is refused 400 ROLE_NOT_FOUND and no invitation row exists', async () => {
+    const { engine, manager } = await bootWithOwner();
+    const signedIn = await post(manager, '/sign-in/email', { email: 'owner@example.com', password: PASSWORD });
+    expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+    const bearer = signedIn.headers.get('set-auth-token');
+    expect(bearer, 'the sign-in hands out a bearer token').toBeTruthy();
+    const email = 'qa-blank-role-bearer@example.com';
+
+    const res = await manager.handleRequest(
+      new Request(`${BASE}/api/v1/auth/organization/invite-member`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', authorization: `Bearer ${bearer}` },
+        body: JSON.stringify({ email, role: 'member,', organizationId: DEFAULT_ORG }),
+      }),
+    );
+    const text = await res.clone().text();
+    expect(res.status, text).toBe(400);
+    expect(((await res.json()) as any).code).toBe('ROLE_NOT_FOUND');
+    expect(invitationsFor(engine, email)).toHaveLength(0);
+  });
+
   it('a delegated admin\'s blank role answers ROLE_NOT_FOUND too — the blank refusal runs before the role cap', async () => {
     const { engine, manager } = await bootWithOwner();
     const delegate = await signUp(manager, engine, 'delegate.blank@example.com');
