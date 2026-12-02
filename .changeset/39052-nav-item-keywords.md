@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@object-ui/types': patch
+'@object-ui/app-shell': patch
 ---
 
 feat(spec): a navigation item declares search aliases, `keywords`, and a translation bundle gives them per locale
@@ -19,6 +20,6 @@ Nothing reads either key yet. The reader is the command palette (#39055), which 
 
 The navigation contribution's `group` describe and example now name a current Setup group id, `group_integrations_dev`, instead of the retired `group_integrations`.
 
-`@object-ui/types` declares `keywords` on its navigation item mirror, so `objectui validate` keeps the key instead of stripping it; nothing in the console reads it yet.
+`@object-ui/types` declares `keywords` on its navigation item mirror, so `objectui validate` keeps the key instead of stripping it; nothing in the console reads it yet. `@object-ui/app-shell`'s nav editors count `keywords` among the describing keys, so changing an entry's type keeps them.
 
 No action needed for existing metadata: both keys are optional.
