@@ -31,11 +31,11 @@ export const CaseViews = defineView({
 ```
 
 > **Never export a bare flat view object** (`{ name, label, type, columns }`
-> at top level): nothing registers and no view appears in the switcher.
+> at top level): nothing registers.
 
 ### Data Source (`data`)
 
-Every view connects to data via one of two providers:
+Two providers:
 
 ```typescript
 data: { provider: 'object', object: 'support_case' }
@@ -48,10 +48,10 @@ data: { provider: 'value', items: [...] }
 ### Columns
 
 ```typescript
-// Simple — field names only
+// Field names only
 columns: ['subject', 'status', 'priority', 'owner_id', 'due_date']
 
-// Enhanced — full control
+// Per-column settings
 columns: [
   { field: 'subject', link: true, width: 300 },
   { field: 'status',  width: 120, align: 'center' },
@@ -92,7 +92,7 @@ by nature — a log, an audit trail, a history, a report roll-up — declares
 
 `filter` is a list whose elements must **all** match. An element is a rule
 `{ field, operator, value }` or an any-of group `{ or: [rule, ...] }` that
-matches when **any** of its rules does — still ANDed with the elements beside it:
+matches when **any** of its rules does:
 
 ```typescript
 filter: [
@@ -117,9 +117,8 @@ it read-only.
 
 ### End-User Quick Filters (`userFilters`, ADR-0047)
 
-`filter` is the always-on base criteria. For the *end-user-facing* filter bar
-use `userFilters` — dropdowns, filter tabs, or
-toggles the user combines at runtime:
+`filter` is the always-on base criteria; `userFilters` is the filter bar the
+user combines at runtime:
 
 ```typescript
 userFilters: {
@@ -130,7 +129,6 @@ userFilters: {
   ],
 },
 
-// Runtime visualization whitelist:
 appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one entry = locked, no switcher
 ```
 
@@ -142,9 +140,8 @@ Rules:
   entry, rendered as a tab in the object's saved-view switcher.
 - **On an object list view (`*.view.ts` `list` / `listViews`), only
   `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**
-  (ADR-0047 amendment): the saved-view switcher already owns the tab bar, so
-  `ObjectUserFiltersSchema` **rejects** `tabs` at parse (not dropped) and the
-  `validate` list-view-mode lint reports it.
+  (ADR-0047 amendment): the saved-view switcher owns the tab bar, so
+  `ObjectUserFiltersSchema` **rejects** `tabs` at parse (not dropped).
 - **Omit `userFilters` when unsure — omission means a clean toolbar.** Nothing
   is auto-derived.
 - `userFilters: { element: 'dropdown' }` (no `fields`) is valid shorthand:
@@ -198,12 +195,12 @@ ingress gate refuses any entry outside the allowed set before the engine runs.
 | a renamed / mistyped column, or a dotted path (`account_id.name`) | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
 
-Both diagnostics are **errors**: `os validate` fails the build.
+Both are **errors**: `os validate` fails.
 
 To remove the search box instead: `userActions: { search: false }` on the list.
 
 **Searching by a related record's title:** mirror it into a **stored** field
-and narrow to that (objectstack-data → Search Fields).
+and narrow to that.
 
 ### Sorting
 
@@ -221,7 +218,13 @@ sort: [
 option order (declare stages in pipeline order); others sort by label.
 `orderBy` orders a level's groups by a number, date or boolean field of the
 same object instead — text or a select is refused
-(`list-view-group-order-unorderable`):
+(`list-view-group-order-unorderable`). On a grid (the default `type`) a
+level's `field` is a stored single-valued field of the object: a
+multi-valued (`multiselect`, `checkboxes`, `tags`, `multiple: true`),
+JSON-stored (`json`, `address`, …) or `formula` field is refused at validate and
+publish (`list-view-group-field-ungroupable`; show it as a column),
+and so is a dotted path (`account.name`: `list-view-field-dotted`; group by
+the lookup `account` itself):
 
 ```typescript
 grouping: { fields: [
@@ -380,8 +383,7 @@ export const WebToLead = defineForm({
 ## Master-Detail Forms (parent + child line items)
 
 To let users enter a record **together with its child line items** (invoice +
-lines, project + tasks) and save them **atomically**, you almost never need a
-custom page. Prefer, in order:
+lines, project + tasks) and save them **atomically**, prefer, in order:
 
 1. **A parent field group naming the child (zero view config).** In the DATA
    MODEL, the parent declares `fieldGroups: [{ key: 'lines', label: 'Lines',
@@ -399,7 +401,7 @@ custom page. Prefer, in order:
 **Line-item grid behaviors (`grid` mode).** Every behaviour of the editable
 grid is derived from the DATA MODEL — computed columns, catalog
 typeahead auto-fill, persisted drag-reorder, and the live Subtotal → Tax → Total
-stack: **objectstack-data → Relationships → Inline Editing**. Three things are
+stack (Inline Editing, above). Three things are
 authored on this side: a trailing **ghost** row always exists, so never add an
 "Add line" button to the grid (typing in the ghost materialises a row; an
 untouched one is never persisted; a record-header action that inserts a priced

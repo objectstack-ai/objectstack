@@ -94,6 +94,7 @@ import { overlayMemberValue } from './migrations/overlay-index.js';
 import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
 import type { StoredOverlayRow } from './item-lock.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
+import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import { pairsOf } from '@objectstack/metadata-core';
 import { BatchRowHealError, canJudgeBatchObjects, isBatchObjectType, readActiveBatchRow, settleBatchObjectRows, undoBatchRowWrite, undoOutcomeForLog, type WrittenBatchRow } from './batch-object-registration.js';
@@ -944,6 +945,26 @@ export class ProtocolSaveFacet {
                 request = { ...request, packageId: base };
                 draftAddress = undefined;
                 followedBase = base;
+            }
+        }
+        // [#38753, ADR-0150 D3/D5, #32354] …or the one ENABLED holder the
+        // read naming no package counts, where the ambiguous draft address's
+        // rows are bound to a disabled package beside it
+        // ({@link soleEnabledRowHolder}): the read serves that holder's item
+        // and the bare publish save writes its row, so the draft save writes
+        // its draft, as without the disabled package, and the disabled
+        // package's rows stay where they are. Followed as the row-held base
+        // above is, so the two rules below judge the package it inherits.
+        // FROM (`main` 444dce61): refused `409` naming the disabled package
+        // and the enabled one.
+        if (draftAddress?.kind === 'ambiguous') {
+            const sole = soleEnabledRowHolder(
+                host, singularType, request.name, itemDiscriminator(singularType, request.item), draftAddress.candidates,
+            );
+            if (sole !== undefined) {
+                request = { ...request, packageId: sole };
+                draftAddress = undefined;
+                followedBase = sole;
             }
         }
         // [#34346, ADR-0150 D3/D5] …and an ambiguous draft address whose
@@ -3643,14 +3664,15 @@ export async function packagelessRowHeldBaseDraftAddress(
  *    registry without the reads.
  *
  * [#34346] With two or more ENABLED shippers and a disabled holder, the draft
- * save and the delete take their address from the rows, so their refusal of
- * rows bound to two or more packages is judged by
+ * save, the delete and the draft discard take their address from the rows, so
+ * their refusal of rows bound to two or more packages is judged by
  * {@link disabledRowHoldersRefusal}, which never names the disabled package.
  *
- * Known gap (#38753): with ONE enabled shipper and the rows bound to it and to
- * a disabled package, that helper answers `undefined` and the draft save and
- * the delete still refuse `409` naming the disabled package, where the read
- * serves the enabled shipper and the publish save writes its row.
+ * [#38753] With ONE enabled holder and the rows bound to it and to a disabled
+ * package, the draft save, the delete and the draft discard act at that
+ * holder's address first (`soleEnabledRowHolder`), where the read serves it
+ * and the publish save writes its row, so none of them reaches that refusal
+ * or names the disabled package.
  */
 export function packagelessHolderRefusal(
     host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf'>,

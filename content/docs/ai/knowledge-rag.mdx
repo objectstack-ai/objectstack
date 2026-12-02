@@ -218,7 +218,11 @@ their primary business unit with its parents up to the root, as far as they may
 read them), so no tool argument and no model supplies it. Only that source's
 hits move, by position: each keeps the `score` its store answered, nothing is
 dropped, and a source without `affinity` answers exactly as before. `places` is
-a whole number from 1 to 20, and a source declares at most one `nearest`. The
+a whole number from 1 to 20, and a source declares at most one `nearest`. Each
+`field` must point at the object its `caller` names: a `user` field or a lookup
+to `sys_user` for `user`, a lookup to `sys_business_unit` for `business_unit`;
+any other is refused when the source is saved, and by `os validate` and the
+publish gate (`knowledge-source-affinity-field-not-caller-target`). The
 rules, and every refusal, are in
 [the protocol](/docs/protocol/knowledge#ordering-for-the-asker).
 

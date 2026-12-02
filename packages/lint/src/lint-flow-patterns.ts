@@ -1213,8 +1213,14 @@ function scanErrorLabelledEdges(
  *      both branches.
  *  (2) `flow-decision-unconditional-branch` — an out-edge nothing can gate: no
  *      `condition`, no `isDefault`, and no label the decision can select. It is
- *      traversed on EVERY pass, in parallel with whichever branch did match, so
- *      the guard next to it does not guard. #16093 gave the same id a second
+ *      traversed on EVERY pass, AFTER whichever guarded branch did match has
+ *      run (the engine awaits the conditioned out-edges in declaration order,
+ *      then an `isDefault` one when none held, and only then takes the
+ *      unconditional out-edges, those together), so the guard next to it does
+ *      not guard. The one pass it is not traversed on is the one where the
+ *      guarded branch parks the run: the pause unwinds the traversal before
+ *      the unconditional out-edges are reached and the resume does not come
+ *      back to this node, a shape the flow schema refuses. #16093 gave the same id a second
  *      message for the strictly worse shape it could not previously see: NO
  *      out-edge gated and no `conditions[]` declared either. The rule was framed
  *      as "an unconditional edge undercuts a guarded one", so zero guarded edges
@@ -1230,8 +1236,9 @@ function scanErrorLabelledEdges(
  *      matched"; a condition on the same edge contradicts it (BPMN forbids a
  *      conditional default flow). The condition wins and the marker is inert.
  *  (4) `flow-multiple-default-edges` — two fallbacks out of one node. Both are
- *      traversed when nothing matched, which is a parallel fan-out, not the
- *      exclusive "otherwise" the marker promises.
+ *      traversed when nothing matched, one after the other in declaration
+ *      order (the engine awaits each default edge before the next), which is
+ *      a fan-out, not the exclusive "otherwise" the marker promises.
  *  (5) `flow-inert-node-condition` — `config.condition` on a node that never
  *      reads it. The key is the trigger gate on `start` and dead on every other
  *      builtin, so the predicate reads like a guard and gates nothing.
@@ -1308,8 +1315,8 @@ function scanBranchRouting(
         message:
           `${defaults.length} out-edges are marked \`isDefault: true\` (${defaults
             .map((e) => `'${String(e.target)}'`)
-            .join(', ')}) — a node has at most ONE default path. All of them are traversed together ` +
-          `when no condition matches, which is a parallel fan-out, not an "otherwise".`,
+            .join(', ')}) — a node has at most ONE default path. All of them are traversed ` +
+          `when no condition matches, one after another in declaration order, which is a fan-out, not an "otherwise".`,
         hint:
           `Keep \`isDefault: true\` on the single fallback edge and give the others a \`condition\` ` +
           `(or leave them unconditional if the fan-out really is intended).`,
@@ -1513,8 +1520,10 @@ function scanBranchRouting(
         message:
           `has guarded out-edge(s) alongside unconditional one(s) ` +
           `(${ungated.map((e) => `'${String(e.target)}'`).join(', ')}) — an unconditional out-edge is ` +
-          `traversed on EVERY pass, in parallel with whichever guarded branch matched, so the ` +
-          `decision does not actually exclude it. A \`label\` alone does not select a path unless the ` +
+          `traversed on EVERY pass, after whichever guarded branch matched has run, so the ` +
+          `decision does not actually exclude it. (Where that guarded branch parks the run — an ` +
+          `approval, a screen, a wait — the unconditional out-edge is never taken at all, and the flow ` +
+          `schema refuses the flow.) A \`label\` alone does not select a path unless the ` +
           `decision declares a matching \`conditions[].label\`.`,
         hint:
           `Mark the fallback \`isDefault: true\` so it is taken only when no sibling condition matched ` +
