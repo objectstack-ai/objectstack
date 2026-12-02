@@ -42,13 +42,25 @@ import { strictObject } from '../shared/strict-object';
  *   `studioItemReviewLink` in `@objectstack/types`): `changes`, the package's
  *   Changes drawer, where it is published, and `item`, the draft's own review.
  *   Both are Console paths, so each starts with one `/`.
+ * - `version` is the draft's version token as the turn's last save of it
+ *   wrote it (the save receipt's `version`), when the producer states one.
  *
- * ## What the card does not do
+ * ## What the card publishes
  *
- * Nothing is published or discarded from the chat: a person publishes in
- * Studio, through the review routes, as for any draft. The part is drawn live
- * only: it is not stored with the message, so a conversation reloaded from
- * history shows no card.
+ * A person may publish a listed draft from the chat, one draft per click, as
+ * the person signed in: the card sends that draft's own publish
+ * (`POST /meta/:type/:name/publish?package=`) with `version` as the body's
+ * `draftVersion` (`PublishMetaItemRequestSchema.draftVersion`). The pin is
+ * what makes the click mean "publish what the card shows": a draft changed
+ * after the turn saved it is refused `409 METADATA_CONFLICT` and nothing is
+ * published. So the card offers Publish only on a row that carries a
+ * `version` and whose `verdict` is `publishable`; any other row is published
+ * in Studio, through the review routes, as for any draft. The agent is given
+ * no publish: the click is always the person's. Nothing is discarded from the
+ * chat.
+ *
+ * The part is drawn live only: it is not stored with the message, so a
+ * conversation reloaded from history shows no card.
  */
 
 /**
@@ -139,6 +151,11 @@ export const DraftReviewItemSchema = lazySchema(() => strictObject(
       'When the verdict was read: `turn-end`, after the turn\'s last save, or `save`, by the save that wrote this draft',
     ),
     review: DraftReviewLinksSchema,
+    version: z.string().min(1).optional().describe(
+      'The draft\'s version token as the turn\'s last save of it wrote it (the save receipt\'s `version`). '
+      + 'The card\'s Publish sends it as the publish body\'s `draftVersion`, so a draft changed since is '
+      + 'refused 409 `METADATA_CONFLICT`, never published; absent, the row offers no Publish in the chat',
+    ),
   },
 ));
 
