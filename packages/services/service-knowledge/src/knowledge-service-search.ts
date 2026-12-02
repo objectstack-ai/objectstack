@@ -38,6 +38,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { KnowledgeHit, KnowledgeSource, ObjectKnowledgeSource } from '@objectstack/spec/ai';
 import type { TenancyPosture } from '@objectstack/spec/security';
 import { refusal } from './knowledge-tools.js';
+import { noteRefill, noteSearchTargets, timedSearch, timedSegment } from './knowledge-search-timing.js';
 import { RETRIEVAL_UNSUPPORTED_CODE, resolveRetrievalMode, retrievalRefusalText } from './knowledge-retrieval-mode.js';
 import {
   type AffinityCallerFacts,
@@ -152,14 +153,20 @@ export async function search(
 
 /** The body of {@link KnowledgeService.searchWithRefusals}; the member's docblock there is its contract. */
 export async function searchWithRefusals(
-  this: Pick<KnowledgeSearchHost, 'faceOfKey' | 'facedRefusals' | 'held' | 'searchByKey'>,
+  this: Pick<KnowledgeSearchHost, 'defaultTopK' | 'faceOfKey' | 'facedRefusals' | 'held' | 'options' | 'searchByKey'>,
   query: string,
   opts: KnowledgeSearchOptions = {},
 ): Promise<KnowledgeSearchReport> {
   // [ADR-0161 K8, the dated note on item 12] Held: refused, never answered
   // empty (K7 rule 5), naming the half that is missing.
   if (this.held) throw heldSourcesError(this.held);
-  const report = await this.searchByKey(query, opts);
+  // One timing line per search, numbers and source ids only (`knowledge-search-timing.ts`).
+  const report = await timedSearch(
+    this.options.logger,
+    { topK: opts.topK ?? this.defaultTopK, groupBy: opts.groupBy !== undefined },
+    (key) => this.faceOfKey(key),
+    () => this.searchByKey(query, opts),
+  );
   return {
     hits: report.hits.map((hit) => ({ ...hit, sourceId: this.faceOfKey(hit.sourceId) })),
     refused: this.facedRefusals(report.refused),
@@ -214,10 +221,13 @@ export async function searchByKey(
   const filtered = ctx !== undefined && ctx.isSystem !== true && engine !== undefined;
   // A caller the re-check can remove hits for: each source ranks only the
   // records they may read, when those are few enough to name.
-  if (filtered && admitted.length > 0) admitted = await this.sourcesNarrowedToVisible(admitted, ctx, engine);
+  if (filtered && admitted.length > 0) {
+    admitted = await timedSegment('visible_ids', () => this.sourcesNarrowedToVisible(admitted, ctx, engine));
+  }
   if (admitted.length === 0) return { hits: [], refused: [] };
   const refused: KnowledgeSearchRefusal[] = [];
   const sources = await this.planSearches(admitted, refused);
+  noteSearchTargets(sources);
   // The sources whose every hit is checked against its live record before
   // it is served: the ones the earlier title rule could serve a field for.
   const verified = new Set(sources.filter((target) => target.verifyHits === true).map((target) => target.source.name));
@@ -233,7 +243,7 @@ export async function searchByKey(
   const first = await this.searchRound(query, sources, firstAsk, opts.filter, refused);
   if (first.size === 0 && refused.length > 0) throw wholeRefusal(this.facedRefusals(refused));
   const raw = [...first.values()].flatMap((answer) => answer.hits);
-  let kept = await served(await this.applyPermissionFilter(raw, ctx, byRecord));
+  let kept = await served(await timedSegment('permission_recheck', () => this.applyPermissionFilter(raw, ctx, byRecord)));
   let removed = raw.length - kept.length;
 
   if ((filtered || byRecord) && distinctGroups(kept, groupOf) < topK) {
@@ -243,11 +253,14 @@ export async function searchByKey(
     });
     if (saturated.length > 0) {
       const refusedBefore = refused.length;
+      noteRefill();
       const refill = await this.searchRound(query, saturated, () => topK * SEARCH_REFILL_FACTOR, opts.filter, refused);
       // A refilled source's second answer is a superset of its first: its
       // first-round survivors are dropped and the whole answer re-checked.
       const refilledHits = [...refill.values()].flatMap((answer) => answer.hits);
-      const refilledKept = await served(await this.applyPermissionFilter(refilledHits, ctx, byRecord));
+      const refilledKept = await served(
+        await timedSegment('permission_recheck', () => this.applyPermissionFilter(refilledHits, ctx, byRecord)),
+      );
       const firstRaw = raw.filter((hit) => refill.has(hit.sourceId)).length;
       const firstKept = kept.filter((hit) => refill.has(hit.sourceId)).length;
       kept = [...kept.filter((hit) => !refill.has(hit.sourceId)), ...refilledKept];
@@ -992,7 +1005,7 @@ export async function searchRound(
     const queryVector =
       question === undefined || embedQuery === undefined
         ? undefined
-        : (question.queryVector ??= memoisedQuestion(() => embedQuery.call(adapter, query)));
+        : (question.queryVector ??= memoisedQuestion(() => timedSegment('embed', () => embedQuery.call(adapter, query))));
     try {
       const hits = await adapter.search(query, {
         source,
