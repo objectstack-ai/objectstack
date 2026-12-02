@@ -161,7 +161,8 @@ export interface ProjectOps {
 /**
  * Another copy of the app a Run half runs on: booted anew from the same
  * project, with the same build installed the same way (template mode: the
- * metadata its app serves after the iterate, {@link iteratedManifest}),
+ * metadata its app serves after the iterate, {@link iteratedManifest}; door
+ * mode: the person's package published again, {@link doorCopyOf}),
  * holding no rows of the card's yet ({@link runHalf} seeds it) — or, when the
  * install copies the sample data, the rows that copy wrote, and `install` the
  * door's answer that reports it ({@link seedFromCopy}). `release` stops it. A
