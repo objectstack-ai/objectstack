@@ -6,7 +6,7 @@
 
 feat(app-shell): the command palette finds a navigation entry by its old name or another alias, and shows each navigation result under its group path
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A navigation entry's `keywords` now have their reader.
