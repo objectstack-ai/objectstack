@@ -70,10 +70,15 @@ export interface ApprovalAutomationSurface {
   recordRunOf?(context: unknown): ApprovalRecordRun | undefined;
   /**
    * [#38985] The run's log entry (`AutomationEngine.getRun`), read for its
-   * `status` alone: a step refuses to open on a run that has already ended
-   * ({@link runEndedAs}). Absent, every step opens as it did before.
+   * status, its end and its steps' ends: a step refuses to open on a run that
+   * has already ended while another branch went on ({@link runEndedAs}).
+   * Absent, every step opens as it did before.
    */
-  getRun?(runId: string): Promise<{ status?: unknown } | null>;
+  getRun?(runId: string): Promise<{
+    status?: unknown;
+    completedAt?: unknown;
+    steps?: ReadonlyArray<{ completedAt?: unknown } | null | undefined>;
+  } | null>;
 }
 
 interface MinimalLogger {
@@ -200,9 +205,10 @@ export function registerApprovalNode(
       if (!object) return { success: false, error: `Approval node '${node.id}': no target object in context` };
       if (!recordId) return { success: false, error: `Approval node '${node.id}': no record id in $record` };
 
-      // [#38985, ruling 7329450068] A run that has already ended opens no
-      // request: no row, no notice to the approver, nothing held pending. A
-      // fan-out reaches here so: the engine runs a node's unconditional
+      // [#38985, ruling 7329450068] A run that has already ended, while
+      // another branch of it went on to this step, opens no request: no row,
+      // no notice to the approver, nothing held pending. A fan-out reaches
+      // here so: the engine runs a node's unconditional
       // out-edges together and does not stop the others when one fails, so a
       // branch can arrive at this step after the failure ended the run. The
       // record's outcome is then the fan-out judge's (abandoned, never
@@ -319,31 +325,55 @@ export function registerApprovalNode(
 }
 
 /**
- * [#38985] The terminal status `runId` already ended in, or `null` where the
- * run is live or its status cannot be told.
+ * [#38985] The terminal status `runId` already ended in while another branch
+ * of it went on, or `null`: the run is live, or its status cannot be told, or
+ * nothing says it is still going on past its end.
  *
- * Terminal is {@link RUN_STATUS_LIVENESS}'s `terminal`, the classification the
- * dead-run sweep acts on. Only a terminal answer refuses: `paused` is a run
- * being resumed onto this step (its entry reads `paused` until the resume
- * ends), and a restore records `paused` over the strand it repairs, so a
- * restored continuation opens. An unknown status, no entry, an engine with no
- * `getRun` or a read that throws all open the step as before: an unreadable
- * run is not an ended one, and the sweep still recalls a request a dead run
- * left behind.
+ * Two facts, both read off the run's log entry:
+ *
+ *  - its status is terminal, {@link RUN_STATUS_LIVENESS}'s classification
+ *    (the one the dead-run sweep acts on);
+ *  - and the run logged a step after that end: a step completed after the
+ *    run's `completedAt`, strictly, as the plugin's other readers of a
+ *    fan-out read a late step. That is the engine going on with another
+ *    branch after a failure (or an `end` that refuses) ended the run, the
+ *    traversal that has now reached this step.
+ *
+ * The status alone is not enough. A repaired strand is resumed again while
+ * its log still reads the end it stranded with: a restore records `paused`
+ * in this process, but the durable terminal row wins once the resume has
+ * consumed the pause (measured: the restored-continuation and resubmit
+ * replays read `failed` at their next step). That row is the snapshot of the
+ * strand, written at its end, so it carries no step after it, and the step
+ * opens. Every other answer opens the step as before too: a live status (a
+ * run being resumed onto this step reads `paused` until the resume ends), an
+ * unknown status, no entry, no readable end, an engine with no `getRun`, or a
+ * read that throws. An unreadable run is not an ended one, and the dead-run
+ * sweep still recalls a request a dead run left behind; so does it where a
+ * branch reaches this step before it has logged any step past the end (the
+ * step is the first node after the fan-out and the failure landed first).
  */
 async function runEndedAs(automation: ApprovalAutomationSurface, runId: string): Promise<string | null> {
   if (typeof automation.getRun !== 'function') return null;
-  let status: unknown;
+  let run: Awaited<ReturnType<NonNullable<ApprovalAutomationSurface['getRun']>>>;
   try {
-    status = (await automation.getRun(runId))?.status;
+    run = await automation.getRun(runId);
   } catch {
     return null;
   }
-  return typeof status === 'string'
-    && Object.prototype.hasOwnProperty.call(RUN_STATUS_LIVENESS, status)
-    && RUN_STATUS_LIVENESS[status as keyof typeof RUN_STATUS_LIVENESS] === 'terminal'
-    ? status
-    : null;
+  const status = run?.status;
+  if (typeof status !== 'string'
+    || !Object.prototype.hasOwnProperty.call(RUN_STATUS_LIVENESS, status)
+    || RUN_STATUS_LIVENESS[status as keyof typeof RUN_STATUS_LIVENESS] !== 'terminal') return null;
+  const ended = instantOf(run?.completedAt);
+  if (!Number.isFinite(ended)) return null;
+  const wentOn = (run?.steps ?? []).some((step) => instantOf(step?.completedAt) > ended);
+  return wentOn ? status : null;
+}
+
+/** An ISO 8601 instant as epoch milliseconds; `NaN` where it is not one. */
+function instantOf(value: unknown): number {
+  return typeof value === 'string' ? Date.parse(value) : Number.NaN;
 }
 
 /**
