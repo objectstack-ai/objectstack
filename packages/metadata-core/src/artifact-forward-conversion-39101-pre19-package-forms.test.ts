@@ -264,7 +264,7 @@ describe('[ADR-0159 D7] a pre-19 package artifact reads again — its view-held 
   describe('the translation tails of the record form the replay deleted are deleted with it', () => {
     /** Tails the 18 extractor wrote for the container's default form (`pcrm_lead.form`, key `form`). */
     const recordFormTails = { title: '新建线索', submitBehavior: { title: '已保存', message: '线索已创建。' } };
-    const withRecordFormTails = (extra: Body = {}): Body => {
+    const withRecordFormTails = (extra: Body = {}): Body[] => {
       const [bundle] = translations();
       const zh = bundle!['zh-CN'] as { objects: { pcrm_lead: { _views: Body } } };
       return [{ 'zh-CN': { ...zh, objects: { pcrm_lead: { _views: { ...zh.objects.pcrm_lead._views, form: recordFormTails, ...extra } } } } }];
