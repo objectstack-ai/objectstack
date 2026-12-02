@@ -32,6 +32,7 @@ The same release refreshes four runtime dependencies to their latest patch level
   - The texted sign-in and reset codes are read under the vendor's new identifiers. A password reset by texted code completes, and the checks that read those codes still apply: the account a reset names, and a code texted before a credential change being ended.
   - A blank invitation role or an empty entry in a role list (`"member,"`) is still refused `400 ROLE_NOT_FOUND` with the sentence that says the role is empty. The vendor now drops empty entries itself.
   - A locked account's address-change link is still refused with the lockout answer, and the address does not move.
+  - An address-change link opened without signing in, for an account enrolled in a second factor, still does not move the address: it is refused `401 UNAUTHENTICATED` ("Sign in to confirm the address change"), and no session is issued. Before, the link met the second-factor challenge; it no longer signs anyone in. Signed in, the link works as before; an account with no second factor follows the vendor's link.
   - The remove-member owner guard reads both roles the way the vendor now does: trimmed, with empty entries dropped.
 - `nodemailer` `^10.6.2` (`@objectstack/plugin-email`).
 - `@modelcontextprotocol/sdk` `^1.32.2` (`@objectstack/mcp`, `@objectstack/connector-mcp`).

@@ -101,6 +101,7 @@ import { snapshotRoleChangeGrants, UPDATE_MEMBER_ROLE_PATH } from './role-change
 import { refuseVisitorResendWithoutLiveTransport } from './visitor-verification-resend.js';
 import { refuseBlankInvitationRoleAtTheDoor } from './invite-role-not-found-code.js';
 import { refuseChangeEmailLinkForLockedAccount } from './change-email-link-lockout.js';
+import { refuseSessionlessChangeEmailLinkForSecondFactor } from './change-email-link-second-factor.js';
 
 /**
  * Every client an `/oauth2/authorize` request names, for the ADR-0069 D5.1
@@ -284,6 +285,9 @@ export async function globalBeforeHook(
   // 1.7.29), so a locked account's link is refused here instead of at
   // session creation (`change-email-link-lockout.ts`).
   await refuseChangeEmailLinkForLockedAccount.call(this, ctx);
+  // The same link opened with no session no longer meets the second-factor
+  // challenge; an enrolled account is asked to sign in first.
+  await refuseSessionlessChangeEmailLinkForSecondFactor.call(this, ctx);
 
   // ── A credential change ends access issued before it ──────────
   // An email-change link, a verification link that signs its holder in and

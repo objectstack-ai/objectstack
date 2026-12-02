@@ -469,32 +469,54 @@ describe('a sign-in link asks for the second factor on its redirect lane too', (
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-describe('the address-change link on /verify-email asks an enrolled account for its second factor', () => {
+describe('the address-change link on /verify-email asks an enrolled account to sign in first', () => {
   const NEW_ADDRESS = 'moved@example.com';
   /** The two address-change token types: the legacy one (no type) and the verification step. */
   const TOKEN_TYPES = [
     ['legacy', undefined],
     ['change-email-verification', { requestType: 'change-email-verification' }],
   ] as const;
-  const changeLink = async (extra: { requestType: string } | undefined, userId: string): Promise<string> => {
+  const changeLink = async (
+    extra: { requestType: string } | undefined,
+    userId: string,
+    email: string = ENROLLED_EMAIL,
+  ): Promise<string> => {
     const { createEmailVerificationToken } = await import('better-auth/api');
     // better-auth 1.7.29 binds an address-change token to its account
     // (`userId`, as `/change-email` mints it) and refuses one without it.
-    const token = await createEmailVerificationToken(SECRET, ENROLLED_EMAIL, NEW_ADDRESS, undefined, { ...extra, userId });
+    const token = await createEmailVerificationToken(SECRET, email, NEW_ADDRESS, undefined, { ...extra, userId });
     return `/verify-email?token=${token}`;
   };
   const rowById = (rig: Rig, id: string) =>
     ((rig.engine.tables.get('sys_user') ?? []) as any[]).find((r) => String(r.id) === id);
 
-  it.each(TOKEN_TYPES)('%s token, no session: an enrolled account gets the challenge and no usable credential', async (_type, extra) => {
+  // better-auth 1.7.29 no longer signs anyone in from this link, so the
+  // sign-in challenge no longer answers it. The ruled answer: refused with the
+  // existing 401 UNAUTHENTICATED before the endpoint runs, nothing written
+  // (`change-email-link-second-factor.ts`).
+  it.each(TOKEN_TYPES)('%s token, no session: an enrolled account is refused 401 UNAUTHENTICATED and the address does not move', async (_type, extra) => {
     const rig = await arrange();
     const rowsBefore = rig.sessionRowsOf(rig.enrolledId);
 
     const res = await rig.get(await changeLink(extra, rig.enrolledId));
 
-    await expectChallenge(res);
+    expect(res.status, await res.clone().text()).toBe(401);
+    expect(((await res.clone().json()) as any).code).toBe('UNAUTHENTICATED');
+    expect(rowById(rig, rig.enrolledId)?.email, 'the address does not move').toBe(ENROLLED_EMAIL);
     await expectNoUsableCredential(rig, res);
-    expect(rig.sessionRowsOf(rig.enrolledId), 'no session row was left behind').toBe(rowsBefore);
+    expect(rig.sessionRowsOf(rig.enrolledId), 'no session was minted').toBe(rowsBefore);
+  }, 60_000);
+
+  it.each(TOKEN_TYPES)('CONTROL %s token, no session: an account with no second factor follows the vendor link (address moves, no session)', async (_type, extra) => {
+    const rig = await arrange();
+    const rowsBefore = rig.sessionRowsOf(rig.plainId);
+
+    const res = await rig.get(await changeLink(extra, rig.plainId, PLAIN_EMAIL));
+
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(rowById(rig, rig.plainId)?.email, 'the address moves').toBe(NEW_ADDRESS);
+    await expectNoUsableCredential(rig, res);
+    expect(rig.sessionRowsOf(rig.plainId), 'the link signs no one in').toBe(rowsBefore);
   }, 60_000);
 
   it.each(TOKEN_TYPES)('%s token, signed in as the same account: not challenged, the session is kept and the address changes', async (_type, extra) => {
