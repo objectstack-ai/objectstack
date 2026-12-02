@@ -27,6 +27,7 @@ Server-connected create/edit/view form for one object. Config props come from th
 | `drawerWidth` | `string` | binding |  | Size of the drawer container the React `ObjectForm` block opens with formType 'drawer', as a CSS length such as "480px": its width when drawerSide is left or right, its height when top or bottom. Unset, the drawer keeps its default size. |
 | `modalSize` | `'sm' \| 'default' \| 'lg' \| 'xl' \| 'full'` | binding |  | Size bucket of the block's modal container (formType 'modal'). Unset, the modal picks a size from the form's columns and field count. |
 | `modalCloseButton` | `boolean` | binding |  | Show the close button of the block's modal container (formType 'modal'). |
+| `subforms` | `{ childObject: string; relationshipField?: string; columns?: InlineGridColumn[]; amountField?: string; totalField?: string; title?: string; addLabel?: string; minRows?: number; maxRows?: number }[]` | binding |  | Inline master-detail child collections: an editable grid per entry under the record's own fields, saved with the record in one transaction. `childObject` is enough; the relationship field and the grid columns are derived from the child object unless written. |
 | `contentLayout` | `'simple' \| 'tabbed'` | binding |  | How the modal presentation lays out sections; 'tabbed' needs more than one section to differ from 'simple'. |
 | `confirmOnDiscard` | `boolean` | binding |  | Ask before discarding unsaved edits when a drawer/modal form is dismissed. Set false to close immediately. |
 | `submitText` | `string` | binding |  | Label of the submit button. |
@@ -48,7 +49,6 @@ Server-connected create/edit/view form for one object. Config props come from th
 | `columns` | `integer` | data |  | Number of columns for the form body |
 | `tabPosition` | `'top' \| 'bottom' \| 'left' \| 'right'` | data |  | Tab strip position (tabbed forms) |
 | `sections` | `object[]` | data |  |  |
-| `subforms` | `object[]` | data |  | Inline master-detail child collections |
 | `submitBehavior` | `object` | data |  | Post-submit behavior. On the `redirect` arm, `url` is relative-only and interpolates only declared record fields as `{{record.field_name}}`, URL-escaped. |
 
 ## `<ListView>` — `list-view`

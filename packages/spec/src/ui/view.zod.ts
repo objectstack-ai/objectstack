@@ -71,7 +71,7 @@ import { acceptRetiredDefaultResidue, enumWithRetiredValues, retiredKey } from '
 // so the bound this row applies costs no published export — see that module's
 // docblock for the measurement and for the two routes that were not taken.
 import { MAX_RENDERABLE_SCALE, SCALE_UPPER_BOUND_MESSAGE } from '../shared/scale-ceiling';
-import { FieldType, InlineGridColumnSchema, SelectOptionSchema } from '../data/field.zod';
+import { FieldType, SelectOptionSchema } from '../data/field.zod';
 import { DATE_MACRO_PARAM_RE, DATE_MACRO_TOKENS, isDateMacroToken } from '../data/date-macros.zod';
 // [#19514] The text-comparand door the Filter Protocol publishes for the
 // case-insensitive contains operator — the discrimination `FILTER_TEXT_CASES`'
@@ -3556,6 +3556,43 @@ const VIEW_LIST_COLUMN_STATE_RETIRED =
   + 'row, and that layout is no longer applied. Delete the key. To ship a column order, list `columns` in that '
   + 'order (or set `fieldOrder`); to ship a width, set `width` on the column.';
 
+// The refusal for a list view `columns` array that mixes the two spellings.
+// Declared with `//` on purpose — the `LIST_VIEW_EXPORT_PDF_RETIRED` placement
+// note applies: build-docs takes a file's first JSDoc per exported symbol, and
+// this module-local constant needs no doc page.
+//
+// The two arms of `columns` are EXCLUSIVE and stay so: objectui's grid, its
+// column spelling diagnostics and the Studio column inspectors all read the
+// whole array in the spelling of its FIRST entry, so a mixed array accepted
+// here would have its other-spelling entries dropped or misread downstream.
+// What was wrong was the refusal: zod folds a failed union into a bare
+// `Invalid input`, and the wire mapper then surfaced one branch's
+// `columns.0: expected string, received object` — a sentence that reads as if
+// column objects were illegal, which costs an AI author a wasted round. With
+// this message the union's own head says what is wrong and how to repair it,
+// and the wire mapper keeps a head that carries the schema's own sentence.
+const LIST_VIEW_COLUMNS_MIXED =
+  '`columns` mixes field-name strings and column objects, and one list takes one spelling: '
+  + "either every entry is a field name (`['name', 'amount']`) or every entry is a column object "
+  + "(`[{ field: 'name' }, { field: 'amount', width: 120 }]`). To configure some columns, write "
+  + "the plain ones as objects too: `'name'` becomes `{ field: 'name' }`.";
+
+/**
+ * The `columns` union's own error: {@link LIST_VIEW_COLUMNS_MIXED} when the
+ * authored array holds at least one string AND at least one object entry,
+ * otherwise `undefined`, so every other failure keeps zod's default message
+ * with the branch detail nested beneath it (the same contract as
+ * `exportOptionsPdfUnionError`). It names a mix only; it never changes which
+ * arrays parse.
+ */
+const listViewColumnsUnionError = (issue: { input?: unknown }): string | undefined => {
+  const input = issue.input;
+  if (!Array.isArray(input)) return undefined;
+  const hasName = input.some((entry) => typeof entry === 'string');
+  const hasObject = input.some((entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry));
+  return hasName && hasObject ? LIST_VIEW_COLUMNS_MIXED : undefined;
+};
+
 /**
  * List View Schema (Expanded)
  * Defines how a collection of records is displayed to the user.
@@ -3650,7 +3687,7 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
   columns: z.union([
     z.array(z.string()), // Legacy: simple field names
     z.array(ListColumnSchema), // Enhanced: detailed column config
-  ]).describe(
+  ], { error: listViewColumnsUnionError }).describe(
     'Fields to display as columns — the PROJECTION of the per-view field composition '
     + '`columns` x `hiddenFields` x `fieldOrder`: this list is the candidate set AND the '
     + 'baseline order; `hiddenFields` subtracts from it and `fieldOrder` orders what survives. '
@@ -5344,8 +5381,8 @@ const FORM_VIEW_TYPE_RETIRED = {
     + 'the form\'s layout, and a side-by-side split is not one: a record opens from its list in the drawer '
     + 'or as the full page, never beside the list. Write `type: \'tabbed\'` (one '
     + 'tab per section) or delete the value for the `simple` default, and delete each section\'s `pane` and '
-    + 'the form\'s `splitDirection` / `splitSize` / `splitResizable`; to edit child records beside the parent, declare '
-    + '`subforms`. '
+    + 'the form\'s `splitDirection` / `splitSize` / `splitResizable`; to edit child records beside the parent, place '
+    + 'the child table on the object with a field group\'s `relatedList`. '
     + FORM_VIEW_TYPE_RETIRED_FIX,
   drawer:
     "'drawer' was removed from the form view `type` enum in @objectstack/spec 18.3.0 (ADR-0050) — `type` is "
@@ -5445,6 +5482,32 @@ const FORM_VIEW_MODAL_SIZE_RETIRED =
   + 'a record out by the object\'s `fieldGroups` and choose their own size, a form opened by name gets a '
   + 'page of its own, and the React `ObjectForm` block keeps its own `modalSize` prop for the modal it '
   + 'opens with `formType=\'modal\'`. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+// [#38140] `subforms` (ADR-0049 enforce-or-remove; maintainer ruling on the
+// card: retire). The key declared inline master-detail child tables on a form.
+// Its readers were the console's record create and edit surfaces, which copied
+// it from the object's internal form view, and since #36425 those load no form
+// view: they take a record's child tables from the object alone, as the field
+// groups place them (`fieldGroups[].relatedList`, ADR-0035 as amended
+// 2026-11-20). The two surfaces where a form still decides its own layout, a
+// form opened by name and a public form, draw one page (`/forms/NAME`) that
+// never read the key, and the public submit route writes one record. So a
+// stored `subforms` saved, served and drew no table. One master-detail
+// spelling is left, on the object, and every New / Edit of the record draws
+// it. The React `ObjectForm` block keeps its own `subforms` prop
+// (`react-blocks.ts` overlay): its master-detail arm reads the prop, never a
+// form view. The `form-view-subforms-removed` conversion (ADR-0087 D2) strips
+// the key from stored rows and sources; it cannot place the table, which is
+// the D3 entry's job to say. Declared with `//` on purpose, as above.
+const FORM_VIEW_SUBFORMS_RETIRED =
+  '`form.subforms` was removed in @objectstack/spec 19.0.0 (ADR-0049) — no renderer reads it: the page a '
+  + 'form opened by name or by a public link gets never drew a child table, and a record\'s New and Edit '
+  + 'forms take their child tables from the object, not from a form. Delete the key. To enter child rows '
+  + 'with the record, place the child table on the object: a field group whose `relatedList` names the '
+  + 'child relationship (`fieldGroups[].relatedList`, a child object name or `object.field`), which every '
+  + 'New and Edit form of the object draws at that group. The React `ObjectForm` block keeps its own '
+  + '`subforms` prop. '
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 // Form-view `layout` retired-value prescriptions (#20221, ADR-0049
@@ -5777,44 +5840,13 @@ export const FormViewSchema = lazySchema(() => strictObject({
   ),
 
   /**
-   * Inline child collections (master-detail). When present, the standard
-   * create/edit form for this object renders as a master-detail form — the
-   * object's own fields on top, an editable grid per child collection below,
-   * persisted together in ONE atomic transaction — with no bespoke page. Each
-   * entry needs only `childObject`; the relationship FK and grid columns are
-   * derived from the child object's metadata (override via
-   * `relationshipField` / `columns`).
+   * [#38140] RETIRED — {@link FORM_VIEW_SUBFORMS_RETIRED}. Inline child tables
+   * are declared on the object (`fieldGroups[].relatedList`), which every New
+   * / Edit form draws; no form surface read this key since the console's
+   * record forms stopped loading a form view (#36425). The React `ObjectForm`
+   * block declares its own `subforms` in its overlay (`react-blocks.ts`).
    */
-  subforms: z.array(strictObject({
-    surface: 'this subform',
-    history: VIEW_HISTORY,
-    // `object` is the word every OTHER block on this surface uses for an object
-    // name (`ViewDataSchema.object`, `ViewItemSchema.object`), so writing it
-    // here is an author being consistent — not making a typo.
-    aliases: {
-      object: 'childObject', childObjectName: 'childObject', child: 'childObject',
-      foreignKey: 'relationshipField', relationField: 'relationshipField', parentField: 'relationshipField',
-      fields: 'columns', label: 'title', sumField: 'amountField', rollupField: 'totalField',
-    },
-  }, {
-    childObject: z.string().describe('Child object whose records are entered inline'),
-    relationshipField: z.string().optional().describe('FK on the child pointing back to the parent (auto-detected when omitted)'),
-    // #20901 — the SAME column contract a relationship field's `inlineColumns`
-    // takes, referenced rather than copied: both carriers feed one objectui
-    // grid, so the rulings the column carries (`scale` refused on a `currency`
-    // column — ruling B on #19629, remedy 乙 on #19910) hold on both. Until
-    // this was a reference the carrier was `z.array(z.any())`, so a refused
-    // key and a key the grid never reads both published green here. A column
-    // that declares no `type` takes it from the child field at render time;
-    // `defineStack`'s cross-reference check judges that resolved type.
-    columns: z.array(InlineGridColumnSchema).optional().describe("Editable grid columns (derived from the child object when omitted). Each entry is the strict, name-keyed inline grid column a relationship field's `inlineColumns` takes ({ name, label?, type?, … } — objectui GridColumn); identity-only entries ({ name }) hydrate everything else from the child object's fields. Unknown keys and the retired `field` spelling are refused at parse."),
-    amountField: z.string().optional().describe('Numeric child column summed for the running total'),
-    totalField: z.string().optional().describe('Parent field to receive the rolled-up sum'),
-    title: z.string().optional().describe('Section title'),
-    addLabel: z.string().optional().describe('Add-row button label'),
-    minRows: z.number().optional(),
-    maxRows: z.number().optional(),
-  })).optional().describe('Inline master-detail child collections'),
+  subforms: retiredKey(FORM_VIEW_SUBFORMS_RETIRED),
 
   /** Public form sharing configuration */
   sharing: SharingConfigSchema.optional().describe('Public sharing configuration for this form'),

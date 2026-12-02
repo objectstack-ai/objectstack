@@ -5294,6 +5294,9 @@ importers:
       lucide-react:
         specifier: ^1.43.0
         version: 1.43.0(@types/react@19.3.0)(react@19.3.0)
+      mermaid:
+        specifier: ^11.17.2
+        version: 11.17.2
       motion:
         specifier: ^13.2.0
         version: 13.2.0(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)

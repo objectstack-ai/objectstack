@@ -41,6 +41,11 @@ import { CONVERSION_NOTICE_CODE, type ConversionNotice } from './types.js';
  * must be the retiring entry's. Both legs are asserted; nothing is skipped, and
  * no released fixture is edited.
  *
+ * A fixture may be retired by more than one later entry: `by` then lists them
+ * in application order, the first leg excludes them all, and the second applies
+ * them one after another to the fixture's `after`. Each one must change what
+ * the one before it left, and each must fire on the full replay.
+ *
  * The later entry may strip the container (`field-mapping-transform-removed`,
  * 17, under `connector-sync-keys-removed`, until the 16.x kits aged out,
  * #25767) or move it to another collection: protocol 19 moves every form a
@@ -53,7 +58,7 @@ import { CONVERSION_NOTICE_CODE, type ConversionNotice } from './types.js';
  * EARLIER major than the one that retires its surface (asserted below), and a
  * same-major pair is absorbed instead (`spec-property-retirement` §0).
  */
-const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string }>> = {
+const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string | readonly string[] }>> = {
   // [ADR-0159 D7, #37112] Each of these released fixtures authors its form in
   // `views[]` — a container's `form` / `formViews` entry or a `viewKind:
   // 'form'` item — which protocol 19 moves to `forms[]`.
@@ -63,7 +68,11 @@ const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string }>> = {
   'view-overlay-owner-hidden-removed': { by: 'view-forms-to-form-items' },
   'form-layout-inline-grid-to-vertical': { by: 'view-forms-to-form-items' },
   'view-list-tabs-removed': { by: 'view-forms-to-form-items' },
-  'form-view-subform-columns-canonicalized': { by: 'view-forms-to-form-items' },
+  // [#38140] This one is retired twice: the move hands its two view-held forms
+  // to `forms[]`, and `form-view-subforms-removed` (ADR-0049) then deletes the
+  // `subforms` list its respelled columns sit in, there and in the assembled
+  // `viewItems` channel the move never touches.
+  'form-view-subform-columns-canonicalized': { by: ['view-forms-to-form-items', 'form-view-subforms-removed'] },
   'form-field-public-picker-removed': { by: 'view-forms-to-form-items' },
   'view-list-filterable-fields-removed': { by: 'view-forms-to-form-items' },
   'form-view-presentation-types-removed': { by: 'view-forms-to-form-items' },
@@ -71,16 +80,21 @@ const SUPERSEDED_FIXTURES: Readonly<Record<string, { by: string }>> = {
   'form-view-drawer-keys-removed': { by: 'view-forms-to-form-items' },
 };
 
+/** The entries that retire a superseded fixture's surface, in the order listed. */
+const retiringIdsOf = (superseded: { by: string | readonly string[] }): readonly string[] =>
+  (typeof superseded.by === 'string' ? [superseded.by] : superseded.by);
+
 describe('conversion layer (ADR-0087 D2)', () => {
   describe('fixture pairs — every entry converts old shape → canonical', () => {
     for (const conversion of ALL_CONVERSIONS) {
       it(`${conversion.id}: before → after, emits ${conversion.fixture.expectedNotices} notice(s)`, () => {
         const superseded = SUPERSEDED_FIXTURES[conversion.id];
+        const retiringIds = superseded ? retiringIdsOf(superseded) : [];
         // `includeRetired` so graduated (load-retired) entries stay fixture-tested
         // forever — the chain replays them even though the loader no longer does.
         const { stack, notices } = collectConversionNotices(
           structuredClone(conversion.fixture.before),
-          { includeRetired: true, ...(superseded ? { excludeConversionIds: [superseded.by] } : {}) },
+          { includeRetired: true, ...(superseded ? { excludeConversionIds: retiringIds } : {}) },
         );
         // The whole table runs, but fixtures are disjoint, so the result must
         // equal exactly this entry's `after`.
@@ -95,31 +109,39 @@ describe('conversion layer (ADR-0087 D2)', () => {
           expect(n.surface).toBe(conversion.surface);
         }
         if (superseded) {
-          // The other leg: the full table, retiring entry included. The result
-          // is the retiring entry applied alone to this fixture's `after`, and
-          // the extra notices are all the retiring entry's.
-          const retiring = ALL_CONVERSIONS.find((c) => c.id === superseded.by);
-          expect(retiring, `${superseded.by} must be registered`).toBeDefined();
-          expect(retiring!.toMajor, 'a superseding entry must come from a LATER major').toBeGreaterThan(conversion.toMajor);
+          // The other leg: the full table, retiring entries included. The
+          // result is the retiring entries applied, in application order, to
+          // this fixture's `after`, and the extra notices are all theirs.
           const full = collectConversionNotices(structuredClone(conversion.fixture.before), { includeRetired: true });
-          let onTop = 0;
-          const expected = retiring!.apply(structuredClone(conversion.fixture.after), () => { onTop += 1; });
-          expect(onTop, 'the retiring entry must change this fixture\'s `after`').toBeGreaterThan(0);
-          expect(full.stack).toEqual(expected);
           const extra = full.notices.filter((n) => n.conversionId !== conversion.id);
-          expect(extra.length, 'the retiring entry must actually fire on this fixture').toBeGreaterThan(0);
-          for (const n of extra) expect(n.conversionId).toBe(superseded.by);
+          let expected: Record<string, unknown> = structuredClone(conversion.fixture.after);
+          for (const id of retiringIds) {
+            const retiring = ALL_CONVERSIONS.find((c) => c.id === id);
+            expect(retiring, `${id} must be registered`).toBeDefined();
+            expect(retiring!.toMajor, `${id}: a superseding entry must come from a LATER major`).toBeGreaterThan(conversion.toMajor);
+            let onTop = 0;
+            expected = retiring!.apply(expected, () => { onTop += 1; });
+            expect(onTop, `${id} must change what it is handed of this fixture's \`after\``).toBeGreaterThan(0);
+            expect(extra.some((n) => n.conversionId === id), `${id} must actually fire on this fixture`).toBe(true);
+          }
+          expect(full.stack).toEqual(expected);
+          expect(extra.length, 'a retiring entry must actually fire on this fixture').toBeGreaterThan(0);
+          for (const n of extra) expect(retiringIds, `an extra notice from ${n.conversionId}`).toContain(n.conversionId);
           expect(full.notices.length - extra.length).toBe(conversion.fixture.expectedNotices);
         }
       });
     }
   });
 
-  it('every superseded fixture names a registered entry and a registered retiring entry', () => {
-    const ids = new Set(ALL_CONVERSIONS.map((c) => c.id));
-    for (const [id, { by }] of Object.entries(SUPERSEDED_FIXTURES)) {
-      expect(ids.has(id), id).toBe(true);
-      expect(ids.has(by), by).toBe(true);
+  it('every superseded fixture names a registered entry and registered retiring entries, listed in application order', () => {
+    const order = new Map(ALL_CONVERSIONS.map((c, index) => [c.id, index]));
+    for (const [id, superseded] of Object.entries(SUPERSEDED_FIXTURES)) {
+      expect(order.has(id), id).toBe(true);
+      const by = retiringIdsOf(superseded);
+      expect(by.length, id).toBeGreaterThan(0);
+      for (const retiring of by) expect(order.has(retiring), retiring).toBe(true);
+      // The second leg applies them in the order listed, so the list is the table's order.
+      expect([...by].sort((a, b) => order.get(a)! - order.get(b)!), id).toEqual(by);
     }
   });
 
