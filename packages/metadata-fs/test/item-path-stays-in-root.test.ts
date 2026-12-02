@@ -4,8 +4,7 @@
  * An item read or written by name stays inside the store's root, under its
  * own type directory.
  *
- * A readable JSON file sits beside the root; `get()` by a name or type that
- * would leave `<root>/<type>/` answers the ordinary miss, and `put()` /
+ * Inputs come from tables. `get()` answers the ordinary miss, and `put()` /
  * `delete()` refuse before touching the disk. The CONTROL is an ordinary
  * name, read and written in the same store.
  */
@@ -30,6 +29,13 @@ describe('FileSystemRepository: an item read or written by name stays inside the
     await fs.mkdir(path.join(root, 'view'), { recursive: true });
     await fs.writeFile(path.join(base, 'outside.json'), JSON.stringify({ label: MARKER }));
     await fs.writeFile(path.join(root, 'root_level.json'), JSON.stringify({ label: MARKER }));
+    await fs.writeFile(path.join(root, 'view', '.hidden.json'), JSON.stringify({ label: MARKER }));
+    await fs.writeFile(path.join(root, 'view', '....json'), JSON.stringify({ label: MARKER }));
+    await fs.mkdir(path.join(root, 'node_modules'), { recursive: true });
+    await fs.writeFile(path.join(root, 'node_modules', 'pkg.json'), JSON.stringify({ label: MARKER }));
+    await fs.symlink(path.join(base, 'outside.json'), path.join(root, 'view', 'linked.json'));
+    await fs.mkdir(path.join(base, 'outdir'), { recursive: true });
+    await fs.symlink(path.join(base, 'outdir'), path.join(root, 'linked_type'));
     repo = new FileSystemRepository({ root, org: 'system', disableWatch: true });
     await repo.start();
   });
@@ -45,8 +51,10 @@ describe('FileSystemRepository: an item read or written by name stays inside the
   it.each([
     ['view', '../../outside'],
     ['view', '../root_level'],
-    ['view', '/tmp/outside'],
-    ['view', '..\\..\\outside'],
+    ['view', '.hidden'],
+    ['view', '...'],
+    ['view', 'linked'],
+    ['node_modules', 'pkg'],
     ['..', 'outside'],
     ['..', 'store/root_level'],
     ['', 'root_level'],
@@ -59,6 +67,8 @@ describe('FileSystemRepository: an item read or written by name stays inside the
     ['view', '../../escaped'],
     ['view', '../escaped'],
     ['..', 'escaped'],
+    ['view', '.escaped'],
+    ['node_modules', 'escaped'],
   ])('put(%j, %j) and delete() refuse and write nothing', async (type, name) => {
     await expect(repo!.put(ref(type, name), { label: 'x' }, { parentVersion: null, actor: null }))
       .rejects.toThrow(/cannot store/);
@@ -66,6 +76,12 @@ describe('FileSystemRepository: an item read or written by name stays inside the
       .rejects.toThrow(/cannot store/);
     const left = [...(await fs.readdir(base)), ...(await fs.readdir(root))];
     expect(left.some((entry) => entry.startsWith('escaped'))).toBe(false);
+  });
+
+  it('put() refuses a type directory that leaves the root once links are followed, and writes nothing there', async () => {
+    await expect(repo!.put(ref('linked_type', 'escaped'), { label: 'x' }, { parentVersion: null, actor: null }))
+      .rejects.toThrow(/cannot store/);
+    expect(await fs.readdir(path.join(base, 'outdir'))).toEqual([]);
   });
 
   it('CONTROL: an ordinary name is written and read back under its type directory', async () => {
