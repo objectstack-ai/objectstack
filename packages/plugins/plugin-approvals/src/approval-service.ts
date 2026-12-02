@@ -12796,11 +12796,23 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * that sweep acts on, since the step opened none. Called once, by the node,
    * on that refusal.
    *
-   * It reads the approval's latest request on this run and its record, and
-   * writes the abandon path's steps against it: the audit `recall` row
-   * (nobody did this, so no actor), the status mirror `recalled` and the
-   * earlier marks cleared. ⛔ No request row is written: the latest request's
-   * decision stays as its approver recorded it.
+   * It reads the approval's latest request on the record that this run or
+   * one of its child runs opened, and writes the abandon path's steps against
+   * it: the audit `recall` row (nobody did this, so no actor; its step is the
+   * request's own node, as the sweep's, and the refused step is named in its
+   * comment), the status mirror `recalled` and the earlier marks cleared.
+   * ⛔ No request row is written: the latest request's decision stays as its
+   * approver recorded it.
+   *
+   * [#38985 S3] "This run or one of its child runs" is one keyed read: a
+   * request whose `flow_run_id` is the run (the run opened it), or whose
+   * `root_run_id` is the run (a run of the tree the run is the root of
+   * opened it: a `subflow` body or a `map` item). A top-level run is its own
+   * root, so a request it opened carries its id in both columns; a child
+   * run's request carries the child's id in `flow_run_id` and the top-level
+   * run's in `root_run_id` (ADR-0162 Execution item 7, `rootRunOf`). A
+   * request opened by an engine that hands no root run leaves `root_run_id`
+   * empty and is found by `flow_run_id` alone.
    *
    * Nothing is written, and the answer says why, where:
    *  - `judged`: the approval is stamped and its object closes on its
@@ -12809,14 +12821,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    *    back, so writing here would put it back twice;
    *  - `open`: the latest request is still pending or already closed by a
    *    recall or a cancel: the dead-run sweep, or that act, owns it;
-   *  - `none`: the run opened no request on the record (the refused step
-   *    would have been the approval's first): nothing of an approval to undo.
+   *  - `none`: neither the run nor any run of the tree it is the root of
+   *    opened a request on the record (the refused step would have been the
+   *    approval's first): nothing of an approval to undo. A refusing run that
+   *    is itself a child reaches its own requests only, not those of runs
+   *    beside it under the same root.
    */
   async abandonAtRefusedStep(input: {
     runId: string; nodeId: string; object: string; recordId: string; runStatus: string;
   }): Promise<'abandoned' | 'judged' | 'open' | 'none'> {
     const rows = await this.engine.find('sys_approval_request', {
-      where: { flow_run_id: input.runId, object_name: input.object, record_id: input.recordId },
+      where: {
+        object_name: input.object, record_id: input.recordId,
+        $or: [{ flow_run_id: input.runId }, { root_run_id: input.runId }],
+      },
       orderBy: [{ field: 'created_at', order: 'desc' }], limit: 1, context: SYSTEM_CTX,
     });
     const latest = Array.isArray(rows) ? rows[0] : undefined;
@@ -12831,7 +12849,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const now = this.clock.now().toISOString();
     await this.engine.insert('sys_approval_action', await this.actionRow(latest, {
       id: uid('aact'), request_id: latest.id, organization_id: org,
-      step_name: input.nodeId, step_index: 0, action: 'recall',
+      // The request's own node, as the sweep's row: `actionRow` labels the step from the request.
+      step_name: latest.flow_node_id ?? latest.current_step ?? null, step_index: 0, action: 'recall',
       // ADR-0118 D1: no person did this, as in `abandonForDeadRun`.
       actor_id: null,
       comment: `owning flow run ${input.runId} is ${input.runStatus}: step '${input.nodeId}' opened no request, `

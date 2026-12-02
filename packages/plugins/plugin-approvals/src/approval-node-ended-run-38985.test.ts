@@ -215,6 +215,8 @@ describe('[#38985] an approval step opens no request on a run that has already e
         await sleep(50);
         const runId = String((await requestsOn(id))[0].record_run_id);
         const run: any = await automation.getRun(runId);
+        const { flow_run_id, root_run_id } = (await requestsOn(id))[0];
+        expect([flow_run_id, root_run_id], 'a top-level run is its own root: its request carries its id in both').toEqual([runId, runId]);
 
         expect(run.status).toBe('failed');
         expect(run.error, 'the refusal does not replace how the run ended').toBe('note failed');
@@ -251,6 +253,7 @@ describe('[#38985] an approval step opens no request on a run that has already e
     const runId = String(firstRaw.root_run_id);
     expect(first.status).toBe('approved');
     expect(String(firstRaw.flow_run_id), 'opened by the child run, not the run that refuses').not.toBe(runId);
+    expect(String(firstRaw.record_run_id), 'a subflow body carries its parent\'s record run').toBe(runId);
     await loggedTo('m_child', 'second');
     await sleep(50);
     const run: any = await automation.getRun(runId);
@@ -265,6 +268,8 @@ describe('[#38985] an approval step opens no request on a run that has already e
       action: 'recall', actor: null,
       comment: `owning flow run ${runId} is failed: step 'second' opened no request, so the approval was abandoned and the record put back`,
     }]);
+    const row = (await ql.find('sys_approval_action', { where: { request_id: first.id, action: 'recall' }, context: SYS }) as any[])[0];
+    expect(row.step_name, 'the row names the request\'s own step, as the sweep\'s; the refused one is in the comment').toBe('first');
   });
 
   it('a put-back that fails is said, on the refused step\'s own log line: the record keeps the last decision\'s value', async () => {

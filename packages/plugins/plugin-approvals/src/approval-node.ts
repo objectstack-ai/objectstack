@@ -81,9 +81,7 @@ export interface ApprovalAutomationSurface {
 
 interface MinimalLogger {
   info?: (msg: any, ...rest: any[]) => void;
-  /** Required: where a report goes on a sink with no `error` (`check:optional-error-sink`). */
-  warn: (msg: any, ...rest: any[]) => void;
-  error?: (msg: any, ...rest: any[]) => void;
+  warn?: (msg: any, ...rest: any[]) => void;
 }
 
 const SYSTEM_CTX: ExecutionContext = { isSystem: true, positions: [], permissions: [] };
@@ -224,13 +222,18 @@ export function registerApprovalNode(
         // sweep would put it, on every object: no request is left for that
         // sweep to find, and on an object the fan-out judge does not judge the
         // field still holds the last decision's value.
+        //
+        // A put-back that fails is said on the step's own error, the channel
+        // every run carries whatever logger the host passed: the run's log
+        // entry keeps it on the refused step. The log line beside it goes to
+        // `warn`, else `info`, when the host's sink has one; a sink with
+        // neither still leaves the step's error.
         try {
           await service.abandonAtRefusedStep({
             runId: String(runId), nodeId: node.id, object, recordId: String(recordId), runStatus: endedAs,
           });
         } catch (err: any) {
-          // A sink with no `error` reports at `warn`, its declared alternative.
-          (logger?.error ?? logger?.warn)?.call(
+          (logger?.warn ?? logger?.info)?.call(
             logger,
             `[approvals] the approval of ${object}/${String(recordId)} was not put back after step '${node.id}' refused `
               + `to open on its ended run '${String(runId)}': the record keeps the status its last decision wrote and `
