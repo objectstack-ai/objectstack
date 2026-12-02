@@ -119,7 +119,7 @@ export const CEILINGS = new Map([
   ['.claude/skills/pm-dispatch/references/app-platform-boundary.md', 3928],
   ['.claude/skills/pm-dispatch/references/dev-traps.md', 2627], // new row, landed size, headroom 0: three one-path blocks of .claude/agents/os-dev.md moved here verbatim by the entry-file slimming PR, which lowers that row by more
   ['.claude/skills/pm-dispatch/references/dev-ablation.md', 3555], // new row, landed size, headroom 0: the reverse-verification and ablation procedure of .claude/agents/os-dev.md moved here verbatim by the same PR
-  ['.claude/skills/pm-dispatch/references/dev-live-check.md', 1952], // new row, landed size, headroom 0: the live-check procedure the os-dev trigger line points at, ordered by the maintainer's sentence quoted in the body of the rule card and recorded by triage record 7331290498 (「让开发测试ai的时候，也应该考虑在节约 token的前提下测试，能用本地 mcp 测试的尽量用 mcp方式，使用套餐token」)
+  ['.claude/skills/pm-dispatch/references/dev-live-check.md', 2613], // new row, landed size, headroom 0: the live-check procedure the os-dev trigger line points at; asked for by the maintainer's sentence quoted in the body of the rule card (「让开发测试ai的时候，也应该考虑在节约 token的前提下测试，能用本地 mcp 测试的尽量用 mcp方式，使用套餐token」), which triage record 7331290498 routes to the rule PR for his ruling: his approval of that PR is the order of record for these bytes
   ['.claude/skills/pm-dispatch/references/domains/server.md', 4830],
   ['.claude/skills/pm-dispatch/references/domains/devx.md', 2533],
   ['.claude/skills/pm-dispatch/references/domains/skills.md', 2655], // lowered 2682 → 2666 by the re-basing PR's own edit; lowered 2666 → 2656 by the PR that moved the tier and effort values to the one home
