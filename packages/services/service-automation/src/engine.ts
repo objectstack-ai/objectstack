@@ -197,7 +197,7 @@ import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root
 import { ConnectorInstances } from './connector-instances.js';
 import type { ConnectorInstanceOptions } from './plugin-extension-api.js';
 import { regionSuspendingCall } from './subflow-region-guard.js';
-import { branchMayPause } from './branch-suspension-refusal.js';
+import { watchLateBranches } from './branch-suspension-refusal.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
 // [#25222] The consumed-suspension restore's bodies: journaling a consumed
 // suspension, resolving its witnesses, and restoring, peeking at or inspecting
@@ -308,6 +308,7 @@ export {
     missedRunId,
 } from './engine-run-trigger.js';
 import {
+    type FlowSuspendSignal,
     type RefusalI18nService,
     type FlowTextSlotTranslation,
     type ChildRunRefusal,
@@ -1218,6 +1219,31 @@ export class AutomationEngine implements IAutomationService {
      */
     private persistSuspendedRun(run: SuspendedRun): Promise<void> {
         return ResumeFacet.persistSuspendedRun.call(resumeHost.of(this), run);
+    }
+
+    /**
+     * [#38876] Judge the branches still running beside a pause this run has
+     * just stored: when one of them later suspends too, or ends in a branch or
+     * region refusal, the parked run cannot carry it and is failed where it
+     * waited (claimed as a resume claims it, its ancestors failed, every
+     * child run the suspensions parked cancelled). Armed by the three places
+     * that store a pause, after they stored it, and never awaited, so it
+     * neither delays the pause nor waits on a branch that never settles.
+     */
+    private watchLateBranches(runId: string, signal: FlowSuspendSignal): Promise<void> {
+        // The body lives in ./branch-suspension-refusal.ts.
+        const host: ThisParameterType<typeof watchLateBranches> = {
+            loadSuspendedRunStrict: (...a) => this.loadSuspendedRunStrict(...a),
+            claimAdvance: (...a) => this.claimAdvance(...a),
+            evictConsumedSuspension: (...a) => this.evictConsumedSuspension(...a),
+            forgetSuspendedRun: (...a) => this.forgetSuspendedRun(...a),
+            recordLog: (...a) => this.recordLog(...a),
+            failAncestors: (...a) => this.failAncestors(...a),
+            resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
+            cancelRun: (...a) => this.cancelRun(...a),
+            logger: this.logger,
+        };
+        return watchLateBranches.call(host, runId, signal);
     }
 
     /**
@@ -5182,6 +5208,7 @@ export class AutomationEngine implements IAutomationService {
             loadSuspendedRun: (...a) => this.loadSuspendedRun(...a),
             resumeInternal: (...a) => this.resumeInternal(...a),
             persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
+            watchLateBranches: (...a) => this.watchLateBranches(...a),
             failSuspendedRun: (...a) => this.failSuspendedRun(...a),
             consumedSuspensions: this.consumedSuspensions,
             buildSubflowResumeSignal: (...a) => this.buildSubflowResumeSignal(...a),
@@ -6863,8 +6890,6 @@ export class AutomationEngine implements IAutomationService {
             executeNode: (...a) => this.executeNode(...a),
             resolveSuspensionChainForCancel: (...a) => this.resolveSuspensionChainForCancel(...a),
             cancelRun: (...a) => this.cancelRun(...a),
-            // [#38876] The body lives in ./branch-suspension-refusal.ts.
-            branchMayPause: (branchFlow, entryId) => branchMayPause(this.flows, this.flowCallKey, this.nodeExecutors, branchFlow, entryId),
         };
         return traverseNext.call(host, node, flow, variables, context, steps, branchLabel);
     }
@@ -7465,6 +7490,7 @@ export class AutomationEngine implements IAutomationService {
             logger: this.logger,
             finishRefusedRun: (...a) => this.finishRefusedRun(...a),
             persistSuspendedRun: (...a) => this.persistSuspendedRun(...a),
+            watchLateBranches: (...a) => this.watchLateBranches(...a),
             flowChecksumOf: (...a) => this.flowChecksumOf(...a),
             renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
             flowSlotPackage: (...a) => this.flowSlotPackage(...a),
@@ -7703,6 +7729,7 @@ export class AutomationEngine implements IAutomationService {
             nextRunId: (...a) => engine.nextRunId(...a),
             noteRunStarted: (...a) => engine.noteRunStarted(...a),
             persistSuspendedRun: (...a) => engine.persistSuspendedRun(...a),
+            watchLateBranches: (...a) => engine.watchLateBranches(...a),
             recordLog: (...a) => engine.recordLog(...a),
             renderFlowTerminalMessage: (...a) => engine.renderFlowTerminalMessage(...a),
             resolveFlowKey: (...a) => engine.resolveFlowKey(...a),

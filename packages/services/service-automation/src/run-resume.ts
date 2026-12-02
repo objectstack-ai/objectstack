@@ -108,6 +108,7 @@ export interface RunResumeHost {
     readonly settleUnresumableSuspension: AutomationEngine['settleUnresumableSuspension'];
     readonly creditChildRun: AutomationEngine['creditChildRun'];
     readonly persistSuspendedRun: AutomationEngine['persistSuspendedRun'];
+    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
     readonly buildSubflowResumeSignal: AutomationEngine['buildSubflowResumeSignal'];
     readonly refuseInvalidScreenInput: AutomationEngine['refuseInvalidScreenInput'];
     readonly cloneVariablesAtPause: AutomationEngine['cloneVariablesAtPause'];
@@ -1412,7 +1413,7 @@ export function takeSubflowParentStrand(this: Pick<RunResumeHost, 'subflowParent
 
 /** The body of {@link AutomationEngine.resumeInternal}, moved unedited; that method's docblock is its contract. */
 export async function resumeInternal(
-    this: Pick<RunResumeHost, 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage'>,
+    this: Pick<RunResumeHost, 'resuming' | 'loadSuspendedRunStrict' | 'logger' | 'resolveResumeTarget' | 'flowChecksumOf' | 'settleUnresumableSuspension' | 'creditChildRun' | 'loadSuspendedRun' | 'resumeInternal' | 'persistSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions' | 'buildSubflowResumeSignal' | 'refuseInvalidScreenInput' | 'cloneVariablesAtPause' | 'resolveDecisionSegmentContext' | 'claimAdvance' | 'evictConsumedSuspension' | 'forgetSuspendedRun' | 'executeNode' | 'traverseNext' | 'recordLog' | 'bubbleToParent' | 'finishRefusedRun' | 'journalConsumedSuspension' | 'failAncestors' | 'renderFlowTerminalMessage' | 'watchLateBranches'>,
     runId: string,
     // Never `undefined` past the public door: `resume` normalises an
     // absent caller signal to `{}` (commit 7307191db), and the engine's own
@@ -2322,6 +2323,9 @@ export async function resumeInternal(
                     steps,
                     variables: variablesSnapshot,
                 }, context);
+                // [#38876] Stored first; a branch still running beside the
+                // pause is judged once it settles, never waited on here.
+                void this.watchLateBranches(runId, err);
                 return { success: true, status: 'paused', runId, durationMs, screen: err.screen, flowLabel: flow.label };
             }
 

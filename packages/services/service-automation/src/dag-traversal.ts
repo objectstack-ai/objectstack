@@ -66,7 +66,7 @@ import { ExpressionEngine, validateExpression } from '@objectstack/formula';
 import type { ExprValidationCode } from '@objectstack/formula';
 import { readPartialSteps } from './partial-steps.js';
 import { isRegionSuspensionRefusal, refuseRegionSuspension } from './region-suspension-refusal.js';
-import { isBranchSuspensionRefusal, runConcurrentBranches, runSequentialBranch } from './branch-suspension-refusal.js';
+import { drainLateBranches, isBranchSuspensionRefusal, runConcurrentBranches, runSequentialBranch } from './branch-suspension-refusal.js';
 import { cancelParkedChild } from './parked-child-cancel.js';
 import { stampFlowRunSlot } from './flow-slots.js';
 import { stampRootRun } from './root-run.js';
@@ -213,8 +213,8 @@ export interface DagTraversalHost {
     readonly renderFlowTerminalMessage: AutomationEngine['renderFlowTerminalMessage'];
     readonly resolveSuspensionChainForCancel: AutomationEngine['resolveSuspensionChainForCancel'];
     readonly cancelRun: AutomationEngine['cancelRun'];
-    /** [#38876] Whether the branch entered at a node of `flow` may still pause (`branchMayPause`). */
-    readonly branchMayPause: (flow: FlowParsed, entryId: string) => boolean;
+    /** [#38876] Arm the late-branch watch on a pause just stored (`watchLateBranches`). */
+    readonly watchLateBranches: AutomationEngine['watchLateBranches'];
 }
 
 /**
@@ -667,7 +667,7 @@ export async function executeNode(
 
 /** The body of {@link AutomationEngine.traverseNext}, moved unedited; that method's docblock is its contract. */
 export async function traverseNext(
-    this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun' | 'branchMayPause'>,
+    this: Pick<DagTraversalHost, 'logger' | 'evaluateCondition' | 'executeNode' | 'resolveSuspensionChainForCancel' | 'cancelRun'>,
     node: FlowNodeParsed,
     flow: FlowParsed,
     variables: Map<string, unknown>,
@@ -872,17 +872,17 @@ export async function traverseNext(
     }
 
     // Unconditional edges: execute in parallel. [#38876] The first rejection
-    // is thrown as `Promise.all` threw it, except that a suspension waits for
-    // the branches that may still pause, and two suspensions are the
-    // concurrent refusal rather than one kept and one dropped
-    // (`branch-suspension-refusal.ts`).
+    // answers for the node at once, as `Promise.all` threw it; a second
+    // suspension or a pause refusal from another branch fails the run instead
+    // of being dropped — at once when it is already in hand, after the run
+    // has parked otherwise (`branch-suspension-refusal.ts`).
     if (unconditionalEdges.length > 0) {
         const parallelTasks = unconditionalEdges
             .map(edge => flow.nodes.find(n => n.id === edge.target))
             .filter((n): n is FlowNodeParsed => n != null)
-            .map(nextNode => ({ entryId: nextNode.id, run: this.executeNode(nextNode, flow, variables, context, steps) }));
+            .map(nextNode => this.executeNode(nextNode, flow, variables, context, steps));
 
-        await runConcurrentBranches(this, node, flow, parallelTasks, (entryId) => this.branchMayPause(flow, entryId));
+        await runConcurrentBranches(this, node, flow, parallelTasks);
     }
 }
 
@@ -1013,6 +1013,10 @@ export async function runRegion(
                 `inside region '${refusal.regionNodeId}'`,
                 `the run that started it failed at a region boundary: ${refusal.message}`,
             );
+            // [#38876] A fan-out inside the body answered with this
+            // suspension while other branches of it still ran: what they park
+            // is cancelled too, since the run fails here.
+            drainLateBranches(this, err, `the run that started it failed at a region boundary: ${refusal.message}`);
             throw refusal;
         }
         // [#15788] The refusing `end` node's signal, converted at exactly
@@ -1388,7 +1392,7 @@ export function startConditionHolds(
 
 /** The body of {@link AutomationEngine.executeWithoutRetry}, moved unedited; that method's docblock is its contract. */
 export async function executeWithoutRetry(
-    this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'noteRunStarted' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage'>,
+    this: Pick<DagTraversalHost, 'flows' | 'isFlowEnabled' | 'describeDisabledFlow' | 'nextRunId' | 'noteRunStarted' | 'seedRunVariables' | 'resolveRunContext' | 'evaluateCondition' | 'validateNodeInputSchemas' | 'executeNode' | 'recordLog' | 'logger' | 'finishRefusedRun' | 'persistSuspendedRun' | 'flowChecksumOf' | 'renderFlowTerminalMessage' | 'flowSlotPackage' | 'watchLateBranches'>,
     flowName: string,
     context?: AutomationContext,
     dispatched?: { errorMessage: string | undefined },
@@ -1689,6 +1693,9 @@ export async function executeWithoutRetry(
                 steps,
                 variables: variablesSnapshot,
             }, context);
+            // [#38876] Stored first; a branch still running beside the pause
+            // is judged once it settles, never waited on here.
+            void this.watchLateBranches(runId, err);
             return {
                 success: true,
                 status: 'paused',
