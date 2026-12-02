@@ -41,6 +41,50 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
   'permission-view-all-fields-beside-record-bypass',
 ];
 
+/**
+ * [ADR-0049] Released step-18 fixtures whose surface a LATER major's retired
+ * entry deletes, where this door replays that entry in the same window: its
+ * `retiredAfter` is at or above the artifact's floor, so the per-entry half
+ * opens it beside the step. The fixture is a released major's and is never
+ * edited. The rule is the one `packages/spec`'s `conversions.test.ts` states
+ * for the whole table (`SUPERSEDED_FIXTURES`): the expected result is the
+ * retiring entries applied, in the order listed, to the fixture's `after`,
+ * and every notice beyond the fixture's own is one of theirs, at the site
+ * they report. That list also names the major-19 form move, which never
+ * replays at this door, so only the entries the door replays are listed here.
+ */
+const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
+  // `form-view-subforms-removed` (protocol 19) deletes the `subforms` list
+  // whose columns this entry respells.
+  'form-view-subform-columns-canonicalized': ['form-view-subforms-removed'],
+};
+
+/**
+ * A fixture's `after` as this door leaves it: its retiring entries applied in
+ * the order listed, and the site each one reports (`ID at PATH`, the path
+ * relative to the fixture). Every listed entry must be a registered,
+ * load-retired entry of a later major that changes what it is handed; one that
+ * stopped firing means its row above is stale and must go. An entry with no
+ * row comes back as given, with no site.
+ */
+function afterRetiringEntries(
+  entry: { id: string; toMajor: number },
+  after: Record<string, unknown>,
+): { stack: Record<string, unknown>; sites: string[] } {
+  const sites: string[] = [];
+  let stack = after;
+  for (const id of SUPERSEDED_AT_THIS_DOOR[entry.id] ?? []) {
+    const retiring = ALL_CONVERSIONS.find((c) => c.id === id);
+    expect(retiring, `${id} must be registered`).toBeDefined();
+    expect(retiring!.retiredFromLoadPath, `${id} must be retired from the load path, or this door never opens it`).toBe(true);
+    expect(retiring!.toMajor, `${id}: a superseding entry comes from a LATER major`).toBeGreaterThan(entry.toMajor);
+    const reported = sites.length;
+    stack = retiring!.apply(stack, (detail) => { sites.push(`${id} at ${detail.path}`); });
+    expect(sites.length, `${id} must change what it is handed of this fixture's \`after\``).toBeGreaterThan(reported);
+  }
+  return { stack, sites };
+}
+
 const versionTriple = (v: string): [number, number, number] =>
   v.split(/[.-]/).slice(0, 3).map((n) => Number.parseInt(n, 10)) as [number, number, number];
 
@@ -302,6 +346,8 @@ describe('[#23027] the conversion reaches every package body — ADR-0130 D4 opt
   describe('the whole of step 18 over a package body — every retired entry, both directions', () => {
     const STEP_18 = ALL_CONVERSIONS.filter((c) => c.toMajor === 18 && c.retiredFromLoadPath === true);
     const inBody = (body: Body): OptionB => ({ manifest: { ...CORE, ...engines('^18') }, packages: [{ manifest: body }] });
+    /** A retiring entry's `ID at PATH` site, as the door reports it inside the body. */
+    const inBodyPath = (site: string): string => site.replace(' at ', ' at packages[0].manifest.');
 
     it('the step carries the subject', () => {
       expect(STEP_18.map((c) => c.id)).toContain(SUBJECT);
@@ -318,26 +364,42 @@ describe('[#23027] the conversion reaches every package body — ADR-0130 D4 opt
           expect(result.definition).toBe(def);
           return;
         }
+        // A fixture a later major's retired entry supersedes at this door
+        // (`SUPERSEDED_AT_THIS_DOOR`) lands on its canonical shape with the
+        // retiring entries applied, and they report every notice beyond its own.
+        const retired = afterRetiringEntries(entry, structuredClone(entry.fixture.after));
         const out = result.definition as OptionB;
-        expect(out.packages[0]!.manifest).toEqual(structuredClone(entry.fixture.after));
+        expect(out.packages[0]!.manifest).toEqual(retired.stack);
         expect(out.manifest).toBe(def.manifest);
-        expect(result.notices).toHaveLength(entry.fixture.expectedNotices);
-        for (const n of result.notices) {
-          expect(n.conversionId).toBe(entry.id);
-          expect(n.path.startsWith('packages[0].manifest.'), n.path).toBe(true);
-        }
+        expect(result.notices.filter((n) => n.conversionId === entry.id)).toHaveLength(entry.fixture.expectedNotices);
+        expect(
+          result.notices.filter((n) => n.conversionId !== entry.id).map((n) => `${n.conversionId} at ${n.path}`),
+        ).toEqual(retired.sites.map(inBodyPath));
+        for (const n of result.notices) expect(n.path.startsWith('packages[0].manifest.'), n.path).toBe(true);
       });
     }
 
     for (const entry of STEP_18) {
-      it(`${entry.id}: built after it, the body comes back by reference with the whole step replayed over it`, () => {
+      const superseded = SUPERSEDED_AT_THIS_DOOR[entry.id] !== undefined;
+      it(`${entry.id}: built after it, the body ${superseded ? 'is changed by its later retiring entries alone' : 'comes back by reference'} with the whole step replayed over it`, () => {
+        const retired = afterRetiringEntries(entry, structuredClone(entry.fixture.after));
         const def = inBody(structuredClone(entry.fixture.after));
         const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: '17.7.0' });
         expect(result.verdict).toBe('converted-major-step');
-        expect(result.notices.map((n) => `${n.conversionId} at ${n.path}`)).toEqual([]);
-        expect(result.definition).toBe(def);
+        expect(result.notices.map((n) => `${n.conversionId} at ${n.path}`)).toEqual(retired.sites.map(inBodyPath));
+        if (superseded) {
+          const out = result.definition as OptionB;
+          expect(out.packages[0]!.manifest).toEqual(retired.stack);
+          expect(out.manifest).toBe(def.manifest);
+        } else {
+          expect(result.definition).toBe(def);
+        }
       });
     }
+
+    it('every superseded fixture names a retired step-18 entry, so no row outlives its fixture', () => {
+      for (const id of Object.keys(SUPERSEDED_AT_THIS_DOOR)) expect(STEP_18.map((c) => c.id), id).toContain(id);
+    });
   });
 });
 
