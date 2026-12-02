@@ -267,7 +267,8 @@ export class FileSystemRepository implements MetadataRepository {
   async get(ref: MetaRef): Promise<MetadataItem | null> {
     this.assertScope(ref);
     const file = itemPath(this.layout, ref.type, ref.name);
-    if (!existsSync(file)) return null;
+    // A name that cannot stay under <root>/<type>/ is a miss, never a read.
+    if (file === null || !existsSync(file)) return null;
     const body = await readJson(file);
     if (!body) return null;
     // [#21790] Every hash here is taken AS THE ITEM'S TYPE, so a reorder of a
@@ -366,6 +367,7 @@ export class FileSystemRepository implements MetadataRepository {
 
   put(ref: MetaRef, spec: unknown, opts: PutOptions): Promise<PutResult> {
     this.assertScope(ref);
+    this.assertContained(ref);
     return this.mutex.run(refKey(ref), async () => {
       const key = refKey(ref);
       const currentHead = this.heads.get(key) ?? null;
@@ -394,7 +396,7 @@ export class FileSystemRepository implements MetadataRepository {
 
       const seq = this.nextSeq++;
       const ts = this.now().toISOString();
-      const file = itemPath(this.layout, ref.type, ref.name);
+      const file = itemPath(this.layout, ref.type, ref.name)!;
       // First write of the process materializes the root (#7000).
       await this.ensureRoot();
       await fs.mkdir(typeDir(this.layout, ref.type), { recursive: true });
@@ -442,13 +444,14 @@ export class FileSystemRepository implements MetadataRepository {
 
   delete(ref: MetaRef, opts: DeleteOptions): Promise<DeleteResult> {
     this.assertScope(ref);
+    this.assertContained(ref);
     return this.mutex.run(refKey(ref), async () => {
       const key = refKey(ref);
       const currentHead = this.heads.get(key) ?? null;
       if (currentHead !== opts.parentVersion) {
         throw new ConflictError(ref, opts.parentVersion, currentHead);
       }
-      const file = itemPath(this.layout, ref.type, ref.name);
+      const file = itemPath(this.layout, ref.type, ref.name)!;
       // A delete appends a tombstone to the change log, so it is a write too.
       await this.ensureRoot();
       // Retire the head BEFORE touching the disk, not after (#7335).
@@ -489,6 +492,15 @@ export class FileSystemRepository implements MetadataRepository {
   }
 
   // ── Internals ───────────────────────────────────────────────────────
+
+  /** A by-name write stays under <root>/<type>/, exactly as a read does ({@link itemPath}). */
+  private assertContained(ref: MetaRef): void {
+    if (itemPath(this.layout, ref.type, ref.name) === null) {
+      throw new Error(
+        `FileSystemRepository cannot store ${JSON.stringify(ref.type)}/${JSON.stringify(ref.name)} under its root`,
+      );
+    }
+  }
 
   private assertScope(ref: MetaRef): void {
     if (ref.org !== this.org) {
@@ -899,6 +911,8 @@ export class FileSystemRepository implements MetadataRepository {
       // Absent from `onDisk` because we could not look, not because it is gone.
       if (unreadableTypes.has(ref.type)) continue;
       const file = itemPath(this.layout, ref.type, ref.name);
+      // A head this store could never have written names no file to sweep.
+      if (file === null) continue;
       await this.mutex.run(key, async () => {
         // Re-checked UNDER the lock. The enumeration above ran outside it, so
         // a `put()` that created this file in between would otherwise be

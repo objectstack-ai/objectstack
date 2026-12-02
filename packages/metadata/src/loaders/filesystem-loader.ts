@@ -24,6 +24,7 @@ import type { MetadataLoader, MetadataKeyedItem } from './loader-interface.js';
 import type { MetadataSerializer } from '../serializers/serializer-interface.js';
 import { TypeScriptSerializer, serializeTypeScriptForMetadataType } from '../serializers/typescript-serializer.js';
 import { AmbiguousMetadataStemError } from './ambiguous-metadata-stem.js';
+import { containedItemPath, containedTypeDir } from './contained-path.js';
 
 /**
  * The pre-#14205 key: a body's own top-level `name`, when it has one. Kept for
@@ -272,8 +273,9 @@ export class FilesystemLoader implements MetadataLoader {
     type: string,
     options?: MetadataLoadOptions
   ): Promise<MetadataKeyedItem<T>[]> {
-    const typeDir = path.join(this.rootDir, type);
+    const typeDir = containedTypeDir(this.rootDir, type);
     const keyed: MetadataKeyedItem<T>[] = [];
+    if (typeDir === null) return keyed;
 
     for (const entry of await this.loadManyEntries<T>(type, options)) {
       const name =
@@ -301,8 +303,9 @@ export class FilesystemLoader implements MetadataLoader {
   ): Promise<{ file: string; data: T }[]> {
     const { patterns = ['**/*'], recursive: _recursive = true, limit } = options || {};
 
-    const typeDir = path.join(this.rootDir, type);
+    const typeDir = containedTypeDir(this.rootDir, type);
     const items: { file: string; data: T }[] = [];
+    if (typeDir === null) return items;
 
     try {
       // Build glob patterns
@@ -468,7 +471,8 @@ export class FilesystemLoader implements MetadataLoader {
    * {@link resolvableExtensions} for why.
    */
   async list(type: string): Promise<string[]> {
-    const typeDir = path.join(this.rootDir, type);
+    const typeDir = containedTypeDir(this.rootDir, type);
+    if (typeDir === null) return [];
 
     let files: string[];
     try {
@@ -521,9 +525,13 @@ export class FilesystemLoader implements MetadataLoader {
       }
 
       // Determine file path
-      const typeDir = path.join(this.rootDir, type);
-      const fileName = `${name}${serializer.getExtension()}`;
-      const filePath = customPath || path.join(typeDir, fileName);
+      // A by-name write stays under ROOT/TYPE/ like a read; an explicit
+      // `options.path` is the caller's own choice of file and is taken as given.
+      const contained = containedItemPath(this.rootDir, type, name, serializer.getExtension());
+      if (!customPath && contained === null) {
+        throw new Error(`Metadata name cannot be stored under this loader's root: ${JSON.stringify(type)}/${JSON.stringify(name)}`);
+      }
+      const filePath = customPath || contained!;
 
       // Check if file exists
       if (!overwrite) {
@@ -774,7 +782,11 @@ export class FilesystemLoader implements MetadataLoader {
 
   /** The disk read behind {@link findFile}: one `fs.access` per resolvable extension, in precedence order. */
   private async probeFile(type: string, name: string): Promise<string | null> {
-    const typeDir = path.join(this.rootDir, type);
+    // A name that cannot stay under ROOT/TYPE/ is a miss, never a probe.
+    const typeDir = containedTypeDir(this.rootDir, type);
+    if (typeDir === null || containedItemPath(this.rootDir, type, name, '') === null) {
+      return null;
+    }
     if (!this.probedTypeDirs.has(typeDir) && this.probedTypeDirs.size >= FilesystemLoader.PROBED_TYPE_DIR_CAP) {
       this.probedTypeDirs.clear();
     }
@@ -782,7 +794,8 @@ export class FilesystemLoader implements MetadataLoader {
     const extensions = this.resolvableExtensions();
 
     for (const ext of extensions) {
-      const filePath = path.join(typeDir, `${name}${ext}`);
+      const filePath = containedItemPath(this.rootDir, type, name, ext);
+      if (filePath === null) continue;
 
       try {
         await fs.access(filePath);
