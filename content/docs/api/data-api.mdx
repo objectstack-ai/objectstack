@@ -682,6 +682,79 @@ the approvals-family read and is unchanged.
 
 ---
 
+## Comment threads
+
+The discussions on the records a list shows, in one read: what a list page's
+comment panel asks. Served by `@objectstack/plugin-audit` on a kernel with an
+HTTP server; the SDK method is `client.comments.queryThreads`.
+
+### `POST /comments/threads/query`
+
+The body (`CommentThreadsQueryRequestSchema`) names the object and carries the
+list's own filter, in the syntax `GET /data/:object` accepts: the saved view's
+filter AND the reader's temporary filters. A search box is not a filter and is
+not sent.
+
+| Key | Meaning |
+| :--- | :--- |
+| `object` | The object whose records the list shows. Required; not `sys_comment`. |
+| `filter` | The list's filter. Absent: every record of the object the caller may read. |
+| `showResolved` | `true` answers resolved threads too. Absent: unresolved threads only. |
+| `onlyMine` | `true` answers only the threads the caller started, replied in or is mentioned in. |
+| `limit` | Threads per page, 1 to 50. Absent: 25. |
+| `cursor` | The previous page's `nextCursor`, as it was answered. Absent: the first page. |
+
+The answer is one page of the object's top-level comments on the records the
+filter selects and the caller may read, newest first, and the cursor of the
+next page (`null` on the last):
+
+```json
+{ "success": true, "data": {
+  "threads": [{
+    "comment": { "id": "cmt_9", "body": "Can we ship Friday?", "author_id": "usr_1", "is_resolved": false, "created_at": "2026-12-02T09:30:00.000Z" },
+    "record": { "id": "acc_1", "name": "Acme" },
+    "replyCount": 4,
+    "repliers": [{ "id": "usr_2", "name": "Ben", "avatarUrl": null }]
+  }],
+  "nextCursor": "WyIyMDI2LTEyLTAy..."
+} }
+```
+
+`replyCount` counts the replies under the thread at any depth; `repliers` are
+the latest distinct ones, newest first, at most three. `record.name` is the
+record's title field read as the caller (`Record #` and the id when it is
+empty or not served).
+
+Every step runs as the caller. The records are the caller's own read of the
+object with the filter, planned by the engine and placed in the comment read
+as one subquery, so a view of any size is answered in full; where the engine
+cannot prove that read it reads the ids as the caller and refuses past its cap
+(`400 INVALID_FILTER`), never a part of the view. The comment read is an
+ordinary read of `sys_comment`, so the comment read gate decides as on
+`GET /data/sys_comment`. The cursor is a keyset over creation time and id: a
+comment posted while you page does not repeat or skip a thread.
+
+Refusals:
+
+- any query parameter, a body key outside the table, a `limit` out of range, a
+  `cursor` the read did not issue, or `object: "sys_comment"`: `400 VALIDATION_ERROR`,
+  before anything is read;
+- no signed-in caller: `401 UNAUTHENTICATED`;
+- an unknown object: `404 OBJECT_NOT_FOUND`; an object the data door does not
+  serve: the data door's own refusal; an object with `enable.feeds: false`:
+  `403 FEEDS_DISABLED`;
+- a caller with no read on the object, or a filter naming a field the caller
+  cannot read: `403 PERMISSION_DENIED`, the object read's own refusal, never an
+  empty answer;
+- an object on a driver that cannot run the subquery (MongoDB, OData):
+  `400 INVALID_FILTER`.
+
+A kernel with no HTTP server (a hosted tenant kernel) serves the other comment
+doors through the dispatcher's `/comments` domain, which does not claim this
+read, so it is not served there.
+
+---
+
 ## Analytics
 
 Semantic BI queries using a cube-style API. Provided by `@objectstack/service-analytics` —
