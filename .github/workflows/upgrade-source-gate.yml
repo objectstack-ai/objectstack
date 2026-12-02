@@ -17,10 +17,10 @@
 # `scripts/publish-smoke-pack.mjs`, and the project's `@objectstack/*` pins
 # moved to that version and resolved through the project's own pnpm overrides.
 #
-# NOT a required check. It lands while fixes it asserts are still open, so its
-# first state is red on purpose; the run's summary names the card each red
-# waits on, and a red with no card as UNEXPECTED. It joins the required set
-# only by a later, deliberate edit of `scripts/check-required-contexts.mjs`.
+# NOT a required check, and green: no assertion waits on an open card. A red
+# reads UNEXPECTED unless its `waitsOn` card is open and the red is that card's
+# own failure (run.mjs header). It joins the required set only by a later,
+# deliberate edit of `scripts/check-required-contexts.mjs`.
 #
 # Every step below is part of an install/build/migrate/boot pipeline, not a
 # named local verification script a dev pre-runs with `pnpm check:x` — there is
@@ -46,6 +46,8 @@ on:
       - 'packages/cli/src/commands/build.ts'
       - 'packages/cli/src/commands/compile.ts'
       - 'packages/cli/src/utils/protocol-version-gap.ts'
+      # T2: the dry run's own-field-row list (`ownFieldRowNarrowing`).
+      - 'packages/cli/src/utils/own-field-row-narrowing.ts'
       # The ADR-0087 conversion table (its entries, `conversions/entries/NN/*`)
       # and the migration chain and registry that replay it.
       - 'packages/spec/src/conversions/**'
@@ -53,6 +55,12 @@ on:
       # The stored-row conversion `--stored` and the boot apply to sys_metadata.
       - 'packages/metadata-protocol/src/stored-migration.ts'
       - 'packages/metadata-protocol/src/protocol-stored-*'
+      # B5 and B6: the runtime field axis the boot's reads and writes go through
+      # (the set's own field row against viewAllFields / Modify All).
+      - 'packages/plugins/plugin-security/src/permission-evaluator.ts'
+      - 'packages/plugins/plugin-security/src/field-masker.ts'
+      - 'packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts'
+      - 'packages/core/src/security/effective-object-permissions.ts'
       # The template a user's project starts from.
       - 'packages/cli/src/commands/init.ts'
       - 'packages/create-objectstack/**'

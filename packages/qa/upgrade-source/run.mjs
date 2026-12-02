@@ -42,9 +42,9 @@
 //
 // ## Reds that wait on a card
 //
-// An assertion whose fix is still open is declared in ASSERTIONS with
-// `waitsOn`. It still reds the run — the job's first state is red on purpose —
-// and it reads as "waiting" only while all three hold: the red is the failure
+// An assertion whose fix is still open would be declared in ASSERTIONS with
+// `waitsOn` (none is today). It would still red the run, and read as "waiting"
+// only while all three hold: the red is the failure
 // that card describes (a step that broke some other way flags its red
 // `unexpected`, e.g. a dry run that exits non-zero), and the card reads `open`
 // on the GitHub API in this run. Anything else is UNEXPECTED. A waiting
@@ -90,7 +90,7 @@ export const ASSERTIONS = Object.freeze([
   { id: 'P1', title: 'the committed database.sql and manifest.json hash to the sha256 their provenance.json records' },
   { id: 'T1', title: "every name in this checkout's overrides.json that the install resolved came from its tarball, and every declared @objectstack/* dependency is pinned to one" },
   { id: 'T11', title: 'the dry run, --json and human, both exit 0 and the --json run prints its JSON report' },
-  { id: 'T2', title: "the dry run's --json names the auditor's own field row beside Modify All in ownFieldRowNarrowing: crm18_auditor, crm18_contact.salary, read-and-edit on 18 → hidden on 19" },
+  { id: 'T2', title: "the dry run names the auditor's own field row beside Modify All: --json ownFieldRowNarrowing has crm18_auditor / crm18_contact.salary, read-and-edit on 18 → hidden on 19, and the human report names the same row" },
   { id: 'T10', title: 'the dry run applies exactly the pinned 12 mechanical changes (conversion id + path), no more and no fewer' },
   { id: 'T3', title: '`os migrate meta --from 18 --write` exits 0' },
   { id: 'T4', title: '`--write` writes every mechanical change and its re-check agrees' },
@@ -613,11 +613,15 @@ async function walk({ tarballs, work }) {
     // there, with its 18 and 19 outcomes.
     const rows = Array.isArray(dryJson.ownFieldRowNarrowing) ? dryJson.ownFieldRowNarrowing : null;
     const entry = rows?.find((r) => r.set === 'crm18_auditor' && r.field === 'crm18_contact.salary');
-    const named = entry?.protocol18 === 'read-and-edit' && entry?.protocol19 === 'hidden';
+    const jsonNamed = entry?.protocol18 === 'read-and-edit' && entry?.protocol19 === 'hidden';
+    // The human report names the same row: its subject (set and field row), never its prose.
+    const humanNamed = stripAnsi(dryHuman.stdout).split('\n')
+      .some((l) => l.includes("permission set 'crm18_auditor'") && l.includes("field row 'crm18_contact.salary'"));
+    const named = jsonNamed && humanNamed;
     record('T2', named, named
-      ? `ownFieldRowNarrowing names crm18_auditor's crm18_contact.salary: protocol18 ${entry.protocol18}, protocol19 ${entry.protocol19} (${rows.length} entr${rows.length === 1 ? 'y' : 'ies'})`
-      : `both dry runs exited 0 (applied ${dryJson.applied.length}); ${rows === null ? 'the --json report carries no ownFieldRowNarrowing list' : `ownFieldRowNarrowing holds ${JSON.stringify(rows).slice(0, 700)}`}, `
-        + 'and no entry reads crm18_auditor / crm18_contact.salary going read-and-edit → hidden');
+      ? `ownFieldRowNarrowing names crm18_auditor's crm18_contact.salary: protocol18 ${entry.protocol18}, protocol19 ${entry.protocol19} (${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}); the human report names the same row`
+      : `both dry runs exited 0 (applied ${dryJson.applied.length}). JSON: ${jsonNamed ? 'names the row' : rows === null ? 'the --json report carries no ownFieldRowNarrowing list' : `ownFieldRowNarrowing holds ${JSON.stringify(rows).slice(0, 600)}, and no entry reads crm18_auditor / crm18_contact.salary going read-and-edit → hidden`}. `
+        + `Human: ${humanNamed ? 'names the row' : "no line names permission set 'crm18_auditor' with field row 'crm18_contact.salary'"}.`);
   }
   const dryDiff = appliedSetDiff(dryJson?.applied, EXPECTED_APPLIED.template);
   record('T10', dryJson !== null && dryDiff.missing.length === 0 && dryDiff.extra.length === 0,
