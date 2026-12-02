@@ -178,19 +178,19 @@ describe('objectui#11812 — the ⌘K palette matches navigation entries on word
 
   it('a word prefix, a mid-word substring and a Han substring each show their entry', () => {
     mount('field');
-    expect(entries()).toEqual(['Field Zoo']);
+    expect(entries()).toEqual(['Data Model › Field Zoo']);
     cleanup();
 
     mount('view');
-    expect(entries()).toEqual(['Task Overview']);
+    expect(entries()).toEqual(['Analytics › Task Overview']);
     cleanup();
 
     mount('大屏');
-    expect(entries()).toEqual(['Command Center (大屏)']);
+    expect(entries()).toEqual(['Analytics › Command Center (大屏)']);
     cleanup();
 
     mount('屏');
-    expect(entries()).toEqual(['Command Center (大屏)']);
+    expect(entries()).toEqual(['Analytics › Command Center (大屏)']);
   });
 
   it('apps, the theme commands and the full-search command follow the same rule', () => {
@@ -220,16 +220,23 @@ describe('objectui#11812 — the ⌘K palette matches navigation entries on word
 
   it('CONTROL: an empty query shows every entry, app and command', () => {
     mount('');
-    expect(shown('object')).toEqual(['Tasks', 'Accounts', 'Field Zoo', 'Cascading Select', 'In-Progress Tasks']);
+    // Each navigation entry under its group path (objectstack#39055).
+    expect(shown('object')).toEqual([
+      'Data Model › Tasks',
+      'Data Model › Accounts',
+      'Data Model › Field Zoo',
+      'Data Model › Cascading Select',
+      'Data Model › In-Progress Tasks',
+    ]);
     expect(shown('page')).toEqual([
       'Page Authoring',
-      'New Project (Wizard)',
-      'Command Center (大屏)',
+      'Workspace › New Project (Wizard)',
+      'Analytics › Command Center (大屏)',
       'Styling (ADR-0065)',
       'Replay Queue',
     ]);
-    expect(shown('dashboard')).toEqual(['Delivery Operations']);
-    expect(shown('report')).toEqual(['Task Overview']);
+    expect(shown('dashboard')).toEqual(['Analytics › Delivery Operations']);
+    expect(shown('report')).toEqual(['Analytics › Task Overview']);
     expect(shown('app')).toEqual(['ShowcaseCurrent', 'CRM']);
     expect(shown('theme')).toEqual(['Light Theme', 'Dark Theme', 'System Theme']);
     expect(shown('search')).toEqual(['Open Full Search Page']);
