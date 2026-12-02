@@ -2,7 +2,8 @@
  * CommandPalette
  *
  * A ⌘+K (Ctrl+K) command palette for quick navigation across apps, objects,
- * dashboards, pages, reports, and global actions.
+ * dashboards, pages, reports, the app's component and url entries (Setup's
+ * pages, objectstack#39038), and global actions.
  *
  * Uses Shadcn's Command (cmdk) component — keyboard-accessible. The palette
  * matches its navigation entries and built-in commands itself, on word

@@ -37,8 +37,8 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 /** The member holds every system permission but `denied_39038`. */
 const PERMS = {
   isLoaded: true,
-  can: () => true,
-  cannot: () => false,
+  can: (subject: string) => subject !== 'denied_39038',
+  cannot: (subject: string) => subject === 'denied_39038',
   check: () => ({ allowed: true }),
   checkField: () => true,
   getFieldPermissions: () => [],
