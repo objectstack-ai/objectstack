@@ -423,9 +423,10 @@ const BaseNavItemSchema = z.object({
    * `liveness/app.json` → `navigation.children.keywords` (`live`).
    *
    * Read on the six kinds the palette offers: `object`, `dashboard`, `page`,
-   * `report`, `component` and `url`. A `group`, `action` or `doc` entry
-   * accepts the key (it sits on the shared base) but nothing reads it there
-   * yet (CARRIER_CARD).
+   * `report`, `component` and `url`; and on a `group`, whose keywords (a
+   * renamed group's old name) find the visible entries under it. An `action`
+   * or `doc` entry accepts the key (it sits on the shared base) but nothing
+   * reads it there yet (CARRIER_CARD).
    */
   keywords: navKeywordsSchema().optional().describe(
     'Search aliases: other words a person may type to find this entry, such as its old '
@@ -433,7 +434,8 @@ const BaseNavItemSchema = z.object({
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
     + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
     + 'characters; at most 20. The command palette reads it on object, dashboard, page, report, component and '
-    + 'url entries; a group, action or doc entry accepts it, but nothing reads it there yet.',
+    + 'url entries, and on a group, whose keywords find the entries under it; an action or doc entry accepts it, '
+    + 'but nothing reads it there yet.',
   ),
 
   /** Icon name (Lucide) */
