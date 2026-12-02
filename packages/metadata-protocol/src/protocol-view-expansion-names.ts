@@ -205,7 +205,10 @@ export async function storedContainerFormsUnderShippedNames(
         const object = host.runtimeViewContainerObject(container);
         if (!object) continue;
         for (const member of formMembersAPackageShips.call(host, object, container)) {
-            if (member !== undefined) out.push({ ...member, _packageId: entry.packageId });
+            if (member === undefined) continue;
+            // Read for its withdrawal alone: it declares no default.
+            const { isDefault: _default, ...item } = member;
+            out.push({ ...item, _packageId: entry.packageId });
         }
     }
     return out;
