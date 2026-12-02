@@ -14,16 +14,17 @@
  * The maintainer's ruling: such a link, opened with no session, is refused
  * before the endpoint runs with the existing `401 UNAUTHENTICATED` and
  * nothing is written; the account holder signs in (passing the second
- * factor) and opens the link again. A signed-in caller is the vendor's to
- * judge (since 1.7.29 it refuses a session of another account), and an
- * account with no second factor keeps the vendor's link behaviour.
+ * factor) and opens the link again. Only a session OF THE BOUND ACCOUNT
+ * admits: a caller signed in as any other account gets the same refusal
+ * (the vendor refuses that case too, but this guarantee does not rest on
+ * it). An account with no second factor keeps the vendor's link behaviour.
  *
  * Only a token the vendor itself would act on is judged: signed with the
  * auth secret (HS256), carrying `updateTo` and the bound `userId`. The
  * session is read through the hook-order-independent `resolveActor`, so a
  * bearer caller counts as signed in. Enrollment is `sys_user.two_factor_enabled`;
- * a read of it that fails refuses (an unreadable enrollment is not taken
- * as none).
+ * a read of it that fails refuses, and so does a host with no data engine
+ * to read it from (an unreadable enrollment is not taken as none).
  */
 
 import type { IDataEngine } from '@objectstack/core';
@@ -72,8 +73,9 @@ async function enrolledInSecondFactor(engine: IDataEngine, userId: string): Prom
 }
 
 /**
- * Refuse a change-email link opened with no session for an account enrolled
- * in a second factor. A no-op on every other path, token and caller.
+ * Refuse a change-email link for an account enrolled in a second factor
+ * unless the caller is signed in as that account. A no-op on every other
+ * path and token, and for the bound account's own session.
  */
 export async function refuseSessionlessChangeEmailLinkForSecondFactor(
   this: ChangeEmailLinkSecondFactorHost,
@@ -82,10 +84,10 @@ export async function refuseSessionlessChangeEmailLinkForSecondFactor(
   if (ctx?.path !== VERIFY_EMAIL_LINK_PATH) return;
   const userId = await changeEmailTokenAccount(ctx);
   if (!userId) return;
+  const actor = await this.resolveActor(ctx);
+  if (actor && actor.userId === userId) return;
   const engine = this.getDataEngine();
-  if (!engine) return;
-  if (await this.resolveActor(ctx)) return;
-  if (!(await enrolledInSecondFactor(engine, userId))) return;
+  if (engine && !(await enrolledInSecondFactor(engine, userId))) return;
   const { APIError } = await import('better-auth/api');
   throw new APIError('UNAUTHORIZED', { code: 'UNAUTHENTICATED', message: CHANGE_EMAIL_LINK_SIGN_IN_MESSAGE });
 }

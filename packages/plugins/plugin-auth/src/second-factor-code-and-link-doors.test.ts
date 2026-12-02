@@ -507,6 +507,22 @@ describe('the address-change link on /verify-email asks an enrolled account to s
     expect(rig.sessionRowsOf(rig.enrolledId), 'no session was minted').toBe(rowsBefore);
   }, 60_000);
 
+  it.each(TOKEN_TYPES)('%s token, signed in as ANOTHER account: an enrolled account is refused 401 UNAUTHENTICATED and the address does not move', async (_type, extra) => {
+    const rig = await arrange();
+    const other = await rig.post(PASSWORD_SIGN_IN_PATH, { email: PLAIN_EMAIL, password: PASSWORD });
+    const otherCookie = cookieHeader(other);
+    expect(await rig.whoIs({ cookie: otherCookie }), 'the caller holds a session of the other account').toBe(rig.plainId);
+    const rowsBefore = rig.sessionRowsOf(rig.enrolledId);
+
+    const res = await rig.get(await changeLink(extra, rig.enrolledId), { cookie: otherCookie });
+
+    expect(res.status, await res.clone().text()).toBe(401);
+    expect(((await res.clone().json()) as any).code).toBe('UNAUTHENTICATED');
+    expect(rowById(rig, rig.enrolledId)?.email, 'the address does not move').toBe(ENROLLED_EMAIL);
+    await expectNoUsableCredential(rig, res);
+    expect(rig.sessionRowsOf(rig.enrolledId), 'no session was minted').toBe(rowsBefore);
+  }, 60_000);
+
   it.each(TOKEN_TYPES)('CONTROL %s token, no session: an account with no second factor follows the vendor link (address moves, no session)', async (_type, extra) => {
     const rig = await arrange();
     const rowsBefore = rig.sessionRowsOf(rig.plainId);
