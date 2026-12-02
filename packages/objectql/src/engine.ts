@@ -26,7 +26,7 @@ import { parseAutonumberFormat } from '@objectstack/spec/data';
 // FilterCondition` lowering, run once per filter position after the doors and
 // after token resolution (`resolveThenLowerWhere`), so every driver and the
 // in-process `having` / per-aggregation evaluator receive the lowered filter.
-import { type FilterCondition, type FilterLoweringOptions, type ReadableIds } from '@objectstack/spec/data';
+import { type FilterCondition, type FilterLoweringOptions } from '@objectstack/spec/data';
 // [#5574] D6, executable. The ceiling and the refusal message live in
 // `packages/spec/src/data/bulk-write-hook-conformance.ts` so BOTH phases and
 // both verbs enforce one definition; the engine raises, the contract decides.
@@ -286,7 +286,7 @@ import { judgeFieldWriteLock, type FieldWriteLock } from './engine-field-write-l
 import * as RecordLockRead from './record-lock-read.js';
 // [#25522 cut 20] The `where`-lowering bodies (`QueryLoweringHost`), imported
 // after every module they import, so module evaluation order is unchanged.
-import { lowerRelationConditions, planReadScope, resolveSearchQueryableFields, resolveWhereTokens } from './engine-query-lowering.js';
+import { lowerRelationConditions, planReadScope, type PlanReadScopeOptions, resolveSearchQueryableFields, resolveWhereTokens } from './engine-query-lowering.js';
 import {
   auditDanglingReferences,
   type DanglingReferenceAuditOptions,
@@ -4330,71 +4330,6 @@ export class ObjectQL implements IObjectQLEngine {
     return (lowerRelationConditions<W>).call(host, object, operation, where, execCtx);
   }
 
-  /**
-   * The `$in` comparand that scopes a column of `object` to the ids of the
-   * `target` records the caller reads and `where` matches — the caller-run
-   * read of `target`, PLANNED, so the read of `object` that carries the
-   * comparand reaches its driver as ONE statement:
-   * `col IN (SELECT id FROM target WHERE <target's read scope> AND <where> AND
-   * <tenant wall>)`, with no id list read first and no cap.
-   *
-   * ```ts
-   * const scope = await engine.planReadScope('sys_comment', 'account', { where: { status: 'open' }, context });
-   * await engine.find('sys_comment', { where: { object_name: 'account', record_id: { $in: scope } }, context });
-   * ```
-   *
-   * It is the read a single-valued nested-relation condition already runs
-   * (`relation-semi-join.ts`), offered to in-process callers whose column is
-   * not a declared relation — a platform-stamped pointer such as
-   * `sys_comment.record_id`. Nothing a request can write changes: this is no
-   * filter operator and no wire key, and the leaf it may return is branded
-   * (ADR-0139 D1) and known to the engine by identity, so a JSON copy of it in
-   * a `where` is refused as a non-list comparand (`INVALID_FILTER` / 400).
-   *
-   * **As the caller.** `target` is read by this engine's own `find` under
-   * `options.context`: its CRUD gate, row scope, the filter-oracle guard on
-   * `where`'s fields (a field the caller cannot read is a loud
-   * `PERMISSION_DENIED`, never an empty answer), its `beforeFind` hooks, its
-   * comparand doors and its token and nested-relation lowering all run. A
-   * refusal from that read is the answer.
-   *
-   * **The outcomes are a relation condition's:**
-   *
-   * - one subquery where it is provably the id read — the answer is the
-   *   planned `ReadableIds` leaf over `target`, composed at the outer read's
-   *   executor boundary only when that read's driver options are the planned
-   *   read's own;
-   * - every other case (`relation-semi-join.ts` names them: a read rule
-   *   `target` applies after its driver call, another datasource, a federated
-   *   `target`, a different tenancy class under a walled posture, a plan that
-   *   did not reach exactly one driver call) — the answer is the ids of
-   *   `target` the caller reads, under the engine's cap, and past it the call
-   *   is refused (`INVALID_FILTER` / 400), never a cut-off list;
-   * - the driver of `object` does not declare
-   *   `DriverCapabilities.readableIdsLeaf` (MongoDB, OData) — refused
-   *   `INVALID_FILTER` / 400 before anything is planned or read (SQL first:
-   *   AGENTS.md Prime Directive 5);
-   * - `object` is not registered — `OBJECT_NOT_FOUND`.
-   *
-   * Place the answer as the `$in` comparand of a read verb's `where` on
-   * `object` (`find`, `findOne`, `count`, `aggregate`), under the same
-   * context. A write verb's `where` refuses a leaf, as it always has.
-   */
-  planReadScope(
-    object: string,
-    target: string,
-    options?: { where?: FilterCondition; context?: ExecutionContext },
-  ): Promise<ReadableIds | unknown[]> {
-    const readRegistry = () => this._registry;
-    const host: ThisParameterType<typeof planReadScope> = {
-      get _registry() { return readRegistry(); },
-      find: (...a) => this.find(...a),
-      relationSemiJoinServes: (...a) => this.relationSemiJoinServes(...a),
-      relationReadDriver: (name) => this.getDriver(name),
-    };
-    return planReadScope.call(host, object, target, options?.where, options?.context);
-  }
-
   /** Whether a read of `object` may plan its relation condition on `target` as a semi-join (`relation-semi-join.ts`). */
   private relationSemiJoinServes(object: string, target: string): boolean {
     const host: ThisParameterType<typeof relationSemiJoinServes> = {
@@ -4787,6 +4722,7 @@ export class ObjectQL implements IObjectQLEngine {
 
   getRecordLock(object: string, recordId: string, options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLock(updateHost.of(this), this, object, recordId, options); }
   getRecordLocks(object: string, recordIds: readonly string[], options?: { context?: ExecutionContext }) { return RecordLockRead.getRecordLocks(updateHost.of(this), this, object, recordIds, options); }
+  planReadScope(object: string, target: string, options?: PlanReadScopeOptions) { return planReadScope(deleteAndAggregateHost.of(this), object, target, options); }
   private updateByIdExpecting(
     driver: IDataDriver,
     object: string,
