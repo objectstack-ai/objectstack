@@ -664,7 +664,7 @@ export function applyArtifactForwardConversions<T>(
     const tailsLeftAt = new Set<string>();
     const converted = applyConversions(root, {
       includeRetired: true,
-      excludeConversionIds,
+      excludeConversionIds: holdsViewForms(root) ? excludeConversionIds : [...excludeConversionIds, FORM_MOVE_ID],
       onNotice: (n) => {
         if (n.conversionId === FORM_MOVE_ID && n.to === REMOVED) deletedAt.push(n.path);
         surface(n);
@@ -728,6 +728,25 @@ function locateUnder(notice: ArtifactConversionNotice, at: string): ArtifactConv
 /** The major-19 form move and its translation companion (ADR-0159 D7, D8). */
 const FORM_MOVE_ID = 'view-forms-to-form-items';
 const FORM_TAILS_ID = 'translation-view-form-tails-to-forms';
+/**
+ * Whether any view of this root holds form content for the form move: a form
+ * the projection serves (`projectViewForms`), or form content it cannot read.
+ *
+ * A root none of whose views does has nothing for the move to move or report,
+ * so the door does not run it there. The move reads the whole root for the
+ * targets of `type: 'form'` actions, and the boot's own definition is a root
+ * this door converts too (`AppPlugin`'s `{ ...manifest, ...collections }`),
+ * which can carry live plugin instances under `plugins`: an object graph that
+ * read must not walk.
+ */
+function holdsViewForms(root: Record<string, unknown>): boolean {
+  if (!Array.isArray(root.views)) return false;
+  return root.views.some((view: unknown) => {
+    const projection = projectViewForms(view);
+    return projection.forms.length > 0 || projection.unreadable !== undefined;
+  });
+}
+
 /** The `to` of a notice for a site the conversion deleted. */
 const REMOVED = '(removed)';
 /** The keys under `_views.KEY` only a form carries (the companion's own pair). */

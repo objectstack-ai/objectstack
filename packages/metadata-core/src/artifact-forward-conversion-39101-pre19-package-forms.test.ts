@@ -333,4 +333,23 @@ describe('[ADR-0159 D7] a pre-19 package artifact reads again — its view-held 
       ]);
     });
   });
+
+  it('a root whose views hold no form is not walked by the move: a definition carrying a live, self-referencing plugin graph converts at once', () => {
+    // The boot's own definition (`{ ...manifest, ...collections }`) can carry
+    // plugin instances: an object graph that refers back to itself on more
+    // than one key.
+    const plugin: Record<string, unknown> = { name: 'live-driver' };
+    plugin.connection = plugin;
+    plugin.logger = { target: plugin, config: plugin };
+    const def = {
+      manifest: { ...PKG },
+      objects: [LEAD],
+      views: [{ name: 'pcrm_lead', object: 'pcrm_lead', list: { type: 'grid', columns: [{ field: 'name' }] } }],
+      plugins: [plugin],
+    };
+    const result = applyArtifactForwardConversions(def, { runtimeSpecVersion: '19.0.0-next.3' });
+    expect(result.verdict).toBe('converted-undeclared');
+    expect(result.notices).toEqual([]);
+    expect(result.definition).toBe(def);
+  });
 });
