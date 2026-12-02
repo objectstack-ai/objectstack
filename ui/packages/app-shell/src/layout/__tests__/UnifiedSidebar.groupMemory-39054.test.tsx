@@ -119,9 +119,14 @@ const NAVIGATION: NavigationItem[] = [
 /** The key the card asks for: user, app, group. */
 const keyFor = (user: string, app: string, group: string) => `nav-group-open:${user}:/apps/${app}:${group}`;
 
+/** The router's `navigate`, handed out after commit: a route change as a link or the command palette makes it. */
 let navigateTo: NavigateFunction | null = null;
+const holdNavigate = (navigate: NavigateFunction) => {
+  navigateTo = navigate;
+};
 function NavigatorHandle() {
-  navigateTo = useNavigate();
+  const navigate = useNavigate();
+  React.useEffect(() => holdNavigate(navigate), [navigate]);
   return null;
 }
 
