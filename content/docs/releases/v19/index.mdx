@@ -614,7 +614,19 @@ Reach 18.6.0 first, walking each 18.x page's upgrade checklist, through the
 
    A manifest `composeStacks` composes from several packages has no one
    literal to rewrite, so there the command writes nothing and lists the range;
-   change it by hand in each package manifest.
+   change it by hand in each package manifest. Until the range admits 19, a 19
+   runtime refuses the stack before any of it loads
+   (`OS_PROTOCOL_INCOMPATIBLE`), and on `main` so do `os validate` and
+   `os build`, naming `os migrate meta --from 18`; `19.0.0-next.3`'s
+   `os validate` and `os build` still pass `'^18'` with a warning.
+
+   On `19.0.0-next.3`, `--write` does not follow the `exportsOf(…)` call that
+   every `create-objectstack` project wires its collections through, so it
+   writes none of such a project's edits and lists each as
+   `not written [helper]`: make them by hand from that list. On `main` it
+   follows that wiring, writes what stands on its own when part of the write
+   cannot be made, says `Wrote N of M mechanical change(s)`, and exits `1`
+   while it leaves a change or the range for you.
 3. **List the line's registered entries.** `os migrate meta --from 17` also
    replays the protocol-18 step, where the entries of 30 of the
    [61 registered changesets](#migrated-for-you) sit. Most are semantic entries:
