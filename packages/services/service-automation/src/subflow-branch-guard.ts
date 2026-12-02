@@ -44,8 +44,9 @@
  * that registers, or starts to suspend, after the caller armed un-arms it.
  * Not reached here, and met only by the run-time refusal, which fails such a
  * run by name: a run that starts without a trigger (this is the arming gate);
- * a call inside a region body (the region half's, one level deep); and a
- * pausing node type a plugin registers.
+ * the shape held in a flow reached only through region-body calls (a
+ * region-body call whose child can suspend is itself declined at arming, by
+ * the region half, one level deep); and a pausing node type a plugin registers.
  */
 
 import {
@@ -139,7 +140,11 @@ function ownBranchSuspendingCall(
     return undefined;
 }
 
-/** The keys of the flows `name`'s top-level `subflow` / `map` nodes call, in declaration order. */
+/**
+ * The keys of the flows `name`'s top-level `subflow` / `map` nodes call, in
+ * declaration order, reachable from its start or not: following a call no run
+ * can reach is a deliberate over-approximation, the parse's any-path reading.
+ */
 function topLevelCallKeys(flows: ReadonlyMap<string, FlowParsed>, name: string, callKey?: FlowCallKey): string[] {
     const nodes = (flows.get(name) as { nodes?: unknown } | undefined)?.nodes;
     const keys: string[] = [];

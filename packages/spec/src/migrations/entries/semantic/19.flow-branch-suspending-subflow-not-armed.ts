@@ -48,8 +48,9 @@ export const entry: SemanticMigration = {
     + 're-judged whenever a flow its calls reach is registered, so an armed flow is un-armed when a child it '
     + 'calls is registered, or republished, with a node that suspends. Not reached by it, and met at run time '
     + 'only, where the engine fails the run by name: a run started without a trigger (this is the arming '
-    + 'gate); a call inside a region body, which the region decline judges one level deep; and a pausing node '
-    + 'type contributed by a plugin, invisible to both. The gate reads the whole call chain because, measured, '
+    + 'gate); the shape held in a flow reached only through calls inside region bodies (this reading follows '
+    + 'top-level calls; a region-body call whose child can suspend is itself declined at arming, by the region '
+    + 'decline, one level deep); and a pausing node type contributed by a plugin, invisible to both. The gate reads the whole call chain because, measured, '
     + 'a calling flow whose child holds the concurrent shape answers `paused` and is failed afterwards even '
     + 'with a `fault` edge on its call node (not routable, and lost unsaid if the engine restarts in that '
     + 'window), while the sequential shape fails it at once or routes through that `fault` edge as a success.',
