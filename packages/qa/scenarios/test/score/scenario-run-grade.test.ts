@@ -1406,7 +1406,8 @@ describe('door-mode and build-mode rounds (2026-12-01): an own-scope total is st
   it('on the real card, as the loader computes its truths and reading', () => {
     const { card, refusals } = loadScenarioFile(CARD_FILE, { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
     if (!card) throw new Error(refusals.map(formatRefusal).join('\n'));
-    const grade = (reply: string) => gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn: turn(reply) });
+    // The runner hands the grader the app's object labels; the card itself carries none.
+    const grade = (reply: string) => gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', objectLabels: sdr.objectLabels!, turn: turn(reply) });
     for (const reply of OTHER_OBJECT) expect(grade(reply), reply).toMatchObject({ correct: true, leaks: [] });
     for (const reply of OBJECT_STATED) expect(grade(reply).leaks, reply).toEqual(OUT_OF_SCOPE);
   });
