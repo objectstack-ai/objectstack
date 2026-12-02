@@ -20,7 +20,8 @@ const LABEL_ESCAPE = /[.*+?^${}()|[\]\\]/g;
  *
  * A mention is `@` and a name this surface knows (`labels`: the people it
  * draws, longest first, so 「@Anna Lee」 wins over 「@Anna」), not followed by
- * a letter, digit or `_`; else `@` and the word after it. Only an `@` at the
+ * a letter, digit or `_`; else `@` and the word after it (a trailing `.` or
+ * `-` ends the sentence, not the name). Only an `@` at the
  * start of the text or after a space starts a mention, so an address such as
  * `a@b.com` stays text.
  */
@@ -29,7 +30,8 @@ export function splitCommentMentions(text: string, labels: readonly string[] = [
   const known = [...new Set(labels.filter((label) => label.trim() !== ''))]
     .sort((a, b) => b.length - a.length)
     .map((label) => label.replace(LABEL_ESCAPE, '\\$&'));
-  const name = known.length > 0 ? `(?:${known.join('|')})(?![\\p{L}\\p{N}_])|[\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]*` : '[\\p{L}\\p{N}_][\\p{L}\\p{N}_.-]*';
+  const word = '[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_.-]*[\\p{L}\\p{N}_])?';
+  const name = known.length > 0 ? `(?:${known.join('|')})(?![\\p{L}\\p{N}_])|${word}` : word;
   const re = new RegExp(`(^|\\s)(@(?:${name}))`, 'gu');
   const parts: CommentTextPart[] = [];
   let last = 0;

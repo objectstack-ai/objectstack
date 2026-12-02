@@ -119,7 +119,7 @@ function mergeFeedRows(prev: readonly FeedItem[], incoming: readonly FeedItem[])
  * it, or a list of ids or `{ id }` objects, as #36071's `threadsInvolvingUser`
  * reads it. Anything unreadable names nobody.
  */
-function rowMentionsUser(raw: unknown, userId: string | undefined): boolean {
+export function rowMentionsUser(raw: unknown, userId: string | undefined): boolean {
   if (!userId || raw == null) return false;
   let list: unknown = raw;
   if (typeof raw === 'string') {
@@ -144,7 +144,7 @@ function rowMentionsUser(raw: unknown, userId: string | undefined): boolean {
  * the resolver's id and when, and the resolver's name where this page knows
  * it — the viewer, or an author of the same discussion (`namesById`).
  */
-function commentResolutionOf(
+export function commentResolutionOf(
   row: Record<string, unknown>,
   namesById: ReadonlyMap<string, string>,
 ): Pick<FeedItem, 'resolved' | 'resolvedById' | 'resolvedByName' | 'resolvedAt'> {

@@ -23,8 +23,9 @@ import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 
 export interface ShellPageActionsSlotProps {
   /**
-   * The comments entry, first in the group: handed by the list and record
-   * pages only, nothing until the comments work puts its icon here.
+   * The comments entry, first in the group: handed by the record page
+   * (objectstack#36112) and the list page (objectstack#39085, through
+   * `PageHeader`'s `comments`) only.
    */
   comments?: React.ReactNode;
   /**

@@ -239,6 +239,24 @@ Without it every row is unchanged. The console uses it on Setup → Users on a
 cloud-managed environment, to mark a user who holds no permission set beyond
 the baseline.
 
+### Host prop: `onEffectiveFilterChange`
+
+A host that reads past the rows on show with the list's own scope passes
+`onEffectiveFilterChange`. The list calls it with the filter it applies: the
+view's `filter`, the Filter panel's conditions, the filter bar's choices and a
+queue's conditions, ANDed exactly as its own read sends them as `$filter`
+(`{ kind: 'filter', filter }`, `filter` `undefined` when nothing narrows the
+list). It reports on every layout, a grid, a board or a calendar alike, unlike
+`onFindParamsChange`, which a board answers with `null`. The search box is not
+a filter and is not in it, nor is a calendar's date window. A filter the list
+cannot lower (a malformed authored filter) is reported as
+`{ kind: 'unlowerable' }`, never as no filter, so a host never widens its read
+to every record. It is called once the object's definition has loaded and then
+only when the filter changes by content; nothing is built while the prop is
+absent. It is a React prop for the host app, not a schema key. The console's
+list page passes it while its comments column is open (objectstack#39085), to
+read the comment threads of the records the list scopes.
+
 ### Host prop: `rowOpensRecord`
 
 A host whose `onRowClick` opens nothing for these rows passes

@@ -1690,7 +1690,7 @@ const zhHant = {
     viewCommentsEmpty: "此檢視的記錄上暫無評論",
     viewCommentsDenied: "你沒有檢視此物件評論的權限。",
     viewCommentsLoadFailed: "無法載入此檢視的評論。",
-    viewCommentsUnscoped: "無法依此檢視的篩選條件列出評論。",
+    viewCommentsUnscoped: "無法按此檢視的篩選條件列出評論。",
     viewCommentsUnavailable: "此伺服器無法列出檢視的評論。",
     viewCommentsLoadMore: "載入更多",
     viewCommentsOpenRecord: "開啟 {{name}}",

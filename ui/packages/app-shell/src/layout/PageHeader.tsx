@@ -183,6 +183,12 @@ export interface ConsolePageHeaderProps {
    */
   compactBelow?: number;
   /**
+   * objectstack#39085 — the page's comments entry (the list page's comments
+   * icon): the first button of the shell's group where the shell draws one,
+   * else after the page's own actions.
+   */
+  comments?: React.ReactNode;
+  /**
    * CSS color used to tint the top hairline, icon chip background, and
    * icon stroke. Defaults to the Shadcn `--primary` token so the header
    * automatically follows the active app's branding.
@@ -233,6 +239,7 @@ export function PageHeader({
   actions,
   foldedActions,
   compactBelow,
+  comments,
   accentColor,
   sticky = false,
   posture,
@@ -283,7 +290,8 @@ export function PageHeader({
   const renderSidebarExpand = useShellSidebarExpandSlot();
   const leading = renderSidebarExpand?.();
   const pageActions = refreshButton || drawnActions;
-  const trailing = (pageActions || renderShellGroup) && (
+  const ownComments = renderShellGroup ? null : comments ?? null;
+  const trailing = (pageActions || renderShellGroup || ownComments) && (
     <div
       ref={clusterRef}
       className="flex items-center gap-1.5 sm:gap-2 shrink-0"
@@ -295,7 +303,8 @@ export function PageHeader({
       {renderShellGroup && pageActions && (
         <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" data-testid="page-header-shell-divider" />
       )}
-      {renderShellGroup?.({ assistantIconOnly })}
+      {ownComments}
+      {renderShellGroup?.({ comments, assistantIconOnly })}
     </div>
   );
 

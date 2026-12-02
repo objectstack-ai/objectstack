@@ -18,7 +18,7 @@ import type { ListViewPreference } from './listDraftStore.js';
 const ObjectChart = lazy(() =>
   import('@object-ui/plugin-charts').then((m) => ({ default: m.ObjectChart })),
 );
-import { ListView, type ListToolbarTrailingState } from '@object-ui/plugin-list';
+import { ListView, type ListEffectiveFilter, type ListToolbarTrailingState } from '@object-ui/plugin-list';
 import type { ListColumn, ListViewSchema, TreeViewConfig } from '@object-ui/types';
 import type { FilterBuilderRowGroup } from '@object-ui/components';
 import type { useAuth } from '@object-ui/auth';
@@ -118,6 +118,7 @@ export function useObjectViewListRenderer({
     listViewActions,
     onBulkChangeOwner,
     bulkChangeOwnerOffered,
+    onEffectiveFilterChange,
 }: {
     objectName: string | undefined;
     t: ReturnType<typeof useObjectTranslation>['t'];
@@ -215,6 +216,13 @@ export function useObjectViewListRenderer({
      * a selection is open.
      */
     bulkChangeOwnerOffered?: boolean;
+    /**
+     * objectstack#39085 — the list's effective filter (`ListView`'s
+     * `onEffectiveFilterChange`), for the page's comments column, which reads
+     * the threads of the records the view scopes. Given only while the column
+     * is open: a closed column has the list build nothing for it.
+     */
+    onEffectiveFilterChange?: (report: ListEffectiveFilter) => void;
 }) {
     // objectstack#35551 — the host hands fresh closures every render; the list
     // reads the latest through a ref, and re-renders only when one appears or goes.
@@ -225,6 +233,11 @@ export function useObjectViewListRenderer({
     const bulkChangeOwnerRef = useRef(onBulkChangeOwner);
     bulkChangeOwnerRef.current = onBulkChangeOwner;
     const offersBulkChangeOwner = !!onBulkChangeOwner;
+    // objectstack#39085 — read through a ref too: the list re-renders only
+    // when the column opens or closes.
+    const effectiveFilterRef = useRef(onEffectiveFilterChange);
+    effectiveFilterRef.current = onEffectiveFilterChange;
+    const reportsEffectiveFilter = !!onEffectiveFilterChange;
     const offersRename = !!listViewActions?.rename;
     const offersSave = !!listViewActions?.save;
     const offersReset = !!listViewActions?.reset;
@@ -1187,6 +1200,9 @@ export function useObjectViewListRenderer({
                 }}
                 onRowsChange={dots.onRowsChange}
                 onTotalChange={handleListTotalChange}
+                // objectstack#39085 — the filter the list applies, for the
+                // comments column while it is open.
+                onEffectiveFilterChange={reportsEffectiveFilter ? (report: ListEffectiveFilter) => effectiveFilterRef.current?.(report) : undefined}
                 // objectstack#30850 — the page lives in the address (`uf__page`,
                 // replace): the list reads it and reports every move back.
                 page={listPage}
@@ -1288,7 +1304,7 @@ export function useObjectViewListRenderer({
                 {drawList}
             </RowCommentDots>
         );
-    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, previewDrafts, previewDataSource, unpublishedObjects]);
+    }, [hasViewBarTrailing, trailStore, rowEndStore, activeView, activeViewDeclaresColumns, activeViewIsSaved, objectDef, objectName, refreshKey, createRecord, urlFilters, initialUfSelections, handleUserFilterSelectionsChange, writeListUrlState, listPage, user?.id, pageOffersCreate, listAddRecordOpensCreate, listIdentityKey, listLayout.layout, listLayout.patchView, listDraft.draft, listDraft.patch, managedUsers, managedUserMarker, openInPanel, openReferencedRecord, rowOpensRecord, handleListRowsChange, handleListTotalChange, hasPhoneTitle, leadStore, wideViewport, handleListPersonalizationChange, workspaceTimeZone, viewPanelFilters, offersRename, offersSave, offersReset, offersSummaryPick, offersBulkChangeOwner, bulkChangeOwnerOffered, reportsEffectiveFilter, previewDrafts, previewDataSource, unpublishedObjects]);
 
     return { renderListView };
 }
