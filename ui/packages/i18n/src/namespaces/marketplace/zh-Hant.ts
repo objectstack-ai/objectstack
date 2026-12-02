@@ -142,7 +142,7 @@ const zhHant = {
           refusedReading: '控制面要求確認對已有資料欄位的變更，正在讀取這些變更…',
           refusedUnreadable: '控制面要求確認對已有資料欄位的變更，但此處無法讀取這些變更，因此無法在本對話方塊中確認此更新。',
           refusedListedLocal: '本執行環境要求在安裝前確認下列變更。請逐項檢視後再次確認。',
-          refusedUnreadableLocal: '本執行環境要求確認對已有資料欄位的變更，但其回覆未列出這些變更，因此無法在主控台中確認此次安裝。',
+          refusedUnreadableLocal: '本執行環境要求確認對已有資料欄位的變更，但其答覆未列出這些變更，因此無法在控制台中確認此次安裝。',
           undescribed: '控制面未描述的一項變更。',
         },
         targetNamespace: {
