@@ -8377,6 +8377,10 @@ export class ObjectStackProtocolImplementation implements
      *
      * A container with no name of its own has nothing to expand under, and
      * expands nothing.
+     *
+     * [ADR-0159 D7] One exception: from protocol 19 a stored row is read
+     * under the name its package's form is served under
+     * (`formMembersAPackageShips` in `protocol-view-expansion-names.ts`).
      */
     private expandUnderOwnName(
         type: string,
@@ -8387,6 +8391,7 @@ export class ObjectStackProtocolImplementation implements
         // [#25467 cut 22] The body moved to `protocol-view-expansion-names.ts` (see `ViewExpansionNamesHost`).
         const host: ThisParameterType<typeof expandUnderOwnName> = {
             isShippedByAnotherPackage: (...a) => this.isShippedByAnotherPackage(...a),
+            shippedArtifactsOf: (...a) => this.shippedArtifactsOf(...a),
         };
         return expandUnderOwnName.call(host, type, object, container, ownPackageId);
     }

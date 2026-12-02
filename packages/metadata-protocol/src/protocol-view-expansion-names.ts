@@ -13,7 +13,8 @@
  * `ObjectStackProtocolImplementation` method of the same name as it stood,
  * re-indented one level and otherwise unedited: the same reads in the same
  * order, the same `#5532` discrimination, the same selection, and the same
- * names given to the expanded items.
+ * names given to the expanded items. One reading was added since, in
+ * `expandUnderOwnName`: `formMembersAPackageShips` (ADR-0159 D7).
  *
  * ## How the moved bodies reach the class
  *
@@ -49,6 +50,7 @@ export interface ViewExpansionNamesHost {
     readonly namesWithOwnStoredRow: ObjectStackProtocolImplementation['namesWithOwnStoredRow'];
     readonly readActiveOverlayRows: ObjectStackProtocolImplementation['readActiveOverlayRows'];
     readonly rethrowUnlessMetadataStoreUnprovisioned: ObjectStackProtocolImplementation['rethrowUnlessMetadataStoreUnprovisioned'];
+    readonly shippedArtifactsOf: ObjectStackProtocolImplementation['shippedArtifactsOf'];
     readonly storedOverlayEntries: ObjectStackProtocolImplementation['storedOverlayEntries'];
 }
 
@@ -88,7 +90,7 @@ export async function resolveRowlessExpandedView(
 
 /** The body of `ObjectStackProtocolImplementation#expandUnderOwnName`; the method's docblock there is its contract. */
 export function expandUnderOwnName(
-    this: Pick<ViewExpansionNamesHost, 'isShippedByAnotherPackage'>,
+    this: Pick<ViewExpansionNamesHost, 'isShippedByAnotherPackage' | 'shippedArtifactsOf'>,
     type: string,
     object: string,
     container: Record<string, any>,
@@ -103,7 +105,12 @@ export function expandUnderOwnName(
     const source = bare ? { ...container, list: { ...list, name: ownName } } : container;
     const bareSpelled = `${expandAt}.${ownName}`;
     const underIsShipped = this.isShippedByAnotherPackage(type, under, ownPackageId);
+    const shippedForms = ownPackageId === undefined ? formMembersAPackageShips.call(this, object, container) : [];
+    let formMember = 0;
     return expandViewContainer(expandAt, source).map((vi) => {
+        // [ADR-0159 D7] Read under its package's form name (`formMembersAPackageShips`).
+        const shipped = vi.viewKind === 'form' ? shippedForms[formMember++] : undefined;
+        if (shipped !== undefined) return { ...shipped };
         const item: Record<string, any> = { ...vi, object };
         const name = String(item.name);
         const fromBare = bare
@@ -121,5 +128,30 @@ export function expandUnderOwnName(
             }
         }
         return item;
+    });
+}
+
+/**
+ * [ADR-0159 D7] One slot per form member of `container`, in the spec's
+ * expansion order: the member as the loaders name it, where a package ships a
+ * `form` item of that name bound to `object`; `undefined` where none does.
+ *
+ * From protocol 19 a stored row is read under the name its package's form is
+ * served under. The item carries no package, as its row carries none, so a
+ * row whose package cannot be told apart is read at every package that ships
+ * the name, and reads closed at each. Every list, and every form member no
+ * package ships, keeps the name it had.
+ */
+function formMembersAPackageShips(
+    this: Pick<ViewExpansionNamesHost, 'shippedArtifactsOf'>,
+    object: string,
+    container: Record<string, any>,
+): Array<Record<string, unknown> | undefined> {
+    const members = expandViewContainer(object, container).filter((member) => member.viewKind === 'form');
+    if (members.length === 0) return [];
+    return members.map((member) => {
+        const ships = this.shippedArtifactsOf('form', String(member.name))
+            .some((form) => (form as { object?: unknown } | null)?.object === object);
+        return ships ? (member as unknown as Record<string, unknown>) : undefined;
     });
 }

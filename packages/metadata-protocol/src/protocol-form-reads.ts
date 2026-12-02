@@ -222,7 +222,9 @@ async function storedEntries(host: FormReadHost, type: 'form' | 'view'): Promise
  * container as the items the runtime door expands it to (the same expansion
  * the `view` list serves, {@link FormReadHost.expandStoredViewContainers}).
  * So a member of a named container on another package's object is named
- * `OBJECT.CONTAINER.KEY`, as the `view` list and the doors serve it.
+ * `OBJECT.CONTAINER.KEY`, as the `view` list and the doors serve it; from
+ * protocol 19 a stored row is read under the name its package's form is
+ * served under (`expandUnderOwnName`).
  *
  * THE one naming of a stored row's forms: the `form` read
  * ({@link storedFormPlaces}) and the `form` write's old-shape row removal
