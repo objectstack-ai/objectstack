@@ -79,7 +79,7 @@ export const en: TranslationData = {
 
         // Apps / Marketplace
         nav_marketplace_browse: { label: 'Browse Marketplace' },
-        nav_packages: { label: 'Packages' },
+        nav_packages: { label: 'Installed Apps' },
         nav_cloud_connection: { label: 'Cloud Connection' },
 
         // People & Organization
@@ -92,13 +92,13 @@ export const en: TranslationData = {
         // Contributed by @objectstack/plugin-security (ADR-0146 D7): the two
         // assignment pages, `security:position-holders` and
         // `security:permission-set-assignment`.
-        nav_position_holders: { label: 'Position Holders' },
-        nav_permission_set_assignment: { label: 'Permission Set Assignment' },
+        nav_position_holders: { label: 'Position Members', keywords: ['Position Holders'] },
+        nav_permission_set_assignment: { label: 'Permission Set Grants', keywords: ['Permission Set Assignment'] },
 
         // Access Control
         nav_sharing_rules: { label: 'Sharing Rules' },
-        nav_record_shares: { label: 'Record Shares' },
-        nav_queues: { label: 'Queues' },
+        nav_record_shares: { label: 'Sharing Details', keywords: ['Record Shares'] },
+        nav_queues: { label: 'Work Queues', keywords: ['Queues'] },
         nav_queue_members: { label: 'Queue Members' },
         nav_assignment_rules: { label: 'Assignment Rules' },
         // `nav_sso_providers` is contributed by `@objectstack/plugin-auth` only
@@ -132,24 +132,23 @@ export const en: TranslationData = {
         nav_approval_delegations: { label: 'Delegations (OOO)' },
 
         // Configuration
-        nav_settings_hub: { label: 'All Settings' },
-        nav_settings_localization: { label: 'Localization' },
+        nav_settings_localization: { label: 'Language & Region' },
         nav_exchange_rates: { label: 'Exchange Rates' },
         nav_units_of_measure: { label: 'Units of Measure' },
-        nav_standard_unit_settings: { label: 'Standard Unit Settings' },
+        nav_standard_unit_settings: { label: 'Standard Unit Decimals' },
         nav_work_calendars: { label: 'Working Calendars' },
-        nav_work_calendar_exceptions: { label: 'Calendar Exceptions' },
-        nav_settings_company: { label: 'Company' },
-        nav_settings_mail: { label: 'Mail Delivery' },
-        nav_settings_sms: { label: 'SMS Delivery' },
+        nav_work_calendar_exceptions: { label: 'Holidays & Workday Swaps' },
+        nav_settings_company: { label: 'Company Information' },
+        nav_settings_mail: { label: 'Email Channel' },
+        nav_settings_sms: { label: 'SMS Channel' },
         nav_settings_branding: { label: 'Branding' },
-        nav_settings_auth: { label: 'Authentication' },
+        nav_settings_auth: { label: 'Sign-in Methods' },
         nav_settings_access_policy: { label: 'Access policy' },
         nav_settings_storage: { label: 'File Storage' },
-        nav_settings_ai: { label: 'AI & Embedder' },
+        nav_settings_ai: { label: 'AI Model Service' },
         nav_settings_knowledge: { label: 'Knowledge' },
         nav_knowledge_sync_states: { label: 'Knowledge Sync Status' },
-        nav_settings_lifecycle: { label: 'Data Lifecycle' },
+        nav_settings_lifecycle: { label: 'Data Retention' },
         nav_recycle_bin: { label: 'Recycle Bin' },
         nav_public_forms: { label: 'Public Forms' },
         // Notifications (contributed by @objectstack/service-messaging)
@@ -157,13 +156,13 @@ export const en: TranslationData = {
         nav_notification_templates: { label: 'Notification Templates' },
 
         // Diagnostics
-        nav_sessions: { label: 'Sessions' },
+        nav_sessions: { label: 'Active Sessions' },
         // The one audit entry: the console's audit browser (`audit:log`),
         // contributed by @objectstack/plugin-audit. The `sys_audit_log` list is
         // reached from that page's "Open as list" link, not from this menu, and
         // the page's former id `nav_audit_log_browser` is tombstoned (#23890).
         nav_audit_logs: { label: 'Audit Log' },
-        nav_notifications: { label: 'Notifications' },
+        nav_notifications: { label: 'Delivery Log' },
 
         // Integrations — every entry here is contributed at RUNTIME by the
         // capability plugin that owns the object (ADR-0029 K2), so it exists on
