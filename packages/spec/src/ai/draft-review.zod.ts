@@ -32,8 +32,10 @@ import { strictObject } from '../shared/strict-object';
  *   draft — `publishable` is "no refusal", `refusals` are what a publish would
  *   refuse it on and `advisories` are findings that do not block it — read as
  *   the person who asked. `null` when no verdict was read: `verdictWithheld`
- *   then says why the person may not read one, or `verdictError` that reading
- *   it failed. Both carry the door's `{ code, message, status }`.
+ *   then says why the door gave none (the person may not read one, or the door
+ *   left the draft unjudged under a bound such as `MAX_RECORDS_EXCEEDED`; the
+ *   `message` says which), or `verdictError` that reading it failed. Both carry
+ *   the door's `{ code, message, status }`.
  * - `verdictRead` says when the verdict was read: `turn-end`, after the turn's
  *   last save, or `save`, by the save that wrote this draft (a later save in
  *   the same turn can change it).
@@ -145,7 +147,10 @@ export const DraftReviewItemSchema = lazySchema(() => strictObject(
       'The door\'s `list_drafts` verdict, read as the person who asked; `null` when none was read '
       + '(see `verdictWithheld` and `verdictError`)',
     ),
-    verdictWithheld: DraftReviewVerdictRefusalSchema.optional().describe('Why the person may not read a verdict, when `verdict` is `null` for that reason'),
+    verdictWithheld: DraftReviewVerdictRefusalSchema.optional().describe(
+      'Why the door gave no verdict, when `verdict` is `null` for that reason: the person may not read it, or the door '
+      + 'left the draft unjudged under a bound such as `MAX_RECORDS_EXCEEDED`; the `message` says which',
+    ),
     verdictError: DraftReviewVerdictRefusalSchema.optional().describe('That reading the verdict failed, when `verdict` is `null` for that reason'),
     verdictRead: z.enum(['turn-end', 'save']).describe(
       'When the verdict was read: `turn-end`, after the turn\'s last save, or `save`, by the save that wrote this draft',
