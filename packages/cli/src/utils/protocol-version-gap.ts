@@ -13,7 +13,8 @@ import {
 } from '@objectstack/metadata-core';
 
 /**
- * Protocol-version drift advisory, and `os validate`'s protocol refusal.
+ * Protocol-version drift advisory, and the protocol refusal `os validate` and
+ * `os build` share.
  *
  * Surfaces the one thing an AI agent (or human) upgrading a third-party app
  * almost never finds on its own: the curated per-major migration guide. When
@@ -25,15 +26,16 @@ import {
  * `scripts/check-release-notes.mjs`), so the URL below never 404s.
  *
  * {@link checkProtocolVersionGap} is advisory-only — it never fails a build or
- * a doctor run. It exists so the release notes are discoverable at the exact
+ * a doctor run on its own. It exists so the release notes are discoverable at the exact
  * moment of the upgrade, instead of being reverse-engineered from per-package
  * `CHANGELOG.md` files.
  *
- * `os validate` is the exception, through {@link findProtocolRangeRefusal}
- * below rather than through the advisory: on a range the boot refuses,
- * validate refuses too, with the boot's code and words (ruling record
- * 7337736429). That function says why the two read different runtime
- * versions.
+ * The refusal is {@link findProtocolRangeRefusal} below, not the advisory: on
+ * a range the boot refuses, `os validate` and `os build` (and `os compile`,
+ * which `os dev` runs at boot) refuse too, with the boot's code and words
+ * (ruling record 7337736429, carried from validate to the build). The build
+ * still prints the advisory for a range the boot admits. That function says
+ * why the two read different runtime versions.
  *
  * ## Which axis this reads, and why it is `engines.protocol`
  *
@@ -232,8 +234,8 @@ const RANGE_ENTRY_SURFACE = 'manifest.engines.protocol';
  * The registered entries for {@link ProtocolRangeRefusalRow.migrationEntries}.
  * Read from the chain the installed spec carries (`MIGRATIONS_BY_MAJOR`), never
  * a spelled id. The entry is loaded only here, on a refusal: it carries the
- * whole migration registry, which a validate run that passes the handshake
- * has no use for.
+ * whole migration registry, which a validate or build run that passes the
+ * handshake has no use for.
  */
 async function rangeMigrationEntries(diagnostic: ProtocolIncompatibleDiagnostic): Promise<string[]> {
   const from = diagnostic.targetMajor;
@@ -254,7 +256,9 @@ async function rangeMigrationEntries(diagnostic: ProtocolIncompatibleDiagnostic)
 
 /**
  * The boot's protocol handshake (ADR-0087 D1), run over the stack the way the
- * boot runs it, as `os validate`'s first judgement of the stack's content.
+ * boot runs it, as the first judgement of the stack's content at both author
+ * doors: `os validate` (step 1b') and `os build` (step 1b', ahead of every
+ * write, so a refused build leaves no artifact).
  * Returns the refusal, or `null` for every range the boot admits.
  *
  * ⛔ One judge, not a second rule. The verdict is `assertProtocolCompat`'s,
@@ -263,8 +267,8 @@ async function rangeMigrationEntries(diagnostic: ProtocolIncompatibleDiagnostic)
  * `os migrate meta`). The words and the structured fields are
  * `protocolIncompatibleAnswer`'s, the one answer every door gives this
  * refusal. Nothing here parses a range or decides a major. Its warn hook is
- * silenced: an absent or unrecognised range is admitted, and validate keeps
- * saying nothing about it, as before.
+ * silenced: an absent or unrecognised range is admitted, and neither door
+ * says anything about it, as before.
  *
  * ## Why it judges against this CLI's protocol, unlike the advisory
  *
