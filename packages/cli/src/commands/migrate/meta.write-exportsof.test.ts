@@ -542,7 +542,8 @@ describe('a stack built by the project’s own factories (the HotCRM shape)', ()
     expect(snapshot(dir)).toEqual(before);
 
     const text = await runMeta(dir, ['--write']);
-    expect(text.exitCode, text.stdout + text.stderr).toBeUndefined();
+    // Every change was left by hand: the run exits 1 for them.
+    expect(text.exitCode, text.stdout + text.stderr).toBe(1);
     const group = writeGroup(text.stdout);
     expect(group[0]).toBe(
       `0 of ${out.applied.length} mechanical change(s) written — your stack is built by \`createServiceStack(…)\`, `
