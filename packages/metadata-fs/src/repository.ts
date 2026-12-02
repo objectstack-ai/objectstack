@@ -367,7 +367,8 @@ export class FileSystemRepository implements MetadataRepository {
 
   put(ref: MetaRef, spec: unknown, opts: PutOptions): Promise<PutResult> {
     this.assertScope(ref);
-    this.assertContained(ref);
+    const uncontained = this.uncontainedRefusal(ref);
+    if (uncontained) return Promise.reject(uncontained);
     return this.mutex.run(refKey(ref), async () => {
       const key = refKey(ref);
       const currentHead = this.heads.get(key) ?? null;
@@ -444,7 +445,8 @@ export class FileSystemRepository implements MetadataRepository {
 
   delete(ref: MetaRef, opts: DeleteOptions): Promise<DeleteResult> {
     this.assertScope(ref);
-    this.assertContained(ref);
+    const uncontained = this.uncontainedRefusal(ref);
+    if (uncontained) return Promise.reject(uncontained);
     return this.mutex.run(refKey(ref), async () => {
       const key = refKey(ref);
       const currentHead = this.heads.get(key) ?? null;
@@ -494,12 +496,11 @@ export class FileSystemRepository implements MetadataRepository {
   // ── Internals ───────────────────────────────────────────────────────
 
   /** A by-name write stays under <root>/<type>/, exactly as a read does ({@link itemPath}). */
-  private assertContained(ref: MetaRef): void {
-    if (itemPath(this.layout, ref.type, ref.name) === null) {
-      throw new Error(
-        `FileSystemRepository cannot store ${JSON.stringify(ref.type)}/${JSON.stringify(ref.name)} under its root`,
-      );
-    }
+  private uncontainedRefusal(ref: MetaRef): Error | null {
+    if (itemPath(this.layout, ref.type, ref.name) !== null) return null;
+    return new Error(
+      `FileSystemRepository cannot store ${JSON.stringify(ref.type)}/${JSON.stringify(ref.name)} under its root`,
+    );
   }
 
   private assertScope(ref: MetaRef): void {
