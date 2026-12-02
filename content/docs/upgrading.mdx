@@ -141,9 +141,15 @@ the assumption that an operator runs `os migrate` deliberately:
 
 ```bash
 os migrate plan     # how the database has drifted, categorised safe / needs-confirm / destructive
-os migrate apply    # applies the loosening changes
+os migrate apply    # applies the loosening changes, after a [y/N] prompt
 os migrate apply --allow-destructive   # the narrowing ones, once you have read the plan
 ```
+
+`os migrate apply` asks before it writes. In a non-interactive shell (a CI job,
+a deploy script, an agent) it applies nothing, prints
+`⚠ Confirmation required. Re-run with --yes to apply …` and exits `1`; there,
+pass `--yes` (`os migrate apply --yes`, and
+`os migrate apply --allow-destructive --yes` once you have read the plan).
 
 **The artifact-pinned boot is stricter**, because there is nobody at a terminal:
 a container simply comes up carrying a different artifact than the one that
@@ -367,13 +373,23 @@ os migrate meta --from 16     # 1. read the mechanical change list and the to-do
                               #    and the checklist items below
 os validate                   # 3. the gate — schema, CEL predicates, widget bindings
 os build                      # 4. compile to dist/objectstack.json
+                              #    (a committed access-matrix.json the edits
+                              #    moved: os build --update-access-matrix,
+                              #    then review and commit the matrix diff)
                               # 5. ship the artifact; restart
 os migrate plan               # 6. reconcile the database to the new metadata
+os migrate apply --yes        #    (--yes where no terminal answers its prompt)
 ```
 
 Step 3 is the real gate: `os validate` runs the same checks as `os build` but
 writes no artifact, which makes it the fast inner loop while you work through
-the to-dos. Full command reference in the [CLI
+the to-dos. The access-matrix gate is the one check only `os build` runs: in a
+project that commits `access-matrix.json`, an edit that changes a grant (the
+protocol-19 step adds `viewAllFields: true` beside every View All and Modify
+All entry) stops the build on "Access matrix drift" after `os validate` passed.
+Run `os build --update-access-matrix`, then review and commit the matrix diff,
+which is the review of who can do what. From the first 19 release after
+`19.0.0-next.3`, `os migrate meta` names that drift and prints this step. Full command reference in the [CLI
 documentation](/docs/deployment/cli).
 
 ## Upgrading to 18.0
@@ -422,8 +438,9 @@ require, tightens them to `NOT NULL` when you run it.
    step: `os migrate apply --allow-destructive` applies every destructive change
    in the plan. Then run `os migrate apply --allow-destructive` in a terminal and
    answer its `[y/N]` prompt after reading the changes it lists. In a
-   non-interactive shell it applies nothing, prints
-   `⚠ Confirmation required. Re-run with --yes to apply …` and still exits `0`.
+   non-interactive shell it applies nothing and prints
+   `⚠ Confirmation required. Re-run with --yes to apply …`; 18.0.0 still exits
+   `0` there, and from 18.1.0 it exits `1`.
 
 Each step's measured output, from a walk of a 17.7.0 app to 18.0.0, is in
 [the 18.0.0 upgrade checklist, step 2](/docs/releases/v18/18-0#2-upgrade-the-database).
