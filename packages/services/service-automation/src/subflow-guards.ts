@@ -20,6 +20,7 @@ import { describeTurnedOffPackagedItem } from '@objectstack/types';
 import type { AutomationEngine } from './engine.js';
 import { subflowNoticeTrap, transitiveSubflowCallers } from './subflow-notice-guard.js';
 import { regionSuspendingCall, subflowCalls } from './subflow-region-guard.js';
+import { branchSuspendingCall } from './subflow-branch-guard.js';
 import { subflowRetriedCallout } from './subflow-retry-guard.js';
 
 /**
@@ -46,6 +47,7 @@ export interface SubflowGuardsHost {
     readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
     readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
+    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly packagedSubflowCallers: AutomationEngine['packagedSubflowCallers'];
     readonly deactivateFlowTrigger: AutomationEngine['deactivateFlowTrigger'];
@@ -249,12 +251,13 @@ export function describeDisabledSubflows(
 }
 
 /** The body of {@link AutomationEngine.rejudgeSubflowCallers}; that method's docblock is its contract. */
-export function rejudgeSubflowCallers(this: Pick<SubflowGuardsHost, 'boundFlowTriggers' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'flows' | 'subflowTargets' | 'packagedSubflowCallers' | 'disabledPackagedSubflows' | 'deactivateFlowTrigger' | 'activateFlowTrigger' | 'flowCallKey'>, subflow: string): void {
+export function rejudgeSubflowCallers(this: Pick<SubflowGuardsHost, 'boundFlowTriggers' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'flows' | 'subflowTargets' | 'packagedSubflowCallers' | 'disabledPackagedSubflows' | 'deactivateFlowTrigger' | 'activateFlowTrigger' | 'flowCallKey'>, subflow: string): void {
     if (
         this.boundFlowTriggers.size === 0 &&
         this.subflowDeclinedFlows.size === 0 &&
         this.subflowNoticeDeclinedFlows.size === 0 &&
         this.subflowRegionDeclinedFlows.size === 0 &&
+        this.subflowBranchDeclinedFlows.size === 0 &&
         this.subflowRetryDeclinedFlows.size === 0
     ) return;
     const reoffered = new Set<string>();
@@ -270,15 +273,18 @@ export function rejudgeSubflowCallers(this: Pick<SubflowGuardsHost, 'boundFlowTr
     // [#28840] The save-notice half reads the child's own calls, so every
     // caller whose calls reach `subflow` can move, packaged or not.
     // [#28897] So does the region half, which reads the same children.
+    // [#38876] So does the branch half.
     // The subflow-retry half reads the same children through the same calls.
     for (const caller of transitiveSubflowCallers(this.flows, this.subflowTargets, subflow)) {
         if (reoffered.has(caller)) continue;
         const settled = this.boundFlowTriggers.has(caller)
             ? subflowNoticeTrap(this.flows, caller, this.flowCallKey) === undefined
                 && regionSuspendingCall(this.flows, caller, this.flowCallKey) === undefined
+                && branchSuspendingCall(this.flows, caller, this.flowCallKey) === undefined
                 && subflowRetriedCallout(this.flows, caller, this.flowCallKey) === undefined
             : !this.subflowNoticeDeclinedFlows.has(caller)
                 && !this.subflowRegionDeclinedFlows.has(caller)
+                && !this.subflowBranchDeclinedFlows.has(caller)
                 && !this.subflowRetryDeclinedFlows.has(caller);
         if (settled) continue;
         this.deactivateFlowTrigger(caller);

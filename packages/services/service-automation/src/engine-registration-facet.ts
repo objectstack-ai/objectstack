@@ -104,6 +104,7 @@ export interface RegistrationHost {
     readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
     readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
+    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly unknownNodeTypes: AutomationEngine['unknownNodeTypes'];
     readonly userGrantsResolver: AutomationEngine['userGrantsResolver'];
@@ -323,7 +324,7 @@ export class RegistrationFacet {
         if (key !== undefined) this.withdrawFlowKey(key);
     }
 
-    static withdrawFlowKey(this: Pick<RegistrationHost, 'deactivateFlowTrigger' | 'flowRefusals' | 'flowSlots' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'logger' | 'moveFlowRecords' | 'policyDisabledFlows' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowRetryDeclinedFlows'>, name: string): void {
+    static withdrawFlowKey(this: Pick<RegistrationHost, 'deactivateFlowTrigger' | 'flowRefusals' | 'flowSlots' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'logger' | 'moveFlowRecords' | 'policyDisabledFlows' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows'>, name: string): void {
         this.sharedSlotTriggerWarned.delete(name);
         // The body lives in ./flow-definitions.ts (#25222).
         const host: ThisParameterType<typeof withdrawFlow> = {
@@ -335,6 +336,7 @@ export class RegistrationFacet {
             subflowDeclinedFlows: this.subflowDeclinedFlows,
             subflowNoticeDeclinedFlows: this.subflowNoticeDeclinedFlows,
             subflowRegionDeclinedFlows: this.subflowRegionDeclinedFlows,
+            subflowBranchDeclinedFlows: this.subflowBranchDeclinedFlows,
             subflowRetryDeclinedFlows: this.subflowRetryDeclinedFlows,
             flowRefusals: this.flowRefusals,
             logger: this.logger,
