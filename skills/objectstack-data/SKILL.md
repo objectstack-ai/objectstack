@@ -59,12 +59,10 @@ definition as code.
 
 ## Where to go
 
-Open the file for your task first.
-
 | Authoring | Open first |
 |:--|:--|
 | An object's other keys, a starter object, field groups, `protection`, an extension | [examples-objects.md](./references/examples-objects.md) |
-| A field's type and config, a default, changing a field that has data | [Field Types](./rules/field-types.md) |
+| A field's type and config, a default, exchange rates (`sys_exchange_rate`), units of measure (`unitConfig`), changing a field that has data | [Field Types](./rules/field-types.md) |
 | Names; labels in the request's language | [Naming](./rules/naming.md) |
 | `lookup` or `master_detail`, junctions, delete behaviour, roll-ups, line items | [Relationships](./rules/relationships.md) |
 | Validation rules, state machines, uniqueness, conditional field rules | [Validation](./rules/validation.md) |

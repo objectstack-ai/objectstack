@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Two durable pauses on concurrent branches of one fan-out — refused at the
- * flow parse, so `objectstack validate`, the metadata save and publish, and
- * `registerFlow` all refuse it before any run (#38838).
+ * Two durable pauses on concurrent branches of one fan-out (#38838), and a
+ * branch that parks the run taken before its siblings (#38875) — refused at
+ * the flow parse, so `objectstack validate`, the metadata save and publish,
+ * and `registerFlow` all refuse them before any run.
  *
  * ## The limit
  *
@@ -58,15 +59,56 @@
  *  - a `fault` edge beside a success edge (the fault edge is taken only when
  *    the node fails, instead of its success edges).
  *
- * Accepted — leaves no orphan request, though not every branch runs:
+ * Not this rule's — never two pauses at once, but not every branch runs:
  *  - edge conditions on the fan-out node itself. They are evaluated one after
  *    another, never together, so two pauses never open; but when an earlier
- *    true branch pauses, a later true sibling never runs (measured) — a
- *    different defect from this one, not refused here;
+ *    true branch pauses, a later true sibling never runs (measured);
  *  - an `isDefault` edge beside an unconditional one. `traverseNext` takes the
  *    default edge, awaited, before the unconditional bucket (measured in
  *    review): one pause at most, and a pausing default edge unwinds the
  *    traversal before its unconditional sibling starts.
+ * Both are the sequential rule's, below.
+ *
+ * ## The sequential twin (#38875)
+ *
+ * `traverseNext` takes a node's out-edges in a fixed order within one
+ * traversal: its conditioned edges one after another, in declaration order —
+ * every one whose condition holds, except on a `decision` without
+ * `mode: 'inclusive'`, which takes only the first; then, when no condition
+ * held, its `isDefault` edges, one after another; then its unconditional
+ * edges, together. Each is awaited before the next. A pause unwinds that whole
+ * traversal, and a resumed run continues from the node that parked — never
+ * back at the node — so every edge the node would have taken after a branch
+ * that parks is silently never taken. No request is orphaned; a branch is
+ * lost. Refused: an edge whose branch reaches a pausing node (the same "any
+ * path" reading as above) when the same traversal would take another edge
+ * after it — one refusal per traversal, anchored at the first such edge,
+ * naming the edges it leaves untaken.
+ *
+ * Measured (`plugin-approvals`, real engine + approval service; the table is
+ * in the PR), with every condition `true`:
+ *  - lost, refused: two conditioned edges each to an approval; the first to an
+ *    approval and the second synchronous; the pause two hops down the first
+ *    branch; the same on a `decision` with `mode: 'inclusive'`; a conditioned
+ *    branch that pauses beside an unconditional sibling, whichever is declared
+ *    first, on any node, an exclusive `decision` included; an `isDefault`
+ *    branch that pauses beside an unconditional sibling, or before a later
+ *    `isDefault` edge; on a `decision` that declares `config.conditions`, a
+ *    run matching none of them: with no edge labelled `default`, every
+ *    `isDefault` edge is claimed whatever its label and taken in turn, so the
+ *    first that parks drops the rest (measured in patch round 1), and with no
+ *    claimant at all every out-edge is taken in this order;
+ *  - kept, accepted: the LAST conditioned branch pauses (the earlier ones have
+ *    run); an exclusive `decision` (one edge is taken); an `isDefault` edge
+ *    beside conditioned ones (it runs only when none held); a `fault` edge;
+ *    one `isDefault` edge, or the parking one claimed last.
+ * Conditions are judged as if they may all hold, as above: two conditioned
+ * edges whose conditions exclude each other are refused too, and the
+ * prescription names the `decision` that makes the choice explicit.
+ *
+ * The same boundaries hold: a `subflow` / `map` whose child pauses drops the
+ * later siblings at run time all the same (measured), and is not judged by
+ * type here; a plugin-registered pausing type is invisible to a parse.
  *
  * ## What "concurrent" and "reaches" mean here — mirrored from the engine
  *
@@ -224,18 +266,18 @@ function concurrentGroups(node: NodeView, outEdges: readonly EdgeView[]): Concur
 const named = (edge: EdgeView): string =>
   edge.id !== undefined ? `\`${edge.id}\` (\`${edge.source}\` → \`${edge.target}\`)` : `\`${edge.source}\` → \`${edge.target}\``;
 
-/**
- * Every fan-out of `flow`'s top-level graph whose concurrent edges lead two or
- * more branches to a node whose type is in `pauseCapableTypes`, one refusal per
- * fan-out group, anchored at the second such branch's edge.
- */
-export function concurrentPauseRefusals(
-  flow: { nodes?: unknown; edges?: unknown },
-  pauseCapableTypes: readonly string[],
-): ConcurrentPauseRefusal[] {
-  const out: ConcurrentPauseRefusal[] = [];
+/** The top-level graph as the rules read it: nodes by id, out-edges by source, and the pause walk. */
+interface PauseGraph {
+  readonly nodes: readonly NodeView[];
+  readonly outEdges: ReadonlyMap<string, EdgeView[]>;
+  /** The pausing nodes a branch entered at `target` may reach, each walk stopping at its first. */
+  readonly pausesFrom: (target: string) => NodeView[];
+}
+
+/** `flow`'s top-level graph, or `undefined` when no node of `pauseCapableTypes` is in it (nothing to judge). */
+function pauseGraph(flow: { nodes?: unknown; edges?: unknown }, pauseCapableTypes: readonly string[]): PauseGraph | undefined {
   const nodes = (Array.isArray(flow.nodes) ? flow.nodes : []).map(nodeView).filter((n) => n !== undefined);
-  if (!nodes.some((n) => pauseCapableTypes.includes(n.type))) return out;
+  if (!nodes.some((n) => pauseCapableTypes.includes(n.type))) return undefined;
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
   const outEdges = new Map<string, EdgeView[]>();
   (Array.isArray(flow.edges) ? flow.edges : []).forEach((raw, index) => {
@@ -246,7 +288,6 @@ export function concurrentPauseRefusals(
     else outEdges.set(edge.source, [edge]);
   });
 
-  /** The pausing nodes a branch entered at `target` may reach, each walk stopping at its first. */
   const pausesFrom = (target: string): NodeView[] => {
     const found: NodeView[] = [];
     const seen = new Set<string>();
@@ -265,6 +306,22 @@ export function concurrentPauseRefusals(
     }
     return found;
   };
+  return { nodes, outEdges, pausesFrom };
+}
+
+/**
+ * Every fan-out of `flow`'s top-level graph whose concurrent edges lead two or
+ * more branches to a node whose type is in `pauseCapableTypes`, one refusal per
+ * fan-out group, anchored at the second such branch's edge.
+ */
+export function concurrentPauseRefusals(
+  flow: { nodes?: unknown; edges?: unknown },
+  pauseCapableTypes: readonly string[],
+): ConcurrentPauseRefusal[] {
+  const out: ConcurrentPauseRefusal[] = [];
+  const graph = pauseGraph(flow, pauseCapableTypes);
+  if (!graph) return out;
+  const { nodes, outEdges, pausesFrom } = graph;
 
   for (const node of nodes) {
     for (const { edges: group, unclaimedDefault } of concurrentGroups(node, outEdges.get(node.id) ?? [])) {
@@ -308,6 +365,122 @@ export function concurrentPauseRefusals(
           + 'branch does not exempt it, because the flow cannot be checked for which conditions may hold '
           + 'together; and a `parallel` region is no way out either, because a region body cannot pause.',
       });
+    }
+  }
+  return out;
+}
+
+/**
+ * The out-edge sets of `node` that one traversal may take, as `traverseNext`
+ * narrows them: every non-fault out-edge of a node that does not pick a branch
+ * by label; for one that does, the edges carrying each label, plus — for a
+ * `decision` that declares `config.conditions`, on a run matching none of them
+ * (unreachable when one is the literal `true`) — what claims its `default`
+ * pick: the edges labelled `default` (a label pass already), else EVERY
+ * `isDefault` out-edge whatever its label (`traverseNext`'s own fallback
+ * claim), else nothing, and then the whole set. The same reading
+ * {@link concurrentGroups} takes, over every edge rather than the
+ * unconditional ones alone.
+ */
+function traversalPasses(node: NodeView, outEdges: readonly EdgeView[]): EdgeView[][] {
+  const taken = outEdges.filter((e) => e.type !== 'fault');
+  if (!picksBranchByLabel(node)) return [taken];
+  const byLabel = new Map<string | undefined, EdgeView[]>();
+  for (const edge of taken) {
+    const pass = byLabel.get(edge.label);
+    if (pass) pass.push(edge);
+    else byLabel.set(edge.label, [edge]);
+  }
+  const passes = [...byLabel.values()];
+  if (decisionDefaultUnclaimed(node, outEdges)) passes.push(taken);
+  else if (
+    node.type === 'decision'
+    && !hasLiteralTrueCondition(node)
+    && !taken.some((e) => e.label === FLOW_DECISION_DEFAULT_BRANCH_LABEL)
+  ) {
+    // No edge is labelled `default`, so the no-match pick claims every `isDefault` edge, and awaits them in turn.
+    passes.push(taken.filter((e) => e.isDefault === true));
+  }
+  return passes;
+}
+
+/** True for a `decision` that takes only the first out-edge whose condition holds (no `mode: 'inclusive'`). */
+function takesFirstConditionOnly(node: NodeView): boolean {
+  return node.type === 'decision' && (node.config as { mode?: unknown } | undefined)?.mode !== 'inclusive';
+}
+
+/**
+ * Each edge of one pass that the engine AWAITS before others of the same pass,
+ * with the edges that run only after it is done: a conditioned edge before the
+ * later conditioned ones (not on a first-match `decision`, which takes one)
+ * and before every unconditional edge; an `isDefault` edge before the later
+ * default edges and every unconditional edge. Conditioned and default edges
+ * never run in one pass together — a default edge runs only when no condition
+ * held — and the unconditional edges run last, together.
+ */
+function awaitedBefore(node: NodeView, pass: readonly EdgeView[]): Array<{ edge: EdgeView; after: EdgeView[] }> {
+  const conditioned = pass.filter((e) => Boolean(e.condition));
+  const defaults = pass.filter((e) => !e.condition && e.isDefault === true);
+  const unconditional = pass.filter((e) => !e.condition && e.isDefault !== true);
+  const firstOnly = takesFirstConditionOnly(node);
+  return [
+    ...conditioned.map((edge, i) => ({ edge, after: [...(firstOnly ? [] : conditioned.slice(i + 1)), ...unconditional] })),
+    ...defaults.map((edge, i) => ({ edge, after: [...defaults.slice(i + 1), ...unconditional] })),
+  ];
+}
+
+/**
+ * Every node of `flow`'s top-level graph that takes an out-edge reaching a
+ * node whose type is in `pauseCapableTypes` BEFORE other out-edges of the same
+ * traversal, which then never run (#38875). One refusal per traversal pass,
+ * anchored at the first such edge, naming the edges it leaves untaken.
+ */
+export function sequentialPauseRefusals(
+  flow: { nodes?: unknown; edges?: unknown },
+  pauseCapableTypes: readonly string[],
+): ConcurrentPauseRefusal[] {
+  const out: ConcurrentPauseRefusal[] = [];
+  const graph = pauseGraph(flow, pauseCapableTypes);
+  if (!graph) return out;
+  const { nodes, outEdges, pausesFrom } = graph;
+
+  for (const node of nodes) {
+    const anchored = new Set<number>();
+    for (const pass of traversalPasses(node, outEdges.get(node.id) ?? [])) {
+      for (const { edge, after } of awaitedBefore(node, pass)) {
+        if (after.length === 0) continue;
+        const pauses = pausesFrom(edge.target);
+        if (pauses.length === 0) continue;
+        // The first pausing edge of the pass leaves every edge after it untaken; one refusal says so.
+        if (anchored.has(edge.index)) break;
+        anchored.add(edge.index);
+        const inclusive = node.type === 'decision' && !takesFirstConditionOnly(node);
+        out.push({
+          path: ['edges', edge.index],
+          message:
+            `Node \`${node.id}\` takes edge ${named(edge)} before ${after.map(named).join(', ')}, and that edge's `
+            + `branch reaches ${pauses.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}, a node that parks the `
+            + 'run. The engine takes a node\'s conditioned out-edges one after another in the order they are '
+            + 'declared, then its `isDefault` edge when no condition held, then its unconditional edges together; '
+            + `when the run parks inside an earlier branch it later resumes from the node it parked at, never back at `
+            + `\`${node.id}\`, so the edges after that branch are never taken and nothing reports it. Make the `
+            + 'branch that parks the last one the node takes (declare its edge after its conditioned siblings, with '
+            + 'no unconditional sibling beside it), or chain the steps onto one branch so the work after the pause '
+            + 'runs on resume; '
+            + (inclusive
+              ? "where only one of the branches should run, delete `mode: 'inclusive'`, so the decision takes only "
+                + 'the first edge whose condition holds. '
+              : node.type === 'decision'
+                ? 'where a sibling is the otherwise-branch, mark it `isDefault: true` instead of leaving it '
+                  + 'unconditional, and keep one `isDefault` edge per node — this `decision` already takes only the '
+                  + 'first edge whose condition holds. '
+                : 'where only one of the branches should run, route them through a `decision`, which takes only the '
+                  + 'first edge whose condition holds. ')
+            + 'A `condition` on the edges does not exempt them, because the flow cannot be checked for which '
+            + 'conditions may hold together.',
+        });
+        break;
+      }
     }
   }
   return out;

@@ -940,7 +940,25 @@ export const CEILINGS = new Map([
   // this tree) -> 2669 tokens; the row follows the measurement down, inside the 2670 that ruling
   // record 7168461386 authorises and ruling record 7176941587 keeps.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10676 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2669],
+  // 2669 -> 2696 (the `save_notice` row's translation key, and the gate that judges a grant made
+  // from a flow): RAISED. Raise path: the standing ruling 「A:先削重复,余额按实测提高」 (ruling
+  // record 6513306068, letter B). The `save_notice` row of `#### Data Operations` gains
+  // `flows.{flow}.notices.{node_id}.message`, read in the saver's locale; the identity-elevation
+  // bullet of `### Failure routing & runAs` gains the delegated-administration gate, the user it
+  // judges and `granted_by`, and sends only a position or a permission set to a `runAs: 'user'`
+  // flow. PAID DOWN FIRST, each cut keeping its other home: the pointer sentence under `### Flow
+  // Node Types` (the routing table's first row names control-flow nodes and the same file), the
+  // `notify` section's "TypeScript: the same literal" aside (§ Flows: "a JSON block is that
+  // literal"), and "create/update" said twice in the `save_notice` row. NOT a cut: the routing
+  // table's "Routing a new record to a queue or a person" row, the entry's one task-keyed route
+  // to § Assignment rules of `references/examples-flows.md`; and the state-introspection route
+  // stays for the reason the block above gives. Arithmetic in priced bytes (stamp line
+  // excluded), against `main`'s 10676 (headroom 0): the row +72 and the bullet +187, the cuts
+  // -107 and -45, net +107 -> 10783 -> 2696 tokens. The row moves +27, the measured remainder,
+  // pinned AT the measurement. The entry is over the 2670 of ruling record 7168461386 by this
+  // raise and by no more than it.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10783 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2696],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -1036,7 +1054,18 @@ export const CEILINGS = new Map([
   // `readonly: true` binds, which that section now carries. 8983 -> 8923 bytes (8956 ->
   // 8896 priced), -60, -> 2224 tokens, pinned AT the measurement.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8896 / 4)
-  ['skills/objectstack-data/SKILL.md', 2224],
+  // 2224 -> 2233 (#38939): the routing table's Field Types row names what the platform ships
+  // for money and units, exchange rates (`sys_exchange_rate`) and units of measure
+  // (`unitConfig`), so a request to build a rate object or a free-text unit field is sent to
+  // `rules/field-types.md`, where both are taught (+71 bytes). PAID DOWN FIRST, in the same
+  // section: the table's lead sentence ("Open the file for your task first."), which the
+  // table's own `Open first` column header restates (-36 bytes). 8923 -> 8958 bytes (8896 ->
+  // 8931 priced), +35, -> 2233 tokens, zero headroom, the row moves +9, the measured
+  // remainder, pinned AT the measurement; the entry stays inside the 9 KB budget its row above
+  // pinned. Raise path: ruling record 6513306068, letter B; the standing ruling (2026-10-27,
+  // verbatim and untranslated): 「A:先削重复,余额按实测提高」.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8931 / 4)
+  ['skills/objectstack-data/SKILL.md', 2233],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -1637,7 +1666,23 @@ export const CEILINGS = new Map([
   // while the change was open (its row 3541 -> 3540); the same two sections arrive on top of it,
   // 2639 bytes as before. 14160 -> 16799 bytes -> 4200 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(16799 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4200],
+  // 4200 -> 4566 (#38939): § Currency names the platform's rate table (`sys_exchange_rate`,
+  // kept in Setup; never an app rate object or a conversion hook) and the refusal of a foreign
+  // amount with no rate (`ERR_EXCHANGE_RATE_MISSING`); a new § Unit of measure teaches
+  // `unitConfig` in its three shapes (`'code'` on a `text` field; `'fixed'` with `unit` and
+  // `'record'` with `unitField` on a `number` field) in one checked example, the stored code
+  // (exact uppercase; standard UN/ECE Rec 20 codes, `H87` and `KGM` named; an organization's
+  // own in `sys_unit`), the two write refusals, `unitDimension` and the free-text conversion
+  // run; the `text` and `number` rows point at it. +1560 bytes. PAID DOWN FIRST by two
+  // same-file restatement cuts, 97 bytes (45 + 52): the `secret` parenthetical under `##
+  // Choosing a type` (home: the `secret` row, which says encrypted at rest and names ADR-0100)
+  // and the parenthetical under `## Changing a field that has data` that repeated the entry's
+  // trap 1, which the same line already points at. `wc -c` = 18262 bytes (+1463) ->
+  // ceil(18262 / 4) = 4566 tokens, zero headroom, ceiling +366, the measured remainder, pinned
+  // AT the measurement. Raise path: ruling record 6513306068, letter B; the standing ruling
+  // (2026-10-27, verbatim and untranslated): 「A:先削重复,余额按实测提高」.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18262 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4566],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
@@ -2976,7 +3021,25 @@ export const CEILINGS = new Map([
   // package serves the door. 4622 -> 4921 bytes, less the 20-byte stamp line:
   // 1151 -> 1226 (+75), the measured remainder only, still zero headroom.
   //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 20) / 4) == ceil(4901 / 4)
-  ['skills/objectstack-mcp-build/SKILL.md', 1226],
+  // Raised once more for the rename repair: a save repaired under a new
+  // `name` leaves the old-name draft, which blocks the package's publish, so
+  // the agent discards it or says it remains, and the hand-over reports each
+  // draft as the closing `list_drafts` judges it, never as a save's reply did.
+  // One sentence in the § 4 refusals row (+150 bytes) and the § 5 report
+  // bullet rewritten (+85). Raise path the standing ruling
+  // 「A:先削重复,余额按实测提高」 (ruling record 6513306068, letter B). PAID
+  // DOWN FIRST, each a restatement: "the whole item" in that row (§ 2 already
+  // says save the whole item, -15); the `list_drafts` bullet's gloss of its
+  // reply and `delete_metadata_draft`'s scope (the tools' own descriptions,
+  // which the file names the authority, -122); the `verdict: null` row's "do
+  // not call it publishable" (the new § 5 bullet says publishable only where
+  // the verdict says so, -32); the `review` bullet's "Console routes where a
+  // person reviews and publishes" (the opening paragraph, -53). Net +13:
+  // 4929 -> 4942 bytes, less the 27-byte stamp line:
+  //   ceil(($(wc -c < skills/objectstack-mcp-build/SKILL.md) - 27) / 4) == ceil(4915 / 4)
+  // = 1229 (+3), the measured remainder only. Pinned AT the measurement, zero
+  // headroom; no other row moves.
+  ['skills/objectstack-mcp-build/SKILL.md', 1229],
 
   // ── the objectstack-project skill joins the catalog ──
   // A new published process skill: how a change moves through a metadata-app
