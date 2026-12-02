@@ -205,7 +205,14 @@ export const SysEmail = ObjectSchema.create({
 
     // ── Delivery state ───────────────────────────────────────────
     status: Field.select(
-      ['queued', 'sent', { label: 'failed', value: 'failed', color: 'red' }],
+      [
+        'queued',
+        'sent',
+        // A log-only transport recorded the message and delivered nothing
+        // (`EmailDeliveryStatus` 'logged'): terminal, and never read as sent.
+        { label: 'logged (not delivered)', value: 'logged', color: 'yellow' },
+        { label: 'failed', value: 'failed', color: 'red' },
+      ],
       {
         label: 'Status',
         required: true,

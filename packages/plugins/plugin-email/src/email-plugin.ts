@@ -383,6 +383,7 @@ function sumSweepResults(a: OutboxSweepResult, b: OutboxSweepResult): OutboxSwee
     scanned: a.scanned + b.scanned,
     requeued: a.requeued + b.requeued,
     sent: a.sent + b.sent,
+    logged: a.logged + b.logged,
     failed: a.failed + b.failed,
     skipped: a.skipped + b.skipped,
     truncated: a.truncated || b.truncated,
@@ -1257,9 +1258,10 @@ export class EmailServicePlugin implements Plugin {
               );
               return;
             }
-            // Already delivered — a duplicate delivery (lease expiry, a
-            // second worker) must not send the mail twice.
-            if (row.status === 'sent' || row.message_id) return;
+            // Already delivered (or, under a log-only transport, already
+            // logged) — a duplicate delivery (lease expiry, a second worker)
+            // must not send the mail twice.
+            if (row.status === 'sent' || row.status === 'logged' || row.message_id) return;
 
             // maxAttempts: 1 — the QUEUE owns retrying. Letting the row loop
             // retry underneath it would multiply the two budgets together.

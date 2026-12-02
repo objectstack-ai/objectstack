@@ -138,6 +138,17 @@ export interface TransportSendResult {
   messageId: string;
   /** Optional raw response from the underlying provider. */
   response?: string;
+  /**
+   * What the transport did with the message, when that was not a delivery.
+   *
+   * `'logged'`: the transport only recorded the message (a log-only /
+   * dry-run transport such as plugin-email's `LogTransport`) and nothing left
+   * the process. The service then finalizes the mail log row as `logged`
+   * instead of `sent`, so the log never reads as delivered. Absent: the
+   * transport handed the message to a real mail system, and the row reads
+   * `sent`. Free-form `response` text is never read for this.
+   */
+  outcome?: 'logged';
 }
 
 /**
@@ -153,9 +164,17 @@ export interface IEmailTransport {
 }
 
 /**
- * Lifecycle status surfaced to callers.
+ * Lifecycle status surfaced to callers, and stored as `sys_email.status` /
+ * `sys_identity_email.status`.
+ *
+ * - `queued` — accepted, no delivery attempt finished yet.
+ * - `sent` — a transport handed the message to a real mail system.
+ * - `logged` — terminal, NOT a delivery: the active transport only recorded
+ *   the message (`TransportSendResult.outcome: 'logged'`) and no mail left the
+ *   process. It is neither a failure to retry nor a send to count as sent.
+ * - `failed` — every attempt failed, or the message was refused; `error` says why.
  */
-export type EmailDeliveryStatus = 'queued' | 'sent' | 'failed';
+export type EmailDeliveryStatus = 'queued' | 'sent' | 'logged' | 'failed';
 
 /**
  * Outcome of IEmailService.send().
@@ -164,7 +183,7 @@ export interface SendEmailResult {
   /** Always set; matches sys_email.id when persistence is enabled. */
   id: string;
   status: EmailDeliveryStatus;
-  /** Set when status='sent'. */
+  /** Set when status is `'sent'` or `'logged'` (a log-only transport's synthetic id). */
   messageId?: string;
   /** Set when status='failed'. */
   error?: string;
