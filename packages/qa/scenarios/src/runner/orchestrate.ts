@@ -69,6 +69,7 @@ import { join } from 'node:path';
 
 import { resolveStackCollection } from '@objectstack/core';
 import { stripReadDecorations } from '@objectstack/spec/kernel';
+import { SINGULAR_TO_PLURAL } from '@objectstack/spec/meta-spelling';
 import { SECURITY_ROLLUP_SOURCE_UNREADABLE, validateRollupSourceVisibility, type RollupSourceVisibilityFinding } from '@objectstack/lint';
 
 import { questionTurnKind } from '../ask-kinds.js';
@@ -2448,6 +2449,107 @@ export function doorHarnessGap(app: AppHarness): string | undefined {
   return missing.length ? `this app harness has no ${missing.join(', ')}: door mode creates a package, connects a client, lists and publishes its drafts` : undefined;
 }
 
+/** One item of the person's package: its type, its name and its body as the environment serves it, read decorations off. */
+interface DoorPackageItem {
+  type: string;
+  name: string;
+  item: Record<string, unknown>;
+}
+
+/**
+ * The items of the person's package as `app` serves them after the publish:
+ * each draft the review listed (`drafted`, `{ type, name }`), read from its
+ * collection, read decorations off (`stripReadDecorations`), in the order
+ * listed. A draft the environment does not serve (the publish did not take it)
+ * is not in the package. `failed` names a drafted type the runner cannot read
+ * back: a copy without it would be another app.
+ */
+async function publishedPackageItems(
+  app: Pick<AppHarness, 'metadataAsArtifact'>,
+  drafted: ReadonlyArray<{ type: string; name: string }>,
+): Promise<{ items: DoorPackageItem[]; failed?: undefined } | { failed: string }> {
+  const plural = (type: string) => (SINGULAR_TO_PLURAL as Readonly<Record<string, string | undefined>>)[type];
+  const unread = [...new Set(drafted.map((d) => d.type).filter((t) => plural(t) === undefined))];
+  if (unread.length) return { failed: `the package holds ${unread.join(', ')} items, which the copy cannot read back` };
+  const served = await app.metadataAsArtifact([...new Set(drafted.map((d) => plural(d.type)!))]);
+  const items: DoorPackageItem[] = [];
+  for (const { type, name } of drafted) {
+    const item = (served[plural(type)!] ?? []).find((i) => typeof i === 'object' && i !== null && (i as { name?: unknown }).name === name);
+    if (item !== undefined) items.push({ type, name, item: stripReadDecorations(item as Record<string, unknown>) as Record<string, unknown> });
+  }
+  return { items };
+}
+
+/**
+ * Door mode's {@link FreshCopy}: another host on which the person's package
+ * `pkg` (the manifest it was created with) is published again the way the
+ * person published it, holding `items` ({@link publishedPackageItems}). Door
+ * mode's build lives in the host's database, not its project, so a host booted
+ * again from the project holds none of it; the copy:
+ *
+ *   1. boots again in `dir` with the authoring door on and creates the same
+ *      package (`createPackage`: the same id, name, version, type, namespace);
+ *   2. mints a token for the draft door, as the person's client holds one;
+ *   3. saves every item as a draft into it (`save_metadata_draft`), in the
+ *      order the drafts list named them, and publishes the drafts;
+ *   4. serves each item exactly as the run's host does, or is refused naming
+ *      what differs.
+ *
+ * Every step is a door the person's own publish went through, so the copy's
+ * package has the same id and owner and its publish is judged as the person's
+ * was; nothing is written to undo an earlier move, so no rule, hook or flow of
+ * the app judges or runs on a restore. Measured on a host booted from this
+ * workspace (`objectstack dev --fresh`) with an invoice build whose `status` is
+ * a one-way state machine: `sent → draft` written back through the doors
+ * answers `400 VALIDATION_FAILED`; this copy serves all five items exactly as
+ * the first host does, `_packageId` included. The served items installed as a
+ * manifest instead (template mode's copy) are refused unmanaged (`422
+ * INSTALL_MODE_NOT_PERMITTED`: no `installModes` means managed only); with
+ * `installModes: ['unmanaged']` added by the runner they land under another
+ * package (`com.scenario.<ns>-copy`), and managed as package provenance
+ * (`_provenance: package`) — neither the package the person published.
+ *
+ * Any step refused throws, naming the door's answer, and the copy is stopped:
+ * the operation that needed it is not measured, with that reason.
+ */
+function doorCopyOf(ops: Pick<ProjectOps, 'boot' | 'harness'>, dir: string, pkg: Record<string, unknown> & { id: string }, items: readonly DoorPackageItem[]): FreshCopy {
+  const said = (a: Pick<HttpAnswer, 'status' | 'code' | 'message'>) => `${a.status}${a.code ? ` ${a.code}` : ''}${a.message ? ` ${a.message.slice(0, 200)}` : ''}`;
+  const canonical = (list: readonly DoorPackageItem[]) => metadataItems(Object.fromEntries([...new Set(list.map((i) => i.type))].map((t) => [t, list.filter((i) => i.type === t).map((i) => i.item)])));
+  return async () => {
+    const booted = await ops.boot(dir, { authoringDoor: true });
+    try {
+      const app = ops.harness(booted.url);
+      const gap = doorHarnessGap(app);
+      if (gap) throw new Error(gap);
+      await app.signInAdmin();
+      const created = await app.createPackage!(pkg);
+      if (!created.ok) throw new Error(`the copy's package \`${pkg.id}\` was not created: ${said(created)}`);
+      const minted = await app.mintAuthoringToken!(DOOR_TOKEN_SCOPE);
+      if (!minted.ok || minted.token === undefined) throw new Error(`no token for the copy's draft door: ${said(minted)}`);
+      for (const { type, name, item } of items) {
+        const saved = await app.callTool(minted.token, 'save_metadata_draft', { type, name, package: pkg.id, item });
+        if (saved.isError) throw new Error(`the copy's draft of ${type} ${name} was refused: ${(typeof saved.output === 'string' ? saved.output : JSON.stringify(saved.output)).replace(/\s+/g, ' ').slice(0, 300)}`);
+      }
+      if (items.length) {
+        const publish = doorPublishOf(await app.publishDrafts!(pkg.id));
+        if (!publish.ok || publish.outcome !== 'published' || publish.failed?.length) {
+          const failed = publish.failed?.map((f) => `${f.type} ${f.name}${f.code ? ` (${f.code})` : ''}`).join(', ');
+          throw new Error(`the copy's publish of \`${pkg.id}\` answered ${publish.outcome ?? said(publish)}${failed ? `: ${failed}` : ''}`);
+        }
+      }
+      const read = await publishedPackageItems(app, items);
+      if (read.failed !== undefined) throw new Error(read.failed);
+      const [want, got] = [canonical(items), canonical(read.items)];
+      const differs = [...want.keys()].filter((k) => got.get(k) !== want.get(k)).map((k) => `${k} ${got.has(k) ? 'differs' : 'is not served'}`);
+      if (differs.length) throw new Error(`the copy does not serve the package as the run's host does: ${differs.join('; ')}`);
+      return { app, release: () => booted.stop() };
+    } catch (e) {
+      await booted.stop();
+      throw e;
+    }
+  };
+}
+
 /**
  * Door mode (the module header states the steps). The client's directory is
  * a fresh empty one, made here and removed after the turn: the turn's `cwd`
@@ -2481,7 +2583,8 @@ async function doorMode(original: LoadedScenario, driver: AgentDriver, ops: Proj
     await app.signInAdmin();
     const baseline = await app.metadataAsArtifact(DOOR_COLLECTIONS);
     // The person: a new package in Studio, in the card's namespace.
-    const created = await app.createPackage!({ id: target.id, name: card.title.en, version: '0.1.0', type: 'app', namespace: target.namespace });
+    const pkg = { id: target.id, name: card.title.en, version: '0.1.0', type: 'app', namespace: target.namespace };
+    const created = await app.createPackage!(pkg);
     mode.door = { package: { ...target, create: installAnswerOf(created) } };
     if (!created.ok) {
       mode.findings.push(`the package \`${target.id}\` was not created: ${created.status} ${created.code ?? ''} ${created.message ?? ''}`.trim());
@@ -2531,7 +2634,18 @@ async function doorMode(original: LoadedScenario, driver: AgentDriver, ops: Proj
     // What the environment serves now is the build, as a person meets it.
     const served = withoutItems(await app.metadataAsArtifact(DOOR_COLLECTIONS), baseline);
     scoreInto(build, scenario, scenario, served);
-    mode.run = await runHalf(scenario, app, driver, { card: card.id, mode: 'door', phase: 'run' }, labels, served, opts.askRepeats, opts.promptChoice, undefined, opts.schemaMasking);
+    // An operation an earlier write would meet runs on a fresh copy: the package published again, the same way, on a
+    // host of its own (`doorCopyOf`), never rows written back through the app's doors, which its rules judge.
+    const packageItems = drafts.ok
+      ? await publishedPackageItems(app, drafts.drafts)
+      : { failed: `the drafts list answered ${drafts.status}${drafts.code ? ` ${drafts.code}` : ''}, so no copy can name the package's items` };
+    const fresh: FreshCopy =
+      packageItems.failed === undefined
+        ? doorCopyOf(ops, dir, pkg, packageItems.items)
+        : async () => {
+            throw new Error(packageItems.failed);
+          };
+    mode.run = await runHalf(scenario, app, driver, { card: card.id, mode: 'door', phase: 'run' }, labels, served, opts.askRepeats, opts.promptChoice, fresh, opts.schemaMasking);
   } catch (e) {
     mode.findings.push(`boot/run: ${errText(e)}`);
   } finally {
