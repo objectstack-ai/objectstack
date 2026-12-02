@@ -28,10 +28,11 @@ export const salesUser = definePermissionSet({
   field (use `viewAllFields`). Fields: § Field visibility.
 - `allowDelete` removes only rows the caller created (`owner_only_deletes`); an `edit`
   share never widens it. `{ allowRead: true, allowDelete: true, writeScope: 'org' }` (or
-  `modifyAllRecords: true`) does, only on a `private` or `public_read` object with
-  `ownership: 'user'`. ⚠️ On `public_read_write` neither does (403 on others' rows,
-  Modify All included); an authored `delete` row policy does, on any object:
+  `modifyAllRecords: true`) does, only on `private` / `public_read` with
+  `ownership: 'user'`. ⚠️ On `public_read_write` neither does (403, Modify All
+  included); an authored `delete` row policy does, on any object:
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
+  A `cascade` child is checked likewise (`controlled_by_parent`: `allowDelete` only).
 - **`isDefault: true` = the `everyone` baseline (ADR-0090 D5).** A published package
   declares **exactly one**, anchor-safe: `describeAnchorForbiddenBits(set, 'everyone')`
   (`@objectstack/spec/security`) returns `null`, else lint
@@ -214,8 +215,8 @@ and across sets the most permissive answer wins. Write only exceptions:
 
 - **Ordinary:** nothing.
 - **Position-dependent:** `fields` rows in the sets that differ. Hiding one field keeps the
-  object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ never leave
-  the object out of the set, which hides every department with it.
+  object's `allowRead` and adds `'department.budget': { readable: false }`; ⛔ leaving the
+  object out of the set hides every department.
 - **High-sensitivity** (salary, ID numbers): `requiredPermissions` on the
   field (§ Sensitive fields).
 

@@ -1982,7 +1982,16 @@ export const CEILINGS = new Map([
   // cards, verbatim: 「按实测抬上限」 (2026-12-02). 19607 -> 19793 bytes -> 4949 tokens, ceiling
   // +47, the measured remainder, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19793 / 4)
-  ['skills/objectstack-data/rules/security.md', 4949],
+  // 4949 -> 4959 (objectstack#38963, same PR): a scratch build that followed the new bullet
+  // (authored `delete` policy on a `public_read_write` parent) was still refused 403, measured
+  // on the cascade leg: each `cascade` child is authorized as the caller, so a child without
+  // `allowDelete`, or a `public_read_write` child without its own policy, refuses the parent's
+  // delete. One sentence says so. DELETED to pay for most of it: "on others' rows" and "a ...
+  // object" in the same bullet, and "never ... which ... with it" in the #38964 clause (same
+  // meaning, fewer words). Same ruling and choice as the two blocks above. 19793 -> 19834
+  // bytes -> 4959 tokens, ceiling +10, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19834 / 4)
+  ['skills/objectstack-data/rules/security.md', 4959],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
