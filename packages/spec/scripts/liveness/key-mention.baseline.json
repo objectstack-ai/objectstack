@@ -66,11 +66,6 @@
       "why": "A RENAMED key: ListView forwards `inlineEdit` to the grid node as `editable`, and ObjectGrid reads `schema.editable` (the cell editor, renderCellEditor, and the save/cancel column). The entry's ListView citation names `inlineEdit`. Surfaced when the citation moved from objectui into ui/ (#25712)."
     },
     {
-      "entry": "view/form.subforms",
-      "path": "ui/packages/plugin-form/src/MasterDetailForm.tsx",
-      "why": "A RENAMED key: ObjectForm hands `subforms` to MasterDetailForm as `details`, and this file reads `details` (`MasterDetailDetailConfig[]`, one panel per entry). The entry's ObjectForm citation names `subforms`. Surfaced when the citation moved from objectui into ui/ (#25712)."
-    },
-    {
       "entry": "translation/flows.screens",
       "path": "ui/packages/app-shell/src/views/ScreenView.tsx",
       "why": "Draws the screen FlowRunner already localized, so it names the overlaid field keys `label` / `placeholder` / `inlineHelpText`, never the bundle group `screens`; FlowRunner.tsx#localizeScreen, the entry's anchored citation, reads `screens`. Surfaced when the citation moved from objectui into ui/ (#25712)."

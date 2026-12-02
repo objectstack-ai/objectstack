@@ -453,17 +453,26 @@ describe('ObjectStackProtocolImplementation - Metadata Persistence', () => {
                 ).resolves.toMatchObject({ success: true });
             });
 
-            it('accepts a container-shape view payload (form only)', async () => {
+            it('[ADR-0159 D7] refuses a container-shape view payload holding a form only, at `form`; the same form saves as a `form` item', async () => {
+                const body = {
+                    type: 'tabbed',
+                    sections: [{ name: 'main', label: 'Main', fields: [{ field: 'first_name' }] }],
+                };
                 const formContainer = {
                     name: 'lead_form_only',
-                    form: {
-                        type: 'tabbed',
-                        data: { provider: 'object', object: 'lead' },
-                        sections: [{ name: 'main', label: 'Main', fields: [{ field: 'first_name' }] }],
-                    },
+                    form: { ...body, data: { provider: 'object', object: 'lead' } },
                 };
+                const err: any = await protocol
+                    .saveMetaItem({ type: 'view', name: 'lead_form_only', item: formContainer })
+                    .catch((e: unknown) => e);
+                expect({ code: err?.code, status: err?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+                const atForm = err.issues.find((i: any) => i.path === 'form');
+                expect(atForm, JSON.stringify(err.issues)).toBeDefined();
+                expect(atForm.message).toMatch(/^`view\.form` was removed in @objectstack\/spec 19\.0\.0 \(ADR-0159 D7\)/);
+
+                // Protocol 19: the form is its own item, named `OBJECT.KEY`.
                 await expect(
-                    protocol.saveMetaItem({ type: 'view', name: 'lead_form_only', item: formContainer })
+                    protocol.saveMetaItem({ type: 'form', name: 'lead.form', item: { name: 'lead.form', object: 'lead', ...body } })
                 ).resolves.toMatchObject({ success: true });
             });
 

@@ -5074,6 +5074,18 @@ const ar = {
       more_few: 'و{{count}} أخرى',
       more_many: 'و{{count}} أخرى',
       more_other: 'و{{count}} أخرى',
+      hintPublish: 'لم يُنشر شيء بعد. انشر مسودة هنا، أو راجع المسودات في App Studio.',
+      publish: 'نشر',
+      publishing: 'جارٍ النشر…',
+      publishAria: 'نشر المسودة {{name}}',
+      published: 'تم النشر',
+      publishConflict: 'تغيّرت بعد هذه الجولة، ولم تُنشر. راجعها في App Studio.',
+      publishInStudio: 'انشر هذه المسودة في App Studio.',
+      publishNeedsVerdict: 'لم يُقرأ أي حكم لهذه المسودة، لذا لا يمكن نشرها هنا.',
+      publishBlocked: 'أصلح المشكلات قبل النشر.',
+      publishRefusedCode: 'لم تُنشر ({{code}}): {{message}}',
+      publishRefused: 'لم تُنشر: {{message}}',
+      publishRefusedBare: 'لم تُنشر.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

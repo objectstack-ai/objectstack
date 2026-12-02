@@ -147,6 +147,10 @@ const walk = (schema: z.ZodType): z.ZodType => {
   // `FieldSchema.summaryOperations.filter`) is now the SAME object as the
   // recursive filter clause above rather than a copy of it. The fifth is no
   // longer a node of its own; nothing in the schemas changed.
+  // `@objectstack/spec` 19 then made it FOUR: the view container's `form` and
+  // `formViews` are tombstones (ADR-0159 D7: a form is a `form` item, never a
+  // member of a `view`), so the fourth, the form-field group under
+  // `ViewSchema.formViews`, is no longer reachable from the container.
   // Each sits inside a schema that carries a default anyway, so the exception
   // costs no extra rebuild. objectui#10872 batch 2 had ONE named exception,
   // `ElementDataSourceSchema` (the `element:number` arm's `dataSource`), whose

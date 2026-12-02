@@ -103,8 +103,22 @@ async function confirm(question: string): Promise<boolean> {
  *
  * ⛔ No write precedes the switch verdict: a held precheck writes no form row,
  * no pair and no marker; a database whose driver cannot roll back a
- * transaction is refused before the ceremony is asked. The marker is the
- * switch's record; no boot reads it in this release.
+ * transaction is refused before the ceremony is asked.
+ *
+ * The marker is the switch's record, and the served boot reads it: `os serve`
+ * refuses to start on a database without it and names this command
+ * (`FormTypeSwitchBootGuardPlugin`, `@objectstack/runtime`). A database a
+ * protocol-19 boot created from empty carries it from birth, so a new project
+ * never runs this command.
+ *
+ * ## A database with no `sys_metadata` table
+ *
+ * It stores no metadata row, so no form in any shape: there is no ceremony to
+ * run. Step 1 is skipped, the census of steps 2 and 3 is the empty one, and
+ * the marker is recorded verified with `applied_at` left unset, because this
+ * run moved nothing. Where the marker's own table is not there either, the
+ * run performs the DDL its boot held back before it writes the row: the one
+ * DDL this command ever performs, and only after the verdict.
  *
  * ## The refusal
  *
@@ -208,7 +222,9 @@ export default class MigrateProtocol extends Command {
         composeHostStack: true,
         composeAuthGatedSecurity: true,
         serveFlags: { dev: flags.dev === true, ...(flags.preset ? { preset: flags.preset } : {}) },
-        // The switch writes metadata rows and one `sys_migration` row, never DDL.
+        // The boot holds its DDL back: the switch writes metadata rows and one
+        // `sys_migration` row. Its only DDL is the flush below, after the
+        // verdict, on a database that has no table for that row yet.
         deferSchemaDdl: true,
         ...(apply ? {} : { readOnlyProbe: true }),
       });
@@ -369,7 +385,9 @@ export default class MigrateProtocol extends Command {
       passed: true,
       blocking: 0,
       advisory: 0,
-      applied: true,
+      // `applied_at` says the ceremony ran. With no `sys_metadata` table it
+      // was never asked: the row is the census's verdict alone.
+      applied: !noMetadataTable,
       details: { protocol: to, counts: after.precheck.counts, ceremony: ceremonyJson(result) },
     });
     if (typeof flagEngine.invalidateDataMigrationFlags === 'function') flagEngine.invalidateDataMigrationFlags();

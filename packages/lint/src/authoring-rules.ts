@@ -135,7 +135,6 @@ import { validateRecordPageHeader } from './validate-record-page-header.js';
 import { validateFieldConsumers } from './validate-field-consumers.js';
 import { validateSemanticRoles } from './validate-semantic-roles.js';
 import { validateFormLayout } from './validate-form-layout.js';
-import { validateInternalFormViews } from './validate-internal-form-views.js';
 import { validatePublicFormFileFields } from './validate-public-form-file-fields.js';
 import { validateFormConsumers, validateFormPublicAddresses } from './validate-form-items.js';
 import { validateThankYouRecordFields } from './validate-thank-you-record-fields.js';
@@ -1933,9 +1932,11 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // Pure structured-metadata walk (no lazy dependency), so wiring it to all
   // three costs nothing measurable.
   //
-  // [#29309] Runtime publish gate: a `view` write's snapshot carries `objects`
-  // as context, and the rule reads nothing else beside the written view — the
-  // bound object's fields and its `fieldGroups`. Measured at the two doors
+  // [#29309; ADR-0159 D9] Runtime publish gate: from protocol 19 a form is a
+  // `form` item, so the rule runs on a `form` write, in place of the `view`
+  // write it ran on while a view held forms. A `form` write's snapshot carries
+  // `objects` as context, and the rule reads nothing else beside the written
+  // form — the bound object's fields and its `fieldGroups`. Measured at the two doors
   // that run this registry (an active save, a publish): the universe is the
   // registry's merged objects (`getAllObjects`, the overlay and every extender
   // folded on, the shape `getObject` serves) with the stored rows folded on by
@@ -1953,26 +1954,8 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-form-layout.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['view'],
+    runtimeTypes: ['form'],
     run: (stack) => validateFormLayout(stack),
-  },
-  // #36425 — an internal create / edit form view the app still declares: the
-  // Console's create and edit surfaces no longer load one (they lay out by the
-  // object's field groups), so it installs, runs and steers nothing. Advisory,
-  // once per form. `normalized`: it reads only the authored `views[]` shapes,
-  // so `os lint`, which never parses, runs it too.
-  {
-    name: 'validateInternalFormViews',
-    tier: 'advisory',
-    input: 'normalized',
-    commands: ALL,
-    source: 'packages/lint/src/validate-internal-form-views.ts',
-    surfaces: CLI_ONLY,
-    surfaceReason:
-      'Advisory-tier retirement notice for the app author at the check tools (`os lint`, `os validate`, ' +
-      '`os build`): an internal form view still installs and runs, inert, so the runtime door has nothing ' +
-      'to refuse, and the Studio no longer offers internal form views to save.',
-    run: (stack) => validateInternalFormViews(stack),
   },
   // [ADR-0159 ruled question 3 = A] An authored `form` left open on a public
   // address another form of the stack holds (authored or projected out of an
@@ -1991,8 +1974,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       '`409 FORM_ADDRESS_TAKEN`): a per-write snapshot carries no other form, so the gate would judge nothing.',
     run: (stack) => validateFormPublicAddresses(stack),
   },
-  // [ADR-0159 D1] An authored `form` no link and no action reaches: the
-  // successor of `form-view-internal-not-loaded` for `form` items. Advisory.
+  // [ADR-0159 D1] An authored `form` no link and no action reaches. Advisory.
+  // It succeeds `form-view-internal-not-loaded`, retired with protocol 19: a
+  // `view` holds no form there, so that rule had nothing left to read.
   {
     name: 'validateFormConsumers',
     tier: 'advisory',
@@ -2011,10 +1995,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // filled. The prescription is the ruled route: register and sign in, then
   // fill a form that is not public. Gating, so all three commands run it.
   //
-  // Runtime publish gate: a `view` write's snapshot carries `objects` as
-  // context, which is every input this rule reads, so the view's publish is
-  // refused at the key. `object` is deliberately not declared: an object
-  // write's snapshot carries no views, so the rule would judge nothing there.
+  // Runtime publish gate ([ADR-0159 D9]: on a `form` write, in place of the
+  // `view` write it ran on while a view held forms): a `form` write's snapshot
+  // carries `objects` as context, which is every input this rule reads, so the
+  // form's publish is refused at the key. `object` is deliberately not
+  // declared: an object write's snapshot carries no forms, so the rule would
+  // judge nothing there.
   {
     name: 'validatePublicFormFileFields',
     tier: 'gating',
@@ -2022,7 +2008,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-public-form-file-fields.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['view'],
+    runtimeTypes: ['form'],
     run: (stack) => validatePublicFormFileFields(stack),
   },
   // Ruling B on #28005 — a form's `thank-you` panel may name, as
@@ -2031,8 +2017,9 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // the anonymous form grant cannot read, and the public submit answer never
   // carries it. Gating, so all three commands run it.
   //
-  // Runtime publish gate: a `view` or `page` write's snapshot carries
-  // `objects` as context, which is every input this rule reads. `object` is
+  // Runtime publish gate: a `form` or `page` write's snapshot carries
+  // `objects` as context, which is every input this rule reads ([ADR-0159 D9]:
+  // `form` in place of `view`, which holds no form from protocol 19). `object` is
   // not declared, for the reason the file-field rule above gives.
   {
     name: 'validateThankYouRecordFields',
@@ -2041,7 +2028,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-thank-you-record-fields.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['view', 'page'],
+    runtimeTypes: ['form', 'page'],
     run: (stack) => validateThankYouRecordFields(stack),
   },
   // ADR-0078 Phase 3 (Tier-A `action-locations`) — an action that declares no
@@ -2338,6 +2325,17 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // declares `app` with it for the one-wall reason above and judges nothing
   // there. Stored apps keep loading and serving; only the next save of an app
   // with such a predicate is refused, with the fix.
+  //
+  // ─── …and on `form` writes, in place of `view` (ADR-0159 D9) ───
+  //
+  // From protocol 19 a form is a `form` item and a view holds lists only, so
+  // the half that judged a view's form sections judges a `forms:` item's, and
+  // the family declares `form` where it declared `view`. `form` maps to
+  // `forms`, and a form snapshot holds the item as `forms: [item]`. A `view`
+  // write carries no form section to judge. `validatePredicatePathRefs` reads
+  // schema-bound metadata forms only and gains no `forms:` arm; it declares
+  // `form` with its sibling for the one-wall reason above and judges nothing
+  // there.
   {
     name: 'validateVisibilityPredicates',
     tier: 'gating',
@@ -2345,7 +2343,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-visibility-predicates.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['view', 'page', 'app'],
+    runtimeTypes: ['form', 'page', 'app'],
     run: (stack) => validateVisibilityPredicates(stack),
   },
   // #7010 — the same predicate surface, one question further in. The three
@@ -2387,7 +2385,7 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // it at either door. `app` likewise (#28663): declared with its sibling,
     // judging nothing on an app write.
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['view', 'page', 'app'],
+    runtimeTypes: ['form', 'page', 'app'],
     run: (stack) => validatePredicatePathRefs(stack),
   },
   // #24953 — the CEL slots INSIDE a page component's `properties` bag (a

@@ -1777,11 +1777,11 @@ async function loadPublicForm(slug: string): Promise<LoadedForm> {
  * Unwrap a `/meta/form/:name` response into the {@link FormViewBody} the
  * renderer consumes (ADR-0159, objectstack#37087). The `form` read serves a
  * `form` item: its identity (`name`, `object`, `label`) and its form body at
- * the top level (ADR-0159 ruled question 5: no `config` wrapper). An old-shape
- * form (a container's `form`, a `formViews` entry, a `viewKind: 'form'` item)
- * is served in the same shape, through the server's one projection
- * (ADR-0159 D5), so this page reads one shape only. The read answers the
- * item bare or as `{ item }`.
+ * the top level (ADR-0159 ruled question 5: no `config` wrapper). It is the
+ * one shape a form has and the one this page reads: `@objectstack/spec` 19
+ * retired the three shapes a `view` once held a form in (ADR-0159 D7), and the
+ * `form` read serves none of them. The read answers the item bare or as
+ * `{ item }`.
  *
  * A name that is no form (a list view's, an action target that names a list)
  * answers `404` on the `form` read, so it reaches the not-found state, never an
@@ -2565,12 +2565,13 @@ export function FormPage({ mode, recordPath, cancelPath }: FormPageProps) {
    * change; nothing new is declared to say so.
    *
    * `features` is likewise empty here. That is the contract, not a gap: a form
-   * view may not name the `features` root in a predicate at all (objectui#6262,
+   * may not name the `features` root in a predicate at all (objectui#6262,
    * ruled 2026-08-27). The same ruling rejected fetching `/auth/config` on this
    * route to fill it. `@objectstack/spec` refuses such a predicate at parse,
-   * on every form-view predicate surface, and metadata-admin's `view` gates run
-   * that parse. So the in-app versus standalone-route split is closed where the
-   * form is authored, not in this renderer.
+   * on every form predicate surface, in the `form` item's own schema
+   * (`FormSchema`: a form is a `form` item since spec 19, ADR-0159 D7), the
+   * one the save of a `form` item runs. So the in-app versus standalone-route
+   * split is closed where the form is authored, not in this renderer.
    * `formViewFeaturesRootRefused-6262.test.ts` re-derives the refusal against
    * the installed spec.
    */

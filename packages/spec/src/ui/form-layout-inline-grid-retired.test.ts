@@ -33,7 +33,8 @@ import { CONVERSIONS_BY_MAJOR } from '../conversions/registry.js';
 import { applyConversionsToStoredItem } from '../conversions/stored.js';
 import { MIGRATIONS_BY_MAJOR } from '../migrations/registry.js';
 import { ComponentPropsMap, ObjectFormPropsSchema } from './component.zod.js';
-import { FormViewSchema, VIEW_METADATA_MEMBERS, ViewSchema } from './view.zod.js';
+import { FormSchema, FormViewSchema, ViewSchema } from './view.zod.js';
+import { RETIRED_VIEW_FORM_DOORS, expectRetiredViewFormDoorRefuses } from './retired-view-form-doors.testkit.js';
 
 const CONVERSION_ID = 'form-layout-inline-grid-to-vertical';
 const SEMANTIC_ID = 'ui-form-layout-inline-grid-retired';
@@ -67,21 +68,13 @@ const DOORS: readonly Door[] = [
     parse: (layout) => FormViewSchema.safeParse({ type: 'simple', layout }),
     layoutPath: ['layout'],
   },
+  // [ADR-0159 D7] The two view-held doors this table listed (a container's
+  // `formViews.*` and the flattened form overlay) refuse the whole form since
+  // protocol 19, pinned below from `RETIRED_VIEW_FORM_DOORS`; a form body is
+  // judged as a `form` item, whose body keys are the form view's by reference.
   {
-    name: 'ViewSchema.formViews.* (a container)',
-    parse: (layout) => ViewSchema.safeParse({ formViews: { quick: { type: 'simple', layout } } }),
-    layoutPath: ['formViews', 'quick', 'layout'],
-  },
-  {
-    // The flattened form overlay spreads `FormViewSchema`'s shape, so the
-    // narrowing reaches it without an edit of its own.
-    name: 'VIEW_METADATA_MEMBERS.formOverlay (the flattened form overlay)',
-    parse: (layout) => VIEW_METADATA_MEMBERS.formOverlay.safeParse({
-      object: 'crm_lead',
-      viewKind: 'form',
-      type: 'simple',
-      layout,
-    }),
+    name: '`form` item',
+    parse: (layout) => FormSchema.safeParse({ name: 'crm_lead.quick', object: 'crm_lead', type: 'simple', layout }),
     layoutPath: ['layout'],
   },
 ];
@@ -127,6 +120,10 @@ describe('form `layout` — the retired arms are refused with the prescription',
       });
     });
   }
+
+  it.each(RETIRED_VIEW_FORM_DOORS.map((d) => [d.name, d] as const))('[ADR-0159 D7] %s refuses a form of any layout — at its own key, with the D7 prescription', (_, door) => {
+    for (const layout of ['grid', 'inline', 'vertical', 'horizontal']) expectRetiredViewFormDoorRefuses(door, { type: 'simple', layout });
+  });
 
   it('the two schemas speak the same two-arm vocabulary, each under its own surface name', () => {
     const objectForm = ObjectFormPropsSchema.safeParse({ layout: 'grid' });
@@ -183,20 +180,24 @@ describe(`D2 conversion \`${CONVERSION_ID}\``, () => {
     expect(out.pages[0]!.regions[0]!.components[0]!.properties.layout).toBe('grid');
   });
 
-  it("a stored form view row replays clean: 'grid' → 'vertical', `columns` kept, and the row parses", () => {
+  // [ADR-0159 D7] A stored row is not rewritten past the conversion (constraint 1),
+  // and its view-held form is refused by the 19 door whatever it carries; the
+  // replayed form body is what the form door accepts.
+  it("a stored form view row replays clean: 'grid' → 'vertical', `columns` kept, and the form body parses", () => {
     const row = { object: 'crm_lead', form: { type: 'simple', layout: 'grid', columns: 3 } };
     expect(ViewSchema.safeParse(row).success).toBe(false);
     const replayed = applyConversionsToStoredItem('view', structuredClone(row))!;
     expect(replayed.form).toEqual({ type: 'simple', layout: 'vertical', columns: 3 });
-    expect(ViewSchema.safeParse(replayed).success).toBe(true);
+    expect(FormViewSchema.safeParse(replayed.form).success).toBe(true);
+    expect(ViewSchema.safeParse(replayed).success).toBe(false);
   });
 
-  it("a stored flattened form overlay replays clean: 'inline' → 'vertical', and the overlay parses", () => {
+  it("a stored flattened form overlay replays clean: 'inline' → 'vertical', and the form body parses", () => {
     const row = { object: 'crm_lead', viewKind: 'form', type: 'simple', layout: 'inline' };
-    expect(VIEW_METADATA_MEMBERS.formOverlay.safeParse(row).success).toBe(false);
+    expect(FormViewSchema.safeParse({ type: row.type, layout: row.layout }).success).toBe(false);
     const replayed = applyConversionsToStoredItem('view', structuredClone(row))!;
     expect(replayed.layout).toBe('vertical');
-    expect(VIEW_METADATA_MEMBERS.formOverlay.safeParse(replayed).success).toBe(true);
+    expect(FormViewSchema.safeParse({ type: replayed.type, layout: replayed.layout }).success).toBe(true);
   });
 
   it("leaves the surviving arm, and the same key on a non-`object-form` component, untouched", () => {

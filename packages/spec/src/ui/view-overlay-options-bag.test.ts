@@ -192,11 +192,13 @@ describe('what the fold cannot decide stays as stored, with a TODO', () => {
 });
 
 describe('the form overlay cannot take the bag the list overlay refused', () => {
+  // [ADR-0159 D7] The flattened form overlay member was retired in protocol 19
+  // (a view is a list), so no member is left to take the bag the list member
+  // refuses, and a form-bound body is refused with the D7 prescription.
   it('a column-less, type-less body with a bad `options` bag is refused, not accepted as a form', () => {
-    // Without the form overlay's `options` pin this body is ACCEPTED: the list
-    // member refuses it (no `columns`, and the bag), the form member — which
-    // `.strip()`s and requires no list key — takes it, and the bag is stored
-    // unjudged after all.
+    // Before protocol 19, without the form overlay's `options` pin this body
+    // was ACCEPTED: the list member refused it (no `columns`, and the bag), the
+    // form member — which `.strip()`ped and required no list key — took it.
     const body = {
       name: 'crm_lead.all',
       object: 'crm_lead',
@@ -205,11 +207,10 @@ describe('the form overlay cannot take the bag the list overlay refused', () => 
       options: { timeline: { metaFields: ['region'] } },
     };
     expect(ViewMetadataSchema.safeParse(body).success).toBe(false);
-    const form = VIEW_METADATA_MEMBERS.formOverlay.safeParse(body);
-    expect(form.success).toBe(false);
+    expect(Object.keys(VIEW_METADATA_MEMBERS)).not.toContain('formOverlay');
   });
 
-  it('a flat form overlay carrying `options` is refused with the list-view prescription', () => {
+  it('a flat form overlay carrying `options` is refused, by the list member, with the D7 prescription', () => {
     const body = {
       name: 'lead.contact_us',
       object: 'lead',
@@ -220,14 +221,14 @@ describe('the form overlay cannot take the bag the list overlay refused', () => 
     const d = diagnoseViewMetadata(body);
     expect(d.success).toBe(false);
     if (d.success) return;
-    expect(d.branch).toBe('formOverlay');
-    const hit = (d.issues as unknown as Issue[]).find((i) => i.path[0] === 'options');
-    expect(hit?.message).toContain('A form view carries no `options` bag');
+    expect(d.branch).toBe('listOverlay');
+    const hit = (d.issues as unknown as Issue[]).find((i) => i.path[0] === 'viewKind');
+    expect(hit?.message).toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0/);
   });
 
-  it('CONTROL: a flat form overlay without `options` still parses', () => {
+  it('CONTROL: a flat form overlay without `options` is refused too since 19 (a view is a list)', () => {
     const body = { name: 'lead.contact_us', object: 'lead', viewKind: 'form', type: 'simple' };
-    expect(ViewMetadataSchema.safeParse(body).success).toBe(true);
+    expect(ViewMetadataSchema.safeParse(body).success).toBe(false);
   });
 });
 
@@ -269,15 +270,19 @@ describe('a ViewItem record carries no top-level `options` bag', () => {
     expect(VIEW_METADATA_MEMBERS.viewItem.safeParse(record({ options: {} })).success).toBe(false);
   });
 
-  it('on the form arm too', () => {
-    const hit = recordIssueAtOptions({
+  it('on the form arm — retired since 19, so the record is refused at `viewKind` with the D7 prescription', () => {
+    const d = diagnoseViewMetadata({
       name: 'lead.contact_us',
       object: 'lead',
       viewKind: 'form',
       config: { type: 'simple', data: { provider: 'object', object: 'lead' } },
       options: { timeline: { titleField: 'name' } },
     });
-    expect(hit.message).toMatch(/^A view item record carries no top-level `options` bag/);
+    expect(d.success).toBe(false);
+    if (d.success) return;
+    expect(d.branch).toBe('viewItem');
+    const hit = (d.issues as unknown as Issue[]).find((i) => i.path[0] === 'viewKind');
+    expect(hit?.message).toMatch(/^`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0/);
   });
 
   it('CONTROL: the record without the bag parses, and `config.kanban` is where the block lives', () => {

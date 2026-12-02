@@ -103,6 +103,7 @@ import type { MetadataAuthoringClient, MetadataAuthoringSurface } from '@objects
 // the stored form, one module the strict draft read reads it back through.
 import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftChangeStamp } from './draft-changes.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
+import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 
 /**
  * Canonicalise a driver-materialised timestamp into the ISO-8601 string the
@@ -2606,11 +2607,10 @@ export class SysMetadataRepository implements MetadataRepository {
     return legacy.size === 0 ? rows : rows.filter((row) => !legacy.has(String((row as { id?: unknown }).id)));
   }
 
-  /** Inside a write, the statements join its transaction (`context.transaction`). */
+  /** Inside a write, the statements join its transaction: `context.transaction`, else the engine's ambient one ({@link legacyOrganizationRowsRead}). */
   private async legacyOrganizationRowIds(context?: Record<string, unknown>): Promise<ReadonlySet<string>> {
-    const driver = (this.engine as { getDriverForObject?: (objectName: string) => unknown }).getDriverForObject?.('sys_metadata');
-    const transaction = (context as { transaction?: unknown } | undefined)?.transaction;
-    return new Set((await readLegacyOrganizationRows(driver, 'sys_metadata', transaction !== undefined ? { transaction } : {})).keys());
+    const { driver, options } = legacyOrganizationRowsRead(this.engine, 'sys_metadata', context);
+    return new Set((await readLegacyOrganizationRows(driver, 'sys_metadata', options)).keys());
   }
 
   private assertOpen(): void {

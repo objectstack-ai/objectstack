@@ -7,13 +7,14 @@ import { oldShapeFormWithdrawals } from './old-shape-form-withdrawals';
 /**
  * [ADR-0159 D6] The anonymous doors' withdrawal judgement over BOTH types.
  *
- * The doors offer the open forms of the effective `form` read (authored
- * items and the projection of the old shapes, resolved over both types).
- * Each candidate is judged against a layer never narrower than the one the
- * doors judged before card ②: the effective lists and the per-package layers
- * of both `form` and `view`, the old shapes passed through the projection
- * first. Narrowing only, in both directions: a withdrawal held in either type
- * closes the form served from either type.
+ * The doors offer the open forms of the effective `form` read: `form` items,
+ * resolved over both types (rule 11). Since @objectstack/spec 19 the
+ * projection of the old shapes serves no content (D7), so no candidate is a
+ * projected item. Each candidate is judged against the layer the doors judged
+ * before: the effective lists and the per-package layers of both `form` and
+ * `view`, the old shapes passed through the projection first (rule 10).
+ * Narrowing only, in both directions: a withdrawal held in either type closes
+ * the form.
  *
  *  - **Identity is the served name** (rule 6): inside one name, the whole
  *    item. A body of the form's name that explicitly withdraws a form (its
@@ -52,9 +53,9 @@ const nameOf = (item: unknown): string | undefined => {
 
 /**
  * Build the two-type layer from what the doors read: `forms` (the effective
- * and per-package `form` lists, authored and projected items alike), `views`
- * (the effective and per-package `view` lists, raw), and `unreadable` (the
- * stored bodies the protocol could not project, rule 7).
+ * and per-package `form` lists), `views` (the effective and per-package
+ * `view` lists, raw), and `unreadable` (the stored bodies the protocol could
+ * not project, rule 7).
  */
 export function formIntakeLayer(input: {
   forms: ReadonlyArray<unknown>;

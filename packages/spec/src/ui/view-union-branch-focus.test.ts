@@ -55,6 +55,12 @@
  *    every misdirected body is asserted to have picked `container` under it.
  *    Delete the `.check()` in `view.zod.ts` and the tests in §1 go red; that
  *    assertion is what says so without needing the revert.
+ *
+ * [ADR-0159 D7] Since protocol 19 a view item is a list: the form arm, and the
+ * flattened form overlay, were retired. The form-item bodies below are kept;
+ * each is now refused at `viewKind` with the retired value's prescription, and
+ * that prescription is what the claimed branch surfaces in place of the
+ * container text — the focusing this file pins, on the major's answer.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -129,21 +135,24 @@ function rendered(body: unknown): string {
  * The general case the card asked to confirm before sizing: four unrelated
  * ViewItem-branch failures, each expected to name its OWN key.
  */
+/** [ADR-0159 D7] What a form-item body surfaces since protocol 19: the retired value's prescription. */
+const FORM_KIND_RETIRED = "`view.viewKind: 'form'` was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)";
+
 const MISDIRECTED: Array<[string, unknown, string]> = [
   [
-    'the card\'s repro, on `keyField` — an unknown subkey inside a nested form-field block',
+    'the card\'s repro, on `keyField` — a form item, refused since 19 at `viewKind`',
     formItem({ field: 'owner', keyField: { field: 'name', sort: [{ field: 'email', order: 'desc' }] } }),
-    'sort',
+    FORM_KIND_RETIRED,
   ],
   [
-    'the retired `publicPicker` key itself — its prescription, not the container text',
+    'the retired `publicPicker` key on a form item — the D7 prescription, not the container text',
     formItem({ field: 'owner', publicPicker: { displayFields: ['name'] } }),
-    'publicPicker',
+    FORM_KIND_RETIRED,
   ],
   [
-    'an unknown key on the form FIELD itself',
+    'an unknown key on a form item\'s FIELD — the D7 prescription, not the container text',
     formItem({ field: 'owner', widthh: 6 }),
-    'widthh',
+    FORM_KIND_RETIRED,
   ],
   [
     'a typo\'d column summary inside a LIST item',
@@ -181,11 +190,14 @@ describe('a ViewItem-branch failure surfaces the ViewItem branch', () => {
     }
   });
 
-  it('the byte-identical body minus the bad subkey still saves', () => {
-    // The card's own control: this is what makes the rejection a diagnostic
-    // problem rather than an acceptance one.
-    const r = ViewMetadataSchema.safeParse(formItem({ field: 'owner', keyField: { field: 'name' } }));
-    expect(r.success, JSON.stringify((r as any).error?.issues)).toBe(true);
+  it('the byte-identical body minus the bad subkey is refused too since 19, with the same prescription', () => {
+    // The card's own control, re-measured on the major (ADR-0159 D7): a form
+    // item no longer saves through the view door at all. The list-item row
+    // above keeps the diagnostic-versus-acceptance contrast for a live arm.
+    const body = formItem({ field: 'owner', keyField: { field: 'name' } });
+    expect(ViewMetadataSchema.safeParse(body).success).toBe(false);
+    expect(rendered(body)).toContain(FORM_KIND_RETIRED);
+    expect(rendered(body)).not.toContain(CONTAINER_MISDIRECT);
   });
 });
 
@@ -221,17 +233,17 @@ describe('the container diagnostic still belongs to containers', () => {
 describe('the union\'s error payload is focused, never reshaped', () => {
   const CLAIMED = formItem({ field: 'owner', keyField: { field: 'name', sort: [] } });
 
-  it('keeps four branches, in position — a positional consumer still finds its member', () => {
+  it('keeps every branch, in position — a positional consumer still finds its member (three since the form overlay was retired)', () => {
     const issue = ViewMetadataSchema.safeParse(CLAIMED).error!.issues[0] as unknown as {
       code: string;
       errors: unknown[][];
     };
     expect(issue.code).toBe('invalid_union');
-    expect(issue.errors).toHaveLength(4);
+    expect(issue.errors).toHaveLength(3);
     // Branch 0 is the claimed one and keeps its own issues; the rest are muted
     // in place rather than filtered out (objectui#3624's canary read errors[2]).
-    expect(issue.errors[0]).toMatchObject([{ path: ['config', 'sections', 0, 'fields', 0] }]);
-    for (const index of [1, 2, 3]) {
+    expect(issue.errors[0]).toMatchObject([{ path: ['viewKind'], message: expect.stringContaining(FORM_KIND_RETIRED) }]);
+    for (const index of [1, 2]) {
       expect(issue.errors[index]).toHaveLength(1);
       expect(issue.errors[index]![0]).toMatchObject({ code: 'invalid_type', path: [] });
     }
@@ -248,7 +260,7 @@ describe('the union\'s error payload is focused, never reshaped', () => {
       errors: { code?: string }[][];
     };
     expect(issue.code).toBe('invalid_union');
-    expect(issue.errors).toHaveLength(4);
+    expect(issue.errors).toHaveLength(3);
     expect(issue.errors.some((branch) => branch.some((i) => i.code === 'unrecognized_keys'))).toBe(true);
   });
 
@@ -276,17 +288,23 @@ describe('⛔ the branch focusing did not move the acceptance face', () => {
   // this list is now REFUSED (pinned below, with the MISDIRECTED case that
   // shows its prescription reaching the author). Its slot here is taken by the
   // same form item with a `keyField` block, the nested control.
+  //
+  // [ADR-0159 D7] A third deliberate move, by the major: a view holds lists
+  // only, so the three form-shaped ACCEPTED entries (a form item, a
+  // container's `formViews`, a bound form overlay) are REFUSED since protocol
+  // 19 and pinned at the head of REFUSED below.
   const ACCEPTED: unknown[] = [
-    formItem({ field: 'owner', keyField: { field: 'name' } }),
     { name: 'crm_lead.all', object: 'crm_lead', viewKind: 'list', config: { type: 'grid', columns: ['name'] } },
     { object: 'crm_lead', list: { type: 'grid', columns: ['name'] } },
-    { object: 'crm_lead', formViews: { my: { type: 'simple' } } },
     { type: 'grid', columns: ['name'], isDefault: true, order: 2, object: 'crm_lead', viewKind: 'list' },
-    { type: 'simple', object: 'crm_lead', viewKind: 'form' },
     { isPinned: true, object: 'crm_lead', viewKind: 'list' },
   ];
 
   const REFUSED: Array<[unknown, string[]]> = [
+    // [ADR-0159 D7] the three form-shaped bodies ACCEPTED before protocol 19.
+    [formItem({ field: 'owner', keyField: { field: 'name' } }), ['invalid_union']],
+    [{ object: 'crm_lead', formViews: { my: { type: 'simple' } } }, ['invalid_union']],
+    [{ type: 'simple', object: 'crm_lead', viewKind: 'form' }, ['invalid_union']],
     // [#7741] the unbound originals of the last three ACCEPTED entries.
     [{ type: 'grid', columns: ['name'], isDefault: true, order: 2 }, ['invalid_union']],
     [{ type: 'simple' }, ['invalid_union']],

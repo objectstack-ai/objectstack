@@ -13,19 +13,21 @@
  * The studio {@link ViewVariantInspector} authors a canonical ViewItem draft
  * (ADR-0017, "Object has-many View"):
  *
- *   { name, object, viewKind: 'list' | 'form', label, config: { type, … } }
+ *   { name, object, viewKind: 'list', label, config: { type, … } }
  *
  * where the inspector reads/writes the view BODY under `draft.config` and the
- * bound object additionally lives at `config.data.object` for list views.
+ * bound object additionally lives at `config.data.object`.
+ *
+ * A view is a list: `@objectstack/spec` 19 retired the `form` member of
+ * `viewKind` (ADR-0159 D7), and the view door refuses it. A form is a `form`
+ * metadata item with its own designer, so this adapter produces a list draft
+ * whatever `type` the runtime view carries.
  *
  * This adapter converts both ways so the runtime panel can host the studio
  * inspector: edits are kept as a ViewItem draft while the panel is open, then
  * flattened back to the runtime view shape on update / save / create (which
  * persist via the metadata draft/publish model).
  */
-
-/** View `type`s that belong to the FORM family (no column list). */
-const FORM_FAMILY_TYPES = new Set(['form', 'detail']);
 
 /** Runtime flat view — the shape ObjectView's `activeView` carries. */
 export interface RuntimeView {
@@ -42,14 +44,9 @@ export interface RuntimeView {
 export interface InspectorViewDraft {
   name: string;
   object: string;
-  viewKind: 'list' | 'form';
+  viewKind: 'list';
   label?: string;
   config: Record<string, unknown>;
-}
-
-/** True when a view `type` denotes a form-family view. */
-function isFormFamilyType(type: unknown): boolean {
-  return typeof type === 'string' && FORM_FAMILY_TYPES.has(type);
 }
 
 /**
@@ -59,14 +56,15 @@ function isFormFamilyType(type: unknown): boolean {
  * filter, sort, toolbar flags, … all round-trip), with the bound object
  * mirrored into `config.data.object` — the list body's render binding the
  * inspector reads first. `id` maps to the draft's `name`; the top-level
- * `object` is the canonical FK both list and form inspectors fall back to.
+ * `object` is the canonical FK the inspector falls back to. The draft is a
+ * list (`viewKind: 'list'`) whatever the view's `type`: no form view kind is
+ * produced (ADR-0159 D7).
  */
 export function runtimeViewToInspectorDraft(
   activeView: RuntimeView,
   objectName: string,
 ): InspectorViewDraft {
   const type = (activeView.type as string) || 'grid';
-  const viewKind: 'list' | 'form' = isFormFamilyType(type) ? 'form' : 'list';
   const label = activeView.label;
   const existingData =
     activeView.data && typeof activeView.data === 'object'
@@ -76,7 +74,7 @@ export function runtimeViewToInspectorDraft(
   return {
     name: activeView.id,
     object: objectName,
-    viewKind,
+    viewKind: 'list',
     label,
     config: {
       ...activeView,

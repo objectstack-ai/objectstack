@@ -147,7 +147,7 @@ function holdText(hold: StoredFormHold): string {
 
 /**
  * `os migrate stored-forms` — the read-only run of the stored-form ceremony
- * (ADR-0159 D7, card ⑤a): what the upgrade to the next protocol major does with
+ * (ADR-0159 D7, card ⑤a): what the upgrade to protocol 19 does with
  * every stored row that holds a form in an old shape (a `view` container's
  * `form`, a `formViews` entry, a `viewKind: 'form'` item), and the precheck —
  * whether that upgrade may switch.
@@ -187,7 +187,7 @@ function holdText(hold: StoredFormHold): string {
  */
 export default class MigrateStoredForms extends Command {
   static override description =
-    'List what the upgrade to the next protocol major does with the stored rows that hold a form in an old shape '
+    'List what the upgrade to protocol 19 does with the stored rows that hold a form in an old shape '
     + '(a view container\'s form, a formViews entry, a viewKind: \'form\' item), and whether it can switch: the rows '
     + 'it moves, folds and removes, and the rows that hold it, with the action for each (ADR-0159 D7). Read-only.';
 

@@ -76,7 +76,6 @@ import type { ApiRoutes, CapabilityDescriptor, ServiceInfo, WellKnownCapabilitie
 // `DiscoverySchema` "System Identity" field — never a literal again.
 import { resolveDiscoveryVersion } from './discovery-version.js';
 import { CORE_SERVICE_PROVIDER, serviceUnavailableMessage } from '@objectstack/spec/system';
-import { projectViewForms } from '@objectstack/spec/ui';
 import { SERVICE_CONFIG } from './protocol-discovery-services.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { servedOverrideBaseOf } from './served-override.js';
@@ -955,18 +954,13 @@ export class ProtocolDiscoveryAndBasesFacet {
 
     /**
      * The body of `ObjectStackProtocolImplementation#getPackagedFormBase`; the
-     * method's docblock there is its contract. [ADR-0159 D5, ADR-0029 D9.2a]
-     * The base's authored `form` item, else the form its old shape carries at
-     * the name, read through THE projection: until card ④ a `form` override's
-     * base still ships most first-party forms as an old shape, and the text the
-     * override changed outranks that base's catalog either way.
+     * method's docblock there is its contract. [ADR-0159 D7, ADR-0029 D9.2a]
+     * The base's authored `form` item, the one base a served `form` has since
+     * protocol 19: a `view` holds lists only and the projection serves no
+     * content, so no packaged `view` is read as a form's base.
      */
     static getPackagedFormBase(host: Pick<ProtocolHost, 'packagedArtifactBase'>, name: string): unknown {
-        const authored = host.packagedArtifactBase('form', name);
-        if (authored !== undefined && authored !== null) return authored;
-        const view = host.packagedArtifactBase('view', name);
-        if (view === undefined || view === null) return undefined;
-        return projectViewForms(view).forms.find((form) => form.name === name);
+        return host.packagedArtifactBase('form', name);
     }
 
     /** The body of `ObjectStackProtocolImplementation#servedOverrideBaseOf`; the method's docblock there is its contract. */

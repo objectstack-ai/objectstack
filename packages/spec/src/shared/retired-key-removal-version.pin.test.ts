@@ -511,7 +511,8 @@ const JOIN: Readonly<Record<string, readonly Renderer[]>> = {
   // refusal is read off a parse.
   'view-column-state-removed': [
     tombstone(VIEW_METADATA_MEMBERS.listOverlay, 'view (list overlay)', 'columnState'),
-    tombstone(VIEW_METADATA_MEMBERS.formOverlay, 'view (form overlay)', 'columnState'),
+    // [ADR-0159 D7] The form overlay member that carried the second tombstone
+    // was retired in protocol 19; the list overlay and the record remain.
     refusal(
       'a view item record carrying columnState',
       () => VIEW_METADATA_MEMBERS.viewItem.safeParse({

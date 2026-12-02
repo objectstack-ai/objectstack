@@ -118,6 +118,16 @@ describe('DraftReviewItemSchema', () => {
       expect(firstIssue(DraftReviewItemSchema, { ...ROW, [key]: '' })).toMatchObject({ code: 'too_small', path: [key] });
     }
   });
+
+  it('keeps the draft version the card pins its Publish to, optional, and refuses an empty or non-string one', () => {
+    const parsed = DraftReviewItemSchema.safeParse({ ...ROW, version: 'v-7f3a' });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data!.version).toBe('v-7f3a');
+    // Absent stays absent: a row with no version is still a row (the card offers no Publish on it).
+    expect(DraftReviewItemSchema.safeParse(ROW).data).not.toHaveProperty('version');
+    expect(firstIssue(DraftReviewItemSchema, { ...ROW, version: '' })).toMatchObject({ code: 'too_small', path: ['version'] });
+    expect(firstIssue(DraftReviewItemSchema, { ...ROW, version: 7 })).toMatchObject({ code: 'invalid_type', path: ['version'] });
+  });
 });
 
 describe('DraftReviewListSchema and the data part', () => {

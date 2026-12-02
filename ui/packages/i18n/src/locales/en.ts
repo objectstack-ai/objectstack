@@ -5631,6 +5631,18 @@ const en = {
       more: '+{{count}} more',
       more_one: '+{{count}} more',
       more_other: '+{{count}} more',
+      hintPublish: 'Nothing is published yet. Publish a draft here, or review the drafts in App Studio.',
+      publish: 'Publish',
+      publishing: 'Publishing…',
+      publishAria: 'Publish the draft {{name}}',
+      published: 'Published',
+      publishConflict: 'Changed since this turn, not published. Review it in App Studio.',
+      publishInStudio: 'Publish this draft in App Studio.',
+      publishNeedsVerdict: 'No verdict was read for this draft, so it cannot be published here.',
+      publishBlocked: 'Fix the problems before publishing.',
+      publishRefusedCode: 'Not published ({{code}}): {{message}}',
+      publishRefused: 'Not published: {{message}}',
+      publishRefusedBare: 'Not published.',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

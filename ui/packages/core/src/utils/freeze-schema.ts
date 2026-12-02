@@ -135,8 +135,8 @@ export function deepFreeze<T>(value: T, seen: WeakSet<object> = new WeakSet()): 
  *
  * Named `defineView` until objectstack#4115, which is a name `@objectstack/spec`
  * owns for something else entirely: the spec's `defineView(config)` is the
- * VIEW-DOCUMENT factory — it parses a `ViewSchema` (`{ list, form, listViews,
- * formViews }`) and returns a validated `View`. This one takes an arbitrary
+ * VIEW-DOCUMENT factory — it parses a `ViewSchema` (`{ list, listViews }`)
+ * and returns a validated `View`. This one takes an arbitrary
  * object, stamps the System-View marker and deep-freezes it; it validates
  * nothing. An app-shell comment already conflated the two, which is precisely
  * the planted-premise failure the guard exists to stop.

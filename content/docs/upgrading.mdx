@@ -161,8 +161,18 @@ os migrate protocol --to 19 --apply --yes   # move them, check again, record the
 ```
 
 A row that holds the switch is listed with the action for its cause, taken on
-the release you are running. See
+the release you are running. Until the switch is recorded, a protocol-19
+`os serve` (and so `os dev` and `os start`) refuses to start on a database an
+earlier release created, and its refusal names this command. See
 [What the upgrade command writes](/docs/deployment/stored-forms-upgrade#what-the-upgrade-command-writes).
+
+Your sources move on their own clock: protocol 19 refuses `view.form`,
+`view.formViews` and `viewKind: 'form'` with a prescription naming the stack's
+`forms:`, and `os migrate meta --from 18` lists the edits that move each such
+form to a `form` item named `OBJECT.KEY` (`--write` applies the ones it can
+prove). A create or edit form that nothing else opens is deleted and reported,
+not moved: a record's New and Edit dialogs lay out by the object's
+`fieldGroups`.
 
 ### A runtime move can still force metadata edits
 

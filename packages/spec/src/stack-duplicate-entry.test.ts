@@ -150,10 +150,10 @@ const BATCH: readonly Row[] = [
     entry: { object: 'dupe_thing', list: listOf('dupe_thing') },
     identity: 'dupe_thing',
     // A second container for the same object, written the other way round:
-    // no top-level `object`, the binding read off its form instead.
-    sameIdentity: () => ({
-      form: { type: 'simple', data: { provider: 'object', object: 'dupe_thing' }, sections: [{ fields: ['title'] }] },
-    }),
+    // no top-level `object`, the binding read off its list instead.
+    // [ADR-0159 D7] It read the binding off a `form` until protocol 19; a
+    // view holds lists only now.
+    sameIdentity: () => ({ list: listOf('dupe_thing') }),
     otherIdentity: () => ({ object: 'dupe_second', list: listOf('dupe_second') }),
     subject: "View container 'dupe_thing'",
     context: { objects: [thing, { ...thing, name: 'dupe_second', label: 'Second' }] },

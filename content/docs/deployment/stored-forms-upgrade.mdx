@@ -6,8 +6,9 @@ description: What `os migrate stored-forms` reports about the forms your databas
 
 A form used to be stored as a view: a view container's `form`, a `formViews`
 entry, or a view item with `viewKind: 'form'`. Forms are now their own
-metadata type, and the next protocol major stops reading those three shapes.
-Whatever your database still stores in them is moved by the major's upgrade
+metadata type, and the next protocol major, 19, refuses those three shapes at
+every write door (`422`, naming the stack's `forms:`) and serves no form from
+them. Whatever your database still stores in them is moved by the major's upgrade
 command, in the same run that switches to the major. The move and the switch
 are all or nothing: if one stored row cannot be moved, the upgrade does not
 switch, and the deployment stays on the release it is running.
@@ -142,8 +143,13 @@ After the transaction commits, the command runs the check once more. Only
 when that check finds the deployment can switch, with nothing left to move or
 remove, does it record the switch: a verified `sys_migration` row,
 `adr-0159-form-type-switch`. A run the check holds records nothing, that row
-included. The row is the switch's record; no server start reads it in this
-release.
+included. The row is the switch's record, and a protocol-19 server reads it at
+start: `os serve` (and so `os dev` and `os start`) refuses to start on a
+database an earlier release created until the row is there and verified, and
+its refusal names this command. A database with no stored form runs the
+command once too: it finds nothing to move and records the switch. A database
+the server creates from empty is given the record at its first start, since it
+stores no form.
 
 ## Clearing a row that holds the upgrade
 
@@ -155,7 +161,7 @@ release.
 | The package is a kernel package, which has no `.custom` package in this version | The platform maintainers | Report it before upgrading. |
 | Two rows would land in one slot of an app's `.custom` package, or one row that several packages serve would not be treated alike by all of them | No one, on this release | No exit from it was measured: the deployment stays on the release it is running, and every address keeps answering as it does today. Where the row is read at two packages of one app that would both move it, the app shipping the form from one of those packages only lets it be read at that package alone. Where the row waits on another hold of its own, it takes that hold's row above. |
 | Another package ships a `form` item under the form's name, so the row would be written over a managed package's item, which is sealed | The author of the package that ships it | No exit from it was measured: the deployment stays on the release it is running, and the row keeps working as it does today. |
-| The stored view's form content cannot be read | The administrator | Save the view again with its form content repaired (a `form` or `formViews` entry that is an object), then run the check again. On the release you are running, both public doors answer for the row as they do today. On the next major its links close, and that server's start-up log names each such row and points to this command. |
+| The stored view's form content cannot be read | The administrator | Save the view again with its form content repaired (a `form` or `formViews` entry that is an object), then run the check again. On the release you are running, both public doors answer for the row as they do today. The row holds the switch, and a protocol-19 server does not start on a database whose switch is not recorded, so the repair is made on the release you are running. |
 
 ## Also listed
 

@@ -526,8 +526,28 @@ const actionTranslationSchema = (surface: string) => strictObject({
  * ```
  */
 /**
+ * [ADR-0159 D8, #37112] The two form tails under a view's translations,
+ * RETIRED in protocol 19: a form is a `form` item, and its copy lives in the
+ * bundle's `forms` family (`forms.NAME.title`, `forms.NAME.submitBehavior`).
+ * The conversion `translation-view-form-tails-to-forms` moves each tail of a
+ * form that is a `form` item; `label` and `description` under `_views` stay,
+ * because a list carries them too.
+ */
+const VIEW_TRANSLATION_FORM_TITLE_RETIRED =
+  '`translation.objects.OBJECT._views.KEY.title` was removed in @objectstack/spec 19.0.0 (ADR-0159 D8) — a '
+  + 'form is a `form` item, and no view carries a heading. Move the string to `forms[\'OBJECT.KEY\'].title`, '
+  + 'the address the translator reads a form\'s heading from. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+const VIEW_TRANSLATION_FORM_SUBMIT_RETIRED =
+  '`translation.objects.OBJECT._views.KEY.submitBehavior` was removed in @objectstack/spec 19.0.0 (ADR-0159 D8) '
+  + '— a form is a `form` item, and no view has a thank-you panel. Move the `title` and `message` to '
+  + '`forms[\'OBJECT.KEY\'].submitBehavior`, the address the translator reads a form\'s panel from. '
+  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+
+/**
  * A form's thank-you panel translation — one shape, used at two addresses: a
- * form view's `_views.<view>.submitBehavior` and a page `object-form`
+ * form item's `forms.<name>.submitBehavior` and a page `object-form`
  * component's `pages.<page>.components.<id>.submitBehavior` (the block
  * `ObjectFormPropsSchema.submitBehavior` takes from the form view by
  * reference). Built by a factory for {@link actionTranslationSchema}'s
@@ -623,9 +643,6 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
    * Convention (auto-resolved by `resolveViewLabel`):
    *   objects.<object>._views.<view_name>.label
    *   objects.<object>._views.<view_name>.description
-   *   objects.<object>._views.<view_name>.title   (a form view's heading)
-   *   objects.<object>._views.<view_name>.submitBehavior.title / .message
-   *                                                (a form's thank-you panel)
    *   objects.<object>._views.<view_name>.emptyState.title
    *   objects.<object>._views.<view_name>.emptyState.message
    *   objects.<object>._views.<view_name>.bulkActions.<def_name>.*
@@ -634,19 +651,20 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
     surface: 'this view translation',
     history: TRANSLATION_HISTORY,
     aliases: {
-      // `title` is a declared key below (a form view's heading), so it is no
-      // longer named as a rename onto `label`; the heading-shaped neighbours
-      // are named as renames onto it.
-      name: 'label', heading: 'title', formTitle: 'title', empty: 'emptyState', emptyMessage: 'emptyState',
+      // [ADR-0159 D8] `title` and `submitBehavior` (a form's heading and
+      // thank-you panel) were retired in protocol 19; the heading-shaped
+      // neighbours that were renames onto them are named in `guidance` below.
+      name: 'label', empty: 'emptyState', emptyMessage: 'emptyState',
       // The authoring key is `bulkActionDefs`; the translation group drops the
       // `Defs` suffix the way `_actions` drops nothing and `_tabs` drops
       // `tabs[]`'s bracket — one address per surface, and the authoring
       // spelling is the one an author reaches for first.
       bulkActionDefs: 'bulkActions', bulkActionDef: 'bulkActions', bulk: 'bulkActions',
-      // The panel's everyday name; the address mirrors the authoring key.
-      thankYou: 'submitBehavior',
     },
     guidance: {
+      heading: VIEW_TRANSLATION_FORM_TITLE_RETIRED,
+      formTitle: VIEW_TRANSLATION_FORM_TITLE_RETIRED,
+      thankYou: VIEW_TRANSLATION_FORM_SUBMIT_RETIRED,
       rowActions:
         '`rowActions` names actions the OBJECT declares — a row-action label is translated where the '
         + "action lives: 'objects.<object>._actions.<action_name>.label' (or 'globalActions.<name>.label' "
@@ -656,42 +674,10 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
   }, {
     label: z.string().optional().describe('Translated view label'),
     description: z.string().optional().describe('Translated view description'),
-    /**
-     * A FORM view's heading — overlays `FormViewSchema.title`, which a served
-     * form item carries at `config.title` (the title an anonymous public form
-     * shows above its sections).
-     *
-     * **Its own key, not the view's `label` key.** They are two authored
-     * strings on two layers: a view item's `label` names the view, and a
-     * form-family container entry (`formViews.<key>`, the default `form`)
-     * carries no `label` at all, while `title` is the heading the form itself
-     * draws. One translation cannot stand for two source strings, so the key
-     * mirrors the authored one, the way `emptyState.title` does.
-     *
-     * Applied by `translateView` only where the form AUTHORS a title: a form
-     * without one gains none, and its heading keeps falling back to the
-     * object label. A list view carries no title, so the key over one
-     * resolves nothing (`objectstack validate` refuses it).
-     */
-    title: z.string().optional().describe("Translated form view title — overlays a form view's own `title` (`FormViewSchema.title`); only a form that authors one is translated"),
-    /**
-     * A FORM view's thank-you panel — overlays the `title` and `message` of
-     * `FormViewSchema.submitBehavior` when its `kind` is `'thank-you'`, which
-     * a served form item carries at `config.submitBehavior` (the confirmation
-     * an anonymous public form shows after a submit).
-     *
-     * **Nested under `submitBehavior`, not flattened onto the view node.**
-     * The address mirrors the authored path, the way `emptyState.title`
-     * does: the panel's `title` is a second heading beside the form's own
-     * `title` above, and one key cannot stand for two source strings. The
-     * three other kinds (`redirect`, `continue`, `next-record`) author no
-     * copy, so this face carries the thank-you member's two strings only.
-     *
-     * Applied by `translateView` only where the form authors a thank-you
-     * `title` / `message`: a form with another kind, or none, gains no
-     * panel copy, and the console's own default wording stays in charge.
-     */
-    submitBehavior: submitBehaviorTranslationSchema('this form submit behavior translation').optional().describe("Translated thank-you panel copy — overlays a form view's `submitBehavior` `title` / `message` when its `kind` is `'thank-you'`; only copy the form authors is translated"),
+    // [ADR-0159 D8] RETIRED in protocol 19 — a form's heading and thank-you
+    // panel are translated under `forms.NAME` (see the constants above).
+    title: retiredKey(VIEW_TRANSLATION_FORM_TITLE_RETIRED),
+    submitBehavior: retiredKey(VIEW_TRANSLATION_FORM_SUBMIT_RETIRED),
     emptyState: strictObject({
       surface: 'this view empty-state translation',
       history: TRANSLATION_HISTORY,
@@ -1843,12 +1829,12 @@ const appTranslationDataShape = () => ({
        * in different words, and a key under `objects.<object>` (the
        * `_sections` precedent) would make them share one translation. The
        * component's own `id` already addresses its `title` / `description`
-       * here, so its panel sits beside them; a form view's panel keeps its
-       * own address under `_views`, because there the copy is the view's.
+       * here, so its panel sits beside them; a `form` item's panel keeps its
+       * own address under `forms.NAME`, because there the copy is the form's.
        *
        * Nested the way the authored copy is nested, so the panel's heading
        * never shares the component's own `title` key. The same rules as the
-       * form view's panel apply, through the one function both share: only a
+       * `form` item's panel apply, through the one function both share: only a
        * `kind: 'thank-you'` panel is touched, only authored copy is
        * translated, and a missing key keeps the authored string. An
        * `object-form` without an `id` has no key; give it one.
@@ -1873,12 +1859,13 @@ const appTranslationDataShape = () => ({
    *   forms.<form_name>.sections.<section_name>.fields.<field>.placeholder
    *   forms.<form_name>.sections.<section_name>.fields.<field>.helpText
    *
-   * The translator reads `forms.NAME` first; the form tails a form defined in
-   * a view had under `objects.OBJECT._views.KEY` (`title`, `submitBehavior`)
-   * are the declared fallback, so a bundle written for the old shape keeps
-   * translating the same form. `label` and `description` under `_views.KEY`
-   * are a view's, not form tails: they are neither moved nor read as a
-   * fallback. A section with no key under `forms.NAME.sections` reads
+   * The translator reads a form's copy from `forms.NAME` alone. The form
+   * tails a form defined in a view had under `objects.OBJECT._views.KEY`
+   * (`title`, `submitBehavior`) are retired in protocol 19 and are not read as
+   * a fallback: `os migrate meta --from 18` moves them here (the conversion
+   * `translation-view-form-tails-to-forms`). `label` and `description` under
+   * `_views.KEY` are a view's, not form tails: they are neither moved nor read
+   * as a fallback. A section with no key under `forms.NAME.sections` reads
    * `objects.OBJECT._sections.SECTION`, its object-level default: field
    * groups and forms of one object share section names on purpose, so that
    * is not a legacy fallback, and an entry key the form's section lacks falls

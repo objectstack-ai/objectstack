@@ -85,13 +85,14 @@
  * this package's `_sections` fact set (`validate-translation-references.ts`
  * `addSections`, #5422):
  *
- *   - a view container's `sections`, its DEFAULT `form.sections` (#5415 — the
- *     anchor that is neither a `formViews.*` entry nor the record's own), and
- *     every `listViews.*` / `formViews.*` sub-container's `sections` — reached
- *     through the shared `view-walk.ts` ladder (#6381; never a private copy,
- *     for the reason that file's header states — three copies of this descent
- *     had each been fixed separately, twice for the same missing rung);
- *   - the same three on views embedded in an object (`objects[].views`,
+ *   - a `forms[]` item's `sections` ([ADR-0159 D9]: a form is its own item
+ *     from protocol 19, and it carries its own `object`);
+ *   - a view container's `sections` and every `listViews.*` sub-container's
+ *     `sections` — reached through the shared `view-walk.ts` ladder (#6381;
+ *     never a private copy, for the reason that file's header states — three
+ *     copies of this descent had each been fixed separately, twice for the
+ *     same missing rung);
+ *   - the same two on views embedded in an object (`objects[].views`,
  *     `objects[].listViews`);
  *   - `record:details` sections nested anywhere in a page's component tree,
  *     via the shared `walkPageComponents` traversal (never a private copy —
@@ -105,7 +106,7 @@
 
 import { collectionEntries } from './collection-entries.js';
 import { walkPageComponents } from './page-walk.js';
-import { viewContainerSites, viewObjectName } from './view-walk.js';
+import { formItemName, formItemSites, viewContainerSites, viewObjectName } from './view-walk.js';
 
 export const TRANSLATION_SECTION_NAME_MISSING = 'translation-section-name-missing';
 
@@ -116,9 +117,9 @@ export interface TranslatableSectionFinding {
   severity: TranslatableSectionSeverity;
   /** Diagnostic rule id. */
   rule: string;
-  /** Human-readable location, e.g. `object "crm_case" · view "case_views" · formViews.create`. */
+  /** Human-readable location, e.g. `object "crm_case" · form "crm_case.intake" · section "Details"`. */
   where: string;
-  /** Config path, e.g. `views[0].formViews.create.sections[1]`. */
+  /** Config path, e.g. `forms[0].sections[1]`. */
   path: string;
   /** What is wrong. */
   message: string;
@@ -141,7 +142,7 @@ interface SectionSite {
   /** Path of the `sections` array itself. */
   path: string;
   /**
-   * Human-readable container the array hangs off (`formViews.create`), WITHOUT
+   * Human-readable container the array hangs off (`form "crm_case.intake"`), WITHOUT
    * the object — the object is prepended once at emission so every finding in
    * the family reads the same way. Empty when the container has no name of its
    * own to add beyond what `path` already says.
@@ -165,10 +166,9 @@ function joinWhere(...parts: string[]): string {
 /**
  * Register every `sections` array ONE view container declares.
  *
- * The DESCENT is the shared one (`view-walk.ts`, #6381) — the entry itself, the
- * container's default `form` (#5415: the anchor that is neither a `formViews.*`
- * entry nor the record's own), and every `listViews.*` / `formViews.*`
- * sub-container. This rule takes the FULL ladder, `listViews.*` included: that
+ * The DESCENT is the shared one (`view-walk.ts`, #6381) — the entry itself and
+ * every `listViews.*` sub-container. A form is a `forms[]` item and is
+ * registered beside these, below. This rule takes the FULL ladder, `listViews.*` included: that
  * rung is how it reaches an object's own `listViews` container, which the module
  * docblock above declares as part of its section face.
  *
@@ -269,6 +269,16 @@ export function validateTranslatableSections(stack: AnyRec): TranslatableSection
   // ── Stack-level view containers ──
   for (const { rec: view, path } of collectionEntries(stack.views, 'views')) {
     collectViewSites(view, path, viewLabel(view), sites);
+  }
+
+  // ── [ADR-0159 D9] `forms[]` items: a form's own sections, under its object ──
+  for (const site of formItemSites(stack)) {
+    sites.push({
+      path: `${site.path}.sections`,
+      surface: `form "${formItemName(site)}"`,
+      objectName: viewObjectName(site.view),
+      sections: site.view.sections,
+    });
   }
 
   // ── Pages: `record:details` sections, anywhere in the component tree ──

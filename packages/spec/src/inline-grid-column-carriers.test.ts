@@ -47,7 +47,7 @@ import { ALL_CONVERSIONS } from './conversions/registry';
 import { applyConversionsToStoredItem } from './conversions/stored';
 import { InlineGridColumnSchema } from './data/field.zod';
 import { applyMetaMigrations } from './migrations/chain';
-import { FormViewSchema, ViewMetadataSchema } from './ui/view.zod';
+import { FormSchema, FormViewSchema, ViewMetadataSchema } from './ui/view.zod';
 import { ComponentPropsMap } from './ui/component.zod';
 import { defineStack } from './stack.zod';
 
@@ -97,18 +97,24 @@ const childObject = (inlineColumns?: unknown[]) => ({
 
 type FormSlot = 'form' | 'formViews';
 
-const stackWithSubformColumns = (columns: unknown[], slot: FormSlot = 'form', child = 'crm_invoice_line') => {
-  const form = { ...FORM_BASE, subforms: [{ childObject: child, columns }] };
-  return {
-    manifest,
-    objects: [PARENT, childObject()],
-    views: [{
-      name: 'crm_invoice',
-      object: 'crm_invoice',
-      ...(slot === 'form' ? { form } : { formViews: { entry: form } }),
-    }],
-  };
-};
+/**
+ * [ADR-0159 D7] Until protocol 19 the form carrier sat on a view container,
+ * as its default `form` or a named `formViews` entry. A view holds lists only
+ * since protocol 19, so each slot is a `form` item now: the default form is
+ * `crm_invoice.form`, the named entry `crm_invoice.entry`.
+ */
+const FORM_NAME: Record<FormSlot, string> = { form: 'crm_invoice.form', formViews: 'crm_invoice.entry' };
+
+const stackWithSubformColumns = (columns: unknown[], slot: FormSlot = 'form', child = 'crm_invoice_line') => ({
+  manifest,
+  objects: [PARENT, childObject()],
+  forms: [{
+    name: FORM_NAME[slot],
+    object: 'crm_invoice',
+    ...FORM_BASE,
+    subforms: [{ childObject: child, columns }],
+  }],
+});
 
 const stackWithInlineColumns = (inlineColumns: unknown[]) => ({
   manifest,
@@ -197,17 +203,19 @@ describe('the form-view carrier references the column contract', () => {
 });
 
 describe('defineStack judges an identity-only column by the type it renders as', () => {
-  it('refuses the card\'s identity-only column over a currency child field on the form view\'s `form`', () => {
+  // [ADR-0159 D7] These two read `View[0].form…` and `View[0].formViews.entry…`
+  // until protocol 19; the carrier is a `form` item now, located by its name.
+  it('refuses the card\'s identity-only column over a currency child field on a `form` item (the pre-19 default `form`)', () => {
     expectHydratedCurrencyRefusal(
       stackWithSubformColumns([{ name: 'quantity' }, IDENTITY_ONLY_WITH_SCALE]),
-      'View[0].form.subforms[0].columns[1].scale',
+      "Form 'crm_invoice.form'.subforms[0].columns[1].scale",
     );
   });
 
-  it('refuses it on a named `formViews` entry too', () => {
+  it('refuses it on a second `form` item too (the pre-19 named `formViews` entry)', () => {
     expectHydratedCurrencyRefusal(
       stackWithSubformColumns([IDENTITY_ONLY_WITH_SCALE], 'formViews'),
-      'View[0].formViews.entry.subforms[0].columns[0].scale',
+      "Form 'crm_invoice.entry'.subforms[0].columns[0].scale",
     );
   });
 
@@ -359,12 +367,28 @@ describe('the `field` → `name` respelling is a chain step on the form-view car
     expect(conversion()?.retiredAfter).toBe('17.5.0');
   });
 
-  it('a stored row in each `view` spelling is respelled, and only then parses', () => {
+  /** The form body a stored row carries, in whichever spelling it is stored. */
+  const formBodyOf = (row: Record<string, any>): Record<string, unknown> => {
+    if (row.formViews?.entry) return row.formViews.entry;
+    if (row.config) return row.config;
+    const { name: _n, object: _o, viewKind: _k, ...body } = row;
+    return body;
+  };
+
+  // [ADR-0159 D7] Until protocol 19 the respelled row then parsed as a `view`.
+  // The stored seam still respells it (stored rows are not rewritten into
+  // `form` items), but a view holds lists only now: the respelled row is
+  // refused at the `view` door, and its form body parses as a `form` item.
+  it('a stored row in each `view` spelling is respelled; its form body then parses as a `form` item', () => {
     for (const [spelling, row] of Object.entries(storedRows(LEGACY))) {
       expect(ViewMetadataSchema.safeParse(row).success, `${spelling}, as stored`).toBe(false);
       const converted = applyConversionsToStoredItem('view', structuredClone(row)) as Record<string, any>;
       expect(columnsOf(converted), spelling).toEqual(RESPELLED);
-      expect(ViewMetadataSchema.safeParse(converted).success, `${spelling}, converted`).toBe(true);
+      expect(ViewMetadataSchema.safeParse(converted).success, `${spelling}, converted, at the view door`).toBe(false);
+      const asItem = FormSchema.safeParse({ name: 'crm_invoice.entry', object: 'crm_invoice', ...formBodyOf(converted) });
+      expect(asItem.success, `${spelling}, converted, as a form item: ${JSON.stringify(asItem.error?.issues)}`).toBe(true);
+      expect(FormSchema.safeParse({ name: 'crm_invoice.entry', object: 'crm_invoice', ...formBodyOf(row) }).success,
+        `${spelling}, as stored, as a form item`).toBe(false);
     }
   });
 
@@ -376,7 +400,14 @@ describe('the `field` → `name` respelling is a chain step on the form-view car
   });
 
   it('`os migrate meta` replays it: the step-18 chain respells a source stack, one edit per column', () => {
-    const result = applyMetaMigrations(structuredClone(stackWithSubformColumns(LEGACY, 'formViews')), 17, 18);
+    // A protocol-17 source: the form still sits on the view container, as it
+    // did then ([ADR-0159 D7] the 18 → 19 step moves it to a `form` item).
+    const source17 = {
+      manifest,
+      objects: [PARENT, childObject()],
+      views: [{ name: 'crm_invoice', object: 'crm_invoice', formViews: { entry: form(LEGACY) } }],
+    };
+    const result = applyMetaMigrations(structuredClone(source17), 17, 18);
     const views = result.stack.views as Array<Record<string, any>>;
     expect(views[0].formViews.entry.subforms[0].columns).toEqual(RESPELLED);
     expect(result.applied.filter((a) => a.conversionId === ID).map((a) => a.path)).toEqual([

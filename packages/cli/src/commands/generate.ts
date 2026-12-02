@@ -368,13 +368,13 @@ export default ${toCamelCase(name)};
   },
 
   view: {
-    description: 'List or form view',
+    description: 'List view',
     defaultDir: 'src/views',
     /**
      * A view CONTAINER — which is what a `view` artifact is (commit 79c71d29d).
      *
-     * `ViewSchema` is `.strict()` and its view slots are `list` / `form` /
-     * `listViews` / `formViews`; `type` and `objectName` belong to a single
+     * `ViewSchema` is `.strict()` and its view slots are `list` /
+     * `listViews`; `type` and `objectName` belong to a single
      * VIEW, not to the container holding it. The template used to write both
      * spellings at once: a flat list view's keys on the container AND a `list`
      * block. `defineView` has guarded the flat shape since the container was
@@ -400,8 +400,8 @@ export default ${toCamelCase(name)};
      *
      *  - The container is registered under the key
      *    `deriveViewContainerObject` returns (`@objectstack/metadata`,
-     *    `view-container.ts`): its own `object`, else `list.data.object` /
-     *    `form.data.object`, and only then `name`. With `object` set, `name`
+     *    `view-container.ts`): its own `object`, else `list.data.object`,
+     *    and only then `name`. With `object` set, `name`
      *    is never the key. Its one reader is `viewContainerNameRefusal`
      *    (`@objectstack/objectql`), which refuses a `name` that is set AND
      *    differs from that key, and passes a container with no `name`. So
@@ -409,7 +409,7 @@ export default ${toCamelCase(name)};
      *    ledger's `dead` (`packages/spec/liveness/view.json`) — and the
      *    refusal's own remedy is "drop `name`".
      *  - A container's `label` reaches no reader: every ViewItem the container
-     *    expands into takes the label of its list or form entry
+     *    expands into takes the label of its list entry
      *    (`expandViewContainerWithDiagnostics`), never the container's.
      *
      * So both are dropped, and the label a person sees is the list view's

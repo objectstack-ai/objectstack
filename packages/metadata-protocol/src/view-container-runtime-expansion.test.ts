@@ -448,11 +448,17 @@ describe('#21334 a container on another package\'s object never takes that packa
         listViews: {
             in_progress: { label: 'In Progress', type: 'grid', data, columns: PACKAGED_COLUMNS.slice(0, 4) },
         },
-        form: { type: 'simple', sections: [{ label: 'Main', fields: ['title'] }] },
-        formViews: {
-            edit: { type: 'tabbed', sections: [{ label: 'Edit', fields: ['title', 'status'] }] },
-        },
     };
+    /**
+     * [ADR-0159] …and its forms, as protocol 19 ships them: `form` items named
+     * `OBJECT.KEY`, the names a container's `form` / `formViews.edit` were
+     * served under before 19. A stored old-shape container's form member
+     * still aims at these names, so the form probes below aim at them.
+     */
+    const PACKAGED_FORMS = [
+        { name: `${TASK}.form`, object: TASK, type: 'simple', sections: [{ label: 'Main', fields: ['title'] }] },
+        { name: `${TASK}.edit`, object: TASK, type: 'tabbed', sections: [{ label: 'Edit', fields: ['title', 'status'] }] },
+    ];
     const PACKAGED = expandViewContainer(TASK, packagedTaskViews).map((vi) => ({ ...(vi as any) }));
     /** The card's own probe body, verbatim. */
     const probe = (name: string) => ({ name, object: TASK, list: { type: 'grid', columns: ['title', 'status'] } });
@@ -540,6 +546,7 @@ describe('#21334 a container on another package\'s object never takes that packa
         for (const vi of expandViewContainer(TASK, packagedTaskViews)) {
             registry.registerItem('view', { ...(vi as any) }, 'name', SHOWCASE);
         }
+        for (const form of PACKAGED_FORMS) registry.registerItem('form', { ...form }, 'name', SHOWCASE);
         stub.engine.registry = registry;
         const protocol = new ObjectStackProtocolImplementation(stub.engine, undefined, environmentId);
         return { ...stub, registry, protocol };
@@ -559,7 +566,20 @@ describe('#21334 a container on another package\'s object never takes that packa
         expect(v?._packageId).toBe(SHOWCASE);
         expect(v?.isDefault).toBe(true);
     };
-    /** (a) Every name the showcase ships answers the packaged view, once, on BOTH doors — the same row. */
+    /** [ADR-0159] The `form` doors: the list read of the object's forms, and the by-name read. */
+    const formDoor = async (protocol: Protocol) =>
+        (((await protocol.getMetaItems({ type: 'form' } as any)) as any).items as any[]).filter((f) => f?.object === TASK);
+    const formByNameDoor = async (protocol: Protocol, name: string) =>
+        ((await protocol.getMetaItem({ type: 'form', name } as any)) as any)?.item;
+    /** One packaged form, as the showcase ships it, on a `form` door's answer. */
+    const expectPackagedForm = (answer: any, shipped: (typeof PACKAGED_FORMS)[number]) =>
+        expect({ name: answer?.name, object: answer?.object, type: answer?.type, sections: answer?.sections, _packageId: answer?._packageId })
+            .toEqual({ ...shipped, _packageId: SHOWCASE });
+    /**
+     * (a) Every name the showcase ships answers the packaged item, once, on BOTH
+     * doors of its type — the same row: its views on the `view` doors, and
+     * [ADR-0159] its forms on the `form` doors.
+     */
     const expectEveryPackagedNameIntact = async (protocol: Protocol, organizationId?: string) => {
         const served = await objectDoor(protocol, organizationId);
         for (const shipped of PACKAGED) {
@@ -571,15 +591,25 @@ describe('#21334 a container on another package\'s object never takes that packa
             expect({ label: read?.label, config: read?.config, _packageId: read?._packageId })
                 .toEqual({ label: shipped.label, config: shipped.config, _packageId: SHOWCASE });
         }
-    };
-    /** (c) The object's only defaults are the ones its owning package declares. */
-    const expectOnlyPackagedDefaults = (served: any[]) => {
-        for (const viewKind of ['list', 'form']) {
-            expect(
-                served.filter((v) => v.viewKind === viewKind && v.isDefault).map((v) => v.name),
-                `the ${viewKind} default stays the owning package's`,
-            ).toEqual(PACKAGED.filter((v) => v.viewKind === viewKind && v.isDefault).map((v) => v.name));
+        const forms = await formDoor(protocol);
+        for (const shipped of PACKAGED_FORMS) {
+            const listed = named(forms, shipped.name);
+            expect(listed, `exactly one item answers ${shipped.name} on the form door`).toHaveLength(1);
+            expectPackagedForm(listed[0], shipped);
+            expectPackagedForm(await formByNameDoor(protocol, shipped.name), shipped);
         }
+    };
+    /**
+     * (c) The object's only defaults are the ones its owning package declares.
+     * [ADR-0159] A view is a list: the `view` door serves no form, so no form
+     * default either (a `form` item carries no `isDefault`).
+     */
+    const expectOnlyPackagedDefaults = (served: any[]) => {
+        expect(served.filter((v) => v.viewKind !== 'list').map((v) => v.name), 'the view door serves lists only').toEqual([]);
+        expect(
+            served.filter((v) => v.isDefault).map((v) => v.name),
+            'the list default stays the owning package\'s',
+        ).toEqual(PACKAGED.filter((v) => v.isDefault).map((v) => v.name));
     };
 
     /**
@@ -647,7 +677,7 @@ describe('#21334 a container on another package\'s object never takes that packa
         for (const [kind, c] of Object.entries(MEMBER_CASES)) {
             const names = expandViewContainer(TASK, c.member).map((vi) => vi.name);
             expect(names, kind).toEqual([c.shadows]);
-            expect(PACKAGED.map((v) => v.name), kind).toContain(c.shadows);
+            expect([...PACKAGED, ...PACKAGED_FORMS].map((v) => v.name), kind).toContain(c.shadows);
         }
     });
 
@@ -661,22 +691,113 @@ describe('#21334 a container on another package\'s object never takes that packa
         // [ADR-0131 D6/D7] No organization-scoped arm: no stored row carries
         // an organization.
     ] as { arm: string; packageId: string | undefined; organizationId: string | undefined; ownPackage: string | undefined }[];
-    const save = (protocol: Protocol, name: string, item: unknown, c: (typeof CONTAINERS)[number]) =>
+    const saveThroughTheDoor = (protocol: Protocol, name: string, item: unknown, c: (typeof CONTAINERS)[number]) =>
         protocol.saveMetaItem({
             type: 'view', name, item,
             ...(c.packageId ? { packageId: c.packageId } : {}),
         } as any);
+    /** Does the body hold a form in one of the slots a `view` held one in before protocol 19? */
+    const holdsForm = (item: unknown): boolean =>
+        !!item && typeof item === 'object' && ('form' in item || 'formViews' in item);
+    /**
+     * [ADR-0159 D7] The `view` door refuses a container that holds a form: 422
+     * `INVALID_METADATA`, the tombstone's prescription naming `forms:` at the
+     * member's own key, and no row.
+     */
+    const expectFormMemberRefused = async (
+        harness: { protocol: Protocol; rows: Map<string, Row> }, name: string, item: Record<string, unknown>,
+        c: { packageId: string | undefined }, mode?: 'draft',
+    ) => {
+        const before = harness.rows.size;
+        const error: any = await harness.protocol.saveMetaItem({
+            type: 'view', name, item, ...(c.packageId ? { packageId: c.packageId } : {}), ...(mode ? { mode } : {}),
+        } as any).then(() => null, (e: unknown) => e);
+        expect({ code: error?.code, status: error?.status }).toEqual({ code: 'INVALID_METADATA', status: 422 });
+        for (const key of ['form', 'formViews'].filter((k) => k in item)) {
+            const issue = (error.issues as Array<{ path: string; message: string }>).find((i) => i.path === key);
+            expect(issue, `an issue at \`${key}\` in ${JSON.stringify(error.issues)}`).toBeDefined();
+            expect(issue!.message).toContain('was removed in @objectstack/spec 19.0.0 (ADR-0159 D7)');
+            expect(issue!.message).toContain('`forms:`');
+        }
+        expect(harness.rows.size, 'a refused save stores nothing').toBe(before);
+    };
+    /**
+     * A container row as a release before protocol 19 stored it, written
+     * straight to the store (the way the CONTROL rows below are): the only way
+     * a container that holds a form reaches a 19 deployment.
+     */
+    const seedStoredContainer = (
+        rows: Map<string, Row>, name: string, item: Record<string, unknown>, c: { packageId: string | undefined },
+    ) => {
+        rows.set(`${name}|stored|${c.packageId ?? '__nopkg__'}`, {
+            id: `r_stored_${rows.size + 1}`, type: 'view', name,
+            package_id: c.packageId ?? null, state: 'active', metadata: JSON.stringify(item),
+        });
+    };
+    /**
+     * Put a container in place for a case. A lists-only container is saved
+     * through the door. One that holds a form is first refused by the door
+     * ({@link expectFormMemberRefused}) and then seeded as the stored old-shape
+     * row it can only be on protocol 19 ({@link seedStoredContainer}).
+     */
+    const save = async (
+        harness: { protocol: Protocol; rows: Map<string, Row> }, name: string, item: Record<string, unknown>,
+        c: (typeof CONTAINERS)[number],
+    ) => {
+        if (!holdsForm(item)) return saveThroughTheDoor(harness.protocol, name, item, c);
+        await expectFormMemberRefused(harness, name, item, c);
+        seedStoredContainer(harness.rows, name, item, c);
+        return { success: true };
+    };
+
+    /**
+     * [ADR-0159 D7] What protocol 19 answers for the form member of a STORED
+     * old-shape container on another package's object: the member is served
+     * under no name on any door (not the name it would take from its own
+     * container, on the `view` doors or the `form` doors), and the name it
+     * aims at still answers the form the owning package ships. The container's
+     * own row is read whole by name, the member as stored.
+     */
+    const expectStoredFormMemberServesNothing = async (
+        protocol: Protocol, m: (typeof MEMBER_CASES)[string], ownPackage: string | undefined,
+    ) => {
+        const views = await objectDoor(protocol);
+        expect(views.filter((v) => String(v.name).startsWith(`${TASK}.${OWN}`)), 'no view of the container\'s own name').toEqual([]);
+        expect(await byNameDoor(protocol, m.servedAs), `${m.servedAs} answers no view`).toBeUndefined();
+        const forms = await formDoor(protocol);
+        expect(forms.map((f) => f.name).sort(), 'the form door lists the packaged forms and nothing else')
+            .toEqual(PACKAGED_FORMS.map((f) => f.name).sort());
+        expect(forms.filter((f) => f._packageId !== SHOWCASE), 'no form of another package').toEqual([]);
+        expect(await formByNameDoor(protocol, m.servedAs), `${m.servedAs} answers no form`).toBeUndefined();
+        expectPackagedForm(await formByNameDoor(protocol, m.shadows), PACKAGED_FORMS.find((f) => f.name === m.shadows)!);
+        const row = await byNameDoor(protocol, OWN);
+        expect(row?.name).toBe(OWN);
+        expect(row?.object).toBe(TASK);
+        expect(row?._packageId).toBe(ownPackage);
+        for (const key of Object.keys(m.member)) expect(row?.[key], `the stored container carries ${key}`).toEqual(m.member[key]);
+    };
 
     for (const [kernel, environmentId] of KERNELS) {
         describe(`on ${kernel}`, () => {
             for (const c of CONTAINERS) {
                 for (const [kind, m] of Object.entries(MEMBER_CASES)) {
-                    it(`${c.arm}, member ${kind}: no packaged name is replaced on either door, its own name is served with its own package, and it claims no default`, async () => {
-                        const { protocol } = showcaseHarness(environmentId);
-                        await save(protocol, OWN, { name: OWN, object: TASK, ...m.member }, c);
+                    const what = holdsForm(m.member)
+                        ? 'the door refuses it; as a stored row no packaged name is replaced on any door, and the member is served under no name'
+                        : 'no packaged name is replaced on either door, its own name is served with its own package, and it claims no default';
+                    it(`${c.arm}, member ${kind}: ${what}`, async () => {
+                        const harness = showcaseHarness(environmentId);
+                        const { protocol } = harness;
+                        await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
 
                         // (a)
                         await expectEveryPackagedNameIntact(protocol, c.organizationId);
+                        if (holdsForm(m.member)) {
+                            // (b), protocol 19: a stored form member takes no name at all.
+                            await expectStoredFormMemberServesNothing(protocol, m, c.ownPackage);
+                            // (c)
+                            expectOnlyPackagedDefaults(await objectDoor(protocol, c.organizationId));
+                            return;
+                        }
                         // (b)
                         const served = await objectDoor(protocol, c.organizationId);
                         const own = served.filter((v) => String(v.name).startsWith(`${TASK}.${OWN}`));
@@ -696,8 +817,9 @@ describe('#21334 a container on another package\'s object never takes that packa
                 }
 
                 it(`${c.arm}: the card's probe — the packaged default unchanged on BOTH doors, and the object keeps ONE list default`, async () => {
-                    const { protocol } = showcaseHarness(environmentId);
-                    await save(protocol, 'os_qa_shadow_probe', probe('os_qa_shadow_probe'), c);
+                    const harness = showcaseHarness(environmentId);
+                    const { protocol } = harness;
+                    await save(harness, 'os_qa_shadow_probe', probe('os_qa_shadow_probe'), c);
 
                     const listed = named(await objectDoor(protocol, c.organizationId), DEFAULT);
                     expect(listed, 'exactly one item answers <object>.default on the object door').toHaveLength(1);
@@ -834,11 +956,16 @@ describe('#21334 a container on another package\'s object never takes that packa
                 for (const c of CONTAINERS) {
                     for (const [kind, m] of Object.entries(MEMBER_CASES)) {
                         it(`${c.arm}, member ${kind}: every name the object door lists answers that same item by name`, async () => {
-                            const { protocol } = showcaseHarness(environmentId);
-                            await save(protocol, OWN, { name: OWN, object: TASK, ...m.member }, c);
+                            const harness = showcaseHarness(environmentId);
+                            const { protocol } = harness;
+                            await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
 
                             const served = await objectDoor(protocol, c.organizationId);
-                            expect(ownNames(served).map((v) => v.name), 'the expanded name is listed').toEqual([m.servedAs]);
+                            // [ADR-0159] A stored form member is listed under no name,
+                            // and by name it answers nothing: the doors still agree.
+                            expect(ownNames(served).map((v) => v.name), 'the expanded name is listed')
+                                .toEqual(holdsForm(m.member) ? [] : [m.servedAs]);
+                            if (holdsForm(m.member)) await expectStoredFormMemberServesNothing(protocol, m, c.ownPackage);
                             for (const listed of served) {
                                 const read = await byNameDoor(protocol, listed.name, c.organizationId);
                                 expect(withoutDiagnostics(read), `${listed.name} by name`).toEqual(withoutDiagnostics(listed));
@@ -852,9 +979,10 @@ describe('#21334 a container on another package\'s object never takes that packa
                     }
 
                     it(`${c.arm}: the layers name the container and its scope; history and diff resolve to the container's own row`, async () => {
-                        const { protocol } = showcaseHarness(environmentId);
+                        const harness = showcaseHarness(environmentId);
+                        const { protocol } = harness;
                         const member = MEMBER_CASES['listViews.*'];
-                        await save(protocol, OWN, { name: OWN, object: TASK, ...member.member }, c);
+                        await save(harness, OWN, { name: OWN, object: TASK, ...member.member }, c);
                         const expanded = member.servedAs;
 
                         const layered = await layers(protocol, expanded, c.organizationId);
@@ -886,8 +1014,9 @@ describe('#21334 a container on another package\'s object never takes that packa
                     });
 
                     it(`${c.arm}: the reads persist and register nothing, and a name nothing expands still answers nothing`, async () => {
-                        const { protocol, rows, registry } = showcaseHarness(environmentId);
-                        await save(protocol, OWN, { name: OWN, object: TASK, ...MEMBER_CASES['listViews.*'].member }, c);
+                        const harness = showcaseHarness(environmentId);
+                        const { protocol, rows, registry } = harness;
+                        await save(harness, OWN, { name: OWN, object: TASK, ...MEMBER_CASES['listViews.*'].member }, c);
                         const rowsBefore = JSON.stringify([...rows.keys()].sort());
                         const registryBefore = registrySnapshot(registry);
 
@@ -941,9 +1070,15 @@ describe('#21334 a container on another package\'s object never takes that packa
                 for (const [kind, m] of Object.entries(MEMBER_CASES)) {
                     const answers = [];
                     for (const [, environmentId] of KERNELS) {
-                        const { protocol } = showcaseHarness(environmentId);
-                        await save(protocol, OWN, { name: OWN, object: TASK, ...m.member }, c);
-                        answers.push(withoutDiagnostics(await byNameDoor(protocol, m.servedAs, c.organizationId)));
+                        const harness = showcaseHarness(environmentId);
+                        const { protocol } = harness;
+                        await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
+                        // [ADR-0159] A stored form member answers no name: the
+                        // kernels are compared on the container's own row.
+                        answers.push(withoutDiagnostics(
+                            await byNameDoor(protocol, holdsForm(m.member) ? OWN : m.servedAs, c.organizationId),
+                        ));
+                        if (holdsForm(m.member)) expect(await byNameDoor(protocol, m.servedAs, c.organizationId)).toBeUndefined();
                     }
                     expect(answers[0], `${c.arm}, member ${kind}`).toBeTruthy();
                     expect(answers[1], `${c.arm}, member ${kind}`).toEqual(answers[0]);
@@ -1092,8 +1227,9 @@ describe('#21334 a container on another package\'s object never takes that packa
                 it(`${c.arm}, member ${kind}: the expanded view is not resettable and has no code layer, on both kernels alike`, async () => {
                     const answers = [];
                     for (const [, environmentId] of KERNELS) {
-                        const { protocol } = showcaseHarness(environmentId);
-                        await save(protocol, OWN, { name: OWN, object: TASK, ...m.member }, c);
+                        const harness = showcaseHarness(environmentId);
+                        const { protocol } = harness;
+                        await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
                         const a = await answer(protocol, m.servedAs);
                         expect(a.resettable, `${kernelName(environmentId)}: no package ships it`).toBe(false);
                         expect(a.code, `${kernelName(environmentId)}: no artifact, so no code layer`).toBeNull();
@@ -1104,9 +1240,10 @@ describe('#21334 a container on another package\'s object never takes that packa
             }
 
             it(`${c.arm}: on an unscoped kernel each registered expansion carries its container's tenant marker`, async () => {
-                const { protocol, registry } = showcaseHarness(undefined);
+                const harness = showcaseHarness(undefined);
+                const { registry } = harness;
                 const m = MEMBER_CASES['listViews.*'];
-                await save(protocol, OWN, { name: OWN, object: TASK, ...m.member }, c);
+                await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
 
                 const container = registry.getItem('view', OWN);
                 expect(container?._provenance, 'the container is registered as tenant-authored').toBe('org');
@@ -1127,9 +1264,10 @@ describe('#21334 a container on another package\'s object never takes that packa
                 };
                 const outcomes = [];
                 for (const [, environmentId] of KERNELS) {
-                    const { protocol, rows } = showcaseHarness(environmentId);
-                    await save(protocol, OWN, { name: OWN, object: TASK, ...m.member }, c);
-                    const saved = (await save(protocol, m.servedAs, byName, c)) as any;
+                    const harness = showcaseHarness(environmentId);
+                    const { protocol, rows } = harness;
+                    await save(harness, OWN, { name: OWN, object: TASK, ...m.member }, c);
+                    const saved = (await save(harness, m.servedAs, byName, c)) as any;
                     const stored = [...rows.values()]
                         .filter((r) => r.name === m.servedAs)
                         .map((r) => ({ package_id: r.package_id, state: r.state, organization: 'organization_id' in r }));
@@ -1242,13 +1380,20 @@ describe('#21334 a container on another package\'s object never takes that packa
                 for (const organizationId of [undefined]) {
                     const scope = organizationId ? 'organization-scoped' : 'environment-wide';
                     for (const [kind, m] of Object.entries(MEMBER_CASES)) {
-                        it(`${scope}, member ${kind}: a container saved under ${m.shadows}, a name its own expansion produces, is refused VALIDATION_ERROR / 400; nothing is stored or registered`, async () => {
-                            const { protocol, rows, registry } = showcaseHarness(environmentId);
+                        const verdict = holdsForm(m.member)
+                            ? 'is refused INVALID_METADATA / 422 with the `forms:` prescription (a view holds lists only)'
+                            : 'is refused VALIDATION_ERROR / 400';
+                        it(`${scope}, member ${kind}: a container saved under ${m.shadows}, a name its own expansion produces, ${verdict}; nothing is stored or registered`, async () => {
+                            const harness = showcaseHarness(environmentId);
+                            const { protocol, rows, registry } = harness;
                             const body = { name: m.shadows, object: TASK, ...m.member };
                             expect(expandViewContainer(TASK, body).map((vi) => vi.name), 'the save name is its own expansion\'s')
                                 .toEqual([m.shadows]);
 
-                            expectRefused(await refusalOf(saveIn(protocol, m.shadows, body, organizationId)), m.shadows);
+                            // [ADR-0159 D7] A container that holds a form is refused at
+                            // the parse, before the name check: still refused, still unstored.
+                            if (holdsForm(m.member)) await expectFormMemberRefused(harness, m.shadows, body, { packageId: undefined });
+                            else expectRefused(await refusalOf(saveIn(protocol, m.shadows, body, organizationId)), m.shadows);
                             expect([...rows.values()].filter((r) => r.type === 'view'), 'no row is stored').toEqual([]);
                             expect(
                                 registry.listItems('view').filter((it) => isAggregatedViewContainer(it) && it.name === m.shadows),
@@ -1398,17 +1543,42 @@ describe('#21334 a container on another package\'s object never takes that packa
                     const scope = organizationId ? 'organization-scoped' : 'environment-wide';
 
                     for (const [kind, member] of Object.entries(FIRST_CASES)) {
-                        it(`${scope}, the first container's member ${kind}: a second container saved under the name it expands is refused VALIDATION_ERROR / 400; nothing is stored or registered, and the first container's view still answers on both doors`, async () => {
-                            const { protocol, rows, registry } = showcaseHarness(environmentId);
+                        const after = holdsForm(member)
+                            ? 'and the stored first container stays whole by name while its form member answers no view and no form'
+                            : 'and the first container\'s view still answers on both doors';
+                        it(`${scope}, the first container's member ${kind}: a second container saved under the name it expands is refused VALIDATION_ERROR / 400; nothing is stored or registered, ${after}`, async () => {
+                            const harness = showcaseHarness(environmentId);
+                            const { protocol, rows, registry } = harness;
                             const firstBody = { name: FIRST, object: LEAD, ...member };
                             const [firstView] = expandViewContainer(LEAD, firstBody) as any[];
                             expect(expandViewContainer(LEAD, firstBody), 'the first container expands one name').toHaveLength(1);
                             const name = String(firstView.name);
-                            await saved(saveIn(protocol, FIRST, firstBody, organizationId));
+                            if (holdsForm(member)) {
+                                // [ADR-0159 D7] The door refuses a first container that
+                                // holds a form; it stands here as the row a release
+                                // before protocol 19 stored.
+                                await expectFormMemberRefused(harness, FIRST, firstBody, { packageId: undefined });
+                                seedStoredContainer(rows, FIRST, firstBody, { packageId: undefined });
+                            } else {
+                                await saved(saveIn(protocol, FIRST, firstBody, organizationId));
+                            }
 
                             expectRefused(await refusalOf(saveIn(protocol, name, secondKeyed(name), organizationId)), name, FIRST);
                             expectNothingWritten(rows, registry, [FIRST], name);
-                            await expectServed(protocol, name, organizationId, firstView.label);
+                            if (!holdsForm(member)) {
+                                await expectServed(protocol, name, organizationId, firstView.label);
+                                return;
+                            }
+                            // [ADR-0159] A view holds lists only: the stored first
+                            // container's form member is served under no name, on the
+                            // `view` doors or the `form` doors, and the container's own
+                            // row is read whole by name, the member as stored.
+                            expect(named(await leadDoor(protocol, organizationId), name), `${name} on the object door`).toEqual([]);
+                            expect(await byNameDoor(protocol, name, organizationId), `${name} answers no view`).toBeUndefined();
+                            expect(await formByNameDoor(protocol, name), `${name} answers no form`).toBeUndefined();
+                            const row = await byNameDoor(protocol, FIRST, organizationId);
+                            expect({ name: row?.name, object: row?.object }).toEqual({ name: FIRST, object: LEAD });
+                            for (const key of Object.keys(member)) expect(row?.[key], `the stored container carries ${key}`).toEqual(member[key]);
                         });
                     }
 
@@ -1429,7 +1599,7 @@ describe('#21334 a container on another package\'s object never takes that packa
 
                     it(`${scope}: a \`form\`-only second container is refused by this check, before the identity stamp could turn it into a malformed view item`, async () => {
                         const { protocol, rows, registry } = showcaseHarness(environmentId);
-                        await saved(saveIn(protocol, LEAD, { name: LEAD, object: LEAD, formViews: { edit: leadForm } }, organizationId));
+                        seedStoredContainer(rows, LEAD, { name: LEAD, object: LEAD, formViews: { edit: leadForm } }, { packageId: undefined });
                         const EDIT = `${LEAD}.edit`;
                         expectRefused(
                             await refusalOf(saveIn(protocol, EDIT, { name: EDIT, object: LEAD, form: leadForm }, organizationId)), EDIT, LEAD,
@@ -1923,19 +2093,35 @@ describe('#21334 a container on another package\'s object never takes that packa
                 for (const organizationId of [undefined] as Array<string | undefined>) {
                     const scope = organizationId ? 'organization-scoped' : 'environment-wide';
                     for (const c of AT_REST) {
-                        it(`${scope}, ${c.member} stored at ${c.rowName}: ${c.spared} still answers the packaged view on both doors, and the container's view is served under its own name, with no package and no default`, async () => {
+                        it(`${scope}, ${c.member} stored at ${c.rowName}: ${c.spared} still answers the packaged ${PACKAGED_FORMS.some((f) => f.name === c.spared) ? 'form on the form doors and no view' : 'view on both doors'}, and the container's view is served under its own name, with no package and no default`, async () => {
                             const { protocol, rows } = showcaseHarness(environmentId);
                             storeAtRest(rows, c.rowName, c.body, organizationId);
 
-                            const shipped = PACKAGED.find((v) => v.name === c.spared)!;
                             const served = await objectDoor(protocol, organizationId);
-                            const listed = named(served, c.spared);
-                            expect(listed, `exactly one item answers ${c.spared} on the object door`).toHaveLength(1);
-                            expect({ label: listed[0].label, config: listed[0].config, _packageId: listed[0]._packageId })
-                                .toEqual({ label: shipped.label, config: shipped.config, _packageId: SHOWCASE });
-                            const read = await byNameDoor(protocol, c.spared, organizationId);
-                            expect({ label: read?.label, config: read?.config, _packageId: read?._packageId })
-                                .toEqual({ label: shipped.label, config: shipped.config, _packageId: SHOWCASE });
+                            const shippedForm = PACKAGED_FORMS.find((f) => f.name === c.spared);
+                            if (shippedForm) {
+                                // [ADR-0159] The name the member would have replaced is a
+                                // form the package ships as a `form` item: the container's
+                                // list never takes it on the `view` doors, and the `form`
+                                // doors still answer the packaged form.
+                                expect(named(served, c.spared), `${c.spared} answers no view on the object door`).toEqual([]);
+                                expect(await byNameDoor(protocol, c.spared, organizationId), `${c.spared} answers no view by name`).toBeUndefined();
+                                const forms = named(await formDoor(protocol), c.spared);
+                                expect(forms, `exactly one item answers ${c.spared} on the form door`).toHaveLength(1);
+                                expectPackagedForm(forms[0], shippedForm);
+                                expectPackagedForm(await formByNameDoor(protocol, c.spared), shippedForm);
+                            }
+                            const shipped = PACKAGED.find((v) => v.name === c.spared);
+                            if (shipped) {
+                                const listed = named(served, c.spared);
+                                expect(listed, `exactly one item answers ${c.spared} on the object door`).toHaveLength(1);
+                                expect({ label: listed[0].label, config: listed[0].config, _packageId: listed[0]._packageId })
+                                    .toEqual({ label: shipped.label, config: shipped.config, _packageId: SHOWCASE });
+                                const read = await byNameDoor(protocol, c.spared, organizationId);
+                                expect({ label: read?.label, config: read?.config, _packageId: read?._packageId })
+                                    .toEqual({ label: shipped.label, config: shipped.config, _packageId: SHOWCASE });
+                            }
+                            expect(!!shipped !== !!shippedForm, `${c.spared} is one packaged item`).toBe(true);
 
                             const own = named(served, c.servedAs);
                             expect(own, `the container's view answers ${c.servedAs}`).toHaveLength(1);

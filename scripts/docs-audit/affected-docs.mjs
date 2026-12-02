@@ -289,6 +289,17 @@ let diffBaseRef = null;
 // functions themselves can stay where they read best — those ARE hoisted.
 
 /**
+ * The stdout ceiling every `sh()` child is spawned with — the value and name
+ * `scripts/pm/dispatch-gates.mjs` gave its own git reads. `execSync`'s default
+ * is 1 MiB, and past it node kills the child and throws `ENOBUFS`: the
+ * self-test's `git ls-files packages` grows with the tree and sits within a
+ * tenth of that default, and every `git show` caller below catches the throw
+ * and reads a file over 1 MiB as absent. Finite, so a runaway child is still
+ * stopped; raising it changes no answer for output that already fit.
+ */
+const SH_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+
+/**
  * Release-owned pages — AGENTS.md's Documentation Guardrails forbid a code PR from
  * editing anything under this prefix, and `.claude/workflows/docs-accuracy-audit.js`
  * routes the same prefix down a read-only channel (#4920).
@@ -1063,7 +1074,7 @@ if (args.includes('--bridge-coverage')) {
 }
 
 function sh(cmd) {
-  return execSync(cmd, { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  return execSync(cmd, { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: SH_MAX_BUFFER_BYTES }).toString();
 }
 
 // --- 1. enumerate hand-written docs ----------------------------------------
@@ -5864,6 +5875,19 @@ function selfTest() {
       .filter((f) => /(^|\/)\.[^/]+\//.test(f) && f.endsWith('.ts'));
     check('walkSourceFiles', 'no TRACKED .ts source under packages/** lives in a dot-directory — the premise the prune rests on',
       'git ls-files packages, filtered to .ts under dot-directories', 0, trackedDotDirFiles.length);
+
+    // (5) THE `sh()` STDOUT CEILING. The listing above grows with the tree toward
+    // execSync's 1 MiB default, past which the child dies with ENOBUFS. A synthetic
+    // child prints 2 MiB; the CONTROL reads it at the default buffer and must die, so
+    // the pass cannot come from output that never reached the size.
+    const overDefault = 2 * 1024 * 1024;
+    const bigOut = `"${process.execPath}" -e "process.stdout.write('x'.repeat(${overDefault}))"`;
+    let controlCode = null;
+    try { execSync(bigOut, { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { controlCode = e.code ?? null; }
+    check('sh', 'CONTROL: 2 MiB of stdout read at the default buffer dies with ENOBUFS', 'execSync(<2 MiB>)', 'ENOBUFS', controlCode);
+    let shRead = null;
+    try { shRead = sh(bigOut).length; } catch (e) { shRead = e.code ?? 'threw'; }
+    check('sh', 'sh() reads stdout past the 1 MiB default whole instead of dying with ENOBUFS', 'sh(<2 MiB>)', overDefault, shRead);
   }
 
   battery('ROUTE-ANCHOR PRECISION, IN BOTH DIRECTIONS (#16696)');

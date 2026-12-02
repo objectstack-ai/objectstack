@@ -2,7 +2,9 @@
 
 /**
  * [#19920] Each flattened overlay member's static `viewKind` is its own arm's literal: `'list'` on
- * the list overlay, `'form'` on the form overlay. The list overlay's `type` and `columns` carry the
+ * the list overlay. [ADR-0159 D7] The form overlay was retired in protocol 19 (a view is a list),
+ * so the list overlay is the one flattened member, and a `viewKind: 'form'` body answers the
+ * retired value's prescription. The list overlay's `type` and `columns` carry the
  * list shape's own types, not `unknown`. And the list overlay's `type` default, which the parse
  * applies and the output type does not carry, is what the `ViewMetadataParsed` /
  * `AssembledViewArtifactParsed` TSDoc says it is.
@@ -34,6 +36,7 @@ import type { z } from 'zod';
 import {
   VIEW_METADATA_MEMBERS,
   ViewMetadataSchema,
+  diagnoseViewMetadata,
   type ViewMetadata,
   type ViewMetadataParsed,
 } from './view.zod';
@@ -45,23 +48,15 @@ import {
 
 type ListOverlayIn = z.input<typeof VIEW_METADATA_MEMBERS.listOverlay>;
 type ListOverlayOut = z.output<typeof VIEW_METADATA_MEMBERS.listOverlay>;
-type FormOverlayIn = z.input<typeof VIEW_METADATA_MEMBERS.formOverlay>;
-type FormOverlayOut = z.output<typeof VIEW_METADATA_MEMBERS.formOverlay>;
 
 // ── Each member's `viewKind` is its own arm's literal ────────────────────────────────────────
 
 const listKindIn: ListOverlayIn['viewKind'] = 'list';
 const listKindOut: ListOverlayOut['viewKind'] = 'list';
-const formKindIn: FormOverlayIn['viewKind'] = 'form';
-const formKindOut: FormOverlayOut['viewKind'] = 'form';
 // @ts-expect-error -- the list overlay member judges `viewKind: 'list'` only.
 const listKindInForm: ListOverlayIn['viewKind'] = 'form';
 // @ts-expect-error -- on its output too.
 const listKindOutForm: ListOverlayOut['viewKind'] = 'form';
-// @ts-expect-error -- the form overlay member judges `viewKind: 'form'` only.
-const formKindInList: FormOverlayIn['viewKind'] = 'list';
-// @ts-expect-error -- on its output too.
-const formKindOutList: FormOverlayOut['viewKind'] = 'list';
 
 // ── The body both doors refuse no longer type-checks as any union type ───────────────────────
 
@@ -73,7 +68,7 @@ const parsedArtifact: AssembledViewArtifactParsed = { type: 'grid', columns: ['n
 const metadata: ViewMetadata = { type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'form' };
 // @ts-expect-error -- nor a parsed one.
 const parsedMetadata: ViewMetadataParsed = { type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'form' };
-void [listKindIn, listKindOut, formKindIn, formKindOut, listKindInForm, listKindOutForm, formKindInList, formKindOutList];
+void [listKindIn, listKindOut, listKindInForm, listKindOutForm];
 void [artifact, parsedArtifact, metadata, parsedMetadata];
 
 // ── The list overlay's `type` and `columns` carry the list shape's types ─────────────────────
@@ -113,9 +108,19 @@ describe('the flattened overlay members keep their own viewKind literal', () => 
   it('the list-shaped `viewKind: "form"` body is refused by every door that judges it', () => {
     const body = { type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'form' };
     expect(VIEW_METADATA_MEMBERS.listOverlay.safeParse(body).success).toBe(false);
-    expect(VIEW_METADATA_MEMBERS.formOverlay.safeParse(body).success).toBe(false);
     expect(ViewMetadataSchema.safeParse(body).success).toBe(false);
     expect(AssembledViewArtifactSchema.safeParse(body).success).toBe(false);
+  });
+
+  it("[ADR-0159 D7] the refusal is the retired `viewKind: 'form'` prescription, naming the `form` item", () => {
+    const body = { type: 'grid', columns: ['name'], object: 'crm_lead', viewKind: 'form' };
+    expect(ViewMetadataSchema.safeParse(body).success).toBe(false);
+    const d = diagnoseViewMetadata(body);
+    expect(d.success).toBe(false);
+    if (d.success) return;
+    expect(d.branch).toBe('listOverlay');
+    const messages = d.issues.map((i) => i.message).join('\n');
+    expect(messages).toMatch(/`view\.viewKind: 'form'` was removed in @objectstack\/spec 19\.0\.0.*`form` item/s);
   });
 
   it('a list overlay whose `columns` is a number is refused by every door that judges it', () => {

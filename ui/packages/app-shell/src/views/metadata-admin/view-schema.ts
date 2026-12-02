@@ -15,7 +15,12 @@
  *                      type, plus shared basics / filters / navigation.
  *   • `ViewSchema`   — the zod schema for the whole (nested) View document.
  *                      `properties.list` is the JSONSchema for a single
- *                      list-family view; `properties.form` for a form view.
+ *                      list view. A view holds lists only since
+ *                      `@objectstack/spec` 19 (ADR-0159 D7): its `form` slot
+ *                      is a tombstone, which derives no object schema.
+ *   • `FormSchema`   — the zod schema of a `form` metadata item, the type a
+ *                      form is since spec 19: its layout body at the top
+ *                      level, bound by `object`.
  *   • `ListColumnSchema` — per-column property schema (width / align /
  *                      pinned / summary / …).
  *
@@ -28,6 +33,7 @@
 import { z } from 'zod';
 import {
   ViewSchema,
+  FormSchema,
   ListColumnSchema,
   viewForm as specViewForm,
 } from '@objectstack/spec/ui';
@@ -66,9 +72,20 @@ export function getListVariantSchema(): JsonSchema | undefined {
   return viewDocSchema().properties?.list;
 }
 
-/** JSONSchema for a single FORM-family view. */
+let _formItemSchema: JsonSchema | undefined;
+
+/**
+ * JSONSchema for a form: the `form` metadata item's own schema (`FormSchema`).
+ *
+ * Until `@objectstack/spec` 19 this read `ViewSchema`'s `form` slot. ADR-0159
+ * D7 made that slot a tombstone (it derives `{ not: {} }`, no object schema)
+ * and made a form its own `form` item, whose body is the form view's by
+ * reference, at the top level. So the live source of a form's `type` enum and
+ * body keys is `FormSchema`, and this derives from it.
+ */
 export function getFormVariantSchema(): JsonSchema | undefined {
-  return viewDocSchema().properties?.form;
+  _formItemSchema ??= z.toJSONSchema(FormSchema, TO_JSON_OPTS) as JsonSchema;
+  return _formItemSchema;
 }
 
 let _listColumnSchema: JsonSchema | undefined;

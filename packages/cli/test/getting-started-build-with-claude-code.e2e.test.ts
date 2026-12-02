@@ -34,8 +34,8 @@
  * shows, in its own directory's `index.ts` (the page's rule that metadata
  * exists only if its barrel exports it). Exit statuses and count lines are
  * asserted; prose is not pinned. Two advisories are asserted absent, by rule
- * id: `form-view-internal-not-loaded` (the page's files declare no internal
- * create/edit form, which the platform does not load) and `field-no-consumers`
+ * id: `form-consumer-less` (the page's files declare no form that nothing
+ * reaches: its create and edit forms are the object's field groups) and `field-no-consumers`
  * on the ticket's `description` (the page says its field group is the
  * consumer that names it).
  *
@@ -226,8 +226,8 @@ describe('the page, followed verbatim in a fresh `blank` scaffold', () => {
     for (const line of countLines) expect(printed, out(validate)).toContain(line);
   });
 
-  it('prints no `form-view-internal-not-loaded`: the page declares no internal create/edit form', () => {
-    expect(out(validate)).not.toContain('form-view-internal-not-loaded');
+  it('prints no `form-consumer-less`: the page declares no form that nothing reaches', () => {
+    expect(out(validate)).not.toContain('form-consumer-less');
   });
 
   it("prints no `field-no-consumers` for the ticket's `description`: its field group names it", () => {

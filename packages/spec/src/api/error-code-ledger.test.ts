@@ -295,6 +295,25 @@ describe('ErrorCode (standard ∪ registered)', () => {
     expect(STANDARD_SYNONYM_WAIVERS.map((w) => w.code)).not.toContain(code);
   });
 
+  it('accepts the protocol-19 boot refusal\'s code under the runtime, as its own meaning (door: none)', () => {
+    // ADR-0159 D7, ruling 7303149461: `os serve` refuses a database whose
+    // protocol-19 switch is not recorded. `@objectstack/runtime`'s
+    // `FormTypeSwitchBootRefusal` stamps it and its kernel suite asserts this
+    // exact string by value — pinned here too. Thrown at boot, before any
+    // socket opens: registered on the "door or no door" rule, like the v18
+    // organization-ownership refusal beside it.
+    const code = 'FORM_TYPE_SWITCH_REQUIRED';
+    expect(ErrorCode.parse(code)).toBe(code);
+    expect(ERROR_CODE_LEDGER['@objectstack/runtime'], `${code} registered under runtime`).toContain(code);
+    expect(REGISTERED_ERROR_CODES).toContain(code);
+    // FORM, TYPE and SWITCH are tokens no standard member carries: not a
+    // synonym of any standard code, and no waiver.
+    expect(standardSynonymOf(code), `${code} needs no waiver`).toBeUndefined();
+    expect(STANDARD_SYNONYM_WAIVERS.map((w) => w.code)).not.toContain(code);
+    // Not a re-spelling of the v18 refusal: both stay registered, each its own act.
+    expect(ERROR_CODE_LEDGER['@objectstack/runtime']).toContain('ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED');
+  });
+
   it('accepts the package disable door\'s dependent-validation-rule refusal code, registered ahead of its runtime producer', () => {
     // ADR-0141 Open item 4, ruling A on #30379: the disable door answers 409
     // while an enabled package's validation rule reads a field the package
