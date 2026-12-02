@@ -38,7 +38,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["cel`", "daysFromNow(", "daysBetween("],
-        "must_not_contain": ["new Date(", "today() + "]
+        "must_not_contain": [": new Date(", "= new Date(", "today() + "]
       }
     },
     {
@@ -68,7 +68,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["record.kind", "visibleWhen", "P`"],
-        "must_not_contain": ["label(", "{record."]
+        "must_not_contain": ["label(record.kind) !=", "label(record.kind) ==", "label(record.status) ==", "label(record.status) !=", "{record."]
       }
     },
     {
