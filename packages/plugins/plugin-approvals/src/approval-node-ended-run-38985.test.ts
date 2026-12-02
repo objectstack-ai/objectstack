@@ -53,8 +53,13 @@ const statusField = {
   name: 'approval_status', type: 'select' as const, defaultValue: 'draft',
   options: ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'].map((value) => ({ label: value, value })),
 };
-/** Closes on its approval's outcome, both ways. */
-const invoice = { name: 'crm_invoice', label: 'Invoice', fields: { name: text('name'), approval_status: statusField }, closedStates: { approval_status: ['approved', 'rejected'] } };
+const fields = { name: text('name'), approval_status: statusField, stage: text('stage') };
+/** Closes on its approval's outcome, both ways: the fan-out judge puts the record back. */
+const invoice = { name: 'crm_invoice', label: 'Invoice', fields, closedStates: { approval_status: ['approved', 'rejected'] } };
+/** Declares no closed state: no judge runs, the decision on `first` is mirrored at once. */
+const memo = { name: 'crm_memo', label: 'Memo', fields };
+/** Declares closed states on another field than the approval's. */
+const ticket = { name: 'crm_ticket', label: 'Ticket', fields, closedStates: { stage: ['done'] } };
 
 const step = (id: string, approver: string) => ({
   id, type: 'approval', label: id,
@@ -111,7 +116,7 @@ describe('[#38985] an approval step opens no request on a run that has already e
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
     await driver.connect();
     ql.registerDriver(driver, true);
-    for (const def of [invoice, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
+    for (const def of [invoice, memo, ticket, SysApprovalRequest, SysApprovalAction, SysApprovalApprover, SysApprovalDelegation, SysApprovalToken]) {
       ql.registry.registerObject(def as any, 'approvals-test', 'approvals-test');
     }
     for (const o of authzObjects) ql.registry.registerObject(o.def as any, o.owner);
@@ -142,15 +147,23 @@ describe('[#38985] an approval step opens no request on a run that has already e
     for (const f of FLOWS) automation.registerFlow(f.name, f as any);
   });
 
-  const read = async (id: string) => (await ql.find('crm_invoice', { where: { id }, context: SYS }))[0];
+  /** The object each record id was started on. */
+  const objectOf = new Map<string, string>();
+  const read = async (id: string) => (await ql.find(objectOf.get(id) ?? 'crm_invoice', { where: { id }, context: SYS }))[0];
   const field = async (id: string) => (await read(id))?.approval_status;
   const requestsOn = async (id: string) =>
     (await ql.find('sys_approval_request', { where: { record_id: id }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS })) as any[];
   const steps = async (id: string) => (await requestsOn(id)).map((r) => `${r.flow_node_id}:${r.status}`);
-  const start = async (name: string, id: string) => {
-    await ql.insert('crm_invoice', { id, name: id, organization_id: ORG }, { context: { isSystem: true, tenantId: ORG } });
-    return automation.execute(name, { object: 'crm_invoice', record: await read(id), userId: 'owner' } as any);
+  const start = async (name: string, id: string, object = 'crm_invoice') => {
+    objectOf.set(id, object);
+    await ql.insert(object, { id, name: id, organization_id: ORG }, { context: { isSystem: true, tenantId: ORG } });
+    return automation.execute(name, { object, record: await read(id), userId: 'owner' } as any);
   };
+  const timeline = async (requestId: string) =>
+    (await ql.find('sys_approval_action', { where: { request_id: requestId }, orderBy: [{ field: 'created_at', order: 'asc' }], context: SYS }) as any[])
+      .map((a) => ({ action: a.action, actor: a.actor_id ?? null, comment: a.comment ?? null }));
+  /** The decided request's own columns: what a later write must leave as the approver wrote it. */
+  const decidedRow = (r: any) => ({ id: r.id, status: r.status, completed_at: r.completed_at, pending_approvers: r.pending_approvers ?? null, flow_node_id: r.flow_node_id, node_config_json: r.node_config_json });
   const decideFirst = async (id: string) =>
     svc.decide(String((await requestsOn(id)).find((r) => r.status === 'pending').id), { decision: 'approve', actorId: 'approver' } as any, asPerson('approver'))
       .then(() => undefined, () => undefined);
@@ -177,27 +190,49 @@ describe('[#38985] an approval step opens no request on a run that has already e
     during.set('slow', () => sleep(120));
   };
 
-  for (const door of [true, false]) {
-    it(`after another branch failed, \`second\` opens no request, tells no one and leaves nothing pending (${door ? 'the door judges' : 'no door: the reconciler judges'})`, async () => {
-      const id = door ? 'i_door' : 'i_nodoor';
-      await start('fork_fail_side', id);
-      expect(await steps(id)).toEqual(['first:pending']);
-      failNote();
-      await (door ? decideFirst(id) : withoutDoor(() => decideFirst(id)));
-      const run = await loggedTo(id, 'second');
-      await sleep(50);
+  const KINDS = [
+    ['crm_invoice', 'an object that closes on its approval: the fan-out judge puts it back'],
+    ['crm_memo', 'an object with no closed state: the step puts it back'],
+    ['crm_ticket', 'an object that closes on another field: the step puts it back'],
+  ] as const;
+  for (const [object, kind] of KINDS) {
+    for (const door of [true, false]) {
+      it(`after another branch failed, \`second\` opens no request, tells no one, and the record ends recalled: ${kind} (${door ? 'the door judges' : 'no door'})`, async () => {
+        const id = `${object}_${door ? 'door' : 'nodoor'}`;
+        await start('fork_fail_side', id, object);
+        expect(await steps(id)).toEqual(['first:pending']);
+        failNote();
+        await (door ? decideFirst(id) : withoutDoor(() => decideFirst(id)));
+        const first = decidedRow((await requestsOn(id))[0]);
+        expect(first.status).toBe('approved');
+        await loggedTo(id, 'second');
+        await sleep(50);
+        const runId = String((await requestsOn(id))[0].record_run_id);
+        const run: any = await automation.getRun(runId);
 
-      expect(run.status).toBe('failed');
-      expect(run.error, 'the refusal does not replace how the run ended').toBe('note failed');
-      expect(await steps(id), 'no request row for `second`').toEqual(['first:approved']);
-      expect(told('approver'), 'the first step was asked').toBe(1);
-      expect(told('approver2'), 'the approver of `second` is not asked').toBe(0);
+        expect(run.status).toBe('failed');
+        expect(run.error, 'the refusal does not replace how the run ended').toBe('note failed');
+        expect(await steps(id), 'no request row for `second`').toEqual(['first:approved']);
+        expect(decidedRow((await requestsOn(id))[0]), 'the first approver\'s decided row stays as written').toEqual(first);
+        expect(told('approver'), 'the first step was asked').toBe(1);
+        expect(told('approver2'), 'the approver of `second` is not asked').toBe(0);
 
-      if (!door) await svc.reconcileMarkedApprovals();
-      // The fan-out judge's outcome for such a run: abandoned, never approved.
-      expect(await field(id)).toBe('recalled');
-      expect(await svc.releaseDeadRunRequests(), 'nothing is left for the dead-run sweep').toEqual({ scanned: 0, released: 0 });
-    });
+        if (!door) await svc.reconcileMarkedApprovals();
+        expect(await field(id), 'abandoned, never approved').toBe('recalled');
+        expect(await svc.releaseDeadRunRequests(), 'nothing is left for the dead-run sweep').toEqual({ scanned: 0, released: 0 });
+        expect(await svc.reconcileMarkedApprovals(), 'nothing is left for the reconciler').toMatchObject({ scanned: 0 });
+
+        const recalls = (await timeline(String(first.id))).filter((t) => t.action === 'recall');
+        if (object === 'crm_invoice') {
+          expect(recalls, 'the judge already put it back: the step writes nothing more').toEqual([]);
+        } else {
+          expect(recalls).toEqual([{
+            action: 'recall', actor: null,
+            comment: `owning flow run ${runId} is failed: step 'second' opened no request, so the approval was abandoned and the record put back`,
+          }]);
+        }
+      });
+    }
   }
 
   it('control: a fan-out run still running opens `second` as before', async () => {
