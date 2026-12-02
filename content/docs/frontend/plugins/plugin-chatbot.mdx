@@ -627,17 +627,20 @@ itself; a part the schema refuses draws nothing.
 
 ```tsx
 import { DraftReviewCard } from '@object-ui/plugin-chatbot';
-import type { DraftReviewListParsed } from '@objectstack/spec/ai';
+import type { DraftReviewPublishResult } from '@object-ui/plugin-chatbot';
+import type { DraftReviewItemParsed, DraftReviewListParsed } from '@objectstack/spec/ai';
 
-export function TurnDrafts({ review, navigate }: {
+export function TurnDrafts({ review, navigate, publish }: {
   review: DraftReviewListParsed;
   navigate: (path: string) => void;
+  publish: (draft: DraftReviewItemParsed) => Promise<DraftReviewPublishResult>;
 }) {
   return (
     <DraftReviewCard
       review={review}
       onOpenReviewLink={navigate}                     // in-app navigation keeps the live conversation
       reviewLinkHref={(path) => `/_console${path}`}  // the router's basename, for a new tab
+      onPublishDraft={publish}                        // one draft, as the person, pinned to its version
     />
   );
 }
@@ -649,7 +652,15 @@ export function TurnDrafts({ review, navigate }: {
   by the save rather than at the turn's end says "checked when saved".
 - Rows are grouped by package, in save order; each package has one "Review and
   publish" link to its Changes drawer. `omitted` shows as "+N more".
-- The card has no publish and no discard control: a person publishes or
+- With `onPublishDraft`, each row has a Publish button that publishes that one
+  draft as the signed-in person. The host sends the item's own publish with
+  the row's `version` as the body's `draftVersion`, so a draft changed since
+  the turn is refused (`409 METADATA_CONFLICT`) and nothing is published. The
+  button is enabled only on a row with a `version` and a publishable verdict;
+  any other row shows it disabled with the reason. The row keeps the result:
+  "Published", "Changed since this turn", or the platform's refusal with its
+  code. The Console's chat pane passes a host that does exactly this.
+  Without the prop the card has no publish control. It never discards: a person
   discards in Studio, through the links.
 - A plain click on a link calls `onOpenReviewLink` with the Console path; a
   modified or middle click keeps the browser's own behaviour, on the href

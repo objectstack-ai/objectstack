@@ -71,6 +71,7 @@ import { useUpload } from '@object-ui/fields';
 import { isSpreadsheetAttachment, uploadChatAttachments, chatAttachmentNotes } from './chatAttachments.js';
 import { listLinkTarget, recordOpenTarget, nextSectionOpening } from './aiChatLinks.js';
 import { documentHref } from '../../views/documentHref.js';
+import { useDraftReviewPublish } from './draftReviewPublish.js';
 import { hydratedMessagesToChatMessages } from './aiChatHydration.js';
 import { localizeAgentLabel, agentEmptyState, buildAgentSuggestions } from './agentCopy.js';
 import { drawerSuggestions, type EmptyConversationSize } from './emptyConversationModel.js';
@@ -318,6 +319,7 @@ export function ChatPane({
     [navigate, openLinksInNewTab, openInNewTab],
   );
   const reviewLinkHref = useCallback((path: string) => documentHref(routerRootHref, path), [routerRootHref]);
+  const publishReviewedDraft = useDraftReviewPublish();
 
   // The pane's root, measured by the composer-draft handoff below.
   const paneRef = useRef<HTMLDivElement | null>(null);
@@ -850,6 +852,7 @@ export function ChatPane({
         onOpenList={openList}
         onOpenReviewLink={openReviewLink}
         reviewLinkHref={reviewLinkHref}
+        onPublishDraft={publishReviewedDraft}
         // cloud#3565 — the record-write card's three buttons and its states.
         onOpenRecordForm={openRecordForm}
         recordWriteCreateTitle={(objectLabel) => t('console.ai.recordWriteCreateTitle', { object: objectLabel })}

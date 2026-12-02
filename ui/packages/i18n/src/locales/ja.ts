@@ -4694,6 +4694,18 @@ const ja = {
       more: 'ほか {{count}} 件',
       more_one: 'ほか {{count}} 件',
       more_other: 'ほか {{count}} 件',
+      hintPublish: 'まだ何も公開されていません。ここで下書きを公開するか、App Studio で確認してください。',
+      publish: '公開',
+      publishing: '公開中…',
+      publishAria: '下書き {{name}} を公開',
+      published: '公開しました',
+      publishConflict: 'このターンの後に変更されたため、公開していません。App Studio で確認してください。',
+      publishInStudio: 'この下書きは App Studio で公開してください。',
+      publishNeedsVerdict: 'この下書きの判定を読み取れなかったため、ここでは公開できません。',
+      publishBlocked: '問題を解決してから公開してください。',
+      publishRefusedCode: '公開されませんでした（{{code}}）: {{message}}',
+      publishRefused: '公開されませんでした: {{message}}',
+      publishRefusedBare: '公開されませんでした。',
     },
     // The Continue control under an answer the server says may be carried on.
     continueTurn: {

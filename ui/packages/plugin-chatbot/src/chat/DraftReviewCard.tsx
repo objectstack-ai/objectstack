@@ -16,16 +16,52 @@
  * order, and each package carries one "Review and publish" link to its Changes
  * drawer. `omitted` is shown as "+N more".
  *
- * The card publishes and discards nothing: a person does that in Studio,
- * through the links. It receives only the list `extractDraftReview` lifted and
- * draws it as it is.
+ * With a host `onPublishDraft`, a row also carries a Publish button: one
+ * click publishes that one draft as the person signed in, pinned to the
+ * version the turn saved (`version`, sent as the publish's `draftVersion`), so
+ * a draft changed since the turn is refused as a conflict and nothing is
+ * published. Publish is offered only on a row with a `version` and a
+ * `publishable` verdict; any other row shows it disabled with the reason, and
+ * is published in Studio through the links. Each click's result stays on its
+ * row: published, refused with the platform's code and sentence, or changed
+ * since the turn. The agent is given no publish: the click is the person's.
+ * Nothing is discarded from the card. It receives only the list
+ * `extractDraftReview` lifted and draws it as it is.
  */
 import * as React from 'react';
 import { Badge, cn } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { FileClockIcon } from 'lucide-react';
+import { CheckIcon, FileClockIcon } from 'lucide-react';
 import type { DraftReviewItemParsed, DraftReviewListParsed } from '@objectstack/spec/ai';
 import { groupDraftsByPackage } from './draftReviewGroups';
+
+/**
+ * What one Publish click did, as the host's `onPublishDraft` reports it.
+ * `conflict` is the draft pin's refusal (`409 METADATA_CONFLICT`): the draft
+ * changed after the turn saved it, and nothing was published. `refused` is
+ * any other refusal, carried as the platform stated it, so the card shows it
+ * instead of hiding it.
+ */
+export type DraftReviewPublishResult =
+  | { kind: 'published' }
+  | { kind: 'conflict' }
+  | { kind: 'refused'; code?: string; message?: string };
+
+/** A row's Publish state: in flight, or the last click's result. */
+type RowPublishState = { kind: 'publishing' } | DraftReviewPublishResult;
+
+/** Why a row offers no Publish, or `null` when it does. */
+type PublishBlock = 'noVersion' | 'withheld' | 'refusals' | null;
+
+function publishBlock(draft: DraftReviewItemParsed): PublishBlock {
+  if (!draft.version) return 'noVersion';
+  if (!draft.verdict) return 'withheld';
+  if (!draft.verdict.publishable) return 'refusals';
+  return null;
+}
+
+/** One row's key: a draft is unique by package, type and name. */
+const rowKey = (draft: DraftReviewItemParsed) => `${draft.package}\u0000${draft.type}\u0000${draft.name}`;
 
 export interface DraftReviewCardProps {
   /** The turn's draft review list, as `extractDraftReview` read it. */
@@ -38,6 +74,13 @@ export interface DraftReviewCardProps {
   onOpenReviewLink?: (path: string) => void;
   /** The anchor href for a review route, e.g. with the router's basename joined. Absent, the path itself. */
   reviewLinkHref?: (path: string) => string;
+  /**
+   * Publish one listed draft as the signed-in person, pinned to its `version`
+   * (the publish body's `draftVersion`), and report what happened. Called only
+   * for a row that carries a `version` and a `publishable` verdict. Absent,
+   * the card offers no Publish and every draft is published in Studio.
+   */
+  onPublishDraft?: (draft: DraftReviewItemParsed) => Promise<DraftReviewPublishResult>;
   className?: string;
 }
 
@@ -50,10 +93,98 @@ const LINK_CLASS =
   'shrink-0 rounded-sm font-medium text-primary underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 /** The drafts the turn saved, with their verdicts and Studio review links. */
-export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, className }: DraftReviewCardProps) {
+export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, onPublishDraft, className }: DraftReviewCardProps) {
   const { t } = useObjectTranslation();
   const titleId = React.useId();
   const groups = groupDraftsByPackage(review.drafts);
+  const [publishStates, setPublishStates] = React.useState<Record<string, RowPublishState>>({});
+
+  const publish = async (draft: DraftReviewItemParsed) => {
+    if (!onPublishDraft || publishBlock(draft)) return;
+    const key = rowKey(draft);
+    setPublishStates((prev) => ({ ...prev, [key]: { kind: 'publishing' } }));
+    let result: DraftReviewPublishResult;
+    try {
+      result = await onPublishDraft(draft);
+    } catch (error) {
+      // A host that throws instead of reporting: shown as a refusal, never swallowed.
+      const raw = error as { code?: unknown; message?: unknown } | null | undefined;
+      result = {
+        kind: 'refused',
+        ...(typeof raw?.code === 'string' ? { code: raw.code } : {}),
+        ...(typeof raw?.message === 'string' ? { message: raw.message } : {}),
+      };
+    }
+    setPublishStates((prev) => ({ ...prev, [key]: result }));
+  };
+
+  const publishControl = (draft: DraftReviewItemParsed, shown: string) => {
+    if (!onPublishDraft) return null;
+    const state = publishStates[rowKey(draft)];
+    if (state?.kind === 'published') {
+      return (
+        <span className="inline-flex items-center gap-0.5 font-medium text-foreground" data-testid="draft-review-publish-result" data-result="published">
+          <CheckIcon className="size-3" aria-hidden="true" />
+          {t('chatbot.draftReview.published', { defaultValue: 'Published' })}
+        </span>
+      );
+    }
+    if (state?.kind === 'conflict') {
+      return (
+        <span className="text-destructive" role="status" data-testid="draft-review-publish-result" data-result="conflict">
+          {t('chatbot.draftReview.publishConflict', { defaultValue: 'Changed since this turn, not published. Review it in App Studio.' })}
+        </span>
+      );
+    }
+    const block = publishBlock(draft);
+    const publishing = state?.kind === 'publishing';
+    const blockReason =
+      block === 'noVersion'
+        ? t('chatbot.draftReview.publishInStudio', { defaultValue: 'Publish this draft in App Studio.' })
+        : block === 'withheld'
+          ? t('chatbot.draftReview.publishNeedsVerdict', { defaultValue: 'No verdict was read for this draft, so it cannot be published here.' })
+          : block === 'refusals'
+            ? t('chatbot.draftReview.publishBlocked', { defaultValue: 'Fix the problems before publishing.' })
+            : undefined;
+    return (
+      <>
+        {state?.kind === 'refused' ? (
+          <span className="text-destructive" role="status" data-testid="draft-review-publish-result" data-result="refused" data-code={state.code}>
+            {state.code && state.message
+              ? t('chatbot.draftReview.publishRefusedCode', {
+                  code: state.code,
+                  message: state.message,
+                  defaultValue: 'Not published ({{code}}): {{message}}',
+                })
+              : state.message || state.code
+                ? t('chatbot.draftReview.publishRefused', {
+                    message: state.message || state.code,
+                    defaultValue: 'Not published: {{message}}',
+                  })
+                : t('chatbot.draftReview.publishRefusedBare', { defaultValue: 'Not published.' })}
+          </span>
+        ) : null}
+        <button
+          type="button"
+          className={cn(LINK_CLASS, 'disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline')}
+          disabled={!!block || publishing}
+          title={blockReason}
+          aria-label={
+            blockReason
+              ? `${t('chatbot.draftReview.publishAria', { name: shown, defaultValue: 'Publish the draft {{name}}' })}. ${blockReason}`
+              : t('chatbot.draftReview.publishAria', { name: shown, defaultValue: 'Publish the draft {{name}}' })
+          }
+          data-testid="draft-review-publish"
+          data-block={block ?? undefined}
+          onClick={() => void publish(draft)}
+        >
+          {publishing
+            ? t('chatbot.draftReview.publishing', { defaultValue: 'Publishing…' })
+            : t('chatbot.draftReview.publish', { defaultValue: 'Publish' })}
+        </button>
+      </>
+    );
+  };
 
   const link = (path: string, text: string, ariaLabel: string, testId: string) => (
     <a
@@ -110,7 +241,9 @@ export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, clas
         {t('chatbot.draftReview.title', { defaultValue: 'Drafts saved in this turn' })}
       </div>
       <p className="mb-2 text-muted-foreground">
-        {t('chatbot.draftReview.hint', { defaultValue: 'Nothing is published yet. Review the drafts and publish them in App Studio.' })}
+        {onPublishDraft
+          ? t('chatbot.draftReview.hintPublish', { defaultValue: 'Nothing is published yet. Publish a draft here, or review the drafts in App Studio.' })
+          : t('chatbot.draftReview.hint', { defaultValue: 'Nothing is published yet. Review the drafts and publish them in App Studio.' })}
       </p>
       <div className="flex flex-col gap-3">
         {groups.map((group) => (
@@ -155,6 +288,7 @@ export function DraftReviewCard({ review, onOpenReviewLink, reviewLinkHref, clas
                         t('chatbot.draftReview.reviewAria', { name: shown, defaultValue: 'Review the draft {{name}} in App Studio' }),
                         'draft-review-item-link',
                       )}
+                      {publishControl(draft, shown)}
                     </span>
                   </li>
                 );
