@@ -857,7 +857,7 @@ them in a code package.
 navigationContributions: [
   {
     app: 'setup',
-    group: 'group_integrations',
+    group: 'group_integrations_dev',
     priority: 100,
     items: [
       { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', requiresObject: 'sys_webhook', order: 30 },
@@ -895,19 +895,48 @@ the build. The anchor id is the whole contract between the shell and its
 contributors, and a typo renders a working menu with the entry one level up, so
 read that warning.
 
-The Setup app's anchors:
+**A group can take over retired ids.** A group nav item may list the ids it
+replaced in `renamedFrom`, so a contribution that still names one of them lands in
+that group instead of the top level. The merge looks for an exact group id first,
+and only then for a group whose `renamedFrom` lists the id. Such a contribution
+raises a `nav_contribution_group_renamed` warning that names the package, the
+retired id and the group that took it over, from the runtime and from `os build`
+and `os validate`; change the contribution's `group` to the new id. The app's own
+parse refuses a `renamedFrom` entry that is the group's own id, repeats in the
+list, is an id another entry of the app still declares, or is claimed by a second
+group, and refuses the key on a group inside `areas[].navigation`, where no
+contribution is merged.
 
-| Group id | Holds |
-| :--- | :--- |
-| `group_overview` | System Overview dashboard |
-| `group_apps` | Packages and the marketplace |
-| `group_people_org` | Users, organizations, business units, teams, invitations |
-| `group_access_control` | Positions, permission sets, sharing rules, API keys |
-| `group_approvals` | Approvals inbox, requests, history, delegations |
-| `group_configuration` | Settings, localization, exchange rates, working calendars, authentication, email, storage, AI, branding |
-| `group_diagnostics` | Sessions, notification events, audit log |
-| `group_integrations` | Webhooks, cloud connection |
-| `group_advanced` | OAuth applications |
+```typescript
+{
+  id: 'group_integrations_dev',
+  type: 'group',
+  label: 'Integrations & Developer',
+  renamedFrom: ['group_integrations', 'group_advanced'],
+  children: [],
+}
+```
+
+The Setup app opens with the System Overview dashboard pinned above its groups,
+then these anchors, in this order:
+
+| Group id | Holds | Took over |
+| :--- | :--- | :--- |
+| `group_users_org` | Users, organizations, business units, teams, invitations | `group_people_org` |
+| `group_access_sharing` | Positions, permission sets, sharing rules, API keys | `group_access_control` |
+| `group_apps_ai` | Packages and the marketplace | `group_apps` |
+| `group_routing_approvals` | Approvals inbox, requests, history, delegations | `group_approvals` |
+| `group_audit_data` | Sessions, notification events, audit log | `group_diagnostics` |
+| `group_company` | Settings, localization, exchange rates, working calendars, authentication, email, storage, AI, branding | `group_configuration` |
+| `group_currency_units` | Currency and unit settings | |
+| `group_notifications` | Notification settings | |
+| `group_login_security` | Login and security settings | |
+| `group_integrations_dev` | Webhooks, cloud connection, OAuth applications | `group_integrations`, `group_advanced` |
+
+The first five start expanded and the last five collapsed. The retired
+`group_overview` has no successor: the dashboard it held is pinned at the top,
+and a contribution still naming it is appended at the top level with the
+`nav_contribution_group_missing` warning.
 
 **Exchange Rates** (`sys_exchange_rate`, under Localization) holds an organization's dated rates, editable by
 its administrators. One row means 1 unit of the home currency (Localization → Default currency) = `rate` units
