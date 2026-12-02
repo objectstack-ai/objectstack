@@ -632,6 +632,25 @@ export function AskChat({ api, conversationId }: { api: string; conversationId: 
   reload from server history and from the message cache.
 - Strings come from the `chatbot.continueTurn.*` keys of `@object-ui/i18n`.
 
+### Diagrams in answers
+
+A fenced `mermaid` block in an assistant answer is drawn as a diagram by
+`AnswerDiagram` (`src/chat/answerDiagram.tsx`), registered for the `mermaid`
+language through streamdown's `plugins.renderers` in `CHAT_MARKDOWN_PLUGINS`.
+
+- A flowchart reads left to right when the answer column is at least
+  `WIDE_DIAGRAM_MIN_WIDTH` wide and top to bottom when it is narrower, whatever
+  direction the model wrote; a control beside the diagram switches it by hand.
+- The inline view is height-capped and fades out when cropped; a click, Enter
+  or Space opens the full diagram in a dialog. It never takes the wheel or a
+  drag, so they scroll the conversation.
+- Download saves a PNG in the light theme on white, named after the diagram's
+  `accTitle` when it has one.
+- Mermaid loads on the first diagram and renders with `securityLevel: "strict"`;
+  a source it cannot parse shows its text instead, and an incomplete block
+  while the answer streams shows a placeholder.
+- Strings come from the `chatbot.answer.diagram*` keys of `@object-ui/i18n`.
+
 ## Bundle considerations
 
 This package depends on `streamdown`, `shiki`, `mermaid`, and `katex`
