@@ -55,26 +55,32 @@ const DOOR_DEFAULT_FLIPS: readonly string[] = [
   'permission-view-all-fields-beside-record-bypass',
 ];
 
-/** The door's TYPE-MOVE refusals (`TYPE_MOVES_NOT_REPLAYED_HERE`): the major-19 form move and its
- *  translation companion stay with the switch (#37112 PR 1); pinned in the package-body test. */
-const DOOR_TYPE_MOVES: readonly string[] = ['view-forms-to-form-items', 'translation-view-form-tails-to-forms'];
-
 /**
- * [ADR-0049] Released step-18 fixtures whose surface a LATER major's retired
- * entry deletes, where this door replays that entry in the same window: its
+ * [ADR-0159 D7, ADR-0049] Released step-18 fixtures whose surface a LATER
+ * major's retired entry rewrites or deletes, where this door replays that entry in the same window: its
  * `retiredAfter` is at or above the artifact's floor, so the per-entry half
  * opens it beside the step. The fixture is a released major's and is never
  * edited. The rule is the one `packages/spec`'s `conversions.test.ts` states
  * for the whole table (`SUPERSEDED_FIXTURES`): the expected result is the
  * retiring entries applied, in the order listed, to the fixture's `after`,
  * and every notice beyond the fixture's own is one of theirs, at the site
- * they report. That list also names the major-19 form move, which never
- * replays at this door, so only the entries the door replays are listed here.
+ * they report. Each of these authors its form in `views[]`, which the
+ * major-19 form move, replayed at this door, moves to `forms[]`; one also
+ * carries the form's `subforms` list, which `form-view-subforms-removed`
+ * (protocol 19) deletes from the moved form. The order is the registry's.
  */
 const SUPERSEDED_AT_THIS_DOOR: Readonly<Record<string, readonly string[]>> = {
-  // `form-view-subforms-removed` (protocol 19) deletes the `subforms` list
-  // whose columns this entry respells.
-  'form-view-subform-columns-canonicalized': ['form-view-subforms-removed'],
+  'form-view-option-default-removed': ['view-forms-to-form-items'],
+  'view-item-owner-hidden-removed': ['view-forms-to-form-items'],
+  'view-overlay-owner-hidden-removed': ['view-forms-to-form-items'],
+  'form-layout-inline-grid-to-vertical': ['view-forms-to-form-items'],
+  'view-list-tabs-removed': ['view-forms-to-form-items'],
+  'form-view-subform-columns-canonicalized': ['view-forms-to-form-items', 'form-view-subforms-removed'],
+  'form-field-public-picker-removed': ['view-forms-to-form-items'],
+  'view-list-filterable-fields-removed': ['view-forms-to-form-items'],
+  'form-view-presentation-types-removed': ['view-forms-to-form-items'],
+  'form-view-buttons-reset-removed': ['view-forms-to-form-items'],
+  'form-view-drawer-keys-removed': ['view-forms-to-form-items'],
 };
 
 /**
@@ -117,7 +123,7 @@ function compareVersions(a: string, b: string): number {
 function openedByRule(floor: string): Map<string, string> {
   const opened = new Map<string, string>();
   for (const c of ALL_CONVERSIONS) {
-    if (c.retiredFromLoadPath !== true || DOOR_DEFAULT_FLIPS.includes(c.id) || DOOR_TYPE_MOVES.includes(c.id)) continue;
+    if (c.retiredFromLoadPath !== true || DOOR_DEFAULT_FLIPS.includes(c.id)) continue;
     if (compareVersions(floor, c.retiredAfter) <= 0) opened.set(c.id, c.retiredAfter);
   }
   return opened;

@@ -189,7 +189,7 @@ describe('[#20390] artifact door — a 17.4.0-built artifact boots on unreleased
         expect(unbound[0]).toContain('1 view(s): fwd_deal.form');
     });
 
-    it('[ADR-0159 D7] the same predicate in a form the artifact still holds in `views[]`: announced once, and the artifact is refused at the form', async () => {
+    it('[ADR-0159 D7] the same predicate in a form the artifact still holds in `views[]`: the replay moves it to `forms[]`, it is announced once there, and the artifact registers', async () => {
         const views = [{
             form: {
                 type: 'simple',
@@ -203,19 +203,24 @@ describe('[#20390] artifact door — a 17.4.0-built artifact boots on unreleased
                 }],
             },
         }];
+        // An action opens the form by name, so the move keeps it (a default-slot
+        // form nothing opens is an internal record form, which the move deletes).
+        const artifact = () => ({
+            ...loadFixtureWith(views),
+            actions: [{ name: 'open_fwd_deal_form', label: 'Open', type: 'form', target: 'fwd_deal.form' }],
+        });
         const plugin = newPlugin();
         const ctx = fakeCtx();
         for (let replay = 0; replay < 2; replay++) {
-            const err: any = await plugin._parseAndRegisterArtifact(ctx, loadFixtureWith(views), 'forward-probe-17.4-view-form')
-                .then(() => undefined, (e: unknown) => e);
-            expect(err?.name).toBe('ZodError');
-            expect((err.issues as any[]).map((issue) => issue.path.join('.'))).toEqual(['views.0.form']);
+            const total = await plugin._parseAndRegisterArtifact(ctx, artifact(), 'forward-probe-17.4-view-form');
+            expect(total).toBeGreaterThan(0);
         }
+        expect(await plugin.manager.get('form', 'fwd_deal.form')).toBeDefined();
         const unbound = (ctx.logger.warn.mock.calls as [string][])
             .map(([line]) => String(line))
             .filter((line) => line.includes('root identifier is NOT bound'));
         expect(unbound).toHaveLength(1);
-        expect(unbound[0]).toContain('1 view(s): fwd_deal');
+        expect(unbound[0]).toContain('1 view(s): fwd_deal.form');
     });
 });
 
