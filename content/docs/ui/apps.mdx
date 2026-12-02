@@ -293,6 +293,7 @@ rejected — a divider has nothing to label, gate, or badge.)
 | :--- | :--- | :--- |
 | `id` | `string` | Unique identifier (`snake_case`, required) |
 | `label` | `string` | Display label |
+| `keywords` | `string[]` | Search aliases, such as a page's old name after a rename (planned: the command palette will read them) |
 | `icon` | `string` | Icon name (Lucide) |
 | `order` | `number` | Sort order within the same level (lower = first); entries [contributed by another package](#contributing-navigation-to-another-app) sort in the same level |
 | `badge` | `string \| number` | Badge text or count displayed on the item |
@@ -310,6 +311,11 @@ load with no navigation edit. Other entries fall back to their target's name
 `label`. A report index entry (a `report` entry with no `reportName`) shows the
 console's own name for the index. A `label` you write renders verbatim; never write an empty one, omit the
 key instead.
+
+`keywords` lists other words a person may type to find the entry, such as its old
+name after a rename; they are never shown and never gate anything, and a
+translation bundle gives each locale its own under
+`apps.<app>.navigation.<id>.keywords`, beside that entry's `label`.
 
 ## Designing the navigation
 

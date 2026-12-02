@@ -93,6 +93,7 @@ const SPEC_BASE_KEYS = SPEC_MEMBERS.filter((m) => m.type !== 'separator')
 const BASE_VALUES: Record<string, unknown> = {
   id: 'nav_item_3',
   label: 'Tasks',
+  keywords: ['Todo list'],
   icon: 'list-checks',
   order: 3,
   badge: 'NEW',
