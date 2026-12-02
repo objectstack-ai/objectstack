@@ -60,7 +60,7 @@
  * stays on the class, the contract, and its function keeps the placeholder.
  */
 
-import type { FilterCondition, FilterLoweringOptions, QueryAST } from '@objectstack/spec/data';
+import type { FilterCondition, FilterLoweringOptions, QueryAST, ReadableIds } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import { assertHavingResolvedTemporalTokensInRange } from './temporal-comparand-door.js';
@@ -74,10 +74,15 @@ import {
   type RelationReplacement,
 } from './relation-filter-lowering.js';
 import {
+  driverCompilesReadableIdsLeaf,
+  driverNameOf,
   planRelationSemiJoinLeaf,
+  readScopeCapError,
+  readScopeDriverRefusal,
   RELATION_SCOPE_PLAN,
   type RelationScopePlan,
 } from './relation-semi-join.js';
+import { objectNotFoundError } from '@objectstack/core';
 import type { EngineReadOptions } from './engine-top-level.js';
 import { aggregatedRowColumnClasses } from './having-filter.js';
 import { relationSitesOf, resolveThenLowerWhere, SECURITY_SERVICE_SOURCE_SLOT } from './engine.js';
@@ -286,6 +291,64 @@ export async function lowerRelationConditions<W>(
     schemaOf: this.relatedSchemaOf,
     replace: () => replacements[next++],
   });
+}
+
+/**
+ * The `$in` comparand `ObjectQL#planReadScope` answers: the planned
+ * `ReadableIds` leaf over the target (composed at the outer read's executor
+ * boundary into one nested subquery), or — on every case the planned read is
+ * not provably the id read — the ids of the target the caller reads, under
+ * {@link RELATION_FILTER_ID_CAP}.
+ */
+export type ReadScopeComparand = ReadableIds | unknown[];
+
+/**
+ * The body of `ObjectQL#planReadScope`; the method's docblock in `engine.ts`
+ * is the contract. The read is EXACTLY the one {@link lowerRelationConditions}
+ * runs for a single-valued relation condition on a read verb — same planned
+ * `find`, same projection, limit and context, same fallback id read and the
+ * same three refusals — entered by the target's name instead of through a
+ * relation field, so the outer column may be any pointer column.
+ *
+ * Order, as the relation lowering orders it: the outer object must be
+ * registered (`OBJECT_NOT_FOUND`); its driver must compile the leaf, judged
+ * before anything is planned or read; then the planned read, where
+ * {@link relationSemiJoinServes} lets it be one; else, or when the plan does
+ * not prove the read, the id read as the caller, refused past the cap.
+ */
+export async function planReadScope(
+  this: Pick<QueryLoweringHost, '_registry' | 'find' | 'relationSemiJoinServes' | 'relationReadDriver'>,
+  object: string,
+  target: string,
+  where: FilterCondition | undefined,
+  execCtx: ExecutionContext | undefined,
+): Promise<ReadScopeComparand> {
+  if (!this._registry.getObject(object)) throw objectNotFoundError(object);
+  const driver = this.relationReadDriver(object);
+  if (!driverCompilesReadableIdsLeaf(driver)) throw readScopeDriverRefusal(object, target, driverNameOf(driver));
+  const query = {
+    ...(where !== undefined ? { where } : {}),
+    fields: ['id'],
+    limit: RELATION_FILTER_ID_CAP + 1,
+    ...(execCtx ? { context: execCtx } : {}),
+  };
+  // The id read the relation lowering runs: the target read as the caller,
+  // `id` only, one id past the cap.
+  const readIds = async (): Promise<unknown[]> => {
+    const rows = await this.find(target, { ...query });
+    const matched = Array.isArray(rows) ? rows : [];
+    if (matched.length > RELATION_FILTER_ID_CAP) throw readScopeCapError(object, target, RELATION_FILTER_ID_CAP);
+    return matched.map((row) => (row as { id?: unknown } | null)?.id).filter((id) => id !== undefined && id !== null);
+  };
+  if (this.relationSemiJoinServes(object, target)) {
+    const leaf = await planRelationSemiJoinLeaf(
+      target,
+      (plan: RelationScopePlan) => this.find(target, { ...query }, { [RELATION_SCOPE_PLAN]: plan } as EngineReadOptions),
+      readIds,
+    );
+    if (leaf !== null) return leaf;
+  }
+  return readIds();
 }
 
 /**
