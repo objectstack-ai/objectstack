@@ -659,7 +659,7 @@ export function TurnDrafts({ review, navigate, publish }: {
   button is enabled only on a row with a `version` and a publishable verdict;
   any other row shows it disabled with the reason. The row keeps the result:
   "Published", "Changed since this turn", or the platform's refusal with its
-  code. The Console's host is `publishReviewedDraft` in `@object-ui/app-shell`.
+  code. The Console's chat pane passes a host that does exactly this.
   Without the prop the card has no publish control. It never discards: a person
   discards in Studio, through the links.
 - A plain click on a link calls `onOpenReviewLink` with the Console path; a
