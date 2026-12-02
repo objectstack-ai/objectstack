@@ -23,12 +23,15 @@ export const salesUser = definePermissionSet({
 - **Three axes.** Object permission: `allowCreate` / `allowRead` /
   `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) decide
   whether the caller can use the object at all. Record scope:
-  `viewAllRecords` / `modifyAllRecords` (super-user, bypass sharing) widen
-  which records the caller reaches; from v19 they open no field (use
-  `viewAllFields`). Fields: § Field visibility.
-- `allowDelete` removes only rows the caller created (`owner_only_deletes`). On a `private`
-  object owning the row, `writeScope: 'org'` or `modifyAllRecords` widens it, an `edit`
-  share never; elsewhere only an authored `delete` row policy does.
+  `viewAllRecords` / `modifyAllRecords` (bypass sharing; ⚠️ not a `public_read_write`
+  delete, below) widen which records the caller reaches; from v19 they open no
+  field (use `viewAllFields`). Fields: § Field visibility.
+- `allowDelete` removes only rows the caller created (`owner_only_deletes`); an `edit`
+  share never widens it. `{ allowRead: true, allowDelete: true, writeScope: 'org' }` (or
+  `modifyAllRecords: true`) does, only on a `private` or `public_read` object with
+  `ownership: 'user'`. ⚠️ On `public_read_write` neither does (403 on others' rows,
+  Modify All included); an authored `delete` row policy does, on any object:
+  `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
 - **`isDefault: true` = the `everyone` baseline (ADR-0090 D5).** A published package
   declares **exactly one**, anchor-safe: `describeAnchorForbiddenBits(set, 'everyone')`
   (`@objectstack/spec/security`) returns `null`, else lint

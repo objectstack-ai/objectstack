@@ -1960,7 +1960,20 @@ export const CEILINGS = new Map([
   // same two sections arrive on top of it, 1955 bytes as before. 17335 -> 19290 bytes -> 4823
   // tokens, pinned AT the measurement: the row is `main`'s 4334 plus the 489 the move brings.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19290 / 4)
-  ['skills/objectstack-data/rules/security.md', 4823],
+  // 4823 -> 4902 (objectstack#38963): the delete bullet said what widens `allowDelete` on a
+  // `private` object and left `public_read_write` to one clause, and the Three axes gloss read
+  // Modify All as "super-user, bypass sharing"; two scenario rounds built a role with
+  // `allowDelete` and Modify All on a `public_read_write` object, refused 403 on every seeded
+  // row. The bullet now names where `writeScope: 'org'` / Modify All lift the floor (`private`
+  // or `public_read`, `ownership: 'user'`), that neither does on `public_read_write`, and the
+  // authored `delete` row policy that does, one example each; the gloss names the exception.
+  // Standing ruling, verbatim and untranslated: 「A:先削重复,余额按实测提高」 (record
+  // 6513306068). DELETED: the old bullet's clauses on the `private` case and "elsewhere"
+  // (replaced, not kept beside the new ones) and the gloss's "super-user"; nothing else in the
+  // file restates this teaching, so there was no more to cut. 19290 -> 19607 bytes -> 4902
+  // tokens, zero headroom before, ceiling +79, the measured remainder, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19607 / 4)
+  ['skills/objectstack-data/rules/security.md', 4902],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a
