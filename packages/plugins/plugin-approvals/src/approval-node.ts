@@ -28,7 +28,9 @@ import {
 // `IApprovalService.openNodeRequest` declares for its context parameter since
 // commit aa4b90d9a (the full-envelope ruling: no per-site subset contracts).
 import type { ExecutionContext } from '@objectstack/spec/kernel';
-import { RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalRootRun, type ApprovalService } from './approval-service.js';
+import {
+  RUN_STATUS_LIVENESS, type ApprovalRecordRun, type ApprovalResumeSurface, type ApprovalRootRun, type ApprovalService,
+} from './approval-service.js';
 import { registerApprovalReviseNode } from './approval-revise-node.js';
 
 /** Minimal surface of the automation engine this provider depends on. */
@@ -74,11 +76,7 @@ export interface ApprovalAutomationSurface {
    * has already ended while another branch went on ({@link runEndedAs}).
    * Absent, every step opens as it did before.
    */
-  getRun?(runId: string): Promise<{
-    status?: unknown;
-    completedAt?: unknown;
-    steps?: ReadonlyArray<{ completedAt?: unknown } | null | undefined>;
-  } | null>;
+  getRun?: ApprovalResumeSurface['getRun'];
 }
 
 interface MinimalLogger {
@@ -367,7 +365,9 @@ async function runEndedAs(automation: ApprovalAutomationSurface, runId: string):
     || RUN_STATUS_LIVENESS[status as keyof typeof RUN_STATUS_LIVENESS] !== 'terminal') return null;
   const ended = instantOf(run?.completedAt);
   if (!Number.isFinite(ended)) return null;
-  const wentOn = (run?.steps ?? []).some((step) => instantOf(step?.completedAt) > ended);
+  // `completedAt` is on every step the engine logs; the surface this reads
+  // through declares the step fields its other readers use.
+  const wentOn = (run?.steps ?? []).some((step) => instantOf((step as { completedAt?: unknown } | null)?.completedAt) > ended);
   return wentOn ? status : null;
 }
 
