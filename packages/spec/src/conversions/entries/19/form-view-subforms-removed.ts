@@ -40,12 +40,12 @@ import { type Dict, isDict, stripKeys } from '../shared.js';
  * `os migrate meta --from 18`. Idempotent by construction (`stripKeys`).
  *
  * Applies AFTER `view-forms-to-form-items` (ADR-0159 D7, #37112), which, over
- * sources only, hands every form it moves from `views[]` to `forms[]`, where
- * this entry deletes the key; the notice then names the address the form
- * stands at on 19. Neither a stored `view` row (`STORED_ROWS_NOT_REWRITTEN`,
- * `stored.ts`) nor an artifact (`TYPE_MOVES_NOT_REPLAYED_HERE`, the artifact
- * forward door) takes the move, so over those this entry still deletes the key
- * from the form where the view holds it. `form-view-modal-size-removed`
+ * sources and at the artifact forward door, hands every form it moves from
+ * `views[]` to `forms[]`, where this entry deletes the key; the notice then
+ * names the address the form stands at on 19. A stored `view` row does not
+ * take the move (`STORED_ROWS_NOT_REWRITTEN`, `stored.ts`), and neither does a
+ * form the move leaves in place, so over those this entry still deletes the
+ * key from the form where the view holds it. `form-view-modal-size-removed`
  * deletes another key of the same payloads; the two commute.
  *
  * The protocol-18 entry `form-view-subform-columns-canonicalized` respells a

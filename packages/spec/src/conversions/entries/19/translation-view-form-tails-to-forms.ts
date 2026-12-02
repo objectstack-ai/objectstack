@@ -48,10 +48,11 @@ import { type Dict, isDict } from '../shared.js';
  *
  * Both authored shapes are walked, as `translation-component-submit-label-removed`
  * does: a bundle entry (locale → data map) and a bare item (groups at the top
- * level). ⛔ Not replayed at rest: the stored seam (`STORED_ROWS_NOT_REWRITTEN`)
- * and the artifact door (`TYPE_MOVES_NOT_REPLAYED_HERE`) both refuse this id by
- * name, so it runs only in the protocol 19 run of `os migrate meta` over
- * sources.
+ * level). ⛔ Not replayed over stored rows: the stored seam
+ * (`STORED_ROWS_NOT_REWRITTEN`) refuses this id by name. It runs in the
+ * protocol 19 run of `os migrate meta` over sources, and at the artifact
+ * forward door (`applyArtifactForwardConversions`), which replays it beside
+ * the stack move over a package artifact built before 19.
  *
  * **Retired from the load path from day one**, as the stack move is. Idempotent
  * by construction: a second run finds no form tail under `_views`.
