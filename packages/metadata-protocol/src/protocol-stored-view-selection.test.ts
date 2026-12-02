@@ -205,8 +205,10 @@ describe('the served-invalid verdict is the runtime\'s own (#38923)', () => {
         const protocol = new ObjectStackProtocolImplementation(engine);
         const report = await protocol.migrateStoredMetadata();
 
+        // The boot hydration's own seam (private on the class; the same method `loadMetaFromDb` calls).
+        const hydrate = protocol as unknown as { convertStoredItem(type: string, data: unknown): unknown };
         for (const seed of rows) {
-            const served = protocol.convertStoredItem(seed.type, seed.metadata);
+            const served = hydrate.convertStoredItem(seed.type, seed.metadata);
             const runtimeInvalid = computeMetadataDiagnostics(seed.type, served)?.valid === false;
             const listed = report.rows.find((r) => r.name === seed.name);
             expect({ name: seed.name, invalid: listed?.servedInvalid !== undefined }).toEqual({ name: seed.name, invalid: runtimeInvalid });
