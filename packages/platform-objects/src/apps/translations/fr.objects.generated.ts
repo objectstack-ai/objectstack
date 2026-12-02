@@ -3315,6 +3315,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         options: {
           queued: "en file d’attente",
           sent: "envoyé",
+          logged: "journalisé seulement (non distribué)",
           failed: "échec"
         }
       },

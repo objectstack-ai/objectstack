@@ -208,9 +208,59 @@ describe('LogTransport', () => {
     const t = new LogTransport(logger);
     const res = await t.send({ to: ['a@b.com'], from: 'x@y.com', subject: 'Hi', text: 'hello' });
     expect(res.messageId).toMatch(/^<dev-/);
+    expect(res.outcome).toBe('logged');
     expect(logger.info).toHaveBeenCalledWith('[LogTransport] would send email', expect.objectContaining({
       subject: 'Hi', to: ['a@b.com'],
     }));
+  });
+});
+
+describe('EmailService — a log-only transport\'s send is recorded `logged`, never `sent`', () => {
+  function makePersistence() {
+    const rows = new Map<string, Record<string, any>>();
+    const p: EmailPersistence = {
+      async insert(row) { rows.set(row.id, { ...row }); return { id: row.id }; },
+      async update(id, patch) {
+        const cur = rows.get(id);
+        if (cur) rows.set(id, { ...cur, ...patch });
+      },
+    };
+    return { p, rows };
+  }
+
+  it('send() through the LogTransport answers and stores `logged`, with the id and no sent_at', async () => {
+    const { p, rows } = makePersistence();
+    const svc = new EmailService({ transport: new LogTransport(), defaultFrom: 'no@reply.com', persistence: p });
+    const res = await svc.send({ to: 'a@b.com', subject: 'Hi', text: 'hello' });
+    expect(res.status).toBe('logged');
+    expect(res.messageId).toMatch(/^<dev-/);
+    const row = rows.get(res.id);
+    expect(row).toMatchObject({ status: 'logged', message_id: res.messageId, attempt_count: 1 });
+    expect(row?.sent_at).toBeUndefined();
+  });
+
+  it('the outbox-drain path (deliverPersistedRow) finalizes a queued row `logged` too', async () => {
+    const { p, rows } = makePersistence();
+    const svc = new EmailService({ transport: new LogTransport(), defaultFrom: 'no@reply.com', persistence: p });
+    const queued = {
+      id: 'row-q', status: 'queued', from_address: 'no@reply.com', to_addresses: 'a@b.com',
+      subject: 'Hi', body_text: 'hello',
+    };
+    rows.set(queued.id, { ...queued });
+    const res = await svc.deliverPersistedRow(queued);
+    expect(res.status).toBe('logged');
+    expect(rows.get('row-q')).toMatchObject({ status: 'logged' });
+    expect(rows.get('row-q')?.sent_at).toBeUndefined();
+  });
+
+  it('reads the typed `outcome`, never the free-form `response`: a real transport answering "logged" text is `sent`', async () => {
+    const { p, rows } = makePersistence();
+    const transport = { send: vi.fn(async () => ({ messageId: '<m@x>', response: 'logged' })) };
+    const svc = new EmailService({ transport, defaultFrom: 'no@reply.com', persistence: p });
+    const res = await svc.send({ to: 'a@b.com', subject: 'Hi', text: 'hello' });
+    expect(res.status).toBe('sent');
+    expect(rows.get(res.id)).toMatchObject({ status: 'sent' });
+    expect(typeof rows.get(res.id)?.sent_at).toBe('string');
   });
 });
 
