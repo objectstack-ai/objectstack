@@ -33,6 +33,10 @@
  * routed that failure. The defect is the child's, and this gate names it on
  * the child the moment the child has a trigger of its own. Keeping the
  * refusal un-routable one level up would be a separate narrowing decision.
+ * The branch half (`subflow-branch-guard.ts`) reads the whole call chain, by
+ * maintainer ruling 7360068553, because its failure can arrive after the
+ * parent has parked (un-routable, and lost unsaid across an engine restart in
+ * that window), while a region refusal is always synchronous and routable.
  */
 
 import { collectFlowGraphs } from '@objectstack/spec/automation';
