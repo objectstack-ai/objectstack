@@ -3912,10 +3912,10 @@ const ar = {
     resize: 'تغيير حجم الشريط الجانبي',
   },
   designMode: {
-    title: 'تصميم التخطيط',
-    leaveUnsaved: 'هل تريد مغادرة تصميم التخطيط؟ ستفقد التغييرات غير المحفوظة.',
+    title: 'وضع التصميم',
+    leaveUnsaved: 'هل تريد مغادرة وضع التصميم؟ ستفقد التغييرات غير المحفوظة.',
     saveFailed: 'لم يتم حفظ بعض التغييرات: {{reason}}',
-    editorOpen: 'احفظ تغييرات لوحة القيادة أو التقرير أو تجاهلها قبل تصميم التخطيط.',
+    editorOpen: 'احفظ تغييرات لوحة القيادة أو التقرير أو تجاهلها قبل الدخول إلى وضع التصميم.',
     menu: {
       title: 'القائمة',
       addItem: 'إضافة عنصر قائمة',
@@ -4040,7 +4040,7 @@ const ar = {
     },
     aiAssistant: "مساعد الذكاء الاصطناعي",
     designInStudio: "التصميم في App Studio",
-    designLayout: "تصميم التخطيط",
+    designLayout: "وضع التصميم",
     editApp: "تعديل التطبيق",
     openAppInStudio: "عرض {{app}} في App Studio",
     viewInStudio: "عرض في App Studio",
@@ -4295,7 +4295,7 @@ const ar = {
     appOpensFromMenuDescription: "لا يحتوي هذا التطبيق على صفحة خاصة به. اختر عنصرًا من قائمته لفتح رابط أو تنفيذ إجراء.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "قائمة {{app}} فارغة حتى الآن",
-    appMenuEmptyDescription: "أنشئ كائنات لهذا التطبيق في App Studio وستنضم إلى قائمته، أو أضف عناصر في «تصميم التخطيط».",
+    appMenuEmptyDescription: "أنشئ كائنات لهذا التطبيق في App Studio وستنضم إلى قائمته، أو أضف عناصر في «وضع التصميم».",
     openInStudio: "فتح في App Studio",
     openSetup: "فتح الإعداد",
     createFirstApp: "إنشاء أول تطبيق",

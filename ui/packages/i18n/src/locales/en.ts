@@ -4307,8 +4307,8 @@ const en = {
     resize: 'Resize sidebar',
   },
   designMode: {
-    title: 'Design layout',
-    leaveUnsaved: 'Leave Design layout? Your unsaved changes will be lost.',
+    title: 'Design mode',
+    leaveUnsaved: 'Leave Design mode? Your unsaved changes will be lost.',
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before designing the layout.',
     menu: {
@@ -4420,7 +4420,7 @@ const en = {
   topbar: {
     aiAssistant: 'AI Assistant',
     designInStudio: 'Design in App Studio',
-    designLayout: 'Design layout',
+    designLayout: 'Design mode',
     editApp: 'Edit app',
     openAppInStudio: 'Open {{app}} in App Studio',
     viewInStudio: 'View in App Studio',
@@ -4699,7 +4699,7 @@ const en = {
     appOpensFromMenuDescription: 'This app has no page of its own. Choose an entry in its menu to open a link or run an action.',
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "{{app}} has nothing in its menu yet",
-    appMenuEmptyDescription: "Create objects for this app in App Studio and they join its menu, or add entries in Design layout.",
+    appMenuEmptyDescription: "Create objects for this app in App Studio and they join its menu, or add entries in Design mode.",
     openInStudio: "Open in App Studio",
     openSetup: 'Open Setup',
     createFirstApp: 'Create Your First App',

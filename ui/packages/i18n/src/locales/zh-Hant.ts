@@ -1925,7 +1925,7 @@ const zhHant = {
       adminOnlyTitle: '只有系統管理員能搭建報表',
       adminOnly: '報表對工作區裡所有人生效，所以由系統管理員搭建。',
       designModeOnTitle: '請先完成佈局設計',
-      designModeOn: '報表在設計佈局之外搭建。儲存或取消佈局後，搭建器會在這裡開啟。',
+      designModeOn: '報表在設計模式之外搭建。儲存或取消設計模式的改動後，搭建器會在這裡開啟。',
       type: {
         label: '報表型別',
         snapshot: '現狀分析',
@@ -3721,10 +3721,10 @@ const zhHant = {
     resize: '調整側邊欄寬度',
   },
   designMode: {
-    title: '設計佈局',
-    leaveUnsaved: '離開設計佈局？未儲存的改動將會丟失。',
+    title: '設計模式',
+    leaveUnsaved: '離開設計模式？未儲存的改動將會丟失。',
     saveFailed: '部分改動沒有儲存：{{reason}}',
-    editorOpen: '請先儲存或取消儀表盤、報表的修改，再設計佈局。',
+    editorOpen: '請先儲存或取消儀表盤、報表的修改，再進入設計模式。',
     menu: {
       title: '選單',
       addItem: '新增選單項',
@@ -3770,7 +3770,7 @@ const zhHant = {
       keyboardHint: '拖動選單項即可移動；也可以聚焦後按空格鍵，再用方向鍵移動。按回車鍵開啟。',
       newDashboard: '新建儀表盤…',
       newDashboardTitle: '新建儀表盤',
-      newItemSavesAll: '建立時會一併儲存設計佈局裡的其他改動，然後開啟它進行編輯。',
+      newItemSavesAll: '建立時會一併儲存設計模式裡的其他改動，然後開啟它進行編輯。',
       create: '建立',
       creating: '正在建立…',
       newItemPendingDraft: '這個名稱下已有一份未釋出的草稿，請再試一次。',
@@ -3834,7 +3834,7 @@ const zhHant = {
   topbar: {
     aiAssistant: 'AI 助手',
     designInStudio: '在應用搭建中設計',
-    designLayout: '設計佈局',
+    designLayout: '設計模式',
     editApp: '編輯應用',
     openAppInStudio: '在應用搭建中檢視 {{app}}',
     viewInStudio: '在應用搭建中檢視',
@@ -4094,7 +4094,7 @@ const zhHant = {
     appOpensFromMenuDescription: '此應用沒有自己的頁面。請在選單中選擇一個條目，開啟連結或執行操作。',
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "{{app}} 的選單還是空的",
-    appMenuEmptyDescription: "在應用搭建裡為這個應用新建物件，它們會自動加入選單；也可以在設計佈局裡新增。",
+    appMenuEmptyDescription: "在應用搭建裡為這個應用新建物件，它們會自動加入選單；也可以在設計模式裡新增。",
     openInStudio: "在應用搭建中開啟",
     openSetup: '開啟 Setup',
     createFirstApp: '建立您的第一個應用',

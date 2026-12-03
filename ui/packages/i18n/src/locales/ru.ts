@@ -3758,10 +3758,10 @@ const ru = {
     resize: 'Изменить ширину боковой панели',
   },
   designMode: {
-    title: 'Дизайн макета',
-    leaveUnsaved: 'Выйти из дизайна макета? Несохранённые изменения будут потеряны.',
+    title: 'Режим дизайна',
+    leaveUnsaved: 'Выйти из режима дизайна? Несохранённые изменения будут потеряны.',
     saveFailed: 'Некоторые изменения не сохранены: {{reason}}',
-    editorOpen: 'Сохраните или отмените изменения дашборда или отчёта, прежде чем менять дизайн макета.',
+    editorOpen: 'Сохраните или отмените изменения дашборда или отчёта, прежде чем входить в режим дизайна.',
     menu: {
       title: 'Меню',
       addItem: 'Добавить пункт меню',
@@ -3886,7 +3886,7 @@ const ru = {
     },
     aiAssistant: "ИИ-ассистент",
     designInStudio: "Дизайн в App Studio",
-    designLayout: "Дизайн макета",
+    designLayout: "Режим дизайна",
     editApp: "Редактировать приложение",
     openAppInStudio: "Открыть {{app}} в App Studio",
     viewInStudio: "Открыть в App Studio",
@@ -4134,7 +4134,7 @@ const ru = {
     appOpensFromMenuDescription: "У этого приложения нет собственной страницы. Выберите пункт в его меню, чтобы открыть ссылку или выполнить действие.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "Меню {{app}} пока пустое",
-    appMenuEmptyDescription: "Создайте объекты для этого приложения в App Studio — они появятся в меню. Пункты можно добавить и в «Дизайне макета».",
+    appMenuEmptyDescription: "Создайте объекты для этого приложения в App Studio — они появятся в меню. Пункты можно добавить и в «Режиме дизайна».",
     openInStudio: "Открыть в App Studio",
     openSetup: "Открыть настройку",
     createFirstApp: "Создать приложение",

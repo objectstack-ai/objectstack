@@ -3589,10 +3589,10 @@ const ko = {
     resize: '사이드바 너비 조정',
   },
   designMode: {
-    title: '레이아웃 디자인',
-    leaveUnsaved: '레이아웃 디자인을 종료할까요? 저장하지 않은 변경 사항은 사라집니다.',
+    title: '디자인 모드',
+    leaveUnsaved: '디자인 모드를 종료할까요? 저장하지 않은 변경 사항은 사라집니다.',
     saveFailed: '일부 변경 사항이 저장되지 않았습니다: {{reason}}',
-    editorOpen: '레이아웃을 디자인하기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
+    editorOpen: '디자인 모드로 들어가기 전에 대시보드나 보고서의 변경 사항을 저장하거나 취소하세요.',
     menu: {
       title: '메뉴',
       addItem: '메뉴 항목 추가',
@@ -3717,7 +3717,7 @@ const ko = {
     },
     aiAssistant: "AI 어시스턴트",
     designInStudio: "App Studio에서 디자인",
-    designLayout: "레이아웃 디자인",
+    designLayout: "디자인 모드",
     editApp: "앱 편집",
     openAppInStudio: "App Studio에서 {{app}} 보기",
     viewInStudio: "App Studio에서 보기",
@@ -3952,7 +3952,7 @@ const ko = {
     appOpensFromMenuDescription: "이 앱에는 자체 페이지가 없습니다. 메뉴에서 항목을 선택해 링크를 열거나 작업을 실행하세요.",
     // objectstack#36748 — an app whose stored menu is empty, for a caller who can fill it.
     appMenuEmpty: "{{app}} 메뉴가 아직 비어 있습니다",
-    appMenuEmptyDescription: "App Studio에서 이 앱의 개체를 만들면 메뉴에 자동으로 추가됩니다. 레이아웃 디자인에서 추가할 수도 있습니다.",
+    appMenuEmptyDescription: "App Studio에서 이 앱의 개체를 만들면 메뉴에 자동으로 추가됩니다. 디자인 모드에서 추가할 수도 있습니다.",
     openInStudio: "App Studio에서 열기",
     openSetup: "설정 열기",
     createFirstApp: "첫 번째 앱 만들기",

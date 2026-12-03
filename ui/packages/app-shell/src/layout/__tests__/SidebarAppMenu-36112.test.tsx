@@ -19,14 +19,14 @@
  * package list, and the shell's real design-mode controller.
  *
  * objectstack#36758 — the design mode edits the layout only, so its door reads
- * 「Design layout」 (zh 「设计布局」), the bar's own word; 「Edit app」 beside
+ * 「Design mode」 (zh 「设计模式」), the bar's own word; 「Edit app」 beside
  * it opens this app's package in Studio on the app switcher's target and
  * posture, and reads 「View in App Studio」 (zh 「在应用搭建中查看」) for an
  * installed (read-only) package. Real subject added: the built-in en and
  * zh-Hans packs, for the words.
  *
  * objectstack#36692 — while a dashboard's or a report's own editor is open,
- * 「Design layout」 stays drawn and choosing it refuses with the prompt to
+ * 「Design mode」 stays drawn and choosing it refuses with the prompt to
  * save or cancel those changes first; the mode stays off. `sonner`'s toast is
  * spied.
  *
@@ -354,14 +354,14 @@ describe('「Add app」 offers 「New blank app」 whatever the catalog serves, 
     renderMenu('crm');
     expect(menu().queryByTestId('sidebar-app-menu-add')).toBeNull();
     expect(screen.queryByTestId('add-app-choices')).toBeNull();
-    // 「Design layout」 and 「Edit app」 read the package list, which has not
+    // 「Design mode」 and 「Edit app」 read the package list, which has not
     // answered on this first frame, so nothing else asks for the separator.
     expect(menu().queryByRole('separator')).toBeNull();
     expect(screen.getByTestId('sidebar-app-menu').querySelector('hr')).toBeNull();
   });
 });
 
-describe('「Design layout」 in the app menu enters the design mode (objectstack#36485, objectstack#36758)', () => {
+describe('「Design mode」 in the app menu enters the design mode (objectstack#36485, objectstack#36758)', () => {
   /** The shell's hold on the mode, as `ConsoleLayout` keeps it, and whether it is on. */
   function Shell({ children }: { children: ReactNode }) {
     const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
@@ -392,7 +392,7 @@ describe('「Design layout」 in the app menu enters the design mode (objectstac
     await mountMenu();
     const item = editApp();
     expect(item).not.toBeNull();
-    expect(item).toHaveTextContent('Design layout');
+    expect(item).toHaveTextContent('Design mode');
     expect(item!.querySelector('svg.lucide-pencil-ruler')).not.toBeNull();
     const lastRow = menu().getByTestId('sidebar-app-menu-row-setup');
     const add = menu().getByTestId('sidebar-app-menu-add');
@@ -535,9 +535,9 @@ describe('the words: the door and the bar share one name (objectstack#36758)', (
   const EN = builtInLocales.en as unknown as Pack;
   const ZH = builtInLocales['zh-Hans'] as unknown as Pack;
 
-  it('zh-Hans: 「设计布局」 for the door and the bar, 「编辑应用」 and 「在应用搭建中查看」 for Studio', () => {
-    expect(ZH.topbar.designLayout).toBe('设计布局');
-    expect(ZH.designMode.title).toBe('设计布局');
+  it('zh-Hans: 「设计模式」 for the door and the bar, 「编辑应用」 and 「在应用搭建中查看」 for Studio', () => {
+    expect(ZH.topbar.designLayout).toBe('设计模式');
+    expect(ZH.designMode.title).toBe('设计模式');
     expect(ZH.topbar.editApp).toBe('编辑应用');
     expect(ZH.topbar.viewInStudio).toBe('在应用搭建中查看');
   });
@@ -547,11 +547,11 @@ describe('the words: the door and the bar share one name (objectstack#36758)', (
       expect(pack.topbar.designLayout, locale).toBe(pack.designMode.title);
       expect(pack.topbar.designLayout, locale).not.toBe(pack.topbar.editApp);
     }
-    expect(EN.designMode.title).toBe('Design layout');
+    expect(EN.designMode.title).toBe('Design mode');
   });
 });
 
-describe('「Design layout」 refuses while a dashboard or report editor is open (objectstack#36692)', () => {
+describe('「Design mode」 refuses while a dashboard or report editor is open (objectstack#36692)', () => {
   /** The shell's hold on the mode, and a page whose own editor can be opened and closed. */
   function Shell({ children }: { children: ReactNode }) {
     const mode = useDesignModeController({ appName: 'crm', appBasePath: '/apps/crm', enabled: true });
@@ -662,7 +662,7 @@ describe('the docs portal\'s head names no app and only switches apps (objectsta
     for (const id of ['sidebar-app-menu-design-layout', 'sidebar-app-menu-edit-app', 'sidebar-app-menu-view-in-studio']) {
       expect(portalMenu().queryByTestId(id), id).toBeNull();
     }
-    for (const text of ['Design layout', 'Edit app', 'View in App Studio']) expect(portalMenu().queryByText(text)).toBeNull();
+    for (const text of ['Design mode', 'Edit app', 'View in App Studio']) expect(portalMenu().queryByText(text)).toBeNull();
   });
 
   it('control: a member gets the list and no 「Add app」', () => {
