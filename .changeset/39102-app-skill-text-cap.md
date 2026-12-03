@@ -5,12 +5,14 @@
 '@object-ui/i18n': minor
 ---
 
-feat: an app's skills on the ask surface are capped at 8,000 characters, and os validate, the build and the metadata save door refuse an app over it; Studio's Skills page shows each app's total
+feat!: an app's skills on the ask surface are capped at 8,000 characters, and os validate, the build and the metadata save door refuse an app over it; Studio's Skills page shows each app's total
 
-Clause-②: yes
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered app-skill-text-over-cap-refused -->
+
+**BREAKING** accept-set narrowing at `os validate`, `os build` and the metadata save door (`@objectstack/cli`, `@objectstack/metadata-protocol`), for an app (package) whose skills with `surface` `ask` or `both` (or unset) add up to more than 8,000 characters: FROM the app building and its skill saves being stored TO `os validate` / `os build` failing it, and a skill save that raises its total refused `422 INVALID_METADATA`, each naming the total and the cap. The one-line fix: trim the app's ask skill text to 8,000 characters or fewer (shorten `description` / `instructions`, drop unneeded `tools`, or set `surface: 'build'` on a skill the ask agent does not need). No key is removed and no stored skill is rewritten.
 
 The hosted `ask` agent puts every skill an app (package) binds on the `ask` surface into its system prompt and caps that text per app. The cap and its one measure are now declared in the spec, and every door counts with them:
 
