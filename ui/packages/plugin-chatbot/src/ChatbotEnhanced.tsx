@@ -1213,25 +1213,39 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
           <ConversationScrollButton />
         </Conversation>
 
-        {error ? (
-          // A never-sent failure (rate-limit / network) gets a friendly "your
-          // message is kept" notice — the input was restored above, so a
-          // "Response failed / Retry" banner (which regenerates the wrong turn
-          // after rollback) would mislead. Quota 429s still use ErrorBanner so
-          // its upgrade / top-up CTA shows; mid-stream failures keep Retry.
-          isUnsentSendError(error) && !parseAiQuotaError(error) ? (
-            <SendErrorNotice
-              error={error}
-              rateLimitedLabel={L.sendFailedRateLimited}
-              genericLabel={L.sendFailedGeneric}
-            />
-          ) : (
-            <ErrorBanner error={error} onReload={onReload} onUpgrade={onUpgrade} />
-          )
-        ) : null}
+        {/* objectstack#39290 — on the plain surface the notices sit in the
+            composer's centred column, so they line up with the input instead
+            of spanning the whole panel from its left edge. Rendered only while
+            a notice shows, so an idle pane has no extra centred column. */}
+        {error || (attachmentNotice && !readOnly) ? (
+          <div
+            data-testid="composer-notices"
+            className={cn(
+              isPlainSurface &&
+                cn('mx-auto w-full max-w-2xl [&>div]:border-t-0 [&>div]:px-0', PLAIN_SURFACE_GUTTER),
+            )}
+          >
+            {error ? (
+              // A never-sent failure (rate-limit / network) gets a friendly "your
+              // message is kept" notice — the input was restored above, so a
+              // "Response failed / Retry" banner (which regenerates the wrong turn
+              // after rollback) would mislead. Quota 429s still use ErrorBanner so
+              // its upgrade / top-up CTA shows; mid-stream failures keep Retry.
+              isUnsentSendError(error) && !parseAiQuotaError(error) ? (
+                <SendErrorNotice
+                  error={error}
+                  rateLimitedLabel={L.sendFailedRateLimited}
+                  genericLabel={L.sendFailedGeneric}
+                />
+              ) : (
+                <ErrorBanner error={error} onReload={onReload} onUpgrade={onUpgrade} />
+              )
+            ) : null}
 
-        {attachmentNotice && !readOnly ? (
-          <AttachmentRefusedNotice text={attachmentNotice} onClose={dismissAttachmentNotice} />
+            {attachmentNotice && !readOnly ? (
+              <AttachmentRefusedNotice text={attachmentNotice} onClose={dismissAttachmentNotice} />
+            ) : null}
+          </div>
         ) : null}
 
         {readOnly ? null : (
