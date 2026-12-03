@@ -68,9 +68,12 @@ import {
   AttachmentRefusedNotice,
   CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
   CHAT_COMPOSER_MAX_FILE_SIZE,
+  ModelPicker,
+  useAiModels,
   promptMessageFiles,
   useAttachmentRefusalNotice,
 } from '@object-ui/plugin-chatbot';
+import type { ChatbotModelOption } from '@object-ui/plugin-chatbot';
 import { AiUnavailable } from './AiUnavailable.js';
 import { resolveApiBase } from './resolveApiBase.js';
 import {
@@ -143,6 +146,13 @@ export function AppAskPage() {
   const apiBase = React.useMemo(() => resolveApiBase(), []);
   const surface = useAiSurfaceEnabled();
   const { agents, isLoading: agentsLoading, error: agentsError, refetch: refetchAgents } = useAgents({ apiBase });
+  // objectstack#39291 — the models the first question can go to, asked for as
+  // the conversation composer asks (only once the catalog names an agent), and
+  // only where the page offers a question box: an app with no package has none.
+  const { models: aiModels, defaultModelId } = useAiModels({
+    apiBase,
+    enabled: agents.length > 0 && packageId !== undefined,
+  });
   const catalogNames = React.useMemo(() => agents.map((a) => a.name), [agents]);
   const askAgent = agents.length > 0 ? resolveAgentParam('ask', catalogNames) : undefined;
   const unavailable = !surface.isLoading && !surface.enabled && !agentsLoading;
@@ -349,7 +359,7 @@ export function AppAskPage() {
           onActionsChange={setActions}
           shareOpen={shareOpen}
           onShareOpenChange={setShareOpen}
-          renderEmptyState={(ask) => (
+          renderEmptyState={(ask, model) => (
             <AskHome
               heading={copy.title ?? <EmptyConversationGreeting />}
               subtitle={subtitle}
@@ -361,6 +371,10 @@ export function AppAskPage() {
               uploadLabel={t('console.ai.uploadFiles', { defaultValue: 'Upload files' })}
               removeAttachmentLabel={t('detail.removeAttachment', { defaultValue: 'Remove attachment' })}
               onAsk={ask}
+              models={aiModels}
+              modelLabel={t('console.ai.model', { defaultValue: 'Model' })}
+              selectedModelId={model.selectedModelId ?? defaultModelId}
+              onModelChange={model.onModelChange}
               recent={
                 packageId && userId ? (
                   <RecentAskConversations userId={userId} apiBase={apiBase} packageId={packageId} onOpen={openRecent} />
@@ -442,6 +456,12 @@ interface AskHomeProps {
   onAsk: (text: string, files?: File[]) => void;
   /** The recent-conversations section, drawn below the suggestions. */
   recent?: React.ReactNode;
+  /** The models offered; the picker shows only for a real choice (2+), as in the composer. */
+  models?: ReadonlyArray<ChatbotModelOption>;
+  modelLabel?: string;
+  /** The model the first question goes to. */
+  selectedModelId?: string;
+  onModelChange?: (modelId: string) => void;
 }
 
 const {
@@ -479,6 +499,10 @@ function AskHome({
   removeAttachmentLabel,
   onAsk,
   recent,
+  models,
+  modelLabel,
+  selectedModelId,
+  onModelChange,
 }: AskHomeProps) {
   const [text, setText] = React.useState('');
   // The files attached right now, for a suggestion's send: the suggestions sit
@@ -531,6 +555,14 @@ function AskHome({
               <PromptInputFooter>
                 <PromptInputTools className="min-w-0">
                   <AskHomeAttach label={attachLabel} />
+                  {models && models.length > 1 && onModelChange ? (
+                    <ModelPicker
+                      label={modelLabel ?? 'Model'}
+                      models={models}
+                      value={selectedModelId ?? models[0].id}
+                      onPick={onModelChange}
+                    />
+                  ) : null}
                   <Badge variant="secondary" className="font-normal" data-testid="app-ask-scope">
                     {scopeLabel}
                   </Badge>

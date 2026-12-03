@@ -279,6 +279,9 @@ export type {
 
 // Export the AI-model picker allowlist hook (ADR-0028; GET /api/v1/ai/models).
 export { useAiModels } from './useAiModels';
+// objectstack#39291 — the composer's model picker, so a host's own first-question box offers the same choice.
+export { ModelPicker } from './chat/ModelPicker';
+export type { ChatbotModelOption } from './chat/types';
 export type { UseAiModelsOptions, UseAiModelsReturn } from './useAiModels';
 
 // Agent alias resolution — friendly console routes (`/ai/build`, `/ai/ask`) ↔

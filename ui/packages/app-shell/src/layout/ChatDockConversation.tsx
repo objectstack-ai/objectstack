@@ -118,7 +118,10 @@ export interface ChatDockConversationProps {
    * first send does. The pane then keeps the chat's built-in empty state for
    * an empty thread. Absent → the pane with the shared empty conversation.
    */
-  renderEmptyState?: (ask: (text: string, files?: File[]) => void) => React.ReactNode;
+  renderEmptyState?: (
+    ask: (text: string, files?: File[]) => void,
+    model: EmptyStateModelChoice,
+  ) => React.ReactNode;
   /**
    * objectstack#38454 — the target conversation as the host has already read
    * it, which the thread hydrates from instead of reading it again
@@ -158,6 +161,17 @@ const EMPTY_INITIAL_MESSAGES: HydratedUIMessage[] = [];
  * hydration read (the props from {@link ChatDockConversationProps.hostScope}
  * on). With none of them the body is the drawer's, unchanged.
  */
+/**
+ * objectstack#39291 — the model the host's start offers for the first
+ * question: the pick this body holds for the conversation (so the pane that
+ * follows keeps it) and its setter. `selectedModelId` is `undefined` until
+ * something is picked, which means the default model.
+ */
+export interface EmptyStateModelChoice {
+  selectedModelId: string | undefined;
+  onModelChange: (modelId: string) => void;
+}
+
 export function ChatDockConversation({
   userId,
   apiBase,
@@ -476,7 +490,9 @@ export function ChatDockConversation({
       <div className="relative flex min-h-0 flex-1" data-testid="chat-dock-body" data-presentation={presentation}>
         {presentation === 'full' ? history : null}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {showHostStart ? renderEmptyState(askFirst) : (
+          {showHostStart
+            ? renderEmptyState(askFirst, { selectedModelId, onModelChange: setSelectedModelId })
+            : (
           <ChatPane
             key={`${chatApi ?? 'local'}:${paneConversationId ?? 'pending'}`}
             agents={agents}
