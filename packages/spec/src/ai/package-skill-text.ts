@@ -125,7 +125,7 @@ export function formatPackageSkillTextCount(count: number): string {
 export function packageSkillTextCapMessage(packageId: string, total: number): string {
   return `App "${packageId}" binds ${formatPackageSkillTextCount(total)} characters of skill text on the ask surface; `
     + `the cap is ${formatPackageSkillTextCount(PACKAGE_SKILL_TEXT_CAP)} (${formatPackageSkillTextCount(total)} / `
-    + `${formatPackageSkillTextCount(PACKAGE_SKILL_TEXT_CAP)}). Each skill whose surface is 'ask' or 'both' (or unset) `
+    + `${formatPackageSkillTextCount(PACKAGE_SKILL_TEXT_CAP)}). Each active skill whose surface is 'ask' or 'both' (or unset) `
     + 'counts its heading, description, instructions and Tools line. Shorten those skills\' description or '
     + 'instructions, drop tools they do not need, set surface: \'build\' on a skill the ask agent does not need, '
     + 'or set active: false on a skill the app does not need.';
