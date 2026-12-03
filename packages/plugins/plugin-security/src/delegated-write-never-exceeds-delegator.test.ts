@@ -209,8 +209,11 @@ async function boot(posture: TenancyPosture) {
     row('held_1', 'held', BOUNDED, OTHER),
     row('held_2', 'held', OTHER, OTHER),
     row('free_1', 'free', BOUNDED, BOUNDED),
-    row('held_del_direct', 'held', OTHER, OTHER),
-    row('held_del_agent', 'held', OTHER, OTHER),
+    // [ruling of record 7288570890 (C)] Owner-less: the delegator's write depth
+    // `org` reaches every OWNED row for delete, so the row its own delete
+    // refuses is one no owner holds.
+    { ...row('held_del_direct', 'held', OTHER, OTHER), owner_id: null },
+    { ...row('held_del_agent', 'held', OTHER, OTHER), owner_id: null },
     // [ruling of record 7288570890 (C)] A held row the delegator OWNS and did
     // not create: ownership admits the delegator's own delete beside the
     // authored policy; the delegated delete keeps both floors and is refused.
