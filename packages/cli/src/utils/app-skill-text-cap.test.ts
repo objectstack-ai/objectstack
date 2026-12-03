@@ -41,8 +41,8 @@ describe('findAppSkillTextCapRefusals (cloud ADR-0118 D5)', () => {
   it('judges each package of an artifact as its own app', () => {
     const rows = findAppSkillTextCapRefusals({
       packages: [
-        { manifest: { id: 'com.acme.one', skills: [skillOf('a', 5000)] } },
-        { manifest: { id: 'com.acme.two', skills: [skillOf('b', 5000), skillOf('c', 5000)] } },
+        { manifest: { id: 'com.acme.one', name: 'one', version: '1.0.0', type: 'app', skills: [skillOf('a', 5000)] } },
+        { manifest: { id: 'com.acme.two', name: 'two', version: '1.0.0', type: 'app', skills: [skillOf('b', 5000), skillOf('c', 5000)] } },
       ],
     });
     expect(rows.map((r) => [r.packageId, r.total])).toEqual([['com.acme.two', 10000]]);
