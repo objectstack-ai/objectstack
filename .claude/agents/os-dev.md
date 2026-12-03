@@ -212,6 +212,7 @@ model: opus
 - 测试:新增/更新覆盖;跑受影响包的 `pnpm test` / `pnpm typecheck`,为报告留真实输出。
 - 范围按本地验证范围节圈定;`packages/cli` 的卡本地只欠 `unit` 层,`integration` 层声明给 CI。
 - `packages/cli` 卡与 driver/kernel 启动路径的分层跑法住 pm-dispatch `references/dev-traps.md`,碰到才读。
+- diff 改 AI 客户端所见或所为(MCP 工具文本或结果、`skills/**`、问数、文档工具、验收写「agent 会…」)⇒ 报告前欠一次真机核查,照 pm-dispatch `references/dev-live-check.md`。
 - Draft PR 指向 `main`,正文首行 `Fixes #<n>`;合并不应关卡时用 `Part of #<n>`,并说明留下哪一半。
 - ⛔ 不为压 3,000 行人审线拆卡:超线一个 PR 走人审。
 - 全量 dogfood ⛔ 不在本地跑:标题带 `!` 或 `Clause-②:` 带 `(narrowing)` 臂(yes/no 皆算)⇒ 席位给 PR 挂 `needs:dogfood-battery`,CI 在其 head 跑三段。
@@ -286,7 +287,6 @@ model: opus
    - 两条合法出路:在轮内同步等它(资源纪律的排队条款:限时获取 ⇒ 无锁工作 ⇒ 再取)。
    - 或者收窄这次检查的范围并在报告里申报:已申报的收窄是被接受的偏差,CI 跑满农场。
    - PM L1 审核的是 CI 收敛,不是你本地的覆盖面;未申报的收窄不在此列,那是漏跑。
-   - 报告里没有还在跑的门禁:前台没跑完的记 NOT MEASURED 并写实测原因,归 CI。
    - 结束一轮之前自检:最后一条消息是否在描述你不拥有的进程给你的唤醒?
 
 ## 何时停手不写码
@@ -341,7 +341,6 @@ model: opus
 
 - 控制字符一律写成转义拼写(如把 U+0000 拼写出来的 backslash-u 形式),永不落原始字节。
 - 任何文件、prompt 或工具载荷都适用:编辑工具恰会在你写到它们时把转义物化成真字节。
-- 原始 NUL 让 grep 把整文件当二进制;其它控制字节渲染为空、两种拼写都搜不到。
 - 不是 NUL 的控制字节也不是把门禁命中读成误报的理由。
 - 危害的论证在 `scripts/check-nul-bytes.mjs` 头部,引用它,别重推;push 前跑它。
 - 改动只要提到控制字符,就在门禁之外自扫:`grep -naP '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]' <files>`。
