@@ -3976,8 +3976,17 @@ const ListViewShapeSchema = lazySchema(() => strictObject({
   /** Add Record (Airtable Interface parity) */
   addRecord: AddRecordConfigSchema.optional().describe('Add record entry point configuration'),
 
-  /** Record Count Display (Airtable Interface parity) */
-  showRecordCount: z.boolean().optional().describe('Show record count at the bottom of the list'),
+  /**
+   * Record Count Display (Airtable Interface parity). `false` also stops the
+   * count where nothing else on screen reads it: a grid view that declares no
+   * `pagination` loads as it scrolls and then asks for no total (objectstack#39270).
+   */
+  showRecordCount: z.boolean().optional().describe(
+    'Show the record count (default true). `false` hides it, and on a grid view with no declared `pagination` '
+    + '(which loads as it scrolls) the list also stops asking for the total: no count query runs, so a large '
+    + 'table opens at the speed of one window of rows. A view that keeps a numbered pager still asks for the '
+    + 'total, which its pager needs.',
+  ),
 
   /** Advanced: Allow Printing (Airtable Interface parity) */
   allowPrinting: z.boolean().optional().describe('Allow users to print the view'),

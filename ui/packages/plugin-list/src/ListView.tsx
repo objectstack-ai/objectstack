@@ -3213,6 +3213,14 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // (`view.zod.ts`), so its presence is the declaration. The capped posture
   // (a page block's bounded list) keeps its one window.
   const infiniteScroll = paginate && !cappedWindow && schema.pagination === undefined;
+  // objectstack#39270 (ruling C) — a scroll-loading list whose view hides its
+  // record count (`showRecordCount: false`) declines the total (`$count:
+  // false`): nothing on screen reads it, it pages on "the last window came back
+  // full" (`hasMoreRows`), and the server then skips the `count(*)` it would
+  // otherwise run over the whole filtered table beside every window. A view
+  // that keeps a numbered pager keeps asking (the pager needs the total), and so
+  // does the compact posture, whose header prints the total.
+  const totalDeclined = infiniteScroll && !compact && schema.showRecordCount === false;
   // objectstack#37029 — this mount returns to a kept position (the grid
   // restores it once its rows are back, `useInfiniteRowLoad`). Marked on the
   // list's root as `data-list-kept-position`, which the record drawer's
@@ -4839,6 +4847,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            // each later step's `$top` and `$skip` itself.
            $top: calendarWindowNode ? DEFAULT_LIST_FETCH_BATCH_SIZE : effectivePageSize,
            ...(skip > 0 ? { $skip: skip } : {}),
+           // objectstack#39270 — see `totalDeclined`.
+           ...(totalDeclined ? { $count: false } : {}),
            ...(selectFields ? { $select: selectFields } : {}),
            ...(expandFields.length > 0 ? { $expand: expandFields } : {}),
            ...(searchTerm ? {
@@ -5057,7 +5067,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // silently un-suppresses nothing, because the finding it was suppressing
     // simply moves elsewhere. Add prose ABOVE this point, never below it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
+  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
 
   // Any change to the result-defining inputs (object, filters, sort, search,
   // grouping, page size) invalidates the current page number — snap back to
@@ -7227,7 +7237,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // The records the query matched, once a load settles: the server's total, or
   // the rows in hand when the whole result is in memory. The capped list's
   // 「View all N」 and the tab badge (`onTotalChange`) both say this number.
-  const settledTotal = paginate && surfaceDrawsFetchedRows && !loading && !loadError
+  // objectstack#39270 — none where the list declined the total
+  // (`totalDeclined`): the rows in hand are a window, not the match count.
+  const settledTotal = paginate && surfaceDrawsFetchedRows && !loading && !loadError && !totalDeclined
     ? (serverTotal ?? data.length)
     : null;
   // Read through a ref, so the report below keys on the number alone and never
