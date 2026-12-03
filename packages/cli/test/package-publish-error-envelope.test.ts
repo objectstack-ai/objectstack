@@ -43,6 +43,7 @@ import { sendError } from '@objectstack/types';
 import { schemaUpgradeVerdict } from '@objectstack/metadata-core';
 import { serverBody } from '../src/utils/__tests__/server-body.js';
 import PackagePublish from '../src/commands/package/publish.js';
+import { PUBLISH_RETRY_FLAGS, retryCommandOf, type RetryFlagSpec } from '../src/utils/publish-confirm-upgrade.js';
 
 /** A failure body written by the server's OWN writer — the declared envelope. */
 const declared = (status: number, code: any, message: string) =>
@@ -346,6 +347,41 @@ describe('os package publish --install — the hosted schema upgrade stop (#3088
     const printed = output.join('\n');
     expect(printed).toContain(`--confirm-upgrade ${VERDICT.findingSet}`);
     expect(printed).not.toContain('schema-upgrade:stale');
+  });
+
+  // The retry line repeats the run's arguments; a credential is never among them.
+  const SECRET = 'tok_secret_do_not_print_30887';
+  it.each([
+    ['--token KEY', ['--token', SECRET]],
+    ['--token=KEY', [`--token=${SECRET}`]],
+    ['-t KEY', ['-t', SECRET]],
+    ['-tKEY', [`-t${SECRET}`]],
+  ])('the retry line never prints the API key given as %s, and keeps the target flags', async (_form, tokenArgs) => {
+    const path = await artifact();
+    stubJudgingCloud();
+    const written: string[] = [];
+    const realWrite = process.stdout.write.bind(process.stdout);
+    vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
+      written.push(String(chunk));
+      return realWrite(chunk as any, ...(rest as []));
+    }) as any);
+
+    expect(await run([path, '--install', '--env', 'env_acme', ...tokenArgs, '--server', 'http://cloud.test', '-n', 'notes'])).toBe(1);
+
+    const printed = [...output, ...written].join('\n');
+    expect(printed).not.toContain(SECRET);
+    expect(printed).toContain(
+      `os package publish ${path} --install --env env_acme --server http://cloud.test -n notes --confirm-upgrade ${VERDICT.findingSet}`,
+    );
+  });
+
+  it('the retry builder keeps only allowlisted flags, drops a dropped flag WITH its value, and keeps positionals', () => {
+    const flags = PackagePublish.flags as Record<string, RetryFlagSpec>;
+    expect(retryCommandOf('os package publish', ['a b.json', '--token', 'k1', '--install', '--confirm-upgrade=old', '-v', '2.0.0'], flags, PUBLISH_RETRY_FLAGS))
+      .toBe("os package publish 'a b.json' --install -v 2.0.0");
+    // A flag the allowlist does not name is left out, even one that is not a credential.
+    expect(retryCommandOf('os package publish', ['x.json', '--install', '--org', 'o1'], flags, new Set(['install'])))
+      .toBe('os package publish x.json --install');
   });
 
   it('--confirm-upgrade without --install is refused before any request', async () => {

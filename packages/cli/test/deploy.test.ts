@@ -416,7 +416,8 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(text()).toContain('Nothing was published or installed.');
     expect(text()).toContain('acme_lead.company (text) is removed while acme_lead.account_name (text) is added');
     expect(text()).toContain("declare its old key in the new field's `renamedFrom`");
-    expect(text()).toContain(`os deploy --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+    // The retry names the environment that refused (#30887 L2 B1): the token names none.
+    expect(text()).toContain(`os deploy --env env_acme --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
     expect(text()).not.toContain('Live:');
   });
 
@@ -484,7 +485,7 @@ describe('os deploy — the dev loop with no flags', () => {
       plan: null,
       environment: null,
       refusal: { status: 409, code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED' },
-      confirm: `os deploy --confirm-upgrade ${HOSTED_VERDICT.findingSet}`,
+      confirm: `os deploy --json --env env_acme --confirm-upgrade ${HOSTED_VERDICT.findingSet}`,
     });
     expect(doc.refusal.details.findingSet).toBe(HOSTED_VERDICT.findingSet);
     expect(doc.wouldStop).toHaveLength(1);
@@ -496,7 +497,118 @@ describe('os deploy — the dev loop with no flags', () => {
     const { exit, stdout } = await deployJson([]);
 
     expect(exit).toBeUndefined();
-    expect(JSON.parse(stdout)).toMatchObject({ target: 'cloud', result: 'installed', error: null, refusal: null });
+    expect(JSON.parse(stdout)).toMatchObject({
+      target: 'cloud', result: 'installed', error: null, refusal: null, confirm: null, wouldStop: null,
+    });
+  });
+
+  // ── #30887 L2 B1: the retry and `confirm` carry the run's own target, never its key ──
+
+  const SECRET = 'tok_secret_do_not_print_30887';
+  const TWO_ENVS = [{ id: 'env_a', display_name: 'Alpha', status: 'active' }, { id: 'env_b', display_name: 'Beta', status: 'active' }];
+
+  it('--env: the Q3 stop prints a retry pinned to THAT environment and server, without the --token value', async () => {
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true, environments: TWO_ENVS });
+
+    expect(await deploy(['--env', 'env_b', '--server', CLOUD_PLANE, '--token', SECRET])).toBe(1);
+
+    expect(versionPost(calls)!.body.install_env_id).toBe('env_b');
+    expect(text()).toContain(`os deploy --server ${CLOUD_PLANE} --env env_b --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+    expect(text()).not.toContain(SECRET);
+  });
+
+  it('--env --json: `confirm` names the refused environment, and the document never carries the --token value', async () => {
+    stubPlane({ judgeSchemaUpgrade: true, environments: TWO_ENVS });
+
+    const { exit, stdout } = await deployJson(['--env', 'env_b', '--token', SECRET]);
+
+    expect(exit).toBe(1);
+    expect(JSON.parse(stdout).confirm).toBe(`os deploy --json --env env_b --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+    expect(stdout).not.toContain(SECRET);
+    expect(text()).not.toContain(SECRET);
+  });
+
+  it('an environment resolved without --env is pinned in the retry all the same', async () => {
+    // A recorded active environment can change before the retry runs; the printed line must not follow it.
+    stubPlane({ served: live, judgeSchemaUpgrade: true, environments: [{ id: 'env_only', display_name: 'Only', status: 'active' }] });
+
+    expect(await deploy()).toBe(1);
+
+    expect(text()).toContain(`os deploy --env env_only --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+  });
+
+  it('on a terminal, yes re-sends into the SAME environment as the refused POST (--env)', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    askYesNo.mockImplementation(async () => true);
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true, environments: TWO_ENVS });
+
+    expect(await deploy(['--env', 'env_b']), text()).toBeUndefined();
+
+    const posts = versionPosts(calls);
+    expect(posts.map((p) => [p.body.install_env_id, p.body.confirm_schema_upgrade ?? null]))
+      .toEqual([['env_b', null], ['env_b', HOSTED_VERDICT.findingSet]]);
+  });
+
+  it('a stale --confirm-upgrade token is refused again: exit 1, the retry names only the current token', async () => {
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true });
+
+    expect(await deploy(['--confirm-upgrade', 'schema-upgrade:stale'])).toBe(1);
+
+    expect(versionPosts(calls).map((p) => p.body.confirm_schema_upgrade)).toEqual(['schema-upgrade:stale']);
+    expect(text()).toContain(`os deploy --env env_acme --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+    expect(text()).not.toContain('schema-upgrade:stale');
+    expect(text()).not.toContain('Live:');
+  });
+
+  it("os dev's d key on the cloud target: the Q3 stop asks on a cooked terminal; declining deploys nothing", async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true });
+    const terminal = Object.assign(new EventEmitter(), {
+      isTTY: true,
+      raw: false,
+      setRawMode(mode: boolean) { terminal.raw = mode; return terminal; },
+      setEncoding() { return terminal; },
+      resume() { return terminal; },
+      pause() { return terminal; },
+    });
+    askYesNo.mockImplementation(async () => {
+      expect(terminal.raw, 'the question must read a cooked terminal').toBe(false);
+      return false;
+    });
+    const printed: string[] = [];
+    const handle = attachDeployKey({
+      input: terminal as any,
+      print: (line) => printed.push(line),
+      isLoggedIn: async () => true,
+      runLogin: async () => 0,
+      runDeploy: async () => (await deploy()) ?? 0,
+      runtimeTarget: async () => undefined,
+      onInterrupt: () => {},
+    });
+
+    terminal.emit('data', 'd');
+    await handle!.current;
+
+    expect(askYesNo).toHaveBeenCalledTimes(1);
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(versionPost(calls)!.body.confirm_schema_upgrade).toBeUndefined();
+    expect(text()).toContain('Nothing was deployed to Acme (env_acme).');
+    expect(printed).toContain('os deploy exited with status 1 — see above. Press d to try again.');
+    expect(terminal.raw, 'the key listens again').toBe(true);
+    handle!.detach();
+  });
+
+  it('--json: a failure reading the deploy target reports target runtime, as before the cloud target took --json', async () => {
+    // cloud.json as a directory: the target record cannot be read.
+    await rm(join(home, '.objectstack', 'cloud.json'));
+    await mkdir(join(home, '.objectstack', 'cloud.json'));
+    const calls = stubPlane();
+
+    const { exit, stdout } = await deployJson([]);
+
+    expect(exit).toBe(1);
+    expect(calls).toHaveLength(0);
+    expect(JSON.parse(stdout)).toMatchObject({ target: 'runtime', result: 'failed' });
   });
 
   it('--dry-run on the cloud target builds nothing and sends nothing (the control plane previews only stored versions)', async () => {

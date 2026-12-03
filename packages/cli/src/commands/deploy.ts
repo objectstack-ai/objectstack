@@ -107,8 +107,9 @@
  *
  *   - a plan with no finding installs with no question, as above;
  *   - the Q3 refusal stops the deploy with its findings and both ways forward
- *     (`renamedFrom` on the new field, or `os deploy --confirm-upgrade <token>`),
- *     exit 1; the control plane stored no version, so nothing was published;
+ *     (`renamedFrom` on the new field, or `os deploy --env <refused env>
+ *     --confirm-upgrade <token>`: the environment pinned, the token never
+ *     printed — `CLOUD_RETRY_FLAGS`), exit 1; the control plane stored no version, so nothing was published;
  *   - on a terminal the refusal is followed by the same question as on a
  *     self-hosted runtime: yes sends the same version again with the token;
  *   - `--confirm-upgrade` sends the token on the first POST;
@@ -138,7 +139,7 @@ import { fetchEnvironmentOrigin, waitUntilServed, wakeEnvironment, type ServedVe
 import { activeRuntimeTarget } from '../utils/runtime-target.js';
 import type { RuntimeTarget } from '../utils/cloud-config.js';
 import PackagePublish, { type PublishOutcome } from './package/publish.js';
-import type { PublishRefusal } from '../utils/publish-confirm-upgrade.js';
+import { retryCommandOf, type PublishRefusal, type RetryFlagSpec } from '../utils/publish-confirm-upgrade.js';
 import PackageInstall, { type PackageInstallOutcome } from './package/install.js';
 
 /** The artifact the build writes and the publish reads — `os build`'s default output. */
@@ -155,6 +156,16 @@ const CONFIRMATION_FLAGS = ['confirm-global-uniques', 'confirm-access-upgrade', 
  * refuses each by name. `--confirm-upgrade` and `--json` serve both targets.
  */
 const RUNTIME_ONLY_FLAGS = ['confirm-global-uniques', 'confirm-access-upgrade', 'dry-run'] as const;
+
+/**
+ * The typed flags the ObjectOS Cloud stop's retry line keeps (an allowlist:
+ * `--token` is never printed). `--env` is not kept as typed: the retry
+ * always names the environment the refusal came from, because the confirming
+ * token is the findings' digest and names no environment, so a retry that
+ * fell back to the active environment could confirm the same findings into
+ * one whose refusal was never shown.
+ */
+const CLOUD_RETRY_FLAGS: ReadonlySet<string> = new Set(['server', 'wait', 'wait-timeout', 'json']);
 
 /**
  * `os deploy --json`'s one document, on either target.
@@ -282,17 +293,19 @@ export default class Deploy extends Command {
     // test) gets its stdout back.
     const releaseStdout = flags.json ? reserveStdoutForJson() : undefined;
     printHeader('Deploy');
-    let targetKind: DeployDocument['target'] = 'cloud';
+    // `runtime` until the target is known, as before the cloud target took
+    // `--json`: a failure reading the runtime target is a runtime failure.
+    let targetKind: DeployDocument['target'] = 'runtime';
 
     try {
       // 0. Target: the self-hosted runtime when it is the active one and no
       // cloud environment was named.
       const runtime = flags.env ? undefined : await activeRuntimeTarget();
-      if (runtime) targetKind = 'runtime';
       if (runtime) {
         await this.deployToRuntime(runtime, confirmationArgv(flags), { dryRun: flags['dry-run'], json: flags.json });
         return;
       }
+      targetKind = 'cloud';
       for (const flag of RUNTIME_ONLY_FLAGS) {
         if (flags[flag] === undefined || flags[flag] === false) continue;
         const message = flag !== 'dry-run'
@@ -396,6 +409,16 @@ export default class Deploy extends Command {
       return;
     }
 
+    // The retry a refusal prints and `--json` reports as `confirm`: this run's
+    // own target, pinned to the environment the refusal came from.
+    const retry = retryCommandOf(
+      'os deploy',
+      this.argv,
+      Deploy.flags as Record<string, RetryFlagSpec>,
+      CLOUD_RETRY_FLAGS,
+      ['--env', target.environmentId],
+    );
+
     // 5. Publish + install, through `os package publish` itself. Its refusal
     // ends with its own exit; that exit is caught here so this command
     // decides what follows (the question, the document) and exits once.
@@ -412,7 +435,7 @@ export default class Deploy extends Command {
         ],
         this.config,
       );
-      command.retryCommand = 'os deploy';
+      command.retryCommand = retry;
       try {
         await command.run();
         return { outcome: command.outcome, refusal: command.refusal, stopped: false };
@@ -427,7 +450,7 @@ export default class Deploy extends Command {
       return {
         result: 'refused',
         refusal: { status: refusal.status, code: refusal.code, message: refusal.message, details: refusal.details },
-        confirm: refusal.schemaUpgrade ? `os deploy --confirm-upgrade ${refusal.schemaUpgrade.findingSet}` : null,
+        confirm: refusal.schemaUpgrade ? `${retry} --confirm-upgrade ${refusal.schemaUpgrade.findingSet}` : null,
         wouldStop: refusal.schemaUpgrade ? refusal.schemaUpgrade.findings : null,
         package: typeof details.manifest_id === 'string'
           ? {

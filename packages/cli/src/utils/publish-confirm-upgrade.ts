@@ -75,17 +75,72 @@ function shellWord(word: string): string {
   return /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
+/** What the retry builder needs to know of one oclif flag: whether it takes a value, its short form. */
+export interface RetryFlagSpec {
+  type: 'option' | 'boolean';
+  char?: string;
+  allowNo?: boolean;
+}
+
 /**
- * The command a person re-runs to confirm: `prefix` and the argv this run
- * was given, without any `--confirm-upgrade` it already carried (the stale
- * token is replaced, never repeated).
+ * The flags `os package publish`'s printed retry keeps: every flag that
+ * selects what is published and where, and none that carries a credential.
+ * An allowlist, not a denylist: `--token` / `-t` is not on it, `--confirm-upgrade`
+ * is not on it (the stale token is replaced, never repeated), and a flag added
+ * to the command later stays out of the printed line until it is named here.
  */
-export function retryCommandOf(prefix: string, argv: readonly string[]): string {
+export const PUBLISH_RETRY_FLAGS: ReadonlySet<string> = new Set([
+  'server', 'manifest-id', 'version', 'display-name', 'description', 'category', 'visibility', 'org', 'env',
+  'install', 'seed-sample-data', 'pre-release', 'submit', 'auto-approve', 'readme', 'readme-file', 'icon-url',
+  'icon-file', 'homepage-url', 'license', 'note', 'timeout',
+]);
+
+/**
+ * The command a person re-runs to confirm: `prefix`, the positionals this run
+ * was given, the flags of `keep` exactly as they were typed, then `append`.
+ * Every other flag is dropped with its value — `flags` says which ones take
+ * a value, so a dropped `--token KEY` never leaves `KEY` behind as a
+ * positional. A credential is never printed: it is not on any keep list, so
+ * whoever re-runs the line passes the key again (the flag, `OS_CLOUD_API_KEY`
+ * or `os cloud login`).
+ */
+export function retryCommandOf(
+  prefix: string,
+  argv: readonly string[],
+  flags: Readonly<Record<string, RetryFlagSpec>>,
+  keep: ReadonlySet<string>,
+  append: readonly string[] = [],
+): string {
+  const byChar = new Map<string, string>();
+  for (const [name, spec] of Object.entries(flags)) if (spec.char) byChar.set(spec.char, name);
   const kept: string[] = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--confirm-upgrade') { i++; continue; }
-    if (argv[i].startsWith('--confirm-upgrade=')) continue;
-    kept.push(shellWord(argv[i]));
+    const word = argv[i];
+    if (word === '--') {
+      kept.push(...argv.slice(i).map(shellWord));
+      break;
+    }
+    if (!word.startsWith('-') || word === '-') {
+      kept.push(shellWord(word));
+      continue;
+    }
+    // `--name`, `--name=value`, `--no-name`, `-c`, `-c value`, `-c=value`, `-cvalue`.
+    let name: string | undefined;
+    let inline: string | undefined;
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      name = eq === -1 ? word.slice(2) : word.slice(2, eq);
+      if (eq !== -1) inline = word.slice(eq + 1);
+      if (!flags[name] && name.startsWith('no-') && flags[name.slice(3)]?.allowNo) name = name.slice(3);
+    } else {
+      name = byChar.get(word[1]);
+      const rest = word.slice(2);
+      if (rest) inline = rest.startsWith('=') ? rest.slice(1) : rest;
+    }
+    const spec = name ? flags[name] : undefined;
+    const words = [word];
+    if (spec?.type === 'option' && inline === undefined && i + 1 < argv.length) words.push(argv[++i]);
+    if (name && spec && keep.has(name)) kept.push(...words.map(shellWord));
   }
-  return [prefix, ...kept].join(' ');
+  return [prefix, ...kept, ...append.map(shellWord)].join(' ');
 }

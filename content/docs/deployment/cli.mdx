@@ -3914,8 +3914,12 @@ own verdict. A version with only additions and renames declared with
 `renamedFrom` installs without a question. An undeclared suspected rename or a
 type change that is not safe is refused: the deploy prints each finding and
 the two ways forward (declare the old key in the new field's `renamedFrom` and
-deploy again, or `os deploy --confirm-upgrade <token>` to accept the findings as
-listed), stores no version, and exits `1`. On a terminal (so also under the `d`
+deploy again, or `os deploy --env <environment> --confirm-upgrade <token>` to
+accept the findings as listed), stores no version, and exits `1`. The printed
+command always names the environment that refused, with the `--server`,
+`--wait`/`--no-wait`, `--wait-timeout` and `--json` you typed, and never your
+`--token`: the token confirms the findings, not an environment, so a re-run
+without `--env` could install them somewhere they were never shown. On a terminal (so also under the `d`
 key) it asks `Deploy anyway, accepting each finding as listed? [y/N]` instead;
 yes publishes the same version again with the refusal's token. The control
 plane previews only a version it already stores, and a deploy publishes a new
@@ -3995,9 +3999,9 @@ stderr. A refusal or a failure exits `1`; a dry run or a live install exits `0`.
 | `result` | `planned` (`--dry-run`), `installed`, `refused` or `failed` |
 | `package` | `{ manifestId, version, installedVersion }` from the dry run, or from the control plane's refusal or install |
 | `plan`, `environment` | The runtime's dry-run reading, verbatim; `null` on ObjectOS Cloud, whose refusal carries the findings and not the plan |
-| `wouldStop` | The schema findings the install asks to confirm: on a runtime previewed from the plan, on ObjectOS Cloud the ones its refusal listed (`[]`: none; `null`: not read) |
+| `wouldStop` | The schema findings the install asks to confirm: on a runtime previewed from the plan (`[]`: none; `null`: not read); on ObjectOS Cloud the ones its refusal listed, and `null` when the install was not refused with a schema stop |
 | `refusal` | The refusal, verbatim: `{ status, code, message, details }` |
-| `confirm` | `os deploy --confirm-upgrade <token>` when the refusal is a schema upgrade stop |
+| `confirm` | The command that confirms exactly the refused findings, when the refusal is a schema upgrade stop: on ObjectOS Cloud `os deploy --env <environment> --confirm-upgrade <token>` (with the target flags you typed, never `--token`) |
 | `error` | What stopped the deploy, when something did |
 
 ```bash
@@ -4309,6 +4313,8 @@ undeclared suspected rename, or a type change that is not safe, is refused: the
 command prints each finding and the two ways forward (declare the old key in the
 new field's `renamedFrom` and publish again, or re-run the same command with
 `--confirm-upgrade <token>` to accept the findings as listed), and exits `1`.
+The printed command repeats your arguments except `--token`, which it never
+prints: pass the key again the way you did, or through `OS_CLOUD_API_KEY`.
 Nothing is published, so the confirmed run publishes the same version.
 
 **Options:**

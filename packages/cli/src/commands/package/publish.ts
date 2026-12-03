@@ -49,7 +49,9 @@ import {
   CONFIRM_UPGRADE_BODY_KEY,
   printPublishSchemaUpgradeStop,
   readPublishRefusal,
+  PUBLISH_RETRY_FLAGS,
   retryCommandOf,
+  type RetryFlagSpec,
   type PublishRefusal,
 } from '../../utils/publish-confirm-upgrade.js';
 
@@ -1034,7 +1036,8 @@ export default class PackagePublish extends Command {
         if (this.refusal.schemaUpgrade) {
           printPublishSchemaUpgradeStop(
             this.refusal.schemaUpgrade,
-            this.retryCommand ?? retryCommandOf('os package publish', this.argv),
+            this.retryCommand
+              ?? retryCommandOf('os package publish', this.argv, PackagePublish.flags as Record<string, RetryFlagSpec>, PUBLISH_RETRY_FLAGS),
           );
           this.exit(1);
           return;
