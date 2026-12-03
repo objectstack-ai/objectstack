@@ -29,7 +29,8 @@ view / page / dashboard / report metadata.
   `columns`, a public `form` item on an address another form holds, a view added
   beside the list (and the empty board over a field added with it), a write
   button whose body writes, the view kind the request names, an AI-exposed
-  delete gated by `ai.requiresConfirmation`, not `confirmText`.
+  delete gated by `ai.requiresConfirmation`, not `confirmText`, a conditional
+  warning a param dialog draws before submit (`notices`).
 - `triggers.json` — trigger cases: requests that should load this skill
   (`should_trigger: true`) and near misses that should not (`false`), graded
   on whether the skill was loaded, never on the answer.
