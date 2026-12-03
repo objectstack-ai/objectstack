@@ -1653,7 +1653,7 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       showRecordCount: {
         label: "Show Record Count",
-        helpText: "Show record count at the bottom of the list"
+        helpText: "Show the record count (default true). `false` hides it, and on a grid view with no declared `pagination` (which loads as it scrolls) the list also stops asking for the total: no count query runs, so a large table opens at the speed of one window of rows. A view that keeps a numbered pager still asks for the total, which its pager needs."
       },
       navigation: {
         label: "Navigation",

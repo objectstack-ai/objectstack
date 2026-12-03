@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/plugin-audit': minor
+'@objectstack/platform-objects': minor
 '@object-ui/plugin-list': minor
 '@object-ui/console': minor
 ---
