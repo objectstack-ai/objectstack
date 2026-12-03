@@ -83,7 +83,7 @@ A human sign-off is a `type: 'approval'` node.
 | Node | Purpose |
 |:--|:--|
 | `http` | Set `timeoutMs`. `url` and `headers` are served to every member who can read flows: never a credential there, use a declared connector. Retried after a record change: `durable: true` |
-| `notify` | Send a notification (below) |
+| `notify` | See below |
 | `connector_action` | Dispatch a declared connector's action. `connectorConfig.input` is judged against the action's `inputSchema` only at dispatch |
 | `script` | Call a **registered** function (*Valid-but-silently-wrong* #3) |
 | `screen` | Screen flows only: `config.fields[]`. An upload is `type: 'file'`, a link to a created record `type: 'record_link'`; Next / Submit is never authored |
@@ -114,7 +114,8 @@ fan-out.
 - **A failed node is routed by a `fault` edge**, `{ source, target, type: 'fault' }`.
   A `label: 'error'` alone does nothing: an ordinary edge traverses on SUCCESS.
 - **Writing a `readonly` field? Set `runAs: 'system'`.** Under the default
-  `runAs: 'user'` the engine **strips** it and the step succeeds.
+  `runAs: 'user'` the engine **strips** it and the step succeeds. A button
+  starts a system flow only as `screen` / `api`, or through a `subflow` node.
 - **Elevation stops at identity assignment**: a `runAs: 'system'` write of
   `sys_user_position`, `sys_user_permission_set`, `sys_invitation` or
   `sys_member` is refused `PERMISSION_DENIED`. Grant a position or permission
@@ -124,8 +125,7 @@ fan-out.
 - **A `runAs: 'system'` sweep must pin its organization**, or it reads and
   writes across every tenant.
 - **Who may START a flow: `requiredPermissions: ['…']` on the flow.** Gate an
-  elevated `screen` / `api` flow here, never on `current_user.positions`
-  inside it.
+  elevated flow here, never on `current_user.positions` inside it.
 
 ### Filter operands (`config.filter`)
 
@@ -146,9 +146,7 @@ node.**
    ✅ `source: 'newRec.id'`
 3. **`script` nodes call a registered function — nothing else.**
    `config.function` names one registered in `defineStack({ functions })`: a
-   PURE compute step that receives `ctx.input` and **returns** a value. A
-   later **declarative** node persists its `outputVariable` (an
-   `update_record` with `"fields": { "category": { "dialect": "cel", "source": "ai.category" } }`):
+   PURE compute step that receives `ctx.input` and **returns** a value:
 
    ```json
    [
@@ -157,6 +155,9 @@ node.**
        "inputs": { "id": { "dialect": "cel", "source": "record.id" } } } }
    ]
    ```
+
+   A later `update_record` persists its `outputVariable`:
+   `fields: { category: { dialect: 'cel', source: 'ai.category' } }`.
 
    A function that writes where the platform cannot see declares it (project
    code, no JSON form):
@@ -172,7 +173,7 @@ node.**
 ## Assignment rules
 
 Routing a new record to a queue or a person is a stack `assignmentRules`
-entry, ⛔ never a hook that picks an owner or a counter field
+entry, ⛔ never a hook that picks an owner, nor a counter field
 ([the rest](./references/examples-flows.md#assignment-rules)):
 
 `defineAssignmentRule({ name: 'crm_case_intake', object: 'crm_case', entries: [{ name: 'rest', assignTo: { type: 'queue', value: 'crm_support_intake' }, strategy: 'round_robin' }] })`
@@ -185,5 +186,5 @@ An approval for the same people is an `approval` node with
 A vendor system reachable over HTTP is a `connectors:` entry inside the app
 (`provider: 'openapi' | 'mcp' | 'rest'`, a packaged spec,
 `auth.credentialRef`), dispatched by `connector_action`. Never a plugin.
-Recipes, credential hand-off, loader limits and the cases that are platform
-code: `references/integration-recipes.md`.
+Recipes, credential hand-off, loader limits, platform-code cases:
+`references/integration-recipes.md`.
