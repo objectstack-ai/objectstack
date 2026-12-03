@@ -161,6 +161,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           sent: "Convite enviado para {{ result.email }}",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "O e-mail não está configurado neste servidor",
+            body: "Nenhuma mensagem será enviada, então o convidado não saberá deste convite. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+          }
+        },
         params: {
           role: {
             helpText: "Proprietário: controle total da organização, inclusive excluí-la.\nAdministrador: gerencia membros, convites, equipes e as configurações da organização.\nAdministrador delegado: convida pessoas e as coloca somente onde um administrador delegou isso.\nMembro: trabalha nos apps da organização com o acesso que seus conjuntos de permissões concedem.\nExterno: alguém de fora da organização, como um fornecedor ou cliente, que vê apenas o que é compartilhado com ele.",
@@ -725,6 +731,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           sent: "Convite enviado para {{ result.email }}",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "O e-mail não está configurado neste servidor",
+            body: "Nenhuma mensagem será enviada, então o convidado não saberá deste convite. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+          }
+        },
         params: {
           role: {
             helpText: "Proprietário: controle total da organização, inclusive excluí-la.\nAdministrador: gerencia membros, convites, equipes e as configurações da organização.\nAdministrador delegado: convida pessoas e as coloca somente onde um administrador delegou isso.\nMembro: trabalha nos apps da organização com o acesso que seus conjuntos de permissões concedem.\nExterno: alguém de fora da organização, como um fornecedor ou cliente, que vê apenas o que é compartilhado com ele.",
@@ -830,6 +842,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Convite enviado para {{ result.email }}",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "O e-mail não está configurado neste servidor",
+            body: "Nenhuma mensagem será enviada, então o convidado não saberá deste convite. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           sent: "Convite enviado para {{ result.email }}",
           link_only: "Convite criado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "O e-mail não está configurado neste servidor",
+            body: "Nenhuma mensagem será enviada, então o convidado não saberá deste convite. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+          }
+        },
         params: {
           role: {
             helpText: "Proprietário: controle total da organização, inclusive excluí-la.\nAdministrador: gerencia membros, convites, equipes e as configurações da organização.\nAdministrador delegado: convida pessoas e as coloca somente onde um administrador delegou isso.\nMembro: trabalha nos apps da organização com o acesso que seus conjuntos de permissões concedem.\nExterno: alguém de fora da organização, como um fornecedor ou cliente, que vê apenas o que é compartilhado com ele.",
@@ -1009,6 +1033,12 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Convite reenviado para {{ result.email }}",
           link_only: "Convite renovado para {{ result.email }}. O e-mail não está configurado neste servidor, portanto nenhuma mensagem foi enviada. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "O e-mail não está configurado neste servidor",
+            body: "Nenhuma mensagem será enviada, então o convidado não saberá deste convite. Aceitar exige um endereço de e-mail verificado: sem e-mail, só pode aceitar um convidado cujo login social ou SSO verifique o endereço. Para qualquer outra pessoa, um administrador da plataforma cria a conta."
+          }
         }
       },
       copy_invitation_link: {
