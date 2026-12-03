@@ -22,7 +22,11 @@
  *      value cannot say, headed by a `warning`;
  *   5. `signup_enabled` and `require_email_verification` read their
  *      declarations the same way: self-registration declared off or forced off
- *      by SSO-only, verification forced on by the `email_domain` posture.
+ *      by SSO-only, verification forced on by the `email_domain` posture;
+ *   6. the rate-limit pair, which no one number states while nothing is saved
+ *      for it: its values still read the manifest's 10 / 60, and the page
+ *      states what the auth instance receives instead (the auth library's own
+ *      per-path rules, or the declared `rateLimit`), until a value is saved.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -42,6 +46,7 @@ import {
   AUTH_LIVE_STATUS_COPY,
   combineAuthLiveStatus,
   describeEmailPasswordLiveStatus,
+  describeRateLimitLiveStatus,
   describeSignUpLiveStatus,
 } from './auth-settings-live-status.js';
 import { AUTH_SETTING_RESTORE } from './auth-settings-declared.js';
@@ -138,6 +143,24 @@ const passwordOn = (manager: AuthManager) => manager.getPublicConfig().emailPass
 /** Let the settings pass a write's change event started run to its end. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
+/**
+ * The rate-limit statement the page carries while nothing is saved for the
+ * pair and the deployment declares no `rateLimit`: the fields show the
+ * manifest's 10 / 60, the auth library's own per-path rules run.
+ */
+const rateLimitNothingDeclared = (locale: keyof typeof AUTH_LIVE_STATUS_COPY = 'en') => ({
+  label: AUTH_LIVE_STATUS_COPY[locale].rateLimitLabel,
+  bannerText: AUTH_LIVE_STATUS_COPY[locale].rateLimitText({ max: '10', window: '60' }, { kind: 'library' }),
+  bannerSeverity: 'info' as const,
+});
+
+/** The same statement under a declared `rateLimit` pair that runs. */
+const rateLimitDeclared = (runs: { max: number; window: number; productionOnly: boolean }) => ({
+  label: AUTH_LIVE_STATUS_COPY.en.rateLimitLabel,
+  bannerText: AUTH_LIVE_STATUS_COPY.en.rateLimitText({ max: '10', window: '60' }, { kind: 'declared', ...runs }),
+  bannerSeverity: 'info' as const,
+});
+
 // Every case in this file starts from a clean auth env and a fresh cloud-managed read.
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 
@@ -173,7 +196,7 @@ describe('Setup → Authentication shows the auth switches as they run', () => {
 
     const { page, banner } = await readPage(settings);
     expect(page.values.email_password_enabled).toMatchObject({ value: false, source: 'default', locked: false });
-    expect(banner).toBeUndefined();
+    expect(banner).toMatchObject(rateLimitNothingDeclared());
   });
 
   it('CONTROL: declared on with nothing stored, the switch reads on and the page states nothing', async () => {
@@ -182,7 +205,7 @@ describe('Setup → Authentication shows the auth switches as they run', () => {
     expect(await settings.get('auth', 'email_password_enabled')).toMatchObject({ value: true, source: 'default' });
     const { page, banner } = await readPage(settings);
     expect(page.values.email_password_enabled).toMatchObject({ value: true, source: 'default' });
-    expect(banner).toBeUndefined();
+    expect(banner).toMatchObject(rateLimitNothingDeclared());
   });
 
   it('a stored value still wins where it is applied, and a clear returns to the declaration', async () => {
@@ -192,7 +215,7 @@ describe('Setup → Authentication shows the auth switches as they run', () => {
     await vi.waitFor(() => expect(passwordOn(off.manager)).toBe(true));
     const savedOn = await readPage(off.settings);
     expect(savedOn.page.values.email_password_enabled).toMatchObject({ value: true, source: 'global' });
-    expect(savedOn.banner).toBeUndefined();
+    expect(savedOn.banner).toMatchObject(rateLimitNothingDeclared());
     await off.settings.setMany('auth', { email_password_enabled: null });
     await vi.waitFor(() => expect(passwordOn(off.manager)).toBe(false));
     expect(await off.settings.get('auth', 'email_password_enabled')).toMatchObject({ value: false, source: 'default' });
@@ -204,7 +227,7 @@ describe('Setup → Authentication shows the auth switches as they run', () => {
     await vi.waitFor(() => expect(passwordOn(on.manager)).toBe(false));
     const savedOff = await readPage(on.settings);
     expect(savedOff.page.values.email_password_enabled).toMatchObject({ value: false, source: 'global' });
-    expect(savedOff.banner).toBeUndefined();
+    expect(savedOff.banner).toMatchObject(rateLimitNothingDeclared());
   });
 
   it('a cloud-managed runtime that holds it off: nothing stored reads off; a value stored on is stated as a warning', async () => {
@@ -212,7 +235,7 @@ describe('Setup → Authentication shows the auth switches as they run', () => {
     const { settings, manager } = await boot({ emailPassword: false });
     const nothingStored = await readPage(settings);
     expect(nothingStored.page.values.email_password_enabled).toMatchObject({ value: false, source: 'default' });
-    expect(nothingStored.banner).toBeUndefined();
+    expect(nothingStored.banner).toMatchObject(rateLimitNothingDeclared());
 
     // A row stored on before boot (the save door now refuses a save of on here) is not applied.
     const seeded = new SettingsService({ env: {} });
@@ -225,9 +248,12 @@ describe('Setup → Authentication shows the auth switches as they run', () => {
     expect(storedOn.page.values.email_password_enabled).toMatchObject({ value: true, source: 'global' });
     expect(storedOn.banner).toMatchObject({
       type: 'info_banner',
-      label: AUTH_LIVE_STATUS_COPY.en.managedOffLabel,
-      bannerText: AUTH_LIVE_STATUS_COPY.en.managedOffText,
-      bannerSeverity: 'warning',
+      // The rate-limit statement rides behind it: nothing is saved for that pair either.
+      ...combineAuthLiveStatus([{
+        label: AUTH_LIVE_STATUS_COPY.en.managedOffLabel,
+        bannerText: AUTH_LIVE_STATUS_COPY.en.managedOffText,
+        bannerSeverity: 'warning',
+      }, rateLimitNothingDeclared()]),
     });
     expect(storedOn.page.manifest.specifiers[0].id).toBe(SETTINGS_LIVE_STATUS_BANNER_ID);
     const zh = await readPage(held.settings, { 'accept-language': 'zh-CN' });
@@ -418,7 +444,7 @@ describe('Setup → Authentication reads every declared auth key as it runs', ()
       expect(await settings.get('auth', key), key).toMatchObject({ value: expected, source: 'default' });
       expect(page.values[key], `page ${key}`).toMatchObject({ value: expected, source: 'default' });
     }
-    expect(banner).toBeUndefined();
+    expect(banner).toMatchObject(rateLimitDeclared({ max: 5, window: 120, productionOnly: false }));
   });
 
   it('CONTROL: the keys not stated keep the manifest default, declared or not', async () => {
@@ -589,7 +615,7 @@ describe('Setup → Authentication states a sign-up the deployment forces off ov
     const { settings, manager } = await boot();
     const nothingStored = await readPage(settings);
     expect(nothingStored.page.values.signup_enabled).toMatchObject({ value: false, source: 'default' });
-    expect(nothingStored.banner).toBeUndefined();
+    expect(nothingStored.banner).toMatchObject(rateLimitNothingDeclared());
 
     await settings.setMany('auth', { signup_enabled: true });
     await settle();
@@ -598,9 +624,11 @@ describe('Setup → Authentication states a sign-up the deployment forces off ov
     expect(storedOn.page.values.signup_enabled).toMatchObject({ value: true, source: 'global' });
     expect(storedOn.banner).toMatchObject({
       type: 'info_banner',
-      label: AUTH_LIVE_STATUS_COPY.en.signupForcedOffLabel,
-      bannerText: AUTH_LIVE_STATUS_COPY.en.signupForcedOffText,
-      bannerSeverity: 'warning',
+      ...combineAuthLiveStatus([{
+        label: AUTH_LIVE_STATUS_COPY.en.signupForcedOffLabel,
+        bannerText: AUTH_LIVE_STATUS_COPY.en.signupForcedOffText,
+        bannerSeverity: 'warning',
+      }, rateLimitNothingDeclared()]),
     });
     const zh = await readPage(settings, { 'accept-language': 'zh-CN' });
     expect(zh.banner).toMatchObject({ label: AUTH_LIVE_STATUS_COPY['zh-CN'].signupForcedOffLabel });
@@ -610,7 +638,7 @@ describe('Setup → Authentication states a sign-up the deployment forces off ov
     const { settings, manager } = await boot({ emailAndPassword: { disableSignUp: true } });
     await settings.setMany('auth', { signup_enabled: true });
     await vi.waitFor(() => expect(signUpRuns(manager)).toBe(true));
-    expect((await readPage(settings)).banner).toBeUndefined();
+    expect((await readPage(settings)).banner).toMatchObject(rateLimitNothingDeclared());
   });
 
   it('cloud-managed: a value stored on is stated; with email and password held off too, both are stated', async () => {
@@ -636,6 +664,130 @@ describe('Setup → Authentication states a sign-up the deployment forces off ov
     expect(banner).toMatchObject({ label: AUTH_LIVE_STATUS_COPY.en.managedOffLabel, bannerSeverity: 'warning' });
     expect(String((banner as { bannerText?: unknown }).bannerText)).toContain(AUTH_LIVE_STATUS_COPY.en.managedOffText);
     expect(String((banner as { bannerText?: unknown }).bannerText)).toContain(AUTH_LIVE_STATUS_COPY.en.signupForcedOffText);
+  });
+});
+
+/**
+ * The rate-limit pair with nothing saved: the read keeps answering the
+ * manifest's 10 / 60 (`AUTH_KEYS_NOT_DECLARED`), and the banner states what
+ * the auth instance receives instead. Read off the built auth instance itself:
+ * `options.rateLimit` is what the manager hands it, `$context.rateLimit` is the
+ * auth library's own reading of that (its defaults filled in).
+ */
+describe('Setup → Authentication states the auth rate limit that runs while nothing is saved for it', () => {
+  const instanceRateLimit = async (manager: AuthManager) => {
+    const auth: any = await manager.getAuthInstance();
+    const context = await auth.$context;
+    return { received: auth.options.rateLimit ?? {}, resolved: context.rateLimit };
+  };
+  /** The per-endpoint cap a saved pair writes, as the auth instance holds it. */
+  const SIGN_IN = '/sign-in/email';
+
+  it('nothing declared: the fields read 10 / 60, the instance gets no limit of its own, and the page says the library rules run', async () => {
+    const { settings, manager } = await boot();
+    const { received, resolved } = await instanceRateLimit(manager);
+    // What the instance receives: no pair and no per-endpoint rule, only where the counters live.
+    expect(Object.keys(received).filter((key) => key !== 'customStorage' && key !== 'storage')).toEqual([]);
+    expect(resolved.customRules).toBeUndefined();
+    // The library's own reading is not the pair the page shows, and it runs in production only.
+    expect([resolved.max, resolved.window]).not.toEqual([10, 60]);
+    expect(resolved.enabled).toBe(false);
+
+    const { page, banner } = await readPage(settings);
+    expect(page.values.rate_limit_max).toMatchObject({ value: 10, source: 'default' });
+    expect(page.values.rate_limit_window_seconds).toMatchObject({ value: 60, source: 'default' });
+    expect(banner).toMatchObject({ type: 'info_banner', ...rateLimitNothingDeclared() });
+    const zh = await readPage(settings, { 'accept-language': 'zh-CN' });
+    expect(zh.banner).toMatchObject(rateLimitNothingDeclared('zh-CN'));
+  });
+
+  it('declared on: the page states the declared pair the instance runs, not the 10 / 60 it shows', async () => {
+    const { settings, manager } = await boot({ declare: { rateLimit: { enabled: true, window: 120, max: 5 } } });
+    const { resolved } = await instanceRateLimit(manager);
+    expect(resolved.customRules).toBeUndefined();
+    const { page, banner } = await readPage(settings);
+    expect(page.values.rate_limit_max).toMatchObject({ value: 10, source: 'default' });
+    expect(page.values.rate_limit_window_seconds).toMatchObject({ value: 60, source: 'default' });
+    expect(banner).toMatchObject(rateLimitDeclared({
+      max: resolved.max, window: resolved.window, productionOnly: !resolved.enabled,
+    }));
+    expect([resolved.max, resolved.window, resolved.enabled]).toEqual([5, 120, true]);
+  });
+
+  it('declared without `enabled`: the page says the declared pair runs in production only, as the instance reads it', async () => {
+    const { settings, manager } = await boot({ declare: { rateLimit: { window: 120, max: 5 } } });
+    const { resolved } = await instanceRateLimit(manager);
+    expect(resolved.enabled).toBe(false);
+    expect((await readPage(settings)).banner).toMatchObject(rateLimitDeclared({
+      max: resolved.max, window: resolved.window, productionOnly: true,
+    }));
+  });
+
+  it('declared off: the page says rate limiting is off, as the instance runs it', async () => {
+    const { settings, manager } = await boot({ declare: { rateLimit: { enabled: false } } });
+    expect((await instanceRateLimit(manager)).resolved.enabled).toBe(false);
+    expect((await readPage(settings)).banner).toMatchObject({
+      label: AUTH_LIVE_STATUS_COPY.en.rateLimitLabel,
+      bannerText: AUTH_LIVE_STATUS_COPY.en.rateLimitText({ max: '10', window: '60' }, { kind: 'declared-off' }),
+      bannerSeverity: 'info',
+    });
+  });
+
+  it('CONTROL: once a value is saved the statement is gone and the saved pair runs; a clear brings both back', async () => {
+    const { settings, manager } = await boot({ declare: { rateLimit: { enabled: true, window: 120, max: 5 } } });
+    await settings.setMany('auth', { rate_limit_max: 7, rate_limit_window_seconds: 30 });
+    await vi.waitFor(async () =>
+      expect((await instanceRateLimit(manager)).resolved.customRules?.[SIGN_IN]).toEqual({ window: 30, max: 7 }));
+    const saved = await readPage(settings);
+    expect(saved.page.values.rate_limit_max).toMatchObject({ value: 7, source: 'global' });
+    expect(saved.page.values.rate_limit_window_seconds).toMatchObject({ value: 30, source: 'global' });
+    expect(saved.banner).toBeUndefined();
+
+    // One key saved alone: the other runs at the value the page shows for it.
+    await settings.setMany('auth', { rate_limit_window_seconds: null });
+    await vi.waitFor(async () =>
+      expect((await instanceRateLimit(manager)).resolved.customRules?.[SIGN_IN]).toEqual({ window: 60, max: 7 }));
+    const half = await readPage(settings);
+    expect(half.page.values.rate_limit_window_seconds).toMatchObject({ value: 60, source: 'default' });
+    expect(half.banner).toBeUndefined();
+
+    await settings.setMany('auth', { rate_limit_max: null });
+    await vi.waitFor(async () => expect((await instanceRateLimit(manager)).resolved.customRules).toBeUndefined());
+    const { resolved } = await instanceRateLimit(manager);
+    expect([resolved.max, resolved.window]).toEqual([5, 120]);
+    expect((await readPage(settings)).banner)
+      .toMatchObject(rateLimitDeclared({ max: 5, window: 120, productionOnly: false }));
+  });
+});
+
+describe('describeRateLimitLiveStatus', () => {
+  const nothing = { value: 10, source: 'default' };
+  const window = { value: 60, source: 'default' };
+
+  it('states nothing once either key resolves from anything but the default', () => {
+    for (const source of ['global', 'env', 'organization']) {
+      expect(describeRateLimitLiveStatus({ shownMax: { value: 7, source }, shownWindow: window, declared: undefined }))
+        .toBeUndefined();
+      expect(describeRateLimitLiveStatus({ shownMax: nothing, shownWindow: { value: 30, source }, declared: undefined }))
+        .toBeUndefined();
+    }
+  });
+
+  it('nothing saved: the library rules with nothing declared, the declared pair with its gaps as the library fills them, or off', () => {
+    const copy = AUTH_LIVE_STATUS_COPY.en;
+    const said = (declared: Record<string, unknown> | undefined) =>
+      describeRateLimitLiveStatus({ shownMax: nothing, shownWindow: window, declared })?.bannerText;
+    const shown = { max: '10', window: '60' };
+    expect(said(undefined)).toBe(copy.rateLimitText(shown, { kind: 'library' }));
+    // Only where the counters live: no limit of the deployment's own.
+    expect(said({ storage: 'memory' })).toBe(copy.rateLimitText(shown, { kind: 'library' }));
+    expect(said({ enabled: false, window: 120, max: 5 })).toBe(copy.rateLimitText(shown, { kind: 'declared-off' }));
+    expect(said({ enabled: true, window: 120, max: 5 }))
+      .toBe(copy.rateLimitText(shown, { kind: 'declared', max: 5, window: 120, productionOnly: false }));
+    expect(said({ max: 5 }))
+      .toBe(copy.rateLimitText(shown, { kind: 'declared', max: 5, window: 10, productionOnly: true }));
+    expect(describeRateLimitLiveStatus({ shownMax: nothing, shownWindow: window, declared: undefined }))
+      .toMatchObject({ label: copy.rateLimitLabel, bannerSeverity: 'info' });
   });
 });
 
@@ -668,9 +820,22 @@ describe('describeEmailPasswordLiveStatus', () => {
     for (const [locale, copy] of Object.entries(AUTH_LIVE_STATUS_COPY)) {
       expect(Object.keys(copy).sort(), locale).toEqual(keys);
       for (const [key, value] of Object.entries(copy)) {
-        const text = typeof value === 'function' ? value(false) : value;
-        expect(typeof text === 'string' && text.length > 0, `${locale}.${key}`).toBe(true);
+        const texts = key === 'rateLimitText'
+          ? [
+              copy.rateLimitText({ max: '10', window: '60' }, { kind: 'library' }),
+              copy.rateLimitText({ max: '10', window: '60' }, { kind: 'declared-off' }),
+              copy.rateLimitText({ max: '10', window: '60' }, { kind: 'declared', max: 5, window: 120, productionOnly: true }),
+            ]
+          : [typeof value === 'function' ? value(false) : value];
+        for (const text of texts) {
+          expect(typeof text === 'string' && text.length > 0, `${locale}.${key}`).toBe(true);
+        }
       }
+      // The numbers the rate-limit statement names reach every language's text.
+      const declared = copy.rateLimitText({ max: '10', window: '60' }, {
+        kind: 'declared', max: 5, window: 120, productionOnly: false,
+      });
+      for (const number of ['10', '60', '5', '120']) expect(declared, `${locale} names ${number}`).toContain(number);
     }
   });
 });
