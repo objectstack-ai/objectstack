@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
+import { I18nProvider } from '@object-ui/i18n';
 import { RecordAttachmentsPanel } from '../RecordAttachmentsPanel';
 
 /**
@@ -1247,10 +1248,16 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     vi.unstubAllGlobals();
   });
 
-  function renderPanel() {
+  /**
+   * Rendered under the console's own i18n, so the copy below is read from the
+   * shipped packs, plural forms included, not from the inline defaults.
+   */
+  function renderPanel(language = 'en') {
     const dataSource = makeDataSource({ find: vi.fn(async () => [...listed]) });
     const result = render(
-      <RecordAttachmentsPanel objectName="att_case" recordId="r1" dataSource={dataSource} currentUserId="me" />,
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }} persistLanguage={false}>
+        <RecordAttachmentsPanel objectName="att_case" recordId="r1" dataSource={dataSource} currentUserId="me" />
+      </I18nProvider>,
     );
     return { ...result, dataSource };
   }
@@ -1347,6 +1354,15 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     await pick(container, fileOf('quote.pdf'));
     (await xhrFor('quote.pdf')).respond(200);
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+  });
+
+  it('the zh-CN pack names the uploading count and the batch', async () => {
+    const { container } = renderPanel('zh-CN');
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    await waitFor(() => expect(screen.getByRole('button', { name: '正在上传 1 个文件' })).toBeDisabled());
+    (await xhrFor('quote.pdf')).respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('已上传 1 个附件'));
   });
 
   it('a file over the size limit fails in its own red row with Retry and Remove, while the other file completes', async () => {
