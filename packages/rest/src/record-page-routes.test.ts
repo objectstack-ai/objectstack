@@ -638,9 +638,21 @@ describe('[#39271] the discussion is the whole thread on a deployment with a dat
         };
         const plan = planQueryReadWindow(read, resolveQueryReadLimits());
         const where = query.where ?? {};
+        // Field equality and `$in` only: the discussion reads use no other,
+        // and a combinator or operator this double does not implement is
+        // refused, never answered as a field.
+        const matches = (row: Record<string, any>) => Object.entries(where).every(([key, cond]: [string, any]) => {
+            if (key.startsWith('$')) throw new Error(`pagingDoor: the combinator '${key}' is not implemented`);
+            if (cond && typeof cond === 'object') {
+                if (!Array.isArray(cond.$in) || Object.keys(cond).length !== 1) {
+                    throw new Error(`pagingDoor: the operator of '${key}' is not implemented`);
+                }
+                return cond.$in.includes(row[key]);
+            }
+            return row[key] === cond;
+        });
         const all = (tables[req.object] ?? [])
-            .filter((row) => Object.entries(where).every(([key, cond]: [string, any]) =>
-                cond && typeof cond === 'object' && Array.isArray(cond.$in) ? cond.$in.includes(row[key]) : row[key] === cond))
+            .filter(matches)
             .sort((a, b) => {
                 for (const { field, order } of query.orderBy ?? []) {
                     const diff = String(a[field]).localeCompare(String(b[field]));
