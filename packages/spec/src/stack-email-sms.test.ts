@@ -178,7 +178,7 @@ describe('refuse — a credential on the stack names itself and its environment 
     expect(issue?.path).toEqual(['sms']);
     expect(issue?.keys).toEqual(['providerOptions']);
     expect(issue?.message).toContain('OS_SMS_TWILIO_AUTH_TOKEN');
-    expect(issue?.message).toContain('Settings');
+    expect(issue?.message).toContain('Setup → Notifications → SMS Channel');
 
     const err = refusalOf(raw);
     expect(err.code).toBe('STACK_SCHEMA_INVALID');
