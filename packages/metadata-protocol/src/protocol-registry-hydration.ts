@@ -912,7 +912,10 @@ export class ProtocolRegistryHydrationFacet {
         // answered the FIRST package that registered the name: it wears its
         // one holder's, and with two or more holders none, registering as the
         // environment's tenant row that each holder's exact read judges
-        // (ADR-0150 D4). ⛔ Never a pick between two.
+        // (ADR-0150 D4). ⛔ Never a pick between two. That ruling rules the
+        // overlay types a holder's item is customized in; a `doc` is none of
+        // them, and its package-less row wears no holder's envelope at all
+        // (below).
         // [#32692] A customization pair's row of a two-holder name wears the
         // envelope of the holder it customizes ({@link pairRowEnvelopeHolder}),
         // never the first-registered holder's that a lookup scoped to the pair
@@ -926,16 +929,18 @@ export class ProtocolRegistryHydrationFacet {
         const envelopePackage = pairHolder !== NOT_A_PAIR_ROW
             ? pairHolder
             : options.packageId ?? (scoped ? soleHolderOf(registry, canonicalType, rowName) : undefined);
-        // [#34417, ruling 6942962369] …and a package-less `doc` row of a name
-        // two or more packages ship wears none either: it is the environment's
-        // own item, which answers first on every read naming no package, and
-        // never one holder's. A `doc` is no type the registry reads by package,
-        // so the lookup naming no package grafted the FIRST registered
-        // holder's envelope onto it, and that holder's exact address then
-        // served the environment's row under its name while the bare doors
-        // refused naming both.
+        // [#34417, #38952, ruling 6942962369] …and a package-less `doc` row of
+        // a name one or more packages ship wears none either: it is the
+        // environment's own item, which answers first on every read naming no
+        // package whatever the number of holders, and never one holder's. A
+        // `doc` is no type the registry reads by package, so the lookup naming
+        // no package grafted the FIRST registered holder's envelope onto it:
+        // with two holders that holder's exact address then served the
+        // environment's row under its name while the bare doors refused naming
+        // both, and with one holder the bare read served the holder's doc in
+        // place of the environment's own.
         const environmentDoc = canonicalType === 'doc' && !options.packageId
-            && [...shippingPackageIds(host.shippedArtifactsOf(type, rowName))].length > 1;
+            && shippingPackageIds(host.shippedArtifactsOf(type, rowName)).size > 0;
         // [#33127 heal 2, #32354] …and a package-less row of a healed overlay
         // type ({@link HEALED_OVERLAY_TYPES}) whose every holder is disabled
         // wears none: a disabled package holds no name, so no holder is served
