@@ -275,3 +275,73 @@ describe.each([
         }
     });
 });
+
+// [#38952, ruling 6942962369] The same package-less stored row hydrated by
+// the production read (`protocol.loadMetaFromDb`) AFTER the artifacts
+// registered is the environment's own item whatever the number of enabled
+// holders: the registry's bare slot holds the row unstamped (no `_packageId`,
+// `_provenance: 'org'`), and the bare read serves it under the environment's
+// envelope on every transport. CONTROL: two holders (the arrangement #34417
+// already served), and each holder's exact address (`?package=X`) keeps
+// reading X's own doc under X's envelope.
+//
+// FROM (origin/main dc4a2cdb, this rig, one holder in both registration
+// orders, measured): the hydrator grafted the one holder's envelope onto the
+// row (`_packageId: com.qa.alpha`, `_provenance: 'package'`), so every
+// transport's bare read served the row's body as alpha's item, wearing
+// alpha's envelope. Two holders served the environment's doc.
+describe.each([
+    { cell: 'one holder, registered first', order: [ALPHA, BETA], ships: [ALPHA] },
+    { cell: 'one holder, registered last', order: [BETA, ALPHA], ships: [ALPHA] },
+    { cell: 'CONTROL two holders, alpha registered first', order: [ALPHA, BETA], ships: [ALPHA, BETA] },
+    { cell: 'CONTROL two holders, beta registered first', order: [BETA, ALPHA], ships: [ALPHA, BETA] },
+])('[#38952] a package-less stored doc row hydrated after the artifacts (`loadMetaFromDb`): $cell', ({ order, ships }) => {
+    let booted: Booted | undefined;
+
+    beforeAll(async () => {
+        booted = await bootArtifactKernel(order, ships);
+        await booted.engine.insert('sys_metadata', {
+            type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+            metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
+        }, { context: { isSystem: true } } as any);
+        const hydrated = await booted.kernel.getService<{ loadMetaFromDb(): Promise<{ loaded: number; errors: number }> }>('protocol').loadMetaFromDb();
+        expect([hydrated.loaded > 0, hydrated.errors], 'precondition: the boot hydration read the row').toEqual([true, 0]);
+    }, 120_000);
+
+    afterAll(async () => {
+        if (!booted) return;
+        if (booted.kernel.getState() === 'running') await booted.kernel.shutdown();
+        rmSync(booted.root, { recursive: true, force: true });
+    });
+
+    it('the registry\'s bare slot holds the environment\'s row, stamped to no holder', () => {
+        const entry = (booted!.engine.registry as unknown as { metadata: Map<string, Map<string, any>> }).metadata.get('doc')?.get(NAME);
+        expect([entry?.label, entry?._packageId, entry?._provenance]).toEqual(['environment doc', undefined, 'org']);
+    });
+
+    it('every transport\'s bare read serves the environment\'s doc under the environment\'s envelope, never a holder\'s', async () => {
+        for (const answer of await plainReads(booted!)) {
+            expect([answer.door, envelopeOf(answer)], JSON.stringify(answer.body)).toEqual([answer.door, {
+                status: 200,
+                label: 'environment doc',
+                itemPackageId: undefined,
+                itemPackageVersion: undefined,
+                itemProvenance: 'org',
+                packageId: undefined,
+                packageVersion: undefined,
+                provenance: 'org',
+            }]);
+            for (const holder of ships) expect(JSON.stringify(answer.body), answer.door).not.toContain(holder);
+        }
+    });
+
+    it('CONTROL: each holder\'s `?package=` reads its own doc under its own envelope', async () => {
+        for (const holder of ships) {
+            for (const answer of await plainReads(booted!, { package: holder })) {
+                const seen = envelopeOf(answer);
+                expect([answer.door, seen.status, seen.label, seen.itemPackageId, seen.itemProvenance, seen.packageId, seen.provenance], JSON.stringify(answer.body))
+                    .toEqual([answer.door, 200, labelOf(holder), holder, 'package', holder, 'package']);
+            }
+        }
+    });
+});
