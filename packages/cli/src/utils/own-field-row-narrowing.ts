@@ -7,14 +7,21 @@
  *
  * The edit line the chain prints for such an entry is right: the bit keeps the
  * reads Modify All cast on every field the set's own rows leave alone. What it
- * cannot keep is Modify All's vote OVER the set's own rows: up to protocol 18 a
- * set with Modify All on `contact` and its own `'contact.salary':
+ * cannot keep is Modify All's vote OVER the set's own rows: from 18.3.0 to
+ * 18.6.0 a set with Modify All on `contact` and its own `'contact.salary':
  * { readable: false }` row read and edited `salary`; from 19 that row binds
  * and the field is hidden from the set's holders. Validate and build stay
  * green either way, so without a line naming the row the upgrade takes the
  * field away silently. The predicate is the spec's
  * ({@link ownFieldRowsBesideModifyAll}), shared with the `--stored` review
  * list; this module only walks a source stack for it and prints it.
+ *
+ * The protocol-18 answer printed is 18.3.0's to 18.6.0's: `--from` names a
+ * major, so the list cannot tell a source last run on an earlier 18.x. Its
+ * header says which releases it describes, and the step-19 semantic entry,
+ * printed in every run that crosses into 19 whether this list is empty or
+ * not, carries the note for 18.0.0 to 18.5.0 (see the spec predicate's
+ * "Which 18.x the answer describes").
  */
 
 import chalk from 'chalk';
@@ -82,7 +89,7 @@ export function ownFieldRowNarrowingSites(
 }
 
 const PROTOCOL_18: Record<OwnFieldRowProtocol18Outcome, string> = {
-  'read-and-edit': 'read and edit (Modify All voted over the set\'s own row)',
+  'read-and-edit': 'read and edit on 18.3.0 to 18.6.0 (Modify All voted over the set\'s own row)',
 };
 
 const PROTOCOL_19: Record<OwnFieldRowProtocol19Outcome, string> = {
@@ -105,7 +112,9 @@ export function printOwnFieldRowNarrowing(sites: readonly OwnFieldRowNarrowingSi
   if (sites.length === 0) return;
   console.log(chalk.bold(chalk.yellow(
     `  ${sites.length} own field row(s) beside Modify All that protocol 19 narrows — `
-    + 'the `viewAllFields: true` written beside the bit does not keep them:',
+    + 'the `viewAllFields: true` written beside the bit does not keep them '
+    + '(the protocol-18 answer is 18.3.0 to 18.6.0\'s; for a source last run on an earlier 18.x, see the '
+    + 'manual change on View All and Modify All below):',
   )));
   for (const site of sites) {
     console.log(
