@@ -28,7 +28,13 @@ import {
   // #4400). Pinned in the plugin's `chat-message-contract.test.ts`.
   type ChatbotEnhancedMessage as ChatMessage,
 } from '@object-ui/plugin-chatbot';
-import { detectPendingApproval } from '@object-ui/plugin-chatbot/core';
+import {
+  detectPendingApproval,
+  extractFileAttachments,
+  extractLocalAttachments,
+  extractModelNote,
+  isModelNotePart,
+} from '@object-ui/plugin-chatbot/core';
 import type { HydratedUIMessage, HydratedUIMessagePart } from '../../hooks/useChatConversation.js';
 
 function partString(part: HydratedUIMessagePart, key: string): string | undefined {
@@ -93,10 +99,18 @@ function partToolState(part: HydratedUIMessagePart): ChatbotEnhancedToolInvocati
 export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): ChatMessage[] {
   return messages.map((message) => {
     const toolInvocations: ChatbotEnhancedToolInvocation[] = [];
+    // objectstack#39249 — a text part marked as the model note is sent to the
+    // agent, never drawn: it is not the message's content.
     const content = message.parts
-      .filter((part) => part.type === 'text')
+      .filter((part) => part.type === 'text' && !isModelNotePart(part))
       .map((part) => part.text ?? '')
       .join('');
+    // objectstack#39249 — what a user turn carries besides its words, lifted
+    // as the live mapper lifts it, so a reloaded bubble draws its files and
+    // the restored turn is sent to the agent again as it was first sent.
+    const attachments = message.role === 'user' ? extractFileAttachments(message.parts) : [];
+    const localAttachments = message.role === 'user' ? extractLocalAttachments(message.parts) : [];
+    const modelNote = message.role === 'user' ? extractModelNote(message.parts) : undefined;
 
     if (message.role === 'assistant') {
       for (const part of message.parts) {
@@ -179,6 +193,9 @@ export function hydratedMessagesToChatMessages(messages: HydratedUIMessage[]): C
       id: message.id,
       role: message.role,
       content,
+      ...(attachments.length > 0 ? { attachments } : {}),
+      ...(localAttachments.length > 0 ? { localAttachments } : {}),
+      ...(modelNote ? { modelNote } : {}),
       ...(toolInvocations.length > 0 ? { toolInvocations } : {}),
       ...(charts ? { charts } : {}),
       ...(recordCitations ? { recordCitations } : {}),
