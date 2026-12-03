@@ -17,7 +17,10 @@
 
 import * as React from 'react';
 import { useDesignModeActive, useDesignModeChange } from './designMode.js';
-import { StagedActionLayoutProvider } from '@object-ui/plugin-grid';
+// The side-effect-free subpath, never the package root: `ConsoleLayout` mounts
+// the bridge below on every first load, and the root would bring every grid
+// renderer with it (`pluginCoreSubpaths-33581.test.ts`).
+import { StagedActionLayoutProvider } from '@object-ui/plugin-grid/core';
 import {
   pinsChangeKey,
   servedPins,

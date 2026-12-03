@@ -66,7 +66,7 @@ vi.mock('../../views/studio-design/packages-io', async (importOriginal) => ({
 import { DesignModeProvider, useDesignMode, useDesignModeController } from '../designMode';
 import { DesignModeBar } from '../DesignModeBar';
 import { DesignModeHeaderPins, DesignModeStagedPinsBridge, useObjectPins } from '../DesignModeHeaderPins';
-import { useStagedActionLayout } from '@object-ui/plugin-grid';
+import { useStagedActionLayout } from '@object-ui/plugin-grid/core';
 
 const ACTIONS = [
   { name: 'convert', label: 'Convert', locations: ['record_page'], order: 1 },
