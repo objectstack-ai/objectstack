@@ -339,3 +339,66 @@ describe('ADR-0070 D4 — duplicatePackage of an object whose name lacks the sou
         ]));
     });
 });
+
+/**
+ * [#39341] A package that ships a `seed` duplicates whole: the copy of each
+ * seed carries only keys the strict `SeedSchema` admits. A seed is addressed
+ * by its row name and its body has no `name` key; the copy used to be handed
+ * one (the copy name, stamped on every renamed body) and the save door refused
+ * it — "Unrecognized key(s) on this seed: name" — so every duplicate of a
+ * package with seed data answered `success: false` and the copy lost its data.
+ */
+describe('duplicatePackage of a package that ships a seed (#39341)', () => {
+    let kernel: ObjectKernel;
+    let stores: Stores;
+    let engine: ObjectQL;
+    let protocol: any;
+
+    beforeEach(async () => {
+        kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
+        stores = new Map();
+        engine = new ObjectQL();
+        engine.registerDriver(makeMemoryDriver(stores), true);
+        await kernel.use(new ObjectQLPlugin({ ql: engine }));
+        await kernel.bootstrap();
+        protocol = kernel.getService('protocol');
+    });
+    afterEach(async () => {
+        if (kernel.getState() === 'running') await kernel.shutdown();
+    });
+
+    const storedBody = (type: string, name: string, packageId: string): any => {
+        const row = Array.from(stores.get('sys_metadata')?.values() ?? [])
+            .find((r) => r.type === type && r.name === name && r.package_id === packageId);
+        if (!row) return undefined;
+        return typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    };
+
+    it('copies every seed — success, nothing failed — and the copy\'s seed is stored, aimed at the copied object, with no `name`', async () => {
+        await protocol.installPackage({ manifest: { id: P, name: 'Source', type: 'app' } });
+        expect((await protocol.saveMetaItem({ type: 'object', name: 'dupsrc_customer', packageId: P, item: customerBody })).success).toBe(true);
+        const seedBody = {
+            object: 'dupsrc_customer', externalId: 'full_name',
+            records: [{ full_name: 'Ada' }, { full_name: 'Grace' }],
+        };
+        expect((await protocol.saveMetaItem({ type: 'seed', name: 'dupsrc_customer_seed', packageId: P, item: seedBody })).success).toBe(true);
+        // CONTROL: the source seed is stored as written, with no `name`.
+        expect(storedBody('seed', 'dupsrc_customer_seed', P)).not.toHaveProperty('name');
+
+        const res = await protocol.duplicatePackage({ sourcePackageId: P, targetPackageId: Q });
+
+        expect(res.failed, JSON.stringify(res.failed)).toEqual([]);
+        expect(res).toMatchObject({ success: true, failedCount: 0 });
+        expect(res.copied).toEqual(expect.arrayContaining([
+            { type: 'object', name: 'dupdst_customer' },
+            { type: 'seed', name: 'dupdst_customer_seed' },
+        ]));
+        const copy = storedBody('seed', 'dupdst_customer_seed', Q);
+        expect(copy).toMatchObject({ object: 'dupdst_customer', records: seedBody.records });
+        expect(copy).not.toHaveProperty('name');
+        // The copy is a loadable seed: the strict declaration parses it whole.
+        const { SeedSchema } = await import('@objectstack/spec/data');
+        const parsed = SeedSchema.safeParse(copy);
+        expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
+    });
+});
