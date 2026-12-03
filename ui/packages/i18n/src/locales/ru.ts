@@ -1870,6 +1870,7 @@ const ru = {
     claimed: "Теперь эта запись ваша.",
     claimTaken: "Кто-то другой взял эту запись раньше вас.",
     claimFailed: "Запрос не был принят.",
+    claimUnavailable: "Эта запись больше не ожидает исполнителя.",
     cancel: "Отмена",
     cancelEdit: "Отменить изменения",
     sectionMoreDetails: "Подробнее",

@@ -1797,6 +1797,7 @@ const en = {
     claimed: 'You own this record now.',
     claimTaken: 'Someone else claimed this record first.',
     claimFailed: 'The claim was not accepted.',
+    claimUnavailable: 'This record is no longer waiting to be claimed.',
     cancel: 'Cancel',
     cancelEdit: 'Discard changes',
     sectionMoreDetails: 'More details',

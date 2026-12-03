@@ -2604,6 +2604,10 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         toast.success(t('detail.claimed', { defaultValue: 'You own this record now.' }));
       } else if (result.outcome === 'taken') {
         toast.error(t('detail.claimTaken', { defaultValue: 'Someone else claimed this record first.' }));
+      } else if (result.outcome === 'unavailable') {
+        // A 404 or 403 straight after a claim: the sentence names no claimant,
+        // since a 404 is also what a deleted record answers.
+        toast.error(t('detail.claimUnavailable', { defaultValue: 'This record is no longer waiting to be claimed.' }));
       } else {
         toast.error(
           extractWriteErrorMessage(result.error)

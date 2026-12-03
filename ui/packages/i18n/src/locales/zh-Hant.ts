@@ -1502,6 +1502,7 @@ const zhHant = {
     claimed: '這條記錄現在歸你了。',
     claimTaken: '已有其他人先認領了這條記錄。',
     claimFailed: '認領未被接受。',
+    claimUnavailable: '這條記錄已不在待認領狀態。',
     cancel: '取消',
     cancelEdit: '放棄更改',
     sectionMoreDetails: '更多詳情',

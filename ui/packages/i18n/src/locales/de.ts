@@ -1672,6 +1672,7 @@ const de = {
     claimed: "Dieser Datensatz gehört jetzt Ihnen.",
     claimTaken: "Jemand anderes hat diesen Datensatz zuerst übernommen.",
     claimFailed: "Die Übernahme wurde nicht angenommen.",
+    claimUnavailable: "Dieser Datensatz wartet nicht mehr auf eine Übernahme.",
     cancel: "Abbrechen",
     cancelEdit: "Änderungen verwerfen",
     sectionMoreDetails: "Weitere Details",
