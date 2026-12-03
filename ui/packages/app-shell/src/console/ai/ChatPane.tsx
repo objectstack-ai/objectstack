@@ -618,10 +618,10 @@ export function ChatPane({
       setPreparingTurn(true);
       // The reading starts now, so two turns' uploads overlap; the send waits
       // for the turn ahead of it.
-      const prepared =
+      const prepared: ReturnType<typeof prepareTurn> =
         attached.length > 0
-          ? prepareTurn(content, attached).catch(() => ({ text: content, parts: undefined, sentText: content }))
-          : Promise.resolve({ text: content, parts: undefined, sentText: content });
+          ? prepareTurn(content, attached).catch(() => ({ text: content, sentText: content }))
+          : Promise.resolve({ text: content, sentText: content });
       const ahead = sendChainRef.current;
       const turn = (async () => {
         const { text, parts, extras, sentText } = await prepared;
