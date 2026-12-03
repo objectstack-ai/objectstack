@@ -10,7 +10,8 @@
  * The ⌘K palette's footer (objectstack#36286): what Enter does to the entry
  * the keyboard is on — open the record, create one, switch app, apply a
  * theme, add the current page to the favorites or take it off, add a view to
- * the list, edit the record, or open the page the entry names.
+ * the list, edit the record, run a menu action (objectstack#39168), or open
+ * the page the entry names.
  *
  * The entry is named by its cmdk `value`, and every palette entry's value
  * starts with the word for its kind (`record …`, `create …`, `app …`); the
@@ -31,6 +32,7 @@ export type PaletteEnterAction =
   | 'removeFavorite'
   | 'addView'
   | 'editRecord'
+  | 'run'
   | 'open';
 
 /** The leading word of a current-page favorites row's value (`PaletteCurrentPage`). */
@@ -39,6 +41,8 @@ export const FAVORITE_REMOVE_KIND = 'favorite-remove';
 /** The leading word of the current-page 「Add view」 and 「Edit」 rows. */
 export const ADD_VIEW_KIND = 'view-add';
 export const EDIT_RECORD_KIND = 'record-edit';
+/** The leading word of a navigation `action` entry's row (`PaletteNavActions`, objectstack#39168): Enter runs it. */
+export const NAV_ACTION_KIND = 'nav-action';
 
 const ACTION_BY_KIND: Record<string, PaletteEnterAction> = {
   record: 'openRecord',
@@ -50,6 +54,7 @@ const ACTION_BY_KIND: Record<string, PaletteEnterAction> = {
   [FAVORITE_REMOVE_KIND]: 'removeFavorite',
   [ADD_VIEW_KIND]: 'addView',
   [EDIT_RECORD_KIND]: 'editRecord',
+  [NAV_ACTION_KIND]: 'run',
 };
 
 /** The action Enter runs on the entry whose cmdk value is `value`; `null` when nothing is selected. */
@@ -83,6 +88,8 @@ export function PaletteEnterHint({ value }: { value: string | null | undefined }
         return t('view.switcher.addView', { defaultValue: 'Add view' });
       case 'editRecord':
         return t('detail.edit', { defaultValue: 'Edit' });
+      case 'run':
+        return t('console.commandPalette.enterRun', { defaultValue: 'Run' });
       default:
         return t('console.commandPalette.enterOpen', { defaultValue: 'Open' });
     }

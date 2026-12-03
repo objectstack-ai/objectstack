@@ -243,6 +243,41 @@ describe('the liveness ledger names the reader (#39052, #39055)', () => {
   });
 });
 
+describe('#39168 — every entry kind that carries `keywords` is read, and the describe and ledger say so', () => {
+  /** The eight kinds that spread the nav base, the `group` aside: each is a palette entry. */
+  const READ_KINDS = ['object', 'dashboard', 'page', 'report', 'component', 'url', 'doc', 'action'];
+  const ledger = JSON.parse(
+    readFileSync(fileURLToPath(new URL('../../liveness/app.json', import.meta.url)), 'utf8'),
+  ) as { props: { navigation: { children: Record<string, { status: string; evidence: string; note: string }> } } };
+  const row = ledger.props.navigation.children.keywords;
+  const describeText = (ObjectNavItemSchema as unknown as { shape: { keywords: { description?: string } } }).shape.keywords
+    .description ?? '';
+
+  it('the pinned kinds are exactly the branches that carry the key, `group` aside', () => {
+    expect(BRANCHES.map(([name]) => name).filter((name) => name !== 'group').sort()).toEqual([...READ_KINDS].sort());
+  });
+
+  it.each(READ_KINDS)('the describe names `%s` as read', (kind) => {
+    expect(describeText).toMatch(new RegExp(`\\b${kind}\\b`));
+  });
+
+  it('the describe no longer says an action or doc entry is unread', () => {
+    expect(describeText).toContain('all eight kinds');
+    expect(describeText).not.toMatch(/nothing reads/i);
+  });
+
+  it.each(READ_KINDS)('the ledger row names `%s` among the kinds the palette matches', (kind) => {
+    expect(row.evidence).toContain(`\`${kind}\``);
+  });
+
+  it('the ledger row cites the action group and no longer records an unread kind', () => {
+    expect(row.status).toBe('live');
+    expect(row.evidence).toContain('PaletteNavActions.tsx#PaletteNavActionGroup');
+    expect(row.evidence).toContain('useNavDocTargetCheck');
+    expect(row.note).not.toMatch(/NOTHING READS IT/);
+  });
+});
+
 describe('the contribution `group` example names a new Setup group id (ruling D1)', () => {
   it('describes `group` with `group_integrations_dev`, not the retired `group_integrations`', () => {
     const shape = (NavigationContributionSchema as unknown as { shape: Record<string, { description?: string }> }).shape;

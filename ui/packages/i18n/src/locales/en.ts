@@ -3059,6 +3059,10 @@ const en = {
       enterOpen: 'Open',
       currentPage: 'Current page',
       formerName: 'Formerly {{keyword}}',
+      navActions: 'Run an action',
+      runsMarker: 'Runs',
+      runActionConfirm: 'Run "{{action}}" now?',
+      enterRun: 'Run',
     },
     ai: {
       pendingDrafts: {
