@@ -53,9 +53,10 @@ policies are short-circuited only on objects whose posture permits it —
 object, authored RLS still applies, and so does `member_default`'s creator-only
 write floor (`created_by == current_user.id`) for `org_member` holders. Under
 `public_read_write` the update floor does not apply (that OWD opens row updates)
-and the delete floor does; on an object with no `owner_id` both apply. Where
-record sharing enforces writes (an object with an `owner_id` whose OWD is
-`private` or `public_read`), the sharing service's `allow` for a row replaces
+and a delete follows the record's owner, as below; on an object with no
+`owner_id` both floors apply. Where record sharing enforces writes (an object
+with an `owner_id` whose OWD is `private` or `public_read`, or, for a delete
+only, a declared `public_read_write`), the sharing service's `allow` for a row replaces
 the floor for that row: ownership at the caller's write depth or
 `modifyAllRecords`, and, for an update, an `edit` share. On an update, a row
 sitting in a queue the caller belongs to gets the same `allow` under any OWD. A
