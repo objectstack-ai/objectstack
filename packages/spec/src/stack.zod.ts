@@ -903,7 +903,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
       '`viewItems` is the machine-assembled channel for non-container view artifacts in '
       + 'runtime-assembled manifests (package export, environment artifacts) — it is not an '
       + 'authoring surface. Author views as `defineView` containers in `views:`; author a '
-      + 'standalone view through the metadata door (Studio / `PUT /api/v1/meta/view`) instead '
+      + 'standalone view through the metadata door (App Studio / `PUT /api/v1/meta/view`) instead '
       + 'of stack source.',
   }).optional().describe(
     '[MACHINE-ASSEMBLED] Non-container view artifacts of a runtime-assembled manifest '

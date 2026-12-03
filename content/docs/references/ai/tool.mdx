@@ -24,7 +24,7 @@ const result = ToolSchema.parse(data);
 
 ## Tool
 
-AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for Studio/discovery. Do not expect a hand-authored tool to run in the open edition.
+AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Authoring a tool as metadata does NOT make it runnable: this schema has no `implementation`/`handler` field and no framework executor loads a metadata-authored tool. The runtime executes a separately-registered `AIToolDefinition` (cloud `@objectstack/service-ai`); tool metadata is a one-way projection for App Studio/discovery. Do not expect a hand-authored tool to run in the open edition.
 
 ### Properties
 
@@ -51,7 +51,7 @@ AI tool definition. [READ-ONLY PROJECTION — not an execution entry point] Auth
 | :--- | :--- | :--- | :--- |
 | **lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | ✅ | Lock policy — none \| no-overlay \| no-delete \| full. |
 | **reason** | `string` | ✅ | User-visible reason shown when the lock blocks an action. |
-| **docsUrl** | `string` | optional | Optional URL the Studio banner links to for more context. |
+| **docsUrl** | `string` | optional | Optional URL the App Studio banner links to for more context. |
 
 
 ---
