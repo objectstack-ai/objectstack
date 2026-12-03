@@ -101,7 +101,7 @@ pages.{page}.components.{tabs_id}.items.{value}.label
 forms.{form}: label, description, title, submitBehavior.{title,message},
   sections.{section}: the _sections keys
 flows.{flow}: approvals.{node_id}.label, screens.{node_id}.title, nodes.{node_id}.label,
-  records.{node_id}.fields.{field}
+  records.{node_id}.fields.{field}, {notices,refusals}.{node_id}.message
 hooks.{hook}: texts.{key}.message, and refusals as under _actions
 messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCommon
 ```
@@ -119,8 +119,8 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child field's `relatedListTitle`, else its plural label.
-- A report block is keyed by its `name`; a `books` group by its stable `key`, never its
-  position; its pages localize through `doc.translations`.
+- A `books` group is keyed by its `key`, never its position; pages localize through
+  `doc.translations`.
 - A flow step is keyed under `approvals`, `screens` or `nodes` (any other kind).
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
