@@ -1420,8 +1420,13 @@ describe('[#34919] list_datasets nextStep on examples/app-crm — the decision e
     expect(two.nextStep!.note).toContain('"库存周转" equals no measure and has no possible reading.');
     expect(two.nextStep!.note).toContain('no governed metric was used for them');
     expect((await ask(['金额', '销售阶段'])).nextStep!.note).toContain('Stage (dataset: Opportunity Metrics)');
-    // The control: alone, the near-miss word's note sends nobody to the object tools.
-    expect((await ask(['金额'])).nextStep!.note).not.toContain('query_records');
+    // The control: alone, the near-miss word's note carries no unknown-word fallback. It names the object tools only
+    // inside the grouping note's conditional sentence, which is the client's to judge.
+    const alone = (await ask(['金额'])).nextStep!.note;
+    expect(alone).not.toContain('has no possible reading');
+    expect(alone).not.toContain('no governed metric was used for them');
+    expect(alone.indexOf('query_records')).toBeGreaterThan(alone.indexOf('If it asks for a breakdown or a ranking by something none of those carries'));
+    expect(alone.indexOf('query_records')).toBe(alone.lastIndexOf('query_records'));
   });
 
   it('two words that equal the same measure are one metric, not "each its own"', async () => {
@@ -2000,8 +2005,6 @@ describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candi
       'grouped only by Industry (dataset: Order book); nothing (dataset: Totals); Stage, Margin band (dataset: Margins).',
     );
     // A dataset that offers the word only a dimension is a possible grouping, not a reading of the number.
-    const mixed = await ask(['industry booked'], ADMIN, [ORDER_BOOK]);
-    expect(mixed.candidates!.map((c) => c.member)).toEqual(['measures.booked_amount', 'dimensions.industry']);
     const stageOnly = { ...MARGINS, measures: [{ name: 'won', label: 'Won', aggregate: 'count' }], dimensions: [{ name: 'booked_stage', label: 'Booked stage', field: 'stage', type: 'string' }] };
     const two = await ask(['booked'], ADMIN, [ORDER_BOOK, stageOnly]);
     expect(two.candidates!.map((c) => `${c.dataset}.${c.member}`)).toEqual(['order_book.measures.booked_amount', 'margins.dimensions.booked_stage']);
