@@ -56,6 +56,7 @@ export * from './solution-blueprint.zod';
 export * from './ask-question.zod';
 export * from './draft-review.zod';
 export * from './turn-end.zod';
+export * from './action-tool-name';
 
 // [#12414] entry-nameability: these factories' return types expand to mention
 // `/data`'s `FilterCondition` — public on its own subpath but not nameable

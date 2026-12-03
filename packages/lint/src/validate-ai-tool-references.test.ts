@@ -14,6 +14,7 @@ import {
   PLATFORM_TOOLS_BY_PACKAGE,
   PLATFORM_TOOL_FAMILY_PREFIXES,
 } from '@objectstack/spec/system';
+import { AI_TOOL_NAME_MAX_LENGTH } from '@objectstack/spec/ai';
 import { explainRule } from './rule-explanations.js';
 
 // [#22161] Each finding is one verdict sentence; the reasoning it used to
@@ -522,6 +523,150 @@ describe('validate-ai-tool-references', () => {
   });
 });
 
+// [#31531] An object-bound action's tool is `action_<object>__<action>`
+// (spec's `actionToolName`, the cloud runtime's spelling); the legacy
+// `action_<action>` still resolves because the cloud runtime still resolves it.
+describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved', () => {
+  const exposedOn = (name: string) => ({
+    name,
+    label: name,
+    type: 'script',
+    target: name,
+    ai: { exposed: true, description: 'A sufficiently long LLM-facing description of the action.' },
+  });
+  const crm = (tools: string[]) => ({
+    objects: [
+      { name: 'crm_lead', actions: [exposedOn('convert_lead')] },
+      { name: 'crm_account', actions: [] },
+    ],
+    skills: [{ name: 's', tools }],
+  });
+
+  it('resolves a qualified claim on an action written on its object', () => {
+    expect(validateAiToolReferences(crm(['action_crm_lead__convert_lead']))).toEqual([]);
+  });
+
+  it('resolves a qualified claim on a top-level action bound by `objectName`', () => {
+    const stack = {
+      actions: [{ ...exposedOn('convert_lead'), objectName: 'crm_lead' }],
+      skills: [{ name: 's', tools: ['action_crm_lead__convert_lead', 'action_convert_lead'] }],
+    };
+    expect(validateAiToolReferences(stack)).toEqual([]);
+  });
+
+  it('resolves a shortened qualified claim past 64 characters', () => {
+    const stack = {
+      objects: [
+        {
+          name: 'crm_knowledge_article_publish_timestamps',
+          actions: [exposedOn('recompute_publication_window_for_region')],
+        },
+      ],
+      skills: [{ name: 's', tools: ['action_crm_knowledge_article_publish_timestamps__recomp_d455a5f0'] }],
+    };
+    expect(validateAiToolReferences(stack)).toEqual([]);
+  });
+
+  it('still resolves the legacy action_<action> claim on an object-bound action', () => {
+    expect(validateAiToolReferences(crm(['action_convert_lead']))).toEqual([]);
+  });
+
+  it('reports a qualified claim naming the action on the wrong object', () => {
+    const findings = validateAiToolReferences(crm(['action_crm_account__convert_lead']));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+    expect(findings[0].path).toBe('skills[0].tools[0]');
+    expect(findings[0].message).toContain('"action_crm_account__convert_lead"');
+    // Not the unexposed arm: the action exists, but on another object.
+    expect(findings[0].message).not.toContain('names action');
+  });
+
+  it('CONTROL: a top-level action keeps action_<action>, and grows no qualified name', () => {
+    const stack = (tools: string[]) => ({ actions: [exposedOn('send_invoice')], skills: [{ name: 's', tools }] });
+    expect(validateAiToolReferences(stack(['action_send_invoice']))).toEqual([]);
+    const global = validateAiToolReferences(stack(['action_global__send_invoice']));
+    expect(global).toHaveLength(1);
+    expect(global[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+  });
+
+  it('keeps the fix line of an unresolved 64-character qualified claim within 200 characters', () => {
+    // A 64-character claim is a normal input under the qualified spelling
+    // (AI_TOOL_NAME_MAX_LENGTH); the fix line must not grow with it.
+    const claim = `action_crm_${'q'.repeat(43)}__close_it`;
+    expect(claim).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    const findings = validateAiToolReferences(crm([claim]));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+    expect(findings[0].message).toContain(`"${claim}"`);
+    expect(findings[0].hint.length, findings[0].hint).toBeLessThanOrEqual(200);
+  });
+
+  it('keeps a 64-character claim\'s verdict with a 64-character suggestion within 200 characters, naming both', () => {
+    // The measured pair: one hex digit from the real shortened tool name.
+    const real = 'action_crm_knowledge_article_publish_timestamps__recomp_d455a5f0';
+    const claim = 'action_crm_knowledge_article_publish_timestamps__recomp_d455a5f1';
+    expect(claim).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    expect(real).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    const findings = validateAiToolReferences({
+      objects: [
+        {
+          name: 'crm_knowledge_article_publish_timestamps',
+          actions: [exposedOn('recompute_publication_window_for_region')],
+        },
+      ],
+      skills: [{ name: 's', tools: [claim] }],
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+    expect(findings[0].message).toContain(`"${claim}"`);
+    expect(findings[0].message).toContain(`"${real}"`);
+    expect(findings[0].message.length, findings[0].message).toBeLessThanOrEqual(200);
+  });
+
+  it('keeps the unexposed-action verdict within 200 characters for a 64-character qualified claim, naming both', () => {
+    const unexposedOn = (name: string) => ({ name, label: name, type: 'script', target: name });
+    const cases: Array<[object: string, action: string, claim: string]> = [
+      // 64 characters, unshortened.
+      [
+        'crm_knowledge_article',
+        'publish_to_portal_and_notify_owner',
+        'action_crm_knowledge_article__publish_to_portal_and_notify_owner',
+      ],
+      // An ordinary qualified name whose full sentence is 201 characters.
+      ['crm_knowledge_article', 'publish_to_portal', 'action_crm_knowledge_article__publish_to_portal'],
+      // The card's shortened 64-character vector.
+      [
+        'crm_knowledge_article_publish_timestamps',
+        'recompute_publication_window_for_region',
+        'action_crm_knowledge_article_publish_timestamps__recomp_d455a5f0',
+      ],
+    ];
+    expect(cases[0][2]).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    for (const [object, action, claim] of cases) {
+      const findings = validateAiToolReferences({
+        objects: [{ name: object, actions: [unexposedOn(action)] }],
+        skills: [{ name: 's', tools: [claim] }],
+      });
+      expect(findings, claim).toHaveLength(1);
+      expect(findings[0].message, claim).toContain(`"${claim}"`);
+      expect(findings[0].message, claim).toContain(`names action "${action}"`);
+      expect(findings[0].message.length, findings[0].message).toBeLessThanOrEqual(200);
+    }
+  });
+
+  it('names the unexposed action for a claim in either spelling', () => {
+    const unexposed = { name: 'convert_lead', label: 'Convert', type: 'script', target: 'convert_lead' };
+    for (const claim of ['action_crm_lead__convert_lead', 'action_convert_lead']) {
+      const findings = validateAiToolReferences({
+        objects: [{ name: 'crm_lead', actions: [unexposed] }],
+        skills: [{ name: 's', tools: [claim] }],
+      });
+      expect(findings, claim).toHaveLength(1);
+      expect(findings[0].message, claim).toContain('names action "convert_lead"');
+    }
+  });
+});
+
 describe('[#22161] one-line verdicts — ai-skill-tool-unresolved', () => {
   it('reads as one sentence per arm', () => {
     const family = validateAiToolReferences({ skills: [{ name: 's', tools: ['crm_*'] }] });
@@ -615,7 +760,7 @@ describe('[#22161] one-line fixes — ai-skill-tool-unresolved', () => {
     // Coverage control: the MCP-only, opt-in and back-it arms all fired.
     expect(converted.some((f) => f.hint.startsWith('Drop `mcpPrompt: false`'))).toBe(true);
     expect(converted.some((f) => f.hint.startsWith('Opt "'))).toBe(true);
-    expect(converted.some((f) => f.hint.startsWith('Back "'))).toBe(true);
+    expect(converted.some((f) => f.hint.startsWith('Back it'))).toBe(true);
     expect(converted.some((f) => f.hint.startsWith('Set `mcpPrompt: false`'))).toBe(true);
     for (const f of converted) {
       expect(f.hint, f.rule).not.toContain('\n');

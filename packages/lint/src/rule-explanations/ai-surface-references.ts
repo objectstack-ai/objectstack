@@ -40,8 +40,11 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
       'a door tool no cloud package registers, such as `run_action` or `read_file`, is absent from an ' +
       'in-product turn, so a skill kept out of MCP (`mcpPrompt: false`) is still reported for naming ' +
       'one, by a verdict that says the name resolves over MCP only; and the materialised action tools, ' +
-      'one `action_<name>` per declarative action in `stack.actions` or any object\'s `actions` ' +
-      '(ADR-0109: the default path declares no tool record at all). A trailing-wildcard entry ' +
+      'one per declarative action in `stack.actions` or any object\'s `actions` (ADR-0109: the default ' +
+      'path declares no tool record at all), named `action_<object>__<action>` for an action bound to an ' +
+      'object (shortened past 64 characters, as `actionToolName` in `@objectstack/spec/ai` spells it) and ' +
+      '`action_<name>` for a top-level one; the old `action_<name>` spelling of an object-bound action ' +
+      'still resolves. A trailing-wildcard entry ' +
       '(`action_*`, `crm_*`) resolves when any member of that universe starts with its prefix.',
     // The headless paths are held to the rule by its test, each one materialising.
     'An action materialises as a tool only when it opts in, `ai.exposed: true` with an ' +
@@ -49,8 +52,8 @@ export const AI_SKILL_TOOL_UNRESOLVED_EXPLANATION: RuleExplanation = {
       'path: a declarative `operation: \'update\'`, a `script` action with a target or a body, or an ' +
       '`api` or `flow` action with a target. A `url`, `modal` or `form` action is UI-only and stays ' +
       'human-driven by design: that is a legitimate answer, not a gap, and the skill\'s instructions can ' +
-      'recommend the UI action instead. Naming ' +
-      '`action_<name>` for an action that exists but never materialises is its own verdict with its ' +
+      'recommend the UI action instead. Naming an action\'s tool, `action_<object>__<action>` or ' +
+      '`action_<name>`, for an action that exists but never materialises is its own verdict with its ' +
       'own fix (opt it in, or drop the reference), because it is a different mistake from naming a ' +
       'tool that exists nowhere.',
     // Held equal to `PLATFORM_TOOL_FAMILY_PREFIXES` by the rule's test.
