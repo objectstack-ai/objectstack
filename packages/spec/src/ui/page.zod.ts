@@ -21,6 +21,7 @@ import {
 import { lazySchema } from '../shared/lazy-schema';
 import { strictObject } from '../shared/strict-object';
 import { ruleArrayFilterError } from './filter-rule-array';
+import { listViewColumnsUnionError } from './list-columns-mix';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { PAGE_TYPE_DEFAULT, misplacedDefaultPageRefusal } from './default-record-page';
@@ -977,7 +978,8 @@ export const InterfacePageConfigSchema = lazySchema(() => strictObject({
   // ADR-0047 (revised): the page carries its OWN view metadata — columns, sort
   // and base filter are defined directly here (Airtable parity: there is no
   // "inherit from a named view" concept). The page IS the view definition.
-  columns: z.union([z.array(z.string()), z.array(ListColumnSchema)]).optional()
+  // The same exclusive union as the list view's `columns`, with the same refusal for a mix.
+  columns: z.union([z.array(z.string()), z.array(ListColumnSchema)], { error: listViewColumnsUnionError }).optional()
     .describe('Columns shown by the page. Blank = all object fields. Defined directly on the page (no view inheritance).'),
   sort: z.array(SortItemSchema).optional()
     .describe('Default sort order for the page, defined directly on the page.'),
