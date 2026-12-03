@@ -356,7 +356,7 @@ A stdio MCP server reads its credential from an environment variable, and the
 value stays out of metadata the way an http server's does: declare `auth` with
 a `credentialRef`, and name the variable in `transport.credentialEnv`. The
 platform resolves the reference like any instance's (the environment, then a
-credential set under Setup → Connector credentials, then the host's resolver)
+credential set under Setup → Integrations & Developer → Connector Credentials, then the host's resolver)
 and the provider hands the resolved secret to the child in that variable — the
 token of a `bearer`, the key of an `api-key`, the password of a `basic` (whose
 username, not a secret, goes in `env` if the server reads it).
@@ -465,7 +465,7 @@ that names the reference, and a dispatch to it fails with the same reason.
 
 #### Setting a credential
 
-**In the Console**, an administrator sets them in **Setup → Integrations →
+**In the Console**, an administrator sets them in **Setup → Integrations & Developer →
 Connector Credentials**. The page lists every reference with its status, the
 connectors that name it, and when it last changed. Each writable reference has
 a masked input that starts empty, whatever is stored: typing a value and saving
@@ -711,7 +711,7 @@ a rotating refresh token is never spent twice.
   one after a revoke, which removes the kept client), a client offered to any
   other instance, and any other body key are refused `400 VALIDATION_ERROR`.
 
-  **In the Console**, **Setup → Integrations → Connector Connections** drives
+  **In the Console**, **Setup → Integrations & Developer → Connector Connections** drives
   these calls; the entry is shown to holders of `manage_connector_connections`.
   It lists each `authorization_code` instance with the organization's status,
   the reason the server recorded and, for a `degraded` instance, the server's

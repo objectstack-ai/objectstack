@@ -6,7 +6,7 @@ description: Enable Google sign-in in open source, and extend auth providers thr
 
 ObjectStack open source ships two built-in social sign-in implementations, both wired by `os serve` from deployment env vars:
 
-- **Google OAuth**: configure in Setup → Authentication, or from
+- **Google OAuth**: configure in Setup → Login & Security → Sign-in Methods, or from
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` deployment env vars
 - **GitHub OAuth**: configure from `GITHUB_CLIENT_ID` and
   `GITHUB_CLIENT_SECRET` deployment env vars
@@ -33,7 +33,7 @@ buttons for every enabled provider returned by `/api/v1/auth/config`.
    For local development: `http://localhost:3000/api/v1/auth/callback/google`
 4. Copy the **Client ID** and **Client Secret**.
 
-Then either save the values in **Setup → Authentication → Social sign-in** or
+Then either save the values in **Setup → Login & Security → Sign-in Methods → Social sign-in** or
 provide them as deployment environment variables:
 
 ```bash
@@ -960,8 +960,9 @@ without the API:
   member of the provider's mapping is kept as stored. A provider without a
   groups claim signs users in as one registered without it.
 
-**Saving a mapping in Setup.** In **Setup → IdP Group Mappings**, a platform
-administrator manages the mappings without the API:
+**Saving a mapping without the API.** The IdP group mappings list
+(`sys_idp_group_mapping`) carries three actions for a platform administrator.
+Setup's menu has no entry for that list:
 
 - **Map SSO Group** saves a mapping for an SSO provider: its Provider ID, the
   group as the groups claim sends it (a Group External ID or a Group Display
