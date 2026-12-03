@@ -1129,13 +1129,13 @@ This schema accepts one of the following structures:
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **state** | `'registered'` | ✅ | The engine holds a registration under the flow's name. |
-| **atRestFindings** | `{ ruleId: string; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
+| **atRestFindings** | `{ ruleId: Enum<'flow-sequential-branch-durable-pause-refused' \| …>; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
 
 ### Nested Shape: `FlowRegistration[state='registered'].atRestFindings[number]`
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **ruleId** | `string` | ✅ | The rule's id: the id of its D3 semantic migration entry (`flow-sequential-branch-durable-pause-refused`, …). |
+| **ruleId** | `Enum<'flow-sequential-branch-durable-pause-refused' \| …>` | ✅ | The rule's id: the id of its D3 semantic migration entry, one of `AT_REST_TOLERATED_RULES` (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`). |
 | **path** | `string` | ✅ | Where in the flow the rule hit, dotted (`edges.1`). |
 | **message** | `string` | ✅ | The engine's warning, verbatim: the rule's own sentence naming the node and the edges, what the armed flow does at run time, and that its next save is refused. Render it as sent; do not parse it. |
 
@@ -1178,7 +1178,7 @@ This schema accepts one of the following structures:
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **ruleId** | `string` | ✅ | The rule's id: the id of its D3 semantic migration entry (`flow-sequential-branch-durable-pause-refused`, …). |
+| **ruleId** | `Enum<'flow-sequential-branch-durable-pause-refused' \| 'flow-concurrent-branch-durable-pause-refused'>` | ✅ | The rule's id: the id of its D3 semantic migration entry, one of `AT_REST_TOLERATED_RULES` (`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`). |
 | **path** | `string` | ✅ | Where in the flow the rule hit, dotted (`edges.1`). |
 | **message** | `string` | ✅ | The engine's warning, verbatim: the rule's own sentence naming the node and the edges, what the armed flow does at run time, and that its next save is refused. Render it as sent; do not parse it. |
 
@@ -1528,7 +1528,7 @@ This schema accepts one of the following structures:
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **state** | `'registered'` | ✅ | The engine holds a registration under the flow's name. |
-| **atRestFindings** | `{ ruleId: string; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
+| **atRestFindings** | `{ ruleId: Enum<'flow-sequential-branch-durable-pause-refused' \| …>; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
 
 ### Nested Shape: `GetMetaItemCachedResponse.registration[state='refused']`
 

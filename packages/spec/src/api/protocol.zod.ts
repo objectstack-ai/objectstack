@@ -29,6 +29,7 @@ import {
 import { RealtimePresenceSchema, TransportProtocol } from './realtime.zod';
 import { ObjectPermissionSchema, EffectiveObjectPermissionSchema, FieldPermissionSchema } from '../security/permission.zod';
 import { ActionDescriptorSchema } from '../automation/node-executor.zod';
+import { AT_REST_TOLERATED_RULES } from '../automation/at-rest-tolerance';
 import { ServedTranslationDataSchema, LocaleSchema } from '../system/translation.zod';
 import { PushVendorSchema } from '../system/push-config.zod';
 import { PUSH_DEVICE_PLATFORMS } from '../system/push-device-platform';
@@ -321,8 +322,9 @@ export const FlowRegistrationRefusalSchema = lazySchema(() => z.object({
  * registration status serves it.
  */
 export const FlowRegistrationAtRestFindingSchema = lazySchema(() => z.object({
-  ruleId: z.string().describe(
-    'The rule\'s id: the id of its D3 semantic migration entry (`flow-sequential-branch-durable-pause-refused`, …).',
+  ruleId: z.enum(AT_REST_TOLERATED_RULES).describe(
+    'The rule\'s id: the id of its D3 semantic migration entry, one of `AT_REST_TOLERATED_RULES` '
+    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`).',
   ),
   path: z.string().describe('Where in the flow the rule hit, dotted (`edges.1`).'),
   message: z.string().describe(

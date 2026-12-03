@@ -19,6 +19,7 @@ import { PACKAGE_SLOTTED_STORE_TYPES, bundleEntryKey, carriesPlatformStamp, isBu
 import { DEFAULT_METADATA_TYPE_REGISTRY, judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from '@objectstack/spec/kernel';
 import type { MetadataPluginConfig } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
+import { describeAtRestFinding, parseAtRest, type AtRestFinding } from '@objectstack/spec/automation';
 import {
     SysMetadataObject,
     SysMetadataHistoryObject,
@@ -1493,33 +1494,58 @@ export class MetadataPlugin implements Plugin {
             return split.definition;
         };
 
+        // [#39282] This door LOADS an artifact already built and published, so
+        // the whole-artifact parse reads AT REST: a body carrying one of the
+        // at-rest-tolerated rules (the two durable-pause rules) is loaded with
+        // a finding, warned once each, instead of throwing here and dropping
+        // every package of the artifact; any other error still throws exactly
+        // as the strict parse did. The artifact's flows are then armed at rest
+        // by the automation engine, whose run-time guard still fails a run
+        // that would really drop a branch.
+        let atRestFindings: readonly AtRestFinding[] = [];
+        const parseLoaded = <T>(schema: { safeParse(v: unknown): unknown }, value: unknown, report: boolean): T => {
+            const verdict = parseAtRest(schema as never, value);
+            if (!verdict.success) throw verdict.error;
+            if (report) atRestFindings = verdict.findings;
+            return verdict.data as T;
+        };
+
         const obj = raw as any;
         if (obj?.schemaVersion && obj?.commitId && obj?.metadata !== undefined) {
-            const artifact = EnvironmentArtifactSchema.parse({
+            const artifact = parseLoaded<{ metadata: unknown }>(EnvironmentArtifactSchema, {
                 ...obj,
                 metadata: prepare(obj.metadata),
-            });
+            }, true);
             metadata = artifact.metadata as Record<string, unknown[]>;
         } else if (obj?.success && obj?.data?.metadata) {
             // Unwrap cloud API envelope: { success: true, data: { metadata: {...} } }
-            const artifact = EnvironmentArtifactSchema.parse({
+            const artifact = parseLoaded<{ metadata: unknown }>(EnvironmentArtifactSchema, {
                 ...obj.data,
                 metadata: prepare(obj.data.metadata),
-            });
+            }, true);
             metadata = artifact.metadata as Record<string, unknown[]>;
         } else {
-            const def = ObjectStackDefinitionSchema.parse(prepare(obj));
+            const def = parseLoaded<Record<string, unknown>>(ObjectStackDefinitionSchema, prepare(obj), true);
             const canonical = JSON.stringify(def, Object.keys(def).sort());
             const checksum = createHash('sha256').update(canonical).digest('hex');
             const environmentId = this.options.environmentId ?? 'env_local';
-            EnvironmentArtifactSchema.parse({
+            // The envelope check re-reads the same body: its findings are the
+            // ones already collected, so they are not reported twice.
+            parseLoaded(EnvironmentArtifactSchema, {
                 schemaVersion: '0.1',
                 environmentId,
                 commitId: 'local-dev',
                 checksum,
                 metadata: def,
-            });
+            }, false);
             metadata = def as Record<string, unknown[]>;
+        }
+
+        for (const finding of atRestFindings) {
+            ctx.logger.warn(
+                `[MetadataPlugin] [artifact_at_rest_finding] artifact '${label}': ${describeAtRestFinding(finding)}`,
+                { ruleId: finding.ruleId, path: finding.path.map(String).join('.') },
+            );
         }
 
         if (withheld.length > 0) {
@@ -1581,8 +1607,9 @@ export class MetadataPlugin implements Plugin {
         // share the one loop.
         const carriesPackages = Array.isArray((metadata as any)?.packages);
         // [#39282] The artifact door LOADS an artifact already published: at
-        // rest, so an at-rest-tolerated rule never drops the package here
-        // (`ArtifactPackageReadOptions`); `ObjectQLPlugin` reports the findings.
+        // rest, like the whole-artifact parse above, so an at-rest-tolerated
+        // rule never drops the package here (`ArtifactPackageReadOptions`). The
+        // findings were warned once, at that parse.
         const bodies = resolveArtifactPackageOrder(metadata, { posture: 'at-rest' }) as Record<string, unknown>[];
 
         // What the door stores into: the in-memory loader first, then the

@@ -89,7 +89,19 @@ const SHAPES = [
 describe.each(SHAPES)('the %s shape, armed at rest', (_label, shape, ruleId, path, guardNames) => {
     it('a write door\'s `registerFlow` (no posture) still refuses it, and registers nothing', () => {
         const { engine } = rig();
-        expect(() => engine.registerFlow('quote_generation', shape())).toThrow(/parks the run/);
+        // The engine layer has no HTTP status: what it throws is the parse's own
+        // refusal, which the save door maps to 422 INVALID_METADATA (pinned in
+        // metadata-protocol's protocol.save-at-rest-pause-39282.test.ts). Pin
+        // its shape: the rule's issue, at the anchoring edge, carrying the id.
+        let thrown: any;
+        try { engine.registerFlow('quote_generation', shape()); } catch (e) { thrown = e; }
+        expect(thrown?.name).toBe('ZodError');
+        expect(thrown.message).toMatch(/parks the run/);
+        expect(thrown.issues).toEqual([expect.objectContaining({
+            code: 'custom',
+            path: path.split('.').map((p) => (/^\d+$/.test(p) ? Number(p) : p)),
+            params: { atRestToleratedRule: ruleId },
+        })]);
         expect(engine.getFlowRegistration('quote_generation')).toEqual({ state: 'unregistered' });
     });
 

@@ -44,7 +44,7 @@
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **state** | `'registered'` | ✅ | The engine holds a registration under the flow's name. |
-| **atRestFindings** | `{ ruleId: string; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
+| **atRestFindings** | `{ ruleId: Enum<'flow-sequential-branch-durable-pause-refused' \| …>; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
 
 ### Nested Shape: `GetMetaItemResponse.registration[state='refused']`
 
@@ -106,7 +106,7 @@ One changed key path of the pending draft, and the last write that changed it.
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **state** | `'registered'` | ✅ | The engine holds a registration under the flow's name. |
-| **atRestFindings** | `{ ruleId: string; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
+| **atRestFindings** | `{ ruleId: Enum<'flow-sequential-branch-durable-pause-refused' \| …>; path: string; message: string }[]` | optional | Present only when the engine armed a body already published or stored past a rule a save or publish refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until it is rewritten. Absent on a registration with no such hit, never an empty array. |
 
 ### Nested Shape: `GetMetaItemsResponse.registrations[string][state='refused']`
 
