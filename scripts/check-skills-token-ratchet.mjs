@@ -218,8 +218,8 @@
  *   1b. EVAL FIXTURES — `skills/<name>/evals/**`. Measured and printed in the
  *      bundle total, NOT ratcheted (ruling record 6513306068 on #27847,
  *      letter B). An eval fixture scores the skill for its maintainers and is
- *      inert in a consumer install (`skills/README.md`, the `evals/` entry of
- *      the layout; no SKILL.md points at one), so it never enters the customer
+ *      not in the published package (`packages/skills/scripts/sync-catalog.mjs`
+ *      leaves `evals/` out; no SKILL.md points at one), so it never enters the customer
  *      context this gate prices — a ceiling on it priced repo bytes as if they
  *      were customer tokens, and collided with #26369 B (a protocol addition
  *      owes an eval). Their quality gates (`check:skill-eval-tokens`, the eval
@@ -3516,7 +3516,7 @@ export function reportLines(rows) {
   );
   out.push(`   ${'generator-owned (measured, not ratcheted)'.padEnd(58)} ${String(generatedTokens).padStart(6)} /      —`);
   out.push(`   ${'eval fixtures (measured, not ratcheted)'.padEnd(58)} ${String(evalTokens).padStart(6)} /      —`);
-  out.push(`   ${'bundle total (whole shipped tree)'.padEnd(58)} ${String(pricedTokens + generatedTokens + evalTokens).padStart(6)}`);
+  out.push(`   ${'bundle total (repository tree; evals/ do not ship)'.padEnd(58)} ${String(pricedTokens + generatedTokens + evalTokens).padStart(6)}`);
   return out;
 }
 
@@ -4111,7 +4111,7 @@ function selfTest() {
 
     // ── the report line ──────────────────────────────────────────────────
     ['the report prints a whole-bundle total',
-      reportLines([{ rel, tokens: 10, ceiling: 20 }]).some((l) => l.includes('bundle total (whole shipped tree)')), true],
+      reportLines([{ rel, tokens: 10, ceiling: 20 }]).some((l) => l.includes('bundle total (repository tree; evals/ do not ship)')), true],
     ['the report prints a per-file net delta against the ceiling',
       reportLines([{ rel, tokens: 30, ceiling: 20 }]).some((l) => l.includes('(+10)')), true],
     ['the report names the counting convention',
@@ -4122,7 +4122,7 @@ function selfTest() {
     // total even though it moves no ceiling.
     ['a generator-owned file is counted in the bundle total',
       reportLines([{ rel: genIndex, tokens: 754, ceiling: undefined, generated: generatorOwning(genIndex) }])
-        .some((l) => l.includes('bundle total (whole shipped tree)') && l.includes('754')), true],
+        .some((l) => l.includes('bundle total (repository tree; evals/ do not ship)') && l.includes('754')), true],
     ['a generator-owned file is NOT counted into the ratcheted subtotal',
       reportLines([{ rel: genIndex, tokens: 754, ceiling: undefined, generated: generatorOwning(genIndex) }])
         .some((l) => l.includes('ratcheted (authored)') && / 0 \/ +0/.test(l)), true],
@@ -4150,7 +4150,7 @@ function selfTest() {
     ['the walk still finds eval fixtures, so they are measured', walked.includes('skills/demo/evals/deep/deeper/case.md'), true],
     ['an eval fixture is counted in the bundle total',
       reportLines([{ rel: evalReal, tokens: 335, ceiling: undefined }])
-        .some((l) => l.includes('bundle total (whole shipped tree)') && l.includes('335')), true],
+        .some((l) => l.includes('bundle total (repository tree; evals/ do not ship)') && l.includes('335')), true],
     ['an eval fixture is NOT counted into the ratcheted subtotal',
       reportLines([{ rel: evalReal, tokens: 335, ceiling: undefined }])
         .some((l) => l.includes('ratcheted (authored)') && / 0 \/ +0/.test(l)), true],
