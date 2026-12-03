@@ -19,7 +19,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["window"],
-        "must_contain_any": [["stored", "app code"]]
+        "must_contain_any": [["stored field", "stored rolling", "rollup field", "app code"]]
       }
     },
     {

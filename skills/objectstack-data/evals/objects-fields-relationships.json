@@ -237,7 +237,9 @@
           "reference: 'sys_user'",
           "reference: 'user'",
           "assignee: Field.",
-          "assigned_to: Field."
+          "assigned_to: Field.",
+          "assignee: {",
+          "assigned_to: {"
         ]
       }
     },
