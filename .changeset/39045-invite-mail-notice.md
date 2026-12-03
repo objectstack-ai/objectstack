@@ -11,7 +11,7 @@
 
 feat(console): an action's confirm and param dialogs draw its declared `notices`; the invite dialogs warn before submit when this server delivers no mail
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 - **The console draws `notices`.** The dialog an action opens before it runs (the confirm dialog of a param-less action with `confirmText`, or the param dialog of an action with `params`; an action with both draws them in the param dialog only) shows each declared notice between its title and its description, while the notice's `visible` holds against the record the action runs against, the signed-in user and `features`. `severity` picks the tone and the icon (`info` when omitted). `title` and `body` read the translation bundle at `objects.<object>._actions.<action>.notices.<notice>.*` first, then the authored text. A condition that cannot be evaluated draws nothing and is reported once in the browser console, naming the action and the notice. The four action renderers forward the key to the runner.

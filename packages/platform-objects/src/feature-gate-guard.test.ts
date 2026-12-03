@@ -30,6 +30,13 @@
  * `requiresFeature` is lowered there, booked as `<object>.fieldGroups.<key>`,
  * and walked in both directions like an action.
  *
+ * An action notice's `visible` is the fourth site (#39045): a notice gates
+ * nothing, so a flag its condition reads is booked in the flag's
+ * `noticePaths`, not `gatedInputs`, and walked in both directions (every
+ * booked path is a declared notice reading the flag; every `features.*` read
+ * in a notice condition is booked). The invite actions' mail notice also pins
+ * its exact condition, since "reads the flag" alone would pass an inverted one.
+ *
  * Scope notes: objects that moved to capability plugins per ADR-0029 K2
  * (plugin-security / plugin-sharing / plugin-audit / service-realtime /
  * plugin-webhooks) are outside this package and this guard; none of them
@@ -239,8 +246,10 @@ describe('feature-gate completeness guard (#2874)', () => {
       for (const action of object.actions ?? []) {
         for (const [noticeName, notice] of Object.entries(action.notices ?? {})) {
           const source = typeof notice.visible === 'object' ? notice.visible.source : undefined;
-          for (const m of (source ?? '').matchAll(/features\.([A-Za-z0-9_]+)/g)) {
-            read.push([`${objectName}.actions.${action.name}.notices.${noticeName}`, m[1]]);
+          // One row per (notice, flag): `has(features.x) && features.x != true` reads x twice.
+          const flags = new Set([...(source ?? '').matchAll(/features\.([A-Za-z0-9_]+)/g)].map((m) => m[1]));
+          for (const flag of flags) {
+            read.push([`${objectName}.actions.${action.name}.notices.${noticeName}`, flag]);
           }
         }
       }
@@ -256,6 +265,16 @@ describe('feature-gate completeness guard (#2874)', () => {
       expect(source, `${path} has a visible condition`).toBeDefined();
       expect(source!, `${path}: "${source}" reads features.${flag}`).toMatch(new RegExp(`features\\.${flag}\\b`));
     });
+
+    // "Reads the flag" would pass an inverted condition or a dropped `has()`:
+    // the mail notice is drawn only while the host HAS the flag and it is not
+    // true (absent flag: not drawn, and not a fail-closed fault either).
+    it.each((PUBLIC_AUTH_FEATURES.emailDelivery as { noticePaths?: readonly string[] }).noticePaths ?? [])(
+      '%s is drawn exactly while the received emailDelivery flag is not true',
+      (path) => {
+        expect(noticeSource(path)).toBe('has(features.emailDelivery) && features.emailDelivery != true');
+      },
+    );
 
     it.each(read)('%s reads registered flag %s and is booked in its noticePaths', (path, flag) => {
       const entry = (PUBLIC_AUTH_FEATURES as Record<string, { noticePaths?: readonly string[] }>)[flag];

@@ -39,7 +39,10 @@ import type { z } from 'zod';
  *   every path in `gatedInputs` must resolve to an input whose `visible`
  *   carries the matching predicate as one of its `&&` conjuncts (a param path
  *   resolves to the FIRST param on that name or field), and every
- *   `features.*` reference in a `visible` predicate must be booked here.
+ *   `features.*` reference in a `visible` predicate must be booked here; the
+ *   same two directions for action notices: every path in `noticePaths` must
+ *   resolve to a declared notice whose `visible` reads the flag, and every
+ *   `features.*` read in a notice condition must be booked there.
  *
  * This module is deliberately **import-free** (type-only zod import aside) so
  * schema modules can depend on it file-directly without cycle risk, and it
@@ -58,6 +61,11 @@ import type { z } from 'zod';
  *   shell, e.g. the create-organization form) reads the flag straight off
  *   `/auth/config` (no spec metadata in between). Not `login`, whose readers
  *   are the sign-in pages, and not `crud`, which goes through spec predicates.
+ *
+ * The surface names where the flag is consumed as a capability. A flag on any
+ * surface may ALSO be read by an authored action notice's condition, booked in
+ * `noticePaths`: a notice is display only and gates nothing, so that read does
+ * not move the flag to `crud` (see `emailDelivery`).
  */
 export type PublicAuthFeatureSurface = 'crud' | 'login' | 'status' | 'shell';
 
@@ -350,9 +358,9 @@ export const PUBLIC_AUTH_FEATURES = {
       reason:
         'Gates no input. Tells the forgot-password page whether a reset ' +
         'link can be emailed on this deployment, so its success screen does ' +
-        'not say a link was sent when no mail leaves; and draws the invite ' +
-        'dialogs\' notice that no email will go out (noticePaths), which is ' +
-        'display only. True only when the wired email service reports itself ' +
+        'not say a link was sent when no mail leaves. The invite dialogs\' ' +
+        'notice that no email will go out reads it in its condition ' +
+        '(noticePaths), which is display only. True only when the wired email service reports itself ' +
         'configured; no email service and the stock log transport keep it ' +
         'off. Describes the deployment, never an address: the reset request ' +
         'answers known and unknown addresses alike.',
