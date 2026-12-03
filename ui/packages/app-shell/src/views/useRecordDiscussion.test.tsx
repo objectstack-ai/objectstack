@@ -359,3 +359,107 @@ describe('useRecordDiscussion — a discussion longer than the row budget, with 
     expect(result.current.commentsVerdict).toBeUndefined();
   });
 });
+
+/**
+ * objectstack#39296 — a deployment with a page size AND a row budget. The
+ * record page payload's discussion read cuts its last page to end at the
+ * budget and answers a thread past it with the budget's refusal; the direct
+ * read answers the same: a thread that fits a budget that is not a multiple of
+ * the page is read whole, and one past the budget is `declined`, never the
+ * pages read so far passed off as the thread.
+ */
+describe('useRecordDiscussion — a paged discussion against the row budget', () => {
+  type Paging = { $top?: number; $skip?: number };
+  const comment = (n: number) => ({
+    id: `c-${n}`, thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace',
+    body: `Comment ${n}`, created_at: `2026-01-01T10:${String(n).padStart(2, '0')}:00Z`,
+  });
+  const reaction = (n: number) => ({
+    id: `r-${n}`, comment_id: 'c-1', user_id: `u${n}`, emoji: '👍',
+    created_at: `2026-01-02T10:${String(n).padStart(2, '0')}:00Z`,
+  });
+  const range = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+
+  /**
+   * The data door's read limits (`planQueryReadWindow`): a read naming no
+   * `$top` gets `pageSize` rows; `$skip` plus the page past `budget` is
+   * refused with `400 QUERY_ROW_BUDGET_EXCEEDED`, never clamped.
+   */
+  function makeDoor(
+    { pageSize, budget }: { pageSize: number; budget: number },
+    comments: Array<Record<string, unknown>>,
+    reactions: Array<Record<string, unknown>> = [],
+  ) {
+    const page = (rows: Array<Record<string, unknown>>, query: Paging) => {
+      const skip = query.$skip ?? 0;
+      const top = query.$top ?? pageSize;
+      if (top > pageSize) throw Object.assign(new Error('MAX_RECORDS_EXCEEDED'), { code: 'MAX_RECORDS_EXCEEDED', httpStatus: 400 });
+      if (skip + top > budget) {
+        throw Object.assign(new Error('QUERY_ROW_BUDGET_EXCEEDED'), { code: 'QUERY_ROW_BUDGET_EXCEEDED', httpStatus: 400 });
+      }
+      const data = rows.slice(skip, skip + top);
+      return { data, total: rows.length, hasMore: skip + data.length < rows.length };
+    };
+    return {
+      find: vi.fn(async (object: string, query: Paging) => {
+        if (object === 'sys_comment') return page(comments, query);
+        if (object === 'sys_comment_reaction') return page(reactions, query);
+        return { data: [] };
+      }),
+      create: vi.fn(async (_object: string, data: Record<string, unknown>) => data),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => true),
+    };
+  }
+
+  async function read(ds: unknown) {
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    return result;
+  }
+
+  const readsOf = (ds: ReturnType<typeof makeDoor>, object: string) =>
+    ds.find.mock.calls.filter(([o]) => o === object).map(([, q]) => [(q as Paging).$skip, (q as Paging).$top]);
+
+  it('reads a thread that fits a budget the page does not divide whole (page 3, budget 7, 7 comments)', async () => {
+    const ds = makeDoor({ pageSize: 3, budget: 7 }, range(7).map(comment));
+    const result = await read(ds);
+    await waitFor(() => expect(bodies(result.current.items)).toHaveLength(7));
+    expect(bodies(result.current.items)).toEqual(range(7).map((n) => `Comment ${n}`));
+    expect(result.current.commentsVerdict).toBeUndefined();
+    // The refused last page is asked again, cut to end at the budget.
+    expect(readsOf(ds, 'sys_comment')).toEqual([[undefined, undefined], [3, 3], [6, 3], [6, 1]]);
+  });
+
+  it('records a thread past the budget as declined, not the pages read (page 3, budget 6, 7 comments)', async () => {
+    const ds = makeDoor({ pageSize: 3, budget: 6 }, range(7).map(comment));
+    const result = await read(ds);
+    await waitFor(() => expect(result.current.commentsVerdict).toBe('declined'));
+    expect(result.current.items).toEqual([]);
+  });
+
+  it('records a thread past a budget the page does not divide as declined (page 3, budget 8, 10 comments)', async () => {
+    const ds = makeDoor({ pageSize: 3, budget: 8 }, range(10).map(comment));
+    const result = await read(ds);
+    await waitFor(() => expect(result.current.commentsVerdict).toBe('declined'));
+    expect(result.current.items).toEqual([]);
+  });
+
+  it('reads every reaction that fits the budget, by the same rule (page 2, budget 5, 5 reactions)', async () => {
+    const ds = makeDoor({ pageSize: 2, budget: 5 }, [comment(1)], range(5).map(reaction));
+    const result = await read(ds);
+    await waitFor(() =>
+      expect(result.current.items.find((item) => item.id === 'c-1')?.reactions?.map((r) => r.count)).toEqual([5]));
+  });
+
+  it('shows the comments without reactions when the reactions run past the budget', async () => {
+    const ds = makeDoor({ pageSize: 2, budget: 5 }, [comment(1)], range(6).map(reaction));
+    const result = await read(ds);
+    await waitFor(() => expect(bodies(result.current.items)).toEqual(['Comment 1']));
+    await waitFor(() => expect(readsOf(ds, 'sys_comment_reaction').length).toBeGreaterThan(3));
+    expect(result.current.items[0].reactions).toBeUndefined();
+    expect(result.current.commentsVerdict).toBeUndefined();
+  });
+});
