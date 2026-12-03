@@ -14,7 +14,7 @@
 // Run in-process (`Command.run`), so `lint.ts` is read from source and an
 // ablation of it is measured without a rebuild.
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -94,24 +94,25 @@ export default {
 `;
 }
 
-let root = '';
+// Fixtures are written, and one lint run is paid, at MODULE LOAD: the first
+// in-process run pays the config bundler's and the rule registry's cold load
+// (≈6 s measured), which belongs to no clocked case (the clocked-window rule,
+// `scripts/check-test-source-alias.mjs`).
+const root = mkdtempSync(join(tmpdir(), 'os-lint-untranslated-'));
 const configs: Record<string, string> = {};
-
-beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'os-lint-untranslated-'));
-  for (const [name, source] of [
-    ['sourceOnly', stack()],
-    ['sourceGap', stack({ zhHansPluralOnly: true })],
-  ] as const) {
-    const dir = join(root, name);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'objectstack.config.ts'), source);
-    configs[name] = join(dir, 'objectstack.config.ts');
-  }
-});
+for (const [name, source] of [
+  ['sourceOnly', stack()],
+  ['sourceGap', stack({ zhHansPluralOnly: true })],
+] as const) {
+  const dir = join(root, name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'objectstack.config.ts'), source);
+  configs[name] = join(dir, 'objectstack.config.ts');
+}
+await lint([configs.sourceOnly, '--json']);
 
 afterAll(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
 });
 
 describe('default `os lint` summarizes non-source-locale translation gaps', () => {
