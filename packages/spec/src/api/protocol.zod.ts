@@ -29,6 +29,7 @@ import {
 import { RealtimePresenceSchema, TransportProtocol } from './realtime.zod';
 import { ObjectPermissionSchema, EffectiveObjectPermissionSchema, FieldPermissionSchema } from '../security/permission.zod';
 import { ActionDescriptorSchema } from '../automation/node-executor.zod';
+import { AT_REST_TOLERATED_RULES } from '../automation/at-rest-tolerance';
 import { ServedTranslationDataSchema, LocaleSchema } from '../system/translation.zod';
 import { PushVendorSchema } from '../system/push-config.zod';
 import { PUSH_DEVICE_PLATFORMS } from '../system/push-device-platform';
@@ -316,6 +317,23 @@ export const FlowRegistrationRefusalSchema = lazySchema(() => z.object({
 }));
 
 /**
+ * [#39282] One hit of an at-rest-tolerated rule on a flow the engine armed as
+ * stored (`AtRestFinding`, `@objectstack/spec/automation`), as the
+ * registration status serves it.
+ */
+export const FlowRegistrationAtRestFindingSchema = lazySchema(() => z.object({
+  ruleId: z.enum(AT_REST_TOLERATED_RULES).describe(
+    'The rule\'s id: the id of its D3 semantic migration entry, one of `AT_REST_TOLERATED_RULES` '
+    + '(`flow-sequential-branch-durable-pause-refused`, `flow-concurrent-branch-durable-pause-refused`).',
+  ),
+  path: z.string().describe('Where in the flow the rule hit, dotted (`edges.1`).'),
+  message: z.string().describe(
+    'The engine\'s warning, verbatim: the rule\'s own sentence naming the node and the edges, what the armed '
+    + 'flow does at run time, and that its next save is refused. Render it as sent; do not parse it.',
+  ),
+}));
+
+/**
  * The automation engine's verdict on ONE stored flow, as the metadata read
  * serves it — beside the item, never inside it.
  *
@@ -345,6 +363,11 @@ export const FlowRegistrationRefusalSchema = lazySchema(() => z.object({
 export const FlowRegistrationSchema = lazySchema(() => z.discriminatedUnion('state', [
   z.object({
     state: z.literal('registered').describe('The engine holds a registration under the flow\'s name.'),
+    atRestFindings: z.array(FlowRegistrationAtRestFindingSchema).optional().describe(
+      'Present only when the engine armed a body already published or stored past a rule a save or publish '
+      + 'refuses (`AT_REST_TOLERATED_RULES`): one entry per hit. The flow runs; its next save is refused until '
+      + 'it is rewritten. Absent on a registration with no such hit, never an empty array.',
+    ),
   }),
   z.object({
     state: z.literal('refused').describe(
@@ -5130,6 +5153,8 @@ export type GetMetaTypesResponse = z.input<typeof GetMetaTypesResponseSchema>;
 export type GetMetaTypesResponseParsed = z.infer<typeof GetMetaTypesResponseSchema>;
 export type GetMetaItemsRequest = z.input<typeof GetMetaItemsRequestSchema>;
 export type FlowRegistrationRefusal = z.input<typeof FlowRegistrationRefusalSchema>;
+export type FlowRegistrationAtRestFinding = z.input<typeof FlowRegistrationAtRestFindingSchema>;
+export type FlowRegistrationAtRestFindingParsed = z.infer<typeof FlowRegistrationAtRestFindingSchema>;
 export type FlowRegistration = z.input<typeof FlowRegistrationSchema>;
 export type GetMetaItemsResponse = z.input<typeof GetMetaItemsResponseSchema>;
 export type GetMetaItemRequest = z.input<typeof GetMetaItemRequestSchema>;

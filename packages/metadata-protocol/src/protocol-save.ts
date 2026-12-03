@@ -39,6 +39,7 @@ import {
     translatedEchoNotices,
 } from './protocol-translated-echo.js';
 import { PROTOCOL_VERSION, stripReadDecorations } from '@objectstack/spec/kernel';
+import { describeAtRestFinding } from '@objectstack/spec/automation';
 import { collectDecisionModeReview, collectViewAllFieldsReview } from './stored-migration.js';
 import { judgeStoredViewBulkActions, servedInvalidOf } from './protocol-stored-view-selection.js';
 import type {
@@ -2680,7 +2681,17 @@ export class ProtocolSaveFacet {
              */
             canonicalizeFlow?: (name: string, body: unknown) => StoredFlowCanonicalization;
         } = {}): Promise<StoredMigrationReport> {
-        const canonicalizeFlow = request.canonicalizeFlow ?? host.resolveFlowCanonicalizer();
+        // [#39282] A stored row is data AT REST: the engine arms it past the
+        // at-rest-tolerated rules (the two durable-pause rules), so this pass
+        // reads it the same way — the row is listed with a TODO naming the
+        // rule's D3 entry instead of `failed` as a row that "cannot register",
+        // and its other conversions are still previewed. A rewrite (`--apply`)
+        // still goes through the save door, which refuses the shape.
+        const hostCanonicalizer = host.resolveFlowCanonicalizer();
+        const canonicalizeFlow = request.canonicalizeFlow
+            ?? (hostCanonicalizer
+                ? (name: string, body: unknown) => hostCanonicalizer(name, body, { posture: 'at-rest' })
+                : undefined);
         const apply = request.apply === true;
         // [#8957] Folded with the URL/registry map, exactly like the per-row
         // fold below — and the two MUST move together. An operator who reaches
@@ -2962,7 +2973,30 @@ export class ProtocolSaveFacet {
             // datasource the save door reads for it, so the listing names the
             // row exactly when that door refuses its next save.
             const converted = flowResult
-                ? { item: flowResult.storable, notices: flowResult.notices, todos: flowResult.todos ?? [] }
+                ? {
+                    item: flowResult.storable,
+                    notices: flowResult.notices,
+                    todos: [
+                        ...(flowResult.todos ?? []),
+                        // [#39282] Each at-rest-tolerated rule the row was read
+                        // past: a D3 TODO, since the rewrite is a graph rewrite
+                        // whose intended shape no artifact records.
+                        ...(flowResult.findings ?? []).map((finding) => ({
+                            conversionId: finding.ruleId,
+                            surface: 'flow.edges',
+                            from: 'a durable pause where the run cannot continue as written',
+                            path: finding.path.map(String).join('.'),
+                            reason: 'no lossless rewrite exists: whether every branch should run or only one is not '
+                                + 'recorded (ADR-0087 D3). The row is armed and runs as stored; its next save or '
+                                + 'publish is refused until it is rewritten',
+                            message: describeAtRestFinding({
+                                ruleId: finding.ruleId as Parameters<typeof describeAtRestFinding>[0]['ruleId'],
+                                path: finding.path,
+                                message: finding.message,
+                            }),
+                        })),
+                    ],
+                }
                 : host.convertStoredItemDetailed(
                     singular, body, undefined, await host.storedRowKnownDatasources(singular, body),
                 );
