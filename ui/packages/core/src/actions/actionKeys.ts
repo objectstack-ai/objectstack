@@ -132,6 +132,10 @@ export const ACTION_DEF_KEYS = [
   // (`ActionSchema.cancelText`), derived from the spec: the runner hands it to
   // the confirm dialog, and the console's param dialog draws it.
   'cancelText',
+  // The notices the confirm and param dialogs draw above their description
+  // (`ActionSchema.notices`), derived from the spec: the runner hands them,
+  // with the dispatch's record, to whichever dialog the action opens.
+  'notices',
   'confirmText',
   'confirm',
   'condition',

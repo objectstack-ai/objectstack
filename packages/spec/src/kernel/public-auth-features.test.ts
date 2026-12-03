@@ -68,6 +68,17 @@ describe('PUBLIC_AUTH_FEATURES registry', () => {
     }
   });
 
+  it('noticePaths follow the <object>.actions.<action>.notices.<name> grammar', () => {
+    const PATH = /^[a-z][a-z0-9_]*\.actions\.[a-z][a-z0-9_]*\.notices\.[a-z][a-z0-9_]*$/;
+    const booked = entries.flatMap(([name, entry]) => (entry.noticePaths ?? []).map((path) => [name, path] as const));
+    // The invite actions' mail notice is booked today; a walker that finds
+    // none would make the loop below vacuous.
+    expect(booked.length).toBeGreaterThan(0);
+    for (const [name, path] of booked) {
+      expect(path, `${name}: ${path}`).toMatch(PATH);
+    }
+  });
+
   it('status-surface flags never gate inputs', () => {
     for (const [, entry] of entries) {
       if (entry.surface === 'status') expect(entry.gatedInputs).toBeUndefined();

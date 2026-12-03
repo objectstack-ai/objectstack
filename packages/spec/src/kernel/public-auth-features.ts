@@ -102,6 +102,17 @@ export type PublicAuthFeatureEntry = {
   gatedInputs?: readonly string[];
   /** Required when `gatedInputs` is absent — why no spec input needs gating. */
   exempt?: { reason: string };
+  /**
+   * Action notices (`ActionSchema.notices`) whose `visible` condition reads
+   * this flag. Path grammar: `<object>.actions.<action>.notices.<name>`.
+   * A notice gates nothing (it is drawn or not in the dialog the action opens
+   * before it runs), so it is booked here rather than in `gatedInputs`, and a
+   * flag read by notices alone keeps its `exempt` reason. The platform-objects
+   * completeness guard resolves each path to a declared notice whose
+   * condition reads the flag, and asserts every `features.*` read in a notice
+   * condition is booked here. Independent of `gatedInputs` / `exempt`.
+   */
+  noticePaths?: readonly string[];
   /** Audit notes: login-surface consumption sites, known gaps, follow-ups. */
   notes?: string;
 };
@@ -337,13 +348,28 @@ export const PUBLIC_AUTH_FEATURES = {
     semantics: 'opt-in',
     exempt: {
       reason:
-        'Login-surface only: tells the forgot-password page whether a reset ' +
+        'Gates no input. Tells the forgot-password page whether a reset ' +
         'link can be emailed on this deployment, so its success screen does ' +
-        'not say a link was sent when no mail leaves. True only when the wired ' +
-        'email service reports itself configured; no email service and the ' +
-        'stock log transport keep it off. Describes the deployment, never an ' +
-        'address: the reset request answers known and unknown addresses alike.',
+        'not say a link was sent when no mail leaves; and draws the invite ' +
+        'dialogs\' notice that no email will go out (noticePaths), which is ' +
+        'display only. True only when the wired email service reports itself ' +
+        'configured; no email service and the stock log transport keep it ' +
+        'off. Describes the deployment, never an address: the reset request ' +
+        'answers known and unknown addresses alike.',
     },
+    // [#39045, ruling A] The invite actions warn before submit when no mail
+    // is delivered; their notice reads the flag negatively, guarded by `has()`.
+    noticePaths: [
+      'sys_user.actions.invite_user.notices.mail_not_delivered',
+      'sys_member.actions.invite_user.notices.mail_not_delivered',
+      'sys_invitation.actions.invite_user.notices.mail_not_delivered',
+      'sys_invitation.actions.resend_invitation.notices.mail_not_delivered',
+      'sys_organization.actions.invite_user.notices.mail_not_delivered',
+    ],
+    notes:
+      'Read straight off /auth/config by objectui\'s forgot-password page ' +
+      '(login surface), and by the invite actions\' notices in authored ' +
+      'metadata, judged in the action dialogs\' predicate scope.',
   },
   developerEditionCreate: {
     surface: 'shell',

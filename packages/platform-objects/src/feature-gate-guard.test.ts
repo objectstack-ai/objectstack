@@ -51,7 +51,8 @@ import * as metadata from './metadata/index.js';
 import * as system from './system/index.js';
 
 type AnyParam = { name?: string; field?: string; visible?: { source?: string } };
-type AnyAction = { name?: string; visible?: { source?: string }; params?: AnyParam[] };
+type AnyNotice = { visible?: { source?: string } | boolean };
+type AnyAction = { name?: string; visible?: { source?: string }; params?: AnyParam[]; notices?: Record<string, AnyNotice> };
 type AnyGroup = { key?: string; visibleWhen?: { source?: string } };
 type AnyObject = { name?: string; actions?: AnyAction[]; fieldGroups?: AnyGroup[] };
 
@@ -211,6 +212,55 @@ describe('feature-gate completeness guard (#2874)', () => {
         carriesGateConjunct(visibleSource!, gate),
         `${path}: "${visibleSource}" must carry "${gate}" as one of its && conjuncts`,
       ).toBe(true);
+    });
+  });
+
+  // A notice (`ActionSchema.notices`) gates nothing, so a flag its condition
+  // reads is booked in the flag's `noticePaths`, not `gatedInputs`. Both
+  // directions, as for inputs: every booked path is a declared notice whose
+  // condition reads the flag, and every `features.*` read in a notice
+  // condition is booked.
+  describe('notices: noticePaths and notice conditions agree', () => {
+    const noticeSource = (path: string): string | undefined => {
+      const match = /^([a-z0-9_]+)\.actions\.([a-z0-9_]+)\.notices\.([a-z0-9_]+)$/.exec(path);
+      expect(match, `path grammar: ${path}`).not.toBeNull();
+      const [, objectName, actionName, noticeName] = match!;
+      const action = (objectsByName.get(objectName)?.actions ?? []).find((a) => a.name === actionName);
+      expect(action, `action exists: ${path}`).toBeDefined();
+      const notice = action!.notices?.[noticeName];
+      expect(notice, `notice exists: ${path}`).toBeDefined();
+      return typeof notice!.visible === 'object' ? notice!.visible.source : undefined;
+    };
+    const booked = flagEntries.flatMap(([flag, entry]) =>
+      ((entry as { noticePaths?: readonly string[] }).noticePaths ?? []).map((path): [string, string] => [path, flag]),
+    );
+    const read: Array<[string, string]> = [];
+    for (const [objectName, object] of objectsByName) {
+      for (const action of object.actions ?? []) {
+        for (const [noticeName, notice] of Object.entries(action.notices ?? {})) {
+          const source = typeof notice.visible === 'object' ? notice.visible.source : undefined;
+          for (const m of (source ?? '').matchAll(/features\.([A-Za-z0-9_]+)/g)) {
+            read.push([`${objectName}.actions.${action.name}.notices.${noticeName}`, m[1]]);
+          }
+        }
+      }
+    }
+
+    it('finds the booked notices and the notice reads (guards the walker itself)', () => {
+      expect(booked.length).toBeGreaterThan(0);
+      expect(read.length).toBeGreaterThan(0);
+    });
+
+    it.each(booked)('%s reads features.%s', (path, flag) => {
+      const source = noticeSource(path);
+      expect(source, `${path} has a visible condition`).toBeDefined();
+      expect(source!, `${path}: "${source}" reads features.${flag}`).toMatch(new RegExp(`features\\.${flag}\\b`));
+    });
+
+    it.each(read)('%s reads registered flag %s and is booked in its noticePaths', (path, flag) => {
+      const entry = (PUBLIC_AUTH_FEATURES as Record<string, { noticePaths?: readonly string[] }>)[flag];
+      expect(entry, `features.${flag} is a registry flag`).toBeDefined();
+      expect(entry.noticePaths ?? [], `${path} is booked in ${flag}.noticePaths`).toContain(path);
     });
   });
 

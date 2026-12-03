@@ -31,36 +31,35 @@
       "note": "LIVE since #28879 (the console half of #28519). An action that asks first or collects `params` names its dialog's dismiss button (\"Keep invitation\" beside \"Cancel Invitation\"): the confirm dialog and the param dialog draw the translated or authored `cancelText` and fall back to \"Cancel\" when the action declares none. `sys_invitation`'s `cancel_invitation` is the first consumer. The Studio action form offers the key (`action.metadata-form.ts`). `authorWarn` / `authorHint` were dropped in the same edit (a warned `live` row reds this gate)."
     },
     "notices": {
-      "status": "planned",
-      "verifiedAt": "2026-12-02",
-      "authorWarn": true,
-      "authorHint": "Keep it, but nothing draws it yet: no console reads an action's `notices`, so its confirm and param dialogs show no notice until the console's two action dialogs read the key.",
-      "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a map of snake_case notice names to `record:alert`'s vocabulary — `severity` from packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema, `title` / `body` plain I18nLabels, at least one, never blank, and `visible` in the action's own condition shape); packages/spec/src/ui/action.zod.ts#notices (only on an action that declares `confirmText` or a non-empty `params`, `declaresNoticesWithoutDialog`); packages/spec/src/system/i18n-resolver.ts#translateAction overlays each declared notice's translated `objects.{o}._actions.{a}.notices.{n}.title` / `.body` (or `globalActions.{a}.notices.{n}.*`) through packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices; packages/spec/src/system/translation.zod.ts declares the translation slot; packages/lint/src/i18n-walk.ts extracts the slots (packages/lint/src/i18n-walk-action-notices.ts#actionNoticeTranslationSlots); packages/lint/src/validate-translation-references.ts#checkActionNotices refuses a translation keyed to an undeclared notice; packages/lint/src/validate-expressions.ts checks each notice's `visible` in the `record` scope the action's own `visible` is checked in.",
-      "note": "PLANNED until the console half of #39045 lands (spec PR first, console card second, the #27944 split). The framework half is live, but no renderer reads the key yet: ui/packages/app-shell/src/views/ActionParamDialog.tsx and ui/packages/app-shell/src/views/ActionConfirmDialog.tsx draw no notice, and ui/packages/core/src/actions/ActionRunner.ts#ActionDef does not declare the key. `authorWarn` is set because an author who writes the key today sees nothing in the dialog. The console PR flips this row to `live` with its read points, and drops `authorWarn` / `authorHint` in that same edit (a warned `live` row reds this gate).",
+      "status": "live",
+      "verifiedAt": "2026-12-03",
+      "evidenceScope": "in-repo",
+      "evidence": "ui/packages/react/src/hooks/useActionTextLocalizer.ts#localizeActionNotices (the confirm path: each notice's `title` / `body` from the bundle's `objects.{o}._actions.{a}.notices.{n}.*`, or `globalActions.{a}.notices.{n}.*`, through ui/packages/i18n/src/useObjectLabel.ts#actionNoticeText, then the authored `I18nLabel` collapsed to the active language); ui/packages/core/src/actions/ActionRunner.ts#ActionDef (the key derived from the spec) and ui/packages/core/src/actions/ActionRunner.ts#dialogNotices (the notices in declared order with the dispatch's record, handed to the confirm handler as `options.notices` for a param-less action and to the param-collection handler as its `notices` argument otherwise); ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx#paramCollectionHandler and ui/packages/app-shell/src/views/RecordDetailView.tsx#paramCollectionHandler (the param path, resolved through ui/packages/app-shell/src/views/ActionDialogNotices.tsx#localizeDialogNotices); ui/packages/app-shell/src/views/ActionDialogNotices.tsx#visibleDialogNotices (each `visible` judged against the record and the host predicate scope, fail-closed and reported) and ui/packages/app-shell/src/views/ActionDialogNotices.tsx#ActionDialogNoticeList (draws `severity`'s tone and icon, `title`, `body`), mounted between the title and the description by ui/packages/app-shell/src/views/ActionConfirmDialog.tsx and ui/packages/app-shell/src/views/ActionParamDialog.tsx; ui/packages/components/src/renderers/action/action-button.tsx, ui/packages/components/src/renderers/action/action-icon.tsx, ui/packages/components/src/renderers/action/action-group.tsx, ui/packages/components/src/renderers/action/action-menu.tsx (the four action renderers forward it to the runner). Framework: packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a map of snake_case notice names to `record:alert`'s vocabulary — `severity` from packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema, `title` / `body` plain I18nLabels, at least one, never blank, and `visible` in the action's own condition shape); packages/spec/src/ui/action.zod.ts#notices (only on an action that declares `confirmText` or a non-empty `params`, `declaresNoticesWithoutDialog`); packages/spec/src/system/i18n-resolver.ts#translateAction overlays each declared notice's translated `objects.{o}._actions.{a}.notices.{n}.title` / `.body` (or `globalActions.{a}.notices.{n}.*`) through packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices; packages/spec/src/system/translation.zod.ts declares the translation slot; packages/lint/src/i18n-walk.ts extracts the slots (packages/lint/src/i18n-walk-action-notices.ts#actionNoticeTranslationSlots); packages/lint/src/validate-translation-references.ts#checkActionNotices refuses a translation keyed to an undeclared notice; packages/lint/src/validate-expressions.ts checks each notice's `visible` in the `record` scope the action's own `visible` is checked in.",
+      "note": "LIVE since the console half of #39045. An action's confirm or param dialog draws its declared notices between the title and the description, each while its condition holds; a condition that cannot be evaluated draws nothing and is reported. The platform's four `invite_user` mirrors and `sys_invitation.resend_invitation` declare `mail_not_delivered`, drawn while `features.emailDelivery` is not true. `authorWarn` / `authorHint` were dropped in the same edit (a warned `live` row reds this gate).",
       "children": {
         "severity": {
-          "status": "planned",
-          "verifiedAt": "2026-12-02",
-          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: `record:alert`'s closed set, packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema, no default)",
-          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+          "status": "live",
+          "verifiedAt": "2026-12-03",
+          "evidence": "ui/packages/app-shell/src/views/ActionDialogNotices.tsx#ActionDialogNoticeList (the tone and the icon, through ui/packages/components/src/notifications/severity.ts#notificationSeverityStyle; `info` when omitted); packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: `record:alert`'s closed set, packages/spec/src/ui/alert-severity.ts#AlertSeveritySchema, no default)",
+          "note": "Live with its container `notices`."
         },
         "title": {
-          "status": "planned",
-          "verifiedAt": "2026-12-02",
-          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a plain I18nLabel, never blank, at least one of `title` / `body`; overlaid by packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices)",
-          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+          "status": "live",
+          "verifiedAt": "2026-12-03",
+          "evidence": "ui/packages/app-shell/src/views/ActionDialogNotices.tsx#ActionDialogNoticeList (drawn as the notice's first line; resolved by ui/packages/i18n/src/useObjectLabel.ts#actionNoticeText); packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a plain I18nLabel, never blank, at least one of `title` / `body`; overlaid by packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices)",
+          "note": "Live with its container `notices`."
         },
         "body": {
-          "status": "planned",
-          "verifiedAt": "2026-12-02",
-          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a plain I18nLabel, never blank, at least one of `title` / `body`; overlaid by packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices)",
-          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+          "status": "live",
+          "verifiedAt": "2026-12-03",
+          "evidence": "ui/packages/app-shell/src/views/ActionDialogNotices.tsx#ActionDialogNoticeList (drawn under the title; resolved by ui/packages/i18n/src/useObjectLabel.ts#actionNoticeText); packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: a plain I18nLabel, never blank, at least one of `title` / `body`; overlaid by packages/spec/src/system/i18n-action-notices.ts#overlayActionNotices)",
+          "note": "Live with its container `notices`."
         },
         "visible": {
-          "status": "planned",
-          "verifiedAt": "2026-12-02",
-          "evidence": "packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: the action's own condition shape, handed in from packages/spec/src/ui/action.zod.ts; checked in the `record` scope by packages/lint/src/validate-expressions.ts)",
-          "note": "Planned with its container `notices`: drawn by no dialog until the console half of #39045 reads the key."
+          "status": "live",
+          "verifiedAt": "2026-12-03",
+          "evidence": "ui/packages/app-shell/src/views/ActionDialogNotices.tsx#visibleDialogNotices (judged against the dispatch's record and the host predicate scope; fail-closed); packages/spec/src/ui/action-notices.ts#actionNoticeSchema (the parse: the action's own condition shape, handed in from packages/spec/src/ui/action.zod.ts; checked in the `record` scope by packages/lint/src/validate-expressions.ts)",
+          "note": "Live with its container `notices`."
         }
       }
     },
