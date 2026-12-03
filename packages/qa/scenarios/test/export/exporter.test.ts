@@ -1045,3 +1045,48 @@ describe('[#35266] the trial package installs unmanaged: `installModes` in the c
     expect(JSON.parse(ok.files.get('objectstack.manifest.json')!.toString('utf8')).solutionType).toBe('template');
   });
 });
+
+describe('exportGallery — the README `objectstack.manifest.json` names as `readmePath` travels with the source', () => {
+  /** The crm run with its scratch project's listing manifest replaced by `manifest` (and `files` written beside it). */
+  async function withManifest(manifest: string, files: Record<string, string> = {}) {
+    const s = await setup();
+    const project = scratchProjectDir(s.fx.work, s.fx.scenario.card);
+    writeFileSync(join(project, 'objectstack.manifest.json'), manifest);
+    for (const [rel, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(project, rel)), { recursive: true });
+      writeFileSync(join(project, rel), text);
+    }
+    return s;
+  }
+
+  it('the scaffold README is exported byte for byte, so `os package publish` can read the readmePath', async () => {
+    const { out, opts } = await withManifest('{ "id": "com.example.democrm", "readmePath": "README.md" }\n');
+    const s = await exportGallery(opts());
+    expect(s.refused).toEqual([]);
+    expect(readFileSync(join(out, 'apps', CARD_ID, 'source', 'README.md'), 'utf8')).toBe('# scaffold readme\n');
+    expect(JSON.parse(readFileSync(join(out, 'apps', CARD_ID, 'source', 'objectstack.manifest.json'), 'utf8')).readmePath).toBe('README.md');
+  });
+
+  it('a readmePath in a subdirectory is exported at that path; still no other root file', async () => {
+    const { out, opts } = await withManifest('{ "readmePath": "./docs/listing.md" }\n', { 'docs/listing.md': '# listing\n', 'docs/notes.md': 'not exported\n' });
+    await exportGallery(opts());
+    const files = Object.keys(tree(join(out, 'apps', CARD_ID, 'source'))).sort();
+    expect(files).toContain('docs/listing.md');
+    expect(files).not.toContain('docs/notes.md');
+    expect(files).not.toContain('README.md');
+  });
+
+  it('refused, with its reason, when the README is missing or outside the project', async () => {
+    for (const [manifest, reason] of [
+      ['{ "readmePath": "MISSING.md" }', /names `readmePath` MISSING\.md, which the project does not hold/],
+      ['{ "readmePath": "../README.md" }', /names `readmePath` \.\.\/README\.md, outside the project/],
+      ['{ "readmePath": "/etc/hostname" }', /outside the project/],
+      ['{ "readmePath": "node_modules/x/README.md" }', /inside a tree the export never copies/],
+    ] as const) {
+      const { opts } = await withManifest(manifest);
+      const s = await exportGallery(opts());
+      expect(s.exported).toEqual([]);
+      expect(s.refused[0]!.reasons.join(' ')).toMatch(reason);
+    }
+  });
+});

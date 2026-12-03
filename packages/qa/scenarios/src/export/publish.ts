@@ -230,7 +230,7 @@ export function listingReadme(app: GalleryApp, appReadme: string, transcript: Tr
   if (app.summary.en) lines.push(app.summary.en, '');
   if (app.summary.zh) lines.push(app.summary.zh, '');
   if (scheduledFlows !== undefined && scheduledFlows > 0) {
-    lines.push(`> ${FREE_PLAN_NOTE} This app declares ${scheduledFlows} scheduled flow${scheduledFlows === 1 ? '' : 's'}, which stay idle in an environment on the Free plan.`, `> ${FREE_PLAN_NOTE_ZH}`, '');
+    lines.push(`> ${FREE_PLAN_NOTE} This app declares ${scheduledFlows} scheduled flow${scheduledFlows === 1 ? ', which stays' : 's, which stay'} idle in an environment on the Free plan.`, `> ${FREE_PLAN_NOTE_ZH}`, '');
   }
   if (app.screenshots.length > 0) {
     lines.push('## Screenshots', '');
