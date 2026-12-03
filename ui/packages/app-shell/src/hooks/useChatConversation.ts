@@ -631,12 +631,51 @@ function mergeToolResultsInto(
   }
 }
 
+/**
+ * The `content` the conversation store writes for an assistant step that
+ * called tools and said nothing (`content` is required there): `(called
+ * <tool names>)`, or `(tool call)` when no call names a tool. Read off the
+ * row's OWN call parts, so only the exact text the store wrote for this row
+ * matches, never a model's words. `undefined` for a row that called no tool.
+ */
+function storedStepPlaceholder(parts: readonly HydratedUIMessagePart[]): string | undefined {
+  const calls = parts.filter((part) => typeof part.toolCallId === 'string' && part.type.startsWith('tool-'));
+  if (calls.length === 0) return undefined;
+  const names = calls
+    .map((part) => (typeof part.toolName === 'string' ? part.toolName : ''))
+    .filter((name) => name.length > 0)
+    .join(', ');
+  return names ? `(called ${names})` : '(tool call)';
+}
+
+/**
+ * objectstack#39283 — the answer a stored assistant row folds into: the
+ * message its turn's earlier rows made, while that answer is still open.
+ */
+interface OpenAnswer {
+  message: HydratedUIMessage;
+  turnId: string;
+  /** The first folded row's placeholder, kept only while the answer has no other text. */
+  placeholder?: HydratedUIMessagePart;
+}
+
 export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessage[] {
   if (!rows) return [];
   const out: HydratedUIMessage[] = [];
   // Index assistant tool-call parts by id so a later `tool`-role result row can
   // merge its output onto the matching call (see mergeToolResultsInto).
   const toolPartByCallId = new Map<string, HydratedUIMessagePart>();
+  // objectstack#39283 — the conversation store writes one assistant row per
+  // step of an answer (each round of tool calls, then the answer itself), all
+  // stamped with the turn's `turnId`; the live stream gives that answer as ONE
+  // assistant message, and a reloaded answer has the same shape. So
+  // consecutive assistant rows of one turn fold into one message: each row's
+  // parts in order (the tool parts, then the body), carrying the first row's
+  // id. `tool` rows between them merge their results by reference and do not
+  // break the run. A row that called no tool is the answer that ends the run:
+  // a later row of the same turn (a resumed turn's continuation) starts a new
+  // message. A row with no `turnId` folds into nothing.
+  let open: OpenAnswer | undefined;
   rows.forEach((row, idx) => {
     const role = row.role as HydratedUIMessage['role'] | 'tool';
     if (role === 'tool') {
@@ -670,14 +709,50 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
     if (role === 'assistant' && row.turnEnd && typeof row.turnEnd === 'object') {
       parts.push(...storedAnswerParts('', { turnEnd: row.turnEnd }));
     }
-    out.push({
-      id: row.id ?? `msg-${idx}`,
-      role,
-      parts,
-      ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
-    });
+    const turnId = typeof row.turnId === 'string' && row.turnId.length > 0 ? row.turnId : undefined;
+    const placeholder = role === 'assistant' ? storedStepPlaceholder(parts) : undefined;
+    if (role === 'assistant' && open && turnId === open.turnId) {
+      foldIntoAnswer(open, parts, placeholder);
+    } else {
+      const message: HydratedUIMessage = {
+        id: row.id ?? `msg-${idx}`,
+        role,
+        parts,
+        ...(row.turnId !== undefined ? { turnId: row.turnId } : {}),
+      };
+      out.push(message);
+      open = role === 'assistant' && turnId ? { message, turnId } : undefined;
+      if (open && placeholder) {
+        const text = parts.find((part) => part.type === 'text' && part.text === placeholder);
+        if (text && parts.every((part) => part.type !== 'text' || part === text)) open.placeholder = text;
+      }
+    }
+    // A row that called no tool is its answer's end: the next row starts a new message.
+    if (open && placeholder === undefined) open = undefined;
   });
   return out;
+}
+
+/**
+ * objectstack#39283 — fold one more stored row of a turn into its open answer.
+ * The store's step placeholder is no text of the answer (the live stream has
+ * none), so it is left out, and the first folded one is dropped once the
+ * answer holds any other text; an answer that holds no text but placeholders
+ * keeps the first, which the chat draws as its quiet activity note.
+ */
+function foldIntoAnswer(
+  open: OpenAnswer,
+  parts: HydratedUIMessagePart[],
+  placeholder: string | undefined,
+): void {
+  const kept = parts.filter(
+    (part) => !(placeholder !== undefined && part.type === 'text' && part.text === placeholder),
+  );
+  if (open.placeholder && kept.some((part) => part.type === 'text')) {
+    open.message.parts = open.message.parts.filter((part) => part !== open.placeholder);
+    open.placeholder = undefined;
+  }
+  open.message.parts.push(...kept);
 }
 
 /**
