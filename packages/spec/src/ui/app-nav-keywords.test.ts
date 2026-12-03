@@ -195,8 +195,13 @@ describe('translation bundle nav node `keywords` (#39052)', () => {
     expect(r.success, messagesOf(r)).toBe(true);
   });
 
-  it('CONTROL — the node still owes its `label`', () => {
+  it('a node may carry only `keywords`, keeping its source label (#39146)', () => {
     const r = TranslationDataSchema.safeParse(bundleEntry({ keywords: ['岗位持有人'] }));
+    expect(r.success, messagesOf(r)).toBe(true);
+  });
+
+  it('CONTROL — a node with neither `label` nor `keywords` is refused (#39146)', () => {
+    const r = TranslationDataSchema.safeParse(bundleEntry({}));
     expect(r.success).toBe(false);
   });
 

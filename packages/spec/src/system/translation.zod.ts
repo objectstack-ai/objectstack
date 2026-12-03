@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 import { retiredKey } from '../shared/retired-key';
 import { strictObject } from '../shared/strict-object';
+import { requiredOneOf } from '../shared/refinement-projection';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { OverrideDeclarationFields } from '../kernel/override-declaration.zod';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
@@ -1353,7 +1354,22 @@ const appTranslationDataShape = () => ({
         aliases: 'keywords', synonyms: 'keywords', searchterms: 'keywords', searchkeywords: 'keywords',
       },
     }, {
-      label: z.string().describe('Translated navigation group label'),
+      /**
+       * Translated label of the entry. Optional when `keywords` is present
+       * (#39146): a bundle may give an entry this locale's search words
+       * without restating its label, and the entry then keeps the label the
+       * locale chain finds next — another locale's, else the source label
+       * (`translateApp` walks the chain per key). A label pinned only to
+       * carry keywords would go stale when the source label changes. A node
+       * with neither key says nothing and is refused (the refine below). A
+       * missing label is still owed where coverage counts one: `os i18n
+       * check` and the lint label walk read `...navigation.<id>.label` and
+       * find nothing.
+       */
+      label: z.string().optional().describe(
+        'Translated navigation group label. Optional only when the node carries keywords: the entry then keeps '
+        + 'the label the locale chain finds next, else its source label.',
+      ),
       /**
        * This locale's search aliases for the entry (#39052) — the per-locale
        * half of the nav item's `keywords`, keyed by the same entry id as
@@ -1388,6 +1404,11 @@ const appTranslationDataShape = () => ({
           + 'characters; at most 20. They add to the entry\'s own keywords, never replace them; the command '
           + 'palette matches both.',
         ),
+    }).refine(requiredOneOf(['label', 'keywords']), {
+      error: () => 'a navigation translation needs a `label`, `keywords`, or both — a node with neither translates '
+        + 'nothing. Give the entry its translated label, or only this locale\'s search keywords to keep the source '
+        + 'label; otherwise delete the node.',
+      path: ['label'],
     })).optional().describe('Navigation group translations keyed by group ID'),
   })).optional().describe('App translations keyed by app name'),
 
