@@ -31,8 +31,10 @@ import {
   formatRecordWriteFile,
   formatRecordWriteValue,
   recordWriteFileChange,
+  recordWriteOutcomeOf,
   writtenRecordOf,
   type RecordWriteFile,
+  type RecordWriteOutcome,
 } from './toolRecordWrite';
 
 /**
@@ -189,6 +191,20 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
   // three buttons; the generic Approve / Deny strip, its decision line and
   // the raw payload stay out of the way.
   const isRecordWriteCard = Boolean(tool.recordWrite);
+  // The record-write card's decision, read once: its body line and its header
+  // badge both say this, so the two can never disagree.
+  const recordWriteOutcome = isRecordWriteCard ? recordWriteOutcomeOf(decision) : undefined;
+  // Each outcome as a badge: the AI-SDK state whose icon fits it, and the word
+  // the body uses for it. Absent outcome → the badge follows the part's state.
+  const recordWriteBadge: Record<RecordWriteOutcome, { state: keyof ToolStatusLabels; label?: string }> = {
+    submitting: { state: 'input-available', label: recordWriteSubmittingLabel },
+    written: { state: 'output-available', label: recordWriteWrittenLabel },
+    cancelled: { state: 'output-denied', label: recordWriteCancelledLabel },
+    held: { state: 'approval-requested', label: heldForApprovalLabel },
+    expired: { state: 'output-denied', label: expiredLabel },
+    error: { state: 'output-error', label: toolStatusLabels['output-error'] },
+  };
+  const badge = recordWriteOutcome ? recordWriteBadge[recordWriteOutcome] : undefined;
   const hidePendingPayload =
     state === 'approval-requested' && Boolean(tool.pendingActionId);
   // objectui#7254 / cloud#1658 — `humanizeToolName`'s translator seam has
@@ -237,9 +253,9 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
     >
       <ToolHeader
         type={partType}
-        state={state}
+        state={badge?.state ?? state}
         title={titleNode}
-        statusLabels={toolStatusLabels}
+        statusLabels={badge ? { ...toolStatusLabels, [badge.state]: badge.label } : toolStatusLabels}
       />
       <ToolContent>
         {showPayload && tool.args !== undefined ? (
@@ -526,7 +542,7 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                   .join(', ')}
               </p>
             ) : null}
-            {decision ? (
+            {decision && recordWriteOutcome ? (
               <p
                 data-testid="record-write-decision"
                 data-state={decision.state}
@@ -541,34 +557,34 @@ export const renderToolDetail = (tool: ChatbotEnhancedToolInvocation, ctx: ToolD
                         : 'text-muted-foreground')
                 }
               >
-                {decision.state === 'error' ? (
+                {recordWriteOutcome === 'error' ? (
                   <>
                     <XCircle className="size-3.5" />
                     {decision.message}
                   </>
-                ) : decision.state === 'held' ? (
+                ) : recordWriteOutcome === 'held' ? (
                   <>
                     <Hourglass className="size-3.5" />
                     {heldForApprovalLabel}
                   </>
-                ) : decision.state === 'expired' ? (
+                ) : recordWriteOutcome === 'expired' ? (
                   <>
                     <Clock className="size-3.5" />
                     {`${expiredLabel} · ${expiredDetailLabel}`}
                   </>
-                ) : decision.state === 'pending' ? (
+                ) : recordWriteOutcome === 'submitting' ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />
                     {recordWriteSubmittingLabel}
                   </>
-                ) : decision.decision === 'rejected' ? (
+                ) : recordWriteOutcome === 'cancelled' ? (
                   recordWriteCancelledLabel
                 ) : (
                   <>
                     <CheckCircle2 className="size-3.5" />
                     {recordWriteWrittenLabel}
                     {(() => {
-                      const written = writtenRecordOf(decision.result);
+                      const written = writtenRecordOf(decision.state === 'success' ? decision.result : undefined);
                       return written && onOpenRecord ? (
                         <button
                           type="button"
