@@ -2,8 +2,8 @@
   "number": 39171,
   "kind": "issue",
   "title": "Phone comments thread page: the header shows the record name and opens the record; list comments helpers deduped",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,23 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
-    "os-support-ai"
+    "os-bill"
   ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-02T20:10:35Z",
-  "updated_at": "2026-12-02T20:22:21Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:07:15Z",
+  "closed_at": "2026-12-02T23:43:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39171",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhdHJJKEk4qyMAEUoz\n\n立卡门类别：③ 专题子卡的后续（#39086 / PR #39170 交回时，座位裁定「照现状上线，§9 页头记录名另立 p3 卡」，席位消息 2026-12-02T20:09Z）。Source: #39086\nPart of #39077 · follow-up of #39086 (U4)\n定级：area:ux · Feature · priority:p3 (seat ruling on hand-back) · reach: phone list page, a thread opened from the view's comments page · evidence: read (PR #39170 os-dev report, #39086 comment 7357227732)\n\n## 维护者速读\n\n- 手机列表页的评论页，点进某一串评论后，页头只写「Thread」。设计稿（#39077 §9）要求页头显示这条记录的名称，点一下打开记录。\n- 现在第一层每张卡片上的记录名都能点开记录，所以不影响使用；本卡补齐页头，顺带把两份重复的小工具合成一份。\n\n## Scope and acceptance\n\n- **1 — header title.** `CommentsPage` (`ui/packages/plugin-detail/src/comments/CommentsPage.tsx`, published `@object-ui/plugin-detail`) draws a fixed back label and title in its header and takes no title or press prop. Add one optional prop, a header title the host supplies with an optional press handler, and pass the record's name and an open-record press from the list page's thread level (`ui/packages/app-shell/src/views/objectViewCommentsPage.tsx`). The record page's own phone comments page keeps today's header (it passes nothing).\n  - Acceptance (phone viewport): on the list page's comments page, a thread's header reads the record's name; tapping it opens the record page; Back from the record returns to the thread. The record page's phone comments header is unchanged. A component test pins both hosts.\n- **2 — helper dedupe.** The mention roster (`useMentionRoster`) and the record-discussion mount in `objectViewCommentsPage.tsx` mirror the private helpers in `objectViewCommentsColumn.tsx`. Fold both into one shared private module under `ui/packages/app-shell/src/views/`. No behaviour change: the desktop column's and the phone page's tests stay green unchanged.\n- Size: S (about 40 lines for item 1, plus a small move for item 2).\n- Clause-②: yes (widening) — one new optional prop on a published package's component. No locale key: the record name is data.\n- Metadata-protocol: none\n- Card thread: yes — per pm-dispatch `dispatch-runbook.md` 卡线程 (Clause-② yes).\n- Likely files: `CommentsPage.tsx` and its test, `objectViewCommentsPage.tsx`, `objectViewCommentsColumn.tsx`, a new shared helper module beside them, the changeset.\n\nDedupe: `CommentsPage title`, `phone comments header record name`, `useMentionRoster` (open issues) → none."

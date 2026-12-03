@@ -1,0 +1,37 @@
+{
+  "number": 39181,
+  "kind": "issue",
+  "title": "ADR-0035/ADR-0050 wording after the form `subforms` retirement (#38140): ObjectView forwarding note, \"kept\" not \"not touched\", the layer-table row",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "chore",
+    "domain:skills",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-02T22:06:20Z",
+  "updated_at": "2026-12-02T23:22:04Z",
+  "closed_at": "2026-12-02T23:21:18Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39181",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZEr4GH7Lm6aJcpZW5\n\nCarries items P1–P3 of #39067; #39067 keeps items N1–N4 (spec prose, the step-18 entry, the prescription text and the shared fixture). Split by the zone forms-38140 of seat `repo:objectstack@os-bill` because an implementation card's file surface does not carry `docs/adr/**` (`execution-duties.md` 〈派发〉): these three are ADR edits, land as Tier H, and build at the contract-review tier, so they go in a PR of their own.\n\nFiling gate: ② the three nits come from the contract-tier L2 record 7338015170 on #38140 PR 2 (#39071, merged), accepted there as deviations and added to #39067 by its carrier seat (comment 7338105984). This card moves them, it does not re-grade them. Source: fleet.\nDedupe: `ADR-0035 subforms wording`, `ObjectView form.subforms forwards` → only #39067 (the parent of this split).\n\n## What to change (verbatim from 7338105984)\n\n- P1: ADR-0035's wiring note should say that ObjectView still forwards its own node's `form.subforms`.\n- P2: where both ADRs say the block prop is \"not touched\", say \"kept\", because its declaration moved into the overlay.\n- P3: the ADR-0035 table row stays with a correcting note under it, where the card's option table said to drop it. Decide in the PR whether to drop the row now. Either way, the row and its note must not contradict each other.\n\n## Where (read at origin/main 83c0b6b5; re-check before editing)\n\n- `grep -n \"Form view \\`subforms\\`\" docs/adr/0035-config-driven-master-detail.md` → the layer-table row (line 54 at that commit); the correcting note follows it (from line 62).\n- `grep -nE \"not touched|untouched\" docs/adr/0035-config-driven-master-detail.md docs/adr/0050-form-layout-vs-presentation.md` → the P2 sites (0 hits with this exact grep at 83c0b6b5 — the phrasing may differ; the dev reads both ADRs' #38140 notes in full; control: `grep -c \"subforms\" docs/adr/0035-config-driven-master-detail.md` is non-zero).\n- P1 claim to verify, not assume: that ObjectView still forwards its node's `form.subforms` (`grep -rn \"subforms\" ui/packages/plugin-view ui/packages/app-shell/src --include=*.tsx | grep -v test`).\n\n## Done when\n\n- One PR touching only `docs/adr/0035-config-driven-master-detail.md` and `docs/adr/0050-form-layout-vs-presentation.md` (plus whatever ADR index line the ADR gates ask for). Prose only, `Clause-②: no`, `Metadata-protocol: none`.\n- P3: the PR body says whether the row was dropped or kept, and why; the row and its note agree.\n- Lands as Tier H (governed `docs/adr/**`), after the contract-tier L2.\n\nGrading: area:ux · chore · p2 (inherited from #39067's items) · reach: readers of ADR-0035/0050 who would take the retired form-view layer as current."
+}

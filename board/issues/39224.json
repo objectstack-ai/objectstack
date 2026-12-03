@@ -1,0 +1,31 @@
+{
+  "number": 39224,
+  "kind": "issue",
+  "title": "Perf: the first authenticated write after boot reads permission-set files from disk on the request path (FilesystemLoader cold misses in namesake/baseline resolution)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T01:00:32Z",
+  "updated_at": "2026-12-03T01:09:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39224",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed, option D of analysis 7361680320 on #39065, which ruling 7363773549 names \"its own low-priority performance card … which blocks nothing\". Source: fleet. Class: observation (no contract broken).\n\n## 维护者速读\n\n- 现象：进程启动后的第一次登录用户写入，会在权限解析中途去磁盘查找权限集文件（找不到的名字每个扩展名查一次），拖慢首个请求。\n- 影响：只是首个请求的延迟；不影响正确性，不阻塞任何卡。\n- 要你做的：无。\n\n## What (measured by os-dev report 7361376821 on #39065, `origin/main` 9a13387d)\n\nOn the first request, `resolvePermissionSetsForContextUnmemoized` → `reportUngrantedNamesakeSets` → the catalog's `resolveReference` for the namesake and baseline names (`everyone`, `org_member`, the position name) → `MetadataManager.loaderSlotsNamed` → `FilesystemLoader.load` misses the loader's caches and waits on `fs.access` per resolvable extension. Pre-warming those three lookups removed the I/O from the request path (12/12 rounds).\n\n## Acceptance\n\n- A cold first authenticated write does no filesystem I/O inside permission resolution for names already known to be absent (warm at boot, single-flight, or cache negative lookups), with a test that counts loader I/O on the first request.\n- No change to which permission sets resolve.\n\nDedupe: `FilesystemLoader cold`, `reportUngrantedNamesakeSets`, `first request latency` — open issues: only #39065 (the source) and the triage seat post #6015; 0 duplicates."
+}

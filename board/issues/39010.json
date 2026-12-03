@@ -2,8 +2,8 @@
   "number": 39010,
   "kind": "issue",
   "title": "pm rule (os-dev): a change that touches what an AI client does is checked live before its PR is ready — through the local MCP door, on the container's subscription login, at the cheapest config that measures it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-02T00:03:57Z",
-  "updated_at": "2026-12-02T01:06:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:54:10Z",
+  "closed_at": "2026-12-03T00:53:03Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39010",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiling gate: ③ a pm-rule change the maintainer named · Source: maintainer. In the verification seat's session on 2026-12-02, after the seat reported that the 2026-12-01 defects had passed their own unit tests, the maintainer wrote verbatim: 「让开发测试ai的时候，也应该考虑在节约 token的前提下测试，能用本地 mcp 测试的尽量用 mcp方式，使用套餐token」. Before the rule text lands in a skill, its PR must quote that sentence. The maintainer confirms on the PR whether it is standing (filing-gate: a standing rule needs his word that it is long-lived).\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01; GA focus #38907)\n\nGrading: area:fleet · domain:devx · Task · p1.\n\n## Why\n\nSeveral dev cards closed with a live-model gap stated, for example \"agent half NOT MEASURED: this container has no agent loop and no model key\" (#38445 / #38352). Seat containers do have a Claude Code subscription login: every verification runner on 2026-12-01 ran `claude -p` on `oauth_token`, `API-billed: no`. The scenario runner already drives a live model through a locally booted app's `/mcp` (ask mode, `packages/qa/scenarios/src/runner/driver.ts` `ask()`). So the gap is a missing habit and rule, not a missing capability. On 2026-12-01 it let these through to release:\n- the manual-search fallback's agent half (#38830: 3 of 9);\n- the question card's live trigger (#37874: the agent never calls `ask_which` unprompted);\n- the `dq_booking_total` regression from #37919's phrase rule (#38953).\n\n## The rule to write\n\nThe target is `.claude/agents/os-dev.md` and `references/dev-traps.md` (or `execution-duties.md`). The PR words the rule and the maintainer rules it.\n\n1. **Scope.** A PR that changes what an AI client sees or does needs one live check before it is marked ready. That covers:\n   - MCP tool descriptions, results or `nextStep` notes;\n   - the published skills' text;\n   - ask or dataset behaviour;\n   - doc tools;\n   - anything a card's acceptance phrases as \"the agent will …\".\n2. **How.**\n   - Boot the app the change concerns locally from the PR branch.\n   - Run `claude -p` against its `/mcp`, with the MCP config in a 0600 file, `--strict-mcp-config` and the app tools only. Use the scenario runner's ask mode where a card fits, or a one-off driver shaped like `driver.ts ask()`.\n   - Run on the container's subscription login. Unset `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`; never use an API-billed key.\n3. **Token economy (the maintainer's 「节约 token」).**\n   - Default to `--model haiku --effort medium`.\n   - Run only the questions or cases the change touches, with a before/after pair: base branch vs PR branch.\n   - Use 1 repetition. Go to 3 only when the PR claims a rate.\n   - Keep `--max-turns` at the runner's default.\n   - State the nominal cost in the PR body.\n   - A check expected to cost more than about $2 nominal asks the seat first.\n4. **Report.** The PR body carries a \"Live check\" section:\n   - the command;\n   - the model and effort;\n   - the questions;\n   - before/after outcomes;\n   - nominal cost.\n   \"NOT MEASURED\" is acceptable only where the behaviour lives outside this repo (the cloud AI service, e.g. `ask_which` triggering) or needs credentials the container lacks. In that case the PR names the seat or person who will measure it.\n5. **Where it does not reach.** The cloud AI service and hosted-only paths stay with the release smoke (verification seat, or the maintainer by hand as on #37874).\n\n## Reader\n\nThe fleet seat that maintains `os-dev.md` / pm-dispatch references, as a skill PR quoting the maintainer. The verification seat can supply a ready-to-copy local-MCP driver snippet from today's runners (#38830 and #38946 used exactly this shape).\n\n## Dedupe\n\n- Searched `os-dev live model MCP subscription`: none.\n- Searched `\"NOT MEASURED\" agent half`: the hits are records, not rules.\n- Read `os-dev.md` and `dev-traps.md`: neither says how to run a live model check."

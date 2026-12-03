@@ -1,0 +1,37 @@
+{
+  "number": 39200,
+  "kind": "issue",
+  "title": "spec: `.describe()` text in packages/spec still names the retired \"Studio\" instead of App Studio",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:spec",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T23:20:57Z",
+  "updated_at": "2026-12-03T02:04:34Z",
+  "closed_at": "2026-12-03T02:02:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39200",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQVVFKDKH894psuGy\n\nFiling gate: ① product defect with named locations. Source: fleet (L1 follow-up of PR #39192 for #38494; #38494's scope note 7251575410 folded these strings into that card, which the PR closes).\nGrading: area:ux · Bug · p2 (same rule as #38494 and #38340: an interface naming the retired \"Studio\" is a UX miss, and the UX rule has no p3) · reach: the published `@objectstack/spec` schema descriptions, which ship in `src/**/*.zod.ts` and feed the generated JSON schema and reference docs every metadata author and AI reads · evidence: read at origin/main 53ca7319 by the L1 review of PR #39192.\nDedupe: \"Studio describe spec\" → 1016 hits (21 open), \"App Studio spec describe\" → 795 (19 open), \"retired Studio name\" → 701 (22 open); none covers spec prose (#36910 covers docs, skills and the checklist; #38494 covers the platform-objects translations).\nWho acts: seat repo:objectstack@os-bill, zone ux-1202 (area:ux p1/p2 intake).\n\n## 维护者速读\n\n- 问题：应用搭建改名为 App Studio 后，spec 包里的字段说明文字（会生成到 JSON schema 和参考文档）还有约 49 行写旧名「Studio」。\n- 本卡：把指界面名的「Studio」改为 App Studio，标识符和 `/studio` 地址不动。\n- 要你做的：无。\n\n## Readings (origin/main 53ca7319)\n\n- `packages/spec/src/**/*.zod.ts`: 49 non-comment lines in 15 files carry a bare \"Studio\" (17 in `api/protocol.zod.ts`).\n- Seven are single-line `.describe('…Studio…')`: `api/protocol.zod.ts:229`, `:231`, `:232`; `marketplace/package.zod.ts:213`; `studio/flow-builder.zod.ts:308`; `system/email-template.zod.ts:139`; `ui/view.zod.ts:6973`. The rest are multi-line describe prose.\n- Re-check: `grep -rnP '(?<!App )\\bStudio\\b' packages/spec/src --include='*.zod.ts' | grep -v '^\\S*:\\s*//' | wc -l`\n\nGoverning text: ADR-0084's 2026-11-26 amendment, decision 2 (\"Its name is App Studio, and 应用搭建 in a Chinese interface\").\n\n## Ask\n\n1. Where \"Studio\" names the authoring surface in describe text, write App Studio. Keep identifiers, type names, file paths and `/studio` addresses. Where a line does not name the surface (for example a type name in prose), leave it and list it in the PR body.\n2. `pnpm --filter @objectstack/spec gen:schema && gen:docs`, and a patch changeset for `@objectstack/spec`.\n\n## Done when\n\n- No `.describe()` text in `packages/spec/src` names the surface as a bare \"Studio\"; each line left as is is listed with its reason in the PR body.\n\nSize: S–M\nRelated: #38494, PR #39192, #36910."
+}

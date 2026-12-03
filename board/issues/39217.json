@@ -1,0 +1,31 @@
+{
+  "number": 39217,
+  "kind": "issue",
+  "title": "Data skill: security.md still teaches the creator floor for public_read_write delete; rewrite to \"delete follows the owner\" once PR #39216 lands (ruling C on #38517)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:skills",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T00:21:41Z",
+  "updated_at": "2026-12-03T01:09:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39217",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed, PR (2) of ruling 7288570890 on #38517 (\"the skills follow-up rewriting `skills/objectstack-data/rules/security.md`\"), and the `Skills-docs: follow-up owed` line of PR #39216. Source: fleet.\n\n## 维护者速读\n\n- 问题：PR #39216 落地后，公开读写对象的删除改为跟着记录负责人走；数据技能里仍写着「只有创建人能删、Modify All 也不放宽」，会教错 AI。\n- 修法：按裁决 C 改写这几行，并把技能 token 棘轮行按删掉的量降下来。\n- 要你做的：无。\n\n## What to rewrite (read on `origin/main` 53ca7319; re-read on the merged tree)\n\nNote 7349345438 on #38517 lists what this card owns in `skills/objectstack-data/rules/security.md` (lines ~29-32):\n- the Three axes gloss warning (`bypass sharing; ⚠️ not a public_read_write delete`);\n- the \"On `public_read_write` neither does (403, Modify All included)\" sentence of the `allowDelete` bullet;\n- the cascade sentence after it, and the `controlled_by_parent` case: \"an authored `delete` row policy does, on any object\" is too wide for a `controlled_by_parent` detail deleted directly, which also needs edit on its master (`security-plugin-cbp-write-gate.ts:1192`; L2 should-fix on PR #39140);\n- the ratchet row in `scripts/check-skills-token-ratchet.mjs`, which should come down by what the rewrite deletes.\n\nNew rule to teach (ruling C, as built in PR #39216, subject to the maintainer's answers on the two open cells listed in that PR body): on a declared `public_read_write` object with an owner column, delete follows the owner, a manager above the owner, or a Modify All holder; a creator who no longer owns the row cannot delete; edit is unchanged.\n\n## Acceptance\n\n- The lines above state the C rule; no line teaches the creator floor for delete on `public_read_write`.\n- Net token change ≤ 0 against the ratchet row.\n\nBlocked-by: #39216"
+}

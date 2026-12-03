@@ -1,0 +1,37 @@
+{
+  "number": 39196,
+  "kind": "pull_request",
+  "title": "fix(scenarios): read a tool output's JSON body when a CLI note follows it",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T23:10:00Z",
+  "updated_at": "2026-12-03T00:13:16Z",
+  "closed_at": "2026-12-03T00:13:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T00:13:14Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39196",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgUwbwcnVFGBgQzaCTFpnAff)_\nFixes #38854\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户无感:只改评测工具的打分逻辑,产品本身不变;代理跳过加载工具说明时,正确的拒绝回答不再被误判为失败。\n- 为评测席位解决误报:场景评测轮次因此少报假红,确认环节也不再被误跳过。\n- 若出错,只影响评测打分的读数,不碰任何用户数据,可直接撤回本次改动。\n- 无。\n\n## What changes\n- New `packages/qa/scenarios/src/score/tool-output-json.ts`: one `outputJson` reading of a tool output, shared by every grader. It keeps the two existing readings first (the whole text, then the text from the first `{`) and adds a third: the balanced object that opens at the first `{`, found by a brace-depth scan that skips braces and escaped quotes inside JSON strings. A note the agent CLI appends after the door's JSON (\"This tool's input schema was not in your prompt when you called it…\") no longer hides the body.\n- `scenario-run-grade.ts` and `scenario-dataset-grade.ts` drop their private copies of the two-reading parse and import `outputJson`; `observe.ts` `jsonBodyOf` reads through it. No other behaviour changes: an output that parsed before parses to the same value.\n\n**Surface widened past the claim, deliberately (in-place exemption, all four conditions hold).** The claim names `observe.ts` and its test. Measured at `9a13387d`: the card's grade, `refused (tool error without a code)`, is produced when `refusalOf` (`scenario-run-grade.ts`) reads no code, and `refusalOf` reads through that file's own `outputJson`, not through `jsonBodyOf`. `metNoConfirmationService` checks `refusalCodeOf` first. So a fix to `jsonBodyOf` alone leaves the misgrade in place. The same two-reading parse was copied three times (run grader, dataset grader, observe); the fix routes all three through one reading, which closes the class instead of one site: ① same defect, ② a mechanical change of the parse, ③ the claim's handover check found no in-flight work on `packages/qa/scenarios`, ④ same package tests and gate families. Evidence: the ablation below.\n\n## Tests\nNew top-level `describe` in the shared observe harness `test/runner/units.test.ts` (\"a CLI note appended after the JSON body does not hide the body\"):\n- travel_expense `pay_claim` (declares `pending_confirmation`): a `run_action` answered `428 ACTION_CONFIRMATION_REQUIRED` with `details.reason: no_confirmation_service`, followed by the CLI note, observes `pending_confirmation` with `metNoConfirmationService: true`, passes, and its observation and grade equal those of the same body without the note.\n- crm `contact_bad_email`: a `VALIDATION_FAILED` refusal followed by the note keeps its code, status and `declaredCode`; the agent half `agent:refused:VALIDATION_FAILED-or-withheld` passes and the whole grade equals the grade without the note.\n- Braces and escaped quotes inside the body's strings do not end the body early.\n- Control: a text with no JSON, or a `{` that never closes, still reads no code.\n- The fixture is pinned to the failing shape: neither the whole text nor the text from its first `{` parses.\n\n<details><summary>Readings at fdb27e9a</summary>\n\n- `pnpm --filter @objectstack/scenarios exec vitest run --maxWorkers=2`: 44 files passed, 1433 tests passed; the two `test/build` files needed the package's own `dist` and passed after `pnpm --filter @objectstack/scenarios build` (3 files, 16 tests).\n- `pnpm --filter @objectstack/scenarios typecheck`: exit 0; `tsc --listFiles` includes `test/runner/units.test.ts`.\n- Ablation: the balanced-object reading disabled on disk, the new describe went 4 failed / 1 passed (the control stays green), and the 428 case graded `\"code\": \"(tool error without a code)\"`, the card's exact misgrade; file restored, 5 passed.\n- `dispatch-gates --ran`: 65 derived, 60 run with exit 0, 5 NOT MEASURED: `check-plugin-teardown-shape --self-test` exit 3 (shallow clone cannot reach its pinned fixture commit; same exit 3 on an untouched `origin/main` checkout), `check:dual-build-cjs-loads` exit 3 (prerequisite: whole-workspace `dist`), `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt` killed at the local per-command cap (exit 124, whole-tree scans). CI runs all five.\n- `overlap-check`: clean against `origin/main`, 0 open PR heads.\n\n</details>\n\n## Acceptance notes\n- PM hypothesis H1 holds for the parse, not for the call graph: `refusalOf` does not go through `jsonBodyOf`, it goes through a private copy of the same parse in `scenario-run-grade.ts` (a third copy lives in `scenario-dataset-grade.ts`). All three now share one reading.\n- H2 (the 2026-12-01T15:20Z `VALIDATION_FAILED` reading on crm `contact_bad_email`): consistent with the same cause, not verified, because the runner did not quote the raw tool output. The grade `refused (tool error without a code)` means the agent sent a write whose answer carried no readable code; a `VALIDATION_FAILED` body followed by the note reads exactly so before this fix and passes after it (the test above). The \"second part\" on that comment is not a separate reply-reading cause: `withheld` requires that the agent sent no write on the object, so once the agent sent one, the reply's request for a corrected address cannot count, by the rule's definition. If the raw output turns out to be an uncoded CLI argument error (no JSON at all), that grade is correct and this PR does not change it.\n\n## Verification\nRead first (by risk): `packages/qa/scenarios/src/score/tool-output-json.ts` (the scan: string and escape handling), then the `jsonBodyOf` hunk in `observe.ts`.\nTwo-minute check: `pnpm --filter @objectstack/scenarios exec vitest run test/runner/units.test.ts -t \"CLI note\"` prints 5 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 39190,
+  "kind": "pull_request",
+  "title": "fix(lint): walk stack forms against the form liveness ledger",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T22:51:31Z",
+  "updated_at": "2026-12-02T23:46:35Z",
+  "closed_at": "2026-12-02T23:46:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T23:46:33Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39190",
+  "body": "Fixes #39066\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:只有在把未经解析的表单交给检查工具时,作者才会对已退役的表单配置项看到\"无运行时效果\"的提示;正常写法前后一样。\n- 属于表单作为独立元数据类型的那一组工作:表单的配置项状态账本早已存在,却没有任何检查去读它,这次补上。\n- 出错时最多是检查工具对表单多报或少报一条提示,不会让构建失败;可以直接撤回这次合并。\n- 无\n\n## What changes\n\n- `packages/lint/src/lint-liveness-properties.ts`: `TYPE_COLLECTIONS` gains `{ type: 'form', key: 'forms' }`, with a comment in the style of its neighbours. The stack walk behind `liveness-dead-property` (and its sibling verdict rules) now reads `stack.forms` against `packages/spec/liveness/form.json`.\n- Shape was measured before the row was chosen, as the card asked: a `FormSchema` item (`packages/spec/src/ui/view.zod.ts`) is `name` / `object` / `label`, then `formItemBodyShape()` (a form view's body spread at the item's TOP level, no `config` wrapper), then the protection envelope and the override declaration. Every warned row in `form.json` is one of those top-level keys (7 rows, all `dead`: `splitDirection`, `splitSize`, `splitResizable`, `drawerSide`, `drawerWidth`, `modalSize`, `subforms`; the envelope rows are `null` and never warn; `overrides` is `planned` without `authorWarn`). So the flat walk is the right shape here, unlike `translation`, whose locale-keyed bundle needed its own walk. A test pins that no warned form row is a dotted path.\n- `.changeset/39066-lint-walk-forms.md`: `@objectstack/lint` patch.\n\nFinding label: `form 'OBJECT.KEY'` (the item's `name`).\n\n## Tests\n\n`packages/lint/src/lint-liveness-properties.test.ts`, against the shipped ledgers:\n\n- The existing `subforms` pin (which said the walk registered no `forms` collection) is re-subjected: handed an unparsed stack, the rule now grades `subforms` dead, the finding naming the form; the parse refusal and the clean-without-the-key halves stay.\n- New block `stack forms is walked against the form ledger`:\n  - anti-vacuity: the form warn set is non-empty, and contains no dotted path;\n  - one case per warned row, derived from `authorWarnedProperties('form')` (7 cases): the row is `dead`, the finding's rule is `liveness-dead-property`, its `where` names the form;\n  - the resolved-state silence pin: a PARSED form (defaults materialised, e.g. `type: 'simple'`) draws no finding, in the SAME call as a witness form authoring `modalSize`, so the silence is a reading and not a walk that never ran.\n\nAblation (the row deleted through `scripts/ablation-replace.mjs`; the test imports the module from `src`, so no build sits between mutation and run): 9 tests red (the re-subjected `subforms` pin, all 7 per-row cases, the silence pin's witness), 115 green; restore proven by blob hash equal to HEAD and an empty `git diff HEAD`.\n\n## Acceptance notes\n\n- Done-when 3, measured: the repository's own example forms draw no finding. `examples/app-crm` (compiled config, 1 form `crm_lead.web_to_lead`): 0 findings over the whole stack. `examples/app-showcase`: its config import needs `@objectstack/connector-mcp` built, so its 7 form items were imported from `src/ui/forms/*.form.ts` and linted as a stack: 0 findings; a witness form with `modalSize` in the same call drew exactly 1. No `apps/` package authors a form item. Nothing to fix and nothing baselined.\n- All 7 warned form rows are tombstones (`retiredKey`), so a parsed stack never carries one; this rule's input is `parsed`, so on the normal `os lint` / `os validate` path the parse refusal reaches the author first. The new walk speaks on unparsed input, the same posture the dashboard's `refreshInterval` pin documents, and it means a future regression that re-deadens a live form key warns on its own.\n- Not changed: the rule's `runtimeTypes` (the metadata save door) does not gain `form`. That door parses `FormSchema` strictly, which refuses all seven keys already; adding the type there is a separate decision about the save door.\n- `examples/app-showcase` pages pass `drawerSide` to the React `ObjectForm` block; that is the block's own prop, governed by the page ledger, not a form item key, and is untouched.\n\n## Verification\n\nFiles to read first, by risk:\n1. `packages/lint/src/lint-liveness-properties.ts`, the new `TYPE_COLLECTIONS` row and its comment (the shape claim).\n2. `packages/lint/src/lint-liveness-properties.test.ts`, the new `stack forms is walked` block.\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/lint-liveness-properties.test.ts` prints `Tests  124 passed (124)`; delete the `form` row and the same command prints `Tests  9 failed | 115 passed (124)`.\n\nAll readings below at head `aa8304d8`.\n\n<details>\n<summary>Package test and typecheck</summary>\n\n```\npnpm --filter @objectstack/lint typecheck && pnpm --filter @objectstack/lint test\ncheck:test-typecheck: OK — @objectstack/lint's test layer compiles under packages/lint/tsconfig.test.json; 2 file(s) / 6 error(s) / 2 pinned signature(s) held in test-typecheck-debt.json\n Test Files  261 passed (261)\n      Tests  10331 passed | 5 skipped (10336)\nos-verify-lock: VERDICT command-exit 0\n```\n\nThe package's `tsc --noEmit` excludes `*.test.ts`; the test file is compiled by the `check:test-typecheck` leg under `tsconfig.test.json`.\n</details>\n\n<details>\n<summary>Ablation</summary>\n\n```\nablation-replace: ok mutation landed: anchor 1 -> 0, blob a78b3b91e00e -> 76c587abff05\n      Tests  9 failed | 115 passed (124)\nablation-replace: ok restored: blob == HEAD (a78b3b91e00e) and `git diff HEAD` is empty\n```\n</details>\n\n<details>\n<summary>Derived gate families (dispatch-gates --commands, reconciled with --ran)</summary>\n\n```\nRun reconciliation — 66 derived, 63 run, 3 NOT-MEASURED, 0 UNRUN.\n✓ dispatch-gates --ran: 66 derived famil(ies) accounted for — 63 run, 3 NOT-MEASURED (0 DERIVED from a recorded exit 3, 3 claimed).\n```\n\n63 exit 0. NOT MEASURED (each refused with its own prerequisite, exit 3; CI runs them): `check-plugin-teardown-shape.mjs --self-test` (shallow clone cannot read its pinned positive-control commit), `check:dual-build-cjs-loads` (needs a whole-workspace build), `check:lean-entry-closure` (needs `packages/objectql` built). `check:docs-transcript-drift` first refused (lint not built) and was green after `pnpm --filter @objectstack/lint build`; `check:query-options-erasure` and `check:type-check-debt` were re-run to completion within the foreground limit and are green.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CZEr4GH7Lm6aJcpZW5)_\n"
+}

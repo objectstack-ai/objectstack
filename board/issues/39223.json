@@ -1,0 +1,33 @@
+{
+  "number": 39223,
+  "kind": "issue",
+  "title": "ADR-0142 D4: amend the claim-race promise to the ruled answers (409 / 404 / 403, exactly one owner) and the queues docs paragraph with it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T01:00:00Z",
+  "updated_at": "2026-12-03T01:46:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39223",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed, ruled term (1) of ruling 7363773549 on #39065 (option B). Source: fleet. Carries item (1) of #39065; #39065 keeps items (3) and (4) (Console sentence, race pin, probe-branch reset).\n\n## 维护者速读\n\n- 问题：ADR-0142 D4 写的是「同时认领，输家一律 409」，实测做不到；你已裁定 B：把承诺写准。\n- 要做的：在 ADR-0142 D4 和 Codes 段加一条带日期的修订注记，写清三种回答（检查时还看得到记录且未被认领的输家得 409；检查晚于认领：读不到记录的得 404、读得到的得 403）和「只有一个负责人」不变量；同步改文档 `queues-and-assignment-rules.mdx:137` 那段，包括私有对象回 404。\n- 要你做的：这是 Tier H（改 `docs/adr/**`），落地前需要审批人批准。\n\n## Ruled terms (verbatim from 7363773549)\n\n\"(1) One Tier H PR: a dated amendment note in ADR-0142 D4 and in its Codes paragraph stating the three answers, who gets which, and the one-owner invariant; the docs paragraph rewritten to match, including that a private object answers 404. (2) Status codes, messages and the ownership gate are unchanged; no spec schema, context field or column is added.\"\n\n## Files (read on `origin/main` 440331f1)\n\n- `docs/adr/0142-ownership-queue-membership-claim-and-assignment-rules.md` (D4 \"One owner\" closing paragraph; Codes paragraph `CONCURRENT_UPDATE` 409 for a lost claim race)\n- `content/docs/automation/queues-and-assignment-rules.mdx:137` (and the code-reader bullet at :166 that says code \"handles `409` as someone else took it\")\n\n## Acceptance\n\n- The ADR carries a dated amendment note citing ruling 7363773549; D4 and Codes agree with it; nothing else in the ADR changes.\n- The docs paragraph states the three answers and that a private object answers 404; the :166 bullet tells code to treat 409, 404 or 403 straight after a claim as \"no longer available, reload\".\n- No code, spec or status-code change.\n\nDownstream: objectstack-ai/hotcrm#2642 unblocks once this note is on `main` (ruled term 5)."
+}

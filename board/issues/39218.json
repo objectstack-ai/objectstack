@@ -1,0 +1,41 @@
+{
+  "number": 39218,
+  "kind": "pull_request",
+  "title": "fix(spec): describe prose names App Studio, not the retired \"Studio\"",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:ai",
+    "protocol:data",
+    "protocol:system",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T00:26:13Z",
+  "updated_at": "2026-12-03T02:02:58Z",
+  "closed_at": "2026-12-03T02:02:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T02:02:55Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39218",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgBBMgYg16HLoPdHue8UgKd8)_\n\nFixes #39200\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：spec 包字段说明（生成到 JSON schema 与参考文档）里指搭建界面的旧名「Studio」改为 App Studio，共 15 个文件 39 行；其中 10 行是解析拒收与未知键提示的句子，1 行是默认元数据路由的说明。\n- 为什么做：ADR-0084 2026-11-26 修订已把这个界面定名为 App Studio；说明文字还写旧名，metadata 作者和 AI 读到的是退役名字。\n- 出错会怎样：只改说明文字，不动任何键、类型名、标识符或 `/studio` 地址；有误直接撤回本 PR。\n- 要你做什么：无，区审核后落地。另有 4 个文件被其他在飞认领占着，留给后续卡（见下）。\n\n## What changes\n\nProse in 15 `packages/spec/src/**/*.zod.ts` files, 39 lines: where \"Studio\" names the authoring surface it now says \"App Studio\" (ADR-0084, 2026-11-26 amendment, decision 2). 28 lines are `.describe()` text. 10 are sentences of parse refusals and unknown-key guidance, so a reader matching refusal text sees new wording: `data/object.zod.ts:4263` (`history`), `stack.zod.ts:906` (the `viewItems` refusal), `studio/plugin.zod.ts:318`, `:361`, `:365`, `:369`, `system/email-template.zod.ts:94`, `:103`, `ui/app.zod.ts:1581`, `ui/view.zod.ts:6894`. Each refusal fires on the same input, at the same path, with the same code. One is the route `description` in `DEFAULT_METADATA_ROUTES` (`api/plugin-rest-api.zod.ts:909`). \"a Studio …\" became \"an App Studio …\" where the article needed it. `gen:schema` and `gen:docs` regenerated `content/docs/references/**` and `packages/spec/docs/references/**`; every generated changed line differs from its old line only by that rename (checked by normalising \"App Studio\" back to \"Studio\" over the generated diff: no line left unpaired). `shared/protection.zod.ts`'s `docsUrl` line is spread into many types, which is why reference pages such as `ai/agent.mdx` and `automation/webhook.mdx` change too.\n\nFiles: `ai/draft-review`, `ai/tool`, `api/plugin-rest-api`, `api/protocol` (17 lines), `automation/io-node-config`, `data/object`, `kernel/metadata-plugin`, `marketplace/package`, `shared/protection`, `stack`, `studio/flow-builder`, `studio/plugin`, `system/email-template`, `ui/app`, `ui/view`.\n\nNo key, type name, identifier, file path or `/studio` address moves. `studioChangesReviewLink`, `studioItemReviewLink`, `defineMetadataForm` and the `studio/` module paths are unchanged. JSDoc and `//` comments are out of this card's scope (describe text only) and are not touched.\n\n## Left for the remainder card (#39220)\n\nThese lines still say \"Studio\". Each sits in a file another in-flight claim holds, or must stay byte-equal to one that does; the zone files the remainder card at ACCEPT.\n\n- `packages/spec/src/system/translation.zod.ts:3009` (held by #39182, #39146)\n- `packages/spec/src/ui/action.zod.ts:766` (held by #39182)\n- `packages/spec/src/ui/component.zod.ts:1932`, `:3217`, `:3266` (held by #39182, #39067)\n- `packages/spec/src/data/field.zod.ts:1804` (held by #39173)\n- `packages/spec/src/ui/page.zod.ts:125`, `:199`: in this card's surface, but left as on main. They are the `element:filter` / `element:form` node prescriptions, and `src/ui/component.test.ts` (\"the node prescription is the tombstones' own tail, byte for byte\") pins them equal to the tombstone tails at `component.zod.ts:3217` and `:3266`. They change together with those, on the remainder card.\n\n## Left as is\n\n- `packages/spec/src/ui/view.zod.ts:6604` and `:6605` (`isPinned` and `sortOrder` guidance, \"per-user Studio state\"): here \"Studio\" does not name the authoring surface. The pin and the reorder are written by the app's object-list view switcher (`ui/packages/app-shell/src/views/objectViewViewCrud.tsx`), which the same file's describe of these keys calls the console's pin toggle. Renamed in 3b917779, restored to the `main` text in the third commit after contract review S1 (comment 7363806679).\n- `packages/spec/src/kernel/plugin.zod.ts:91`: a trailing `//` code comment on an enum value (`'ui', // … (e.g. Console, Studio)`), not describe text; the card's re-check grep counts it only because its filter skips whole-line comments.\n\n## Tests\n\n- `src/automation/io-node-config.test.ts` pins the email-template describe text (\"built-in, declared by an app, or authored in Studio\"); its assertion and comment now read \"App Studio\".\n- `pnpm --filter @objectstack/spec test` at 848562e3: 926 files passed, 29219 tests passed, 2 todo. The first run on the first commit failed 3 tests (the pin above and the two `page.zod.ts` byte-for-byte pins), which led to the second commit.\n- No ablation: prose only, no behaviour to remove.\n\n## Gates\n\nThird commit (S1 + N1: `ui/view.zod.ts` two lines back to main, changeset text): `gen:docs` and `gen:schema` re-run with no change (neither line renders in a generated page); `view.test.ts` and the view-item tests pass; `check:generated` and `check:api-surface` (after a fresh spec build), `check:docs`, `check:authorable-surface`, `check:liveness`, `check-changeset-no-major` and `check-empty-changeset` exit 0. The full record below is from 848562e3.\n\nAt head 848562e3, merge base f1df7a8f: `dispatch-gates.mjs --commands` derives 127 commands; all 127 ran, exit 0 each, codes captured before any pipe. The first pass hit exit 3 (PREREQUISITE NOT MET) on 13 that need a build; they were re-run after `pnpm turbo run build --filter='!@objectstack/docs'`, together with every `@objectstack/spec` check and `check:docs` on the final head. The record is the project file `card-39200/gates-ran-848562e3.txt`. `dispatch-gates.mjs --ran` on it: \"127 derived famil(ies) accounted for — 127 run, 0 NOT-MEASURED\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZjAtnW41W1KVydE8C\n\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZjAtnW41W1KVydE8C -->"
+}

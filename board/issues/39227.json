@@ -1,0 +1,36 @@
+{
+  "number": 39227,
+  "kind": "issue",
+  "title": "plugin-chatbot: a long link in an assistant answer drops below its list bullet and pushes the following text down",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui"
+  ],
+  "assignees": [
+    "baozhoutao"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T01:06:07Z",
+  "updated_at": "2026-12-03T02:23:26Z",
+  "closed_at": "2026-12-03T02:23:26Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39227",
+  "body": "**Edition:** ObjectOS Cloud\n**Version:** 19.0.0-next.3\n\n### What happened / What you expected\n\nAn assistant answer lists its sources as a bulleted list, one link per item followed by a document number. When a link's label is longer than the rest of its line, the bullet sits alone on the first line, the whole link starts on the next line, and the text after it is pushed onto a third line. Short links render fine on the bullet's line.\n\nExpected: the link starts right after the bullet and wraps like ordinary text.\n\n### Cause\n\nWith link safety on, streamdown renders every answer link as a `<button>`. Browsers lay a button out as one unbreakable inline-block whatever its `display` says (`display: inline` does not help), so a link wider than its remaining line moves down as a whole.\n\n### Steps\n\n1. Ask the in-app assistant a question whose answer cites a record with a long title as a Markdown link in a list item: `- [a long title …](/record/obj/id) No. 2025-29`.\n2. View the answer in the chat panel (~420px) or the full-page chat.\n\n### Fix direction\n\nIn `MessageResponse` (`ui/packages/plugin-chatbot/src/elements/message.tsx`), give link buttons `display: contents` so the label flows and wraps inline; color, underline and click handling stay. Trade-off: a keyboard-focused link no longer shows a focus ring.\n"
+}

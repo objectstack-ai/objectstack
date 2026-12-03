@@ -2,8 +2,8 @@
   "number": 39149,
   "kind": "issue",
   "title": "Package upgrades with field changes still fail through the console's install-local door and the tenant-runtime install door (schema-upgrade confirmation family)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:package",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T14:26:40Z",
-  "updated_at": "2026-12-02T15:05:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:04:14Z",
+  "closed_at": "2026-12-03T00:03:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39149",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nFamily card (one card for every door in the family; enumeration pin below). Source: #38958, whose PR #39138 fixes only the marketplace install dialog's control-plane door. Out-of-scope finding reported by the dev in PR #39138 `## Acceptance notes`.\n\n## What fails\n\nA package upgrade whose upgrade plan lists an undeclared suspected rename or a `needs_confirm` / `destructive` type change is refused with `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` until the caller sends the finding set's token back. After #39138, the marketplace dialog's control-plane door shows the findings and sends `confirm_schema_upgrade`. These two doors still have no way to confirm, so the same upgrade fails there with no path forward in the console:\n\n1. **Console install-local path.** `ui/packages/app-shell/src/console/marketplace/MarketplacePackagePage.tsx` calls `installLocal` (imported at line 80 on main 491ea82c61) and sends no `confirmSchemaUpgrade`. The door it calls, `packages/cloud-connection/src/marketplace-install-local-plugin.ts` (around line 5228-5315), refuses with 409 and puts `error.details.findings` and `error.details.findingSet` on the answer. The console shows the error and stops.\n2. **Tenant-runtime install door.** `POST /api/v1/cloud-connection/install` in `packages/cloud-connection/src/cloud-connection-plugin.ts` (route listed at line 13) forwards no `confirm_schema_upgrade` to the control plane (`git grep -n \"confirm_schema_upgrade\\|confirmSchemaUpgrade\" packages/cloud-connection/src/cloud-connection-plugin.ts` → 0 hits) and has no same-origin plan read.\n\nEnumeration pin (re-check, 0 new hits expected once fixed):\n`git grep -nE \"installLocal\\(|cloud-connection/install'\" -- 'ui/packages/**/*.ts' 'ui/packages/**/*.tsx' ':!*test*'` and `git grep -n \"confirm_schema_upgrade\\|confirmSchemaUpgrade\" -- packages/cloud-connection/src/cloud-connection-plugin.ts`.\n\n## Suggested route\n\n- Door 1: reuse the reading module #39138 adds (`ui/packages/app-shell/src/console/marketplace/schemaUpgradePlan.ts`, which already reads the 409 `error.details` shape) and its findings view, so the install-local path shows the findings and resends with `confirmSchemaUpgrade: <findingSet>`.\n- Door 2: forward `confirm_schema_upgrade` through the tenant-runtime door to the control plane (a widening of that route's body, so `Clause-②` must be judged at claim), or record why this door never upgrades.\n\n## Not in this card\n\n- The param dialog drawing `install_application`'s preview as raw JSON: the producer is the cloud action declaration (`format: json`), so it belongs to cloud (`carrier: cloud`), routed to the cloud seat.\n- `packages.upgrade` in `packages/client`: no console caller (`git grep` under `ui/`: 0 hits); widening a published method is not owed by this family.\n\nDedup: searched open issues for `confirmSchemaUpgrade` (2 hits: #38958, #30887 CLI flag, not this), `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` (3: same plus seat post), `confirm_schema_upgrade` (2: #38958, seat post), `install-local upgrade confirm` (6, none on these doors)."

@@ -1,0 +1,31 @@
+{
+  "number": 39237,
+  "kind": "issue",
+  "title": "Follow-ups of PR #39144 (#38876): ConcurrentPauseRefusal name before GA, census row, engine sentence, connector-credentials group id",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T02:15:45Z",
+  "updated_at": "2026-12-03T02:15:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39237",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: the contract reviews 7350002763, 7362158969 and 7363308591 on PR #39144 (#38876, merged by the maintainer), and the dev report of #39058 (PR #39202). These are the nits left open at merge, plus one carve-out from #39058, carried here as one card. Filed by seat repo:objectstack@os-justin.\n\n**Grade:** p3 · area:workflow · domain `server` · size S · evidence: read (origin/main after the merge of PR #39144).\n\n- [ ] **N1 (time-bound: before 19.0.0 GA):** `ConcurrentPauseRefusal` (`packages/spec/src/automation/flow-concurrent-pause.ts`, exported from `@objectstack/spec/automation`) is a published name for a type whose `shape` may be `sequential`, and `untaken` is optional rather than tied to the shape. Renaming it, or making it a discriminated union on `shape`, is free while 19 is on `next` and breaking afterwards. Decide and do it before GA, or record that the name stays.\n- [ ] **N4:** the census row for `this.subflowBranchDeclinedFlows` in `scripts/tenant-audit-census.mjs` grows a shrink-only ledger (`UNTYPED_RECEIVERS`). Teach the census to read the facet host's receiver types, or record why the row stays (review 7350002763, ③).\n- [ ] **N5:** the engine's sequential sentence (`packages/services/service-automation/src/subflow-branch-guard.ts`) always ends \"or, where only one of the branches should run, route them through a `decision`\". The parse has three endings: on an inclusive `decision` it says to delete the mode, on a first-match `decision` it says to mark the sibling `isDefault: true`, and only elsewhere it says to route through a `decision`. Align the engine sentence with the parse's three endings (review 7363308591).\n- [ ] **N10 (prose):** the changeset of #38876 and the PR body open the residual list with \"Met only by the run-time branch refusal\". For a holder behind a region-body call, the region refusal may answer first; which one does was not measured. The migration entry's own wording is the safe one; use it wherever the residual list is repeated (`content/docs/automation/flows.mdx` if it repeats it).\n- [ ] **Carve-out from #39058:** `packages/services/service-automation/src/connector-credentials-ui.ts` still names the retired `group_integrations` for `nav_connector_credentials` and `nav_connector_connections`. Rename it to `group_integrations_dev` (priority 120 is already right). It is the only retired-group-id notice left on a composed boot of every first-party package (PR #39202, Acceptance notes 1).\n\nN2 (the `Clause-②` head) is moot after merge, and is not carried."
+}

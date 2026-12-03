@@ -2,8 +2,8 @@
   "number": 39066,
   "kind": "issue",
   "title": "Lint liveness walk skips stack `forms`: the form ledger's dead rows warn nobody",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "bug",
     "domain:spec",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T06:42:56Z",
-  "updated_at": "2026-12-02T07:06:17Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T23:47:46Z",
+  "closed_at": "2026-12-02T23:46:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39066",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ② a card thread's class-b finding (os-dev report on #38140, PR #39061, raised again by its contract-tier L2 record 7337248486), filed by the carrier seat. It predates that PR. Grading: area:ux · domain:spec · Bug · p2 · reach: an author who writes a retired or dead form key in a `defineForm` item gets no lint warning on unparsed input. The `form` liveness ledger exists, but nothing reads it at lint time. · evidence: read on `main` by the seat.\nDedupe: `TYPE_COLLECTIONS form` and `liveness form ledger lint` return no open card.\n\n## What happens\n\n- `packages/lint/src/lint-liveness-properties.ts` walks the stack collections listed in `TYPE_COLLECTIONS` (near line 540), which covers flows through mappings. `forms` is not in it.\n- `packages/spec/liveness/form.json` exists, and `stack.zod.ts` declares `forms: z.array(FormSchema)` (ADR-0159). So the form ledger is governed, but its `dead` and `authorWarn` rows warn nobody. This is the failure mode the comment above `TYPE_COLLECTIONS` names: \"a newly governed type needs its collection registered or its ledger warns nobody\".\n\n## Done when\n\n- `form` is walked, either as `{ type: 'form', key: 'forms' }` or as a bespoke walk if a form item's shape differs from the flat walk. The `translation` tombstone in the same file shows why the shape must be checked, not only registered.\n- A test authors one warned form key and pins the finding, with an ablation. It also pins that the listed `form` type warns, following the resolved-state convention in `lint-liveness-properties.test.ts`.\n- If the newly read rows surface findings on the repo's own apps or examples, they are fixed or listed in the PR, not baselined silently."

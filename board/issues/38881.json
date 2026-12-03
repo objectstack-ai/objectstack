@@ -2,8 +2,8 @@
   "number": 38881,
   "kind": "issue",
   "title": "Scenario runner: in door mode, an operation after a one-way state change still goes unmeasured, because the restore writes back through the app's doors",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ai",
     "bug",
     "domain:devx",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T09:09:30Z",
-  "updated_at": "2026-12-01T10:04:19Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:16:05Z",
+  "closed_at": "2026-12-03T00:15:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38881",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiled by the seat from runner `session_01QSeKYpj6NxciW6a6hGkEu3`'s report on the #35264 door-mode round; the runner made no GitHub write.\n\nFiling gate: ① a runner defect, measured · Source: fleet · reach: the #35264 door-mode round (control cards × 4 arms × 5 reps, main `d97aaaea`, haiku medium, workspace packages; its `eval-run` record is linked on #35264)\nGrade: area:ai · Bug · severity: 36 invoice operations ungraded over 20 invoice runs, biased against the better-guarded builds · reach: live round · evidence: measured\nSuggested-grade: p2 (as #34448 and #34497)\n\n## What happens\n\n1. Door mode restores moved rows by writing them back through the app's own write door (`restoreSeededRows`; `packages/qa/scenarios/README.md`, \"Door mode writes the rows back\"). Scratch, template and ask modes moved to a fresh copy (#34448 / PR #34490, #34497); door mode did not.\n2. On `invoice_with_line_items`, `send_invoice` moves `i3` from draft to sent. A build that declares a one-way status rule then refuses the runner's restore of `i3.status` with `400 VALIDATION_FAILED` (an invalid status transition, or the build's own authored message).\n3. The four operations after it are reported not measured: `remove_line`, `line_without_product`, `warehouse_reopens`, `remove_inv001_line`.\n\n| Arm | Invoice runs with the gap | Reps |\n|:--|:--|:--|\n| bare | 0/5 | none |\n| skills | 2/5 | 1, 5 |\n| rules | 4/5 | 1, 2, 3, 5 |\n| both | 3/5 | 1, 4, 5 |\n\n9 of 20 invoice runs, 36 operations ungraded. A one-way status rule is what a well-built app declares, so the arms whose instructions lead to it lose operations to measurement, not to quality: most of the invoice-ops gap between arms in that round is this gap.\n\n## Ask (`packages/qa/scenarios/src/runner/orchestrate.ts` `restoreSeededRows` / `FreshCopy`, the README section \"Each operation starts from the seeded rows\")\n\n1. Give door mode a restore that no rule of the app judges and that fires no flow: a fresh copy, as the other modes have, if a door-mode half can boot and publish one; otherwise the system-context path the seed load uses. Say which, and why.\n2. If neither exists without weakening the platform, say so and state the cost of the alternative (for example ordering or isolating operations).\n3. Tests: a door-mode half on an app with a one-way status rule, a transition operation followed by another operation, both measured. A restore that still fails stays `not measured` with its reason.\n4. Re-run `invoice_with_line_items` in door mode once on a build with the one-way rule and show every operation measured.\n\n## Reader and dedupe\n\n- Reader: the `domain:devx` lane seat, from `pm:queue`.\n- Business reason: the door-mode arm comparison (#35264, #34780) is what decides which instruction source the build door ships with; while this gap stands, its invoice operations cannot be compared across arms.\n- Dedupe: `i3 restore`, `restoreSeededRows door`, `door mode fresh copy`, `status transition restore` (is:issue, open and closed). Hits: #34448 (closed, scratch, fixed by the fresh copy) and #34497 (closed, template mode). No open card covers door mode."

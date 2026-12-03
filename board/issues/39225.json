@@ -1,0 +1,31 @@
+{
+  "number": 39225,
+  "kind": "issue",
+  "title": "Security plugin: a writer who cannot read an object gets permission_denied for its own row but record_access_denied for another's row or a missing id on by-id writes (private, and public_read_write after #38517)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T01:02:53Z",
+  "updated_at": "2026-12-03T01:09:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39225",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYUove7YBXgHy4iEsr\n\nFiling gate: ② seat-filed from the #38517 card thread's CI reading on PR #39216 (dogfood shard 3/3, `packages/qa/dogfood/test/predicate-write-unreadable-not-matched.dogfood.test.ts:725`). Source: fleet. Not a disclosure of another user's data: another user's row and a missing id answer alike; only the caller's own row answers differently.\n\n## 维护者速读\n\n- 现象：一个有写权限但看不到该对象的用户，按 id 删/改自己负责的记录收到「无权限」，删/改别人的记录或不存在的 id 收到「无权访问这条记录」，两种拒绝措辞不同。私有对象一直如此，#38517 之后公开读写对象也一样。\n- 影响：只区分得出「这是我自己的记录」，别人的记录和不存在的记录回答一致，不泄露他人数据。\n- 要你做的：无；这张卡统一拒绝回答的先后顺序。\n\n## What (measured by the #38517 card thread in a scratch kernel: better-sqlite3, real SecurityPlugin + SharingService, member at `org_member`)\n\n- `main`, `public_read_write` delete: own row, other's row, missing id → all `403 record_access_denied` (the creator floor's pre-image gate refuses every id alike).\n- PR #39216, `public_read_write` delete: own row → `403 permission_denied` (sharing allows, then the #21829 read-door refusal answers); other's row and missing id → `403 record_access_denied` (sharing deny).\n- `private` on `main` and on the branch: the same split as the branch, for update and delete.\n\n## Acceptance\n\n- For a by-id write by a caller who cannot read the object, its own row, another's row and a missing id get the same refusal code and message, on every OWD; a test pins all three cells per OWD.\n- No change to who may write.\n\nDedupe: `record_access_denied own row`, `read-door refusal order`: 0 open."
+}

@@ -2,8 +2,8 @@
   "number": 39055,
   "kind": "issue",
   "title": "Command palette finds a Setup page by its old name and shows 「分组 › 页面」 on each result (#39050)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-02T06:20:32Z",
-  "updated_at": "2026-12-02T19:55:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T20:29:22Z",
+  "closed_at": "2026-12-02T20:27:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 9,
   "locked": false,

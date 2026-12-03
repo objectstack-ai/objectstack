@@ -1,0 +1,36 @@
+{
+  "number": 39183,
+  "kind": "issue",
+  "title": "Local package installs that need an access-upgrade or unique-scope confirmation fail in the console with no confirm path (install-local door)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:ui",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T22:24:07Z",
+  "updated_at": "2026-12-03T01:53:07Z",
+  "closed_at": "2026-12-03T01:52:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39183",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nSource: #39149, raised by its card thread while building the schema-upgrade confirm path (thread report to seat `repo:objectstack@os-bill`, 2026-12-02T22:22Z). Same door, two more confirmation families that #39149's acceptance does not cover.\nFiling gate: ① product defect, read in code (not reproduced in a browser). Grading: area:package · domain:ui · Bug · p1 (same reach and severity as #39149: an install the user started fails in the console with no way forward).\nBlocked-by: #39149\n\n## 维护者速读\n\n- 控制台本地安装包时，除了 #39149 修的「字段变更确认」，还有两种需要确认的情况：访问权限升级、唯一性范围变更。服务端会返回 409 要求确认，但控制台没有确认入口，安装直接失败。\n- 命令行已经能确认这两种；本卡让控制台也能确认。和 #39149 改同一批文件，排在它后面做。\n\n## What fails\n\nThe install-local door (`packages/cloud-connection/src/marketplace-install-local-plugin.ts`) refuses with two more confirmation codes, each carrying `details.findings` and a finding-set token the caller must send back:\n\n1. `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED` (constant at line 724 on main `9a13387d`; docblocks at 127, 3650, 4963), confirmed by `confirmAccessUpgrade`.\n2. `409 UNIQUE_SCOPE_CONFIRMATION_REQUIRED`, confirmed by the unique-scope confirmation the CLI sends.\n\nThe CLI handles both (`packages/cli/src/commands/package/install.ts:432`, `:447`). The console has no reader for either: `git grep -n \"confirmAccessUpgrade\\|confirmUniqueScope\\|ACCESS_UPGRADE_CONFIRMATION\\|UNIQUE_SCOPE_CONFIRMATION\" -- 'ui/**' ':!*test*'` → 0 hits on main `9a13387d`. The console shows the error and stops.\n\nEnumeration pin (re-check; expected to move from 0 hits to the console reader once fixed): the `git grep` above.\n\n## Suggested route\n\nReuse whatever confirm view #39149 lands for the schema-upgrade family on the install-local path: show each family's findings and resend with that family's confirmation token. One dialog that handles all three families in the order the door refuses them is the likely shape; the dev confirms the order by reading the door.\n\n## Acceptance\n\n- In the console's local install, a package that triggers either refusal shows its findings and installs after the user confirms; cancelling installs nothing.\n- A component test pins each family's resend shape against the door's 409 `details`.\n\nDedupe: `ACCESS_UPGRADE_CONFIRMATION_REQUIRED`, `UNIQUE_SCOPE_CONFIRMATION_REQUIRED`, `confirmAccessUpgrade console` (open issues) → none."
+}

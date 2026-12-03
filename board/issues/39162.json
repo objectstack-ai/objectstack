@@ -2,7 +2,7 @@
   "number": 39162,
   "kind": "pull_request",
   "title": "fix(console): Setup mail provider reads unset while the server states nothing is in use",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-02T15:59:31Z",
-  "updated_at": "2026-12-02T20:07:59Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-02T20:27:27Z",
+  "closed_at": "2026-12-02T20:27:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T20:27:24Z",
   "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39162",

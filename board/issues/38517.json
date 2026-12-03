@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-11-29T06:59:25Z",
-  "updated_at": "2026-12-02T14:54:32Z",
+  "updated_at": "2026-12-03T01:59:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 8,
+  "comments": 18,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38517",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5mzSTSPADAvwapnhxr\n\nRuled: 7288570890 · letter C · 2026-11-30T18:56Z — delete on an owned `public_read_write` object follows the owner; the title and acceptance below describe a premise disproved by report 7257826220 and are rewritten by the seat.\n\nFiling gate: ② seat-filed from an os-dev out-of-scope finding. Source: dev report 7252148728 on #37768 (slice C, PR #38516), `out_of_scope_findings`. Not fixed there: the file is inside the plugin-security lease.\nGrading: area:data · Bug · p2 · reach: any writer whose permission set hides one field (`readable: false`) of an object it may delete · evidence: measured on a `bootStack` with the real SecurityPlugin (controls below); the cause is suspected, not proven. Fail-closed (an over-denial), so no data is exposed; filed as an ordinary bug.\n\n## 维护者速读\n\n- 问题：一个有删除权限、而且是记录负责人的用户，只要它的权限集把这个对象的某一个字段设成不可读，删除自己的记录就会被拒（403「你无权访问这条记录」），而查看同一条记录是正常的。\n- 为什么要修：字段级的「看不到某个字段」不应该变成「整条记录不能删」；用户看到的是莫名其妙的拒绝。\n- 影响：只是多拒，不会泄露数据。\n- 要你做的：无。\n\n## What\n\nMeasured: HTTP `DELETE /api/v1/data/csr_customer/ID` answers `403 PERMISSION_DENIED` (`record_access_denied`, \"You do not have access to this record\") for a writer holding `allowDelete` who owns the row in its own organization, when its permission set has `csr_customer.name` `readable: false`. The same writer's `GET` of that row answers 200.\n\nControls: the same user deletes its own row of an object with no field-level restriction (`csr_note`, 200); a writer set without the FLS entry reaches the engine (409 from the closed-state lock in that test).\n\nSuspected site: the by-id pre-image re-read in `packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts` (about lines 1683–1720): the caller-context re-read under field-level security comes back refused or empty, and the refusal reads it as \"no access to the record\".\n\nRepro: in `closed-state-refusal-wire.dogfood.test.ts` (PR #38516 head `088d94cb`), give `csr_withheld` `csr_customer.name` `readable: false`, insert a customer as system with `owner_id` and `organization_id` of the withheld user, then `DELETE` it as that user.\n\n## Acceptance\n\n- The repro's `DELETE` reaches the engine (it answers as the same user's delete of an object with no field-level restriction).\n- A writer without `allowDelete`, or one who cannot read the row at all, is still refused with the same answer as today; tests pin both sides.\n- The pre-image re-read never returns a field the caller cannot read.\n\nNot in scope: the closed-state lock (#37768).\n\nDedupe: `FLS readable false owner delete 403`, `record_access_denied field-level`, `by-id delete pre-image re-read` 0 open.\n"

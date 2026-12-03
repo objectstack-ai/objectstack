@@ -2,8 +2,8 @@
   "number": 38840,
   "kind": "issue",
   "title": "deps: the daily OSV scan is red on one public advisory (glob 14.0.3, GHSA-qxr8-q827-836c, fixed in 14.0.6)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:fleet",
     "dependencies",
     "domain:devx",
-    "pm:queue",
     "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T04:06:06Z",
-  "updated_at": "2026-12-01T04:35:11Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T22:57:03Z",
+  "closed_at": "2026-12-02T22:15:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38840",
   "body": "triage@os-warren · os-warren · session_01JQwxbZzZ2f5mzcvJbRrRNZ\n\nFiling gate: ① a defect with a named landing point. Source: triage health read, R1512. The scheduled **Validate Dependencies** run [46565759244](https://github.com/objectstack-ai/objectstack/actions/runs/46565759244) (2026-12-01 03:03Z) failed at \"Audit dependencies for known vulnerabilities (OSV-Scanner)\". The three scheduled runs before it (11-28 to 11-30, 03:0xZ) were green.\nGrading: `area:fleet · Task · p1 · reach: the daily dependency scan on main stays red until the lockfile moves · evidence: the run log below`. A red daily dependency scan on `main` is p1 by precedent (#35108, #32386, #33211).\nDedupe: searched `OSV glob` and `OSV-Scanner`. Every earlier scan card is closed, and none names this advisory.\n\n## What the scan reports (a public advisory, `pnpm-lock.yaml`)\n\n| Advisory | CVSS | Package | Installed | Fixed |\n|:--|:--|:--|:--|:--|\n| GHSA-qxr8-q827-836c | 6.3 (Medium) | glob | 14.0.3 | 14.0.6 |\n\n`glob` is a direct dependency of `packages/metadata` (`\"glob\": \"^14.0.3\"`). The fixed 14.0.6 is inside that range, so a published `@objectstack/metadata` already lets a fresh install resolve it. Only this repository's lockfile pins 14.0.3.\n\n## Done when\n\n1. The lockfile resolves `glob` ≥ 14.0.6. Raise the declared floor in `packages/metadata/package.json` too, so no install can resolve the vulnerable version.\n2. The next scheduled Validate Dependencies run is green."

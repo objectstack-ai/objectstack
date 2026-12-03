@@ -1,0 +1,36 @@
+{
+  "number": 39175,
+  "kind": "pull_request",
+  "title": "feat(app-shell): the account menu opens Setup for a member holding setup.access",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T21:23:00Z",
+  "updated_at": "2026-12-02T22:43:20Z",
+  "closed_at": "2026-12-02T22:43:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-02T22:43:18Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39175",
+  "body": "Fixes #39062\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 能进系统设置的成员（管理员一类），点右上角或侧栏底部的头像，菜单里新多一项「系统设置」，点了直接进系统设置；以前只能从应用切换器进。\n- 属于「系统设置导航专题」：给管理员一个固定好找的入口；登录后先落到哪一页的规则照旧不动。\n- 出错时最多是有权限的人看不到这一项、或没权限的人看到一项点进去被拒；只是菜单多一项，可直接撤回。\n- 无\n\n## What changes\n\n- `ui/packages/app-shell/src/layout/AccountMenu.tsx`: a \"Setup\" item (after Profile, the assistant entry and the host's entries) that navigates to `/apps/setup` through the menu's existing unsaved-edits guard. It is drawn only when `holdsSetupAccess(usePermissions().systemPermissions)` is true: the same helper and the same permission source the shell's other Setup gates use (`console/AppContent.tsx`). No new permission read; no answer reported holds nothing.\n- `ui/packages/i18n/src/locales/*.ts`: new key `user.setup` beside the other `user.*` rows. en \"Setup\", zh-Hans 「系统设置」; the other packs use each pack's existing \"System settings\" wording (the key-parity test requires every pack); zh-Hant is the generator's output (`gen:zh-hant`), not a hand edit.\n- `.changeset/39062-account-menu-setup-entry.md` (moved from `ui/.changeset/` in fix round 1: the Check Changeset gate reads the root directory only): patch for `@object-ui/app-shell` and `@object-ui/i18n`.\n- Not touched: `ui/apps/console/src/components/RootLandingRedirect.tsx` and its tests (ruling 「不改落地,只加头像入口」).\n\nRead first, by risk:\n1. `AccountMenu.tsx`, the `setupAccess &&` hunk: the gate itself.\n2. `AccountMenu.setupEntry-39062.test.tsx`: the holder / non-holder / no-answer cases.\n3. `zh-Hant.ts`: generated row, check it matches the generator.\n\n## Tests\n\nNew `ui/packages/app-shell/src/layout/__tests__/AccountMenu.setupEntry-39062.test.tsx` (7 tests):\n- holder of `setup.access`, avatar and sidebar triggers: the entry is a menuitem labelled \"Setup\", and selecting it routes to `/apps/setup`;\n- members holding only `studio.access`, holding nothing, or with no answer reported: no entry (with a control that the menu itself drew);\n- `en.user.setup` is \"Setup\" in the catalogue (not the call-site default), and the zh-Hans menu reads 「系统设置」.\n\nAblation: the gate replaced on disk by `(true || setupAccess)`, the three non-holder tests went red (`3 failed | 4 passed (7)`); restored, `git diff` clean of it.\n\n## Acceptance notes\n\n- The entry sits beside the hidden-apps loop. The Setup app is not `hidden`, so it never appeared there and is not drawn twice.\n- The non-en, non-zh labels reuse each pack's existing \"System settings\" term rather than a new translation of \"Setup\".\n\n## Verification\n\nTwo-minute check: sign in to the console as an administrator, open the avatar menu; expect a 「系统设置」 / \"Setup\" row under Profile that opens Setup. Sign in as a member without `setup.access`; expect no such row.\n\n<details><summary>Local readings at ed5aa0604a</summary>\n\n- `vitest run packages/app-shell/src/layout/ packages/app-shell/src/__tests__/personInitialsFamily-36346`: `Test Files 182 passed (182)`, `Tests 1638 passed (1638)`, VERDICT command-exit 0.\n- `pnpm --filter @object-ui/i18n test`: `Test Files 110 passed (110)`, `Tests 1874 passed | 13 skipped`, VERDICT command-exit 0.\n- `vitest run apps/console/src/pages/settings/__tests__/FirstRunChecklist.test.tsx` (host entry beside the new one): `Tests 95 passed (95)`.\n- `type-check` for `@object-ui/i18n` and `@object-ui/app-shell`: VERDICT command-exit 0.\n- `dispatch-gates --commands`: 30 derived; 29 run, all exit 0; `check:type-check-debt` NOT MEASURED (over a 200 s foreground limit on the shared box), left to CI. `--ran`: 30 accounted, 0 unrun.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYnrQ7UMtHofKQVjcH2\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2 -->\n"
+}

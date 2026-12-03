@@ -1,0 +1,32 @@
+{
+  "number": 39176,
+  "kind": "issue",
+  "title": "os migrate meta --from 18: the \"protocol 18\" answer of the own-field-row list is 18.6.0's, so an upgrade from 18.0–18.5 is told the wrong narrowing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-02T21:26:52Z",
+  "updated_at": "2026-12-02T22:07:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39176",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point; the measurement is by code read on `main` after PR #39160) · Source: fleet. Found as nit N3 by the contract-tier L2 of PR #39160 (record 7356653135, carried in delta record 7358236921), and listed by the #38924 dev (report 7358028382, carrier none). First step for the builder: measure reachability once through `os migrate meta --from 18` over an 18.2 and an 18.4 source before fixing.\n\n## 维护者速读\n\n- 出了什么事：迁移预演里新加的\"自己把字段设为隐藏/只读的权限集\"清单，把\"18 上的结果\"一律按 18.6.0 写。\n- 用户看到的：从 18.0–18.2 直接升级的开发者，会被告知一个实际上不会发生的收窄。从 18.3–18.5 升级、只开了\"查看全部\"并把字段设为不可读的权限集，会悄悄失去一个读权限，而清单不点名。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured (code read, `main` after `7f72b4945f`)\n\n- `ownFieldRowsBesideModifyAll` (`packages/spec/src/conversions/own-field-rows-beside-modify-all.ts`) prints the protocol-18 answer as the 18.6.0 field merge gives it. The changeset of PR #39160 says \"protocol 18 here means 18.6.0\".\n- On `core` 18.0.0 to 18.2.0 `superuserFieldVote` is absent: Modify All cast no field vote and own rows bound exactly as on 19. So an upgrade straight from those versions is told of a narrowing it does not get.\n- `superuserFieldVote` first ships in 18.3.0. `declaresOwnReadMask` first ships in 18.6.0. So an upgrade from 18.3 to 18.5 with View All alone and an own `readable: false` row loses a read in the same upgrade (18.6.0's narrowing). The list does not name it, because \"View All alone\" is never listed.\n- Expected: the printed 18 answer and the listed population are true for the source's own 18.x, or the text names the 18.x it describes and a short note covers the earlier ones. `content/docs/upgrading.mdx` already keeps \"Upgrading from 18.5.0 or earlier\" paragraphs; that is a precedent for the second shape.\n\nLanding point: `packages/spec/src/conversions/own-field-rows-beside-modify-all.ts`, the step-19 semantic entry text, and `packages/cli/src/utils/own-field-row-narrowing.ts`.\n\nDedupe: `viewAllFields 18.5 baseline` (2 hits: #38924 closed, the seat post), `superuserFieldVote 18.3` (1: #38924 closed), `ownFieldRowNarrowing` (1: #38924 closed). No open card covers this.\n\nGrading: area:build · Bug · Suggested-grade: p2 (the 18 → 19 upgrade line; a silent lost read for 18.3–18.5 sources is the costlier half) · reach: code read, public door not yet measured.\n\nReader: the dev who takes this card. Related: #38924 / PR #39160, #39009 / PR #39150 (the upgrade gate, whose fixture is 18.6.0)."
+}

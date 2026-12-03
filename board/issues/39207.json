@@ -1,0 +1,39 @@
+{
+  "number": 39207,
+  "kind": "pull_request",
+  "title": "feat(spec): a navigation translation node may carry keywords without a label",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:system",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-justin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-02T23:37:03Z",
+  "updated_at": "2026-12-03T00:36:49Z",
+  "closed_at": "2026-12-03T00:36:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T00:36:47Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39207",
+  "body": "Fixes #39146\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: follow-up #39209 — `content/docs/ui/apps.mdx:315-318` teaches bundle nav keywords beside the label; `content/docs/ui/translations.mdx` and `skills/objectstack-i18n/SKILL.md` list the label only (contract review 7362701980, S1)\n\nWidened: a navigation translation node, `apps.APP.navigation.ID` in a translation bundle and in a registered `translation` item, now parses with `keywords` and no `label`; its `label` is optional whenever `keywords` is present.\n\n## 维护者速读\n\n- 用户能看到什么变化:做翻译包的包作者,现在可以只给某个导航项补上本语言的搜索关键词,不必再连带写一遍标签;导航上仍显示原来的(或其他语言已有的)名称。\n- 为什么做:属于「Setup 专题」的一项,替翻译导航的包作者解决「为加关键词被迫固定标签、源标签改名后译文过期」的问题。\n- 出错会怎样:最坏情况是某个只写关键词的导航项继续显示源语言名称;翻译覆盖检查仍会把缺的标签报为未翻译,改动可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n- `packages/spec/src/system/translation.zod.ts`: the app navigation node's `label` is now `.optional()`, and the node carries `.refine(requiredOneOf(['label', 'keywords']))`, so a node must carry at least one of the two. A node with neither is refused at `...navigation.ID.label` with a sentence naming both keys and the two ways out. `requiredOneOf` is the declared, projectable refinement (`shared/refinement-projection.ts`), so the published JSON Schema states the same rule.\n- Runtime merge unchanged, confirmed by test: `translateApp` (`packages/spec/src/system/i18n-resolver.ts`, which the metadata protocol calls) reads `label` per key along the locale chain (`lookupNavLabel`), so a keywords-only node falls through to the next locale's label, else the source label; keywords merge under the add rule of seat ruling 7347779833 (a), as before.\n- Coverage unchanged, confirmed by test: `os i18n check` and `os lint` (`computeI18nCoverage` over the lint walker's `apps.APP.navigation.ID.label` entries) look the label key up as a non-empty string, so a keywords-only node still reports its label as untranslated.\n- Two existing pins that encoded the old requirement are rewritten to the new contract: `app-nav-keywords.test.ts` (the \"node still owes its label\" control becomes \"keywords-only parses\" plus \"neither is refused\") and `translation-contributed-nav-bundle.test.ts` (its `@ts-expect-error` on an empty node became unused, since the type no longer requires `label`; the schema-level refusal at the same path still holds).\n- Regenerated: `packages/spec/docs/references/system/translation.md` (`check:generated --fix`, which named `check:docs` as the only stale artifact).\n\n## Tests\n\n- New `packages/spec/src/system/translation-nav-keywords-only.test.ts` (#39146): keywords-only parses at the bundle and item doors; `translateApp` serves the source label and the merged keywords; the next locale's label is served along the chain; a node with neither key is refused at both doors (`code: custom`, path `...nav_positions.label`); label-only still parses.\n- New `packages/cli/test/i18n-nav-keywords-only-coverage.test.ts` (#39146): a keywords-only node's label is reported by the coverage gate as `apps.kw_desk.navigation.nav_cases.label`; control with the label present reports nothing.\n- Ablation: the refine replaced by `refine(() => true, ...)` through `scripts/ablation-replace.mjs` turned \"refuses a node with neither label nor keywords\" red (1 failed, 5 passed); restored, blob `f90c1682d6e5` equal to HEAD and `git diff HEAD` empty.\n\n## Acceptance notes\n\n- The dispatch named `packages/metadata-protocol/src/protocol.ts` for `translateApp`; the function lives in `packages/spec/src/system/i18n-resolver.ts`. No change was needed there.\n- The TypeScript type of the node now reads `label?: string`; the \"at least one\" rule is schema-only (the type does not express it). The rewritten pin in `translation-contributed-nav-bundle.test.ts` says so.\n\n## Verification\n\nRead first: `packages/spec/src/system/translation.zod.ts` (the navigation node, label and the refine), then `packages/spec/src/system/translation-nav-keywords-only.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/system/translation-nav-keywords-only.test.ts` shows 6 passed.\n\nLocal results at `6f8e8ca249`:\n\n<details><summary>Tests and typecheck</summary>\n\n- `pnpm --filter @objectstack/spec test`: 1 failed / 29224 passed before the reversed pin was rewritten (`app-nav-keywords.test.ts` CONTROL \"the node still owes its label\", which this card reverses); the rewritten file then 42 passed. New and touched spec files: 4 files, 247 passed.\n- `pnpm --filter @objectstack/cli exec vitest run` on `i18n-nav-keywords-only-coverage`, `i18n-contributed-nav-coverage`, `i18n-coverage`: 3 files, 47 passed.\n- `pnpm --filter @objectstack/spec typecheck && pnpm --filter @objectstack/cli typecheck`: exit 0.\n- `pnpm --filter @objectstack/spec check:generated --fix`: regenerated `check:docs` only; `check:authorable-surface` green, and the built JSON Schema carries the rule as `anyOf: [required label, required keywords]`.\n\n</details>\n\n<details><summary>Derived gates (dispatch-gates --commands, 95 families)</summary>\n\n- 94 exit 0 (the five spec dist readers, `check:i18n-walk-parity` and `check:type-check-debt` after a rebuild of spec and cli; they first refused with exit 3 on a stale dist).\n- NOT MEASURED: `check:dual-build-cjs-loads`, reason: it needs every package's `dist/` (a full `pnpm build`); left to CI.\n- `dispatch-gates --ran`: 95 derived accounted for, 94 run, 1 NOT-MEASURED.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01QSeKYnrQ7UMtHofKQVjcH2)_\n\n<!-- signed: repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2 -->\n"
+}

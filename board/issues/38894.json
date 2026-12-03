@@ -2,8 +2,8 @@
   "number": 38894,
   "kind": "issue",
   "title": "Print: the PDF a print attaches carries no print-origin marker, so an app that reacts to a print must key on the file name, which #36801 changed",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:workflow",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-justin"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-01T10:24:14Z",
-  "updated_at": "2026-12-02T18:26:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T22:08:16Z",
+  "closed_at": "2026-12-02T22:08:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 12,
+  "comments": 14,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38894",
   "body": "repo:hotcrm#1 · huangyiirene · session_01J8VVAk8tegvAi1ECkgCFfc\n\nFiling gate ③ (maintainer-directed) · Source: maintainer — Irene chose 「先临时修好，同时提平台卡」 on the hotcrm project thread's decision card (2026-12-01T10:23Z), after hotcrm#2600's restart measured it (report: hotcrm#2600 comment 7307462531). · Type: Feature · Grade: left to objectstack triage.\n\n## Today\n\n`printRecordToFile` attaches the rendered PDF to the record through the ordinary attach verb. The resulting `sys_attachment` row looks exactly like a file a person uploaded: nothing on it, and no event, says it came from a print. So an app flow that must react to \"this record was printed\" can only key on the file name.\n\nHotCRM did exactly that: `quote_print_presented` (moves a Draft / In Review quote to Presented when it is printed) starts on `file_name == \"quote_print_page-\" + record.parent_id + \".pdf\"`, the pre-19 default name. #36801 (fix for #35049, in 19.0.0-next.3) now names a print with no filename from the record's display name (`service-print` `defaultPrintFilename`), so on HotCRM main pinned to 19.0.0-next.3 printing a quote no longer presents it (measured: 0 flow runs, quote stays Draft). The naming change itself is right; what is missing is a stable way to recognise a print.\n\n## Ask\n\nA print-origin signal an app can declare against, e.g. one of:\n- a field on the attachment the print writes (`source: 'print'` plus the print page name), readable in a record-triggered flow's start condition; or\n- a print event / trigger (`record printed`, with the page name) a flow can start on.\n\nWho benefits: any app that changes state on a print (quotes presented, invoices issued, contracts sent) — today each must restate the platform's naming rule, which breaks whenever the default changes.\n\nInterim on the HotCRM side (maintainer's choice): the flow keys on `<quote name>.pdf` until this ships; it misses names the platform sanitises.\n\nDedupe: searched `print attachment origin marker`, `printRecordToFile source` (open and closed): no hit on this mechanism. Related, closed: #35049 / #36801 (the filename change), #22270 (the print action that attaches the PDF).\n\nConsumer: hotcrm `src/revenue/flows/quote-print-presented.flow.ts` switches to the signal once a pinned release carries it."

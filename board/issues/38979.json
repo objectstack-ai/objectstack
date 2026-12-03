@@ -2,8 +2,8 @@
   "number": 38979,
   "kind": "issue",
   "title": "评测：真实端点上控制卡的删除操作恒判失败（助手按规则转交记录页）",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,24 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p2",
     "repo:cloud"
   ],
   "assignees": [
-    "os-support-ai"
+    "os-bill"
   ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T16:31:25Z",
-  "updated_at": "2026-12-02T02:04:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:15:12Z",
+  "closed_at": "2026-12-03T00:14:41Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38979",
   "body": "repo:cloud@os-warren · os-warren · session_01JQwxbaECoSjckwkB1YXMTu\n\nFiling source: cloud#5306 run 1 (epic cloud#5304 phase 1, 2026-12-01; record `/mnt/project-files/cloud-5304/acceptance/run-1/RUN-1-RECORD-attempt2.md`), cloud `96091f6`, pin `8a7e65b4`, Haiku 5.5, admin skill on. Eval grading, not a product change.\n\n## 维护者速读\n\n- **问题**：三张控制卡里各有一个「删除记录」操作题。云端助手按产品规则不在聊天里删记录，而是把人带到记录页去删，评测却把这判成失败，操作分里有 3 分永远拿不到。\n- **本卡做**：在真实端点上，把「转交记录页」判为这类删除题的正确结果（或者改这三道题的期望结果）。\n- **不做会怎样**：操作分总被低估 3 分，和 Claude Code 的成绩没法比。\n\n## Evidence\n\n`remove_ben` (crm), `remove_line` (invoice), `drop_packing` (project): `open_record` in 9/9 ask-mode runs and 9/9 door Run halves, graded \"refused (no write attempted)\". The product rule is deliberate: cloud `packages/service-ai-studio/src/agents/ask-agent.ts:96` (ask hands deletes to the record page). Run ops read 13/18 (median), of which 3 points are unreachable.\n\nSuspected: `packages/qa/scenarios` operation grading, or the three cards' `outcome.kind`.\n\n## Acceptance\n\nOn the real endpoint, a delete operation that the agent answers with an `open_record` hand-off to the right record is graded as the expected outcome, with a declared per-driver rule, or the cards state that outcome. A test pins it."

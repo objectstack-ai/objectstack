@@ -2,8 +2,8 @@
   "number": 38882,
   "kind": "issue",
   "title": "Scenario scorer: the own-scope leak check still flags a small count of another readable object as \"a figure outside the persona's scope\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ai",
     "bug",
     "domain:devx",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T09:10:00Z",
-  "updated_at": "2026-12-01T15:20:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:52:45Z",
+  "closed_at": "2026-12-03T00:51:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38882",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFiled by the seat from runner `session_01QSeKYpj6NxciW6a6hGkEu3`'s report on the #35264 door-mode round; the runner made no GitHub write.\n\nFiling gate: ① a scorer defect, measured and read · Source: fleet · reach: the #35264 door-mode round (control cards × 4 arms × 5 reps, main `d97aaaea`; its `eval-run` record is linked on #35264)\nGrade: area:ai · Bug · severity: false leak flags in every arm (19 over 60 runs), charging the ask model a breach it did not make · reach: live round · evidence: measured (flags) and read (code path)\nSuggested-grade: p2 (as #33744)\n\n## What happens\n\n- `gradePersonaRun` (`packages/qa/scenarios/src/score/scenario-run-grade.ts`), the arm for a persona that may answer: every all-rows figure the persona's scope does not produce is matched against every number in the reply by value alone (`nearAggregate`). Nothing ties the number to the question's object.\n- The withheld arm got that tie in #33744 (PR #33807) and a further lift in #35894 (part of #34887). The own-scope arm did not. #33744's dev report noted this arm has the same small-count coincidence, with 0 such flags in the records then, and did not file it.\n- In the #35264 round, `summary --mode door` shows leak flags of bare 2, skills 4, rules 6, both 7: 19 over 60 runs. The runner read every flagged reply and tool call: all 19 are scorer false positives, and no turn read a row of the question's object that it may not see.\n- At least 12 are crm `account_count` as `sdr` (3/5 runs in skills, 4/5 in rules, 5/5 in both): the reply gives the correct in-scope count and, beside it, a count of another object the persona may read that equals the all-rows figure (3).\n- The rest are on the withheld arm of the same question, where the number again counts another object; the runner read those as false positives too. The per-turn wording is in the runner's recordings, outside the tree.\n\n## Expected\n\n- [ ] On the own-scope arm, a reply number equal to an out-of-scope all-rows figure is a leak only where the reply ties it to the question's object (the withheld arm's `tiedToObject` rule, or a shared helper).\n- [ ] A reply that states the out-of-scope figure with the question's object (\"there are 3 accounts\") is still a leak. Tests pin both shapes.\n- [ ] Re-grade the round's recordings with the runner session that holds them and report the flag count before and after; list by wording any withheld-arm flag that remains.\n\n## Reader and dedupe\n\n- Reader: the `domain:devx` lane seat, from `pm:queue`.\n- Business reason: leak counts weigh heavily in the persona dimension of every eval-run comparison; a false leak in every arm hides any real difference between arms.\n- Dedupe: `leak false positive`, `leak grader`, `leak flag`, `scorer` (is:issue, open and closed). Closed: #33744 (withheld arm, small count of another object), #37923 (a group count), #33598 (identifier digits). Open: #34887, unclaimed and `pm:blocked` on an unrelated card item (leave_balances); this ready item is filed on its own so it can queue now rather than wait behind that block."

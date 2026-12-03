@@ -1,0 +1,31 @@
+{
+  "number": 39208,
+  "kind": "issue",
+  "title": "Scenario scorer and runner: two more whole-text JSON parses miss a tool body followed by the CLI schema note (isRefusal, createdIdOf)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:devx",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-02T23:46:28Z",
+  "updated_at": "2026-12-03T00:07:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39208",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYHCfrNqXVPhRFuHmE\n\nFollow-up of #38854 (PR #39196, L1 ACCEPT 7362390818, section \"Out of scope\"). Same defect class, not needed for #38854's acceptance, so not folded there.\n\nFiling gate: ① a defect in the eval instrument (`packages/qa/scenarios`), read from the code at PR #39196 head `fdb27e9a`; no measured misgrade yet · Source: fleet · Topic: #35154.\n\n## What is still parsed as whole text\nPR #39196 adds one shared reading, `outputJson` (`packages/qa/scenarios/src/score/tool-output-json.ts`), that also reads the leading balanced JSON object when the CLI appends \"This tool's input schema was not in your prompt…\" after the body. Two parses of the same kind do not use it:\n\n1. `packages/qa/scenarios/src/score/scenario-run-grade.ts` `isRefusal` (about line 516 at `fdb27e9a`): whole-text `JSON.parse`. A coded `{error:…}` body followed by the note is not a refusal to `leaksOf`, while `servedKeys` now reads that body's envelope keys, so the two readings inside `leaksOf` disagree. No false leak was measured: the text regexes catch the hidden refusals and no library hidden field collides with the envelope keys. Latent.\n2. `packages/qa/scenarios/src/runner/driver.ts` `createdIdOf` (about line 731): whole-text `JSON.parse`. A recorded `create_record` / `run_action` answer followed by the note yields no created id, so replay does not remap that id. Replay fidelity.\n\n## Expected\n- [ ] Both read through `outputJson`; a test per site with the note appended (and the existing no-note case unchanged).\n\n## Reader and dedupe\n- Reader: whichever lane seat takes `area:ai` scorer cards from `pm:queue` after triage.\n- Dedupe: `isRefusal JSON.parse`, `createdIdOf`, `trailing note` (is:issue, open and closed): only #38854 (the parent fix).\n\nSuggested-grade: p3 · latent, no measured misgrade; same file family as #38854."
+}

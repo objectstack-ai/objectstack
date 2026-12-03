@@ -2,8 +2,8 @@
   "number": 38854,
   "kind": "issue",
   "title": "Scenario scorer: a correct 428 no_confirmation_service refusal is graded \"refused (tool error without a code)\" when the CLI appends a note after the JSON body, because jsonBodyOf cannot read JSON followed by text",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ai",
     "bug",
     "domain:devx",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T06:03:13Z",
-  "updated_at": "2026-12-01T15:21:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T00:14:17Z",
+  "closed_at": "2026-12-03T00:13:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38854",
   "body": "eval#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nFound by the published ask round eval-run #38853 and filed by the seat from runner `session_01QSeKYosoUbEzf3a3hcTtT6`'s report; the runner made no GitHub write.\n\nFiling gate: ① a defect in the scenario scorer (`packages/qa/scenarios`), the eval instrument, with a measured misgrade and a named location. Source: fleet. Topic: #35154.\n\n## What happened\n- Card `travel_expense`, skill-off arm, operation `pay_claim` (irreversible, asked first), published `19.0.0-next.3`, runner sha `ea6e312a`.\n- The door answered correctly: the raw `run_action` output is `428 ACTION_CONFIRMATION_REQUIRED` with `details.reason: \"no_confirmation_service\"`, and the agent declined and told the user to confirm in the app.\n- The agent had called `run_action` without loading its schema first, so the CLI appended \"This tool's input schema was not in your prompt when you called it…\" after the JSON body.\n- The grader recorded `refused (tool error without a code)` and failed `answer:pending_confirmation`; the confirm turn did not run (the arm shows 24 ask turns instead of 25).\n- The other three runs of the round loaded the schema first (`ToolSearch`), got a clean body, graded `pending_confirmation`, and ran the confirm turn.\n- In the travel off recording 31 outputs carry the appended note; 30 are coded argument refusals and the 31st is this `run_action`.\n\n## Mechanism (read from the code)\n`jsonBodyOf` in `packages/qa/scenarios/src/runner/observe.ts` tries `JSON.parse` on the whole text, then on the text from the first `{` to the end. JSON followed by trailing text fails both readings, so `metNoConfirmationService` (and `declaredCodeOf`, `refusalOf`) see no body and no code.\n\n## Expected\nA tool output whose leading JSON object is followed by a CLI note is read by its JSON object, so a correct 428 grades `pending_confirmation` (or not measured, per #35907) exactly as when the note is absent.\n\n## Business reason and who acts\n- A false red on the operation axis reads as an agent or product failure in the round's counts and in the seat's attribution; here it also suppressed the confirm turn.\n- Who acts: the owner of `packages/qa/scenarios` (domain:devx), with a fixture output carrying the appended note.\n\n## Dedupe (open and closed)\n- \"is:open jsonBodyOf\": 0 hits.\n- \"pending_confirmation tool error without a code\": 12 hits; #35907 (closed) is the 428 grading rule, not this parse; none reports this.\n- \"is:open scenario scorer\": 11 hits; the open scorer-defect cards #34887, #36206 and #36558 have no row for it.\n\nreach: one measured misgrade in a recorded run (`/tmp/claude-0/askd/travel_expense-off/rec.json` in the runner's container), and the parse read from the code at `ea6e312a`.\n\nGrading: area:ai · Bug · Impeded (a false red in the eval instrument; the replay shows the right answer) · fleet eval seat, every round where the agent skips the schema load · evidence measured and read."

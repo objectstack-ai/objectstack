@@ -2,8 +2,8 @@
   "number": 38924,
   "kind": "issue",
   "title": "cli: `os migrate meta --from 18` says adding `viewAllFields: true` keeps a permission set's field reads, but a set with Modify All and its own row hiding a field still loses that field (read and edit) on 19 — the tool should name such entries",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [
-    "os-justin"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-01T13:22:06Z",
-  "updated_at": "2026-12-02T18:17:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-02T21:28:12Z",
+  "closed_at": "2026-12-02T21:20:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38924",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\nProvenance: filed by the verification seat from runner `session_01QSeKYnbcNyGspzsj2EpdvP` (upgrade acceptance, test 1 of #38907); the runner made no GitHub write.\nRuling-ref: priority:p1 — maintainer 「都应该是 p1 吧？」 (2026-12-01, verification seat session; GA focus 「重点解决 v18到 v19 的升级」)\n\nFiling gate: ① product defect, reproduced through the public entry (`os migrate meta`, then the data API as the affected user) · Source: maintainer, 「你发现的问题立卡了嘛？都应该是 p1 吧？」 (2026-12-01).\n\nGrading: area:build · domain:cli · Bug · **p1** (maintainer's word, Ruling-ref above) · reach: every 18.x permission set that pairs View All / Modify All with its own hiding field row on the same object, measured in S1 · evidence: measured.\n\nQA-source: #38920 · upgrade:18.6.0-to-19.0.0-next.3 · A1\n\n## Business reason\n\nThe 19 field-axis change (#36055, PR #37371) is ruled and documented: View All / Modify All no longer vote on fields, and the narrowing direction only ever hides more. That part is not in question. The defect is the tool's promise. Its mechanical line says the `viewAllFields: true` addition keeps the set's field reads, and on the GA path this is the one behaviour change the upgrade makes silently: the user applies the edit, sees validate and build green, and a role loses a field it read and edited on 18. The tool can see the field row next to the bit, yet no command points at the affected entry.\n\n## Reproduction (measured 2026-12-01, 18.6.0 → 19.0.0-next.3, framework `ea6e312a`)\n\n1. On 18.6.0, author a permission set with View All and Modify All on `contact` and, in the same set, a field row hiding `salary` (`readable: false`). Assign it to a user.\n2. On 18: that user reads `salary` on every contact and can edit it.\n3. Upgrade: `os migrate meta --from 18` lists `viewAllFields: true` for that object entry as a mechanical change and says the addition keeps the set's field reads. Apply it (by hand, see #38879), validate, build, `os migrate apply --yes`, boot 19.\n4. On 19, the same user: `salary` is missing from every row, and an edit of `salary` is refused with 403.\n\nControl: in S2 (18.6.0 showcase) a set with View All only and no field rows of its own kept every field after the same edit.\n\nThe mechanism is the ruled one: on 19 a set's own `readable: false` row beats `viewAllFields`, and `viewAllFields` votes read only, so Modify All's 18 edit re-open is gone too. The manual-change text explains this; the mechanical line contradicts it.\n\n## Expected\n\n1. The mechanical line does not claim reads are kept for an object entry whose own set carries a hiding (or read-only) field row on that object, and it does not claim edits are kept for any Modify All entry.\n2. `os migrate meta --from 18` names each such entry: set, object, field, the 18 outcome, the 19 outcome, and the one-line choice (drop or change the field row if the 18 behaviour is wanted; otherwise accept the narrowing). `--json` carries the same list.\n3. Stored sets: the `--stored` review list from #37375 names the same shape.\n\n## Reader\n\nThe domain:cli lane dev with the spec lane, owner of the `19.permission-view-all-modify-all-cast-no-field-vote` conversion and its mechanical text. Acceptance pins: a fixture set with View All + Modify All and its own hiding row on one field is named by the dry run, with the 19 outcome, and the \"keeps field reads\" wording is absent for it.\n\n## Dedupe\n\nSearches (open and closed):\n- `viewAllFields \"field row\"` → 11 hits: #34365 (open, the ruled decision itself), #36052 (closed, lint for cross-set re-open), #36055 (closed, the conversion);\n- `viewAllFields narrow` → 12 hits: #37375 (closed, stored-set review list), #37374 (closed, skills);\n- `viewAllFields \"Modify All\" hidden field` → 9 hits, adds #33828 (closed, the 18 own-row rule).\n\nNone covers the tool's \"keeps field reads\" claim or naming the own-row entries. Not a security item (maintainer ruling for this run): the change only ever hides more.\n\nRelated: #36055, #37371, #37375, #38907 (section B)."

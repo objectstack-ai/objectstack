@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bob"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-02T08:41:53Z",
-  "updated_at": "2026-12-02T09:14:12Z",
+  "updated_at": "2026-12-03T00:28:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39102",
   "body": "repo:cloud#4 · os-bob · session_012dn2AdXseTkw9744xyJWVS\n\nCarries item 2's build-time and save-time arms and item 3 of objectstack-ai/cloud#5361; cloud#5361 keeps item 1 (the cap's value on the hosted `ask` runtime) and item 2's runtime arm (load every skill, never drop one).\n\nFiled by seat `repo:cloud#4` (session `session_012dn2AdXseTkw9744xyJWVS`) under pm-dispatch multi-repo rule \"转移落对方队列\": the fix for these items lands in this repo, not in cloud.\n\n## Source\n\nThe maintainer's card objectstack-ai/cloud#5361 (author `os-bob`, 2026-12-02T08:33Z), items 2 and 3 verbatim:\n\n> 2. 应用的问数技能合计超过上限时：\n>    - `os validate` 或构建直接报错，写明长度和上限；\n>    - 在界面或接口保存技能时拒绝保存，同样写明长度和上限；\n>    - 运行时如果仍然超限，不再丢弃技能，照样全部加载。现在是整条悄悄丢掉，应用规则全部失效，只写服务器日志，没人能发现。\n> 3. 在 Studio → AI → Skills 页，显示每个应用问数技能的合计长度和上限（例如「8,520 / 8,000 字」），超了标红。\n\n(The third bullet of item 2 is cloud's and stays on cloud#5361.)\n\n## Done when\n\nFor one app (package) whose skills with `surface` `ask` or `both` add up to more than the cap:\n\n1. `os validate` (and the build) fails, and its message names the app's total length and the cap.\n2. Saving a skill through the metadata write door (Studio, the REST metadata API, an MCP draft save) that would put its app over the cap is refused, and the refusal names the total length and the cap.\n3. Studio → AI → Skills shows each app's total and the cap (for example `8,520 / 8,000`), in red when over.\n\n## Facts read at objectstack `356b8744af` and cloud `13175a2`\n\n- The cap exists only in cloud today: `PACKAGE_SKILL_TEXT_CAP = 6_000` at cloud `packages/service-ai/src/package-skills.ts:73`. cloud#5361 item 1 raises it to 8,000.\n- Cloud measures one skill as the length of its composed prompt section (heading, description, instructions and `Tools:` line): `capPackageSkills(narrowed, (s) => registry.composeSkillSection(s).length, packageId)` at cloud `packages/service-ai/src/agent-runtime.ts:1534`.\n- This repo reads no cap: `packages/cli/src/commands/validate.ts`, the write door that binds a skill to an app (`packages/metadata-protocol/src/protocol-package-bindings.ts`, cited by cloud ADR-0118) and the Studio skill views (`ui/packages/app-shell/src/views/metadata-admin/`) have none. Not measured: whether any other save path (seed import, package install) writes skills without passing the write door.\n- Precedent for spec declaring a cloud-runtime concept: `packages/spec/src/ai/skill.zod.ts` already documents `surface` / `triggerConditions` as cloud-runtime-only.\n\n## Open design point (for the claiming seat, not a ruling)\n\nAll four readers (validate, the write door, Studio, cloud's runtime) must count the same characters, or an app passes `os validate` and still shows over in Studio. Suggested route, to be confirmed by measurement: spec declares the cap and the one measure of a skill's text; this repo's three readers use it; cloud's runtime reads the same export once its framework pin includes the merge. The accepting seat files that cloud follow-up with `Blocked-by:` this card (multi-repo rule 3).\n\n## Related\n\n- objectstack-ai/cloud#5361 (parent intent, cloud half)\n- objectstack-ai/cloud#4967, objectstack-ai/cloud#4935 (where the cap was set), cloud `docs/adr/0118-app-package-skills-on-ask-tool-allow-set.md` D5 (the cap exists; its value and the over-cap behaviour are left to the implementation)"

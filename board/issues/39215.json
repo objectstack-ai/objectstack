@@ -1,0 +1,36 @@
+{
+  "number": 39215,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Invitations page shows a not-allowed state to a role that may not list invitations",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T00:09:59Z",
+  "updated_at": "2026-12-03T01:14:00Z",
+  "closed_at": "2026-12-03T01:13:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T01:13:58Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39215",
+  "body": "Fixes #39165\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化:组织里的普通成员和外部成员打开组织管理的\"邀请\"页,不再看到报错和\"重试\"按钮,而是一句\"只有组织管理员可以邀请成员\"的说明;所有者、管理员和受托管理员看到的邀请列表不变。\n- 为什么做:认证库升级后,只有能发邀请的角色才能查看邀请列表(维护者已接受这次收窄),这一页要跟上,替普通成员解决打开就报错的问题。\n- 出错会怎样:若角色判断有误,最坏是某个本该看到列表的人看到无权限说明;服务端仍是唯一把关者,不会多给任何数据,撤回本改动即可复原。\n- 要你做什么:无。\n\n## What changes\n\nThe organization Invitations page (`ui/packages/app-shell`) no longer turns the server's role refusal into a page error.\n\n- `orgCapabilities.ts` gains `canListInvitations`, the gate better-auth 1.7.29 puts on the invitation list (`canViewInvitations` asks `invitation:[\"create\"]`). It answers for the same roles as `canInviteMembers`: owner, admin, delegated_admin.\n- `InvitationsPage.tsx`: a role known to fall outside that set (`member`, `external`) is not asked for the list at all; the page shows its title and the sentence the Members tab already shows (\"Only organization admins can invite members.\"), with no error and no Retry.\n- When the member row has not loaded yet, the page still asks; a `YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS` answer (matched by `code`, never by sentence) draws the same not-allowed state. Any other failure is still an error with Retry.\n- The load error is now kept as the rejection and resolved to a sentence at render, so the fetch callback no longer depends on the translator.\n- A member's own received invitations are untouched: they live on the organizations page, which reads `list-user-invitations`, a different route.\n- No translation key added (the existing `organization.members.inviteRestrictedNote` is reused), so no locale file and no `TranslationKeys` change; the Clause-② measurement the claim asked for has nothing to measure.\n\n## Tests\n\n`members-role-gating-4475.test.tsx` gains a `#39165` describe block:\n\n- `member` and `external`: the list is never called, the not-allowed state renders, no Retry, no refusal sentence, no rows.\n- Unresolved member row: the list is asked, its refusal draws the not-allowed state.\n- A refusal for a role the table believed may list (owner): still the not-allowed state, not an error.\n- MUST NOT CHANGE: a 503 is still an error with Retry; owner, admin and delegated_admin still see the ledger.\n\nThe old pin \"member: the ledger itself still renders\" is removed, not moved: it pinned the behaviour this card reverses (the question it deferred, whether a member may read the ledger, is now answered server-side). \"member: neither affordance is present\" now waits for the not-allowed state instead of the list.\n\nAblation, one per changed behaviour, through `scripts/ablation-replace.mjs` (anchor hit, blob moved, restored to the HEAD blob with `git diff HEAD` empty):\n\n<details><summary>Ablation readings</summary>\n\n- Role gate off (`roleMayList` forced to `true`): 3 failed / 28 passed — the member and external \"not asked\" cases and the #4475 member case.\n- Refusal detection off (`isListInvitationsRefusal` branch forced false): 2 failed / 29 passed — the unresolved-row and unpredicted-refusal cases.\n- Restored: 31 / 31 pass.\n\n</details>\n\n## Acceptance notes\n\n- The card allows either a not-allowed state or a hidden entry; this PR takes the not-allowed state and keeps the Invitations tab visible, so a member who follows an old link still gets a sentence instead of a missing page.\n- The not-allowed sentence is the Members tab's existing one; a dedicated \"only admins can view invitations\" sentence would need a new key in every locale and a published `TranslationKeys` widening, which the card does not require.\n\n## Verification\n\nRead first, by risk:\n\n1. `ui/packages/app-shell/src/console/organizations/manage/InvitationsPage.tsx`: the `roleMayList` line, the `catch` branch in `fetchInvitations`, and the early `invitations-not-allowed` return.\n2. `ui/packages/app-shell/src/console/organizations/manage/orgCapabilities.ts`: `canListInvitations` and the new table row.\n3. The `#39165` describe block in the test file.\n\nTwo-minute check: sign in to the showcase app as a plain organization member and open the organization's Invitations tab: expect the \"Invitations\" title and \"Only organization admins can invite members.\", no red error, no Retry. As the owner, the list renders as before.\n\n<details><summary>Local gates at c56ff4a1</summary>\n\n- `pnpm --filter @object-ui/app-shell exec vitest run --root ../.. --maxWorkers=2 --reporter=verbose packages/app-shell/src/console/organizations/__tests__/members-role-gating-4475.test.tsx`: 31 passed (31), VERDICT command-exit 0.\n- Same runner over `packages/app-shell/src/console/organizations/`: 20 files, 227 tests passed, VERDICT command-exit 0.\n- `pnpm --filter @object-ui/app-shell type-check` (source and `tsconfig.test.json`, which includes the test file): VERDICT command-exit 0, after `turbo run build --filter='@object-ui/app-shell^...' --concurrency=2` (72/72 tasks).\n- `node scripts/pm/dispatch-gates.mjs --commands` derived 39 families for this diff; all 39 ran, each exit 0 (`pnpm --dir ui exec vitest run scripts/`: 172 files passed, 2 skipped). `--ran` reconciliation: 39 derived, 39 run, 0 NOT-MEASURED, 0 UNRUN.\n- Type-check programs, the wide-population families and the repo-wide lint are CI's.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CZQVVFKDKH894psuGy)_\n"
+}

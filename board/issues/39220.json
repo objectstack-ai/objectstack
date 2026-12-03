@@ -1,0 +1,32 @@
+{
+  "number": 39220,
+  "kind": "issue",
+  "title": "spec: the last \"Studio\" describe lines in translation, action, component, field and page .zod.ts (remainder of #39200)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T00:29:56Z",
+  "updated_at": "2026-12-03T00:30:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39220",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQVVFKDKH894psuGy\n\ncarries the held-file lines of #39200; #39200 keeps the other 41 lines (PR #39218).\n\nFiling gate: ① product defect with named locations. Source: fleet (split of #39200 at claim 7362207253: these files were held by other in-flight claims).\nGrading: area:ux · Bug · p2 (same as #39200: published schema prose naming the retired \"Studio\") · reach: `@objectstack/spec` ships `src/**/*.zod.ts` and the generated reference docs · evidence: PR #39218 head 848562e3, L1 grep reconciliation.\nDedupe: the parent #39200 and PR #39218 only; \"Studio describe spec\" → 1016 hits (21 open), none covers these lines.\nWho acts: seat repo:objectstack@os-bill, zone ux-1202, once the blockers land.\n\n## 维护者速读\n\n- 问题：#39200 改 spec 说明文字里的旧名 Studio 时，有 4 个文件正被别的卡改着，按规则不能同时动，剩 8 行留给本卡。\n- 本卡：等那几张卡合并后，把这 8 行改成 App Studio。\n- 要你做的：无。\n\n## Lines (PR #39218 head 848562e3)\n\n- `packages/spec/src/system/translation.zod.ts:3009` (held by #39182, #39146)\n- `packages/spec/src/ui/action.zod.ts:766` (held by #39182)\n- `packages/spec/src/ui/component.zod.ts:1932`, `:3217`, `:3266` (held by #39182, #39067)\n- `packages/spec/src/data/field.zod.ts:1804` (held by #39173)\n- `packages/spec/src/ui/page.zod.ts:125`, `:199`: the `element:filter` / `element:form` node prescriptions; `src/ui/component.test.ts` (\"the node prescription is the tombstones' own tail, byte for byte\") pins them equal to `component.zod.ts:3217` / `:3266`, so they change together.\n- Re-check: `git grep -nP '(?<!App )\\bStudio\\b' -- 'packages/spec/src/**/*.zod.ts'` minus `//` and JSDoc lines; line numbers will move after the blockers land.\n\nGoverning text: ADR-0084's 2026-11-26 amendment, decision 2 (\"Its name is App Studio, and 应用搭建 in a Chinese interface\").\n\n## Ask\n\nSame as #39200: name the surface App Studio in these describe lines, keep identifiers and `/studio` addresses, `gen:schema && gen:docs`, a patch changeset for `@objectstack/spec`.\n\nSize: S\n\nBlocked-by: #39182, #39146, #39067, #39173"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 39229,
+  "kind": "issue",
+  "title": "Move the hand-lock verdict fieldReadOnlyByHand from @object-ui/core into @objectstack/formula so the cloud AI service can judge uiReadonlyWhen (ruling A on cloud#5395)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T01:20:05Z",
+  "updated_at": "2026-12-03T02:06:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39229",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ③: on the maintainer's word. In the cloud seat's session the maintainer answered 「5395 A」 to the choice recorded on objectstack-ai/cloud#5395 (dev report 7363468398). This card is the framework half of that ruling.\n\n## 维护者速读\n\n- **做什么**：把判断字段是否「只能手工改」的函数 `fieldReadOnlyByHand` 挪到 `@objectstack/formula`。具体是 `ui/packages/core/src/evaluator/handLock.ts`，加上它要用到的 `resolveFieldRuleState` 那一部分。`@object-ui/core` 原样从新位置转出，界面行为不变。\n- **为什么**：云端 AI 替人改记录时，要用同一个函数判断按条件锁（字段的 `uiReadonlyWhen`、对象级 `uiReadonlyWhen`、`readonlyWhen`）。云端引用 formula 包，但不引用、也不编译 `ui/` 下的包。挪过去以后判断逻辑仍只有一份，前端和 AI 的结果始终一致。\n- **要你做什么**：无。这是一个新增的对外导出，合入前要过一次合约审查。\n\n## Acceptance\n\n- `@objectstack/formula` exports the pure verdict with the same inputs and results as today's `fieldReadOnlyByHand`: the static lock, field and object `uiReadonlyWhen` evaluated over the record's values with `previous`, and `readonlyWhen`.\n- `@object-ui/core` re-exports it, and every console call site is unchanged.\n- Tests move with it, and the console tests stay green.\n- `Clause-②: yes` (a new published export).\n- Then cloud#5395 bumps its pin and calls the export on update, and for a child record created under a hand-locked parent.\n\nDedupe: objectstack `fieldReadOnlyByHand formula` 0."
+}
