@@ -89,11 +89,13 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
 
 /**
  * The slimmed total (36,481 bytes, from 47,712), raised to 39,000 when
- * `get_current_user` joined the surface (38,569 bytes measured). It leaves no
- * room for another tool: a PR that needs more raises it beside its own
- * before/after table.
+ * `get_current_user` joined the surface (38,569 bytes measured), and to 39,300
+ * when `list_datasets`' description gained the sentence of ADR-0149 D3's
+ * grouping note of 2026-12-03 (38,940 bytes before it, 39,277 with it). It
+ * leaves no room for another tool: a PR that needs more raises it beside its
+ * own before/after table.
  */
-const TOOLS_LIST_BYTE_CEILING = 39_000;
+const TOOLS_LIST_BYTE_CEILING = 39_300;
 
 describe('[#34689] the open door tools/list weight', () => {
   it('prints the per-tool table and stays under the ceiling', async () => {
