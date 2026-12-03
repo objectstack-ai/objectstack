@@ -134,7 +134,17 @@ Content-Type: application/json
 
 There is no claim endpoint and no claim hook. The ownership gate admits this one update when the record is **unowned**, the payload names **you** as a single value, the request addresses **one record by id**, and the sharing model positively admits you to the record — a member of its queue, a holder of an `edit` share, or `modifyAllRecords`. A bulk update carrying `owner_id` stays refused.
 
-**Only one person wins.** The write is conditional on the owner still being empty, so two people claiming at once produce exactly one owner. The loser gets **`409 CONCURRENT_UPDATE`** — "The record was taken: another user changed it first. Reload it to see who has it now." Treat it as an answer, not an error: reload and move on. Any other refusal is `403 PERMISSION_DENIED`, and its message names the condition that failed.
+**Only one person wins.** The write is conditional on the owner still being empty, so however many people claim a record at once, it ends with exactly one owner. That is the promise. What a claimant who did not get the record is told depends on when the server judged their request, and it is one of three answers:
+
+- **`409 CONCURRENT_UPDATE`** — "The record was taken: another user changed it first. Reload it to see who has it now." You get this when your claim was checked while the record was still unowned, and your write then found an owner already set.
+- **`404 RECORD_NOT_FOUND`** — when your claim is checked after the owner is set and you can no longer read the record. On an object whose [`sharingModel`](/docs/permissions/sharing-rules#organization-wide-defaults-owd) is `private` this is the answer a late claim gets: the moment a claim lands, the queue stops giving the other members access, and a record you cannot read answers exactly as one that does not exist.
+- **`403 PERMISSION_DENIED`** — when your claim is checked after the owner is set and you can still read the record (a `public_read` object, a share, `viewAllRecords`): you are now asking to change the owner of a record that has one.
+
+Which of the three arrives is a matter of timing you do not control, so treat all three, straight after a claim, as one answer and not as an error: the record is no longer there to claim, so reload and move on. Do not write code or a test that expects `409` in particular. And neither `404` nor `403` says a colleague took the record: a deleted record, or one you were never admitted to, answers the same way.
+
+One caller is outside this: someone who can edit the record and holds the transfer grant (`allowTransfer` or `modifyAllRecords`) is not claiming once the record has an owner. For them the same update is a transfer, and it succeeds.
+
+A claim refused while the record is still unowned — the sharing model does not admit you to it, or the update is not a single-record claim of your own — is `403 PERMISSION_DENIED`, and its message names the condition that failed.
 
 The Console's **Claim** button on a record sends exactly this update. It appears only on a record that sits in a queue, and only after the server's explain answer says your claim would be admitted; when someone beats you to it, it says so.
 
@@ -163,7 +173,7 @@ A queue routes **records** to people. It is not an address for **messages**: a f
 - A declared queue's members are positions; organizations add users, teams and units through `sys_queue_member`.
 - An organization's own `sys_assignment_rule` records are tried before the stack's rules, lowest `sort_order` first; a `user` target is an active member of the organization.
 - Every `least_loaded` entry has a `load` your filter compiler can lower; no other entry has one.
-- Code that claims a record sends `{ owner_id: <self> }` by id and handles `409` as "someone else took it".
+- Code that claims a record sends `{ owner_id: <self> }` by id and treats `409`, `404` or `403` straight after the claim as "no longer available": it reloads. A test of two claims at once asserts exactly one owner and a refusal from that set, never `409` alone.
 - Alerts about new work address a team or a position, not the queue.
 
 ## See also
