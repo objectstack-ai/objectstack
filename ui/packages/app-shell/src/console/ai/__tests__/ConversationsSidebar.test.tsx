@@ -91,6 +91,19 @@ describe('ConversationsSidebar', () => {
     expect(screen.getByText('How many users are in the system?')).toBeInTheDocument();
   });
 
+  it('draws a titled row as its title and time only, and still finds it by its last message (objectstack#39292)', () => {
+    renderSidebar();
+    const row = screen.getByTestId('ai-conversation-select-conv-a');
+    expect(row).toHaveTextContent('Pipeline review');
+    expect(row).not.toHaveTextContent('Show recent opportunities');
+
+    fireEvent.change(screen.getByPlaceholderText('Search chats…'), {
+      target: { value: 'opportunities' },
+    });
+    expect(screen.getByTestId('ai-conversation-select-conv-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('ai-conversation-select-conv-b')).not.toBeInTheDocument();
+  });
+
   it('exposes the absolute date as a title tooltip on the relative timestamp', () => {
     renderSidebar();
     const stamp = screen.getAllByText('console.ai.justNow')[0];

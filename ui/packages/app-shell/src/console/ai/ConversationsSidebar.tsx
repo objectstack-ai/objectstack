@@ -548,11 +548,10 @@ function ConversationRow({
           data-testid={`ai-conversation-select-${conversation.id}`}
         >
           <span className="line-clamp-1 font-medium">{highlightQuery(title, query)}</span>
-          {conversation.preview && conversation.preview !== title ? (
-            <span className="mt-0.5 block line-clamp-1 text-xs text-muted-foreground">
-              {highlightQuery(conversation.preview, query)}
-            </span>
-          ) : null}
+          {/* objectstack#39292 — a row is its title and its time, as AI chat
+              lists are. The last message sent (a paste, an attachment note)
+              under a title that names the first question only crowds the
+              list; it still stands in for a missing title and is searched. */}
           <span
             className="mt-0.5 block text-xs text-muted-foreground"
             title={absoluteTimestamp(conversation.updatedAt ?? conversation.createdAt, displayLocale)}
