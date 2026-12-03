@@ -185,3 +185,103 @@ describe('useRecordDiscussion — two records on one page share nothing', () => 
     expect(result.current.a.items).toEqual([]);
   });
 });
+
+describe('useRecordDiscussion — reactions past the deployment page cap', () => {
+  /** The deployment's data page size: a read naming no `$top` gets this many rows and `hasMore`. */
+  const PAGE_CAP = 2;
+  const COMMENTS = [
+    { id: 'c-1', thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace', body: 'First', created_at: '2026-01-01T10:00:00Z' },
+    { id: 'c-2', thread_id: `${OBJECT_NAME}:a`, author_id: 'u2', author_name: 'Grace', body: 'Second', created_at: '2026-01-01T10:01:00Z' },
+  ];
+  /** Five reaction rows over the two comments: more than one page holds. */
+  const REACTIONS = [
+    { id: 'r-1', comment_id: 'c-1', user_id: 'u2', emoji: '👍', created_at: '2026-01-01T10:02:00Z' },
+    { id: 'r-2', comment_id: 'c-1', user_id: 'u3', emoji: '👍', created_at: '2026-01-01T10:02:00Z' },
+    { id: 'r-3', comment_id: 'c-2', user_id: 'u2', emoji: '🎉', created_at: '2026-01-01T10:03:00Z' },
+    { id: 'r-4', comment_id: 'c-2', user_id: 'u1', emoji: '🎉', created_at: '2026-01-01T10:04:00Z' },
+    { id: 'r-5', comment_id: 'c-2', user_id: 'u3', emoji: '❤️', created_at: '2026-01-01T10:05:00Z' },
+  ];
+
+  type Paging = { $top?: number; $skip?: number; $orderby?: unknown };
+  /** A paging data source: `fail` answers a reaction page at that `$skip` with `{ status }`. */
+  function makePagedDataSource(fail?: { skip: number; status: number }) {
+    const page = (rows: Array<Record<string, unknown>>, query: Paging) => {
+      const skip = query.$skip ?? 0;
+      const top = query.$top ?? PAGE_CAP;
+      if (top > PAGE_CAP) throw Object.assign(new Error('HTTP 400 MAX_RECORDS_EXCEEDED'), { status: 400 });
+      const data = rows.slice(skip, skip + top);
+      return { data, total: rows.length, hasMore: skip + data.length < rows.length };
+    };
+    return {
+      find: vi.fn(async (object: string, query: Paging) => {
+        if (object === 'sys_comment') return page(COMMENTS, query);
+        if (object === 'sys_comment_reaction') {
+          if (fail && (query.$skip ?? 0) === fail.skip) {
+            throw Object.assign(new Error(`HTTP ${fail.status}`), { status: fail.status });
+          }
+          return page(REACTIONS, query);
+        }
+        return { data: [] };
+      }),
+      create: vi.fn(async (_object: string, data: Record<string, unknown>) => data),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => true),
+    };
+  }
+
+  const reactionsOf = (items: readonly FeedItem[], id: string) =>
+    items.find((item) => item.id === id)?.reactions?.map((r) => [r.emoji, r.count, r.reacted]);
+
+  it('shows every reaction, reading each page the first one left', async () => {
+    const ds = makePagedDataSource();
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    await waitFor(() => expect(reactionsOf(result.current.items, 'c-2')).toEqual([['🎉', 2, true], ['❤️', 1, false]]));
+    expect(reactionsOf(result.current.items, 'c-1')).toEqual([['👍', 2, false]]);
+    const reactionReads = ds.find.mock.calls
+      .filter(([object]) => object === 'sys_comment_reaction')
+      .map(([, query]) => [(query as Paging).$skip, (query as Paging).$top]);
+    expect(reactionReads).toEqual([[undefined, undefined], [2, 2], [4, 2]]);
+    // Rows sharing a timestamp keep one order across pages.
+    expect((ds.find.mock.calls[0][1] as Paging).$orderby).toEqual({ created_at: 'asc', id: 'asc' });
+  });
+
+  it('keeps the pages read when a later page is declined with a 400', async () => {
+    const ds = makePagedDataSource({ skip: 4, status: 400 });
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    await waitFor(() => expect(reactionsOf(result.current.items, 'c-2')).toEqual([['🎉', 2, true]]));
+    expect(reactionsOf(result.current.items, 'c-1')).toEqual([['👍', 2, false]]);
+  });
+
+  it('stops at its page ceiling when the server answers hasMore on every page', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A server that ignores `$skip`: the same row and `hasMore` on every page.
+    const find = vi.fn(async (object: string) =>
+      object === 'sys_comment' ? { data: [COMMENTS[0]], hasMore: true } : { data: [] });
+    const ds = { ...makePagedDataSource(), find };
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    expect(find.mock.calls.filter(([object]) => object === 'sys_comment')).toHaveLength(100);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(result.current.commentsVerdict).toBeUndefined();
+    warn.mockRestore();
+  });
+
+  it('shows the comments without reactions when a later page fails', async () => {
+    const ds = makePagedDataSource({ skip: 2, status: 503 });
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    await waitFor(() => expect(bodies(result.current.items)).toEqual(['First', 'Second']));
+    expect(reactionsOf(result.current.items, 'c-1')).toBeUndefined();
+    expect(reactionsOf(result.current.items, 'c-2')).toBeUndefined();
+  });
+});

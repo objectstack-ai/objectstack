@@ -382,10 +382,73 @@ function resolveFeedWriteGates(
 const REACTION_READ_COMMENT_IDS = 100;
 
 /**
+ * The most pages {@link readEveryPage} reads for one query. A read ends when
+ * an answer no longer says `hasMore` or holds no rows; this bound ends it when
+ * a server keeps saying `hasMore` on every page (one that ignores `$skip`
+ * answers the same page forever). It is far past any discussion a page draws:
+ * at the smallest page sizes deployments set, thousands of rows.
+ */
+const DISCUSSION_READ_MAX_PAGES = 100;
+
+/**
+ * Every row of one list read, oldest first: the first answer, then, while an
+ * answer says there is more (`hasMore`), the next page.
+ *
+ * A deployment with a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` /
+ * `OS_DATA_MAX_PAGE_SIZE`) answers a read that names no page with its first
+ * page and `hasMore`. So the next page is read, each the size the first page
+ * was (never over the deployment's maximum) and starting where the rows read
+ * so far end. With no page size the first answer is the whole set, read once.
+ * The order is `created_at` and then `id`, so rows that share a timestamp keep
+ * one order across pages and a page boundary between them neither repeats nor
+ * skips a row.
+ *
+ * A later page that fails (a 5xx, a network failure) or is refused (401 /
+ * 403) fails the whole read, as the first page's would: a set missing rows it
+ * cannot name is not the set. A later page the server declines for a reason no
+ * retry changes (a `400`: the deployment's row budget stops any read that
+ * walks this deep) ends the paging, and the pages read stand: the reader sees
+ * as much as the deployment serves anyone. So does reaching
+ * {@link DISCUSSION_READ_MAX_PAGES}, said once on the console.
+ */
+async function readEveryPage(
+  dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
+  object: string,
+  $filter: Record<string, unknown>,
+): Promise<Array<Record<string, unknown>>> {
+  const query = { $filter, $orderby: { created_at: 'asc' as const, id: 'asc' as const } };
+  const first = await dataSource.find(object, query);
+  const rows: Array<Record<string, unknown>> = Array.isArray(first?.data) ? [...first.data] : [];
+  if (first?.hasMore !== true || rows.length === 0) return rows;
+  const pageSize = rows.length;
+  for (let pages = 1; ; pages++) {
+    if (pages >= DISCUSSION_READ_MAX_PAGES) {
+      console.warn(
+        `[record discussion] ${object}: stopped after ${pages} pages (${rows.length} rows) with the server still answering hasMore`,
+      );
+      break;
+    }
+    let page: Awaited<ReturnType<typeof dataSource.find>>;
+    try {
+      page = await dataSource.find(object, { ...query, $top: pageSize, $skip: rows.length });
+    } catch (err) {
+      if (feedReadVerdictOf(err) === 'answered') break;
+      throw err;
+    }
+    const data: Array<Record<string, unknown>> = Array.isArray(page?.data) ? page.data : [];
+    rows.push(...data);
+    if (page?.hasMore !== true || data.length === 0) break;
+  }
+  return rows;
+}
+
+/**
  * The reaction rows of `commentIds`: one `sys_comment_reaction` read per page
- * of {@link REACTION_READ_COMMENT_IDS} ids, never one read per comment. Rows
- * come oldest first, so each comment's emoji keep the order they were first
- * given in.
+ * of {@link REACTION_READ_COMMENT_IDS} ids, never one read per comment, each
+ * read paged on `hasMore` ({@link readEveryPage}): a deployment's page size
+ * bounds the rows one answer holds, not the reactions a batch of comments has.
+ * Rows come oldest first, so each comment's emoji keep the order they were
+ * first given in.
  */
 async function readCommentReactionRows(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
@@ -396,59 +459,23 @@ async function readCommentReactionRows(
     pages.push(commentIds.slice(i, i + REACTION_READ_COMMENT_IDS));
   }
   const answers = await Promise.all(
-    pages.map((ids) =>
-      dataSource.find(COMMENT_REACTION_OBJECT, {
-        $filter: { comment_id: { $in: ids } },
-        $orderby: { created_at: 'asc' },
-      }),
-    ),
+    pages.map((ids) => readEveryPage(dataSource, COMMENT_REACTION_OBJECT, { comment_id: { $in: ids } })),
   );
-  return answers.flatMap((res) => (Array.isArray(res?.data) ? res.data : []));
+  return answers.flat();
 }
 
 /**
  * A record's whole discussion from `sys_comment` (`thread_id` is the
- * record's `object:id` key), oldest first, as one `{ data }` answer.
- *
- * A deployment with a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` /
- * `OS_DATA_MAX_PAGE_SIZE`) answers a read that names no page with its first
- * page and `hasMore`; the discussion is every comment, including the newest
- * and every thread that starts past that page (a surface that opens a thread
- * by its id judges it gone from these rows). So while the answer says there
- * is more, the next page is read, each the size the first page was
- * (never over the deployment's maximum) and starting where the rows read so
- * far end. With no page size the first answer is the whole discussion, read
- * once, as before.
- *
- * A later page that fails (a 5xx, a network failure) or is refused fails the
- * whole read, as the first page's would: a discussion missing comments it
- * cannot name is not the discussion. A later page the server declines for a
- * reason no retry changes (a `400`: the deployment's row budget stops any read
- * that walks this deep) ends the paging, and the pages read stand: the reader
- * sees as much of the discussion as the deployment serves anyone.
+ * record's `object:id` key), oldest first, as one `{ data }` answer: every
+ * comment, including the newest and every thread that starts past the
+ * deployment's first page (a surface that opens a thread by its id judges it
+ * gone from these rows), read page by page as {@link readEveryPage} says.
  */
 async function readRecordComments(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
   threadId: string,
 ): Promise<{ data: unknown[] }> {
-  const query = { $filter: { thread_id: threadId }, $orderby: { created_at: 'asc' as const } };
-  const first = await dataSource.find(COMMENT_OBJECT, query);
-  const rows: unknown[] = Array.isArray(first?.data) ? [...first.data] : [];
-  if (first?.hasMore !== true || rows.length === 0) return { data: rows };
-  const pageSize = rows.length;
-  for (;;) {
-    let page: Awaited<ReturnType<typeof dataSource.find>>;
-    try {
-      page = await dataSource.find(COMMENT_OBJECT, { ...query, $top: pageSize, $skip: rows.length });
-    } catch (err) {
-      if (feedReadVerdictOf(err) === 'answered') break;
-      throw err;
-    }
-    const data: unknown[] = Array.isArray(page?.data) ? page.data : [];
-    rows.push(...data);
-    if (page?.hasMore !== true || data.length === 0) break;
-  }
-  return { data: rows };
+  return { data: await readEveryPage(dataSource, COMMENT_OBJECT, { thread_id: threadId }) };
 }
 
 /**
@@ -668,8 +695,8 @@ export function useRecordDiscussion({
         recordVerdict('answered');
         if (!res?.data?.length) return;
         // The `records` store (objectui#12078): ONE batched read of the
-        // comments' reaction rows (paged only past REACTION_READ_COMMENT_IDS
-        // ids), never one read per comment, grouped here into the column's
+        // comments' reaction rows (split past REACTION_READ_COMMENT_IDS ids,
+        // each read paged on `hasMore`), never one read per comment, grouped here into the column's
         // shape. The column is not read on this path: a reaction stored only
         // there is not shown (the maintainer ruled no migration of it,
         // objectstack-ai/objectstack#22505). A failed reaction read does not
