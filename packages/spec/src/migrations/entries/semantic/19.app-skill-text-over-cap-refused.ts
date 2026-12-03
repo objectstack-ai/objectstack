@@ -30,7 +30,7 @@ export const entry: SemanticMigration = {
     + 'mechanical answer to which text an author would cut.',
   acceptanceCriteria:
     'os validate --json on a stack whose one app binds 8,520 characters of ask skill text exits 1 with one errors '
-    + 'row naming the app, code INVALID_METADATA, total 8520 and cap 8000, and os build writes no artifact; the same '
+    + 'row naming the app, total 8520 and cap 8000, and os build writes no artifact; the same '
     + 'stack at 8,000 characters validates. A skill save that would bring a package from 5,000 to 8,520 characters '
     + 'answers 422 INVALID_METADATA naming 8,520 / 8,000 and stores nothing; the same save at 3,000 characters is '
     + 'stored. Studio\'s Skills page shows each app\'s total against the cap, in red when over.',

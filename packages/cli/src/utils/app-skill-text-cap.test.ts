@@ -23,7 +23,6 @@ describe('findAppSkillTextCapRefusals (cloud ADR-0118 D5)', () => {
     });
     expect(rows).toEqual([{
       packageId: 'com.acme.crm',
-      code: 'INVALID_METADATA',
       total: 8520,
       cap: PACKAGE_SKILL_TEXT_CAP,
       message: packageSkillTextCapMessage('com.acme.crm', 8520),

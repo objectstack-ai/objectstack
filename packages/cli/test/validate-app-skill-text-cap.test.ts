@@ -83,8 +83,8 @@ describe('app skill text cap — os validate and os build', () => {
     const payload = payloadOf(run, 'validate --json');
     expect(run.code).toBe(1);
     expect(payload.valid).toBe(false);
-    expect(payload.errors.map((r: any) => [r.packageId, r.code, r.total, r.cap]))
-      .toEqual([[APP, 'INVALID_METADATA', 8520, PACKAGE_SKILL_TEXT_CAP]]);
+    expect(payload.errors.map((r: any) => [r.packageId, r.total, r.cap]))
+      .toEqual([[APP, 8520, PACKAGE_SKILL_TEXT_CAP]]);
     expect(payload.errors[0].message).toContain('(8,520 / 8,000)');
   }, SPAWN_TIMEOUT_MS);
 
@@ -100,7 +100,7 @@ describe('app skill text cap — os validate and os build', () => {
     const payload = payloadOf(run, 'build --json');
     expect(run.code).toBe(1);
     expect(payload.success).toBe(false);
-    expect(payload.errors.map((r: any) => [r.packageId, r.code, r.total])).toEqual([[APP, 'INVALID_METADATA', 8520]]);
+    expect(payload.errors.map((r: any) => [r.packageId, r.total])).toEqual([[APP, 8520]]);
     expect(existsSync(join(dir, ARTIFACT)), 'os build wrote an artifact over the cap').toBe(false);
   }, SPAWN_TIMEOUT_MS);
 

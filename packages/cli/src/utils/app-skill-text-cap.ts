@@ -34,8 +34,6 @@ import { artifactPackages } from './artifact-packages.js';
 export interface AppSkillTextCapRefusalRow {
   /** The app's package id, as the registry installs it. */
   packageId: string;
-  /** The ADR-0112 code the save door refuses the same app with. */
-  code: 'INVALID_METADATA';
   /** The app's total, in characters (`packageSkillTextTotal`). */
   total: number;
   /** The cap (`PACKAGE_SKILL_TEXT_CAP`). */
@@ -69,7 +67,6 @@ export function findAppSkillTextCapRefusals(parsed: Record<string, unknown>): Ap
     if (total <= PACKAGE_SKILL_TEXT_CAP) continue;
     rows.push({
       packageId,
-      code: 'INVALID_METADATA',
       total,
       cap: PACKAGE_SKILL_TEXT_CAP,
       message: packageSkillTextCapMessage(packageId, total),

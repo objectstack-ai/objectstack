@@ -15,7 +15,7 @@ Metadata-protocol: narrowed
 The hosted `ask` agent puts every skill an app (package) binds on the `ask` surface into its system prompt and caps that text per app. The cap and its one measure are now declared in the spec, and every door counts with them:
 
 - `@objectstack/spec/ai` exports `PACKAGE_SKILL_TEXT_CAP` (8,000), `composeSkillSection` (the section the runtime composes for one skill: `### {label} ({name})`, `description`, `instructions`, `Tools: …`), `packageSkillTextLength`, `packageSkillTextTotal`, `countsTowardPackageSkillText` (a skill with `surface` `ask`, `both` or unset counts; `build` never does), `formatPackageSkillTextCount` and `packageSkillTextCapMessage`.
-- `os validate` and `os build` fail an app whose total is over the cap, naming the app, its total and the cap (`8,520 / 8,000`); `--json` carries one `errors[]` row per app (`packageId`, `code: 'INVALID_METADATA'`, `total`, `cap`, `message`), and `os build` writes no artifact.
+- `os validate` and `os build` fail an app whose total is over the cap, naming the app, its total and the cap (`8,520 / 8,000`); `--json` carries one `errors[]` row per app (`packageId`, `total`, `cap`, `message`), and `os build` writes no artifact.
 - The metadata save door (Studio, `PUT /api/v1/meta/skill/:name`, an MCP draft save) refuses a `skill` save after which the app it lands in is over the cap and higher than before, `422 INVALID_METADATA`, naming the app's total and the cap. A save that lowers an over-cap app is accepted, so an app can be trimmed one skill at a time.
 - Studio → AI → Skills shows each app's total against the cap, in red when over.
 
