@@ -273,9 +273,16 @@ export class WebhookOutboxPlugin implements Plugin {
                 objects: [SysWebhook],
                 navigationContributions: [
                     {
+                        // [#39058] Integrations & Developer, named directly
+                        // (epic #39050 ruling D1; the retired
+                        // `group_integrations` reaches it only through
+                        // `renamedFrom`, which warns). Priority 115: after
+                        // Datasources (105) and Cloud Connection (110), the
+                        // order the epic's table lists, and before the
+                        // connector pages (120).
                         app: 'setup',
-                        group: 'group_integrations',
-                        priority: 100,
+                        group: 'group_integrations_dev',
+                        priority: 115,
                         items: [
                             { id: 'nav_webhooks', type: 'object', label: 'Webhooks', objectName: 'sys_webhook', icon: 'webhook', requiresObject: 'sys_webhook' },
                             { id: 'nav_http_deliveries', type: 'object', label: 'HTTP Deliveries', objectName: 'sys_http_delivery', icon: 'send', requiresObject: 'sys_http_delivery' },

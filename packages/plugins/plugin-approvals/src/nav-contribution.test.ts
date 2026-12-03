@@ -28,7 +28,7 @@ const isCallerScoped = (view: unknown): boolean => JSON.stringify(view ?? {}).in
  * platform-objects Setup shell).
  */
 describe('ApprovalsServicePlugin schema + nav contribution (ADR-0029 K2.b)', () => {
-  it('registers the approval objects and contributes the group_approvals slot', async () => {
+  it('registers the approval objects and contributes the group_routing_approvals slot', async () => {
     const registered: any[] = [];
     const ctx: any = {
       getService: (name: string) =>
@@ -51,49 +51,32 @@ describe('ApprovalsServicePlugin schema + nav contribution (ADR-0029 K2.b)', () 
       'sys_approval_token',
     ]);
 
-    // Contributes its menu into the Setup app's approvals slot.
+    // Contributes its menu into the Setup app's Routing & Approvals slot, named
+    // directly (#39058): the retired `group_approvals` reaches it only through
+    // the anchor's `renamedFrom`, which warns.
     expect(manifest.navigationContributions).toHaveLength(1);
     const contribution = manifest.navigationContributions[0];
-    expect(contribution).toMatchObject({ app: 'setup', group: 'group_approvals' });
+    expect(contribution).toMatchObject({ app: 'setup', group: 'group_routing_approvals', priority: 100 });
 
     // ORDER IS THE ASSERTION, not a by-product (#7234). `applyNavContributions`
     // appends `c.items` into the group verbatim, so this array's order IS the
-    // rendered order — the inbox must come first. A set-shaped assertion (the
-    // `.sort()` this case used to open with) cannot see that, and putting the
-    // working surface below three raw tables is most of the defect #7213
-    // reported.
+    // rendered order. A set-shaped assertion cannot see that. No inbox entry:
+    // the caller-scoped inbox left Setup (epic #39050 ruling D2, #39058).
     expect(contribution.items.map((i: any) => i.id)).toEqual([
-      'nav_approvals_inbox',
       'nav_approval_requests',
       'nav_approval_actions',
       'nav_approval_delegations',
     ]);
 
-    // The inbox entry addresses the component REGISTRY KEY, never a console
-    // path (objectui#2763) — the console resolves `approvals:inbox` to
-    // `component/approvals/inbox` on its side (objectui#4071).
-    const [inbox, ...rawTables] = contribution.items as any[];
-    expect(inbox).toMatchObject({
-      id: 'nav_approvals_inbox',
-      type: 'component',
-      componentRef: 'approvals:inbox',
-    });
-    // It carries no object gate: `requiresObject` names the object an entry
-    // routes to, and this one routes to a component. It needs none — a
-    // navigation CONTRIBUTION only exists while its plugin is installed, which
-    // is the same condition that makes the inbox's REST path answer.
-    expect(inbox.objectName).toBeUndefined();
-    expect(inbox.requiresObject).toBeUndefined();
-
-    // The raw engine tables stay, unchanged, as the admin/diagnostic view.
-    expect(rawTables.map((i: any) => i.objectName)).toEqual([
+    // The engine tables, as the administrator's view.
+    expect(contribution.items.map((i: any) => i.objectName)).toEqual([
       'sys_approval_request',
       'sys_approval_action',
       'sys_approval_delegation',
     ]);
     // Each object entry is gated so the slot degrades cleanly when an object is
     // not registered.
-    for (const item of rawTables) {
+    for (const item of contribution.items) {
       expect(item.type).toBe('object');
       expect(item.requiresObject).toBe(item.objectName);
     }
@@ -124,5 +107,30 @@ describe('ApprovalsServicePlugin schema + nav contribution (ADR-0029 K2.b)', () 
     // it survives the contribution schema rather than being stripped.
     const parsed = NavigationContributionSchema.parse(manifest.navigationContributions[0]);
     expect(parsed.items.find((i: any) => i.id === 'nav_approval_requests')).toMatchObject({ viewName: 'all_requests' });
+  });
+});
+
+// #39058 (epic #39050 ruling D2) — 「审批中心」 leaves Setup. `approvals:inbox` is
+// the caller-scoped inbox the personal app's 「待我审批」 opens; Setup lists the
+// engine's tables. Pinned by id AND by destination, so the entry cannot come
+// back under another id either.
+describe('#39058 — the Approvals Inbox is not a Setup entry (ruling D2)', () => {
+  it('no Setup contribution carries nav_approvals_inbox or opens approvals:inbox', async () => {
+    const manifest = await registeredManifest();
+    const setupItems = (manifest.navigationContributions as any[])
+      .filter((c) => c.app === 'setup')
+      .flatMap((c) => c.items as any[]);
+    // Non-vacuity: the Setup contribution is there, with its three entries.
+    expect(setupItems.map((i) => i.id)).toEqual(['nav_approval_requests', 'nav_approval_actions', 'nav_approval_delegations']);
+    expect(setupItems.map((i) => i.id)).not.toContain('nav_approvals_inbox');
+    expect(setupItems.filter((i) => i.componentRef === 'approvals:inbox')).toEqual([]);
+  });
+
+  it('every Setup contribution parses against the spec contract', async () => {
+    const manifest = await registeredManifest();
+    for (const c of manifest.navigationContributions as any[]) {
+      const parsed = NavigationContributionSchema.safeParse(c);
+      expect(parsed.error?.issues ?? []).toEqual([]);
+    }
   });
 });

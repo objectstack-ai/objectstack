@@ -420,7 +420,11 @@ export class AuditPlugin implements Plugin {
       // and after itself; a secret-valued key's carries only the digest.
       pages: [SysAuditLogDetailPage],
       // ADR-0029 D7 — contribute the one Audit Log entry into the Setup app's
-      // `group_diagnostics` slot. The plugin owns sys_audit_log (K2), so the
+      // `group_audit_data` slot, first (priority 100; platform-objects' Recycle
+      // Bin, Data Retention and File Storage follow at 200). The id is named
+      // directly (epic #39050 ruling D1, #39058): the retired
+      // `group_diagnostics` reaches the slot only through the anchor's
+      // `renamedFrom`, which warns. The plugin owns sys_audit_log (K2), so the
       // entry lives and dies with this plugin.
       //
       // The entry is gated on `view_all_audit_log`, the ledger's own read
@@ -448,7 +452,7 @@ export class AuditPlugin implements Plugin {
       navigationContributions: [
         {
           app: 'setup',
-          group: 'group_diagnostics',
+          group: 'group_audit_data',
           priority: 100,
           items: [
             { id: 'nav_audit_logs', type: 'component', label: 'Audit Log', componentRef: 'audit:log', icon: 'scroll-text', requiredPermissions: [LEDGER_AUDIT_CAPABILITY] },

@@ -189,8 +189,12 @@ export function contributeKnowledgeSettings(
     name: 'Knowledge Service — Setup entries',
     description: 'Setup navigation for the knowledge settings, offered only where the knowledge service is mounted.',
     navigationContributions: [
-      // After platform-objects' Configuration entries (priority 100).
-      { app: 'setup', group: 'group_configuration', priority: 110, items: [knowledgeSetupNavItem()] },
+      // [#39058] Apps & AI, named directly (epic #39050 ruling D1): the
+      // retired `group_configuration` id would land it in Company Settings
+      // through `renamedFrom`, with a warning. Priority 250 sits in the slot
+      // platform-objects leaves the AI entries of other packages (101–299),
+      // before AI Model Service (300).
+      { app: 'setup', group: 'group_apps_ai', priority: 250, items: [knowledgeSetupNavItem()] },
     ],
   });
   offered.nav = true;

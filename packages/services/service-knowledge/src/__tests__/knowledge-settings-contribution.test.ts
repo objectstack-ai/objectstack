@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
 import type { Plugin, PluginContext } from '@objectstack/core';
-import { ObjectQL } from '@objectstack/objectql';
+import { ObjectQL, checkNavContributionGroupRenames } from '@objectstack/objectql';
 import { SETUP_APP, SETUP_NAV_CONTRIBUTIONS } from '@objectstack/platform-objects';
 import { EMBEDDER_SERVICE, KNOWLEDGE_SERVICE } from '@objectstack/spec/contracts';
 import type { KnowledgeSource } from '@objectstack/spec/ai';
@@ -72,8 +72,8 @@ async function boot(withKnowledge: boolean, options: KnowledgeServicePluginOptio
   return { kernel, settings, registered };
 }
 
-/** The Configuration group of the merged Setup tree. */
-function configurationEntries(registered: unknown[]): NavItem[] {
+/** The Apps & AI group of the merged Setup tree. */
+function appsAiEntries(registered: unknown[]): NavItem[] {
   const engine = new ObjectQL();
   engine.registry.logLevel = 'silent';
   engine.registerApp({
@@ -82,12 +82,12 @@ function configurationEntries(registered: unknown[]): NavItem[] {
   } as any);
   for (const m of registered) engine.registerApp(m as any);
   const navigation = (engine.registry.getApp('setup') as { navigation?: NavItem[] } | undefined)?.navigation ?? [];
-  // `group_company` took `group_configuration` over through `renamedFrom` (#39053).
-  return navigation.find((item) => item.id === 'group_company')?.children ?? [];
+  // The knowledge entries name `group_apps_ai` directly (#39058).
+  return navigation.find((item) => item.id === 'group_apps_ai')?.children ?? [];
 }
 
 const knowledgeEntries = (registered: unknown[]) =>
-  configurationEntries(registered).filter((i) => i.type === 'url' && SETTINGS_PAGE.exec(i.url ?? '')?.[1] === 'knowledge');
+  appsAiEntries(registered).filter((i) => i.type === 'url' && SETTINGS_PAGE.exec(i.url ?? '')?.[1] === 'knowledge');
 
 async function namespaceValues(settings: SettingsService, ns: string): Promise<Record<string, unknown>> {
   const payload = await settings.getNamespace(ns);
@@ -145,9 +145,9 @@ describe('#33933 — knowledge settings are contributed by the mounted knowledge
     expect(entries).toHaveLength(1);
     expect(entries[0].id).toBe('nav_settings_knowledge');
     expect(knowledgeEntries(bare.registered)).toHaveLength(0);
-    // Non-vacuity: the bare tree is a real Setup tree with its Language &
-    // Region entry (the AI entry moved to Apps & AI, #39057).
-    expect(configurationEntries(bare.registered).some((i) => i.id === 'nav_settings_localization')).toBe(true);
+    // Non-vacuity: the bare tree is a real Setup tree with its AI Model
+    // Service entry in Apps & AI (#39057).
+    expect(appsAiEntries(bare.registered).some((i) => i.id === 'nav_settings_ai')).toBe(true);
   });
 });
 
@@ -197,6 +197,45 @@ describe('embedderSettings: false keeps the embedder section off the ai page', a
   it('true is the default: the same ai page as when the option is omitted', () => {
     expect(aiKeysOf(on.settings)).toEqual(aiKeysOf(mounted.settings));
     expect(aiKeysOf(on.settings)).toEqual(expect.arrayContaining([...EMBEDDER_KEYS, 'test_embedder']));
+  });
+});
+
+// #39058 (epic #39050 ruling D1) — both knowledge entries name Apps & AI
+// directly, in the slot platform-objects leaves the AI entries of other
+// packages (before AI Model Service), so the boot draws no
+// `nav_contribution_group_renamed` warning for this service.
+describe('#39058 — the knowledge entries name their new Setup group', async () => {
+  const mounted = await boot(true);
+  const setupContributions = () =>
+    (mounted.registered as Array<{ id?: string; navigationContributions?: Array<Record<string, any>> }>)
+      .flatMap((m) => (m.navigationContributions ?? []).map((c): Record<string, any> => ({ ...c, packageId: m.id })))
+      .filter((c) => c.app === 'setup')
+      // This boot mounts the settings service too, whose Branding entry is its own.
+      .filter((c) => (c.items as NavItem[]).some((i) => /knowledge/.test(String(i.id))));
+
+  it('both contributions name group_apps_ai and draw no retired-group-id diagnostic', () => {
+    const contributions = setupContributions();
+    expect(
+      contributions
+        .map((c) => [c.group, c.priority, c.items.map((i: NavItem) => i.id)])
+        .sort((a, b) => (a[1] as number) - (b[1] as number)),
+    ).toEqual([
+      ['group_apps_ai', 250, ['nav_settings_knowledge']],
+      ['group_apps_ai', 251, ['nav_knowledge_sync_states']],
+    ]);
+    expect(checkNavContributionGroupRenames([SETUP_APP as any], contributions as any)).toEqual([]);
+    // Non-vacuity: the retired id these entries used to spell is reported.
+    expect(
+      checkNavContributionGroupRenames([SETUP_APP as any], [{ ...contributions[0], group: 'group_configuration' }] as any)
+        .map((d) => d.renamedTo),
+    ).toEqual(['group_company']);
+  });
+
+  it('serves Knowledge after Installed Apps and before AI Model Service', () => {
+    const ids = appsAiEntries(mounted.registered).map((i) => i.id);
+    expect(ids.indexOf('nav_settings_knowledge')).toBeGreaterThan(ids.indexOf('nav_packages'));
+    expect(ids.indexOf('nav_settings_knowledge')).toBeLessThan(ids.indexOf('nav_settings_ai'));
+    expect(ids.indexOf('nav_packages')).toBeGreaterThanOrEqual(0);
   });
 });
 

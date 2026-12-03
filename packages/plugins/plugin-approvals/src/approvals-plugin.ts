@@ -171,18 +171,27 @@ export class ApprovalsServicePlugin implements Plugin {
       // body are documented on `SysApprovalRequestDetailPage`.
       pages: [SysApprovalRequestDetailPage],
       // ADR-0029 D7 — contribute the Approvals entries into the Setup app's
-      // `group_approvals` slot. This plugin owns these objects (K2.b), so it
-      // ships their menu too; when the plugin isn't installed the slot is empty.
+      // `group_routing_approvals` slot, named directly (epic #39050 ruling D1,
+      // #39058): the retired `group_approvals` id only reaches it through the
+      // anchor's `renamedFrom`, which warns. This plugin owns these objects
+      // (K2.b), so it ships their menu too; when the plugin isn't installed the
+      // slot holds only `@objectstack/plugin-sharing`'s routing entries, which
+      // sort after these (priority 200).
       //
       // #7234 — order inside the slot is ARRAY ORDER: `applyNavContributions`
       // does `group.children.push(...c.items)` per contribution (sorted by
-      // `priority`), so the inbox being first in this array is what puts it
-      // above the raw tables. Do not reorder without meaning to.
+      // `priority`), so the array below IS the rendered order: Requests,
+      // Action History, Delegations, as the epic's table lists them. Do not
+      // reorder without meaning to.
       //
-      // The inbox entry is the working surface (decision actions, node
-      // progress, drawer); the three object entries below stay as the
-      // admin/diagnostic view of the engine's own tables — reachable only here,
-      // behind `group_approvals`' `manage_platform_settings` gate.
+      // No Approvals Inbox entry (ruling D2, #39058): `approvals:inbox` is the
+      // caller-scoped inbox, the page the personal app's 「待我审批」 opens
+      // (`@objectstack/platform-objects` `account.app.ts`), not an
+      // administration page, so Setup does not list it. The three object
+      // entries are the administrator's view of the engine's own tables,
+      // behind the group's `manage_platform_settings` gate; a request opened
+      // from Requests is its record page, whose decision panel
+      // (`SysApprovalRequestDetailPage`) is the surface a decision is taken on.
       //
       // `nav_approval_requests` names `all_requests` explicitly: an entry that
       // names no view opens the object's first declared list view, so an
@@ -193,10 +202,9 @@ export class ApprovalsServicePlugin implements Plugin {
       navigationContributions: [
         {
           app: 'setup',
-          group: 'group_approvals',
+          group: 'group_routing_approvals',
           priority: 100,
           items: [
-            { id: 'nav_approvals_inbox', type: 'component', label: 'Approvals Inbox', componentRef: 'approvals:inbox', icon: 'list-checks' },
             { id: 'nav_approval_requests', type: 'object', label: 'Requests', objectName: 'sys_approval_request', viewName: 'all_requests', icon: 'inbox', requiresObject: 'sys_approval_request' },
             { id: 'nav_approval_actions', type: 'object', label: 'Action History', objectName: 'sys_approval_action', icon: 'history', requiresObject: 'sys_approval_action' },
             { id: 'nav_approval_delegations', type: 'object', label: 'Delegations (OOO)', objectName: 'sys_approval_delegation', icon: 'user-clock', requiresObject: 'sys_approval_delegation' },

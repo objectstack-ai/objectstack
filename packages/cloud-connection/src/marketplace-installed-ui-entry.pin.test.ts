@@ -16,7 +16,7 @@
  * `GET /api/v1/meta/app/setup` serves:
  *
  *   - plugin present: the plugin still registers `MARKETPLACE_INSTALLED_UI_BUNDLE`
- *     under its id, and Setup's `group_apps` carries no `nav_marketplace_installed`
+ *     under its id, and Setup's `group_apps_ai` carries no `nav_marketplace_installed`
  *     and no entry onto `developer:packages` from this package; no
  *     `marketplace_installed` page is served either (retired with #23933);
  *   - plugin absent: the same composition carries neither;
@@ -26,7 +26,7 @@
  *
  * Every absence is read with a positive control: Browse Marketplace
  * (`MARKETPLACE_BROWSE_UI_BUNDLE`, registered beside it) lands in the same
- * `group_apps` through the same read, and the Cloud Connection UI bundle serves
+ * `group_apps_ai` through the same read, and the Cloud Connection UI bundle serves
  * its `cloud_connection_settings` page through the same page listing, so "no
  * entry" is a reading of a group that does carry plugin entries, not of an empty
  * one.
@@ -54,7 +54,7 @@ const PACKAGES_REF = 'developer:packages';
 
 /**
  * A Setup shell with the group anchor the entry lands in, and the one the Cloud
- * Connection UI bundle's entry lands in (`group_integrations`, ruling 甲 on
+ * Connection UI bundle's entry lands in (`group_integrations_dev`, ruling 甲 on
  * #25097), so no contribution in this composition misses its group. The real
  * shell (`SETUP_APP` in `@objectstack/platform-objects`) is not a dependency of
  * this package; the merge under test is the engine's, which reads an anchor by
@@ -71,8 +71,8 @@ const SETUP_SHELL = {
         name: 'setup',
         label: 'Setup',
         navigation: [
-            { id: 'group_apps', type: 'group', label: 'Apps', children: [] },
-            { id: 'group_integrations', type: 'group', label: 'Integrations', children: [] },
+            { id: 'group_apps_ai', type: 'group', label: 'Apps & AI', children: [] },
+            { id: 'group_integrations_dev', type: 'group', label: 'Integrations & Developer', children: [] },
         ],
     }],
 };
@@ -107,7 +107,7 @@ afterEach(async () => {
 
 /**
  * A real kernel carrying the Setup shell, the Cloud Connection UI bundle (the
- * page-listing control) and the marketplace browse bundle (the `group_apps`
+ * page-listing control) and the marketplace browse bundle (the `group_apps_ai`
  * control: a plugin-contributed entry in the group this file reads), with the
  * install-local plugin booted to `kernel:ready` when `withPlugin`.
  */
@@ -167,12 +167,12 @@ async function compose(withPlugin: boolean) {
     return { protocol, registered };
 }
 
-/** Setup's `group_apps` entries, as the metadata protocol serves the merged app. */
+/** Setup's `group_apps_ai` entries, as the metadata protocol serves the merged app. */
 async function setupAppsGroup(protocol: any): Promise<Bag[]> {
     const res = await protocol.getMetaItem({ type: 'app', name: 'setup' });
     const navigation: Bag[] = res?.item?.navigation ?? [];
-    const group = navigation.find((g) => g?.id === 'group_apps');
-    expect(group, 'the Setup shell\'s group_apps anchor is served').toBeDefined();
+    const group = navigation.find((g) => g?.id === 'group_apps_ai');
+    expect(group, 'the Setup shell\'s group_apps_ai anchor is served').toBeDefined();
     return (group?.children ?? []) as Bag[];
 }
 
@@ -212,7 +212,7 @@ describe('#36834 — "Installed Apps" is retired; Setup → Packages lists what 
         expect(ids).not.toContain(RETIRED_ID);
         // Control: the read reaches the group's plugin-contributed entries.
         // (Browse Marketplace, not Cloud Connection: that entry sits in
-        // `group_integrations` since ruling 甲 on #25097.)
+        // `group_integrations_dev` since ruling 甲 on #25097.)
         expect(ids).toContain('nav_marketplace_browse');
     });
 
