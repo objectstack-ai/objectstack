@@ -62,7 +62,14 @@ import { type Dict, isDict } from '../shared.js';
  *   package's action, a misspelling), or its object cannot be told;
  * - lists the same actions in an order another list of the object contradicts;
  * - needs `actionLayout.selection` on an object the stack does not declare, or
- *   on one that already has a `selection` arm.
+ *   on one that already has a different `selection` arm.
+ *
+ * An object whose `selection` arm is already the one this conversion would
+ * write (`pinned` and `more` the same names in the same order, `more` present
+ * exactly when it names any) needs nothing more: its lists move and the arm is
+ * left as declared. That is the state the source half leaves behind, so the
+ * stored half rewrites a Studio-saved row against it. Any other arm is the
+ * author's arrangement and is never overwritten, nor read as agreeing.
  *
  * A list left as stored is refused by the protocol-19 schema until it is
  * moved by hand.
@@ -299,23 +306,49 @@ function planObject(
     .filter((n, i, all) => all.indexOf(n) === i);
   if (byDefault.join('\u0000') === plan.names.join('\u0000')) return plan;
 
+  const pinned = plan.names.slice(0, OBJECT_SELECTION_ACTIONS_LIMIT);
+  const more = plan.names.slice(OBJECT_SELECTION_ACTIONS_LIMIT);
+  const arm = more.length > 0 ? { pinned, more } : { pinned };
   const objects = Array.isArray(stack.objects) ? stack.objects : [];
   const oi = objects.findIndex((o) => isDict(o) && o.name === object);
   const target = oi >= 0 ? (objects[oi] as Dict) : undefined;
   const layout = target?.actionLayout;
-  if (!target || (isDict(layout) && layout.selection !== undefined)) {
+  const declaredArm = isDict(layout) ? layout.selection : undefined;
+  // The arm this conversion would write is already declared (the source half
+  // wrote it): the order is kept, and there is nothing to write.
+  if (target && declaredArm !== undefined && isSameArm(declaredArm, arm)) return plan;
+  if (!target || declaredArm !== undefined) {
     plan.todo = `The selection bar of object \`${object}\` drew its actions in the order its list views name `
       + `them (${plan.names.map((n) => `\`${n}\``).join(', ')}), which is not their default order, and keeping it `
-      + `needs the object's \`actionLayout.selection\`, which ${target ? 'it already declares' : 'this metadata does not declare the object to carry'}. `
-      + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order as '
-      + 'the object\'s `actionLayout.selection`, and delete the key on each view.';
+      + `needs the object's \`actionLayout.selection\` to be ${JSON.stringify(arm)}, which `
+      + `${target ? `it does not: it declares ${JSON.stringify(declaredArm)}` : 'this metadata does not declare the object to carry'}. `
+      + 'Left as stored; add `\'selection\'` to the `locations` of each action they name, write the order you '
+      + 'keep as the object\'s `actionLayout.selection`, and delete the key on each view.';
     return plan;
   }
-  const pinned = plan.names.slice(0, OBJECT_SELECTION_ACTIONS_LIMIT);
-  const more = plan.names.slice(OBJECT_SELECTION_ACTIONS_LIMIT);
-  plan.arm = more.length > 0 ? { pinned, more } : { pinned };
+  plan.arm = arm;
   plan.objectPath = `objects[${oi}]`;
   return plan;
+}
+
+/** Two arrays of names, equal in length, element and order. */
+function sameNames(a: unknown, b: readonly string[]): boolean {
+  return Array.isArray(a) && a.length === b.length && a.every((n, i) => n === b[i]);
+}
+
+/**
+ * Whether a declared `selection` arm is exactly the one this conversion writes:
+ * the same keys (`pinned`, and `more` only when it names any), each naming the
+ * same actions in the same order. Strict on purpose: `more: []`, a reordered or
+ * re-split arm is the author's arrangement, which this conversion never
+ * overwrites and never reads as agreeing with a list it does not spell.
+ */
+function isSameArm(declared: unknown, arm: { pinned: string[]; more?: string[] }): boolean {
+  if (!isDict(declared)) return false;
+  const keys = Object.keys(declared).filter((k) => declared[k] !== undefined).sort();
+  const want = Object.keys(arm).sort();
+  if (keys.join('\u0000') !== want.join('\u0000')) return false;
+  return sameNames(declared.pinned, arm.pinned) && (arm.more === undefined || sameNames(declared.more, arm.more));
 }
 
 /** The TODO path of one list. */
