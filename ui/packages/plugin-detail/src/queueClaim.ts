@@ -14,9 +14,12 @@
  * `queue` column names Q. A claim is an ordinary update of `owner_id` to the
  * caller's own id: the server's ownership gate admits it when the record is
  * unowned and the sharing model positively admits the caller (a member of the
- * queue is the common case), writes it on the condition that the owner is
- * still empty, and answers the loser of a race `409 CONCURRENT_UPDATE` ("the
- * record was taken").
+ * queue is the common case), and writes it on the condition that the owner is
+ * still empty: exactly one claim lands. A losing claim whose check saw the
+ * record unowned answers `409 CONCURRENT_UPDATE` ("the record was taken"); one
+ * whose check ran after the owner was set answers what any request gets at
+ * that moment, `404` when the record left the caller's sight and `403` when
+ * the caller can still read it (ADR-0142 D4 as ruled on objectstack#39065).
  *
  * The server is the only judge. This module holds two reads and one write:
  *
@@ -32,7 +35,8 @@
  *    replaces.
  *  - {@link claimQueuedRecord} sends `{ owner_id: <self> }` through the normal
  *    update path and reports the server's answer as it came: claimed, taken by
- *    someone else (the 409), or refused for another reason.
+ *    someone else (the 409), no longer waiting to be claimed (a 404 or 403),
+ *    or refused for another reason.
  *
  * Unlike `useRecordEditable`, the probe FAILS CLOSED: Edit is an affordance the
  * record already has and a hint must never hide it; Claim exists only where
@@ -168,8 +172,28 @@ export type QueueClaimOutcome =
   | { readonly outcome: 'claimed' }
   /** `409 CONCURRENT_UPDATE`: another user took the record first. */
   | { readonly outcome: 'taken' }
+  /**
+   * `404` or `403` straight after a claim: the record is no longer waiting to
+   * be claimed. It may have been claimed by someone else, moved or deleted;
+   * the answer does not say which, so neither does the caller.
+   */
+  | { readonly outcome: 'unavailable'; readonly error: unknown }
   /** Any other refusal, carried as thrown so the caller can say what it was. */
   | { readonly outcome: 'refused'; readonly error: unknown };
+
+/**
+ * The HTTP status a refused write carries: `httpStatus` as the ObjectStack
+ * client sets it, or `status` / `statusCode` as a raw fetch caller does (the
+ * spellings `is404Error` in `@object-ui/data-objectstack` reads).
+ */
+function refusalStatusOf(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const e = error as { httpStatus?: unknown; status?: unknown; statusCode?: unknown };
+  for (const s of [e.httpStatus, e.status, e.statusCode]) {
+    if (typeof s === 'number') return s;
+  }
+  return undefined;
+}
 
 /** The one write a claim is: `owner_id` set to the caller, through `update`. */
 export interface ClaimWriter {
@@ -193,6 +217,8 @@ export async function claimQueuedRecord(
     return { outcome: 'claimed' };
   } catch (error) {
     if (isConcurrentUpdateError(error)) return { outcome: 'taken' };
+    const status = refusalStatusOf(error);
+    if (status === 404 || status === 403) return { outcome: 'unavailable', error };
     return { outcome: 'refused', error };
   }
 }

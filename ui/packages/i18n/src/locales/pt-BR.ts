@@ -1722,6 +1722,7 @@ const pt = {
     claimed: "Este registro agora é seu.",
     claimTaken: "Outra pessoa assumiu este registro primeiro.",
     claimFailed: "A solicitação não foi aceita.",
+    claimUnavailable: "Este registro não está mais aguardando para ser assumido.",
     cancel: "Cancelar",
     cancelEdit: "Descartar alterações",
     sectionMoreDetails: "Mais detalhes",

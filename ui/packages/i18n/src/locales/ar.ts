@@ -1857,6 +1857,7 @@ const ar = {
     claimed: "أصبحت مالك هذا السجل الآن.",
     claimTaken: "استلم شخص آخر هذا السجل قبلك.",
     claimFailed: "لم يُقبل الاستلام.",
+    claimUnavailable: "لم يعد هذا السجل بانتظار الاستلام.",
     cancel: "إلغاء",
     cancelEdit: "تجاهل التغييرات",
     sectionMoreDetails: "مزيد من التفاصيل",

@@ -1502,6 +1502,7 @@ const zh = {
     claimed: '这条记录现在归你了。',
     claimTaken: '已有其他人先认领了这条记录。',
     claimFailed: '认领未被接受。',
+    claimUnavailable: '这条记录已不在待认领状态。',
     cancel: '取消',
     cancelEdit: '放弃更改',
     sectionMoreDetails: '更多详情',

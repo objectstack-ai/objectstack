@@ -1718,6 +1718,7 @@ const es = {
     claimed: "Ahora este registro es tuyo.",
     claimTaken: "Otra persona reclamó este registro primero.",
     claimFailed: "No se aceptó la reclamación.",
+    claimUnavailable: "Este registro ya no está esperando a ser reclamado.",
     cancel: "Cancelar",
     cancelEdit: "Descartar cambios",
     sectionMoreDetails: "Más detalles",

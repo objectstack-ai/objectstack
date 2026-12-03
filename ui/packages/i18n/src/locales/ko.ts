@@ -1672,6 +1672,7 @@ const ko = {
     claimed: "이제 이 레코드의 담당자입니다.",
     claimTaken: "다른 사용자가 먼저 이 레코드를 담당했습니다.",
     claimFailed: "담당 요청이 수락되지 않았습니다.",
+    claimUnavailable: "이 레코드는 더 이상 담당 대기 중이 아닙니다.",
     cancel: "취소",
     cancelEdit: "변경 사항 취소",
     sectionMoreDetails: "추가 세부 정보",

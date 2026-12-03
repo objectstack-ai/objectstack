@@ -1722,6 +1722,7 @@ const fr = {
     claimed: "Cet enregistrement vous appartient désormais.",
     claimTaken: "Quelqu'un d'autre a pris cet enregistrement en premier.",
     claimFailed: "La prise en charge n'a pas été acceptée.",
+    claimUnavailable: "Cet enregistrement n'attend plus d'être pris en charge.",
     cancel: "Annuler",
     cancelEdit: "Abandonner les modifications",
     sectionMoreDetails: "Plus de détails",

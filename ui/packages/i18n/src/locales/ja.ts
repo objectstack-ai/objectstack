@@ -1756,6 +1756,7 @@ const ja = {
     claimed: "このレコードの担当者になりました。",
     claimTaken: "他のユーザーが先にこのレコードを担当しました。",
     claimFailed: "担当の申請は受け付けられませんでした。",
+    claimUnavailable: "このレコードはもう担当待ちではありません。",
     cancel: "キャンセル",
     cancelEdit: "変更を破棄",
     sectionMoreDetails: "詳細情報",
