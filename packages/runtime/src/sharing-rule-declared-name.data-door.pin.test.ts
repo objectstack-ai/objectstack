@@ -56,6 +56,8 @@ import { HttpStatusErrorCodeMap } from '@objectstack/spec/api';
 import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
+// Paid during collection, not inside a clocked case: `app-plugin.ts` loads it lazily.
+import '@objectstack/metadata';
 
 const BOOT_TIMEOUT = 180_000;
 const ORIGIN = 'http://localhost:3000';
