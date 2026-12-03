@@ -112,7 +112,7 @@ import {
 } from './strategies/filter-normalizer.js';
 import { findCrossFieldComparand } from './comparand-shape.js';
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
-import { measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
+import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
 import { bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
 import { drillWindowBounds } from './drill-window.js';
 import {
@@ -1310,6 +1310,16 @@ export interface AnalyticsServiceConfig {
     defaultCurrency?: string;
     currencyField?: string;
     homeAmountField?: string;
+    /**
+     * The field's declared `currencyConfig.currencyMode` (`'dynamic'`,
+     * `'fixed'` or `'record'`), relayed ONLY when the field declares a
+     * `currencyConfig`; a declared config with no mode answers `'dynamic'`,
+     * the schema's default. One reader: a `summary` is money only by that
+     * declaration (`amountCurrencyOf`, `measure-currency-coherence.ts`), and
+     * `defaultCurrency` / `currencyField` alone cannot tell a `dynamic`
+     * summary from one that declares nothing.
+     */
+    currencyMode?: string;
     /**
      * [ADR-0158 U7 R1] A `number` field's `unitConfig.unitField`, relayed
      * ONLY under `unitMode: 'record'`: the unit field the cube door's
@@ -2916,7 +2926,12 @@ export class AnalyticsService implements IAnalyticsService {
   private readonly declaredCurrency = (object: string, field: string): DeclaredCurrency | undefined => {
     const meta = this.sourceFieldMeta?.(object, field);
     if (!meta) return undefined;
-    return { type: meta.type, defaultCurrency: meta.defaultCurrency, currencyField: meta.currencyField };
+    return {
+      type: meta.type,
+      defaultCurrency: meta.defaultCurrency,
+      currencyField: meta.currencyField,
+      currencyMode: meta.currencyMode,
+    };
   };
 
   /**
@@ -3898,9 +3913,12 @@ export class AnalyticsService implements IAnalyticsService {
         // currency (`sourceFieldMeta().defaultCurrency`, relayed only under
         // `currencyMode: 'fixed'` — #20091) → tenant default (`ctx.currency`).
         // A measure is monetary if it declares a currency OR takes an amount
-        // aggregate (`AMOUNT_AGGREGATES`) over a `currency`-type field;
-        // non-monetary measures (a count, over an amount field too, or an avg
-        // of a plain number) never receive a currency code.
+        // aggregate (`AMOUNT_AGGREGATES`) over a field that is money in one
+        // currency (`amountCurrencyOf`): a `currency` field, or a `summary`
+        // declaring `currencyMode: 'dynamic'` (the tenant's) or `'fixed'` (its
+        // code). Non-monetary measures (a count, over an amount field too, an
+        // avg of a plain number, a summary declaring no currency) never
+        // receive a currency code.
         //
         // [ADR-0144 D2] A `record`-mode amount has one currency per ROW, held
         // in its code field, so no single code describes the column and no
@@ -3937,8 +3955,8 @@ export class AnalyticsService implements IAnalyticsService {
             : undefined;
           if (fc.currencyField == null && codeColumn !== undefined) fc.currencyField = codeColumn;
         } else if (fc.currency == null) {
-          const amount = meta?.type === 'currency' && AMOUNT_AGGREGATES.has(m.aggregate ?? '');
-          const monetary = !!mc.currency || amount || derivedCode !== undefined || derivedTenant;
+          const fieldAmount = AMOUNT_AGGREGATES.has(m.aggregate ?? '') ? amountCurrencyOf(meta) : undefined;
+          const monetary = !!mc.currency || fieldAmount !== undefined || derivedCode !== undefined || derivedTenant;
           if (monetary) {
             const resolved = mc.currency ?? meta?.defaultCurrency ?? derivedCode ?? context?.currency;
             if (resolved) fc.currency = resolved;
