@@ -462,18 +462,23 @@ export function validateAiSkillContext(stack: AnyRec): AiToolRefFinding[] {
   return findings;
 }
 
+/** The longest verdict line this rule prints (the one-line verdicts of #22161). */
+const VERDICT_LINE_BUDGET = 200;
+
 /**
- * [#31531] The verdict for a name that resolves nowhere. With a near-miss
- * suggestion it carries two names, each up to 64 characters under the
- * qualified action spelling (`AI_TOOL_NAME_MAX_LENGTH`), so its fixed wording
- * shrinks to keep the line within the 200 characters every verdict of this
- * rule is held to; both names stay whole, since the author acts on both. The
- * ladder the long form names is `os explain ai-skill-tool-unresolved`.
+ * [#31531] The verdict for a name that resolves nowhere, with its near-miss
+ * suggestion when there is one. Under the qualified action spelling both
+ * names may run to 64 characters (`AI_TOOL_NAME_MAX_LENGTH`), which pushes the
+ * full sentence past {@link VERDICT_LINE_BUDGET}; only then does the fixed
+ * wording shrink. Both names stay whole, since the author acts on both; the
+ * ladder the full sentence names is `os explain ai-skill-tool-unresolved`.
  */
 function unresolvedVerdict(ref: string, suggestion: string): string {
-  if (suggestion) return `Tool "${ref}" resolves to no tool, so the runtime drops it.${suggestion}`;
-  return `Tool "${ref}" resolves to no stack, platform or materialised action tool, so the ` +
-    'runtime drops it and the agent cannot call it.';
+  const full =
+    `Tool "${ref}" resolves to no stack, platform or materialised action tool, so the ` +
+    `runtime drops it and the agent cannot call it.${suggestion}`;
+  if (full.length <= VERDICT_LINE_BUDGET) return full;
+  return `Tool "${ref}" resolves to no tool, so the runtime drops it.${suggestion}`;
 }
 
 /**
