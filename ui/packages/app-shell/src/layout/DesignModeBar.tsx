@@ -71,8 +71,13 @@ export function DesignModeBar({ mode }: { mode: DesignModeValue }) {
 function SaveResults({ results, onDismiss }: { results: readonly DesignModeItemResult[]; onDismiss: () => void }) {
   const { t } = useObjectTranslation();
   const [open, setOpen] = React.useState(true);
-  // Each stopped save hands over a new list, which opens again.
-  React.useEffect(() => setOpen(true), [results]);
+  // Each stopped save hands over a new list (the mode's state, set once per
+  // save), which opens again.
+  const [shown, setShown] = React.useState(results);
+  if (shown !== results) {
+    setShown(results);
+    setOpen(true);
+  }
   const outcomeText = (result: DesignModeItemResult): string => {
     switch (result.outcome) {
       case 'saved':

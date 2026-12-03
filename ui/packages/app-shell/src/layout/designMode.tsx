@@ -562,10 +562,11 @@ export function useDesignModeRefusal(item: string | null, check: () => Promise<s
     checkRef.current = check;
   });
   const [answer, setAnswer] = React.useState<{ item: string; refusal: DesignModeRefusal } | null>(null);
+  // Leaving the mode forgets the answer: the next entry asks again.
+  if (!active && answer !== null) setAnswer(null);
   React.useEffect(() => {
     if (!active || item === null) return undefined;
     let current = true;
-    setAnswer(null);
     checkRef.current().then(
       (reason) => current && setAnswer({ item, refusal: { checking: false, reason } }),
       () => current && setAnswer({ item, refusal: NOT_CHECKED }),
