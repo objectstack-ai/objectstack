@@ -78,7 +78,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       relatedLists: {
         label: "レコードページのタブ",
-        helpText: "概要の後に表示するレコードページのタブを順番に並べます。各項目は子オブジェクト名（例: task）、その子オブジェクトがこのオブジェクトと複数の関係を持つ場合は object.field、組み込みタブ（sys_attachment、sys_approval_request、sys_activity）、または Studio のオブジェクト設定で独自のタイトルと列を設定した項目です。何か一つでも列挙すると、どの項目にも挙がっていない関連リストにはタブが表示されません（他のパッケージが追加したリストも同様）。このオブジェクトがそれを列挙するまで表示されません。添付ファイルは列挙した場合にのみ表示されます。空の場合は、すべてのリストが既定の順序で表示されます。このオブジェクトを指す関係に一致しない名前は、オブジェクトの保存時に拒否されます。"
+        helpText: "概要の後に表示するレコードページのタブを順番に並べます。各項目は子オブジェクト名（例: task）、その子オブジェクトがこのオブジェクトと複数の関係を持つ場合は object.field、組み込みタブ（sys_attachment、sys_approval_request、sys_activity）、または App Studio のオブジェクト設定で独自のタイトルと列を設定した項目です。何か一つでも列挙すると、どの項目にも挙がっていない関連リストにはタブが表示されません（他のパッケージが追加したリストも同様）。このオブジェクトがそれを列挙するまで表示されません。添付ファイルは列挙した場合にのみ表示されます。空の場合は、すべてのリストが既定の順序で表示されます。このオブジェクトを指す関係に一致しない名前は、オブジェクトの保存時に拒否されます。"
       },
       pinOverview: {
         label: "概要を固定",
@@ -3019,7 +3019,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "変数",
-        description: "宣言済み変数。Studio ではヒントとして表示され、必須時は sendTemplate() で検証されます。"
+        description: "宣言済み変数。App Studio ではヒントとして表示され、必須時は sendTemplate() で検証されます。"
       },
       delivery_overrides: {
         label: "配信オーバーライド",
@@ -3385,7 +3385,7 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "表示名",
-        helpText: "Studio UI 向け表示名"
+        helpText: "App Studio に表示される表示名"
       },
       description: {
         label: "説明",

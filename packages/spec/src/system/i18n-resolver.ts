@@ -19,6 +19,7 @@
  *   objects.<object>._actions.<action_name>.submitText
  *   objects.<object>._actions.<action_name>.cancelText
  *   objects.<object>._actions.<action_name>.outcomeMessages.<outcome>
+ *   objects.<object>._actions.<action_name>.notices.<notice_name>.title / .body
  *   objects.<object>._actions.<action_name>.params.<param_name>.label
  *   objects.<object>._actions.<action_name>.params.<param_name>.helpText
  *   objects.<object>._actions.<action_name>.params.<param_name>.placeholder
@@ -54,7 +55,8 @@
  *
  *   globalActions.<action_name>.label / .description / .confirmText /
  *     .successMessage / .disabledReason / .submitText / .cancelText /
- *     .outcomeMessages.<outcome> / .params.<param_name>.* / .resultDialog.* /
+ *     .outcomeMessages.<outcome> / .notices.<notice_name>.title / .body /
+ *     .params.<param_name>.* / .resultDialog.* /
  *     .preflight.fields.<path> / .preflight.columns.<path>.<column_path>
  *
  * That is the declaration `TranslationDataSchema.globalActions` makes: global
@@ -93,6 +95,7 @@ import { pageComponentSlotPositions } from '../ui/component.zod.js';
 import { templateSlotSource } from '../automation/flow-text-slot-template.js';
 import { PLATFORM_LOCALE_TAGS, platformLocaleTagOf } from './platform-locales.js';
 import { mergeNavKeywords } from './i18n-nav-keywords.js';
+import { overlayActionNotices, type ActionNoticeLike } from './i18n-action-notices.js';
 
 import type {
   PlatformTranslationBundle,
@@ -255,6 +258,12 @@ export interface ActionLike {
    * entry a `template` slot like `successMessage` (#27948).
    */
   outcomeMessages?: Record<string, string | { dialect: 'template'; source: string }>;
+  /**
+   * `ActionSchema.notices` (#39182) — the notices the action's confirm or
+   * param dialog draws, keyed by notice name; overlaid by
+   * `overlayActionNotices` (`i18n-action-notices.ts`).
+   */
+  notices?: Record<string, ActionNoticeLike>;
   /** `ActionSchema.params` — the param dialog's own copy. */
   params?: ActionParamLike[];
   /** When omitted, the action is treated as global. */
@@ -1927,7 +1936,8 @@ export function translateForm<T extends FormLike>(
  * `label`, `description`, `confirmText`, `successMessage`, `disabledReason`,
  * `submitText` (for an action that declares `params`), `cancelText` (for an
  * action that declares `confirmText` or `params`), each declared
- * `outcomeMessages` entry, the `params[]` copy, the `resultDialog` copy and
+ * `outcomeMessages` entry, each declared notice's `title` / `body` (for an
+ * action that declares `confirmText` or `params`), the `params[]` copy, the `resultDialog` copy and
  * the `preflight` panel's field labels with translated values when available. The
  * original document is not mutated; a shallow copy is returned.
  *
@@ -1978,6 +1988,19 @@ export function translateAction<T extends ActionLike>(
     ? lookupActionField(bundle, action, 'cancelText', opts) ?? action.cancelText
     : action.cancelText;
   const outcomeMessages = resolveActionOutcomeMessages(bundle, action, opts);
+  // [#39182] The notices either dialog draws, overlaid notice by notice for
+  // the notices the action declares, and only for an action that opens one of
+  // those dialogs, judged like `cancelText` above. The lookup reads the
+  // action's one address across the locale chain.
+  const notices = opensDialog && bundle
+    ? overlayActionNotices(action.notices, (notice, leaf) => {
+      for (const code of localeChain(opts)) {
+        const candidate = actionTranslationNode(pickData(bundle, code), action)?.notices?.[notice]?.[leaf];
+        if (typeof candidate === 'string' && candidate.length > 0) return candidate;
+      }
+      return undefined;
+    })
+    : action.notices;
   const resultDialog = resolveActionResultDialog(bundle, action, opts);
   // [#31885] The preflight panel's field labels, overlaid like the result
   // dialog's: only for the fields the action declares.
@@ -1993,6 +2016,7 @@ export function translateAction<T extends ActionLike>(
     ...(submitText !== undefined ? { submitText } : {}),
     ...(cancelText !== undefined ? { cancelText } : {}),
     ...(outcomeMessages !== action.outcomeMessages ? { outcomeMessages } : {}),
+    ...(notices !== action.notices ? { notices } : {}),
     ...(resultDialog !== undefined ? { resultDialog } : {}),
     ...(preflight !== action.preflight ? { preflight } : {}),
     ...(params !== action.params ? { params } : {}),

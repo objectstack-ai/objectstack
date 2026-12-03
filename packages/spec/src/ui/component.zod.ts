@@ -69,6 +69,7 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { ACTION_TARGET_ALIASES } from './action-target-aliases';
@@ -124,9 +125,10 @@ import type { KeySetGuidance } from '../shared/suggestions.zod';
 // `FormSectionSchema` (view.zod.ts) so one mixing rule serves both escape hatches.
 import { SectionGroupKeySchema, sectionGroupReferenceRefinement } from '../shared/section-group-reference';
 // [#20928] `object-master-detail-form`'s `details[].columns` is the SAME inline
-// grid column a relationship field's `inlineColumns` and a form view's
-// `subforms[].columns` take, referenced rather than copied: all three carriers
-// feed one objectui grid. [#21464] An inline `object-form` field's metadata
+// grid column a relationship field's `inlineColumns` takes, referenced rather
+// than copied: the carriers feed one objectui grid (a form view's
+// `subforms[].columns` was one more until protocol 19 retired the form's
+// `subforms`, ADR-0049). [#21464] An inline `object-form` field's metadata
 // members a field widget reads off it (`rows`, `accept`, `reference`, …) take the
 // object field's own member schemas, by reference, and its option's `label`,
 // `description` and `visibleWhen` the object field's option's — see
@@ -2431,7 +2433,7 @@ export const RecordAlertProps = strictObject({
     visibility: 'visible',
   },
 }, {
-  severity: z.enum(['info', 'warning', 'error', 'success']).optional().describe('Banner severity — styling, default icon, and the a11y role (`error` renders `role="alert"`/assertive; the rest `role="status"`/polite). Renderer default: `info`.'),
+  severity: AlertSeveritySchema.optional().describe('Banner severity — styling, default icon, and the a11y role (`error` renders `role="alert"`/assertive; the rest `role="status"`/polite). Renderer default: `info`.'),
   title: I18nLabelSchema.optional().describe('Banner title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized).'),
   body: I18nLabelSchema.optional().describe('Banner body — a string or an inline locale map, resolved like `title`.'),
   visible: z.union([z.boolean(), EvaluatedExpressionInputSchema], {
@@ -2585,8 +2587,8 @@ const RECORD_LINE_ITEMS_HISTORY =
  * MongoDB-style record and the AST forms; the contract does not.
  *
  * `columns` IS {@link InlineGridColumnSchema} — the same object a relationship
- * field's `inlineColumns`, a form view's `subforms[].columns` and an
- * `object-master-detail-form` detail entry's `columns` take, not a copy: the
+ * field's `inlineColumns` and an `object-master-detail-form` detail entry's
+ * `columns` take, not a copy: the
  * panel hands its columns to the same objectui grid (`GridField`, whose
  * `GridColumn` declares exactly that schema's twenty-one keys and IS the spec's
  * type by reference). The column also means here what it means on those
@@ -7437,17 +7439,17 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * A key nobody reads is not declared.
  *
  * `columns` IS {@link InlineGridColumnSchema}, the same object a relationship
- * field's `inlineColumns` and a form view's `subforms[].columns` take: the
- * renderer hydrates an authored list with the same `hydrateColumns` and draws
- * it in the same grid, so every rule the column carries holds here too, with
- * its own prescription. A column that declares no `type` takes it from the
+ * field's `inlineColumns` takes: the renderer hydrates an authored list with
+ * the same `hydrateColumns` and draws it in the same grid, so every rule the
+ * column carries holds here too, with its own prescription. A column that declares no `type` takes it from the
  * child field when the grid hydrates it, which this schema cannot see;
  * `defineStack`'s cross-reference check judges that resolved type
  * (`collectHydratedInlineColumnErrors` in `stack.zod.ts`).
  *
- * The keys the entry shares with a form view's `subforms[]` entry take that
- * entry's types and alias table, so one concept is spelled one way on both
- * child-collection surfaces. The two it adds are the renderer's own:
+ * The keys and alias table are the ones a form view's `subforms[]` entry
+ * declared until protocol 19 retired that key (ADR-0049), so a project moving
+ * a child collection off a form spells it the same way here. The two it adds
+ * are the renderer's own:
  * `formFields` (the per-row expand form) and `inlineMode` (the two form
  * factors a relationship field's `inlineEdit` names; absence takes the
  * relationship's own resolution only on an entry the renderer derives, and its
@@ -7459,9 +7461,9 @@ const MASTER_DETAIL_DETAIL_HISTORY =
  * resolving a locale map.
  *
  * A factory called inside {@link ObjectMasterDetailFormPropsSchema}'s own lazy
- * body, the way a form view's `subforms[]` entry is built inline in its
- * parent's: a standalone `lazySchema` here would be a function-typed proxy that
- * nothing exports, which the schema-graph walks (`alias-integrity.test.ts`)
+ * body, the way a form view's `subforms[]` entry was built inline in its
+ * parent's until protocol 19: a standalone `lazySchema` here would be a
+ * function-typed proxy that nothing exports, which the schema-graph walks (`alias-integrity.test.ts`)
  * never descend into, so its alias table would go unjudged.
  */
 /**

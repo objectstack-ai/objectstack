@@ -78,7 +78,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       relatedLists: {
         label: "Pestañas de la página de registro",
-        helpText: "Las pestañas de la página de registro después del resumen, en orden. Cada entrada es el nombre de un objeto hijo (p. ej., task), object.field cuando ese hijo tiene más de una relación con este objeto, una pestaña integrada (sys_attachment, sys_approval_request, sys_activity) o una entrada con su propio título y columnas, definida en la configuración del objeto en Studio. En cuanto se enumera algo, una lista relacionada que ninguna entrada nombra no muestra pestaña, incluida una lista que añade otro paquete, hasta que este objeto la nombre; los adjuntos solo se muestran si se enumeran. Vacío: todas las listas se muestran en el orden predeterminado. Un nombre que no coincide con ninguna relación que apunte a este objeto se rechaza al guardar el objeto."
+        helpText: "Las pestañas de la página de registro después del resumen, en orden. Cada entrada es el nombre de un objeto hijo (p. ej., task), object.field cuando ese hijo tiene más de una relación con este objeto, una pestaña integrada (sys_attachment, sys_approval_request, sys_activity) o una entrada con su propio título y columnas, definida en la configuración del objeto en App Studio. En cuanto se enumera algo, una lista relacionada que ninguna entrada nombra no muestra pestaña, incluida una lista que añade otro paquete, hasta que este objeto la nombre; los adjuntos solo se muestran si se enumeran. Vacío: todas las listas se muestran en el orden predeterminado. Un nombre que no coincide con ninguna relación que apunte a este objeto se rechaza al guardar el objeto."
       },
       pinOverview: {
         label: "Fijar resumen",
@@ -3019,7 +3019,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       variables: {
         label: "Variables declaradas",
-        description: "Variables declaradas. Studio las muestra como ayudas y sendTemplate() las valida cuando son obligatorias."
+        description: "Variables declaradas. App Studio las muestra como ayudas y sendTemplate() las valida cuando son obligatorias."
       },
       delivery_overrides: {
         label: "Sobrescrituras de entrega",
@@ -3385,7 +3385,7 @@ export const esESMetadataForms: NonNullable<TranslationData['metadataForms']> = 
       },
       label: {
         label: "Etiqueta",
-        helpText: "Nombre mostrado para Studio UI"
+        helpText: "Nombre mostrado en App Studio"
       },
       description: {
         label: "Descripción",

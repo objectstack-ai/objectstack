@@ -132,6 +132,7 @@ Translation data for a single field
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
 | **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
 | **preflight** | `{ fields?: Record<string, string>; columns?: Record<string, Record<string, string>> }` | optional | Translations for the action preflight panel |
@@ -242,7 +243,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label?: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `PlatformTranslationData.globalActions[string]`
 
@@ -256,6 +257,7 @@ Translation data for a single object
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
 | **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
 | **preflight** | `{ fields?: Record<string, string>; columns?: Record<string, Record<string, string>> }` | optional | Translations for the action preflight panel |
@@ -453,7 +455,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label?: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `ServedTranslationData.globalActions[string]`
 
@@ -467,6 +469,7 @@ Translation data for a single object
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
 | **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
 | **preflight** | `{ fields?: Record<string, string>; columns?: Record<string, Record<string, string>> }` | optional | Translations for the action preflight panel |
@@ -727,7 +730,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label?: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `TranslationData.globalActions[string]`
 
@@ -741,6 +744,7 @@ Translation data for a single object
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
 | **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
 | **preflight** | `{ fields?: Record<string, string>; columns?: Record<string, Record<string, string>> }` | optional | Translations for the action preflight panel |
@@ -970,7 +974,7 @@ Translation data for a single object
 | :--- | :--- | :--- | :--- |
 | **label** | `string` | optional | Translated app label |
 | **description** | `string` | optional | Translated app description |
-| **navigation** | `Record<string, { label: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
+| **navigation** | `Record<string, { label?: string; keywords?: string[] }>` | optional | Navigation group translations keyed by group ID |
 
 ### Nested Shape: `TranslationItem.globalActions[string]`
 
@@ -984,6 +988,7 @@ Translation data for a single object
 | **submitText** | `string` | optional | Translated label of the submit button in the action's param dialog (the action must declare `params`) |
 | **cancelText** | `string` | optional | Translated label of the dismiss button on the action's confirm or param dialog (the action must declare `confirmText` or `params`) |
 | **outcomeMessages** | `Record<string, string>` | optional | Translated success copy per handler outcome, keyed by the snake_case outcome name the action's `outcomeMessages` declares |
+| **notices** | `Record<string, { title?: string; body?: string }>` | optional | Translated notices the action's dialog draws, keyed by the snake_case notice name the action's `notices` declares |
 | **params** | `Record<string, { label?: string; helpText?: string; placeholder?: string; options?: Record<string, string> }>` | optional | Action parameter translations keyed by parameter name |
 | **resultDialog** | `{ title?: string; description?: string; acknowledge?: string; fields?: Record<string, string>; … }` | optional | Translations for the action result dialog |
 | **preflight** | `{ fields?: Record<string, string>; columns?: Record<string, Record<string, string>> }` | optional | Translations for the action preflight panel |

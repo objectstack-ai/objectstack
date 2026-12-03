@@ -3368,7 +3368,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Nombre visible",
-        help: "Nombre legible que se muestra en Studio."
+        help: "Nombre legible que se muestra en App Studio."
       },
       category: {
         label: "Categoría",
@@ -3421,7 +3421,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Gestionado por",
-        help: "Procedencia del registro: platform = integrado en el framework / package = declarado por una aplicación o paquete (sembrado al arrancar a partir de los metadatos email_template declarados) / admin = creado en Studio.",
+        help: "Procedencia del registro: platform = integrado en el framework / package = declarado por una aplicación o paquete (sembrado al arrancar a partir de los metadatos email_template declarados) / admin = creado en App Studio.",
         options: {
           platform: "Plataforma",
           package: "Paquete",

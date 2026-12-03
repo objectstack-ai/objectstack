@@ -10,8 +10,11 @@
  *
  *   - a child relationship field that sets `inlineEdit`, with no
  *     `inlineColumns` (`FieldSchema.inlineColumns`);
- *   - a form view's `subforms[]` entry with no `columns`
- *     (`FormViewSchema.subforms`).
+ *   - an entry of the React `ObjectForm` block's `subforms` prop with no
+ *     `columns` (the block's overlay in `ui/react-blocks.ts`).
+ *
+ * A form view's `subforms[]` entry was a carrier too until protocol 19 retired
+ * the form's `subforms` (ADR-0049); the parse refuses that key now.
  *
  * The derivation used to live only in the renderer (objectui's
  * `deriveColumns`), so no author-time tool could ask what such a grid draws:

@@ -99,6 +99,7 @@
  *   objects.<name>._actions.<action>.submitText      (only beside a non-empty `params`)
  *   objects.<name>._actions.<action>.cancelText      (only beside `confirmText` or a non-empty `params`)
  *   objects.<name>._actions.<action>.outcomeMessages.<outcome>
+ *   objects.<name>._actions.<action>.notices.<notice>.title / .body (only beside `confirmText` or a non-empty `params`)
  *   objects.<name>._actions.<action>.params.<param>.label / .helpText / .placeholder
  *   objects.<name>._actions.<action>.params.<param>.options.<value>
  *   objects.<name>._actions.<action>.resultDialog.title / .description / .acknowledge
@@ -110,6 +111,7 @@
  *                          / .disabledReason / .submitText (beside a non-empty `params`)
  *                          / .cancelText (beside `confirmText` or a non-empty `params`)
  *   globalActions.<action>.outcomeMessages.<outcome>
+ *   globalActions.<action>.notices.<notice>.title / .body (beside `confirmText` or a non-empty `params`)
  *   globalActions.<action>.params.<param>.* / .resultDialog.* / .preflight.fields.<path>
  *                          / .preflight.columns.<path>.<column_path>
  *                          (same shape as object actions)
@@ -206,6 +208,7 @@ import { authorWarnedProperties } from './lint-liveness-properties.js';
 import { walkPageComponents } from './page-walk.js';
 import { objectExtensionsByTarget } from './object-graph.js';
 import { addOwnerRelatedLists, emptyRelatedListTitles, foldRelatedListExtensions } from './related-list-titles.js';
+import { actionNoticeTranslationSlots } from './i18n-walk-action-notices.js';
 
 // ─── Public types ──────────────────────────────────────────────────────
 
@@ -1648,6 +1651,7 @@ export function collectExpectedEntries(
         pushActionSubmitText(out, aroot, action, 'action', objectName);
         pushActionCancelText(out, aroot, action, 'action', objectName);
         pushActionOutcomeMessages(out, aroot, action, 'action', objectName);
+        for (const slot of actionNoticeTranslationSlots(action)) pushOptional(out, [...aroot, ...slot.path], slot.value, 'action', { objectName });
         pushActionParams(out, ['objects', objectName, '_actions', aname], action, 'action', objectName);
         pushActionResultDialog(out, ['objects', objectName, '_actions', aname], action, 'action', objectName);
         pushActionPreflight(out, ['objects', objectName, '_actions', aname], action, 'action', objectName);
@@ -1756,6 +1760,7 @@ export function collectExpectedEntries(
     pushActionSubmitText(out, root, action, kind, objectName);
     pushActionCancelText(out, root, action, kind, objectName);
     pushActionOutcomeMessages(out, root, action, kind, objectName);
+    for (const slot of actionNoticeTranslationSlots(action)) pushOptional(out, [...root, ...slot.path], slot.value, kind, { objectName });
     pushActionParams(out, root, action, kind, objectName);
     pushActionResultDialog(out, root, action, kind, objectName);
     pushActionPreflight(out, root, action, kind, objectName);

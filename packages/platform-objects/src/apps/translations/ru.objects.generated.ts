@@ -3368,7 +3368,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       label: {
         label: "Метка",
-        help: "Понятное название, показываемое в Studio"
+        help: "Понятное название, показываемое в App Studio"
       },
       category: {
         label: "Категория",
@@ -3421,7 +3421,7 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
       },
       managed_by: {
         label: "Кем управляется",
-        help: "Происхождение записи: platform = встроено во фреймворк / package = объявлено приложением или пакетом (заполняется при загрузке из объявленных метаданных email_template) / admin = создано в Studio.",
+        help: "Происхождение записи: platform = встроено во фреймворк / package = объявлено приложением или пакетом (заполняется при загрузке из объявленных метаданных email_template) / admin = создано в App Studio.",
         options: {
           platform: "платформа",
           package: "пакет",

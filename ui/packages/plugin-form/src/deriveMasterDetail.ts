@@ -352,20 +352,22 @@ function deriveColumn(
  * render time, here, so it still parses. `objectui validate` cannot see it
  * either: the `object-form` mirror judges a subform's `columns` with the spec's
  * own `InlineGridColumnSchema` (objectui#11266), and the child object's fields
- * are not in the document it judges. Only `defineStack` refuses it, at publish, by resolving
- * `name` against the child object's fields: on a relationship field's
- * `inlineColumns` and on a form view's `subforms[].columns`, and only when the
- * stack declares that child object (objectstack-ai/objectstack#20927). Nothing
+ * are not in the document it judges. Only `defineStack` refuses it, at
+ * publish, by resolving `name` against the child object's fields: on a
+ * relationship field's `inlineColumns` (a form view's `subforms[].columns` was
+ * the other carrier until protocol 19 retired the form's `subforms`), and only
+ * when the stack declares that child object (objectstack-ai/objectstack#20927). Nothing
  * in objectui does that, and this is the first place in objectui the child
  * field is known, so the report is made here — ⛔ never a silent drop.
  *
- * The declared arm is reported too. On a form view's `subforms[].columns` both
- * validators refuse a typed currency column carrying `scale`: the spec's
- * `FormViewSchema` holds each column to `InlineGridColumnSchema` from 17.6.0,
- * and the `object-form` mirror takes that schema by reference (objectui#11266).
- * Neither runs between a stored or code-built form view and this function, so
- * such a column can still arrive here, and it is reported rather than read in
- * silence.
+ * The declared arm is reported too. The `object-form` mirror refuses a typed
+ * currency column carrying `scale` in a `subforms[].columns` entry, because it
+ * takes `InlineGridColumnSchema` by reference (objectui#11266); the spec held a
+ * form view's `subforms[].columns` to the same schema from 17.6.0 until
+ * protocol 19 retired that key. No validator runs between the `subforms` an
+ * `ObjectForm` is handed (the block's own prop, or the list the host derives
+ * from the parent's field groups) and this function, so such a column can
+ * still arrive here, and it is reported rather than read in silence.
  *
  * Once per column per page load (the `sectionFields.ts` convention): this runs
  * on every child-schema resolve. The first sentence is the spec's refusal with

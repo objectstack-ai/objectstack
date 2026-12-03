@@ -277,6 +277,37 @@ describe('collectExpectedEntries — an action\'s declared texts (#34374 PR2)', 
   });
 });
 
+describe('collectExpectedEntries — an action\'s notices (#39182)', () => {
+  const notices = { mail_not_delivered: { severity: 'warning', title: 'No email', body: 'Mail is off.', visible: 'features.emailDelivery != true' } };
+  const params = [{ name: 'email', type: 'email' }];
+  const entries = collectExpectedEntries({
+    objects: [{ name: 'sys_member', fields: {} }],
+    actions: [
+      { name: 'invite_user', label: 'Invite', objectName: 'sys_member', type: 'api', target: '/x', params, notices },
+      { name: 'invite', label: 'Invite', type: 'api', target: '/x', confirmText: 'Invite?', notices: { heads_up: { body: 'Read this.' } } },
+      // No dialog: the spec refuses `notices` here, and the walk names no slot for it.
+      { name: 'resend', label: 'Resend', objectName: 'sys_member', type: 'api', target: '/x', notices },
+    ],
+  }, { warnedGroups: new Set() });
+  const at = (path: string) => entries.find((e) => e.path.join('.') === path);
+
+  it('yields each notice\'s title and body under the bound action\'s address', () => {
+    expect(at('objects.sys_member._actions.invite_user.notices.mail_not_delivered.title')?.sourceValue).toBe('No email');
+    expect(at('objects.sys_member._actions.invite_user.notices.mail_not_delivered.body')?.sourceValue).toBe('Mail is off.');
+  });
+
+  it('yields an object-less action\'s notices under globalActions, and only the leaves it authors', () => {
+    expect(at('globalActions.invite.notices.heads_up.body')?.sourceValue).toBe('Read this.');
+    expect(at('globalActions.invite.notices.heads_up.title')).toBeUndefined();
+  });
+
+  it('names no slot for severity or the condition, nor for an action with no dialog', () => {
+    const noticeLeaves = entries.filter((e) => e.path.includes('notices')).map((e) => e.path[e.path.length - 1]);
+    expect(new Set(noticeLeaves)).toEqual(new Set(['title', 'body']));
+    expect(entries.some((e) => e.path.join('.').startsWith('objects.sys_member._actions.resend.notices'))).toBe(false);
+  });
+});
+
 describe('collectExpectedEntries — an action\'s refusal catalogue (#34273)', () => {
   const refusals = {
     NOT_DRAFT: { message: 'Only a draft invoice can be signed off.' },

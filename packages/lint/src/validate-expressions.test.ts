@@ -1742,6 +1742,33 @@ describe('validateStackExpressions (ADR-0032 build-time)', () => {
       expect(ok).toHaveLength(0);
     });
 
+    it('flags a bare-field notice `visible` and accepts the record-qualified and features forms (#39182)', () => {
+      // A notice's condition reads the action's own scope: a bare `status`
+      // throws at key resolution, so the notice would never be drawn.
+      const host = { name: 'invite', objectName: 'crm_lead', type: 'api', target: '/x', params: [{ name: 'email', type: 'email' }] };
+      const bad = validateStackExpressions({
+        objects: [{ name: 'crm_lead', fields: { status: { type: 'text' } } }],
+        actions: [{ ...host, notices: { closed_lead: { body: 'Closed.', visible: 'status == "closed"' } } }],
+      });
+      const noticeIssues = bad.filter(i => i.where.includes("action 'invite' notice 'closed_lead' visible"));
+      expect(noticeIssues).toHaveLength(1);
+      expect(noticeIssues[0].severity).toBe('error');
+      expect(noticeIssues[0].message).toMatch(/bare reference `status`/);
+
+      const ok = validateStackExpressions({
+        objects: [{ name: 'crm_lead', fields: { status: { type: 'text' } } }],
+        actions: [{
+          ...host,
+          notices: {
+            closed_lead: { body: 'Closed.', visible: 'record.status == "closed"' },
+            mail_not_delivered: { body: 'No mail.', visible: 'features.emailDelivery != true' },
+            always: { body: 'Always.' },
+          },
+        }],
+      });
+      expect(ok).toHaveLength(0);
+    });
+
     it('judges an app landing predicate with the data-independent verdicts and no record scope (#28022)', () => {
       const nav = [{ id: 'nav_leads', type: 'object', label: 'Leads', objectName: 'lead' }];
       // `===` is not CEL: the predicate can never evaluate, so the landing could never match.
@@ -4342,8 +4369,9 @@ const READ_SURFACES: Array<{ receiver: string; expected: string[]; declaredBy: s
     receiver: 'action',
     // `object` is absent — the action schema's canonical key is `objectName`.
     // `disabledReason` is absent by contract (#26619): display copy beside
-    // `disabled`, never read as a condition.
-    expected: ['disabled', 'name', 'objectName', 'pressed', 'visible'],
+    // `disabled`, never read as a condition. `notices` is read for each
+    // notice's `visible` (#39182).
+    expected: ['disabled', 'name', 'notices', 'objectName', 'pressed', 'visible'],
     declaredBy: 'ObjectStackSchema.actions[]',
     keys: () => shapeKeysOf(ObjectStackSchema.shape.actions),
   },
