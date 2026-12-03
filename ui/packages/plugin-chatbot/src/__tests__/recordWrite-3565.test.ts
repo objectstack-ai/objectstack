@@ -21,6 +21,7 @@ import {
   detectSampleDataCleanup,
   uiMessagesToChatMessages,
 } from '../mapMessages';
+import { formatRecordWriteFile, recordWriteFileChange } from '../chat/toolRecordWrite';
 
 const CREATE = {
   success: true,
@@ -347,5 +348,89 @@ describe('detectPackageRemovedResult — the approved delete_package outcome', (
     expect(detectPackageRemovedResult({ status: 'written', objectName: 'x', recordId: 'y' })).toBeUndefined();
     expect(detectPackageRemovedResult(undefined)).toBeUndefined();
     expect(detectPackageRemovedResult('removed')).toBeUndefined();
+  });
+});
+
+describe('a file or image field reads by file name, on both sides, in one form', () => {
+  // The measured shapes: the proposal carries bare sys_file ids, the stored
+  // value of an update carries read-form file objects.
+  const RECEIPT = '23d31698-5165-41c2-b9e0-d94daa7ac9fe';
+  const TAXI = 'da3fd068-0b1e-4c1a-9a51-1f2e3d4c5b6a';
+  const INVOICE = '9a03003c-7d6e-4f5a-8b9c-0a1b2c3d4e5f';
+  const HOTEL = '55baa0fd-1a2b-4c3d-8e9f-a0b1c2d3e4f5';
+  const readForm = (id: string, name: string, mimeType: string) => ({
+    id,
+    name,
+    size: 4975,
+    mimeType,
+    url: `/api/v1/storage/files/${id}`,
+  });
+
+  it('a create names no file it cannot resolve, and never shows the raw id', () => {
+    const change = recordWriteFileChange({ name: 'receipt', label: 'Receipt', type: 'image', value: RECEIPT });
+    expect(change).toEqual({ value: [{ id: RECEIPT, state: 'added' }] });
+    expect(formatRecordWriteFile(change!.value[0], 'New file')).toBe('New file');
+  });
+
+  it('an update keeps a file on both sides, names a bare id from its stored twin, and marks only the new one added', () => {
+    const change = recordWriteFileChange({
+      name: 'docs',
+      label: 'Docs',
+      type: 'file',
+      value: [TAXI, INVOICE, HOTEL],
+      current: [readForm(TAXI, 'taxi-receipt.png', 'image/png'), readForm(INVOICE, 'invoice.pdf', 'application/pdf')],
+    });
+    expect(change).toEqual({
+      current: [
+        { id: TAXI, name: 'taxi-receipt.png', state: 'kept' },
+        { id: INVOICE, name: 'invoice.pdf', state: 'kept' },
+      ],
+      value: [
+        { id: TAXI, name: 'taxi-receipt.png', state: 'kept' },
+        { id: INVOICE, name: 'invoice.pdf', state: 'kept' },
+        { id: HOTEL, state: 'added' },
+      ],
+    });
+    expect(change!.value.map((f) => formatRecordWriteFile(f, 'New file'))).toEqual([
+      'taxi-receipt.png',
+      'invoice.pdf',
+      'New file',
+    ]);
+  });
+
+  it('a stored file the proposal leaves out is the only one marked removed', () => {
+    const change = recordWriteFileChange({
+      name: 'docs',
+      label: 'Docs',
+      type: 'file',
+      value: [INVOICE],
+      current: [readForm(TAXI, 'taxi-receipt.png', 'image/png'), readForm(INVOICE, 'invoice.pdf', 'application/pdf')],
+    });
+    expect(change?.current?.map((f) => [f.name, f.state])).toEqual([
+      ['taxi-receipt.png', 'removed'],
+      ['invoice.pdf', 'kept'],
+    ]);
+    expect(change?.value).toEqual([{ id: INVOICE, name: 'invoice.pdf', state: 'kept' }]);
+  });
+
+  it('a file the reader may not see stays unnamed rather than drawn as its id', () => {
+    const change = recordWriteFileChange({
+      name: 'receipt',
+      label: 'Receipt',
+      type: 'image',
+      value: RECEIPT,
+      current: { id: RECEIPT, metadataRefused: true },
+    });
+    expect(change).toEqual({
+      current: [{ id: RECEIPT, state: 'kept' }],
+      value: [{ id: RECEIPT, state: 'kept' }],
+    });
+  });
+
+  it('the field type decides, not the value shape: a text field holding an id-shaped string is no file', () => {
+    expect(recordWriteFileChange({ name: 'ref', label: 'Ref', type: 'text', value: RECEIPT })).toBeUndefined();
+    expect(
+      recordWriteFileChange({ name: 'meta', label: 'Meta', type: 'json', value: { id: RECEIPT, name: 'x.png' } }),
+    ).toBeUndefined();
   });
 });
