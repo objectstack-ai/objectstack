@@ -826,6 +826,55 @@ describe('[#39271] the discussion is the whole thread on a deployment with a dat
             expect(REACTION_READ_CHUNK_SIZE).toBeLessThan(1000);
         });
     });
+
+    // [#39313] The client's direct read (`readCommentReactionRows` in
+    // `@object-ui/app-shell`) reads a thread's reactions in batches of 100
+    // comment ids; its twin of this table is the `#39313` describe in
+    // `useRecordDiscussion.test.tsx`. Both doors count the budget over the
+    // thread's reaction rows together: rows together past it refuse the
+    // reactions even when no 100-comment batch is past it alone.
+    describe('[#39313] a thread past the client\'s 100-comment reaction batch: the budget bounds its reaction rows together', () => {
+        const pad = (n: number) => String(n).padStart(3, '0');
+        const THREAD = Array.from({ length: 150 }, (_, i) => ({
+            id: `c-${pad(i + 1)}`,
+            thread_id: 'account:a1',
+            created_at: `2026-01-01T00:${pad(Math.floor((i + 1) / 60)).slice(1)}:${String((i + 1) % 60).padStart(2, '0')}Z`,
+        }));
+        const reactionsOn = (n: number, count: number) => Array.from({ length: count }, (_, i) => ({
+            id: `r-${pad(n)}-${i}`,
+            comment_id: `c-${pad(n)}`,
+            emoji: '👍',
+            user_id: `u-${i}`,
+            created_at: `2026-01-02T00:${pad(n).slice(1)}:${String(i).padStart(2, '0')}Z`,
+        }));
+
+        // [label, page size, budget, reactions on comment 1 (the client's first batch), on comment 101 (its second), answered]
+        it.each([
+            ['rows together past the budget, no batch past it', undefined, '10', 6, 6, false],
+            ['rows together past the budget, no batch past it, paged', '4', '10', 6, 6, false],
+            ['rows that fit the budget exactly across batches', undefined, '10', 5, 5, true],
+            ['rows that fit the budget exactly across batches, paged', '4', '10', 6, 4, true],
+            ['one batch past the budget', undefined, '10', 11, 0, false],
+            ['one batch past the budget, paged', '4', '10', 0, 11, false],
+        ] as const)('%s (page %s, budget %s, %s + %s rows): answered %s', async (_label, page, budget, first, second, answered) => {
+            if (page) vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, page);
+            vi.stubEnv(DATA_QUERY_ROW_BUDGET_ENV, budget);
+            // The comments are not under test: a page of 150 reads the thread in one answer.
+            const reactions = [...reactionsOn(1, first), ...reactionsOn(101, second)];
+            const door = pagingDoor({ sys_comment: THREAD, sys_comment_reaction: reactions });
+            const { call } = boot({
+                findData: async (req: any) => (req.object === 'sys_comment'
+                    ? { object: req.object, records: THREAD, total: THREAD.length, hasMore: false }
+                    : door(req)),
+            });
+            const data = RecordPageResponseSchema.parse((await call({ discussion: true })).body.data);
+            expect((data.discussion as any).comments).toHaveLength(150);
+            expect((data.discussion as any).reactions).toEqual(answered
+                ? { records: expect.arrayContaining(reactions.map((row) => expect.objectContaining({ id: row.id }))) }
+                : { error: { code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400, message: expect.any(String) } });
+            if (answered) expect((data.discussion as any).reactions.records).toHaveLength(reactions.length);
+        });
+    });
 });
 
 describe('[#28737] the timeline part is the 动态 stream\'s size, counted by the caller\'s own reads', () => {

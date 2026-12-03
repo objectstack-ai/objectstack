@@ -2,6 +2,8 @@
 '@objectstack/service-automation': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(automation): a delegating step records the child runs it started (ADR-0162 Execution item 8)
 
 Clause-②: yes (widening)

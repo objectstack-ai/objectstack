@@ -2,6 +2,8 @@
 '@objectstack/plugin-approvals': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 fix(approvals): the opening refusal no longer says the object closes on its approval field when its only gaps are the host's or an unreadable flow
 
 Clause-②: yes (widening)

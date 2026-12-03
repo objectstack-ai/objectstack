@@ -2,6 +2,8 @@
 '@objectstack/spec': minor
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(spec): an object declares its closed states (`closedStates`, ADR-0162 D1)
 
 Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.closedStates`)

@@ -1,5 +1,647 @@
 # @object-ui/app-shell — Changelog
 
+## 18.6.0-next.4
+
+### Minor Changes
+
+- f42afe7: feat!: protocol 19 — a `view` holds lists only, and a form is its own `form` item (ADR-0159 D7)
+  
+  Clause-②: yes (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: `skills/objectstack-i18n/SKILL.md` sends a form's heading and thank-you panel to the `forms` group and drops `title` / `submitBehavior` from the `_views` row; `skills/objectstack-ui/rules/list-views.md` already teaches `forms:` and refuses a form inside a view
+  
+  **BREAKING — read this first: record New and Edit dialogs no longer read a form.** On protocol 19 a record's New and Edit dialogs lay out by the object's `fieldGroups` (and each field's `showOnCreate`), never by a form. A create or edit form that a view declared (the container's default `form`, `formViews.default`, `formViews.create`, an item marked `isDefault` or named `OBJECT.create`) stops applying: its sections, tabs, wizard steps, create defaults and form-level required rules no longer shape those dialogs, and nothing converts them into field groups. If your app relied on one, declare the object's `fieldGroups` (and `showOnCreate: false` on the fields a create should not ask for) before you upgrade. `os migrate meta --from 18` deletes such a form from your sources, and the upgrade command removes stored ones of that kind; its report carries each removed form's body and says, per object, whether the object declares field groups. A form that declares a public link (`sharing.publicLink`, switched on or off), one a `type: 'form'` action opens, and one that declares `overrides` is never deleted: it moves.
+  
+  **BREAKING — the three old form shapes are refused.** FROM a form authored inside a view TO a `form` item in the stack's `forms:`:
+  
+  | Old shape (protocol 18) | Protocol 19 |
+  |---|---|
+  | `defineView({ object, form: { … } })` | `defineForm({ name: 'OBJECT.form', object, … })` in `forms:` |
+  | `defineView({ object, formViews: { KEY: { … } } })` | `defineForm({ name: 'OBJECT.KEY', object, … })` in `forms:` |
+  | `defineViewItem({ name: 'OBJECT.KEY', viewKind: 'form', config: { … } })` | `defineForm({ name: 'OBJECT.KEY', object, … })`, the `config` body at the top level |
+  | `translation.objects.OBJECT._views.KEY.title` / `.submitBehavior` | `translation.forms['OBJECT.KEY'].title` / `.submitBehavior` |
+  
+  The one-line fix: run `os migrate meta --from 18 --write` and apply by hand the edits it lists but cannot prove. The form keeps the name it is served under, so a `type: 'form'` action and a public link keep reaching it. Each old shape is refused with that prescription at `os validate`, at `defineStack` and at the metadata save door: a `view` save that carries `form`, `formViews` or `viewKind: 'form'` answers `422 INVALID_METADATA`, located at that key, and writes nothing. For API callers this changes one error code: a `view` save that carried a form at a public link another form already holds used to answer `FORM_ADDRESS_TAKEN`; it now answers `422 INVALID_METADATA` for the shape, and `FORM_ADDRESS_TAKEN` is answered by `form` saves. `GetUiViewResponse` loses its `form` and `formViews` members the same way; `getUiView` for `type: 'form'` answers the form scaffold `{ object, form }`, typed `GetUiViewFormScaffold`.
+  
+  **What a `view` read serves.** A `view` list serves lists only: it drops the form members of a stored old-shape container, a stored `viewKind: 'form'` row answers no item by name, and a `form` read serves no form out of a stored old-shape row. The stored rows are neither refused nor rewritten by a read: a stored old-shape container is served by name as stored, and saving that body back through the `view` door is refused (`422`), so no stored state is lost. The Console follows: the list switcher, the Studio view editor and the view preview handle lists only (a view created in Studio is a list), and a form is edited as a `form` item.
+  
+  **Stored forms: convert, then switch.** A deployment's stored forms in an old shape move only through `os migrate protocol --to 19 --apply --yes`, all or nothing, after `os migrate protocol --to 19` (and `os migrate stored-forms`) previewed what moves and whether the deployment can switch (see *Check stored forms before the next major* in the deployment docs). On protocol 19, `os serve` (and so `os dev` and `os start`) refuses to start, with `FORM_TYPE_SWITCH_REQUIRED`, on a database an earlier release created until that command has recorded the switch; its refusal names the command. A database with no stored form runs it once too and finds nothing to move. A database the server creates from empty is recorded as switched at its first start. No variable or flag skips the refusal. A row that holds the switch is listed with the action for its cause, taken on the release you are running.
+  
+  **Withdrawn public forms stay closed.** A public form an administrator switched off before the upgrade stays switched off after it, and so does a form that one package ships over another package's object when its withdrawal is stored for that package. `os migrate organization-ownership --apply` carries an organization's public-form withdrawal onto the `form` item a package ships at protocol 19, saved into that package's writable pair when the package itself is not writable; a withdrawal it cannot carry blocks the step and nothing is opened.
+  
+  **Until the switch, a stored old-shape form is not served.** On protocol 19 a form held only in a stored old-shape row (a container's `form` / `formViews` member, or a `viewKind: 'form'` row) answers `404` on the `form` and `view` doors, whoever asks, until `os migrate protocol --to 19 --apply --yes` has moved it; once moved, it is served as a `form` item under the same name and link. This includes a pre-19 stored copy of a package's form saved open, which protocol 18 served at its link: on protocol 19 it opens nothing until the ceremony moves it, including on a host that assembles its own kernel without the boot guard. A withdrawal stored in such a row keeps its form closed before and after the move.
+  
+  **Fixes.** A form save into a package's writable pair no longer hangs on SQLite when legacy organization rows exist: the read of those rows joins the save's own transaction instead of waiting for a second connection. `os migrate packageless-overlays` now says that a view container it cannot move is deleted only after `os migrate protocol --to 19 --apply` has moved its form members.
+  
+  **Validators follow the `form` type.** The form rules now judge `form` saves and `forms:` items, not `view`: `validateFormLayout`, `validatePublicFormFileFields`, `validateThankYouRecordFields`, `validateVisibilityPredicates` and `validatePredicatePathRefs` list `form` where they listed `view`. A `form` save is now refused for a public form's file field (`public-form-file-field`), a thank-you panel's record field (`thank-you-record-field`) and the visibility-predicate family, and a `form` save and read carry the advisories `form-field-unknown` and `form-section-group-unknown`. A `view` save keeps `validateStackExpressions`, `validatePresetComparands` and `validateReferenceIntegrity`; `view-key-collision` judges list views only. `GET /api/v1/meta/form/NAME` serves a package's declared `.custom` override of a form, as the `form` list does.
+  
+  **Removed exports** (FROM → TO):
+  
+  - `@objectstack/spec` (`@objectstack/spec/ui`): the `formOverlay` member of `VIEW_METADATA_MEMBERS`, the `'formOverlay'` entry of `VIEW_METADATA_BRANCHES` and that value of the type `ViewMetadataBranch` → none; a flat `viewKind: 'form'` body is read by `VIEW_METADATA_MEMBERS.listOverlay`, whose `viewKind` answers the prescription above, and `selectViewMetadataBranch` names `'listOverlay'` for it.
+  - `@objectstack/lint`: `validateInternalFormViews`, `FORM_VIEW_INTERNAL_NOT_LOADED` and `InternalFormViewFinding` → none; the rule `form-view-internal-not-loaded` is retired, so the author-time rule count `os validate` prints drops by one. Its successor, the advisory `form-consumer-less`, reports a `form` item with no public link that no `type: 'form'` action opens.
+  
+  **New exports:** `@objectstack/spec` `ServedViewItem`, `expandServedViewContainer` and `isServedViewItem` (a container expanded to the list items a `view` read serves), `GetUiViewFormScaffold`, and the error code `FORM_TYPE_SWITCH_REQUIRED`; `@objectstack/runtime` `FormTypeSwitchBootGuardPlugin`, `FormTypeSwitchBirthMarkerPlugin`, `FORM_TYPE_SWITCH_BOOT_REFUSAL_CODE`, `isFormTypeSwitchBootRefusal` and their companions.
+  
+  <!-- adr-0087: not-required (already-registered view-forms-move-to-form-type, translation-form-tails-move-to-forms) the source conversions and their semantic entries shipped with the move; this change tombstones the shapes they convert, and the four tombstones are filed as 19.* retired-key entries -->
+
+### Patch Changes
+
+- a8fddca: feat(app-shell): the AI drawer's conversation history lists the app's own conversations, with an All switch
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Inside an app, the history in the console's AI drawer now lists the conversations started in that app, read from the list route's `packageId` filter. A two-way switch above the search box ("This app" / "All") shows every conversation instead, and moving to another app starts on that app's own list again. At Home and in the built-in apps (Setup) there is no current app: the list shows every conversation and draws no switch.
+  
+  A row started in another app moves the console to that app first, and the conversation opens there; a row with no app, or started in the app in view, opens in place as before. A new conversation sends the app it starts in as `packageId` on `POST /api/v1/ai/conversations`, so the server can record it; at Home and in a built-in app it sends none.
+  
+  The app's AI inquiry page (`ai:chat`) keeps its own history filter and draws no switch. The full-page `/ai` history and the empty conversation's recent list are unchanged.
+  
+  `@object-ui/i18n` adds `console.ai.historyScope.label`, `console.ai.historyScope.app`, `console.ai.historyScope.all`, `console.ai.noChatsInApp` and `console.ai.noChatsInAppDescription` in every locale pack.
+- 67d87f3: fix(console): a closed record's page reads as closed, not as in approval, from the page's one request
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The record page now reads the data layer's lock for its Edit and Delete, and words the reason from its `lockReason`. It asks for that lock in the request it already sends when it opens (`POST /api/v1/data/{object}/{id}/page` with `dataLock: true`), so opening a record page is still one request. It no longer asks the approvals lock read for these affordances; the approvals panel and the header's approval tag keep reading it.
+  
+  - A closed record (`lockReason: 'closed_state'`, its own state or its master's) shows Edit greyed with "This record is closed, so it can't be changed.", a "Closed" chip, and no Delete, for either `lockSource`. Its master-detail lines offer no New, Edit or Delete. A record that is closed and also held by an approval reads as closed.
+  - A record held by an approval behaves as before: its own approval keeps Delete, and a line of a held master does not.
+  - The answer is read above the caller's field permissions, so a reader who may not see the state field still gets the closed wording, and the page shows neither the field nor its value.
+  - When nothing on screen is a record page, the edit dialog opened over a list reads the record's lock through `GET /api/v1/data/{object}/{id}/lock` next to its approvals reads. The record page does the same when it re-reads after the record changes. Over its record page, the dialog reuses the page's answer and sends nothing.
+  - `RecordPagePayload` (`@object-ui/types`) declares the payload's `dataLock` part.
+  - New strings `detail.lockedClosed` and `detail.lockedClosedTooltip` in every console locale.
+- ac97540: feat(app-shell): the app's AI inquiry page (`ai:chat`) is the AI drawer's full-window conversation, with its history beside the chat
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  An app's AI inquiry page now looks and works like the AI drawer filling the window:
+  
+  - The history sits beside the chat, in the home state and in a conversation, with search. It lists only the conversations this page started in this app (the same rule the page's `?c=` address uses), among the newest conversations the list reads. Picking one opens it on the page under `?c=`.
+  - The page header carries the drawer's title-bar buttons: favourite, new conversation, a history button that folds the history away and brings it back, and the 「···」 menu with AI usage and Share. Expand and close stay the drawer's. On a phone the history covers the chat while it is open, as in the drawer's phone sheet.
+  - Unchanged: the entry's title, subtitle, placeholder, suggestions and scope badge on the home state with its recent conversations; the `ask` agent; the `app:PKG:ask` conversation key and `metadata.activePackageId`; the `?c=` address, which opens the home state for another app's conversation and offers a retry when the check fails; the unavailable and no-package states.
+  - Until a later change, a conversation starred on the page reopens in the drawer.
+  
+  `ChatDockConversation` gains optional props for a host's conversation key and create metadata, a pinned agent, a history row filter, a start shown in place of the pane for a fresh question, and the conversation as the host has already read it. Without them the drawer renders as before.
+  
+  Nothing to migrate.
+- 2e0d3d7: feat(app-shell): a conversation starred on the app's AI inquiry page (`ai:chat`) reopens on that page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The interim the previous change named is over: a conversation starred on an app's AI inquiry page no longer reopens in the AI drawer.
+  
+  - Starring a conversation on the page stores the page's own address for it (`/apps/APP/component/ai/chat?c=ID`). Its row in the sidebar's Favorites opens the page at that conversation, where the page's usual `?c=` checks apply, and the drawer does not open.
+  - A conversation starred in the drawer opens in the drawer, as before.
+  - A favourite saved before this change opens in the drawer, as before. Nothing stored is rewritten.
+  
+  `ChatTitleBarActions` gains an optional `favoriteHref` for a host other than the drawer to name the address its favourite reopens on. The drawer passes none.
+  
+  Nothing to migrate.
+- 29b270d: refactor(app-shell): the AI drawer's title-bar buttons become one shared component; the conversation list can be narrowed to a host's own rows
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Nothing changes for users: the AI drawer's title bar draws the same buttons in the same order (favourite, new conversation, history, the 「···」 menu with AI usage, Share and expand, and close), in the side rail, the full window and the phone sheet.
+  
+  - The buttons now live in one component the drawer renders, which a host can draw without the drawer's own expand and close. The app's AI inquiry page (`ai:chat`) will draw the same row next.
+  - `ConversationsSidebar` takes an optional `rowFilter`: a predicate over each list row (its `metadata` included). A row it refuses is not listed, the open conversation included, and its missing preview is not read. Without it the list is scoped by agent as before.
+  
+  Nothing to migrate.
+- 0543d59: feat(app-shell): links in an answer on the app's AI inquiry page (`ai:chat`) open in a new tab
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an app's AI inquiry page only, clicking a link in an answer no longer replaces the page, so the conversation stays where it was.
+  
+  - An in-app record link or citation, a list link, and a draft review card's App Studio link open in a new tab. The tab opens the same address a same-tab click opened before, under the console's base path, with `?section=` for a cited section.
+  - The AI drawer is unchanged: its links still open in the same tab (ui ADR-0057 A3).
+  - On both, the record-write card's "open full form" button still opens in the same tab, because the proposed values travel with that navigation and a new tab would not receive them.
+  - External links are unchanged: they already open in a new tab after the link-safety confirmation.
+  
+  `ChatPane` and `ChatDockConversation` gain an optional `openLinksInNewTab` for a host that keeps its conversation in place. The drawer passes none.
+  
+  Nothing to migrate.
+- e5ae93d: fix(app-shell): the Packages page's loose-items banner counts only items its links can move into a package
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The banner "N items belong to no package" on Setup → Packages counted every row with no package of every type that takes a runtime write. It counted the platform's `default` datasource, and its "Datasources (1)" link opened Setup's Datasources page, which has no "Loose" list and no way to move a datasource into a package.
+  
+  - The banner reads only a type whose Studio list offers the "Loose" value. The datasource is not one: every Studio address of a datasource opens Setup's Datasources page, where connections are managed as environment configuration (ADR-0084, amended 2026-11-26, decision 12). Nor is a type that registers its own list page in place of the default list.
+  - A record the platform registered (served with `_provenance: 'platform'` and no package) is no longer read as loose, by the banner or by the "Loose" list: the move door leaves it out of what it moves and answers `NOT_LOOSE`. Every other package-less item still counts, and still offers the move.
+- 6d163f4: fix(app-shell): a Studio item page drops its "Unpublished draft" marks when the item is published outside the tab
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A Studio item page under All metadata kept the header's "Unpublished draft · N pending" chip and the unpublished-changes strip, with its Discard draft and Publish buttons, after the item's draft was published from MCP, REST or another tab. Only a browser reload cleared them. The page now follows the pending-drafts check that the Changes badge already runs: on switching back to the tab, and every 30 seconds while the tab stays visible.
+  
+  - With no unsaved edit, the page reads the item again: the marks go when the draft was published or discarded elsewhere, and a draft staged elsewhere shows.
+  - With unsaved edits, the edits stay on the page and nothing replaces them. A draft that went away takes its marks with it. A draft that appeared shows once the edits are saved or dropped.
+- b06efa9: fix(app-shell): binding an Object to a nav item no longer raises a false "does not match the spec" banner
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  In an app's nav-item inspector, picking an Object showed a red "This metadata does not match the spec" banner naming an unrecognized `object` key, though the item saved clean. Switching an item's type did the same, naming every stale target key. The inspector cleared those keys by setting them to `undefined`. The save's JSON dropped them, but the editor's live check saw them as present. The inspector now removes a cleared key from the item. The banner shows only when the item that would be saved fails the spec.
+- 94d552c: fix(app-shell): an app's sidebar names an unlabelled object entry by its object's label, not its machine name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A navigation entry with no `label` of its own shows the current label of what it opens. Opening an app straight on one of its object pages (a deep link, a reload, a fresh tab) often left the sidebar showing the objects' API names, such as `repairs_repair_ticket`, until something else redrew the menu. It happened with or without a view published on the object.
+  
+  The sidebar's rows are memoised and compare the previous label lookup with the new one by what each answers. The lookup read the metadata cache live, so once an object's definition arrived both lookups answered its label, the row was judged unchanged and kept the machine name it was first drawn with. Each lookup now answers as of the render that made it, so the arrival is a change the row redraws for. An entry with its own `label` is unaffected.
+- dbf6d27: fix(automation)!: a triggered flow whose fan-out or earlier branch reaches a subflow or map whose child can suspend is not armed
+  
+  Clause-②: no (narrowing)
+  Metadata-protocol: narrowed
+  Skills-docs: none — no page under `skills/**` teaches the fan-out or sequential pause shapes or the region decline this sits beside (git grep `suspending_subflow_in_region`, `fans out`: 0 hits); `content/docs/automation/flows.mdx` names the new cause
+  
+  **BREAKING** for a flow author: FROM a trigger-declaring flow arming when, on its top-level graph or that of any flow its top-level calls reach (at any depth), a `subflow` or `map` node whose child flow can suspend (the child reaches an `approval`, `approval_revise`, `screen` or `wait` from its start, or calls a flow that does) sits beside another pausing branch of one fan-out, or on a conditioned or `isDefault` branch the engine takes before another out-edge of the same node, TO that flow registered and saved but NOT armed: `GET /api/v1/automation/_status` reads `bound: false` with the new `unboundCause` `suspending_subflow_on_branch` and a reason naming the branching node, the call, the child and where it suspends, and the engine logs one `warn`. The one-line fix: chain the call and the other pausing step onto one branch, or make the call's branch the last one its node takes, or republish the child without a node that suspends; the flow arms the moment the shape is gone.
+  
+  Why. A run parks at one place and resumes from it, never back at the node that branched, so such a run loses a branch. The engine already fails it at run time by name, but only after the child's request opened, which is then left pending. The engine holds the child flow, so the arming gate now asks the flow parse's own fan-out and sequential readings with a call whose child can suspend counted as a pausing node, and declines the flow before any run opens a request. The flow parse is unchanged: it still cannot see a call's child (another record), so the flow still registers.
+  
+  `@objectstack/spec`: `FLOW_UNBOUND_CAUSES` gains `suspending_subflow_on_branch` (a closed vocabulary: a consumer that switches over it exhaustively gains a case). `concurrentPauseRefusals` and `sequentialPauseRefusals` are now exported from `@objectstack/spec/automation`, and take a list of node types (what the flow parse hands) or a predicate over a node (`FlowPauseReading`); each refusal also carries `shape`, `nodeId`, `branches` and, for the sequential reading, `untaken`. The parse's verdicts and messages do not move.
+  
+  `@objectstack/service-automation`: the arming gate's new branch half sits after the region half (a call inside a region body keeps `suspending_subflow_in_region`) and is asked again whenever a flow its calls reach is registered, as the other halves are, so an armed flow is un-armed when a child it calls is registered or republished with a step that suspends. For a `decision` that declares conditions but no fallback edge, the reason names the fix that keeps the routing: mark one branch edge `isDefault: true`. The reading goes down the call chain (maintainer ruling 7360068553): a reusable child flow that holds the shape, with no trigger of its own, declines the triggered flow that calls it, and the reason names the child and the calls that lead to it. Measured before: such a parent armed, and a concurrent shape in the child answered `paused` and then failed the parent even with a `fault` edge on its call node. The region half stays one level deep (its failure is synchronous and routable). Met only by the run-time branch refusal: a run started without a trigger (this is the arming gate); the shape held in a flow reached only through calls inside region bodies (the branch reading follows top-level calls, and a region-body call whose child can suspend is itself declined at arming by the region half); and a pausing node type a plugin registers.
+  
+  `@object-ui/app-shell`, `@object-ui/i18n`: the flow run note has a plain-words line for the new unbound cause `suspending_subflow_on_branch` (English and Chinese): a subflow that calls a flow that can pause sits on a branch beside another pausing step, or before other branches of the same step, so the flow does not start until those steps are chained onto one branch or that branch is taken last.
+  
+  No conversion rewrites the shape (which rewrite the author meant is not recorded); the ADR-0087 semantic entry `flow-branch-suspending-subflow-not-armed` carries it to the upgrade guide.
+  
+  <!-- adr-0087: registered flow-branch-suspending-subflow-not-armed -->
+- 0fff9ae: feat(runtime): a declared `type: 'api'` action delivers a file through the REST action door, and the console saves it as a download
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  **The REST action door relays a file.** `POST /api/v1/actions/...` forwards a same-origin `type: 'api'` action to its `target` in-process. A target that answered `2xx` with anything but JSON used to get the door's own `502`. One such answer is now carried: a non-JSON `2xx` with a body that carries `Content-Disposition: attachment` (a print route's PDF, a CSV export).
+  
+  - The door answers it byte for byte: the target's status, its body, and its `Content-Type`, `Content-Disposition`, `Cache-Control` and `X-Content-Type-Options`, each as the target sent it. A credential rotation the target emits is relayed beside it, as on a JSON answer.
+  - The file is read whole before the door answers, and it is bounded at 32 MiB (`API_FORWARD_ATTACHMENT_MAX_BYTES`). A declared length over the bound is refused unread, and a larger body is refused once it passes the bound. Either way the answer is the door's `502`, never a cut-off file.
+  - A JSON answer keeps the JSON path whatever its disposition: an `application/json` or `+json` answer sent as `attachment` (the data export with `format=json` is one) is parsed and answered as the same envelope as before. A `204` or `205` has no file to relay and answers as before too.
+  - Every other non-JSON `2xx` (an inline file, a page, a body with no disposition) still answers `502`. Every non-`2xx` answer is still the target's refusal under its own status, as before.
+  - The door's gates are unchanged and run first. A caller the door refuses (signed out, an action switched off, a capability it lacks) gets the refusal, and the target is never called.
+  - **Only the REST door relays a file.** MCP `run_action` and the host door `dispatchAction` still answer a file with the `502`: a tool result and a `{ status, body }` answer cannot carry one.
+  
+  **The console saves it.** A click on a declared same-origin `type: 'api'` action whose door answer is a file now saves that file as a download; a JSON answer is read as data, as before, whatever its disposition. The name comes from the `filename*` parameter (RFC 5987, so a name such as `发票.pdf` survives), else from `filename`, else it is `download`. The click then reports success. The record page's own action handler sends a declared action through the same door client, so it saves the file too. A click the shared action runtime fetches itself (an inline page button, or an api action no object declares) saves a target's own attachment answer the same way; it used to read such an answer as an empty success with no file. The record page's own direct fetch is not changed here and still reads a file answer that way.
+  
+  Nothing changes for an app whose api targets answer JSON, with or without an attachment disposition. For an app with a target that answers a non-JSON file as an attachment, the action now delivers that file where it used to answer `502`.
+- d79520c: fix(console): the marketplace install dialog confirms a schema upgrade instead of failing it
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a console served by the control plane, the marketplace install dialog (**Install to cloud…** on a package page) now reads the upgrade's schema verdict before an upgrade:
+  
+  - When the chosen environment already holds the package, the dialog reads `GET /api/v1/cloud/packages/:id/upgrade-plan?environment_id=…` and lists each change that needs confirming in words, in the reader's language: a stored field removed while another is added with no declared rename, or a stored field whose type changes. The primary button reads **Confirm changes and update**, and its one click sends the verdict's token as `confirm_schema_upgrade` with the install, so the upgrade completes instead of answering `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`.
+  - With nothing to confirm, or on a fresh install, the request is the one it always was, and no plan is read for a fresh install.
+  - When the plan cannot be read, the dialog says so and installs as before; the control plane still decides.
+  - When the control plane refuses the token as stale, the dialog reads the plan again, lists the current changes, and asks for the confirmation again, in place of the refusal's text.
+  - When the refusal itself carries the findings and token (`error.details`), the dialog lists them from the refusal without another read; when neither the refusal nor the plan can be read, it says the update cannot be confirmed from this dialog.
+  
+  Nothing to migrate.
+- 84d209d: feat(console): the chat's draft review card publishes a draft, pinned to the version the turn saved
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Widened: `DraftReviewItemSchema` (`@objectstack/spec/ai`, the row of the `data-draft-review` stream part) gains the optional `version`, the draft's version token as the turn's last save of it wrote it (the save receipt's `version`). `DraftReviewCardProps` and `ChatbotEnhancedProps` gain the optional `onPublishDraft`, and `@object-ui/plugin-chatbot` exports the type `DraftReviewPublishResult`; the card's Publish strings are added to every shipped locale pack.
+  
+  The contract that nothing is published from the chat changes. The review card under an ask turn's answer now carries a Publish button per draft: one click publishes that one draft as the signed-in person, through the item's own publish (`POST /meta/:type/:name/publish?package=`), with the row's `version` sent as the body's `draftVersion`. A draft changed after the turn saved it is refused `409 METADATA_CONFLICT`, nothing is published, and the row says the draft changed since the turn. Any other refusal (a member who may not publish gets `PERMISSION_DENIED`) is shown on the row with the platform's code and sentence. Publish is offered only on a row that carries a `version` and whose verdict is `publishable`; a refused, withheld or unversioned row shows it disabled with the reason and is published in Studio through the review links, as before. The agent is given no publish: the click is always the person's. Nothing is discarded from the chat.
+  
+  `verdictWithheld`'s description now also covers a draft the door left unjudged under a bound such as `MAX_RECORDS_EXCEEDED`, not only a verdict the person may not read; its shape is unchanged.
+  
+  A host that fills the `data-draft-review` part must state each row's `version` for the button to be enabled; a part without it draws the card as before, with Publish disabled.
+  
+  Why the protocol line reads added: `DraftReviewItem` is on the authorable surface the ratchet records (`packages/spec/authorable-surface/ai.json`), and `version` is a key that enters it. Nothing a released version accepts is refused now.
+- 444dce6: fix(console): the record edit dialog opens locked with the closed sentence on a closed record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  The widening: the exported `lockedBy` prop of `RecordFieldAccessScopeProps` (`@object-ui/permissions`) and of `ModalFormProps` (`@object-ui/plugin-form`) accepts `'closed'` beside `'approval'`.
+  
+  The console's full-record edit dialog now opens read-only on a closed record (one of its object's `closedStates` holds, its own or its master's, ADR-0162). It says "This record is closed, so it can't be changed." (the record page's sentence, `detail.lockedClosedTooltip`) and offers no Save. Before, it opened editable and the server's refusal of the save was the user's first notice.
+  
+  - The dialog reads the closed state from the data lock the record page reads (`recordClosedByLock` on `useRecordApprovals`). It sends no request of its own: on a record page it uses the page's answer.
+  - A record that is closed and also held by an approval reads as closed, as on the record page. A record held only by an approval reads as before.
+  - `RecordFieldAccessScope`, `ModalForm` and `RecordFieldAccessForForm` accept `lockedBy: 'closed'` beside `'approval'`. The scope refuses the row's update with the new reason `record-closed`, and `closedFormAffordance` answers it as the new `'closed'` affordance, which `closedForRecord` treats like `'approval'` (no Save).
+- 571b494: fix(console): the record page's edit-state save writes a closing header after its lines
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a record page in its edit state, a Save that edits the body-table lines and also sets the record to a state its object lists in `closedStates` now writes every line first and the record's update last, in the same one batch. Before, the record's update went first, the line writes then met a closed record, and the whole save was refused. A Save that does not close the record keeps the record's update first, as before. This is the order the master-detail form already uses (ADR-0162 D4).
+  
+  `buildRecordEditBatch` takes the object's `closedStates` as a new optional fifth argument (`{ closedStates }`), the same option `buildMasterDetailEditBatch` takes. Callers that pass nothing get the old order. Find the record's operation by its owner (`{ kind: 'parent' }`), not by index 0: a closing update is the last operation.
+- 81112d2: fix(app-shell): the ⌘K command palette offers "Create 'words' as OBJECT" only for the object of the page it was opened on, and only when the query finds nothing else
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The palette used to offer every typed query as a new record of each of the app's first three creatable objects, on any page and whatever the query found. In Setup, searching 邮件, 时区 or 审计 listed 「新建「邮件」为业务单元 / 共享规则 / 队列」.
+  
+  - The "Create 'words' as OBJECT" row is now offered only for the object of the page the palette was opened on (its list, a named view or a record page), when the member may create one seeded with the words.
+  - It is not offered while the query finds an entry of its own: a navigation entry, a report, an app, a command or a "New OBJECT" entry. Words that name a page are a search for that page, not a record title.
+  - Off an object's page (an app's home, a dashboard, Setup's overview) no such row is offered. The "New OBJECT" entries, found by "new" or by an object's name, are unchanged.
+  
+  Nothing to migrate.
+- baecbf2: fix(app-shell): the ⌘K command palette finds the app's component and url navigation entries, so every Setup page can be found by its name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The palette matched only object, dashboard, page and report navigation entries. Nearly every Setup page is a `component` entry (Audit Log, Recycle Bin, Positions and Permissions, Packages) or a `url` entry (Mail Delivery, Localization, Company, Authentication), so searching 邮件, 审计 or "mail" in Setup found no page.
+  
+  - Such an entry is now listed under Pages, matched by the label the sidebar shows (in the viewer's language) and, for a component entry, by its `componentRef`. A `url` entry is not matched by its address.
+  - Only the entries the sidebar shows this member are offered: an entry hidden by its `requiredPermissions`, a capability gate or `visible` stays hidden.
+  - Picking one opens it where its sidebar row's link does: the component route with its params, the url entry's address, and a `_blank` url entry in a new tab.
+  
+  Nothing to migrate.
+- 1f92981: feat(console): the first-run checklist lives at the bottom of the sidebar only, its entry stays until every row is done, and the account menu reopens it afterwards
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  An administrator's first-run checklist is no longer drawn as a card at the top of the Setup app's first page (系统概览 on a fresh install). It lives in the 「Get started n/m」 entry at the bottom of the sidebar (after the app's menu on a phone), which opens it in place.
+  
+  That entry now stays until every row is done, optional rows included (email delivery, inviting colleagues, the built-in AI, connecting an external AI assistant), or until the administrator hides it with 「Hide on this device」. Before, it went away as soon as the required row (the organization's basics) was done, which left the optional rows reachable only from the Setup page card. Home's checklist card (the no-apps page, and a phone's Home) is unchanged: it still stands aside once the required rows are done.
+  
+  Once that entry has stood aside (every row done, or the checklist hidden on this device), the account menu carries an 「Initial setup」 item (「初始设置」) for the administrator. It reopens the full checklist in a dialog, done rows shown, for looking back; a row's link opens its Setup page and closes the dialog. It does not un-hide the sidebar entry.
+  
+  Nothing is written to the server: hiding the checklist stays a record in this browser, and no row's state changes.
+  
+  `@object-ui/i18n` adds one key in every language pack, `console.firstRunChecklist.accountMenuItem` (the item's label). No key is removed or renamed.
+  
+  For hosts building on `@object-ui/app-shell` from this workspace: the slot that drew a host element above the Setup app's first page, `SetupFirstPageSlotProvider` (and its type `SetupFirstPageSlot`), is removed. Nothing is drawn there any more; a host that provided one drops the provider. The account menu gains a place for a host's entries, `AccountMenuSlotProvider` (type `AccountMenuSlot`): its value draws `DropdownMenuItem`s after Profile.
+- 93e0354: feat(console): an action's confirm and param dialogs draw its declared `notices`; the invite dialogs warn before submit when this server delivers no mail
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  - **The console draws `notices`.** The dialog an action opens before it runs (the confirm dialog of a param-less action with `confirmText`, or the param dialog of an action with `params`; an action with both draws them in the param dialog only) shows each declared notice between its title and its description, while the notice's `visible` holds against the record the action runs against, the signed-in user and `features`. `severity` picks the tone and the icon (`info` when omitted). `title` and `body` read the translation bundle at `objects.<object>._actions.<action>.notices.<notice>.*` first, then the authored text. A condition that cannot be evaluated draws nothing and is reported once in the browser console, naming the action and the notice. The four action renderers forward the key to the runner.
+  - **Invite User and Resend Invitation warn first.** The four `invite_user` actions (`sys_user`, `sys_member`, `sys_invitation`, `sys_organization`) and `sys_invitation.resend_invitation` declare `mail_not_delivered`, a warning drawn while the server reports `features.emailDelivery` not true: no email will go out, who can still accept (an invitee whose social or SSO sign-in verifies the address), and that a platform administrator creates the account for anyone else. The invitation is still created, and the toast after it still reports the `link_only` outcome. Translated in all ten shipped locales.
+  - **The feature registry books notice reads.** `PublicAuthFeatureEntry` gains optional `noticePaths` (`<object>.actions.<action>.notices.<name>`) for notices whose condition reads a flag; a notice gates nothing, so it is booked apart from `gatedInputs`. `emailDelivery` books the five invite notices. The platform-objects guard checks both directions: every booked path is a declared notice reading the flag, and every `features.*` read in a notice condition is booked.
+- 634c598: fix(app-shell): Setup's Positions and permissions page is titled as its navigation entry and drawn for an administrator
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Setup → Access control → Positions and permissions (zh 岗位与权限) opened a page headed 「元数据」 ("All Metadata Types"), the Studio type directory's own title, and each type's tile printed its machine name (`position`, `capability`, `permission`, `sharing_rule`) under its label. It also showed the metadata browser's instruments: lock counts, the per-type state chips (可新增 / 只读) with the sentence that explains them, and the Quick Find hint and palette. The page heading is now the label the sidebar draws for the entry that opened it, read from the app as served, so it matches the entry in every locale the app is translated into and follows a stack's own relabel of that entry. Only when no sidebar entry opens the page does the heading fall back to the Studio string for this catalog, which exists in English and Chinese. Its tiles name each type by its label alone, and those instruments are not drawn there. Studio's directory keeps its title, its machine names and every instrument unchanged.
+- 3dfffef: feat(spec): a navigation item declares search aliases, `keywords`, and a translation bundle gives them per locale
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: added
+  
+  Setup pages are being renamed (#39050), so a page must still be found by its old name. Two optional keys carry that:
+  
+  - **`keywords: string[]` on every navigation item** except `separator` (it sits on the shared nav base, beside `label`). Source-language words a person may type to find the entry, such as its old name. Search only: never shown, never a route, never a gate. Each keyword is one trimmed, non-empty word or phrase of at most 60 characters, and an entry takes at most 20 (the dataset synonym's rule); anything else is refused, not trimmed. `synonyms`, `searchTerms` and `searchKeywords` are refused with "did you mean `keywords`", and so is `aliases`, except on a `group`, where it is answered with both keys it can mean there (`keywords`, or `renamedFrom` for retired group ids). A `separator` refuses `keywords` with its own prescription.
+  - **`keywords: string[]` on a translation bundle's navigation node**, beside `label`: `apps.<app>.navigation.<id>.keywords` gives this locale's aliases for the entry, keyed by the same entry id as the label, at both translation doors (the file bundle and the registered `translation` item), under the same rule as the item's. The node still owes its `label`, and an unknown key is still refused.
+  
+  The key is named `keywords`, not `aliases`, because `aliases` already means a retired-key rename map across the AI schemas.
+  
+  Nothing reads either key yet. The reader is the command palette (#39055), which will match a query against the aliases resolved for the current locale. Until then the key is graded `planned` on the liveness ledger (`navigation.children.keywords`), its describe carries `[PLANNED — not yet read]`, and authoring it raises no warning: an alias nothing reads costs a search hit, not a gate.
+  
+  The navigation contribution's `group` describe and example now name a current Setup group id, `group_integrations_dev`, instead of the retired `group_integrations`.
+  
+  `@object-ui/types` declares `keywords` on its navigation item mirror, so `objectui validate` keeps the key, under the spec's rule, instead of stripping it; nothing in the console reads it yet. `@object-ui/app-shell`'s nav editors count `keywords` among the describing keys, so changing an entry's type keeps them.
+  
+  No action needed for existing metadata: both keys are optional.
+- f7c791f: feat(app-shell): the command palette finds a navigation entry by its old name or another alias, and shows each navigation result under its group path
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A navigation entry's `keywords` now have their reader.
+  
+  - **The served app carries each entry's aliases for the reader's locale.** `translateApp` gives every navigation node its own source-language `keywords` plus the reader's locale's `apps.<app>.navigation.<id>.keywords` from the translation bundle (the first locale along the chain that lists any), each word once. A locale's words add to the source words; they never replace them. So an English alias still finds the entry in a Chinese session, and a Chinese-only alias finds it there and not in English. A node whose bundle lists no keywords is served as before.
+  - **The ⌘K palette matches navigation entries on their `keywords`** as well as on their label and machine name, under the same word-prefix and substring rule. When only an alias found the entry, the row shows it after the entry's name: 「原名 岗位持有人」 in Chinese, "Formerly Position Holders" in English (a new `console.commandPalette.formerName` string in every console locale). A group's label and `keywords` find the visible entries under it, so a renamed group is still found by its old name, and each of its entries shows the group's matched alias. An entry found through an alias counts as found, so the palette does not offer to create a record from those words. `action` and `doc` entries accept `keywords`, but nothing reads them yet.
+  - **Every navigation result shows its group path** before its name, 「人员与组织 › 业务单元」, nested groups outermost first; an entry at the top level of the menu shows its name alone.
+  
+  The key's liveness row (`navigation.children.keywords`) is now `live`, and its describe no longer carries the `[PLANNED — not yet read]` marker.
+  
+  No action needed for existing metadata.
+- 53ca731: Clause-②: no
+  Metadata-protocol: none
+  
+  The account menu (the avatar menu and the sidebar foot's row) gains a 「系统设置」 / "Setup" entry that opens `/apps/setup`, drawn only for a member whose capability set holds `setup.access` (`holdsSetupAccess`, read from `usePermissions().systemPermissions`, as the shell's other Setup gates read it). A member without it sees no entry. The label is the new `user.setup` key in every locale pack. Where a member lands at sign-in is unchanged (objectstack#39062).
+- e9a5d4f: feat(console): on an object list drawn as a grid, a record with an open comment thread shows a dot after its name
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On an object's list view drawn as a grid, a record with at least one open comment thread (a top-level thread that is not resolved) shows a small dot after its name. The dot is a marker only: clicking it does nothing. Its accessible name and tooltip say how many threads are open, with the same text as a board card's comment count.
+  
+  - One grouped count read per page of rows (`POST /data/sys_comment/query`), never one per row. It is asked again when the page changes, when the list re-reads, and when a comment is posted, edited, deleted, resolved or reopened.
+  - An object with `enable.feeds: false` reads nothing and shows no dot. A board reads nothing for the dot, and its cards keep their comment count (`kanban.cardFooter.comments`).
+  - A member who may not read comments sees no dot and no error.
+  - On the managed environment's Users list, the dot is drawn beside the "Not authorized" marker, and both show when both apply.
+  
+  Nothing to migrate.
+- f6b008e: refactor(console): the record page's discussion becomes one unit other pages can mount
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  No visible change. The record page's comment read (comments, their reactions on either store, reply counts, resolutions and resolver names), its comment writes (post, reply, edit, delete, resolve and reopen, react), the write gates that hand each write out and the panel's two record verdicts (may the viewer moderate comments here, may they update a comment they did not write) move out of `RecordDetailView` into `useRecordDiscussion`, a hook in the same package keyed by object and record id. The record page mounts it once; it still reads the comments inside its own feed effect beside the activity, so a record page sends the same requests on open, in the same order. A second mount, for another record on the same page, shares no state with the first. The hook is internal to `@object-ui/app-shell` and is not exported from a package entry.
+- e9b01db: feat(console): on a phone, the list page's comments icon opens the view's threads as a page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a phone, an object's list page shows a comments icon in its top bar, before ⋮, on a grid or a board of an object whose discussion is on (`enable.feeds` not `false`), against a server that answers the threads read. It opens a page over the list with the same threads the desktop comments column lists for the same view and person: the view's saved filter with the filters set on the list and not saved, newest first, with the column's filter menu and no box for a new comment. A card opens its thread the way the record's phone comment page shows one: the comment and its replies, the reply box docked above the keyboard, and a long press for the same actions. The record's name on a card opens the record's page. The page lives in the URL (`?comments=`, and `?commentsRecord=` beside a thread), so Back returns to the list where it was scrolled and a reload reopens the page or the thread. With feeds off there is no icon.
+- 599a005: feat(console): Setup's and the Studio's navigation editor edit an entry's search keywords
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  A navigation entry's `keywords` (the other words a person may type in the console's search to find it, such as its old name after a rename) can now be set in the navigation editor that Setup's app editor and the Studio's nav inspector share, instead of only in source.
+  
+  - The new **Search keywords** field adds, edits and removes words on every entry type except a separator. Removing the last word removes the key; nothing writes an empty list.
+  - Each edit is checked against the spec's own `keywords` rule before it is written: a keyword over the length limit, or one keyword too many, is not written, and the spec's message is shown beside the field.
+  - `NavigationEntryItem` (`@object-ui/types`) declares the optional `keywords` member, typed from the spec's nav-item base, so the editor and the served entry shape agree.
+  - New strings `engine.inspector.appNav.keywords`, `keywordsHint`, `keywordsAdd`, `keywordsItem`, `keywordsRemove` and `keywordsEmpty` in the Studio namespace (`en`, `zh`).
+- 6a3e3ac: fix(console, cloud-connection): a schema upgrade can be confirmed through the install-local door and the tenant-runtime install door too
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  An upgrade whose new version renames or retypes stored fields is refused `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` until the same request carries the finding set's token. The marketplace dialog on a control-plane console confirms it since the previous release; the two other install doors had no way to, so the same upgrade failed there with no path forward in the console.
+  
+  - **Self-hosted runtime (install-local).** When the runtime refuses a local Install or Reinstall for want of that confirmation, the confirm in front of Install opens again and lists each change in words, in the reader's language, with a line saying this runtime asks for the confirmation. Its button reads **Confirm changes and update** and sends the refusal's token as `confirmSchemaUpgrade`; a token the findings have outgrown is refused again and the fresh list replaces the old one. A refusal that lists no changes says the install cannot be confirmed from the console, instead of the raw refusal text. Opening the confirm again from the page starts over.
+  - **Hosted environment (`POST /api/v1/cloud-connection/install`).** The route now takes `confirm_schema_upgrade`, the control plane's own param name, and forwards it to the control plane's install action; absent or `null`, nothing is forwarded and the request is the one it always was. Anything but a non-empty string (`true`, `''`, a number) is refused `400 INVALID_REQUEST` naming the key, before the control plane is asked. The route relays the control plane's refusal as it was, so the hosted install dialog lists the refusal's own changes and its next click sends their token. This runtime serves no upgrade-plan route, so the hosted dialog reads none.
+  
+  Nothing to migrate.
+- 907a6a0: fix(app-shell): the organization Invitations page shows a plain not-allowed state to a role that may not list invitations
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The invitation list now answers `403 YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS` to every role that may not create invitations (better-auth 1.7.29 gates the list on `invitation:["create"]`). The Invitations page used to show that refusal as a load error with a Retry button.
+  
+  - A `member` or `external` member no longer asks for the list. The page shows the Invitations title and the sentence the Members tab already shows ("Only organization admins can invite members."), with no error and no Retry.
+  - If the server still refuses the list (the member row has not loaded yet, or the role was misjudged), the refusal is shown as the same not-allowed state, never as an error. Any other failure is still an error with a Retry.
+  - `owner`, `admin` and `delegated_admin` see the list as before. A member's own received invitations stay on the organizations page, which reads a different route.
+- 1a66d75: feat(app-shell): the ⌘K palette finds `doc` and `action` navigation entries
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The command palette now offers the two navigation entry kinds it skipped, so every entry the sidebar shows can be found from search, by its label, its machine name, its `keywords` and the groups it sits in.
+  
+  - **A `doc` entry** is offered only when the sidebar would draw it (the same readability answer), and opens the same address as its sidebar row.
+  - **An `action` entry** runs through the sidebar's own dispatcher: the package-scoped action lookup, the confirm and parameter dialogs and the server's permission check are unchanged. Action hits are drawn in their own group, after every place the palette goes to (menu entries, reports, Studio lists and the apps to switch to), so a query that finds a place and an action puts the place first; each row carries a "Runs" marker, and the footer reads "Run". An action that declares no `confirmText` is asked before it runs from the palette, in the runner's own confirm dialog with Cancel focused; an action that declares one is asked that, unchanged. The sidebar row behaves as before.
+  
+  `@objectstack/spec`: the `keywords` describe on the navigation base and its liveness row now name all eight leaf entry kinds (every kind but `group` that carries the key) as read. No accepted value changes.
+  
+  `@object-ui/i18n`: four new `console.commandPalette.*` strings (the action group's title, the "Runs" marker, the palette's confirm question and the "Run" footer), in every locale pack.
+  
+  No action needed for existing metadata.
+- 4b1be66: feat(plugin-detail): `CommentsPage` takes an optional `threadTitle`; the phone list page's comment thread names its record
+  
+  Clause-②: yes (widening)
+  Metadata-protocol: none
+  
+  `CommentsPage` takes one new optional prop, `threadTitle` (`{ label, onPress? }`). When set, a thread's header reads `label` instead of the generic thread title, and `onPress`, when set, makes the title a button. The list level's header is unchanged, and a host that passes nothing keeps today's header, so existing hosts need no change. On a phone, a thread opened from an object list page's comments page now reads its record's name in the header; a tap opens the record's page, and Back returns to the thread. A thread opened from a link before its card is read keeps the generic header. The record page's own phone comments page is unchanged.
+- 9743edf: fix(console): a local install can confirm installation-wide uniques and access findings, and the catalog org card can confirm what its install is stopped for
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A self-hosted runtime's install door stops an install `409` for three decisions, one at a time: uniques the package declares installation-wide under the `isolated` posture (`UNIQUE_SCOPE_CONFIRMATION_REQUIRED`), then an upgrade that would change what access choices made in this system cover (`ACCESS_UPGRADE_CONFIRMATION_REQUIRED`), then an upgrade that renames or retypes stored fields (`SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`). The console confirmed only the last, on the package page; the CLI confirmed all three. An install stopped for either of the first two failed in the console with no way forward.
+  
+  - **Package page, local Install.** The confirm in front of Install opens again for each of the three refusals in turn, lists that refusal's findings, and says this runtime asks for the confirmation. Uniques and access findings are listed in the runtime's own sentence, the one the CLI prints. Its button (**Confirm rules and install**, **Confirm findings and update**, or **Confirm changes and update**) sends the install again with every confirmation given so far: the listed unique ids as `confirmGlobalUniques`, the access token as `confirmAccessUpgrade`, the schema token as `confirmSchemaUpgrade`. A confirmation is recorded only when the install goes through, so a later refusal's resend still carries the earlier ones. A refusal that lists nothing to confirm says the install cannot be confirmed from the console. Cancelling installs nothing, and opening the confirm again from the page starts over.
+  - **Catalog org card.** Its Install opens its own confirm for the same refusals and installs again with them confirmed. On a hosted environment the card confirms a schema upgrade, its token sent as `confirm_schema_upgrade`, the one confirmation the tenant-runtime door forwards; a uniques or access refusal there keeps the door's message.
+  
+  Nothing to migrate.
+- 7c513de: fix(console): a comment thread past the first page of its record's discussion opens, and is not reported gone
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment with a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` / `OS_DATA_MAX_PAGE_SIZE`), a record's discussion is now read past its first page: while the comment read answers `hasMore`, the next page is read, each the size of the first. The record page (when it reads the discussion itself) and both list comment surfaces now show the record's newest comments and every thread, not only the oldest page. A later page that fails fails the read as before; a later page refused with a `400` (the deployment's row budget) ends the paging and the pages read are shown.
+  
+  On the phone list page's comments page, a thread is reported gone, and the page goes back to the cards, only when its own top-level comment, read by its id, is missing or is not a top-level comment of that record. A thread the record's discussion read could not reach stays open. A deleted thread, or a link that names a reply, still goes back to the cards.
+- 55f73f0: fix(app-shell): the first question box on an app's AI inquiry page (`ai:chat`) takes attachments
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The question box an app's AI inquiry page shows before its first question now takes the same files as the conversation composer: any image, PDF, Word (.doc, .docx), text (.txt) and spreadsheet (.csv, .tsv, .xlsx, .xlsm) files, up to 10 MiB each. A file can be pasted (a screenshot from the clipboard), dropped on the box, or picked with the new attach button beside the send button. The attached files show in the box before the send, each with a remove button, and are sent with the first question, a suggested question included. A question made of a file alone can be sent, as in the conversation. A file the box refuses is named in the same notice the conversation composer shows, with the accepted types or the size limit.
+  
+  Before, the box took text only: a pasted image was dropped with nothing said, and the only way to send a file was to ask something first and attach it in the conversation.
+  
+  `@object-ui/plugin-chatbot` exports what its composer accepts and how it refuses a file, for a host that draws its own question box from `AIElements.PromptInput`: `CHAT_COMPOSER_ACCEPTED_FILE_TYPES`, `CHAT_COMPOSER_MAX_FILE_SIZE`, `useAttachmentRefusalNotice`, `AttachmentRefusedNotice` and `promptMessageFiles`. `ChatbotEnhanced` uses the same ones, and its defaults and refusal wording are unchanged. `ChatDockConversation`'s `renderEmptyState` hands the host an `ask` that also takes the files.
+  
+  Nothing to migrate.
+- 1b8349f: fix(console): the AI chat user bubble shows the person's words and the files they attached, not the note written for the model
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A turn sent with attachments used to draw, in the person's own bubble, the line written for the model (`(Files the user attached (1): image.png — sent as files with this message.)`, or its Chinese form), and drew no sign of the files themselves; an image sent with no words showed only that line.
+  
+  The bubble now draws only what the person typed, plus the turn's files: a stored image as a thumbnail and any other stored file as a chip with its name, each opening the stored file in a new tab. A spreadsheet read in the page is a chip with no link (its bytes never leave the page). A file that was not sent (over the size cap, of a type the chat does not read, or whose upload failed) is a muted chip, with one sentence per reason in the console's language; a spreadsheet that could not be read says so the same way.
+  
+  What the model is sent is unchanged in substance. A file that was sent is no longer named in the turn's text, because the chat route names each file part to the model itself. The spreadsheet brief and the lines about files that were not sent ride the turn as a separate text part marked as a model note (`MODEL_NOTE_PROVIDER_METADATA`), which the server joins to the turn's text like any other text part and the bubble does not draw.
+  
+  `@object-ui/plugin-chatbot`: `useObjectChat().sendMessage` takes an optional fourth argument, `ChatTurnExtras` (`modelNote`, `localAttachments`), and a turn with no words now sends when it carries a file part or a model note. `ChatbotEnhancedMessage` gains the optional `attachments` and `localAttachments`. New exports: `MODEL_NOTE_PROVIDER_METADATA`, `LOCAL_ATTACHMENTS_PART_TYPE`, and the types `ChatTurnExtras`, `ChatLocalAttachment`, `ChatLocalAttachmentState`, `ChatMessageAttachment`. `@object-ui/i18n` adds `chatbot.attachment.uploadFailed` and `chatbot.attachment.notRead` to every shipped locale pack.
+  
+  A reloaded conversation still shows the stored text of the user's turn, which the server keeps as the text parts joined plus one reference line per file; that half is not changed here.
+- ee2be20: fix(console): a record discussion shows every comment reaction, not only the deployment's first page of them
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment with a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` / `OS_DATA_MAX_PAGE_SIZE`), the reactions of a record's comments are now read past their first page: while a reaction read answers `hasMore`, the next page is read, each the size of the first, as the comment read already does. Where the discussion is read by the console itself (the record page without its page payload, the list page's comments column and the phone comments page), every reaction shows. A later page refused with a `400` (the deployment's row budget) ends the paging and the reactions read are shown; a later page that fails or is refused otherwise leaves the comments shown without reactions, as a failed first page does.
+  
+  Both discussion reads now order by `created_at` and then `id`, so rows that share a timestamp neither repeat nor go missing at a page boundary, and stop after 100 pages with a console warning when a server keeps answering `hasMore`.
+- 291563f: fix(console): the chat's record-write card names the files on a file or image field, and a kept file no longer reads as removed
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The card the chat shows before it creates or updates one record drew a file or image field as raw data. A new value read as the bare file id, and on an update the stored value read as struck-through JSON followed by the new ids, so files the write keeps looked removed. The card now reads the field type it carries and draws each file by name on both sides, in the same form. On an update, a file present on both sides reads plainly, only a file the write removes is struck through, and a file it adds is marked. A file the card cannot name, such as a fresh attachment the proposal holds only as an id, reads as a neutral label and never as the id. When the proposed value already carries a file's name, that name is used. Other fields still read old → new.
+  
+  `ChatbotEnhancedProps` gains the optional `recordWriteUnnamedFileLabel` (default "Attached file"). The console passes `console.ai.recordWriteUnnamedFileLabel`, which is added to every shipped locale pack.
+- 1354e3e: fix(app-shell): a record discussion the row budget declines says the comments could not be loaded, not that there are none
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment with a row budget (`OS_DATA_QUERY_ROW_BUDGET`) and no page size, a record's discussion is read in one request, and a record with more comments than the budget is refused with `400 QUERY_ROW_BUDGET_EXCEEDED`. The discussion read recorded that refusal as an answered read with no rows, so the comment panel on the record page, the list page's comments and the phone comments page showed "No comments yet". The read now records a `declined` verdict, and those surfaces show the existing "We couldn't load the comments for this record." notice instead, with no Retry (it would send the same read), and the record header's comments icon names no count. Any other `400` on the read is unchanged. A reaction read the budget declines still leaves the comments shown without reactions, as a failed reaction read does.
+- 6b2e596: fix(app-shell): the record Attachments panel shows each upload — a drop hint, a progress row per file, an Uploaded mark with a toast, and a failed row with Retry and Remove
+  
+  Clause-②: yes
+  Metadata-protocol: none
+  
+  Before this, a drop or a click on **Upload** in a record's Attachments tab showed only a small spinner on the Upload button until every file had finished, and a failure was one line under the header with no way to retry that file. Now:
+  
+  - **While dragging files over the tab**, the whole panel shows a dashed outline and a centred hint, "Drop to upload", with "You can drop several files" under it.
+  - **While uploading**, each dropped or picked file gets its own row at the top of the list: its name, the uploaded / total size, a progress bar, the percentage and a cancel button. Until the upload reports progress the bar is indeterminate and no percentage is shown. The header's Upload button reads "Uploading N files" and is disabled, so the same files are not sent twice.
+  - **When a file is attached**, the list's row for it is marked "Uploaded" for a few seconds, and when nothing is uploading any more one toast counts the batch ("1 attachment uploaded", "3 attachments uploaded").
+  - **When a file fails**, its row turns red and says why — "This file is over the size limit." for the server's `413 PAYLOAD_TOO_LARGE`, the existing friendly copy for the attach refusals — with Retry and Remove on that row. The other files carry on.
+  
+  Each file uploads on its own, through the ObjectStack upload adapter's existing `onProgress` and abort `signal` options (`UploadOptions`); the adapter contract is unchanged. A cancel aborts that file's byte upload and removes its row; nothing is attached. Once every byte is sent the cancel goes away, since the server may already be attaching the file. Moving to another record, or closing the panel, does not abort an upload still in flight: it carries on and attaches the file to the record it was dropped on, with its own toast, while the record shown next gets no row for it and no re-read.
+  
+  `@object-ui/i18n` adds, in every locale pack, `detail.attachmentsDropTitle`, `detail.attachmentsDropSeveral`, the count families `detail.attachmentsUploading` and `detail.attachmentsUploaded` (every plural category each language selects), `detail.attachmentUploadedMark`, `detail.attachmentUploadProgress`, `detail.cancelAttachmentUpload`, `detail.removeFailedUpload` and `detail.attachmentTooLarge`. `TranslationKeys` grows by those keys.
+- 22f2639: fix(app-shell): a reopened AI chat answer draws one step line, not one per stored step
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  The conversation store keeps each step of an answer as its own assistant row, stamped with the turn's `turnId`. Reopening a conversation used to turn every row into its own message, so an answer that took fifteen tool rounds drew fifteen 「1 步」 lines where the live answer drew one folded line. When the conversation routes return each message's `turnId` (`AiConversationMessageSchema.turnId`), a reloaded conversation now folds consecutive assistant rows of one turn into one answer, the shape the live stream gives: the tool steps in call order, then the body. Its step line, its answer and its 「计算方式」 each render once, and the line shows no elapsed time, because none is stored.
+  
+  A resumed turn (「继续查」) still shows its continuation as a second answer under the first. Messages returned with no `turnId` are drawn as before, one message per row.
+- 303dfb0: fix(app-shell): the app AI page's first question box offers the model picker
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  When two or more AI models are offered, the conversation composer shows a model picker, but the first question box on an app's AI page (`componentRef: 'ai:chat'`) did not, so the first question always went to the default model. The box now shows the same picker under the same rule (no picker for a single model), and the model picked there is the one the conversation that follows keeps. `@object-ui/plugin-chatbot` now exports `ModelPicker` and the `ChatbotModelOption` type, and `ChatDockConversation`'s `renderEmptyState` receives the held model choice as a second argument.
+- 67c6512: fix(app-shell): AI conversation history rows show the title and time only
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  Each row in the AI conversation history (the app AI page's list and the AI panel's history) drew the last message the user sent under the conversation's title. The title names the first question, so the two lines named different things, and the second line carried whatever was sent last: a long paste, an answer copied back, or the attachment notes and `[Attached file …]` lines the model is given. A row is now its title and its time, as AI chat lists are. The last message still stands in for a missing title and is still matched by the search box.
+- 23e859a: fix(app-shell): a paged record discussion read ends its last page at the row budget, and a discussion past the budget is declined, never shown short
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  On a deployment with both a data page size and a row budget (`OS_DATA_QUERY_ROW_BUDGET`), the list page's comments and the phone comments page read a record's discussion page by page, each page the first page's size. A later page that would walk past the budget is refused with `400 QUERY_ROW_BUDGET_EXCEEDED`, and the read kept the pages before it: a discussion that fits a budget the page size does not divide was shown short (page 3, budget 7: 6 of 7 comments), and a discussion past the budget was shown as its first pages with a count, while the record page showed the whole discussion or its "could not load" notice. The read now asks the refused page again with a smaller page, ending it at the budget, so a discussion that fits is read whole; a discussion with comments past the budget records the existing `declined` verdict, and those surfaces show the existing "We couldn't load the comments for this record." notice, as the record page does. The reaction read follows the same rule: reactions that fit are all shown, and reactions past the budget leave the comments shown without reactions.
+- Updated dependencies [c7478b3]
+- Updated dependencies [a8fddca]
+- Updated dependencies [be2df75]
+- Updated dependencies [a4902cc]
+- Updated dependencies [0f2778c]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [9da8804]
+- Updated dependencies [2595004]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [1aa9c57]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [197e3ff]
+- Updated dependencies [913d30d]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [878aebd]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [d79520c]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [ff491c4]
+- Updated dependencies [77d1564]
+- Updated dependencies [444dce6]
+- Updated dependencies [571b494]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [4b8a67d]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [75a2d57]
+- Updated dependencies [9a13387]
+- Updated dependencies [06d5dff]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [27ce3c0]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [4b1be66]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [1d82054]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [55f73f0]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [211c1aa]
+- Updated dependencies [6b2e596]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [279d3e6]
+- Updated dependencies [303dfb0]
+- Updated dependencies [f808641]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/lint@19.0.0-next.4
+  - @object-ui/i18n@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @object-ui/plugin-grid@19.0.0-next.4
+  - @object-ui/plugin-list@19.0.0-next.4
+  - @object-ui/components@19.0.0-next.4
+  - @object-ui/core@19.0.0-next.4
+  - @object-ui/types@19.0.0-next.4
+  - @object-ui/plugin-form@19.0.0-next.4
+  - @object-ui/react@19.0.0-next.4
+  - @object-ui/plugin-detail@19.0.0-next.4
+  - @object-ui/plugin-chatbot@19.0.0-next.4
+  - @object-ui/permissions@19.0.0-next.4
+  - @object-ui/layout@19.0.0-next.4
+  - @object-ui/auth@19.0.0-next.4
+  - @object-ui/data-objectstack@19.0.0-next.4
+  - @object-ui/collaboration@19.0.0-next.4
+  - @object-ui/fields@19.0.0-next.4
+  - @object-ui/plugin-calendar@19.0.0-next.4
+  - @object-ui/plugin-charts@19.0.0-next.4
+  - @object-ui/plugin-dashboard@19.0.0-next.4
+  - @object-ui/plugin-designer@19.0.0-next.4
+  - @object-ui/plugin-kanban@19.0.0-next.4
+  - @object-ui/plugin-report@19.0.0-next.4
+  - @object-ui/plugin-view@19.0.0-next.4
+  - @object-ui/plugin-editor@19.0.0-next.4
+  - @object-ui/mobile@19.0.0-next.4
+
 ## 18.6.0-next.3
 
 ### Minor Changes

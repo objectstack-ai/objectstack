@@ -19,9 +19,10 @@
 - 问题写客户看到的症状、谁碰到、多频繁;选项句写选了客户看到什么、约几个 PR。
 - ⛔ 速读不写代码名、文件路径、命令、裁决字母、裸卡号;点到的卡配一句中文说明。
 - 四轴、四棱块、自检行、置信缺口、工作量先例归英文分析段,⛔ 不删。
-- 英文段首两行 `Served-tier: <CONTRACT_REVIEW_TIER | TIER_DEFAULT>`、`Analysed-by: <session>`(执笔会话或子代理),⛔ 不写模型 id;标 `CONTRACT_REVIEW_TIER` 须执笔转录过 `verify-review-tier.mjs`(评论、新卡、新引入该行的正文刷新经 `--tier-evidence=` 写入即判)。
+- 英文段首两行 `Served-tier: <CONTRACT_REVIEW_TIER | TIER_DEFAULT>`、`Analysed-by: <session>`(执笔会话;子代理执笔写派它并贴出的会话,同 `Reviewed-by:`),值恰一 token,⛔ 不写散文、模型 id;标 `CONTRACT_REVIEW_TIER` 须执笔转录过 `verify-review-tier.mjs`(评论、新卡、新引入该行的正文刷新经 `--tier-evidence=` 写入即判),拒即子代理达档重跑 ⛔ 不改档名。
 - 呈维护者前读该行(`check-owed-reviews.mjs --decisions` 逐卡列):缺或未达档 ⇒ 达档重跑,贴带两行的 delta 评论(逐棱同异)再呈;⛔ 永不呈读不出档的分析。
 - 达档且仍现行(载行后无裁决、正文未改)⇒ 照原样呈,只跑前提 re-check,⛔ 不重跑;前提已变 ⇒ 达档重跑。
+- 最新一份分析为准:读最新带两行者,其后无行的分析读作缺行;推荐变了同笔改速读,先刷正文、隔分钟再贴 delta(同分钟读 stale)。
 
 分析段骨架:背景 / Governing text(引文 + grep,或 none found + 检索式)/ 协议声明、是否改协议 /
 带 re-check 命令的前提 / 具体问题 / 选项 / 推荐 / 相关单与 PR。正文六项:

@@ -61,3 +61,49 @@ describe('foldCoverageIssues', () => {
     expect(folded[1].severity).toBe('error');
   });
 });
+
+describe('foldCoverageIssues — non-source-locale gaps leave `issues` for the summary', () => {
+  const zh: CoverageIssue = { ...userIssue, locale: 'zh-Hans', severity: 'warning', message: 'zh-Hans gap' };
+  const ja: CoverageIssue = { ...userIssue, locale: 'ja-JP', severity: 'warning', message: 'ja-JP gap' };
+
+  it('keeps the source-locale gap and counts the others per locale', () => {
+    const { folded, untranslated } = foldCoverageIssues([userIssue, zh, ja, { ...zh, key: 'objects.x.label' }], false, {
+      summarizeExceptSource: 'en',
+    });
+    expect(folded.map((i) => i.path)).toEqual(['translations.en.objects.blank_note.label']);
+    expect(untranslated).toEqual({
+      locales: [
+        { locale: 'zh-Hans', missing: 2 },
+        { locale: 'ja-JP', missing: 1 },
+      ],
+      missing: 3,
+    });
+  });
+
+  it('tells the source locale apart by locale, not by severity', () => {
+    // Under --i18n-strict a non-source gap is an error too; were the summary
+    // keyed on severity, the strict error would be kept and the source-locale
+    // check would be a phantom.
+    const { folded, untranslated } = foldCoverageIssues([{ ...zh, severity: 'error' }], false, {
+      summarizeExceptSource: 'en',
+    });
+    expect(folded).toEqual([]);
+    expect(untranslated.missing).toBe(1);
+  });
+
+  it('summarizes nothing without a source locale (the `--i18n-strict` call)', () => {
+    const { folded, untranslated } = foldCoverageIssues([userIssue, zh, ja], false);
+    expect(folded).toHaveLength(3);
+    expect(untranslated).toEqual({ locales: [], missing: 0 });
+  });
+
+  it('counts a platform metadata-form gap as hidden platform, never as untranslated', () => {
+    const { hiddenPlatform, untranslated } = foldCoverageIssues(
+      [{ ...platformIssue, locale: 'zh-Hans', severity: 'warning' }],
+      false,
+      { summarizeExceptSource: 'en' },
+    );
+    expect(hiddenPlatform).toBe(1);
+    expect(untranslated.missing).toBe(0);
+  });
+});
