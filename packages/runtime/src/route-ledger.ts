@@ -301,7 +301,7 @@ export const NON_DISPATCH_MOUNT_PREFIXES = [
 /**
  * The ledger.
  *
- * CENSUS (generated): this list holds 158 rows.
+ * CENSUS (generated): this list holds 157 rows.
  *
  * ⛔ THAT NUMBER IS WRITTEN BY A TOOL — never by hand.
  * `pnpm check:route-ledger-census` counts the rows below and fails when the two
@@ -669,7 +669,7 @@ export const ROUTE_LEDGER: readonly RouteLedgerEntry[] = [
   { route: 'GET /automation/:name/runs', domain: '/automation', disposition: 'sdk', client: 'automation.listRuns' },
   { route: 'GET /automation/:name', domain: '/automation', disposition: 'sdk', client: 'automation.get' },
   { route: 'PUT /automation/:name', domain: '/automation', disposition: 'sdk', client: 'automation.update',
-    note: "authored metadata, so `manage_metadata` gates it: a flow definition lives on the metadata plane (ADR-0106), and this door asks the capability every other door onto that plane asks. Fail-closed by construction — an absent executionContext, an absent `systemPermissions` or an empty one all fall through to the refusal, 403 with code `PERMISSION_DENIED` (ADR-0112); only engine self-invocation (`isSystem`, never settable from the wire) bypasses. WHICH routes is one predicate, `isFlowAuthoringWrite` in `domains/automation.ts` — this row, DELETE `/:name` below and `POST /:name/toggle`, with the execution doors (trigger / execute / resume) deliberately outside it. Updates a flow that exists: a new name answers 422 `WRITABLE_PACKAGE_REQUIRED` naming `PUT /meta/flow/:name?package=` (#38174, the create door `POST /automation` retired). Pinned in `domains/automation-write-capability-gate.test.ts`" },
+    note: "authored metadata, so `manage_metadata` gates it: a flow definition lives on the metadata plane (ADR-0106), and this door asks the capability every other door onto that plane asks. Fail-closed by construction — an absent executionContext, an absent `systemPermissions` or an empty one all fall through to the refusal, 403 with code `PERMISSION_DENIED` (ADR-0112); only engine self-invocation (`isSystem`, never settable from the wire) bypasses. WHICH routes is one predicate, `isFlowAuthoringWrite` in `domains/automation.ts` — this row, DELETE `/:name` below and `POST /:name/toggle`, with the execution doors (trigger / execute / resume) deliberately outside it. Updates a flow that exists: a new name answers 422 `WRITABLE_PACKAGE_REQUIRED` naming `PUT /meta/flow/:name?package=` (the create door `POST /automation` is retired). Pinned in `domains/automation-write-capability-gate.test.ts`" },
   { route: 'DELETE /automation/:name', domain: '/automation', disposition: 'sdk', client: 'automation.delete',
     note: "authored metadata, so `manage_metadata` gates it — the same `isFlowAuthoringWrite` door as `PUT /automation/:name` below, and the destructive member of the family: before the gate a tenant org owner WITHOUT the capability deregistered a registered flow, 200, and flow metadata is registered at ENVIRONMENT scope so the write crossed the tenant wall. Fail-closed on an absent executionContext, an absent `systemPermissions` or an empty one, refusing 403 `PERMISSION_DENIED`, with only `isSystem` bypassing" },
   // [#22773] The inbound hook's hosted door (segment 2 of ruling A on #22757).

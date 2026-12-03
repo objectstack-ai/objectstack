@@ -193,6 +193,7 @@
     "api/FlowFailureDetails",
     "api/FlowInnerRefusal",
     "api/FlowRegistration",
+    "api/FlowRegistrationAtRestFinding",
     "api/FlowRegistrationRefusal",
     "api/GeneratedApiDocumentation",
     "api/GeneratedEndpoint",

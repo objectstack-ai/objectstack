@@ -846,7 +846,7 @@ async function saveAuthoredAction(kernel: ObjectKernel, boundTo?: string): Promi
     // [#38174] A package-less CREATE is refused (ADR-0070 D1): each
     // environment-authored loose row is laid straight into the store, and the
     // save door's package-less save of it runs in place.
-    const engine: any = kernel.getService('objectql');
+    const engine = kernel.getService<{ insert(object: string, row: Record<string, unknown>, options: { context: { isSystem: boolean } }): Promise<unknown> }>('objectql');
     const layLooseRow = (name: string, item: Record<string, unknown>) => engine.insert('sys_metadata', {
         type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
         state: 'active', version: 1, metadata: JSON.stringify(item),
