@@ -926,9 +926,17 @@ Publishes each app of a gallery checkout to the ObjectOS Cloud marketplace as a 
   package id is `PREFIX.<app id>` with `_` spelled `-` (`order_to_cash` → `PREFIX.order-to-cash`), checked against the
   spec's `manifestId` rule before anything runs. A package id is permanent once published: `--id-prefix` is required
   and has no default.
+- **The publishing CLI is installed first, apart from the gallery's code.** Before any gallery code runs,
+  `@objectstack/cli@<framework.version>` is installed once per version with `npm install --ignore-scripts --no-save
+  --prefix DIR` into a temp directory of its own, apart from the work directory, and its tree is fingerprinted.
 - **The source is copied out of the checkout** (`apps/<id>/source`, without `node_modules`, `dist` or `.objectstack`)
-  into the work directory, and the project's own pinned CLI runs there: `npm install`, `npx objectstack build`, then
-  `npx objectstack package publish --visibility marketplace --submit`. The gallery checkout is never written.
+  into the work directory and built there with the project's own installed CLI, run by path: `npm install
+  --include=dev` (dev dependencies kept whatever `NODE_ENV` says: the CLI is one), then
+  `node node_modules/@objectstack/cli/bin/run.js build`. An install that leaves no `@objectstack/cli` fails the app;
+  nothing is ever fetched and run through `npx`. The gallery checkout is never written.
+- **The publish** runs the CLI installed in the first step, by path, from the work directory:
+  `node DIR/node_modules/@objectstack/cli/bin/run.js package publish --visibility marketplace --submit …`. Its tree
+  must still match its fingerprint, or the app fails and nothing runs with the key.
 - **The listing**: `--description` is the app's one-sentence requirement (`summary.en`); `--readme-file` is a README
   written from `index.json` (title, requirement in both languages), the screenshots (linked from the gallery), the
   问数 transcript summary (the question, persona and turn counts, and how many askers of each question passed in the
@@ -947,21 +955,34 @@ Publishes each app of a gallery checkout to the ObjectOS Cloud marketplace as a 
 (`GET /api/v1/marketplace/packages/:id`) is read first: a version it serves is skipped with nothing built or sent. The
 catalog shows approved versions only, so a version still in review, or a link-only package, reaches the publish, and
 the control plane's answer decides: its version door refuses a version the package already holds with `409` and
-`Version 'V' already exists for package 'ID'`, which `os package publish` prints and this command reads as a skip.
-That refusal comes after the publish's package upsert, which re-sends the same listing fields. Any other refusal is a
-failure, printed with the command's last lines.
+`Version 'V' already exists for package 'ID'`, which `os package publish` prints and this command reads as a skip
+when V and ID are this app's. The door's lookup reads no review status, so the skip says the version is held in
+review, approved but unlisted, or rejected; a rejected version is skipped on every run until the framework version
+moves. That refusal comes after the publish's step-1 package upsert: for a version not yet approved, the package's
+listing (README, description, icon, licence, homepage, visibility) is rewritten from this run's values even though
+the version is skipped. Any other refusal is a failure, printed with the command's last lines.
 
 **Credentials.** The API key is read from `OS_CLOUD_API_KEY` only, never from a file in the gallery and never from
 `~/.objectstack/cloud.json`; a missing key refuses the run before any network call or child process, and a key flag
-on the command line is refused. The key reaches the publish child only, through its environment, never its argv:
-`npm install` and the build run without it. Every line of child output this command keeps has the key replaced.
-The control plane is `--server`, else `OS_CLOUD_URL`, else `https://cloud.objectos.ai`, and the publish child is
-pinned to the same one. `OS_ORG_ID`, when set, reaches `os package publish` as its `--org`.
+on the command line is refused. The key is never on an argv. The CLI install, the gallery's `npm install` and its
+build get an allowlist of the caller's environment (the search path, home and temp directories, locale, CI, proxy and
+certificate settings, npm's cache, registry and user config), never the key, `NODE_ENV`, `NODE_OPTIONS` or any other
+secret. The publish child's whole environment is `PATH`, a fresh empty `HOME`, the key, `OS_CLOUD_URL` and, when
+set, `OS_ORG_ID` (which reaches `os package publish` as its `--org`). The control plane is `--server`, else
+`OS_CLOUD_URL`, else `https://cloud.objectos.ai`, and the publish child is pinned to the same one. Every child leads
+a process group of its own, killed when the child exits, and every line of child output this command keeps has the
+key replaced.
+
+⛔ **This is not a sandbox.** The gallery's install scripts and its `objectstack.config.ts` run as the same user, on
+the same file system. A rewrite of the publishing CLI is caught by its fingerprint, but code that escapes its process
+group, or reads what the user can read, is not stopped. Run `gallery-publish` where the key is the only secret, on
+a runner that is thrown away after the job.
 
 **`--dry-run`** prints, per app, `would publish` or `would skip` with the reason, and the exact commands with the key
-shown as `[redacted]`; it reads the catalog and builds, writes and publishes nothing. `--only ID[,ID]` limits the
+shown as `[redacted]`; it reads the catalog and builds, writes and publishes nothing, and creates no directory, not
+even `--work DIR`. `--only ID[,ID]` limits the
 run to those apps. `--work DIR` keeps the copies and the listing READMEs (default: a temp directory, removed after a
-run with no failure and named on one). Exit 0 when every app was published or skipped, 1 on a refusal or any failed
+run with no failure and named on one); the CLI directory is a temp directory removed after every run. Exit 0 when every app was published or skipped, 1 on a refusal or any failed
 app, 2 on a usage error.
 
 ⛔ **An app later removed from the gallery is not unpublished.** It left the gallery because it did not pass on a
