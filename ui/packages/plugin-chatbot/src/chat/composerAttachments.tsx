@@ -72,7 +72,7 @@ export function useAttachmentRefusalNotice({
         sentence = t('chatbot.composer.fileTooLarge', {
           files: e.files.map((f) => f.name).join(', '),
           limit: formatSizeLimit(maxFileSize, language),
-          defaultValue: 'Not attached, over the {{limit}} limit: {{files}}',
+          defaultValue: 'Too large to attach (limit {{limit}}): {{files}}',
         });
       } else if (e.code === 'accept' && e.files?.length) {
         const allowed = acceptedFileTypes
