@@ -13,6 +13,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { aiMessageRowsToServerMessages, toUIMessages } from './useChatConversation';
+import type { HydratedUIMessage } from './useChatConversation';
 
 describe('toUIMessages — merging tool-results onto the call (refresh survival)', () => {
   const draftEnvelope = {
@@ -336,5 +337,135 @@ describe('toUIMessages — the turn the server stamped (objectstack#31865)', () 
       ['row-4', undefined],
     ]);
     expect('turnId' in out[3]).toBe(false);
+  });
+});
+
+/**
+ * objectstack#39283 — the store writes one assistant row per step of an
+ * answer, each stamped with the turn's `turnId`, plus a `tool` row with each
+ * step's results. The rows below are that shape, as the conversation routes
+ * return it: a step row's `content` is the store's `(called …)` placeholder
+ * text and its tool calls; the answer row is text only.
+ */
+interface StoredRow {
+  id: string;
+  role: string;
+  content: unknown;
+  turnId?: string;
+  turnEnd?: unknown;
+}
+
+function storedTurn(turnId: string | undefined, rounds: string[][], answer: string | undefined, tag = 's') {
+  const stamp = turnId === undefined ? {} : { turnId };
+  const rows: StoredRow[] = [];
+  rounds.forEach((tools, r) => {
+    const calls = tools.map((toolName, c) => ({
+      type: 'tool-call',
+      toolCallId: `${tag}${r}-${c}`,
+      toolName,
+      input: { round: r },
+    }));
+    rows.push({
+      id: `${tag}-a${r}`,
+      role: 'assistant',
+      content: [{ type: 'text', text: `(called ${tools.join(', ')})` }, ...calls],
+      ...stamp,
+    });
+    rows.push({
+      id: `${tag}-t${r}`,
+      role: 'tool',
+      content: calls.map((call) => ({
+        type: 'tool-result',
+        toolCallId: call.toolCallId,
+        toolName: call.toolName,
+        output: { type: 'json', value: { round: r, id: call.toolCallId } },
+      })),
+      ...stamp,
+    });
+  });
+  if (answer !== undefined) rows.push({ id: `${tag}-answer`, role: 'assistant', content: answer, ...stamp });
+  return rows;
+}
+
+/** The card's turn: one `query_records` round, one round of five parallel `aggregate_data`, then thirteen single ones. */
+const FIFTEEN_ROUNDS = [
+  ['query_records'],
+  Array.from({ length: 5 }, () => 'aggregate_data'),
+  ...Array.from({ length: 13 }, () => ['aggregate_data']),
+];
+
+const toolParts = (message: HydratedUIMessage) =>
+  message.parts.filter((part) => part.type.startsWith('tool-'));
+const textParts = (message: HydratedUIMessage) =>
+  message.parts.filter((part) => part.type === 'text').map((part) => part.text);
+
+describe('toUIMessages — one stored turn is one answer (objectstack#39283)', () => {
+  it('folds 15 step rows of one turn and their answer into ONE assistant message whose tools fold to 2 steps', () => {
+    const out = toUIMessages([
+      { id: 'u1', role: 'user', content: 'How are the deals spread?', turnId: 'turn-1' },
+      ...storedTurn('turn-1', FIFTEEN_ROUNDS, 'Deals are spread across 4 stages.'),
+    ]);
+    expect(out.map((m) => [m.role, m.id, m.turnId])).toEqual([
+      ['user', 'u1', 'turn-1'],
+      // The first stored row's id: the answer starts where its turn's rows start.
+      ['assistant', 's-a0', 'turn-1'],
+    ]);
+    const answer = out[1];
+    const tools = toolParts(answer);
+    // Every call of the turn, in call order, each with the result its `tool` row carried.
+    expect(tools).toHaveLength(19);
+    expect(tools.map((part) => part.toolCallId)).toEqual(
+      FIFTEEN_ROUNDS.flatMap((round, r) => round.map((_, c) => `s${r}-${c}`)),
+    );
+    for (const part of tools) {
+      expect(part.state).toBe('output-available');
+      expect(part.output).toEqual({ type: 'json', value: expect.objectContaining({ id: part.toolCallId }) });
+    }
+    // The step line folds by tool name: 2 steps, the repeated one ×18.
+    const byName = new Map<string, number>();
+    for (const part of tools) byName.set(String(part.toolName), (byName.get(String(part.toolName)) ?? 0) + 1);
+    expect([...byName]).toEqual([
+      ['query_records', 1],
+      ['aggregate_data', 18],
+    ]);
+    // The body is the answer alone, after the tools: no store placeholder rides along.
+    expect(textParts(answer)).toEqual(['Deals are spread across 4 stages.']);
+    expect(answer.parts[answer.parts.length - 1]).toEqual({ type: 'text', text: 'Deals are spread across 4 stages.' });
+  });
+
+  it('keeps a resumed turn\'s continuation a second message: the answer row ends the first', () => {
+    const turnEnd = { reason: 'answered', wrapUp: false, resumable: false, resumesLeft: 1, turnId: 'turn-1' };
+    const first = storedTurn('turn-1', [['query_records'], ['aggregate_data']], 'Partial: two of four stages read.', 'p');
+    const rest = storedTurn('turn-1', [['aggregate_data'], ['aggregate_data']], 'All four stages read.', 'r');
+    rest[rest.length - 1].turnEnd = turnEnd;
+    const out = toUIMessages([{ id: 'u1', role: 'user', content: 'q', turnId: 'turn-1' }, ...first, ...rest]);
+    expect(out.map((m) => m.id)).toEqual(['u1', 'p-a0', 'r-a0']);
+    expect(textParts(out[1])).toEqual(['Partial: two of four stages read.']);
+    expect(toolParts(out[2]).map((part) => part.toolCallId)).toEqual(['r0-0', 'r1-0']);
+    expect(out[2].parts.at(-1)).toMatchObject({ type: 'data-turn-end', data: turnEnd });
+  });
+
+  it('folds nothing across turns, and nothing for rows stored with no turnId', () => {
+    const out = toUIMessages([
+      ...storedTurn('turn-1', [['query_records']], undefined, 'x'),
+      ...storedTurn('turn-2', [['aggregate_data']], 'Two.', 'y'),
+      ...storedTurn(undefined, [['query_records'], ['aggregate_data']], 'Three.', 'z'),
+    ]);
+    expect(out.map((m) => m.id)).toEqual(['x-a0', 'y-a0', 'z-a0', 'z-a1', 'z-answer']);
+    // A row that folded into nothing is byte-for-byte what it was: its placeholder stays.
+    expect(textParts(out[2])).toEqual(['(called query_records)']);
+  });
+
+  it('a turn that stopped before its answer keeps ONE placeholder, and a step\'s own words stay in order', () => {
+    const stopped = toUIMessages(storedTurn('turn-1', [['query_records'], ['aggregate_data', 'aggregate_data']], undefined));
+    expect(stopped).toHaveLength(1);
+    expect(textParts(stopped[0])).toEqual(['(called query_records)']);
+    expect(toolParts(stopped[0])).toHaveLength(3);
+
+    const rows = storedTurn('turn-1', [['query_records'], ['aggregate_data']], 'Done.');
+    rows[2].content = [{ type: 'text', text: 'Now the totals. ' }, ...(rows[2].content as unknown[]).slice(1)];
+    const narrated = toUIMessages(rows);
+    expect(narrated).toHaveLength(1);
+    expect(textParts(narrated[0])).toEqual(['Now the totals. ', 'Done.']);
   });
 });
