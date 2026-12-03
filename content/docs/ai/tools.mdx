@@ -34,7 +34,7 @@ differs is where that name comes from:
 | What you want the agent to do | How you get there | Tool record? |
 |:---|:---|:---|
 | Read, query, aggregate, or search — what the platform already does for every app | Name the **platform tool** in your skill: `query_records`, `get_record`, `aggregate_data`, `search_knowledge`, `describe_object`, … | **No** |
-| Run something your app already does — a `script` / `api` / `flow` Action | Opt the Action in with `ai.exposed` + `ai.description`; the runtime materialises one `action_<name>` tool per exposed Action and your skill names that. See [Actions as Tools](/docs/ai/actions-as-tools). | **No** |
+| Run something your app already does — a `script` / `api` / `flow` Action | Opt the Action in with `ai.exposed` + `ai.description`; the runtime materialises one `action_<object>__<action>` tool per exposed Action (`action_<action>` for a top-level one) and your skill names that. See [Actions as Tools](/docs/ai/actions-as-tools). | **No** |
 | Reach a system outside your app | Connect it over MCP — see [Connect an MCP Client](/docs/ai/connect-mcp) | **No** |
 | Present an executable to the model *differently* from the way your app runs it | A `tool` record — the optional refinement layer described below | **Yes**, and rarely |
 
@@ -73,12 +73,21 @@ export const CaseTriageSkill = defineSkill({
   label: 'Case Triage',
   surface: 'ask',
   instructions: 'Read the case and its recent activity, then escalate when the customer is blocked.',
-  tools: ['get_record', 'query_records', 'action_escalate_case'],
+  tools: ['get_record', 'query_records', 'action_support_case__escalate_case'],
 });
 ```
 
+**The tool's name.** An object-bound Action's tool is
+`action_<object>__<action>` (the object name, two underscores, the action
+name), and a top-level Action's, bound to no object, is `action_<action>`. A qualified name longer than 64 characters is
+shortened to its head plus a hash, so take the exact spelling from
+`actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
+hand. The older `action_<action>` spelling of an object-bound Action still
+resolves, but to every exposed Action of that name, whatever its object.
+`action_*` keeps its meaning: every exposed Action.
+
 The full walkthrough — including the three conditions that decide whether
-`action_<name>` exists at all — is in
+an action's tool exists at all — is in
 [AI Agents](/docs/ai/agents#a-skill-needs-no-tool-records--name-the-action).
 
 ### Why that is the default
@@ -184,7 +193,7 @@ export const CaseHandoverSkill = defineSkill({
   label: 'Case Handover',
   surface: 'ask',
   instructions: 'Summarise before you escalate, and put the summary in the handover note.',
-  tools: ['summarise_case', 'action_escalate_case', 'get_record'],
+  tools: ['summarise_case', 'action_support_case__escalate_case', 'get_record'],
 });
 ```
 
@@ -196,8 +205,10 @@ tools (`MCP_FILE_TOOL_NAMES` in `@objectstack/spec/system`):
 
 1. the stack's own `tools[]` names — the refinement records on this page;
 2. the curated registry of tools the platform runtime registers at boot;
-3. the materialised `action_<name>` family, one per AI-exposed Action declared
-   on the stack or on any object.
+3. the materialised action family, one tool per AI-exposed Action declared
+   on the stack or on any object: `action_<object>__<action>` when the Action
+   is object-bound (its older `action_<action>` spelling resolves too), and
+   `action_<action>` when it is top-level.
 
 A trailing wildcard matches every member of that universe sharing the prefix, so
 `action_*` subscribes a skill to all of the app's exposed Actions at once.
@@ -212,7 +223,7 @@ it, never by listing it on the agent.
 
 ## See also
 
-- [Actions as Tools](/docs/ai/actions-as-tools) — the default path: an Action materialised as an `action_<name>` tool
+- [Actions as Tools](/docs/ai/actions-as-tools) — the default path: an Action materialised as an `action_<object>__<action>` tool
 - [AI Agents](/docs/ai/agents) — the two platform agents, and skills as the extension primitive
 - [Connect an MCP Client](/docs/ai/connect-mcp) — reaching tools outside your app
 - [AI Skills System](/docs/ai/skills) — a different layer: the `SKILL.md` knowledge modules that teach a coding assistant to *write* your metadata
