@@ -62,7 +62,11 @@ export const entry: SemanticMigration = {
     + 'a flow still carrying the shape is refused with one message per node traversal, anchored at the edge '
     + 'whose branch parks the run (`Node \\`x1\\` takes edge \\`c1\\` (\\`x1\\` → \\`a_review\\`) before '
     + '\\`c2\\` (\\`x1\\` → \\`b_review\\`), and that edge\'s branch reaches \\`a_review\\` (\\`approval\\`), a node '
-    + 'that parks the run. …`). A stored flow carrying the shape no longer registers until it is rewritten. '
+    + 'that parks the run. …`). A flow already published or stored that carries the shape still LOADS (an '
+    + 'installed package, a stored row, a published version a marketplace install reads): it is armed and runs, '
+    + 'with a finding naming this entry, the node and the edge on the loading door and on the engine\'s '
+    + 'registration status, and the run-time guard fails a run that parks in that branch while a later edge '
+    + 'would still be taken; only its next save or publish is refused until it is rewritten. '
     + 'Behaviour to re-check after the rewrite, because it changes on purpose: the branch that used to be '
     + 'dropped now runs (before the pause, or after it on resume), or a `decision` now takes exactly one '
     + 'branch.',

@@ -33,7 +33,8 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
-import type { FlowParsed } from '@objectstack/spec/automation';
+import type { AtRestFinding, FlowParsed, ParsePosture } from '@objectstack/spec/automation';
+import { describeAtRestFinding } from '@objectstack/spec/automation';
 import type { AutomationContext, FlowDryRunOptions, FlowDryRunResult } from '@objectstack/spec/contracts';
 import type { FlowRegistration } from '@objectstack/spec/api';
 import { flowContentChecksum } from './flow-identity.js';
@@ -47,6 +48,7 @@ import { unregisterFlow, recordFlowRefusal, withdrawFlow } from './flow-definiti
 import { flowRunKey, flowRunPackage, isSlotKeySpelling } from './flow-slots.js';
 import { InputSchemaViolationError, isInputSchemaViolation } from './engine-signals.js';
 import type { FlowContender, FlowShadowingRecord } from './engine-registration.js';
+import type { FlowRegistrationOptions } from './flow-definitions.js';
 import type { AutomationEngine } from './engine.js';
 
 /**
@@ -66,6 +68,7 @@ export interface RegistrationHost {
     readonly evaluateValueEnvelope: AutomationEngine['evaluateValueEnvelope'];
     readonly executeWithTimeout: AutomationEngine['executeWithTimeout'];
     readonly flowArms: AutomationEngine['flowArms'];
+    readonly flowAtRestFindings: AutomationEngine['flowAtRestFindings'];
     readonly flowChecksums: AutomationEngine['flowChecksums'];
     readonly flowKeyOfRun: AutomationEngine['flowKeyOfRun'];
     readonly flowRefusals: AutomationEngine['flowRefusals'];
@@ -139,11 +142,14 @@ export class RegistrationFacet {
      * registerFlow would refuse … throws what registerFlow throws for it"),
      * so the two cannot disagree about what registers.
      */
-    static judgeFlowRegistration(this: Pick<RegistrationHost, 'canonicalizeFlow' | 'registrationChecks'>, name: string, definition: unknown): FlowParsed {
+    static judgeFlowRegistration(this: Pick<RegistrationHost, 'canonicalizeFlow' | 'registrationChecks'>, name: string, definition: unknown, posture: ParsePosture): { parsed: FlowParsed; findings: readonly AtRestFinding[] } {
         // One canonicalization policy, shared with the stored-row migration so
         // the two can never disagree about what "canonical" means (#4454).
         // Execution takes the parsed shape (schema defaults materialized).
-        const { parsed } = this.canonicalizeFlow(name, definition);
+        // [#39282] Under the caller's posture: `at-rest` arms a body already
+        // published or stored past the rules of `AT_REST_TOLERATED_RULES`, with
+        // its findings; `strict` refuses them, as every write door does.
+        const { parsed, findings } = this.canonicalizeFlow(name, definition, { posture });
 
         // ADR-0018 §M1 — node types are validated against the live action
         // registry, but NOT here: the check moved to the moment the vocabulary
@@ -159,7 +165,7 @@ export class RegistrationFacet {
             const refusal = check(name, parsed);
             if (refusal) throw new Error(refusal.message);
         }
-        return parsed;
+        return { parsed, findings };
     }
 
     /** The body of `AutomationEngine#dryRun`; the method's docblock there is its contract. */
@@ -188,11 +194,18 @@ export class RegistrationFacet {
     }
 
     /** The body of `AutomationEngine#registerFlow`; the method's docblock there is its contract. */
-    static registerFlow(this: Pick<RegistrationHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowArms' | 'flowChecksums' | 'flowRefusals' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'isFlowEnabled' | 'judgeFlowRegistration' | 'knownNodeTypes' | 'logger' | 'loneSharedFlowKey' | 'nodeTypeVocabularySealed' | 'placeFlowSlot' | 'rejudgeSubflowCallers' | 'unknownNodeTypes' | 'warnUnknownNodeTypes'>, name: string, definition: unknown, armedFrom?: FlowContender): FlowParsed {
+    static registerFlow(this: Pick<RegistrationHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'flowArms' | 'flowAtRestFindings' | 'flowChecksums' | 'flowRefusals' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'isFlowEnabled' | 'judgeFlowRegistration' | 'knownNodeTypes' | 'logger' | 'loneSharedFlowKey' | 'nodeTypeVocabularySealed' | 'placeFlowSlot' | 'rejudgeSubflowCallers' | 'unknownNodeTypes' | 'warnUnknownNodeTypes'>, name: string, definition: unknown, armedFrom?: FlowContender, options: FlowRegistrationOptions = {}): FlowParsed {
         const arm: FlowContender = armedFrom
             ?? (definition !== null && typeof definition === 'object' ? this.flowArms.get(definition) : undefined)
             ?? { source: 'runtime' };
-        const parsed = this.judgeFlowRegistration(name, definition);
+        // [#39282] `strict` unless the caller says `at-rest` — or unless the
+        // definition IS a parsed body this engine armed at rest (a door putting
+        // back the definition it held, as the arm above is kept): that body is
+        // put back as it was armed, never refused for what it was armed past.
+        const heldAtRest = definition !== null && typeof definition === 'object' && this.flowAtRestFindings.has(definition);
+        const { parsed, findings } = this.judgeFlowRegistration(
+            name, definition, options.posture ?? (heldAtRest ? 'at-rest' : 'strict'),
+        );
 
         // ADR-0018 §M1 — node types are validated against the live action
         // registry, but NOT here: the check moved to the moment the vocabulary
@@ -228,6 +241,21 @@ export class RegistrationFacet {
         const checksum = flowContentChecksum(definition);
         if (checksum !== undefined) this.flowChecksums.set(parsed, checksum);
         this.flowArms.set(parsed, arm);
+        // [#39282] What an at-rest arming loaded the body past, keyed by the
+        // parsed body as its arm is, so a replaced or withdrawn body takes its
+        // findings with it; {@link getFlowRegistration} serves them. Said once
+        // per arming at `warn`: the flow runs, and the sentence names the rule,
+        // the node and the edge to rewrite before its next save refuses it.
+        if (findings.length > 0) {
+            this.flowAtRestFindings.set(parsed, findings);
+            for (const finding of findings) {
+                this.logger.warn(`[automation] [flow_at_rest_finding] flow '${key}': ${describeAtRestFinding(finding)}`, {
+                    flow: key,
+                    ruleId: finding.ruleId,
+                    path: finding.path.map(String).join('.'),
+                });
+            }
+        }
         this.flows.set(key, parsed);
         // [#23316] Held now, so no longer refused — see {@link flowRefusals}.
         if (this.loneSharedFlowKey(name) === undefined) this.flowRefusals.delete(name);
@@ -369,13 +397,26 @@ export class RegistrationFacet {
     }
 
     /** The body of `AutomationEngine#getFlowRegistration`; the method's docblock there is its contract. */
-    static getFlowRegistration(this: Pick<RegistrationHost, 'flowRefusals' | 'flowSlots' | 'flows' | 'loneSharedFlowKey'>, name: string): FlowRegistration {
+    static getFlowRegistration(this: Pick<RegistrationHost, 'flowAtRestFindings' | 'flowRefusals' | 'flowSlots' | 'flows' | 'loneSharedFlowKey'>, name: string): FlowRegistration {
         // [#31696] Registered while any slot holds the name. A slot key is
         // no flow's name.
         if (isSlotKeySpelling(name)) return { state: 'unregistered' };
         const refusal = this.flowRefusals.get(name);
         const lone = refusal !== undefined && this.loneSharedFlowKey(name) !== undefined;
-        if (!lone && (this.flows.has(name) || this.flowSlots.keysOf(name).length > 0)) return { state: 'registered' };
+        if (!lone && (this.flows.has(name) || this.flowSlots.keysOf(name).length > 0)) {
+            // [#39282] …with what an at-rest arming loaded each held body past.
+            const atRestFindings = [...new Set([name, ...this.flowSlots.keysOf(name)])]
+                .flatMap((key) => {
+                    const held = this.flows.get(key);
+                    return held ? this.flowAtRestFindings.get(held) ?? [] : [];
+                })
+                .map((finding) => ({
+                    ruleId: finding.ruleId,
+                    path: finding.path.map(String).join('.'),
+                    message: describeAtRestFinding(finding),
+                }));
+            return atRestFindings.length > 0 ? { state: 'registered', atRestFindings } : { state: 'registered' };
+        }
         return refusal ? { state: 'refused', reason: { ...refusal } } : { state: 'unregistered' };
     }
 
