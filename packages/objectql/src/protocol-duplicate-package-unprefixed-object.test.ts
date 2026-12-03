@@ -38,6 +38,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
+import { SeedSchema } from '@objectstack/spec/data';
 import { ObjectQL } from './engine.js';
 import { ObjectQLPlugin } from './plugin.js';
 
@@ -397,7 +398,6 @@ describe('duplicatePackage of a package that ships a seed (#39341)', () => {
         expect(copy).toMatchObject({ object: 'dupdst_customer', records: seedBody.records });
         expect(copy).not.toHaveProperty('name');
         // The copy is a loadable seed: the strict declaration parses it whole.
-        const { SeedSchema } = await import('@objectstack/spec/data');
         const parsed = SeedSchema.safeParse(copy);
         expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
     });
