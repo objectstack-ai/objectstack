@@ -3,16 +3,18 @@
 /**
  * [#36469] The `/comments` dispatcher domain — the three comment doors for a
  * kernel with no `http.server` (ruling A on #22438, applied to this member of
- * the class).
+ * the class), and [#39134] the comment threads read beside them.
  *
  * Driven through the REAL `HttpDispatcher.dispatch()` on a kernel that
  * registers no `http.server` (the hosted shape), with a stub `comments`
  * member that reads the request it is handed (method, path, JSON body).
  *
  * What this pins:
- *  1. each of the three shapes reaches the member with the transport's own
+ *  1. each of the four shapes reaches the member with the transport's own
  *     request, body unread, and the member's `Response` comes back as it is;
- *  2. the claim is the three method and path shapes alone: every other method
+ *     the threads read's query string reaches it too, so the read's own
+ *     refusal of any query parameter is the one that answers;
+ *  2. the claim is the four method and path shapes alone: every other method
  *     and every other path under `/comments` keeps the dispatcher's ordinary
  *     miss, and the member never runs for one;
  *  3. an absent `comments` slot, or a slot with no `handleCommentDoor`,
@@ -88,9 +90,11 @@ const DOORS: Array<[method: string, path: string, body?: unknown]> = [
     ['DELETE', '/comments/reactions/rx_1'],
     ['PUT', '/comments/c_1/resolution', { resolved: true }],
     ['DELETE', '/comments/c_1'],
+    // [#39134] The comment threads read.
+    ['POST', '/comments/threads/query', { object: 'account', onlyMine: true }],
 ];
 
-describe('[#36469] /comments forwards the three comment doors to the comments member on a kernel with no http.server', () => {
+describe('[#36469] /comments forwards the three comment doors and the threads read to the comments member on a kernel with no http.server', () => {
     it.each(DOORS)('%s %s reaches the member with the transport\'s own request, body unread, and its Response comes back as it is', async (method, path, body) => {
         const member = stubMember();
         const { dispatcher } = makeDispatcher({ comments: { handleCommentDoor: member.handleCommentDoor } });
@@ -111,7 +115,7 @@ describe('[#36469] /comments forwards the three comment doors to the comments me
         });
     });
 
-    it('claims exactly the three shapes: every other method and path keeps the ordinary miss, and the member never runs', async () => {
+    it('claims exactly the four shapes: every other method and path keeps the ordinary miss, and the member never runs', async () => {
         const member = stubMember();
         const { dispatcher } = makeDispatcher({ comments: { handleCommentDoor: member.handleCommentDoor } });
         const misses: Array<[string, string]> = [
@@ -126,6 +130,17 @@ describe('[#36469] /comments forwards the three comment doors to the comments me
             ['DELETE', '/comments/'],
             ['DELETE', '/comments/reactions/rx_1/x'],
             ['DELETE', '/comments/c_1/resolution/x'],
+            // [#39134] The threads read is exactly one method on one path.
+            ['GET', '/comments/threads/query'],
+            ['PUT', '/comments/threads/query'],
+            ['PATCH', '/comments/threads/query'],
+            ['DELETE', '/comments/threads/query'],
+            ['POST', '/comments/threads'],
+            ['POST', '/comments/threads/query/x'],
+            ['POST', '/comments/threads/c_1'],
+            ['POST', '/comments/reactions/rx_1'],
+            ['POST', '/comments/c_1/resolution'],
+            ['POST', '/comments'],
         ];
         for (const [method, path] of misses) {
             const result = await dispatcher.dispatch(method, path, undefined, {}, ctx(wire(method, path)));
@@ -148,6 +163,31 @@ describe('[#36469] /comments forwards the three comment doors to the comments me
         expect(member.seen).toHaveLength(1);
         expect(member.seen[0]!.path).toBe('/api/v1/comments/c_9/resolution');
         expect(member.seen[0]!.body).toBe('{"resolved":false}');
+    });
+
+    // [#39134] The read refuses any query parameter itself (400
+    // VALIDATION_ERROR before the engine is asked), so the domain must hand it
+    // on, never drop it: a dropped `?limit=` would answer 200 where the mount
+    // answers 400.
+    it('the threads read reaches the member with its query string, on both spellings', async () => {
+        for (const path of ['/comments/threads/query', '/environments/env_1/comments/threads/query']) {
+            const member = stubMember();
+            const { dispatcher } = makeDispatcher({ comments: { handleCommentDoor: member.handleCommentDoor } });
+            const request = new Request(`${ORIGIN}/api/v1${path}?limit=5`, {
+                method: 'POST',
+                headers: JSON_HEADERS,
+                body: JSON.stringify({ object: 'account' }),
+            });
+
+            const result = await dispatcher.dispatch('POST', path, { object: 'account' }, { limit: '5' }, ctx(request));
+
+            expect(result.response, `${path} ${JSON.stringify(result.response?.body)}`).toBeUndefined();
+            expect(member.seen, path).toHaveLength(1);
+            const seen = new URL(member.seen[0]!.request.url);
+            expect(seen.pathname, path).toBe('/api/v1/comments/threads/query');
+            expect(seen.search, path).toBe('?limit=5');
+            expect(member.seen[0]!.body, path).toBe('{"object":"account"}');
+        }
     });
 });
 
@@ -208,6 +248,19 @@ describe('[#36469] faults are the server\'s, answered as such', () => {
         expect(member.handleCommentDoor).not.toHaveBeenCalled();
         expect(String(logger.error.mock.calls[0]![0])).toContain('request body was consumed');
     });
+
+    it('[#39134] a threads read whose body the transport already consumed: 500 and logged, and the member is never asked', async () => {
+        const member = stubMember();
+        const { dispatcher, logger } = makeDispatcher({ comments: { handleCommentDoor: member.handleCommentDoor } });
+        const request = wire('POST', '/comments/threads/query', { object: 'account' });
+        await request.text();
+
+        const result = await dispatcher.dispatch('POST', '/comments/threads/query', {}, {}, ctx(request));
+
+        expect(envelope(result)).toEqual({ status: 500, code: 'INTERNAL_ERROR' });
+        expect(member.handleCommentDoor).not.toHaveBeenCalled();
+        expect(String(logger.error.mock.calls[0]![0])).toContain('request body was consumed');
+    });
 });
 
 describe('[#36469] no preamble-gate exemption — the credential is the session, so both gates apply', () => {
@@ -255,6 +308,19 @@ describe('[#36469] no preamble-gate exemption — the credential is the session,
         const result = await dispatcher.dispatch('DELETE', '/comments/c_1', {}, {}, ctx(wire('DELETE', '/comments/c_1')));
         expect(envelope(result)).toEqual({ status: 403, code: 'PROJECT_MEMBERSHIP_REQUIRED' });
         expect(comments.handleCommentDoor).not.toHaveBeenCalled();
+    });
+
+    it('[#39134] the threads read too: a non-member is refused 403 before the member runs, a member reaches it', async () => {
+        const body = { object: 'account' };
+        const outsider = makeTenantHost();
+        const refused = await outsider.dispatcher.dispatch('POST', '/comments/threads/query', body, {}, ctx(wire('POST', '/comments/threads/query', body)));
+        expect(envelope(refused)).toEqual({ status: 403, code: 'PROJECT_MEMBERSHIP_REQUIRED' });
+        expect(outsider.comments.handleCommentDoor).not.toHaveBeenCalled();
+
+        const insider = makeTenantHost({ member: true });
+        const reached = await insider.dispatcher.dispatch('POST', '/comments/threads/query', body, {}, ctx(wire('POST', '/comments/threads/query', body)));
+        expect(reached.response, JSON.stringify(reached.response?.body)).toBeUndefined();
+        expect(insider.comments.handleCommentDoor).toHaveBeenCalledTimes(1);
     });
 
     it('⭐ control: a member of the environment reaches the member', async () => {

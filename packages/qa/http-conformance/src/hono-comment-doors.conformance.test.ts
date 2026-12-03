@@ -30,6 +30,18 @@
  *     byte for byte the card's hosted reading (cloud's local rig runs
  *     `apps/objectos` under `objectstack dev`).
  *
+ * [#39134] The comment threads read (`POST /api/v1/comments/threads/query`,
+ * the list page's comment panel) rides the same member and the same domain:
+ *  5. on the hosted shape it answers the threads the self-hosted mount answers
+ *     for the same caller and body, and every refusal — 400 (strict body, any
+ *     query parameter, a cursor or filter it did not issue, `sys_comment`),
+ *     401 (anonymous), 403 (`FEEDS_DISABLED`), 404 (`OBJECT_NOT_FOUND`) and
+ *     the object read's own `PERMISSION_DENIED` — with the mount's bytes;
+ *  6. a hosted kernel without plugin-audit answers it the typed 501;
+ *  7. the `objectstack serve`-shaped host answers it too, with the same bytes.
+ * Before, each answered the dispatcher's `404 ROUTE_NOT_FOUND` on the hosted
+ * shape, or the transport's `404 ENDPOINT_NOT_FOUND` on the serve shape.
+ *
  * The domain's own claim, gates and faults are pinned on the real dispatcher
  * in `packages/runtime/src/domains/comments.test.ts`.
  */
@@ -53,6 +65,10 @@ const BOARD = 'cdh_board';
 /** The header the test auth service reads the signed-in user from. */
 const SIGNED_IN_AS = 'x-test-signed-in-as';
 const ALICE = 'usr_alice';
+/** [#39134] A member whose read of the board the board's own read refuses. */
+const BOB = 'usr_bob';
+/** [#39134] An object whose comments are switched off. */
+const QUIET = 'cdh_quiet';
 const SYSTEM = { isSystem: true } as const;
 
 /**
@@ -85,6 +101,7 @@ const identityObjects = [
 ] as const;
 
 const board = { name: BOARD, label: 'Board', fields: { name: { name: 'name', label: 'Name', type: 'text' as const } } };
+const quiet = { name: QUIET, label: 'Quiet', enable: { feeds: false }, fields: { name: { name: 'name', label: 'Name', type: 'text' as const } } };
 
 /** An auth service whose in-process session read names the user the request names. */
 class TestAuth implements Plugin {
@@ -136,12 +153,23 @@ async function bootKernel(opts: { selfHosted: boolean; audit?: boolean }) {
     liveDrivers.push(driver);
     (objectql as any).registerDriver(driver, true);
     objectql.registry.registerObject(board as any, 'comment-doors-test', 'comment-doors-test');
+    objectql.registry.registerObject(quiet as any, 'comment-doors-test', 'comment-doors-test');
     for (const o of identityObjects) objectql.registry.registerObject(o.def as never, o.owner);
     await (objectql as any).syncSchemas();
     await installDefaultOrganization(objectql as any);
     // Alice is a current member of the organization her session names.
     await objectql.insert('sys_user', { id: ALICE, email: `${ALICE}@acme.test` }, { context: SYSTEM } as any);
     await objectql.insert('sys_member', { user_id: ALICE, organization_id: DEFAULT_ORGANIZATION_ID, role: 'member' }, { context: SYSTEM } as any);
+    // [#39134] Bob is a member too, but the board's read refuses him, as a
+    // permission set without read on the object would: the threads read must
+    // answer that refusal, never an empty page.
+    await objectql.insert('sys_user', { id: BOB, email: `${BOB}@acme.test` }, { context: SYSTEM } as any);
+    await objectql.insert('sys_member', { user_id: BOB, organization_id: DEFAULT_ORGANIZATION_ID, role: 'member' }, { context: SYSTEM } as any);
+    (objectql as any).registerHook('beforeFind', (hook: any) => {
+        const userId = hook.session?.userId ?? hook.context?.userId;
+        if (userId !== BOB) return;
+        throw Object.assign(new Error(`Permission denied: you cannot read '${BOARD}'`), { code: 'PERMISSION_DENIED', status: 403 });
+    }, { object: BOARD });
 
     /** A thread on a board, with one top-level comment Alice wrote and one reaction of hers on it. */
     const seed = async () => {
@@ -381,6 +409,113 @@ describe('[#36469] the comment doors answer on an `objectstack serve`-shaped mul
             const viaHost = await snapshot(await host.send(path, init));
             const viaMount = await snapshot(await selfHosted.send(path, init));
             expect(viaHost.status, label).not.toBe(404);
+            expect(viaHost, label).toEqual(viaMount);
+        }
+    });
+});
+
+// ── [#39134] the comment threads read ───────────────────────────────────────
+
+const THREADS = `${PREFIX}/comments/threads/query`;
+const post = (userId: string | undefined, body: unknown) => as(userId, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+
+/** The threads of an answer, without the stored ids and instants two kernels cannot share. */
+function threadsOf(json: any) {
+    return (json?.data?.threads ?? []).map((t: any) => ({
+        body: t.comment?.body,
+        author: t.comment?.author_id,
+        record: t.record?.name,
+        replyCount: t.replyCount,
+        repliers: (t.repliers ?? []).map((r: any) => r.id ?? r.author_id ?? r),
+    }));
+}
+
+/** The requests whose refusal is the same on every kernel shape, byte for byte. */
+const THREADS_REFUSALS: Array<[label: string, path: string, init: RequestInit]> = [
+    ['anonymous', THREADS, post(undefined, { object: BOARD })],
+    ['a body that is not JSON', THREADS, post(ALICE, '{object:')],
+    ['an unknown key in the body', THREADS, post(ALICE, { object: BOARD, view: 'all' })],
+    ['a limit out of range', THREADS, post(ALICE, { object: BOARD, limit: 0 })],
+    ['any query parameter', `${THREADS}?limit=5`, post(ALICE, { object: BOARD })],
+    ['a cursor this read never issued', THREADS, post(ALICE, { object: BOARD, cursor: 'not-a-cursor' })],
+    ['a filter the list read cannot lower', THREADS, post(ALICE, { object: BOARD, filter: ['name', 'is like', 'x', 'y'] })],
+    ['the comment object itself', THREADS, post(ALICE, { object: COMMENT })],
+    ['an object nobody registered', THREADS, post(ALICE, { object: 'cdh_nowhere' })],
+    ['an object whose comments are off', THREADS, post(ALICE, { object: QUIET })],
+    ['a member whose read of the object is refused', THREADS, post(BOB, { object: BOARD })],
+];
+
+describe('[#39134] the comment threads read answers on the hosted shape (createHonoApp, no http.server, real AuditPlugin)', () => {
+    it('a member reads the threads on the records the filter selects: 200, the same threads the self-hosted mount answers', async () => {
+        const hosted = await hostedDoor();
+        const selfHosted = await selfHostedDoor();
+        await hosted.seed();
+        await selfHosted.seed();
+
+        const viaHosted = await hosted.send(THREADS, post(ALICE, { object: BOARD, filter: [['name', '=', 'board']] }));
+        const viaMount = await selfHosted.send(THREADS, post(ALICE, { object: BOARD, filter: [['name', '=', 'board']] }));
+
+        const hostedJson = await viaHosted.clone().json() as any;
+        expect(viaHosted.status, JSON.stringify(hostedJson)).toBe(200);
+        expect(viaMount.status, await viaMount.clone().text()).toBe(200);
+        expect(threadsOf(hostedJson)).toEqual([{ body: 'hello', author: ALICE, record: 'board', replyCount: 0, repliers: [] }]);
+        expect(threadsOf(hostedJson)).toEqual(threadsOf(await viaMount.json()));
+        expect(hostedJson.data.nextCursor ?? null).toBeNull();
+    });
+
+    it('every refusal is byte-identical at the mount and at the hosted door', async () => {
+        const hosted = await hostedDoor();
+        const selfHosted = await selfHostedDoor();
+        const seen = new Set<string>();
+        for (const [label, path, init] of THREADS_REFUSALS) {
+            const viaHosted = await snapshot(await hosted.send(path, init));
+            const viaMount = await snapshot(await selfHosted.send(path, init));
+            expect(viaHosted.body, label).not.toContain('ROUTE_NOT_FOUND');
+            expect(viaHosted.body, label).not.toContain('ENDPOINT_NOT_FOUND');
+            expect(viaHosted, label).toEqual(viaMount);
+            seen.add(`${viaHosted.status} ${JSON.parse(viaHosted.body)?.error?.code}`);
+        }
+        // The refusals the card names, each reached at least once.
+        expect([...seen].sort()).toEqual(expect.arrayContaining([
+            '400 INVALID_REQUEST',
+            '400 VALIDATION_ERROR',
+            '400 INVALID_FILTER',
+            '401 UNAUTHENTICATED',
+            '403 FEEDS_DISABLED',
+            '403 PERMISSION_DENIED',
+            '404 OBJECT_NOT_FOUND',
+        ]));
+    });
+
+    it('a hosted kernel without plugin-audit: 501 NOT_IMPLEMENTED naming the plugin, never a route miss', async () => {
+        const door = await hostedDoor({ audit: false });
+        const res = await door.send(THREADS, post(ALICE, { object: BOARD }));
+        const body = await res.json() as any;
+        expect(res.status, JSON.stringify(body)).toBe(501);
+        expect(body.error.code).toBe('NOT_IMPLEMENTED');
+        expect(body.error.message).toContain('@objectstack/plugin-audit');
+    });
+});
+
+describe('[#39134] the comment threads read answers on an `objectstack serve`-shaped multi-tenant host (no catch-all)', () => {
+    it('a member reads the threads: 200, the seeded thread', async () => {
+        const door = await serveShapedHost();
+        await door.seed();
+
+        const res = await door.send(THREADS, post(ALICE, { object: BOARD }));
+
+        const json = await res.clone().json() as any;
+        expect(res.status, JSON.stringify(json)).toBe(200);
+        expect(threadsOf(json)).toEqual([{ body: 'hello', author: ALICE, record: 'board', replyCount: 0, repliers: [] }]);
+    });
+
+    it('every refusal is byte-identical to the self-hosted mount', async () => {
+        const host = await serveShapedHost();
+        const selfHosted = await selfHostedDoor();
+        for (const [label, path, init] of THREADS_REFUSALS) {
+            const viaHost = await snapshot(await host.send(path, init));
+            const viaMount = await snapshot(await selfHosted.send(path, init));
+            expect(viaHost.body, label).not.toContain('ENDPOINT_NOT_FOUND');
             expect(viaHost, label).toEqual(viaMount);
         }
     });
