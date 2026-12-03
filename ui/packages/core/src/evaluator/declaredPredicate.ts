@@ -6,47 +6,21 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { isBlankPredicateText } from '@objectstack/formula';
+
 import { toPredicateInput } from './predicateInput.js';
-// A cycle with `fieldRules.ts`, which imports `isBlankPredicateText` from here.
-// Benign by construction: each side reads the other only inside a function
-// body, never while its module is being evaluated.
 import { evalFieldPredicate, type FieldRulePredicate } from './fieldRules.js';
 
 /**
  * Is the predicate TEXT blank — in EITHER spelling? (objectui#3960)
  *
- * `'   '` and `{ dialect: 'cel', source: '   ' }` are the same author mistake
- * written two ways, and {@link toPredicateInput} folds neither: it wraps a
- * whitespace-only string into `'${   }'`, and it only folds an envelope whose
- * `source` is exactly `''`. So blankness cannot be derived from the normalizer's
- * answer and has to be stated once, here, for both spellings — trimming one and
- * not the other is the asymmetry objectui#3960 measured (`disabled` greyed out,
- * `ActionRunner` refused to execute, for a predicate that says nothing).
- *
- * This is not a fourth dialect of "empty": it is the SAME rule core's evaluation
- * entries already apply on the value side — `evaluateCondition` on both of its
- * routes (which ask THIS function: the CEL route since objectui#8069, the
- * legacy path since objectui#11262), `evalRowPredicate` (`listConditional.ts`,
- * whose blank reaches `evalFieldPredicate`, which asks it too) — brought to the
- * one place that answers "is there a condition at all?", so the two halves
- * cannot disagree about the same blank.
- *
- * Exported since objectui#8069 for its second consumer, `evalFieldPredicate`
- * (`evaluator/fieldRules.ts`), which is the entry this docblock's list did NOT
- * name because it did not apply the rule: it trimmed the STRING spelling only,
- * so `{ dialect: 'cel', source: '   ' }` went to the engine and came back as a
- * parse fault while `'   '` returned the caller's fallback in silence. Reusing
- * this definition rather than writing a fourth `trim()` is the whole point of
- * the paragraph above.
+ * The definition lives in `@objectstack/formula` (`field-predicate.ts`, with its
+ * full rationale), beside its second consumer `evalFieldPredicate`, moved there
+ * with the field-lock verdict (ruling 「5395 A」 on objectstack-ai/cloud#5395).
+ * Re-exported here unchanged: this module's {@link hasDeclaredPredicate} is the
+ * other half of the same question, and reads it below.
  */
-export function isBlankPredicateText(value: unknown): boolean {
-  if (typeof value === 'string') return value.trim() === '';
-  if (value !== null && typeof value === 'object') {
-    const source = (value as { source?: unknown }).source;
-    if (typeof source === 'string') return source.trim() === '';
-  }
-  return false;
-}
+export { isBlankPredicateText };
 
 /**
  * Is a predicate gate DECLARED on this value — i.e. after normalization, is

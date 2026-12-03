@@ -245,5 +245,35 @@ export type {
   ExpressionRefusalParams,
   ExpressionSourceKind,
 } from './expression-refusal';
+// Ruling 「5395 A」 (objectstack-ai/cloud#5395) — the field-lock verdict and
+// the field-rule predicate evaluator it runs through, moved here from
+// `@object-ui/core` (which re-exports every name) so a server that links this
+// package and no UI package — the in-app assistant writing a record for a
+// person — judges `readonly` / `readonlyWhen` / `uiReadonly` /
+// `uiReadonlyWhen` (field and object level) with the console's one verdict.
+export {
+  fieldReadOnlyByHand,
+  fieldStaticallyReadOnlyByHand,
+  fieldHasConditionalHandLock,
+  effectiveUiReadonlyWhen,
+  fieldLockPredicates,
+  resolveFieldLockState,
+} from './field-hand-lock';
+export type { FieldHandLockDef, ObjectHandLockDef, FieldHandLockContext, FieldLockFaults } from './field-hand-lock';
+export {
+  evalFieldPredicate,
+  isBlankPredicateText,
+  isUnevaluablePredicate,
+  UNEVALUABLE_PREDICATE_REASON,
+} from './field-predicate';
+export type { FieldRulePredicate, FieldPredicateDiagnostic } from './field-predicate';
+export {
+  SUBJECT_PERMISSIONS,
+  SUBJECT_CAPABILITIES,
+  bindSubjectPermissions,
+  subjectPermissionsOf,
+  bindSubjectCapabilities,
+  subjectCapabilitiesOf,
+} from './subject-permissions';
 export type { SeedValue, SeedPrimitive } from './seed-eval';
 export type { DialectEngine, EvalContext, EvalResult, EvalError, EvalPermissions, EvalSystemPermissions, EvalOptionLabels, EvalWorkCalendar, EvalWorkCalendars } from './types';

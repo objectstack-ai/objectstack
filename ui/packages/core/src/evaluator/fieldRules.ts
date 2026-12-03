@@ -74,241 +74,26 @@
  * nothing at all. Both spellings now report `[blank]` through the same single
  * site as every other fault; the VERDICT is unchanged for every input.
  */
-import { ExpressionEngine } from '@objectstack/formula';
-import { subjectCapabilitiesOf, subjectPermissionsOf } from './subjectPermissions.js';
-import type { Expression } from '@objectstack/spec';
+import {
+  evalFieldPredicate,
+  resolveFieldLockState,
+  type FieldPredicateDiagnostic,
+  type FieldRulePredicate,
+} from '@objectstack/formula';
 
-import { isBlankPredicateText } from './declaredPredicate.js';
-import { isUnevaluablePredicate, UNEVALUABLE_PREDICATE_REASON } from './unevaluablePredicate.js';
 import { isMissingForRequired } from '../validation/required-presence.js';
 
-/** A field-rule predicate as authored in metadata. */
-export type FieldRulePredicate = string | { dialect?: string; source: string };
-
-/** Normalize a predicate into the `Expression` shape the engine expects. */
-function toExpression(pred: FieldRulePredicate): Expression {
-  if (typeof pred === 'string') return { dialect: 'cel', source: pred };
-  return { dialect: (pred.dialect ?? 'cel') as Expression['dialect'], source: pred.source };
-}
-
-/** Diagnostic options for {@link evalFieldPredicate} evaluation failures. */
-export interface FieldPredicateDiagnostic {
-  /**
-   * Human-readable locator included in the one-time failure warning — e.g.
-   * `"visibleWhen of field 'amount'"`. Pass whatever the call site knows; the
-   * predicate source text and failure reason are always included.
-   */
-  context?: string;
-  /**
-   * Set `false` when the caller deliberately probes for faults (evaluating
-   * twice with both fallbacks) and surfaces its own diagnostic — prevents two
-   * warnings for one broken predicate. Defaults to `true`.
-   */
-  warn?: boolean;
-  /**
-   * Called with the engine's failure reason (`"[kind] message"`, the exact text
-   * the built-in warning prints after `Reason:`) when the predicate cannot be
-   * evaluated. This is the passback for callers that set `warn: false` and
-   * report the fault themselves — without it, silencing the built-in warning
-   * also discards the only description of *why* the predicate failed, which is
-   * how the fail-closed row-predicate path ended up the least debuggable one
-   * (objectui#3792).
-   *
-   * Independent of `warn` and of the one-time-warning dedupe: it fires on every
-   * fault, so a caller doing its own warn-once bookkeeping keeps control of it.
-   * The returned verdict is unaffected. Must not throw — it is invoked outside
-   * the engine guard, so an exception here propagates to the caller rather than
-   * being reported as an engine fault.
-   */
-  onFault?: (reason: string) => void;
-}
-
-const warnedPredicates = new Set<string>();
-
 /**
- * The `reason` reported for a predicate the author DECLARED and left blank.
- *
- * Tagged like an engine reason (`[parse]`, `[type]`, `[throw]`) because it
- * travels the same two channels — the built-in warning and the `onFault`
- * passback — and a caller that routes on the tag must be able to tell this
- * apart from a predicate that faulted with text in it: the fix for a blank one
- * is to finish it or delete the key, never to debug its syntax.
+ * The field-rule predicate evaluator — {@link evalFieldPredicate}, the
+ * predicate type and its diagnostic options — lives in `@objectstack/formula`
+ * (`field-predicate.ts`, which carries its fallback-policy census and the
+ * one-time-warning dedupe), moved there with the field-lock verdict (ruling
+ * 「5395 A」 on objectstack-ai/cloud#5395) so a server that links no UI package
+ * judges a lock predicate with the same evaluator. Re-exported here unchanged,
+ * so every console import of these names from `@object-ui/core` stands.
  */
-const BLANK_PREDICATE_REASON = '[blank] the predicate is declared but empty — nothing to evaluate';
-
-/**
- * One-time warning for a predicate that could not be evaluated. Deduped per
- * predicate TEXT (dialect + source): a broken predicate is re-evaluated on
- * every render/keystroke, and the point is one loud line, not a scrolling
- * wall. The dedupe key is JSON-encoded — never a control-character separator
- * (objectstack#5450 made a sibling of this file binary to grep that way).
- *
- * ⚠️ One class joins the LOCATOR to that key: a BLANK predicate. The text is
- * what identifies the authoring site for every other fault — it carries the
- * typo — but every blank predicate in an app shares the key `""`, so text
- * alone would let the first blank rule silence every other author's. Non-blank
- * keys are unchanged (objectui#8069).
- */
-function warnPredicateFailure(
-  expr: Expression,
-  fallback: boolean,
-  reason: string,
-  context?: string,
-): void {
-  // `Expression['source']` is optional in the spec; an absent source is blank
-  // by the same rule as a whitespace-only one, and lands in the same key shape.
-  const key = expr.source?.trim()
-    ? JSON.stringify([expr.dialect, expr.source])
-    : JSON.stringify([expr.dialect, expr.source, context ?? '']);
-  if (warnedPredicates.has(key)) return;
-  warnedPredicates.add(key);
-  console.warn(
-    '[object-ui] A conditional predicate failed to evaluate' +
-      (context ? ` (${context})` : '') +
-      ` and was treated as its safe default (${String(fallback)}): ` +
-      JSON.stringify(expr.source) +
-      `. Reason: ${reason}. ` +
-      "Values are bound under 'record.' (e.g. record.status) — check the field names and CEL syntax.",
-  );
-}
-
-/**
- * Evaluate a field-rule CEL predicate against a record.
- *
- * ## `fallback` is a per-CALL-SITE policy, not a default this helper owns
- *
- * The parameter is required and carries no default value, so every call site
- * states a direction of its own — and the directions in this repo do not
- * agree. Five distinct fault policies share this one helper today, which is
- * readable nowhere but here (objectui#8069):
- *
- * 1. **Fixed permissive, paired with an equal "no rule" literal.**
- *    {@link resolveFieldRuleState} (`true` / `false` / `false`) and
- *    `resolveVisibleOptions` (`evaluator/optionRules.ts`, `true`). A fault
- *    produces the permissive verdict, indistinguishable from the verdict for
- *    "the author wrote no rule" — see the `…_FAULTED` / `…_ABSENT` note below.
- * 2. **Fixed permissive, unguarded — ONE literal answers absent *and*
- *    faulted.** Every visibility call site outside core: the form renderer
- *    (`components/renderers/form/form.tsx`), console's `FormPage`, app-shell's
- *    `ScreenView`, `plugin-form`'s `WizardForm`. All of them pass `true`, and
- *    none has a separate absent branch at all.
- * 3. **Caller-parameterised.** `evalRowPredicate`'s single-eval fast route
- *    (`evaluator/listConditional.ts`) forwards `opts.fallback`, so the
- *    direction is the mounting surface's to state.
- * 4. **Divergence probe → fault FLAG.** `evalCel`
- *    (`evaluator/listConditional.ts`) calls this helper once per direction with
- *    `warn: false` + `onFault`: a verdict that tracks the fallback in BOTH runs
- *    is a fault, and the caller emits its own labelled warning and returns its
- *    own fallback.
- * 5. **Divergence probe → THROW.** `ExpressionEvaluator.evaluateCelCondition`
- *    under `throwOnError` runs the same two-call trick and converts the
- *    disagreement into `throw new Error('CEL predicate failed to evaluate: …')`.
- *
- * ⚠️ The last two policies exist **because** `fallback` is free to specify: they
- * detect a fault by disagreeing with themselves. Fixing a direction *inside*
- * this helper would remove the mechanism they are built on, which is why
- * ADR-0137 D5 keeps `fallback` free and declares the direction at the
- * field-rule and gate layer instead.
- *
- * @param pred      The `visibleWhen` / `readonlyWhen` / `requiredWhen` predicate.
- * @param record    The live form values (overlays prior persisted record).
- * @param fallback  Value to return when the predicate is ABSENT (`null` /
- *                  `undefined`), and — separately — the value returned when a
- *                  present predicate cannot be evaluated. ⚠️ Those are two
- *                  questions this one parameter answers with one value; a
- *                  caller that wants different answers must branch before the
- *                  call, as {@link resolveFieldRuleState} does. The historic
- *                  advice is to pick the *safe* default (`false` for
- *                  readonly/required — don't lock/block on error; `true` for
- *                  visibility — don't hide on error). ADR-0137 kept those
- *                  directions for RENDER (D3) and put the answer to a broken
- *                  field rule at SUBMIT (D2) — see {@link FieldRuleFaults}.
- * @param previous  The prior persisted record, if any (for `previous.*` refs).
- * @param scope     Extra top-level scope variables bound alongside `record` —
- *                  e.g. `{ parent }` so an inline line-item cell can reference
- *                  its header (`parent.status == 'paid'`) as well as its own
- *                  row (`record.quantity`). Bound via the engine's `extra`.
- * @param diagnostic  Failure-warning options: a `context` locator for the
- *                  one-time warning, and `warn: false` for callers that probe
- *                  for faults and report them themselves. The returned value
- *                  is unaffected either way.
- */
-export function evalFieldPredicate(
-  pred: FieldRulePredicate | undefined | null,
-  record: Record<string, unknown>,
-  fallback: boolean,
-  previous?: Record<string, unknown>,
-  scope?: Record<string, unknown>,
-  diagnostic?: FieldPredicateDiagnostic,
-): boolean {
-  if (pred == null) return fallback;
-  const expr = toExpression(pred);
-  // The fault sources — a blank predicate, a not-ok verdict, and a throw that
-  // slipped past the engine's "never throws" contract — converge on one reason
-  // string and one reporting site below, so the built-in warning and the
-  // `onFault` passback can never describe the failure differently.
-  let reason: string | undefined;
-  let value = fallback;
-  if (isBlankPredicateText(pred)) {
-    // Declared-and-blank, in EITHER spelling. Answered here rather than by the
-    // engine for two reasons: the bare-string spelling never reached the engine
-    // at all (this line used to `return fallback` before any warning could
-    // fire — objectui#8069), and the envelope spelling reached it and came back
-    // with `AST-only evaluation not yet supported; persist \`source\`` for
-    // `{ source: '' }`, a reason that sends the author looking for a
-    // serialization bug. `isBlankPredicateText` is the repo's one definition of
-    // this question (objectui#3960) — a fourth local `trim()` here is exactly
-    // the drift it was consolidated to stop.
-    reason = BLANK_PREDICATE_REASON;
-  } else if (isUnevaluablePredicate(pred)) {
-    // Declared, and nothing here can be evaluated: an envelope with no string
-    // `source` (an `ast`-only one), a number, `{}`, an array (objectui#11358).
-    // Answered here, beside the blank, for the blank's reasons: there is no
-    // `source` to hand the engine, and the engine's answer for one —
-    // `AST-only evaluation not yet supported; persist \`source\`` — was what
-    // a `0` reported too, which sends its author looking for a serializer.
-    // One reason, one tag, the same two channels.
-    reason = UNEVALUABLE_PREDICATE_REASON;
-  } else {
-    try {
-      // objectui#4421 — the acting subject's effective object permissions, the
-      // one input `current_user.can(object, verb)` is answered from. They ride
-      // on the subject the scope already carries (`subjectPermissions.ts`),
-      // never under a scope key, because every key of `scope` is a CEL root
-      // and the engine keeps this map out of the variable namespace. A subject
-      // with none passes none, and `can` then refuses loudly: that fault goes
-      // through the caller's `fallback` like any other.
-      const permissions = subjectPermissionsOf(scope?.current_user);
-      // objectui#13006 — the subject's held system capabilities, the one input
-      // `current_user.hasCapability(name)` is answered from, carried the same
-      // way and for the same reason; absent stays absent, so the call refuses.
-      const systemPermissions = subjectCapabilitiesOf(scope?.current_user);
-      const res = ExpressionEngine.evaluate<boolean>(expr, {
-        record,
-        previous,
-        ...(scope ? { extra: scope } : {}),
-        ...(permissions !== undefined ? { permissions } : {}),
-        ...(systemPermissions !== undefined ? { systemPermissions } : {}),
-      });
-      // Parse error, type error, unbound identifier, engine fault … — every
-      // not-ok verdict resolves to the fallback, but never silently (objectstack-ai/objectstack#5149).
-      if (!res.ok) reason = `[${res.error.kind}] ${res.error.message}`;
-      else value = res.value === true;
-    } catch (err) {
-      reason = `[throw] ${err instanceof Error ? err.message : String(err)}`;
-    }
-  }
-  if (reason !== undefined) {
-    if (diagnostic?.warn !== false) {
-      warnPredicateFailure(expr, fallback, reason, diagnostic?.context);
-    }
-    // Outside the try on purpose: a throwing callback is a caller bug and must
-    // surface as one, not be swallowed and re-reported as an engine fault.
-    diagnostic?.onFault?.(reason);
-    return fallback;
-  }
-  return value;
-}
+export { evalFieldPredicate };
+export type { FieldPredicateDiagnostic, FieldRulePredicate };
 
 /**
  * The verdict {@link resolveFieldRuleState} applies when a rule's predicate
@@ -351,20 +136,11 @@ export function evalFieldPredicate(
  * fail-open (a broken predicate must never silently null a stored column).
  */
 const VISIBLE_WHEN_FAULTED = true;
-const READONLY_WHEN_FAULTED = false;
+// The `readonly` pair — `READONLY_WHEN_FAULTED = false` and the hand lock's
+// fail-CLOSED `UI_READONLY_WHEN_FAULTED = true` — lives beside the lock fold in
+// `@objectstack/formula` (`resolveFieldLockState`, `field-hand-lock.ts`), which
+// this function calls for its `readonly` verdict.
 const REQUIRED_WHEN_FAULTED = false;
-/**
- * The hand lock's predicate (`Field.uiReadonlyWhen`, objectstack#36806) fails
- * CLOSED, unlike `readonlyWhen`. ADR-0137 D2 lets a lock fail open at render
- * only because a judge stands behind it: the server drops a `readonlyWhen`
- * write the client let through. No server evaluates `uiReadonlyWhen` — it is a
- * console-only lock — so a fault that opened the field would be a silent edit
- * nobody judges. Closed costs a person the edit (the warning names the fault,
- * and actions, imports and the API still write the field); open would cost the
- * lock. The same verdict covers a row that does not carry the predicate's
- * operands (`No such key`): locked until the row is read in full.
- */
-const UI_READONLY_WHEN_FAULTED = true;
 
 /**
  * The verdict {@link resolveFieldRuleState} applies when the author declared NO
@@ -375,7 +151,6 @@ const UI_READONLY_WHEN_FAULTED = true;
  * unconditional field does, which is a louder and quite separate decision.
  */
 const VISIBLE_WHEN_ABSENT = true;
-const READONLY_WHEN_ABSENT = false;
 const REQUIRED_WHEN_ABSENT = false;
 
 /**
@@ -480,7 +255,7 @@ export function resolveFieldRuleState(
      * The HAND lock's predicate (`@objectstack/spec` `Field.uiReadonlyWhen`,
      * ruling record 7180466652): folded into the same `readonly` verdict, since
      * every caller of this function is a console surface a person edits
-     * through. Fails CLOSED on a fault (see `UI_READONLY_WHEN_FAULTED`): no
+     * through. Fails CLOSED on a fault (`UI_READONLY_WHEN_FAULTED`, `@objectstack/formula`): no
      * server judges it, so a fault never opens the field.
      */
     uiReadonlyWhen?: FieldRulePredicate;
@@ -530,31 +305,19 @@ export function resolveFieldRuleState(
 
   // The server lock (`readonly` / `readonlyWhen`) and the hand lock
   // (`uiReadonly` / `uiReadonlyWhen`) answer one question here — "may a person
-  // edit this field now" — so they fold into one verdict. Short-circuited in
-  // that order: a predicate the verdict no longer needs never runs.
-  const readonly =
-    statics.readonly === true ||
-    statics.uiReadonly === true ||
-    (rules.readonlyWhen != null
-      ? evalFieldPredicate(
-          rules.readonlyWhen,
-          record,
-          READONLY_WHEN_FAULTED,
-          previous,
-          scope,
-          diag('readonlyWhen'),
-        )
-      : READONLY_WHEN_ABSENT) ||
-    (rules.uiReadonlyWhen != null
-      ? evalFieldPredicate(
-          rules.uiReadonlyWhen,
-          record,
-          UI_READONLY_WHEN_FAULTED,
-          previous,
-          scope,
-          diag('uiReadonlyWhen'),
-        )
-      : READONLY_WHEN_ABSENT);
+  // edit this field now" — so they fold into one verdict, the lock half shared
+  // with `fieldReadOnlyByHand` (`@objectstack/formula` `resolveFieldLockState`):
+  // short-circuited in that order, its faults merged into this report.
+  const lock = resolveFieldLockState(
+    { readonlyWhen: rules.readonlyWhen, uiReadonlyWhen: rules.uiReadonlyWhen },
+    record,
+    { readonly: statics.readonly, uiReadonly: statics.uiReadonly },
+    previous,
+    scope,
+    fieldContext,
+  );
+  Object.assign(faults, lock.faults);
+  const readonly = lock.readonly;
 
   // Short-circuited, not evaluated-and-discarded: the verdict cannot depend on
   // the predicate, so running it would only spend an engine call per field per
