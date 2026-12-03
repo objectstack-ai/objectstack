@@ -958,7 +958,29 @@ export const CEILINGS = new Map([
   // pinned AT the measurement. The entry is over the 2670 of ruling record 7168461386 by this
   // raise and by no more than it.
   //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(10783 / 4)
-  ['skills/objectstack-automation/SKILL.md', 2696],
+  // 2696 -> 2241 (#34770, the entry is cut back to the router budget its Done-when names, 6-9
+  // KB): LOWERED. Every fact ruling record 7168461386 ordered into the entry stays in it (the
+  // project form and the `type` list with `type: 'schedule'` and its cadence, `variables`, the
+  // `type: 'approval'` node, the option label evaluated once per run, the refused `{…}` token
+  // beside its CEL envelope, `requiredPermissions`, `defineAssignmentRule` beside its approval
+  // node), and so do the `save_notice` translation key and the delegated-administration gate
+  // of the 2696 block above, both whole. What pays: restatements whose other home is
+  // `references/examples-flows.md` (the `autolaunched` gloss, the long form of the button
+  // rule, the widened-query clause and the computed-operand sentence of § Filter operands, the
+  // value-slot keys that file lists, the assignment rule's once-per-insert sentence), the
+  // routing table's rows for triggers (now on the `examples-flows.md` routing line) and for
+  // assignment rules (now a link inside that section), the package.json path of first check
+  // 1, the second `variables` entry and "Most are caught by `objectstack build`". The limit
+  // of the button rule stays in the entry as one clause on the `readonly` bullet (contract
+  // review 7364905628, S1: no publish-time check covers that trap). 776 bytes had no other
+  // home and MOVED to `references/examples-flows.md`, whose row rises by them: the notify
+  // `message` and source-pair examples, the two remedies of a `null` operand, the three doors
+  // that refuse a `{…}` token with the empty-field spelling, and the node that persists a
+  // `script` node's `outputVariable`. The state-introspection route stays for the reason the
+  // 6903 block gives. 10810 bytes (10783 priced) -> 8991 (8964 priced) -> 2241 tokens, pinned
+  // AT the measurement; the 9 KB budget is pinned again from here on.
+  //   ceil(($(wc -c < skills/objectstack-automation/SKILL.md) - 27) / 4) == ceil(8964 / 4)
+  ['skills/objectstack-automation/SKILL.md', 2241],
   // 13783 -> 13892 (2026-08-31 app-repo-principles raise, see the block above).
   // The invariant-vs-transition-gate choice, placed in the field-conditional-rule
   // bullet list where the tool is actually picked. Both wrong picks are silent:
@@ -2512,7 +2534,19 @@ export const CEILINGS = new Map([
   // record 7168461386. `references/state-machines-and-approvals.md` keeps `main`'s row: its one
   // re-pointed reference is paid inside the file.
   //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(25729 / 4)
-  ['skills/objectstack-automation/references/examples-flows.md', 6433],
+  // 6433 -> 6627 (#34770, the entry is cut back to the router budget): RAISED by text that
+  // MOVED in from `skills/objectstack-automation/SKILL.md`, which had no other home: the
+  // notify `message` example with its formatter and the `sourceObject` / `sourceId` /
+  // `actionUrl` example (`## notify — the rest`), "Route around the node with a `decision`; to
+  // match an empty field, write the literal `null`" (`## Filter operands — the rest`), the
+  // three doors that refuse a `{…}` token and the empty-field spelling (item 1 of `## Value
+  // slots and the other silent traps — the rest`) and the `update_record` node that persists
+  // a `script` node's `outputVariable` (item 2 there). Authority: ruling record 7128031203,
+  // fork 4 = A, which covers later moves of the same kind: the row equals the measured bytes
+  // moved in, with zero headroom, and the sum of ceilings does not rise (this row +194, the
+  // entry's row -455). 25729 -> 26505 bytes (+776) -> 6627 tokens, pinned AT the measurement.
+  //   ceil($(wc -c < skills/objectstack-automation/references/examples-flows.md) / 4) == ceil(26505 / 4)
+  ['skills/objectstack-automation/references/examples-flows.md', 6627],
   // NEW FILE (card #27223): one recipe per integration archetype — OpenAPI with
   // a static key, remote MCP with a static header, plain REST, the vendor
   // callback, a hand-written document for a spec-less vendor — plus the two
