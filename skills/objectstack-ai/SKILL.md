@@ -44,7 +44,7 @@ export default defineSkill({
   name: 'crm_case_management',
   label: 'Case Management',
   instructions: 'Check for duplicates first.',
-  tools: ['query_records', 'action_crm_escalate_case'],
+  tools: ['query_records', 'action_support_case__crm_escalate_case'],
   triggerConditions: [{ field: 'objectName', operator: 'eq', value: 'support_case' }],
 });
 ```
@@ -56,8 +56,8 @@ export default defineSkill({
   `'both'`) names the platform agent that takes them. Scope retrieval on the
   knowledge source (`aiExposed`, `source.where`).
 - **Every `tools` name resolves** to a platform tool
-  (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), an
-  `action_<name>` this stack exposes (or `action_*`) or a `stack.tools` record,
+  (`PLATFORM_PROVIDED_TOOL_NAMES`, `@objectstack/spec/system`), this
+  stack's action tool, `action_*` or a `stack.tools` record,
   or `os validate` warns (`ai-skill-tool-unresolved`). Over MCP a skill is its
   `instructions`, as a prompt: the HTTP door offers it only when the server
   lists every tool it binds.
@@ -68,8 +68,8 @@ export default defineSkill({
 ## Actions as AI Tools — the default path ☁️
 
 An Action reaches AI only when it opts in, `ai: { exposed: true, description }`
-(≥ 40 chars): as the tool `action_<actionName>` ☁️, and over MCP in
-`list_actions` for `run_action`. Name it in a skill's `tools`.
+(≥ 40 chars): as the tool `action_<object>__<action>` (top-level: `action_<action>`) ☁️,
+and over MCP in `list_actions` for `run_action`.
 
 - **Write no tool record.** `defineTool` (`*.tool.ts`) only refines how an
   existing capability is presented: `ToolSchema` has no `handler` /

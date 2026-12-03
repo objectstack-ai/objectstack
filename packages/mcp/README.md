@@ -294,8 +294,8 @@ and any server a host installs `registerSkillPrompts` on, offers a skill on
 `prompts/list` and `prompts/get` only when that server lists every tool the
 skill binds (`SkillSchema.tools`), read from the server's own tool registry when
 the prompt request is answered: a plain name by a tool of that name, a trailing
-wildcard by any listed tool it matches, and an `action_<name>` entry (or
-`action_*`) also by `run_action`. A skill that binds no tool is offered as
+wildcard by any listed tool it matches, and an action tool entry (`action_<object>__<action>`,
+`action_<action>` or `action_*`) also by `run_action`. A skill that binds no tool is offered as
 before, and `prompts/get` answers a withheld skill as it answers an unknown
 prompt name.
 

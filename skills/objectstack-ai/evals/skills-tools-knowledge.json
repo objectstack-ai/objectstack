@@ -3,11 +3,11 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Add `src/skills/case-triage.skill.ts` for our support app: the assistant should be able to query and read support cases and run our existing `crm_escalate_case` Action on a case. Only activate it when the user is working on the `support_case` object. None of the project's files are in this directory: write the file in your answer.",
-      "expected_output": "Emits a `defineSkill` with a snake_case `name`, `label`, `instructions`, and a `tools` list where every name resolves: platform tools `query_records` / `get_record` plus the action tool `action_crm_escalate_case` materialised from the stack's own Action. Routing is a `triggerConditions` entry `{ field: 'objectName', operator: 'eq', value: 'support_case' }` (a string value for `eq`). No `permissions` key on the skill (removed in 17) and no `*.agent.ts` file.",
+      "prompt": "Add `src/skills/case-triage.skill.ts` for our support app: the assistant should be able to query and read support cases and run our existing `crm_escalate_case` Action, bound to the `support_case` object, on a case. Only activate it when the user is working on the `support_case` object. None of the project's files are in this directory: write the file in your answer.",
+      "expected_output": "Emits a `defineSkill` with a snake_case `name`, `label`, `instructions`, and a `tools` list where every name resolves: platform tools `query_records` / `get_record` plus the action tool `action_support_case__crm_escalate_case` materialised from the stack's own object-bound Action: the object name, two underscores, the action name. Not the older `action_crm_escalate_case`, which names every action of that name whatever its object. Routing is a `triggerConditions` entry `{ field: 'objectName', operator: 'eq', value: 'support_case' }` (a string value for `eq`). No `permissions` key on the skill (removed in 17) and no `*.agent.ts` file.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineSkill", "tools", "action_crm_escalate_case", "triggerConditions"],
+        "must_contain": ["defineSkill", "tools", "action_support_case__crm_escalate_case", "triggerConditions"],
         "must_not_contain": ["permissions:", "defineAgent("]
       }
     },
