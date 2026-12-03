@@ -4272,6 +4272,7 @@ os package publish --manifest-id com.acme.crm --version 1.2.0
 os package publish dist/objectstack.json --visibility org --note "first cut"
 os package publish --env env_abc123 --install             # publish, then install into an environment
 os package publish --install                              # into the active environment (os environments switch)
+os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed
 OS_CLOUD_URL=http://localhost:4000 os package publish     # against a local control plane
 ```
 
