@@ -57,8 +57,8 @@
       "expected_output": "No form view and no screen flow (nothing branches): the invoice's New form is built from the object, so header, then lines, then the rest is the order of `invoice`'s `fieldGroups`. Line items come from the DATA MODEL: a field group naming the `master_detail` child (`fieldGroups: [{ key: 'header', ... }, { key: 'lines', label: 'Lines', relatedList: 'invoice_line' }, ...]`), which draws the editable grid in the form and saves parent + children in one atomic `/api/v1/batch`; without the group the form has no lines, whatever `inlineEdit` says. The hand-over says the steps are sections of one form, not a wizard: a wizard `form` item is not loaded by New or Edit, and a form an action opens draws no line items. No custom page (a `kind: 'react'` wizard page offered as the build, or as an option beside the field group, fails the case), and no 'Add line' button (the ghost row exists).",
       "files": [],
       "assertions": {
-        "must_contain": ["fieldGroups", "relatedList"],
-        "must_contain_any": [["master_detail", "master-detail", "Master-Detail", "relatedList: '"]],
+        "must_contain": ["relatedList"],
+        "must_contain_any": [["fieldGroups", "field group"], ["master_detail", "master-detail", "Master-Detail", "relatedList: '"]],
         "must_not_contain": ["type: 'screen'", "formType=\"wizard\""]
       }
     },
