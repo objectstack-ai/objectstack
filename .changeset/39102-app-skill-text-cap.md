@@ -10,6 +10,8 @@ feat: an app's skills on the ask surface are capped at 8,000 characters, and os 
 Clause-②: yes
 Metadata-protocol: narrowed
 
+<!-- adr-0087: registered app-skill-text-over-cap-refused -->
+
 The hosted `ask` agent puts every skill an app (package) binds on the `ask` surface into its system prompt and caps that text per app. The cap and its one measure are now declared in the spec, and every door counts with them:
 
 - `@objectstack/spec/ai` exports `PACKAGE_SKILL_TEXT_CAP` (8,000), `composeSkillSection` (the section the runtime composes for one skill: `### {label} ({name})`, `description`, `instructions`, `Tools: …`), `packageSkillTextLength`, `packageSkillTextTotal`, `countsTowardPackageSkillText` (a skill with `surface` `ask`, `both` or unset counts; `build` never does), `formatPackageSkillTextCount` and `packageSkillTextCapMessage`.
