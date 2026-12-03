@@ -1,6 +1,6 @@
 {
   "name": "@objectstack/service-segmenter",
-  "version": "19.0.0-next.2",
+  "version": "19.0.0-next.4",
   "license": "Apache-2.0",
   "description": "Segmenter Service for ObjectStack — implements ISegmenterService: the keyword terms of a question, cut into real words by a dictionary segmenter",
   "type": "module",

@@ -847,9 +847,20 @@ function winnerMark(entry: FlowPrecedenceWinner): string {
     return flowSlotIdentity(entry.holder ?? null, entry.name);
 }
 
+/**
+ * [#39282] How every arming step here registers a flow: `at-rest`. What they arm
+ * is a body already published or stored — a package's flow, a stored row, a
+ * row the metadata store has just accepted through its own strict save door —
+ * so a rule of `AT_REST_TOLERATED_RULES` arms it with a finding (warned once,
+ * served on `getFlowRegistration`) instead of withdrawing it. A write door's
+ * body is judged `strict` at that door, never here.
+ */
+const AT_REST_ARMING = { posture: 'at-rest' } as const;
+
 function holdsFlowDefinition(engine: AutomationEngine, name: string, held: unknown, definition: unknown): boolean {
     try {
-        return stableStringify(engine.canonicalizeStoredFlow(name, definition).parsed) === stableStringify(held);
+        // [#39282] A stored body compared with what is held: read at rest, as it was armed.
+        return stableStringify(engine.canonicalizeStoredFlow(name, definition, AT_REST_ARMING).parsed) === stableStringify(held);
     } catch {
         return false;
     }
@@ -2799,7 +2810,7 @@ export class AutomationServicePlugin implements Plugin {
                 const def = entry.definition as { name?: string };
                 if (!def?.name) continue;
                 try {
-                    const parsed = this.engine.registerFlow(entry.name, def as never, armOfWinner(entry));
+                    const parsed = this.engine.registerFlow(entry.name, def as never, armOfWinner(entry), AT_REST_ARMING);
                     const identity = slotIdentityOf(this.engine, entry.name, parsed);
                     if (identity) this.syncedFlowNames.add(identity);
                     // The receipt, so the shadowed contender is observable at all.
@@ -6191,7 +6202,7 @@ export class AutomationServicePlugin implements Plugin {
                 continue;
             }
             try {
-                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry));
+                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_ARMING);
                 const identity = slotIdentityOf(this.engine, entry.name, parsed);
                 if (identity) freshNames.add(identity);
                 resynced++;
@@ -6286,7 +6297,7 @@ export class AutomationServicePlugin implements Plugin {
         // re-binding the body the boot pull armed is safe.
         for (const entry of this.resolveFlowContenders(ctx, defs)) {
             try {
-                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry));
+                const parsed = this.engine.registerFlow(entry.name, entry.definition as never, armOfWinner(entry), AT_REST_ARMING);
                 const identity = slotIdentityOf(this.engine, entry.name, parsed);
                 if (identity) this.syncedFlowNames.add(identity);
                 bound++;
@@ -6514,7 +6525,7 @@ export class AutomationServicePlugin implements Plugin {
                 if (heldIdentity) this.syncedFlowNames.add(heldIdentity);
                 if (held && holdsFlowDefinition(engine, name, held, entry.definition)) continue;
                 try {
-                    const parsed = engine.registerFlow(name, entry.definition as never, armOfWinner(entry));
+                    const parsed = engine.registerFlow(name, entry.definition as never, armOfWinner(entry), AT_REST_ARMING);
                     const identity = slotIdentityOf(engine, name, parsed);
                     if (identity) this.syncedFlowNames.add(identity);
                     this.mutationArmedFlows.set(winnerMark(entry), stableStringify(entry.definition));

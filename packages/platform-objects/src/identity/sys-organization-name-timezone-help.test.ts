@@ -5,7 +5,7 @@
 // rule shown:
 //
 //  - `name` is the organization's own name. The product name the console shows
-//    is Settings → Branding's `workspace_name`, a separate setting, and the help
+//    is the `workspace_name` of Setup → Company Settings → Branding, a separate setting, and the help
 //    says so. It names the door that changes it, Rename Organization, which is
 //    offered under `single` too (ruling 6384629949; the gate is pinned in
 //    `sys-organization-rename-action.test.ts`).
@@ -23,7 +23,7 @@ const field = (name: string) =>
 describe('sys_organization: the name and timezone fields say which value is which (#25347)', () => {
   it("the organization's name points at Branding for the product name, a different setting", () => {
     expect(field('name').readonly).toBe(true);
-    expect(field('name').description).toMatch(/different setting, set in Settings → Branding/);
+    expect(field('name').description).toContain('different setting, set in Setup → Company Settings → Branding');
   });
 
   it('the name names the door that changes it, the action labelled Rename Organization', () => {
@@ -35,7 +35,7 @@ describe('sys_organization: the name and timezone fields say which value is whic
   it("the timezone says it changes no date calculation and that Localization's Default timezone wins", () => {
     const help = field('timezone').description ?? '';
     expect(help).toMatch(/does not change any date calculation/);
-    expect(help).toMatch(/Settings → Localization → Default timezone/);
+    expect(help).toContain('Setup → Company Settings → Language & Region → Default timezone');
     expect(help).not.toMatch(/are computed in/);
   });
 });

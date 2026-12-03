@@ -361,6 +361,8 @@
     "FlowInnerRefusal": "api/FlowInnerRefusal",
     "FlowInnerRefusalSchema": "api/FlowInnerRefusal",
     "FlowRegistration": "api/FlowRegistration",
+    "FlowRegistrationAtRestFinding": "api/FlowRegistrationAtRestFinding",
+    "FlowRegistrationAtRestFindingSchema": "api/FlowRegistrationAtRestFinding",
     "FlowRegistrationRefusal": "api/FlowRegistrationRefusal",
     "FlowRegistrationRefusalSchema": "api/FlowRegistrationRefusal",
     "FlowRegistrationSchema": "api/FlowRegistration",

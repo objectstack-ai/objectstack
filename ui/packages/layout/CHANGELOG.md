@@ -1,5 +1,86 @@
 # @object-ui/layout
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- 4b8a67d: feat(layout): the sidebar remembers each user's open and closed groups in the browser, and opens the group holding the current page
+  
+  Clause-②: no
+  Metadata-protocol: none
+  
+  A navigation group's open state used to be decided once, when the sidebar mounted, and was then forgotten: a reload put every group back to its authored default, and moving to a page inside a collapsed group (a link, Back, or a jump from the command palette) left that group closed over the page you were on.
+  
+  - A user's own expand or collapse of a group is now kept in the browser's local storage, per signed-in user, per app and per group. It wins over the group's authored `expanded` in either direction: a group the user opened stays open after a reload even when it declares `expanded: false`, and a group the user closed stays closed.
+  - Whenever the current page changes to one inside a closed group, that group opens. Opening it for the page is not the user's choice and is not stored: back on a page outside the group, a reload shows it as the user last left it.
+  - With no signed-in user nothing is stored, so one person's choice never reaches another person on a shared browser. Storage that cannot be read or written (a private window, blocked site data, a full quota) is treated as "nothing remembered": the sidebar draws the authored defaults and toggles still work for the session.
+  - A group's length still never decides whether it is open.
+  
+  `NavigationRenderer` keeps its props unchanged. The user is read from the `currentUserId` of the `templateContext` it is already handed, and the app from its `basePath`. A host that passes no `currentUserId` gets groups that open by the route and their `expanded`, as before. The choice stays in the browser: it does not follow the user to another device.
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [0f2778c]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [67d87f3]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [f13adae]
+- Updated dependencies [8338d07]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [44d0f88]
+- Updated dependencies [d38006b]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [4374517]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [84d209d]
+- Updated dependencies [77d1564]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b98173c]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [69061e8]
+- Updated dependencies [599a005]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+  - @objectstack/spec@19.0.0-next.4
+  - @object-ui/components@19.0.0-next.4
+  - @object-ui/core@19.0.0-next.4
+  - @object-ui/types@19.0.0-next.4
+  - @object-ui/react@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes
