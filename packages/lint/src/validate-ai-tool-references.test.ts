@@ -522,6 +522,85 @@ describe('validate-ai-tool-references', () => {
   });
 });
 
+// [#31531] An object-bound action's tool is `action_<object>__<action>`
+// (spec's `actionToolName`, the cloud runtime's spelling); the legacy
+// `action_<action>` still resolves because the cloud runtime still resolves it.
+describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved', () => {
+  const exposedOn = (name: string) => ({
+    name,
+    label: name,
+    type: 'script',
+    target: name,
+    ai: { exposed: true, description: 'A sufficiently long LLM-facing description of the action.' },
+  });
+  const crm = (tools: string[]) => ({
+    objects: [
+      { name: 'crm_lead', actions: [exposedOn('convert_lead')] },
+      { name: 'crm_account', actions: [] },
+    ],
+    skills: [{ name: 's', tools }],
+  });
+
+  it('resolves a qualified claim on an action written on its object', () => {
+    expect(validateAiToolReferences(crm(['action_crm_lead__convert_lead']))).toEqual([]);
+  });
+
+  it('resolves a qualified claim on a top-level action bound by `objectName`', () => {
+    const stack = {
+      actions: [{ ...exposedOn('convert_lead'), objectName: 'crm_lead' }],
+      skills: [{ name: 's', tools: ['action_crm_lead__convert_lead', 'action_convert_lead'] }],
+    };
+    expect(validateAiToolReferences(stack)).toEqual([]);
+  });
+
+  it('resolves a shortened qualified claim past 64 characters', () => {
+    const stack = {
+      objects: [
+        {
+          name: 'crm_knowledge_article_publish_timestamps',
+          actions: [exposedOn('recompute_publication_window_for_region')],
+        },
+      ],
+      skills: [{ name: 's', tools: ['action_crm_knowledge_article_publish_timestamps__recomp_d455a5f0'] }],
+    };
+    expect(validateAiToolReferences(stack)).toEqual([]);
+  });
+
+  it('still resolves the legacy action_<action> claim on an object-bound action', () => {
+    expect(validateAiToolReferences(crm(['action_convert_lead']))).toEqual([]);
+  });
+
+  it('reports a qualified claim naming the action on the wrong object', () => {
+    const findings = validateAiToolReferences(crm(['action_crm_account__convert_lead']));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+    expect(findings[0].path).toBe('skills[0].tools[0]');
+    expect(findings[0].message).toContain('"action_crm_account__convert_lead"');
+    // Not the unexposed arm: the action exists, but on another object.
+    expect(findings[0].message).not.toContain('names action');
+  });
+
+  it('CONTROL: a top-level action keeps action_<action>, and grows no qualified name', () => {
+    const stack = (tools: string[]) => ({ actions: [exposedOn('send_invoice')], skills: [{ name: 's', tools }] });
+    expect(validateAiToolReferences(stack(['action_send_invoice']))).toEqual([]);
+    const global = validateAiToolReferences(stack(['action_global__send_invoice']));
+    expect(global).toHaveLength(1);
+    expect(global[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+  });
+
+  it('names the unexposed action for a claim in either spelling', () => {
+    const unexposed = { name: 'convert_lead', label: 'Convert', type: 'script', target: 'convert_lead' };
+    for (const claim of ['action_crm_lead__convert_lead', 'action_convert_lead']) {
+      const findings = validateAiToolReferences({
+        objects: [{ name: 'crm_lead', actions: [unexposed] }],
+        skills: [{ name: 's', tools: [claim] }],
+      });
+      expect(findings, claim).toHaveLength(1);
+      expect(findings[0].message, claim).toContain('names action "convert_lead"');
+    }
+  });
+});
+
 describe('[#22161] one-line verdicts — ai-skill-tool-unresolved', () => {
   it('reads as one sentence per arm', () => {
     const family = validateAiToolReferences({ skills: [{ name: 's', tools: ['crm_*'] }] });

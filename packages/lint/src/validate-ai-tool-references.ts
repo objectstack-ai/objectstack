@@ -22,9 +22,13 @@
  *      in-product turn: a skill whose owner keeps it out of MCP
  *      (`mcpPrompt: false`) runs only there, so naming one in it is still
  *      reported, by a verdict that says the name resolves over MCP only;
- *   3. the materialised `action_<name>` family — one tool per declarative
- *      action (`stack.actions` ∪ every object's `actions`), the mechanism the
- *      built-in `actions_executor` subscribes to with `action_*`.
+ *   3. the materialised action family — one tool per declarative action
+ *      (`stack.actions` ∪ every object's `actions`), the mechanism the
+ *      built-in `actions_executor` subscribes to with `action_*`. Its name is
+ *      spec's `actionToolName`: `action_<object>__<action>` for an
+ *      object-bound action, `action_<action>` for a top-level one. The legacy
+ *      `action_<action>` spelling of an object-bound action resolves too
+ *      (`legacyActionToolName`), because the cloud runtime still resolves it.
  *
  * Trailing-wildcard entries (`action_*`, `foo_*`) resolve when ANY member of
  * that universe matches the prefix.
@@ -50,7 +54,12 @@
  * positives (6 references resolve via the registry).
  */
 
-import { GET_RECORD_CONTEXT_TOOL_NAME, skillBindsRecordContextTool } from '@objectstack/spec/ai';
+import {
+  GET_RECORD_CONTEXT_TOOL_NAME,
+  actionToolName,
+  legacyActionToolName,
+  skillBindsRecordContextTool,
+} from '@objectstack/spec/ai';
 import {
   MCP_DOOR_TOOL_NAMES,
   PLATFORM_PROVIDED_TOOL_NAMES,
@@ -174,9 +183,36 @@ function materialisesAsTool(action: AnyRec): boolean {
 }
 
 /**
+ * Every declared action with the object it is bound to: a top-level action's
+ * own `objectName` (absent for a global one), and for an action written on an
+ * object its own `objectName`, else that object's name — the registration key
+ * the runtime binds it under (`collectBundleActions`, `@objectstack/runtime`).
+ */
+function eachDeclaredAction(stack: AnyRec, visit: (action: AnyRec, name: string, objectName?: string) => void): void {
+  const walk = (actions: unknown, holder?: string) => {
+    for (const action of recordsOf(actions)) {
+      const name = strName(action.name);
+      if (name) visit(action, name, strName(action.objectName) ?? holder);
+    }
+  };
+  walk(stack.actions);
+  for (const obj of recordsOf(stack.objects)) walk(obj.actions, strName(obj.name));
+}
+
+/**
+ * Both names a claim may spell an action's tool with: spec's
+ * `actionToolName` (`action_<object>__<action>` when object-bound) and the
+ * legacy `action_<action>` the cloud runtime still resolves.
+ */
+function actionToolNames(name: string, objectName?: string): string[] {
+  return [actionToolName({ name, objectName }), legacyActionToolName({ name })];
+}
+
+/**
  * The set of tool names resolvable from this stack for EVERY skill: declared
- * tool records ∪ the platform registry ∪ the materialised action family. The
- * MCP door's tools join it per skill ({@link offeredOverMcp}).
+ * tool records ∪ the platform registry ∪ the materialised action family, in
+ * both spellings ({@link actionToolNames}). The MCP door's tools join it per
+ * skill ({@link offeredOverMcp}).
  */
 function collectToolUniverse(stack: AnyRec): Set<string> {
   const universe = new Set<string>(PLATFORM_PROVIDED_TOOL_NAMES);
@@ -186,36 +222,28 @@ function collectToolUniverse(stack: AnyRec): Set<string> {
     if (n) universe.add(n);
   }
 
-  const addActionFamily = (actions: unknown) => {
-    for (const action of recordsOf(actions)) {
-      const n = strName(action.name);
-      if (n && materialisesAsTool(action)) universe.add(`action_${n}`);
-    }
-  };
-  addActionFamily(stack.actions);
-  for (const obj of recordsOf(stack.objects)) {
-    addActionFamily(obj.actions);
-  }
+  eachDeclaredAction(stack, (action, name, objectName) => {
+    if (!materialisesAsTool(action)) return;
+    for (const tool of actionToolNames(name, objectName)) universe.add(tool);
+  });
 
   return universe;
 }
 
 /**
- * Actions that exist but are NOT AI-exposed, for the near-miss hint: naming
- * `action_foo` when `foo` exists but never materialises is a different
- * mistake from naming something fictional, and deserves a different fix.
+ * Actions that exist but are NOT AI-exposed, for the near-miss hint, keyed by
+ * either tool name a claim may spell them with ({@link actionToolNames}):
+ * naming `action_foo` or `action_obj__foo` when `foo` exists but never
+ * materialises is a different mistake from naming something fictional, and
+ * deserves a different fix.
  */
-function collectUnexposedActionNames(stack: AnyRec): Set<string> {
-  const names = new Set<string>();
-  const scan = (actions: unknown) => {
-    for (const action of recordsOf(actions)) {
-      const n = strName(action.name);
-      if (n && !materialisesAsTool(action)) names.add(n);
-    }
-  };
-  scan(stack.actions);
-  for (const obj of recordsOf(stack.objects)) scan(obj.actions);
-  return names;
+function collectUnexposedActionTools(stack: AnyRec): Map<string, string> {
+  const byTool = new Map<string, string>();
+  eachDeclaredAction(stack, (action, name, objectName) => {
+    if (materialisesAsTool(action)) return;
+    for (const tool of actionToolNames(name, objectName)) byTool.set(tool, name);
+  });
+  return byTool;
 }
 
 /**
@@ -445,7 +473,7 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
 
   const shared = collectToolUniverse(stack);
   const withMcpDoorTools = new Set<string>([...shared, ...MCP_DOOR_TOOL_NAMES]);
-  const unexposedActions = collectUnexposedActionNames(stack);
+  const unexposedActions = collectUnexposedActionTools(stack);
 
   const resolves = (ref: string, universe: ReadonlySet<string>): boolean => {
     if (ref.endsWith('*')) {
@@ -498,10 +526,7 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
       // The distinct, high-frequency case: the action EXISTS but never
       // materialises. "Fictional name" and "real action that isn't exposed"
       // need different fixes, so they get different messages.
-      const unexposed =
-        !isPattern && ref.startsWith('action_') && unexposedActions.has(ref.slice('action_'.length))
-          ? ref.slice('action_'.length)
-          : undefined;
+      const unexposed = isPattern ? undefined : unexposedActions.get(ref);
 
       findings.push({
         severity: 'warning',

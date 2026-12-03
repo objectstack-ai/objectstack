@@ -42,6 +42,7 @@ export * from './model-registry.zod';
 export * from './usage.zod';
 export * from './mcp.zod';
 export * from './face-name';
+export * from './action-tool-name';
 export * from './dataset-tools.zod';
 export * from './ai-context.zod';
 export * from './record-context-tools.zod';
