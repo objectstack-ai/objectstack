@@ -95,7 +95,8 @@ export function findNamespaceObjectNameRefusals(parsed: Record<string, unknown>)
   };
 
   if (parsed.packages !== undefined) {
-    for (const body of resolveArtifactPackageOrder(parsed)) {
+    // [#39282] `os validate` / `os build` judge what is being authored: strict.
+    for (const body of resolveArtifactPackageOrder(parsed, { posture: 'strict' })) {
       const record = asRecord(body);
       if (record) hold(record);
     }

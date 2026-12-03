@@ -166,8 +166,9 @@
  *
  *   judged    by post-stamped's `judgeBody`, the ONE path its own `--comment` takes: the stamp contract with
  *             `{{NOW}}` read by this act, the signature first line, a claim's keyed lines, a record's line,
- *             a record's tier (a record naming `CONTRACT_REVIEW_TIER` folds only with `--tier-evidence PATH`,
- *             the reviewing run's transcript `verify-review-tier.mjs` passes), the decision facets. A refusal
+ *             a record's tier (a record or a decision analysis naming `CONTRACT_REVIEW_TIER` folds only with
+ *             `--tier-evidence PATH`, the reviewing or analysing run's transcript `verify-review-tier.mjs` passes),
+ *             the decision facets. A refusal
  *             is exit 2 with zero writes, its text post-stamped's own, naming this tool.
  *   paced     as every stroke: the dispatch POST behind `write-pace`, every write in it spaced by the executor.
  *   read back after a success run, each part on its own line: `④ labels` and `④ assignees` against the ②
@@ -1325,8 +1326,8 @@ export function parseOptions(argv) {
   if (opts.clearAssignees && (opts.assign.length || opts.unassign.length)) {
     return { ok: false, error: '--clear-assignees cannot be combined with --assign/--unassign' };
   }
-  if (opts.tierEvidence !== null && !opts.commentFile) return { ok: false, error: '--tier-evidence PATH is the transcript behind a `## Contract review` record and travels with --comment-file PATH; alone it judges nothing' };
-  if (opts.tierEvidence === '') return { ok: false, error: '--tier-evidence names no file: pass the reviewing run\'s transcript, --tier-evidence PATH' };
+  if (opts.tierEvidence !== null && !opts.commentFile) return { ok: false, error: '--tier-evidence PATH is the transcript behind a `## Contract review` record or a decision analysis naming CONTRACT_REVIEW_TIER, and travels with --comment-file PATH; alone it judges nothing' };
+  if (opts.tierEvidence === '') return { ok: false, error: '--tier-evidence names no file: pass the reviewing or analysing run\'s transcript, --tier-evidence PATH' };
   // ── `--handoff` owns its plan (header): the label is fixed, the reviewers and the author's assignment are read ──
   if (opts.handoff) {
     if (opts.land) return { ok: false, error: '--handoff leaves a Tier H pull DRAFT for the maintainer\'s merge and --land readies and arms one — the two never share a stroke' };
@@ -1372,8 +1373,8 @@ const USAGE = [
   '  pr_ready then automerge_enable on a pull request. RELAY-ONLY; every part is read back on its own ④ line.',
   '  --land on a pull whose title carries `!` or whose Clause-② line a (narrowing) arm first needs a `success` check run',
   '  named `Dogfood battery (opt-in)` on the head sha (label `needs:dogfood-battery`), and a diff that leaves that lane alone; else exit 2.',
-  '  A `## Contract review` record naming CONTRACT_REVIEW_TIER folds only with --tier-evidence PATH, the reviewing run\'s',
-  '  transcript, passed by verify-review-tier.mjs (post-stamped\'s rule; the path stays local).',
+  '  A `## Contract review` record or a decision analysis naming CONTRACT_REVIEW_TIER folds only with --tier-evidence PATH,',
+  '  the reviewing or analysing run\'s transcript, passed by verify-review-tier.mjs (post-stamped\'s rule; the path stays local).',
   '  --handoff hands a Tier H pull to its approvers in ONE stroke: the request comment, `pm:awaiting-merge`, the',
   '  author-approver assigned, every other uncovered GOVERNED_APPROVERS account requested; read back with H43 and H48.',
   '  Refused (exit 2, zero writes) unless check-governed-merges --pr reads Tier H (or the size limb) and the thread holds',

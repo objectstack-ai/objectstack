@@ -1,5 +1,25 @@
 # @objectstack/hono
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- Updated dependencies [f42afe7]
+- Updated dependencies [440574f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [670bc89]
+- Updated dependencies [0fff9ae]
+- Updated dependencies [270d160]
+- Updated dependencies [3c3a154]
+- Updated dependencies [4a3b532]
+- Updated dependencies [7814822]
+- Updated dependencies [cef9a80]
+- Updated dependencies [93a189f]
+- Updated dependencies [c99c8a5]
+  - @objectstack/runtime@19.0.0-next.4
+  - @objectstack/plugin-hono-server@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

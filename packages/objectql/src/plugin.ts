@@ -40,6 +40,7 @@ import { residualNamespacePackageOf } from './namespace-co-owner-names.js';
 import { equalByValue, objectExtensionContribution } from './engine-registration.js';
 import { StorageNameMapping } from '@objectstack/spec/system';
 import { applyProtection } from '@objectstack/spec/shared';
+import { describeAtRestFinding } from '@objectstack/spec/automation';
 // [#21777] The ONE "is this schema the remote's?" predicate, shared with `ObjectQL.syncSchemas`.
 import { isFederatedObject } from './federated-object.js';
 import { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
@@ -1019,7 +1020,12 @@ export class ObjectQLPlugin implements Plugin {
         const artifact = Array.isArray(registeredArtifact?.packages)
           ? ql.convertPackageBodyForward(registeredArtifact)
           : registeredArtifact;
-        const entries = resolveArtifactPackageEntries(artifact);
+        // [#39282] At rest: an artifact handed here is already published, so an
+        // entry is loaded past an at-rest-tolerated rule, not refused (and the
+        // whole artifact with it). Each finding is said once, at `warn`: the app
+        // loads, and what its owner must rewrite before the next publish is named.
+        const entries = resolveArtifactPackageEntries(artifact, { posture: 'at-rest' });
+        warnAtRestFindings(ctx, entries);
         const ordered = entries.map((entry) => entry.manifest) as any[];
         // [ADR-0130 D4] The stack's RESIDUAL — top-level items no package body
         // declares — as the residual rule answers it, read once: its objects
@@ -1942,8 +1948,10 @@ export class ObjectQLPlugin implements Plugin {
       : metadata;
     let entries: ReturnType<typeof resolveArtifactPackageEntries>;
     try {
+      // [#39282] A reload reads an artifact already published: at rest.
       entries = resolveArtifactPackageEntries(
         Array.isArray(artifact.packages) ? this.ql.convertPackageBodyForward(artifact) : artifact,
+        { posture: 'at-rest' },
       );
     } catch (e: any) {
       ctx.logger.warn('[ObjectQLPlugin] reload could not read the artifact\'s packages — registry entries keep their previous definitions', {
@@ -4972,6 +4980,25 @@ export class ObjectQLPlugin implements Plugin {
     
     if (totalLoaded > 0) {
         ctx.logger.info(`Metadata sync complete: ${totalLoaded} items loaded into ObjectQL registry`);
+    }
+  }
+}
+
+/**
+ * [#39282] Say each at-rest finding of a loaded artifact once, at `warn`, naming
+ * the package: the package loads (a functional fact, not a durability loss —
+ * nothing claimed persisted is missing), and the sentence names the rule, the
+ * node and the edge its owner must rewrite before the next publish refuses it.
+ * The findings stay on the entries for a host that reports them per package.
+ */
+function warnAtRestFindings(ctx: PluginContext, entries: ReturnType<typeof resolveArtifactPackageEntries>): void {
+  for (const entry of entries) {
+    for (const finding of entry.findings ?? []) {
+      ctx.logger.warn(`[ObjectQLPlugin] [artifact_at_rest_finding] ${describeAtRestFinding(finding)}`, {
+        packageId: artifactPackageId(entry.manifest),
+        ruleId: finding.ruleId,
+        path: finding.path.map(String).join('.'),
+      });
     }
   }
 }

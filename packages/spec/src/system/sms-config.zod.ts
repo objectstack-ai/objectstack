@@ -50,7 +50,7 @@ import { strictObject } from '../shared/strict-object';
  * Why the credentials stop at this door at all: the stack definition is what
  * `objectstack build` compiles into the artifact, and artifacts are published.
  * SMS provider settings — the provider and its credentials — live in the `sms`
- * settings namespace (Setup → Settings → SMS Delivery), whose every key
+ * settings namespace (Setup → Notifications → SMS Channel), whose every key
  * accepts its `OS_SMS_*` environment override; every refusal here says so.
  */
 
@@ -62,8 +62,8 @@ import { strictObject } from '../shared/strict-object';
 const STACK_SMS_PROVIDER_SETTINGS_PRESCRIPTION =
   'Not authorable here. The SMS provider and its credentials are chosen by the sms settings namespace, which '
   + 'builds the delivering transport from its own settings, never from a stack definition (and a stack '
-  + 'definition, compiled into the published artifact, carries no credentials). Configure them in Setup → '
-  + 'Settings → SMS Delivery, or through that namespace\'s environment overrides: OS_SMS_PROVIDER plus '
+  + 'definition, compiled into the published artifact, carries no credentials). Configure them in '
+  + 'Setup → Notifications → SMS Channel, or through that namespace\'s environment overrides: OS_SMS_PROVIDER plus '
   + 'OS_SMS_TWILIO_ACCOUNT_SID / OS_SMS_TWILIO_AUTH_TOKEN / OS_SMS_TWILIO_FROM_NUMBER (Twilio) or '
   + 'OS_SMS_ALIYUN_ACCESS_KEY_ID / OS_SMS_ALIYUN_ACCESS_KEY_SECRET / OS_SMS_ALIYUN_SIGN_NAME (Aliyun).';
 
@@ -93,8 +93,8 @@ export const StackSmsConfigSchema = lazySchema(() => strictObject(
     retries: z.number().int().min(0).optional()
       .describe(
         'Retry attempts on transport throw (default 0); applies to whichever transport the sms settings '
-        + 'namespace selects. The provider and its credentials are not authorable here: Setup → Settings → '
-        + 'SMS Delivery, or OS_SMS_PROVIDER and the other OS_SMS_* overrides',
+        + 'namespace selects. The provider and its credentials are not authorable here: '
+        + 'Setup → Notifications → SMS Channel, or OS_SMS_PROVIDER and the other OS_SMS_* overrides',
       ),
   },
 ));

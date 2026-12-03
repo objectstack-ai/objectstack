@@ -20,13 +20,14 @@
 
 import { describe, it, expect } from 'vitest';
 import { ArtifactPackageSchema } from '@objectstack/spec';
-import { resolveArtifactPackageOrder, type ArtifactPackageError } from './artifact-packages';
+import { FLOW_CONCURRENT_PAUSE_RULE_ID, FLOW_SEQUENTIAL_PAUSE_RULE_ID } from '@objectstack/spec/automation';
+import { resolveArtifactPackageEntries, resolveArtifactPackageOrder, type ArtifactPackageError } from './artifact-packages';
 
 const manifest = { id: 'com.example.a', name: 'A', version: '1.0.0', type: 'app' };
 
 function refusalOf(artifact: unknown): ArtifactPackageError | undefined {
   try {
-    resolveArtifactPackageOrder(artifact);
+    resolveArtifactPackageOrder(artifact, { posture: 'strict' });
     return undefined;
   } catch (err) {
     return err as ArtifactPackageError;
@@ -56,7 +57,7 @@ describe('resolveArtifactPackageOrder — `packages: null` is malformed, not abs
     const explicitUndefined = { manifest, packages: undefined };
     for (const artifact of [noKey, explicitUndefined]) {
       expect(refusalOf(artifact)).toBeUndefined();
-      const resolved = resolveArtifactPackageOrder(artifact);
+      const resolved = resolveArtifactPackageOrder(artifact, { posture: 'strict' });
       expect(resolved).toHaveLength(1);
       expect(resolved[0]).toBe(artifact);
     }
@@ -64,10 +65,10 @@ describe('resolveArtifactPackageOrder — `packages: null` is malformed, not abs
 
   it('control: an ARRAY `packages` resolves to its bodies, by reference', () => {
     const body = { ...manifest };
-    const resolved = resolveArtifactPackageOrder({ packages: [{ manifest: body }] });
+    const resolved = resolveArtifactPackageOrder({ packages: [{ manifest: body }] }, { posture: 'strict' });
     expect(resolved).toHaveLength(1);
     expect(resolved[0]).toBe(body);
-    expect(resolveArtifactPackageOrder({ packages: [] })).toEqual([]);
+    expect(resolveArtifactPackageOrder({ packages: [] }, { posture: 'strict' })).toEqual([]);
   });
 });
 
@@ -165,7 +166,93 @@ describe('packages that depend on each other in a cycle are refused with CYCLIC_
   it('control: the same packages without the closing edge resolve in dependency order', () => {
     const resolved = resolveArtifactPackageOrder({
       packages: [pkg('com.example.a', { 'com.example.b': '^1.0.0' }), pkg('com.example.b')],
-    }) as Array<{ id: string }>;
+    }, { posture: 'strict' }) as Array<{ id: string }>;
     expect(resolved.map((body) => body.id)).toEqual(['com.example.b', 'com.example.a']);
   });
 });
+
+/**
+ * [#39282] An entry already published is LOADED past the two durable-pause
+ * rules under the `at-rest` posture, with a finding; the `strict` posture
+ * refuses it as before. The fixture is the shape that dropped HotCRM 7.0.1:
+ * `quote_generation`'s `notify_owner`, two complementary CEL edges to two
+ * `screen` nodes, in the revenue package at `packages[1]`.
+ */
+describe('#39282 — an at-rest read loads an entry past the durable-pause rules, with a finding', () => {
+  const screen = (id: string) => ({ id, type: 'screen', label: id, config: { fields: [{ name: 'note', label: 'Note', type: 'text' }] } });
+  const quoteGeneration = (edges: 'complementary' | 'unconditional') => ({
+    name: 'quote_generation',
+    label: 'Generate Quote',
+    type: 'screen',
+    variables: [{ name: 'skippedCount', type: 'number', isInput: false, isOutput: false, defaultValue: 0 }],
+    nodes: [
+      { id: 'start', type: 'start', label: 'Start' },
+      { id: 'notify_owner', type: 'notify', label: 'Notify owner', config: { title: 'Quote ready', recipients: 'owner_user' } },
+      screen('result'),
+      screen('result_partial'),
+    ],
+    edges: [
+      { id: 'e1', source: 'start', target: 'notify_owner' },
+      { id: 'e6', source: 'notify_owner', target: 'result', ...(edges === 'complementary' ? { condition: 'skippedCount == 0' } : {}) },
+      { id: 'e16', source: 'notify_owner', target: 'result_partial', ...(edges === 'complementary' ? { condition: '!(skippedCount == 0)' } : {}) },
+    ],
+  });
+  const artifact = (flow: unknown) => ({
+    packages: [
+      { manifest: { id: 'app.hotcrm.core', name: 'Core', version: '7.0.1', type: 'app' } },
+      { manifest: { id: 'app.hotcrm.revenue', name: 'Revenue', version: '7.0.1', type: 'app', flows: [flow] } },
+      { manifest: { id: 'app.hotcrm.service', name: 'Service', version: '7.0.1', type: 'app', dependencies: { 'app.hotcrm.revenue': '^7' } } },
+    ],
+  });
+
+  it.each([
+    ['sequential', 'complementary', FLOW_SEQUENTIAL_PAUSE_RULE_ID, 'manifest.flows.0.edges.1'],
+    ['concurrent', 'unconditional', FLOW_CONCURRENT_PAUSE_RULE_ID, 'manifest.flows.0.edges.2'],
+  ] as const)('%s rule: at rest every package loads, the finding rides on packages[1] only', (_label, edges, ruleId, path) => {
+    const input = artifact(quoteGeneration(edges));
+    const entries = resolveArtifactPackageEntries(input, { posture: 'at-rest' });
+    expect(entries.map((e) => (e.manifest as { id: string }).id)).toEqual(['app.hotcrm.core', 'app.hotcrm.revenue', 'app.hotcrm.service']);
+    // The ORIGINAL bodies, by reference, as on every read.
+    expect(entries[1].manifest).toBe(input.packages[1].manifest);
+    expect(entries[0].findings).toBeUndefined();
+    expect(entries[2].findings).toBeUndefined();
+    expect(entries[1].findings).toHaveLength(1);
+    expect(entries[1].findings![0].ruleId).toBe(ruleId);
+    expect(entries[1].findings![0].path.join('.')).toBe(path);
+    expect(entries[1].findings![0].message).toContain('`notify_owner`');
+    // The bodies-only projection loads the same three.
+    expect(resolveArtifactPackageOrder(input, { posture: 'at-rest' })).toHaveLength(3);
+  });
+
+  it.each([
+    ['sequential', 'complementary'],
+    ['concurrent', 'unconditional'],
+  ] as const)('%s rule: strict still refuses the artifact with INVALID_ARTIFACT_PACKAGE_ENTRY / 422 at packages[1]', (_label, edges) => {
+    const refused = refusalOf(artifact(quoteGeneration(edges)));
+    expect(refused?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refused?.status).toBe(422);
+    expect(refused?.message).toContain('`packages[1]`');
+    expect(refused?.message).toContain('parks the run');
+  });
+
+  it.each([
+    ['an unknown key on the flow', { bogus: 1 }],
+    ['a wrong type on the flow (`label` a number)', { label: 42 }],
+  ])('a structural error is still refused at rest: %s', (_label, extra) => {
+    let refused: ArtifactPackageError | undefined;
+    try {
+      resolveArtifactPackageEntries(artifact({ ...quoteGeneration('complementary'), ...extra }), { posture: 'at-rest' });
+    } catch (err) {
+      refused = err as ArtifactPackageError;
+    }
+    expect(refused?.code).toBe('INVALID_ARTIFACT_PACKAGE_ENTRY');
+    expect(refused?.status).toBe(422);
+    expect(refused?.message).toContain('`packages[1]`');
+  });
+
+  it('an entry with no hit carries no `findings` key at rest (absent, never an empty array)', () => {
+    const [entry] = resolveArtifactPackageEntries({ packages: [{ manifest }] }, { posture: 'at-rest' });
+    expect('findings' in entry).toBe(false);
+  });
+});
+

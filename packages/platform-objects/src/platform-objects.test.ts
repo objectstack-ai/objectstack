@@ -867,7 +867,9 @@ describe('feature-gate lowering matrix (#2874)', () => {
     ['SysUser', SysUser, 'ban_user', `${STANDING} && has(record.banned) && record.banned != true`],
     ['SysUser', SysUser, 'unban_user', `${STANDING} && has(record.banned) && record.banned == true`],
     ['SysUser', SysUser, 'unlock_user', `${STANDING} && ((has(record.locked_until) && record.locked_until != null) || (has(record.two_factor_enabled) && record.two_factor_enabled == true))`],
-    ['SysUser', SysUser, 'set_user_password', `${STANDING} && ${MANAGED}`],
+    // …and Set Password is not offered on a row SSO-only mode refuses (#34225;
+    // truth table in `identity/sso-only-set-password-visibility.test.ts`).
+    ['SysUser', SysUser, 'set_user_password', `${STANDING} && ${MANAGED} && !(has(features.ssoEnforced) && features.ssoEnforced == true && has(record.source) && record.source == 'idp_provisioned' && !(has(record.id) && record.id == current_user.id))`],
     ['SysUser', SysUser, 'impersonate_user', `(${STANDING}) && features.admin == true`],
     ['SysUser', SysUser, 'enable_two_factor', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled != true) && features.twoFactor == true'],
     ['SysUser', SysUser, 'disable_two_factor', '(has(record.id) && record.id == ctx.user.id && has(record.two_factor_enabled) && record.two_factor_enabled == true) && features.twoFactor == true'],
