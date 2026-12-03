@@ -65,6 +65,9 @@ import {
   Skeleton,
 } from '../index';
 import { BreadcrumbSeparator } from '../ui/breadcrumb';
+import { ComponentRegistry } from '@object-ui/core';
+// Module scope: this import IS the `progress` renderer's registration.
+import '../renderers/feedback/progress';
 
 // ─── Alert Snapshots ────────────────────────────────────────────────────
 
@@ -238,6 +241,35 @@ describe('Progress snapshots', () => {
   it('renders progress at 100%', () => {
     const { container } = render(<Progress value={100} />);
     expect(container.firstChild).toMatchSnapshot();
+  });
+});
+
+// ─── Progress states its value to assistive technology ─────────────────
+//
+// The synced Shadcn primitive paints `value` but never hands it to the Radix
+// root, which then reads every bar as indeterminate with no `aria-valuenow`.
+// The package's public `Progress` (and the `progress` renderer) must not.
+
+describe('Progress announces its value', () => {
+  it('a determinate bar states its value on the progressbar root', () => {
+    const { getByRole } = render(<Progress value={50} aria-label="Upload" />);
+    const bar = getByRole('progressbar', { name: 'Upload' });
+    expect(bar).toHaveAttribute('data-state', 'loading');
+    expect(bar).toHaveAttribute('aria-valuenow', '50');
+    expect(bar).toHaveAttribute('aria-valuetext', '50%');
+  });
+
+  it('an absent value stays indeterminate and states none', () => {
+    const { getByRole } = render(<Progress value={undefined} aria-label="Upload" />);
+    const bar = getByRole('progressbar', { name: 'Upload' });
+    expect(bar).toHaveAttribute('data-state', 'indeterminate');
+    expect(bar).not.toHaveAttribute('aria-valuenow');
+  });
+
+  it('the registered `progress` renderer states its value too', () => {
+    const Renderer = ComponentRegistry.get('progress')!;
+    const { getByRole } = render(<Renderer schema={{ type: 'progress', value: 50 }} />);
+    expect(getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
   });
 });
 
