@@ -56,13 +56,21 @@
 
 import * as React from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowUp, Sparkles } from 'lucide-react';
+import { ArrowUp, Paperclip, Sparkles } from 'lucide-react';
 import { useAuth } from '@object-ui/auth';
-import { Badge, Button, Empty, EmptyDescription, EmptyTitle, Textarea } from '@object-ui/components';
+import { Badge, Button, Empty, EmptyDescription, EmptyTitle } from '@object-ui/components';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveNavItemLabel } from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
 import { resolveAgentParam, useAgents } from '@object-ui/plugin-chatbot/core';
+import {
+  AIElements,
+  AttachmentRefusedNotice,
+  CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+  CHAT_COMPOSER_MAX_FILE_SIZE,
+  promptMessageFiles,
+  useAttachmentRefusalNotice,
+} from '@object-ui/plugin-chatbot';
 import { AiUnavailable } from './AiUnavailable.js';
 import { resolveApiBase } from './resolveApiBase.js';
 import {
@@ -349,6 +357,9 @@ export function AppAskPage() {
               suggestions={copy.suggestions}
               scopeLabel={t('console.ai.askPage.scopeBadge', { defaultValue: 'Answers prefer this app' })}
               sendLabel={t('console.ai.submit', { defaultValue: 'Submit' })}
+              attachLabel={t('chatbot.composer.addAttachment', { defaultValue: 'Add attachment' })}
+              uploadLabel={t('console.ai.uploadFiles', { defaultValue: 'Upload files' })}
+              removeAttachmentLabel={t('detail.removeAttachment', { defaultValue: 'Remove attachment' })}
               onAsk={ask}
               recent={
                 packageId && userId ? (
@@ -424,20 +435,59 @@ interface AskHomeProps {
   suggestions: string[];
   scopeLabel: string;
   sendLabel: string;
-  onAsk: (text: string) => void;
+  attachLabel: string;
+  uploadLabel: string;
+  removeAttachmentLabel: string;
+  /** Sends the first question, with the files attached to it. */
+  onAsk: (text: string, files?: File[]) => void;
   /** The recent-conversations section, drawn below the suggestions. */
   recent?: React.ReactNode;
 }
 
+const {
+  PromptInput,
+  PromptInputAttachment,
+  PromptInputAttachments,
+  PromptInputBody,
+  PromptInputButton,
+  PromptInputFooter,
+  PromptInputTextarea,
+  PromptInputTools,
+  usePromptInputAttachments,
+} = AIElements;
+
 /**
  * The home state: the shared empty conversation, large, with this page's
  * question box in its composer slot. The entry's suggestions send.
+ *
+ * objectstack#39239 — the box is the conversation composer's own
+ * `PromptInput`: it takes the files the composer takes (its accept list and
+ * size limit), by paste, drop or the attach button, shows them before the
+ * send with a way to remove each, and names a file it refuses in the
+ * composer's words. The files go with the first question, a suggestion's
+ * included.
  */
-function AskHome({ heading, subtitle, placeholder, suggestions, scopeLabel, sendLabel, onAsk, recent }: AskHomeProps) {
+function AskHome({
+  heading,
+  subtitle,
+  placeholder,
+  suggestions,
+  scopeLabel,
+  sendLabel,
+  attachLabel,
+  uploadLabel,
+  removeAttachmentLabel,
+  onAsk,
+  recent,
+}: AskHomeProps) {
   const [text, setText] = React.useState('');
-  const submit = () => {
-    if (text.trim()) onAsk(text);
-  };
+  // The files attached right now, for a suggestion's send: the suggestions sit
+  // outside the box, and the attachments live inside it.
+  const attachedRef = React.useRef<File[]>([]);
+  const refusals = useAttachmentRefusalNotice({
+    acceptedFileTypes: CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+    maxFileSize: CHAT_COMPOSER_MAX_FILE_SIZE,
+  });
   const homeSuggestions = React.useMemo(() => appHomeSuggestions(suggestions), [suggestions]);
   return (
     <div className="flex flex-1 flex-col items-center overflow-y-auto" data-testid="app-ask-home">
@@ -446,49 +496,98 @@ function AskHome({ heading, subtitle, placeholder, suggestions, scopeLabel, send
         heading={heading}
         subtitle={subtitle}
         suggestions={homeSuggestions}
-        onSuggestion={(suggestion) => onAsk(suggestion.text)}
+        onSuggestion={(suggestion) => onAsk(suggestion.text, attachedRef.current)}
         recent={recent}
         composer={
-          <form
-            className="w-full rounded-2xl border bg-background p-3 shadow-sm focus-within:ring-2 focus-within:ring-ring"
-            onSubmit={(event) => {
-              event.preventDefault();
-              submit();
-            }}
-          >
-            <Textarea
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                submit();
+          <div className="w-full">
+            {refusals.notice ? <AttachmentRefusedNotice text={refusals.notice} onClose={refusals.dismiss} /> : null}
+            <PromptInput
+              accept={CHAT_COMPOSER_ACCEPTED_FILE_TYPES}
+              maxFileSize={CHAT_COMPOSER_MAX_FILE_SIZE}
+              fileInputLabel={uploadLabel}
+              onError={refusals.report}
+              onSubmit={(message) => {
+                const files = promptMessageFiles(message);
+                if (!message.text.trim() && files.length === 0) return;
+                refusals.dismiss();
+                onAsk(message.text, files);
               }}
-              placeholder={placeholder}
-              aria-label={placeholder}
-              rows={3}
-              className="min-h-24 resize-none border-0 bg-transparent p-1 text-base shadow-none focus-visible:ring-0"
-              data-testid="app-ask-input"
-            />
-            <div className="mt-2 flex items-center justify-between gap-2">
-              <Badge variant="secondary" className="font-normal" data-testid="app-ask-scope">
-                {scopeLabel}
-              </Badge>
-              <Button
-                type="submit"
-                size="icon"
-                className="h-9 w-9 rounded-full"
-                disabled={!text.trim()}
-                aria-label={sendLabel}
-                data-testid="app-ask-send"
-              >
-                <ArrowUp className="h-4 w-4" />
-              </Button>
-            </div>
-          </form>
+              className="w-full [&>[data-slot=input-group]]:rounded-2xl [&>[data-slot=input-group]]:bg-background [&>[data-slot=input-group]]:p-2 [&>[data-slot=input-group]]:shadow-sm"
+            >
+              <PromptInputBody>
+                <PromptInputAttachments className="px-1 pt-1 pb-0">
+                  {(attachment) => <PromptInputAttachment data={attachment} removeLabel={removeAttachmentLabel} />}
+                </PromptInputAttachments>
+              </PromptInputBody>
+              <PromptInputTextarea
+                value={text}
+                onChange={(event) => setText(event.currentTarget.value)}
+                placeholder={placeholder}
+                aria-label={placeholder}
+                rows={3}
+                className="min-h-24 text-base"
+                data-testid="app-ask-input"
+              />
+              <PromptInputFooter>
+                <PromptInputTools className="min-w-0">
+                  <AskHomeAttach label={attachLabel} />
+                  <Badge variant="secondary" className="font-normal" data-testid="app-ask-scope">
+                    {scopeLabel}
+                  </Badge>
+                </PromptInputTools>
+                <AskHomeSend label={sendLabel} hasText={text.trim() !== ''} attachedRef={attachedRef} />
+              </PromptInputFooter>
+            </PromptInput>
+          </div>
         }
       />
     </div>
+  );
+}
+
+/** The box's attach button: opens the file picker, as the composer's menu item does. */
+function AskHomeAttach({ label }: { label: string }) {
+  const attachments = usePromptInputAttachments();
+  return (
+    <PromptInputButton
+      aria-label={label}
+      title={label}
+      onClick={() => attachments.openFileDialog()}
+      data-testid="app-ask-add-attachment"
+    >
+      <Paperclip className="size-4" />
+    </PromptInputButton>
+  );
+}
+
+/**
+ * The send button, live once there is a question or a file; it also keeps the
+ * page's copy of the attached files current for a suggestion's send.
+ */
+function AskHomeSend({
+  label,
+  hasText,
+  attachedRef,
+}: {
+  label: string;
+  hasText: boolean;
+  attachedRef: React.MutableRefObject<File[]>;
+}) {
+  const { files } = usePromptInputAttachments();
+  React.useLayoutEffect(() => {
+    attachedRef.current = files.flatMap((item) => (item.file ? [item.file] : []));
+  });
+  return (
+    <Button
+      type="submit"
+      size="icon"
+      className="h-9 w-9 rounded-full"
+      disabled={!hasText && files.length === 0}
+      aria-label={label}
+      data-testid="app-ask-send"
+    >
+      <ArrowUp className="h-4 w-4" />
+    </Button>
   );
 }
 
