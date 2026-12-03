@@ -42,7 +42,6 @@ export * from './model-registry.zod';
 export * from './usage.zod';
 export * from './mcp.zod';
 export * from './face-name';
-export * from './action-tool-name';
 export * from './dataset-tools.zod';
 export * from './ai-context.zod';
 export * from './record-context-tools.zod';
@@ -55,6 +54,7 @@ export * from './solution-blueprint.zod';
 export * from './ask-question.zod';
 export * from './draft-review.zod';
 export * from './turn-end.zod';
+export * from './action-tool-name';
 
 // [#12414] entry-nameability: these factories' return types expand to mention
 // `/data`'s `FilterCondition` — public on its own subpath but not nameable
