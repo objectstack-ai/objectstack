@@ -35,6 +35,8 @@ import {
   // See `runtimeMessages` below for why this host calls it exactly once.
   toRuntimeMessages,
   type ChatFilePart,
+  type ChatLocalAttachment,
+  type ChatTurnExtras,
   // The plugin's RUNTIME chat-message contract under a local name; see the
   // import in `./aiChatHydration.ts` for why it is not the authoring type.
   type ChatbotEnhancedMessage as ChatMessage,
@@ -68,7 +70,12 @@ import { appOfObject } from './appOfObject.js';
 import { RECORD_SECTION_OPENED_STATE } from '../../urlParams.js';
 import { recordWriteFormTarget } from '../../utils/recordFormAiDraft.js';
 import { useUpload } from '@object-ui/fields';
-import { isSpreadsheetAttachment, uploadChatAttachments, chatAttachmentNotes } from './chatAttachments.js';
+import {
+  isSpreadsheetAttachment,
+  uploadChatAttachments,
+  chatAttachmentNotes,
+  unsentChatAttachments,
+} from './chatAttachments.js';
 import { listLinkTarget, recordOpenTarget, nextSectionOpening } from './aiChatLinks.js';
 import { documentHref } from '../../views/documentHref.js';
 import { useDraftReviewPublish } from './draftReviewPublish.js';
@@ -531,12 +538,16 @@ export function ChatPane({
   const [preparingTurn, setPreparingTurn] = useState(false);
   const preparingCountRef = useRef(0);
   const sendChainRef = useRef<Promise<void>>(Promise.resolve());
-  /** The turn's text and file parts, once its attachments are read. Never rejects. */
+  /**
+   * The turn's words, file parts and extras, once its attachments are read.
+   * Never rejects. objectstack#39249 — what the agent alone needs (the sheet
+   * brief, the not-sent lines) is the model note, never the bubble's text.
+   */
   const prepareTurn = useCallback(
     async (
       content: string,
       files: File[],
-    ): Promise<{ text: string; parts?: readonly ChatFilePart[]; sentText: string }> => {
+    ): Promise<{ text: string; parts?: readonly ChatFilePart[]; extras?: ChatTurnExtras; sentText: string }> => {
       const sheets = files.filter(isSpreadsheetAttachment);
       const nonSheets = files.filter((f) => !isSpreadsheetAttachment(f));
       // objectstack#34461 — the notes follow the conversation's language, as
@@ -549,7 +560,8 @@ export function ChatPane({
         : isConversationZh(thread.runtimeMessages) || isConversationZh(thread.initialMessages);
       const note = (key: AttachmentNoteKey, vars: Readonly<Record<string, string>>) =>
         resolveAttachmentNoteText(zh, key, vars);
-      let merged = content;
+      let brief = '';
+      const local: ChatLocalAttachment[] = [];
       if (sheets.length > 0) {
         const cap = (s: string) => (s.length > 40 ? `${s.slice(0, 40)}…` : s);
         const line = (r: string[]) =>
@@ -560,7 +572,7 @@ export function ChatPane({
             const rows = await parseSpreadsheetFile(f);
             const headers = rows[0] ?? [];
             const samples = rows.slice(1, 4);
-            merged += [
+            brief += [
               `\n\n${note('sheetBrief', {
                 name: f.name,
                 rows: String(Math.max(0, rows.length - 1)),
@@ -569,21 +581,26 @@ export function ChatPane({
               note('sheetHeaders', { cells: line(headers) }),
               ...samples.map((r, i) => note('sheetSample', { n: String(i + 1), cells: line(r) })),
             ].join('\n');
+            local.push({ name: f.name, state: 'read_in_page' });
           } catch (err) {
-            merged += `\n\n${note('sheetParseFailed', {
+            local.push({ name: f.name, state: 'not_read' });
+            brief += `\n\n${note('sheetParseFailed', {
               name: f.name,
               reason: err instanceof Error ? err.message : 'unknown',
             })}`;
           }
         }
-        if (sheets.length > 2) merged += `\n\n${note('sheetsNotRead', { count: String(sheets.length - 2) })}`;
+        if (sheets.length > 2) brief += `\n\n${note('sheetsNotRead', { count: String(sheets.length - 2) })}`;
+        for (const f of sheets.slice(2)) local.push({ name: f.name, state: 'not_read' });
       }
       // What `onSent` is told: the sheet brief is part of it, the file notes
       // are not (as before objectstack#34462).
-      const sentText = merged;
-      if (nonSheets.length === 0) return { text: merged, sentText };
+      const sentText = content + brief;
+      if (nonSheets.length === 0) return { text: content, extras: { modelNote: brief, localAttachments: local }, sentText };
       const outcome = await uploadChatAttachments(nonSheets, upload, window.location.href);
-      return { text: merged + chatAttachmentNotes(outcome, zh), parts: outcome.parts, sentText };
+      const modelNote = brief + chatAttachmentNotes(outcome, zh);
+      const localAttachments = [...local, ...unsentChatAttachments(outcome)];
+      return { text: content, parts: outcome.parts, extras: { modelNote, localAttachments }, sentText };
     },
     [upload],
   );
@@ -607,11 +624,10 @@ export function ChatPane({
           : Promise.resolve({ text: content, parts: undefined, sentText: content });
       const ahead = sendChainRef.current;
       const turn = (async () => {
-        const { text, parts, sentText } = await prepared;
+        const { text, parts, extras, sentText } = await prepared;
         await ahead;
         resetSuppression();
-        if (parts && parts.length > 0) sendMessage(text, undefined, parts);
-        else sendMessage(text);
+        sendMessage(text, undefined, parts, extras);
         onSent(sentText);
       })()
         .catch(() => undefined)

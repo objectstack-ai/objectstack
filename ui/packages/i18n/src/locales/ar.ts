@@ -4988,6 +4988,11 @@ const ar = {
       fileTooLarge: "الملف أكبر من أن يُرفق (الحد {{limit}}): {{files}}",
       addAttachment: "إضافة مرفق",
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "لم يُرسل، فشل الرفع: {{files}}",
+      notRead: "لم تتم قراءته: {{files}}",
+    },
     answer: {
       showFull: 'عرض الإجابة كاملة',
       collapse: 'طي',

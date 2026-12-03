@@ -15,6 +15,7 @@ import { emitAiUsageRefresh } from './aiUsageEvents';
 import { assignTurnIds, storedAnswerParts, uiMessagesToChatMessages } from './mapMessages';
 import { resumeAddressesLastAnswer, resumeTurnRequest } from './resumeTurn';
 import { toRuntimeRole, toRuntimeTimestamp } from './chatMessageAdapter';
+import { userTurnParts, type ChatFilePart, type ChatTurnExtras } from './chat/userTurn';
 import type { SeamChatMessage, SeamToolInvocation } from './chatMessageAdapter';
 
 /**
@@ -302,34 +303,9 @@ export interface UseObjectChatOptions {
   onSend?: (content: string, messages: ObjectChatMessage[]) => void;
 }
 
-/** A JSON value a {@link ChatFilePart}'s `providerMetadata` may hold. */
-export type ChatFileJsonValue =
-  | null
-  | string
-  | number
-  | boolean
-  | ChatFileJsonValue[]
-  | { [key: string]: ChatFileJsonValue };
-
-/**
- * A file the user turn carries, already stored where the server can read it:
- * the AI SDK's own `file` UI part, declared here structurally so this package
- * does not republish the pinned SDK type. The send passes it to the SDK as is,
- * so it reaches the chat route inside the user message's `parts`, before the
- * text part, with every field below intact.
- *
- * `url` names the stored file — never an inline data URL, which would put the
- * bytes into the request body and into the stored conversation.
- * `providerMetadata` carries what the host's agent needs to find the file again
- * (the console puts its `sys_file` id under `objectstack.fileId`).
- */
-export interface ChatFilePart {
-  type: 'file';
-  mediaType: string;
-  filename?: string;
-  url: string;
-  providerMetadata?: Record<string, Record<string, ChatFileJsonValue>>;
-}
+// `ChatFilePart` and the rest of what a user turn carries live in
+// `./chat/userTurn` (objectstack#39249); re-exported here unchanged.
+export type { ChatFileJsonValue, ChatFilePart } from './chat/userTurn';
 
 /**
  * Return type of useObjectChat.
@@ -351,8 +327,19 @@ export interface UseObjectChatReturn {
    * so a host uploads it first and passes the result as `fileParts`, which the
    * API mode sends as the turn's file parts. The local (demo) mode has no
    * server and sends neither.
+   *
+   * `extras` (objectstack#39249) is what the host adds to the turn besides
+   * the person's words: a model note the agent is sent and the bubble never
+   * draws, and the attachments that are not file parts (see
+   * `./chat/userTurn`). A turn with no words still sends when it carries a
+   * file part or a model note. The local mode sends neither.
    */
-  sendMessage: (content: string, files?: File[], fileParts?: readonly ChatFilePart[]) => void;
+  sendMessage: (
+    content: string,
+    files?: File[],
+    fileParts?: readonly ChatFilePart[],
+    extras?: ChatTurnExtras,
+  ) => void;
   /** Stop the current streaming response */
   stop: () => void;
   /** Reload / retry the last assistant message */
@@ -1085,19 +1072,17 @@ export function useObjectChat(options: UseObjectChatOptions = {}): UseObjectChat
   }));
 
   const sendMessage = useCallback(
-    (content: string, _files?: File[], fileParts?: readonly ChatFilePart[]) => {
+    (content: string, _files?: File[], fileParts?: readonly ChatFilePart[], extras?: ChatTurnExtras) => {
       const trimmed = content.trim();
-      if (!trimmed) return;
+      // objectstack#39249 — the person's words, the files and the model note
+      // are separate parts, so the bubble draws only the words and the files.
+      const parts = userTurnParts(trimmed, fileParts, extras);
+      if (!parts.some((part) => part.type === 'text' || part.type === 'file')) return;
       const nextMessages: ObjectChatMessage[] = [
         ...apiMessages,
         { id: generateUniqueId('msg'), role: 'user', content: trimmed },
       ];
-      // Copied, not cast: the SDK's own `files` type checks each part here.
-      aiSendMessage(
-        fileParts && fileParts.length > 0
-          ? { text: trimmed, files: fileParts.map((part) => ({ ...part })) }
-          : { text: trimmed },
-      );
+      aiSendMessage({ parts });
       setApiInput('');
       onSend?.(trimmed, nextMessages);
     },

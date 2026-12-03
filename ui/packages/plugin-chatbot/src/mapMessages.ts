@@ -33,6 +33,7 @@ import {
 } from '@objectstack/spec/ai';
 import type { ChatbotEnhancedMessage as ChatMessage, ChatbotEnhancedToolInvocation as ChatToolInvocation, ChatSource } from './ChatbotEnhanced';
 import { chartsFromParts, detectPendingApproval, extractCharts, parseResultEnvelope, type AnyPart } from './toolResultParsers';
+import { extractFileAttachments, extractLocalAttachments, isModelNotePart } from './chat/userTurn';
 
 // The parsers the eager `/core` entry shares live in `./toolResultParsers`, so
 // this module (and the spec schema it parses with) loads only with the chat.
@@ -88,8 +89,10 @@ function isToolState(state: string | undefined): state is NonNullable<ChatToolIn
 
 function extractText(msg: AnyUIMessage, parts: AnyPart[]): string {
   if (typeof msg.content === 'string') return msg.content;
+  // objectstack#39249 — a model note is text the agent is sent and the
+  // person did not write: it is not the message's content.
   return parts
-    .filter((p) => p.type === 'text')
+    .filter((p) => p.type === 'text' && !isModelNotePart(p))
     .map((p) => p.text ?? '')
     .join('');
 }
@@ -325,6 +328,8 @@ export function storedAnswerData(parts: readonly AnyPart[]): {
   const charts = chartsFromParts(parts);
   const recordCitations = extractRecordCitations(parts);
   const turnEnd = extractTurnEnd(parts);
+  const attachments = extractFileAttachments(parts);
+  const localAttachments = extractLocalAttachments(parts);
   return {
     ...(charts ? { charts } : {}),
     ...(recordCitations ? { recordCitations } : {}),
@@ -617,6 +622,8 @@ export function uiMessageToChatMessage(
   const recordCitations = extractRecordCitations(parts);
   const draftReview = extractDraftReview(parts);
   const turnEnd = extractTurnEnd(parts);
+  const attachments = extractFileAttachments(parts);
+  const localAttachments = extractLocalAttachments(parts);
   return {
     id: (msg.id ?? `msg-${Math.random().toString(36).slice(2, 8)}`) as string,
     role: (msg.role ?? 'assistant') as ChatMessage['role'],
@@ -631,6 +638,9 @@ export function uiMessageToChatMessage(
     ...(draftReview ? { draftReview } : {}),
     // Why the turn ended, and whether Continue is offered under it.
     ...(turnEnd ? { turnEnd } : {}),
+    // objectstack#39249 — the files a user turn carries, drawn in its bubble.
+    ...(attachments.length > 0 ? { attachments } : {}),
+    ...(localAttachments.length > 0 ? { localAttachments } : {}),
     streaming: opts.streaming,
   };
 }

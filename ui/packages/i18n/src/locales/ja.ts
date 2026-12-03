@@ -4616,6 +4616,11 @@ const ja = {
       fileTooLarge: "ファイルが大きすぎるため添付できません（上限 {{limit}}）：{{files}}",
       addAttachment: "添付ファイルを追加",
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "アップロードに失敗したため送信されていません：{{files}}",
+      notRead: "読み取れませんでした：{{files}}",
+    },
     answer: {
       showFull: '全文を表示',
       collapse: '折りたたむ',

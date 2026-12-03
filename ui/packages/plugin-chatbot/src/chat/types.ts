@@ -15,6 +15,7 @@ import * as React from 'react';
 import type { OpenListLink } from '../recordLink';
 import type { RecordWrite, SampleDataCleanup, PackageRemoval } from '../mapMessages';
 import type { DraftReviewPublishResult } from './DraftReviewCard';
+import type { ChatLocalAttachment, ChatMessageAttachment } from './userTurn';
 import type {
   DatasetProvenance,
   DraftReviewItemParsed,
@@ -90,6 +91,19 @@ export interface ChatbotEnhancedMessage {
    * carried none. Absent or `null` ⇒ the answer cannot be rated.
    */
   turnId?: string | null;
+  /**
+   * The stored files a user turn carries, lifted from its `file` parts
+   * (objectstack#39249): the bubble draws an image as a thumbnail and any
+   * other file as a chip, each opening the stored file.
+   */
+  attachments?: ChatMessageAttachment[];
+  /**
+   * The user turn's attachments that are not file parts, lifted from its
+   * `data-local-attachments` part (objectstack#39249): a spreadsheet read in
+   * the page, and each file that was not sent, with why. Drawn as chips, a
+   * file not sent with a sentence in the console's language.
+   */
+  localAttachments?: ChatLocalAttachment[];
 }
 
 /**

@@ -4811,6 +4811,11 @@ const ru = {
       fileTooLarge: "Слишком большой файл для вложения (лимит {{limit}}): {{files}}",
       addAttachment: "Добавить вложение",
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "Не отправлено, загрузка не удалась: {{files}}",
+      notRead: "Не прочитано: {{files}}",
+    },
     answer: {
       showFull: 'Показать ответ полностью',
       collapse: 'Свернуть',

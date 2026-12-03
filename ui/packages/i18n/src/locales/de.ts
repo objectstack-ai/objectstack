@@ -4614,6 +4614,11 @@ const de = {
       fileTooLarge: "Zu groß zum Anhängen (Limit {{limit}}): {{files}}",
       addAttachment: "Anhang hinzufügen",
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "Nicht gesendet, der Upload ist fehlgeschlagen: {{files}}",
+      notRead: "Nicht gelesen: {{files}}",
+    },
     answer: {
       showFull: 'Ganze Antwort anzeigen',
       collapse: 'Einklappen',

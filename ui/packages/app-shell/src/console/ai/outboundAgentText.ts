@@ -17,9 +17,11 @@ function interpolate(template: string, vars?: Readonly<Record<string, string>>):
 }
 
 // objectstack#34461 — the notes the console adds to a user turn about its
-// attachments: the spreadsheet brief and the sent / not-read lines for other
-// files. No pack defines them (a pack key is published surface, and no reader
-// of a pack needs these), so their one source is this table.
+// attachments: the spreadsheet brief and the not-read lines for other files
+// (objectstack#39249: they ride the turn as its model note, never in the
+// user's bubble, and a file that was sent is named by the server instead).
+// No pack defines them (a pack key is published surface, and no reader of a
+// pack needs these), so their one source is this table.
 
 /** The attachment notes a user turn can carry. */
 export type AttachmentNoteKey =
@@ -28,7 +30,6 @@ export type AttachmentNoteKey =
   | 'sheetSample'
   | 'sheetParseFailed'
   | 'sheetsNotRead'
-  | 'filesSent'
   | 'filesTooLarge'
   | 'filesUnsupported'
   | 'filesUploadFailed';
@@ -53,10 +54,6 @@ const ATTACHMENT_NOTE_TEXT: Record<AttachmentNoteKey, Record<'zh' | 'en', string
   sheetsNotRead: {
     zh: '(另有 {{count}} 个表格附件未读取 — 一次最多读取 2 个。)',
     en: '(Spreadsheet attachments not read: {{count}} more — at most 2 are read per message.)',
-  },
-  filesSent: {
-    zh: '(用户附上了 {{count}} 个文件:{{names}} — 已作为文件随本条消息发送。)',
-    en: '(Files the user attached ({{count}}): {{names}} — sent as files with this message.)',
   },
   filesTooLarge: {
     zh: '(以下附件超过 10 MB 上限,未上传,内容未读取:{{names}}。)',

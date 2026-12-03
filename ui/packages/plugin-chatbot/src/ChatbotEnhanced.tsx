@@ -83,6 +83,7 @@ import type {
   ChatbotEnhancedProps,
 } from './chat/types';
 import { ModelPicker } from './chat/ModelPicker';
+import { UserAttachments } from './chat/userAttachments';
 import { AssistantThinkingMessage, MessageAvatar, ThinkingDots } from './chat/liveness';
 import {
   shouldRenderDetailedTool,
@@ -1000,6 +1001,16 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       {!isUser && detailedTools.length > 0
                         ? detailedTools.map((tool) => renderToolDetail(tool, toolDetailCtx))
                         : null}
+                      {/* objectstack#39249 — the files the user sent, and the
+                          ones that were not sent with why; never the words
+                          the agent was given about them. */}
+                      {isUser ? (
+                        <UserAttachments
+                          attachments={message.attachments}
+                          localAttachments={message.localAttachments}
+                          maxFileSize={maxFileSize}
+                        />
+                      ) : null}
                       {isUser ? (
                         message.content ? (
                           <div className="whitespace-pre-wrap break-words">

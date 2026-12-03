@@ -4868,6 +4868,11 @@ const zh = {
       fileTooLarge: '文件过大，无法添加（上限 {{limit}}）：{{files}}',
       addAttachment: '添加附件',
     },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: '上传失败，未发送：{{files}}',
+      notRead: '未读取：{{files}}',
+    },
     answer: {
       showFull: '展开全文',
       collapse: '收起',
