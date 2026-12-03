@@ -174,9 +174,10 @@ the same 102 among those changesets at `6eb23c87`.
 - On an object with `sharingModel: 'public_read_write'` and an owner field, a
   delete follows the record's owner, as on a private object: the owner, a
   manager above the owner, or a Modify All holder deletes it, and who created
-  it no longer decides. A creator who no longer owns a record, a member with
-  a custom role string, and an organization admin without Modify All lose
-  deletes they had; grant Modify All on the object where admins should still
+  it no longer decides. A creator who no longer owns a record, a member whose
+  organization membership is not one of the built-in kinds, a session with no
+  organization, and an organization admin without Modify All lose deletes
+  they had; grant Modify All on the object where admins should still
   clean up others' records. Edit is unchanged.
   [#39216](https://github.com/objectstack-ai/objectstack/pull/39216) — `next.4`
 
