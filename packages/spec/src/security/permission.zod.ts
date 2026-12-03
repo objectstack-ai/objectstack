@@ -763,7 +763,8 @@ const ObjectPermissionBaseSchema = lazySchema(() => strictObject(
    * `viewAllRecords` / `modifyAllRecords` cast no field vote (step 3 of the
    * split). The built-in admin sets carry it on `'*'`, and `os migrate meta
    * --from 18` writes it beside either bit in an older source, so a migrated
-   * set keeps every read those bits voted.
+   * set keeps the reads those bits voted, except a field the set's own
+   * `readable: false` row hides beside its Modify All: that row now binds.
    *
    * Deliberately OPTIONAL (no Zod default), like `allowExport`: a default
    * would materialize the key into every parsed entry, and a runtime built

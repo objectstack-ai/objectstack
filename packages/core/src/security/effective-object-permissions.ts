@@ -1041,11 +1041,13 @@ export function holdsSuperuserBypass(
  * `viewAllRecords` and `modifyAllRecords` cast NO field vote. They widen which
  * records the caller reaches ({@link holdsSuperuserBypass}) and nothing else,
  * so one set's View All or Modify All no longer re-opens a field another set
- * hides. Until protocol 19 they voted on every field of the object (ruling of
- * record 6573563853, the ADR-0066 D2 ⑧ notes of 2026-11-02 and 2026-11-15);
- * the ADR-0087 conversion `permission-view-all-fields-beside-record-bypass`
- * writes `viewAllFields: true` beside them in a source that predates the
- * switch, which keeps every read that vote cast.
+ * hides. From 18.3.0 until protocol 19 they voted on every field of the
+ * object (ruling of record 6573563853, the ADR-0066 D2 ⑧ notes of 2026-11-02
+ * and 2026-11-15); the ADR-0087 conversion
+ * `permission-view-all-fields-beside-record-bypass` writes `viewAllFields:
+ * true` beside them in a source that predates the switch, which keeps the
+ * reads that vote cast except a field the set's own `readable: false` row
+ * hides beside its Modify All: that row now binds.
  *
  * Both merges apply it per field after their declared-entry votes —
  * `PermissionEvaluator.getFieldPermissions` per object and
