@@ -1165,7 +1165,7 @@ const STACK_DEFINITION_COLLECTIONS_SHAPE = {
   sms: StackSmsConfigSchema.optional()
     .describe(
       'SMS configuration — retries only. The provider and its credentials are not authorable here: '
-      + 'Setup → Settings → SMS Delivery, or OS_SMS_PROVIDER and the other OS_SMS_* env overrides',
+      + 'Setup → Notifications → SMS Channel, or OS_SMS_PROVIDER and the other OS_SMS_* env overrides',
     ),
 
   /**
@@ -2322,9 +2322,9 @@ export const ObjectStackDefinitionSchema = lazySchema(() => strictObject({
   guidance: {
     storage:
       'the file-storage backend is a deployment concern, not an application declaration. '
-      + 'Configure it with the OS_STORAGE_* environment variables, or per-deployment in Setup → '
-      + 'Settings → Storage (which also holds credentials — a stack definition would commit them '
-      + 'to git and to any published artifact).',
+      + 'Configure it with the OS_STORAGE_* environment variables, or per-deployment in '
+      + 'Setup → Audit & Data → File Storage (which also holds credentials — a stack definition would '
+      + 'commit them to git and to any published artifact).',
     approvals:
       'approvals are not a top-level collection (ADR-0019): author an approval as a flow with '
       + 'one or more Approval nodes, in `flows`.',

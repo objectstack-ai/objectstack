@@ -117,7 +117,7 @@ describe('currencyDefaultRefusal', () => {
     expect(currencyDefaultRefusal('{{ x | currency }}', 'CNY')).toBeNull();
     const refusal = currencyDefaultRefusal('{{ x | currency }}', undefined);
     expect(refusal).toContain('{{ x | currency }}');
-    expect(refusal).toContain('Setup → Localization');
+    expect(refusal).toContain('Setup → Company Settings → Language & Region');
     expect(refusal).not.toContain('@');
   });
 

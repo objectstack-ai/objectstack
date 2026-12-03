@@ -200,7 +200,7 @@ describe('which postures the gate covers', () => {
 
 describe('what counts as a declaration', () => {
   it.each(['global', 'tenant', 'user'] as const)(
-    'a STORED row (source: %s) is a declaration — Setup → Authentication → Membership counts',
+    'a STORED row (source: %s) is a declaration — Setup → Login & Security → Sign-in Methods → Membership counts',
     async (source) => {
       posture('isolated');
       // Deliberately paired with an auth manager still reporting `auto`: the
@@ -373,7 +373,7 @@ describe('the refusal', () => {
     expect(msg).toContain(MEMBERSHIP_POLICY_SETTING);
     expect(msg).toContain(`${MEMBERSHIP_POLICY_ENV}=invite-only`);
     expect(msg).toContain(`${MEMBERSHIP_POLICY_ENV}=auto`);
-    expect(msg).toContain('Setup → Authentication →');
+    expect(msg).toContain('Setup → Login & Security → Sign-in Methods → Membership');
     expect(msg).toContain('OS_TENANCY_POSTURE=single');
   });
 
