@@ -693,6 +693,11 @@ export const SysAuditLog = ObjectSchema.create({
     { fields: ['object_name', 'record_id'] },
     { fields: ['action'] },
     { fields: ['tenant_id'] },
+    // [#39267] The system overview dashboard counts a `created_at` window
+    // grouped by `action` and by `user_id`; these keys answer it from the index
+    // alone, without reading the wide rows (`old_value` / `new_value`).
+    { fields: ['created_at', 'action'] },
+    { fields: ['created_at', 'user_id'] },
   ],
 
   enable: {
