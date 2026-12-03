@@ -5111,6 +5111,7 @@ export type GetMetaTypesResponseParsed = z.infer<typeof GetMetaTypesResponseSche
 export type GetMetaItemsRequest = z.input<typeof GetMetaItemsRequestSchema>;
 export type FlowRegistrationRefusal = z.input<typeof FlowRegistrationRefusalSchema>;
 export type FlowRegistrationAtRestFinding = z.input<typeof FlowRegistrationAtRestFindingSchema>;
+export type FlowRegistrationAtRestFindingParsed = z.infer<typeof FlowRegistrationAtRestFindingSchema>;
 export type FlowRegistration = z.input<typeof FlowRegistrationSchema>;
 export type GetMetaItemsResponse = z.input<typeof GetMetaItemsResponseSchema>;
 export type GetMetaItemRequest = z.input<typeof GetMetaItemRequestSchema>;

@@ -501,6 +501,7 @@
     "FlowInnerRefusalSchema (const)",
     "FlowRegistration (type)",
     "FlowRegistrationAtRestFinding (type)",
+    "FlowRegistrationAtRestFindingParsed (type)",
     "FlowRegistrationAtRestFindingSchema (const)",
     "FlowRegistrationRefusal (type)",
     "FlowRegistrationRefusalSchema (const)",

@@ -38,6 +38,16 @@
 // green.
 
 import { describe, it, expect } from 'vitest';
+// Clocked windows measure behaviour, never loading: the dependencies DevPlugin
+// imports lazily are paid here, at collection (check:test-source-alias).
+import '@objectstack/objectql';
+import '@objectstack/driver-memory';
+import '@objectstack/service-i18n';
+import '@objectstack/service-storage';
+import '@objectstack/service-realtime';
+import '@objectstack/plugin-auth';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/rest';
 import { AppPlugin } from '@objectstack/runtime';
 import { resolveArtifactPackageOrder } from '@objectstack/core';
 import { DevPlugin } from './dev-plugin';
