@@ -295,7 +295,7 @@ Namespace `plugin-list`.
 | `appearance` | `object` |  | The spec's appearance config, `{ showDescription, allowedVisualizations }`. `showDescription: false` hides the description. `allowedVisualizations` narrows the kinds a view switcher offers, and a page node draws no switcher, so on a page it changes nothing: the node's `type` is the kind drawn. |
 | `exportOptions` | `object` |  | The export menu, `{ formats, maxRecords, includeHeaders, fileNamePrefix, streaming }`. Declaring it offers the export on the toolbar, in the listed formats; `fileNamePrefix` names the file. |
 | `allowPrinting` | `boolean` |  | Draw a Print button that opens the browser's print dialog for the list. |
-| `showRecordCount` | `boolean` |  | The record count in the list's footer. On by default; `false` takes it off. |
+| `showRecordCount` | `boolean` |  | The record count in the list's footer. On by default; `false` takes it off. On a grid that declares no `pagination` (it loads as it scrolls), `false` also stops the list asking the server for the total, so no count query runs; a grid that keeps a numbered pager still asks, because its pager needs the total. |
 | `emptyState` | `object` |  | What the list draws when no record comes back, the spec's `EmptyState`: `{ title, message, icon, link }`. `title`, `message` and the link's `label` each take a plain string or an inline per-locale map. |
 | `hiddenFields` | `array` of `string` |  | Field names taken out of `columns`. A name `columns` does not show takes nothing out. |
 | `fieldOrder` | `array` of `string` |  | Field names that order the columns left after `hiddenFields`. A column not listed comes after every listed one; a listed name that is not a column orders nothing. |
