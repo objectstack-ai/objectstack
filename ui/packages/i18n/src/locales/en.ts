@@ -2065,6 +2065,21 @@ const en = {
     attachmentsLoadFailed: "We couldn't load the attachments for this record.",
     attachmentsApiUnavailable: 'The attachments list is not available on this object.',
     retryLoadAttachments: 'Retry',
+    // objectstack#39274 — the panel's upload states: the drop hint, the
+    // per-file rows, the Upload button while files upload, and the toast.
+    attachmentsDropTitle: 'Drop to upload',
+    attachmentsDropSeveral: 'You can drop several files',
+    attachmentsUploading: 'Uploading {{count}} files',
+    attachmentsUploading_one: 'Uploading {{count}} file',
+    attachmentsUploading_other: 'Uploading {{count}} files',
+    attachmentsUploaded: '{{count}} attachments uploaded',
+    attachmentsUploaded_one: '{{count}} attachment uploaded',
+    attachmentsUploaded_other: '{{count}} attachments uploaded',
+    attachmentUploadedMark: 'Uploaded',
+    attachmentUploadProgress: 'Upload progress of {{name}}',
+    cancelAttachmentUpload: 'Cancel uploading {{name}}',
+    removeFailedUpload: 'Remove',
+    attachmentTooLarge: 'This file is over the size limit.',
     // Discussion
     discussion: 'Discussion',
     showDiscussion: 'Show Discussion ({{count}})',
