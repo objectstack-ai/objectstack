@@ -110,6 +110,24 @@ describe('[#38479] a record write before the boot reads a runtime-composed servi
     expect(upserted).toEqual(['kb:r1', 'kb:r1']);
   });
 
+  it('stopped before the reading (a boot that failed first): every waiting sync completes without one, and none waits after', async () => {
+    const { service, calls } = setup({ runtimeComposed: true });
+
+    await service.handleRecordUpsert('kb_article', { id: 'r1', body: 'Seeded article' });
+    const one = service.processRecordSync(MESSAGE);
+    const batch = service.processRecordSyncBatch([{ data: MESSAGE }]);
+    await settle();
+
+    service.stopBuilds();
+
+    await expect(one).resolves.toBe('not-synced');
+    await expect(batch).resolves.toEqual([{ ok: true, outcome: 'not-synced' }]);
+    // A message taken after the stop does not wait either.
+    await expect(service.processRecordSync(MESSAGE)).resolves.toBe('not-synced');
+    await settle();
+    expect(calls).toEqual([]);
+  });
+
   it('control: a service a host mounts itself syncs at once, as it always did', async () => {
     const { service, adapter } = setup({ runtimeComposed: false });
     await service.handleRecordUpsert('kb_article', { id: 'r1', body: 'Seeded article' });

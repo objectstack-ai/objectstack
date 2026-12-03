@@ -201,8 +201,10 @@ export class KnowledgeService implements IKnowledgeService {
    * [#38479] The record syncs that arrived while {@link enablementPending}:
    * each waits here, calling no store, until {@link settleEnablement} reads
    * the boot. Held ⇒ each then completes without a sync; enabled ⇒ each runs.
+   * Woken `true` by the reading, `false` by {@link stopBuilds} (the service
+   * stopped first): then each completes without a sync.
    */
-  private readonly enablementWaiters: Array<() => void> = [];
+  private readonly enablementWaiters: Array<(proceed: boolean) => void> = [];
 
   constructor(private readonly options: KnowledgeServiceOptions = {}) {
     this.defaultTopK = options.defaultTopK ?? 10;
@@ -228,6 +230,12 @@ export class KnowledgeService implements IKnowledgeService {
    * The state is the whole service's, whichever store a source names (the
    * note's point 2). Called once, by `KnowledgeServicePlugin`; a later boot
    * reads the state again.
+   *
+   * [#38479] Until this reading, a record sync calls no store: one that
+   * arrives first (a seed, a package's sample data) waits for it, and then
+   * completes without a sync when held, or runs when enabled. The queue's
+   * worker awaits the reading; an inline sync is deferred past it, so the
+   * write is not held up.
    */
   settleEnablement(held: KnowledgeHeldReading | undefined): void {
     return KnowledgeSourcesFacet.settleEnablement.call(knowledgeServiceHost.of(this), held);
@@ -821,7 +829,9 @@ export class KnowledgeService implements IKnowledgeService {
   /**
    * Stop the boot pass and the reconcile from starting another build, and
    * drop every reconcile a predicate write asked for that has not started. A
-   * build already walking runs to its end.
+   * build already walking runs to its end. A record sync still waiting for the
+   * boot's enablement reading ({@link settleEnablement}) completes without a
+   * sync.
    */
   stopBuilds(): void {
     return KnowledgeIndexingFacet.stopBuilds.call(knowledgeServiceHost.of(this));
@@ -1369,6 +1379,11 @@ export class KnowledgeService implements IKnowledgeService {
    * last one leaves the index agreeing with the database. Inline, the chain
    * is awaited, so a write's sync can wait behind an earlier in-flight sync
    * of the same document; the index still ends consistent.
+   *
+   * [#38479] On a service the runtime composed, a call made before the boot's
+   * enablement reading ({@link settleEnablement}) returns at once: the sync
+   * is deferred past the reading, then skipped when held or run when enabled.
+   * The same holds for {@link handleRecordDelete}.
    */
   handleRecordUpsert(object: string, record: Record<string, unknown>): Promise<void> {
     return KnowledgeRecordSyncFacet.handleRecordUpsert.call(knowledgeServiceHost.of(this), object, record);

@@ -108,7 +108,7 @@ export function settleEnablement(
   this.held = held;
   // [#38479] The record syncs that waited for this reading go on now: held,
   // each completes without a sync; enabled, each runs.
-  for (const wake of this.enablementWaiters.splice(0)) wake();
+  for (const wake of this.enablementWaiters.splice(0)) wake(true);
   if (!held) return;
   for (const key of [...this.pendingReconciles.keys()]) this.cancelPendingReconcile(key);
 }

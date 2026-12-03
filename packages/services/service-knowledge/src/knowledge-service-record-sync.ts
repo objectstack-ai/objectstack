@@ -396,27 +396,33 @@ export function publishRecordSyncs(
  * window waits for the reading and calls no store meanwhile; once it is read,
  * held completes the sync without one and enabled runs it as ever. The answer
  * is `undefined` when there is nothing to wait for: a service a host mounts
- * itself, and one whose reading is settled.
+ * itself, and one whose reading is settled. Otherwise it resolves `true` once
+ * the reading is taken, or `false` when the service stops first
+ * (`KnowledgeService.stopBuilds`, a boot that failed before the reading):
+ * the sync then completes without one, so a stopping worker never waits on a
+ * reading that will not come.
  */
 function enablementSettled(
-  host: Pick<KnowledgeRecordSyncHost, 'enablementPending' | 'enablementWaiters'>,
-): Promise<void> | undefined {
+  host: Pick<KnowledgeRecordSyncHost, 'buildsStopped' | 'enablementPending' | 'enablementWaiters'>,
+): Promise<boolean> | undefined {
   if (!host.enablementPending) return undefined;
-  return new Promise<void>((wake) => host.enablementWaiters.push(wake));
+  if (host.buildsStopped) return Promise.resolve(false);
+  return new Promise<boolean>((wake) => host.enablementWaiters.push(wake));
 }
 
 /** The body of {@link KnowledgeService.processRecordSync}; the member's docblock there is its contract. */
 export async function processRecordSync(
   this: Pick<
     KnowledgeRecordSyncHost,
-    'adapterFor' | 'enablementPending' | 'enablementWaiters' | 'recordSyncTails' | 'resolveRecordSync' | 'syncRow'
+    'adapterFor' | 'buildsStopped' | 'enablementPending' | 'enablementWaiters' | 'recordSyncTails' |
+    'resolveRecordSync' | 'syncRow'
   >,
   data: unknown,
   publishedAt?: number,
 ): Promise<KnowledgeRecordSyncOutcome> {
   // [#38479] The worker may take a message before the boot's reading: it
   // waits for it, so a held deployment calls no store for it.
-  await enablementSettled(this);
+  if ((await enablementSettled(this)) === false) return 'not-synced';
   const resolved = this.resolveRecordSync(data, publishedAt);
   if ('outcome' in resolved) return resolved.outcome;
   const { source, message, engine } = resolved;
@@ -520,13 +526,14 @@ export function coveredByBuild(
 export async function processRecordSyncBatch(
   this: Pick<
     KnowledgeRecordSyncHost,
-    'considerBacklogReconcile' | 'enablementPending' | 'enablementWaiters' | 'resolveRecordSync' | 'syncRecordGroup'
+    'buildsStopped' | 'considerBacklogReconcile' | 'enablementPending' | 'enablementWaiters' | 'resolveRecordSync' |
+    'syncRecordGroup'
   >,
   batch: readonly KnowledgeRecordSyncBatchItem[],
 ): Promise<KnowledgeRecordSyncBatchResult[]> {
   // [#38479] As on the per-message path: a batch taken before the boot's
   // reading waits for it.
-  await enablementSettled(this);
+  if ((await enablementSettled(this)) === false) return batch.map(() => ({ ok: true, outcome: 'not-synced' }));
   const results: KnowledgeRecordSyncBatchResult[] = new Array(batch.length);
   const groups = new Map<string, RecordSyncGroup>();
   batch.forEach((item, index) => {
@@ -870,8 +877,8 @@ export async function syncRows(
 export async function handleRecordUpsert(
   this: Pick<
     KnowledgeRecordSyncHost,
-    'enablementPending' | 'enablementWaiters' | 'held' | 'options' | 'serializeRecordSync' | 'sourcesForObject' |
-    'syncRecord'
+    'buildsStopped' | 'enablementPending' | 'enablementWaiters' | 'held' | 'options' | 'serializeRecordSync' |
+    'sourcesForObject' | 'syncRecord'
   >,
   object: string,
   record: Record<string, unknown>,
@@ -881,7 +888,7 @@ export async function handleRecordUpsert(
   // otherwise wait for a reading that comes after it.
   const settled = enablementSettled(this);
   if (settled) {
-    void settled.then(() => handleRecordUpsert.call(this, object, record)).catch((err: unknown) => deferredSyncFailed(this, object, err));
+    void settled.then((go) => (go ? handleRecordUpsert.call(this, object, record) : undefined)).catch((err: unknown) => deferredSyncFailed(this, object, err));
     return;
   }
   if (this.held) return;
@@ -1063,7 +1070,7 @@ function deferredSyncFailed(host: Pick<KnowledgeRecordSyncHost, 'options'>, obje
 export async function handleRecordDelete(
   this: Pick<
     KnowledgeRecordSyncHost,
-    'adapterFor' | 'enablementPending' | 'enablementWaiters' | 'held' | 'label' | 'options' | 'planIndex' |
+    'adapterFor' | 'buildsStopped' | 'enablementPending' | 'enablementWaiters' | 'held' | 'label' | 'options' | 'planIndex' |
     'serializeRecordSync' | 'sourcesForObject'
   >,
   object: string,
@@ -1072,7 +1079,7 @@ export async function handleRecordDelete(
   // [#38479] Deferred past the boot's reading, as {@link handleRecordUpsert}.
   const settled = enablementSettled(this);
   if (settled) {
-    void settled.then(() => handleRecordDelete.call(this, object, recordId)).catch((err: unknown) => deferredSyncFailed(this, object, err));
+    void settled.then((go) => (go ? handleRecordDelete.call(this, object, recordId) : undefined)).catch((err: unknown) => deferredSyncFailed(this, object, err));
     return;
   }
   if (this.held) return;
