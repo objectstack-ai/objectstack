@@ -316,8 +316,8 @@ describe('a by-name save writes only files that resolve inside the loader root',
     const saved = await loader.save('view', 'held_e', { name: 'held_e' }, { format: 'json' });
 
     expect(await outsideBody()).toBe(original);
-    expect((await fs.lstat(saved.path)).isSymbolicLink()).toBe(false);
-    expect(JSON.parse(await fs.readFile(saved.path, 'utf8'))).toEqual({ name: 'held_e' });
+    expect((await fs.lstat(saved.path!)).isSymbolicLink()).toBe(false);
+    expect(JSON.parse(await fs.readFile(saved.path!, 'utf8'))).toEqual({ name: 'held_e' });
   });
 
   it('CONTROL: a target that resolves inside the root saves, through the link, with and without a backup', async () => {
