@@ -130,6 +130,12 @@ export interface ListOriginState {
     siblings?: readonly string[];
     scope?: string;
     total?: number;
+    /**
+     * objectstack#39270 — the list declined its total (it loads as it scrolls
+     * and hides its count): the rows it showed are windows, not the set, so
+     * the page prints no 「共 M 条」 at all rather than their length.
+     */
+    totalUnknown?: true;
 }
 
 /**
@@ -153,7 +159,8 @@ export function listOriginOf({
     search: string | URLSearchParams;
     label: string;
     rows: ListShownRows;
-    total: number | undefined;
+    /** The list's matched count; `null` when the list declined it (objectstack#39270). */
+    total: number | null | undefined;
     recordId: string;
 }): ListOriginState {
     const params = new URLSearchParams(search);
@@ -167,6 +174,7 @@ export function listOriginOf({
         label,
         ...(set ?? {}),
         ...(matched !== undefined ? { total: matched } : {}),
+        ...(set && !set.scope && total === null ? { totalUnknown: true as const } : {}),
     };
 }
 
@@ -296,7 +304,7 @@ export function useObjectViewRecordNavigation({
     // The count the list's query matched (`handleListTotalChange` below): the
     // M of the page's 「第 N 条，共 M 条」 (objectstack#35853). The shown rows
     // are the windows the list has loaded, which can be fewer.
-    const listTotalRef = useRef<number | undefined>(undefined);
+    const listTotalRef = useRef<number | null | undefined>(undefined);
     // The list's name — its view's tab label: what the page's way back says,
     // and the set the pane's counter names (objectstack#27524, Target 7).
     const listLabel = useMemo(
@@ -521,11 +529,13 @@ export function useObjectViewRecordNavigation({
     /**
      * The count the list's query matched (`ListView`'s `onTotalChange`): the M
      * of 「第 N 条，共 M 条」 on the drawer and on the page this list opens
-     * (objectstack#35853), which can exceed the rows loaded so far.
+     * (objectstack#35853), which can exceed the rows loaded so far. `null`:
+     * the list declined its total (objectstack#39270), which also clears a
+     * count an earlier view of this list reported.
      */
-    const [listTotal, setListTotal] = useState<number | undefined>(undefined);
+    const [listTotal, setListTotal] = useState<number | null | undefined>(undefined);
     listTotalRef.current = listTotal;
-    const handleListTotalChange = useCallback((total: number) => setListTotal(total), []);
+    const handleListTotalChange = useCallback((total: number | null) => setListTotal(total), []);
     /** `↑` `↓` at the root: the sibling becomes the row `?recordId=` names. */
     const handleRootStep = useCallback((recordId: string) => {
         setSearchParams((prev) => {
@@ -553,6 +563,9 @@ export function useObjectViewRecordNavigation({
                 recordId: drawerRecordId,
                 ...(set ?? {}),
                 ...(total !== undefined ? { total } : {}),
+                // objectstack#39270 — the list declined its total: its rows are
+                // windows, so the stepper prints no 「N / M」 from their length.
+                ...(set && !set.scope && listTotal === null ? { totalUnknown: true as const } : {}),
             };
         },
         [drawerRecordId, drawerForeignObject, drawerRootServed, objectDef.name, listRows, listTotal],

@@ -745,8 +745,13 @@ export interface ListViewProps {
    * page block hands it the count channel of the `page:tabs` panel it sits in,
    * so the tab's badge says how many records its list holds. Only a paged grid
    * that draws the rows it fetched answers; other kinds never call it.
+   *
+   * `null` (objectstack#39270): the list declined the total — it loads as it
+   * scrolls and its view hides the count — so no match count is known, and a
+   * host drops any count an earlier view reported rather than read the rows
+   * loaded so far as one.
    */
-  onTotalChange?: (total: number) => void;
+  onTotalChange?: (total: number | null) => void;
   /**
    * Called with the rows the list shows, in the order it shows them, each
    * time that set changes once a load settles — another page, sort, filter or
@@ -7250,9 +7255,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   });
   // A load in flight keeps the last answer: the badge does not blink out while
   // the list refetches.
+  // objectstack#39270 — a declined total settles as `null`, said once per
+  // settled load, so a host clears what a counted view told it before.
+  const declinedSettled = totalDeclined && paginate && surfaceDrawsFetchedRows && !loading && !loadError;
   React.useEffect(() => {
     if (settledTotal != null) onTotalChangeRef.current?.(settledTotal);
-  }, [settledTotal]);
+    else if (declinedSettled) onTotalChangeRef.current?.(null);
+  }, [settledTotal, declinedSettled]);
   // objectstack#26679 — the rows on show, for a host that steps through them.
   // Keyed on the ids in their order (never on the identity of `data` or of
   // the callback, AGENTS.md #10), so an equal refetch reports nothing new; a

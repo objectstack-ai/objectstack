@@ -16,7 +16,7 @@
  * pages on "the last window came back full". So it sends `$count: false`
  * (the server then skips the count and omits `total`), it still reaches every
  * row past the first window, and no surface prints a window size as a record
- * count.
+ * count: a host hears `null` for the total, never the rows loaded so far.
  *
  * The data source here answers like the server door: with `$count: false` it
  * runs no count and leaves `total` out.
@@ -133,7 +133,7 @@ describe('objectstack#39270 — a scroll-loading view that hides its count decli
     expect(ds.counts()).toBe(0);
   });
 
-  it('prints no window size as a record count: no count bar, no figure beside the view name, no total reported', async () => {
+  it('prints no window size as a record count: no count bar, no figure beside the view name, the host told `null`', async () => {
     const ds = ledgerDataSource();
     const onTotalChange = vi.fn();
     const leading = vi.fn(() => null);
@@ -144,7 +144,10 @@ describe('objectstack#39270 — a scroll-loading view that hides its count decli
     expect(screen.queryByTestId('record-count-bar')).not.toBeInTheDocument();
     expect(screen.queryByText(/50 records|100 records/)).not.toBeInTheDocument();
     for (const [state] of leading.mock.calls as any[]) expect(state.recordCount).toBeNull();
-    expect(onTotalChange).not.toHaveBeenCalled();
+    // The host hears "no total" (so it drops a count an earlier view gave it),
+    // never a window size.
+    expect(onTotalChange).toHaveBeenCalledWith(null);
+    for (const [total] of onTotalChange.mock.calls) expect(total).toBeNull();
   });
 });
 

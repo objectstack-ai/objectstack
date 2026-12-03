@@ -313,7 +313,7 @@
         {
           "name": "showRecordCount",
           "type": "boolean",
-          "description": "The record count in the list's footer. On by default; `false` takes it off. On a grid that declares no `pagination` (it loads as it scrolls), `false` also stops the list asking the server for the total, so no count query runs; a grid that keeps a numbered pager still asks, because its pager needs the total."
+          "description": "The record count in the list's footer. On by default; `false` takes it off. On an ungrouped grid that declares no `pagination` (it loads as it scrolls), `false` also stops the list asking the server for the total, so no count query runs. Everywhere else the list still asks: a grid that keeps a numbered pager (the pager needs the total), a grouped grid, and a list in a page region's compact or capped form."
         },
         {
           "name": "emptyState",

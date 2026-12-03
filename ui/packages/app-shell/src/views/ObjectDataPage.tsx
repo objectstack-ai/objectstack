@@ -649,14 +649,15 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const listLabelRef = React.useRef(listLabel);
   listLabelRef.current = listLabel;
   const listRowsRef = React.useRef<ListShownRows>(listShownRowsOf([]));
-  const listTotalRef = React.useRef<number | undefined>(undefined);
+  const listTotalRef = React.useRef<number | null | undefined>(undefined);
   const handleListRowsChange = React.useCallback(
     (rows: ReadonlyArray<Record<string, unknown>>, groups?: ReadonlyArray<{ label: string; rows: ReadonlyArray<Record<string, unknown>> }>) => {
       listRowsRef.current = listShownRowsOf(rows, groups);
     },
     [],
   );
-  const handleListTotalChange = React.useCallback((total: number) => {
+  // `null`: the list declined its total (objectstack#39270).
+  const handleListTotalChange = React.useCallback((total: number | null) => {
     listTotalRef.current = total;
   }, []);
   // The record's full page, with this page as its origin: the one way to it,
