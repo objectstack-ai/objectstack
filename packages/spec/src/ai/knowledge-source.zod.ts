@@ -218,8 +218,10 @@ function refuseDocumentByOutsideMetadataFields(
  *
  * The bound is one entry's, not a source's: entries add, so a hit that
  * matches several `boost` entries (two on one field included) passes the sum
- * of their `places`, which may exceed it. To put the matches first whatever
- * their number, write a `nearest` entry.
+ * of their `places`, which may exceed it. To put the caller's own business
+ * unit first whatever the number of places, write a `nearest` entry: it takes
+ * `caller: 'business_unit'` only, so a match on the caller's user is lifted
+ * by `boost` alone.
  */
 export const KNOWLEDGE_AFFINITY_MAX_PLACES = 20;
 
@@ -467,9 +469,10 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      * index stores beside each passage. Saving a source also refuses a field
      * that is not a single-valued parent link: a `lookup` or `master_detail`
      * field (never `multiple: true`), not credential-class or `internal`. A
-     * source registered in code or installed with a package meets no save;
-     * `os validate` and the publish gate judge it by the same rule
-     * (`knowledge-source-document-by-not-parent-link`).
+     * source installed with a package meets no save; `os validate` and the
+     * publish gate judge it by the same rule
+     * (`knowledge-source-document-by-not-parent-link`). A source registered in
+     * code is in no stack collection and meets neither, so no rule judges it.
      */
     documentBy: z.string().optional()
       .describe('Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent'),
