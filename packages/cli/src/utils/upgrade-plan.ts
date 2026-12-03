@@ -58,7 +58,12 @@ export function readSchemaUpgradeRefusal(body: unknown): SchemaUpgradeRefusal | 
  * mapping lives in the package, never on the command line), or confirm
  * exactly these findings with `retry --confirm-upgrade <token>`.
  */
-export function renderSchemaUpgradeRefusal(refusal: SchemaUpgradeRefusal, retry: string): { headline: string; lines: string[] } {
+export function renderSchemaUpgradeRefusal(
+  refusal: SchemaUpgradeRefusal,
+  retry: string,
+  /** Who judged it: the self-hosted runtime (install-local) or the hosted control plane. */
+  judge = 'the runtime',
+): { headline: string; lines: string[] } {
   const { findings, findingSet } = refusal;
   // A record of the installed version the runtime could not read is a
   // finding too (no comparison ran): there is no field to declare.
@@ -72,7 +77,7 @@ export function renderSchemaUpgradeRefusal(refusal: SchemaUpgradeRefusal, retry:
   return {
     headline: fieldFindings
       ? 'Upgrade stopped — it would rename or retype stored fields without carrying their values'
-      : 'Upgrade stopped — the runtime cannot compare it with the installed version',
+      : `Upgrade stopped — ${judge} cannot compare it with the installed version`,
     lines,
   };
 }

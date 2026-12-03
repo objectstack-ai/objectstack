@@ -45,6 +45,13 @@ import { printHeader, printKV, printSuccess, printError, printStep, printWarning
 import { DEFAULT_CLOUD_URL, resolveCloudCredential } from '../../utils/cloud-config.js';
 import { installTargetLine, resolveInstallTarget, type InstallTargetResolution } from '../../utils/install-target.js';
 import { readErrorMessage } from '../../utils/response-envelope.js';
+import {
+  CONFIRM_UPGRADE_BODY_KEY,
+  printPublishSchemaUpgradeStop,
+  readPublishRefusal,
+  retryCommandOf,
+  type PublishRefusal,
+} from '../../utils/publish-confirm-upgrade.js';
 
 /**
  * The one rule for a manifest id is `PackageSchema.manifestId` — the schema for
@@ -499,6 +506,15 @@ export default class PackagePublish extends Command {
   /** See {@link PublishOutcome}. */
   outcome: PublishOutcome | undefined;
 
+  /** The refused version POST, when the control plane refused it (`utils/publish-confirm-upgrade.ts`). */
+  refusal: PublishRefusal | undefined;
+
+  /**
+   * The command a schema upgrade stop names as its retry. `os deploy` sets it
+   * to itself; unset, it is this run's own `os package publish` argv.
+   */
+  retryCommand: string | undefined;
+
   static override description =
     'Publish a compiled artifact as a versioned package in your organization (ADR-0006 v4 Phase B)';
 
@@ -507,6 +523,7 @@ export default class PackagePublish extends Command {
     '$ os package publish --manifest-id com.acme.crm --version 1.2.0',
     '$ os package publish --env env_abc123 --install',
     '$ os package publish --install    # into the active environment (os environments switch)',
+    '$ os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed',
     '$ os package publish dist/objectstack.json --visibility org --note "first cut"',
     '$ OS_CLOUD_URL=http://localhost:4000 os package publish    # local dev',
   ];
@@ -583,6 +600,13 @@ export default class PackagePublish extends Command {
         'Install the new version after publishing, into --env or the environment it defaults to. '
         + 'With no environment to name, the command exits non-zero before publishing anything.',
       default: false,
+    }),
+    // [epic cloud#3652 Q3, #30887] The hosted install's schema upgrade
+    // confirmation: sent as `confirm_schema_upgrade` on the version POST.
+    'confirm-upgrade': Flags.string({
+      description:
+        'With --install: confirm the schema findings of this upgrade (a suspected rename, a type change that is not '
+        + "safe) with the finding-set token the control plane's refusal printed",
     }),
     'seed-sample-data': Flags.boolean({
       description: 'Include sample data when auto-installing',
@@ -787,6 +811,11 @@ export default class PackagePublish extends Command {
       // lives in `utils/active-environment.ts`; this line must not grow a
       // second one).
       let installTarget: Extract<InstallTargetResolution, { kind: 'resolved' }> | undefined;
+      if (flags['confirm-upgrade'] !== undefined && !flags.install) {
+        printError('`--confirm-upgrade` confirms the schema findings of an install; add --install, or drop the flag. Nothing was published.');
+        this.exit(1);
+        return;
+      }
       if (flags.install) {
         const resolution = await resolveInstallTarget({
           subject: '`--install`',
@@ -990,6 +1019,7 @@ export default class PackagePublish extends Command {
       if (installTarget) {
         verBody.install_env_id = installTarget.environmentId;
         verBody.seed_sample_data = flags['seed-sample-data'];
+        if (flags['confirm-upgrade'] !== undefined) verBody[CONFIRM_UPGRADE_BODY_KEY] = flags['confirm-upgrade'];
         if (installTarget.source !== 'flag') printStep(installTargetLine(installTarget));
       }
 
@@ -1000,6 +1030,15 @@ export default class PackagePublish extends Command {
         flags.timeout,
       );
       if (!verRes.ok) {
+        this.refusal = readPublishRefusal(verRes);
+        if (this.refusal.schemaUpgrade) {
+          printPublishSchemaUpgradeStop(
+            this.refusal.schemaUpgrade,
+            this.retryCommand ?? retryCommandOf('os package publish', this.argv),
+          );
+          this.exit(1);
+          return;
+        }
         printError(`Publish version failed (${verRes.status}): ${verRes.error}`);
         // 422 surfaces marketplace policy violations — show them so the author
         // knows what to fix without crawling the server log.
