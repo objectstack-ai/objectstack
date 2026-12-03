@@ -4,7 +4,7 @@
 
 feat(cli): `os deploy` to ObjectOS Cloud and `os package publish --install` stop on an undeclared rename or a risky type change, print both ways forward, and take `--confirm-upgrade`
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 Who sees it: a developer deploying to their ObjectOS Cloud environment with `os deploy` (or the `d` key in `os dev`), or publishing with `os package publish --install`.
