@@ -22,6 +22,8 @@ import '@testing-library/jest-dom/vitest';
 // The layout reaches `import('@objectstack/lint')` (the draft bar's publish
 // preflight); pay its first load at collection, never inside a clocked case.
 import '@objectstack/lint';
+// The layout's chat dock reaches `import('@object-ui/plugin-grid')`; same reason.
+import '@object-ui/plugin-grid';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
