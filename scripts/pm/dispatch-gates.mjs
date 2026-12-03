@@ -11392,6 +11392,73 @@ export function breaksAnAdrAnchor(path, targets = adrAnchorTargets, onDisk = (p)
 }
 
 /**
+ * Is this path named by a row of the spec liveness ledger? This is the trigger
+ * for `check:liveness` from the OTHER end, read from the ledger itself rather
+ * than from a copied path list.
+ *
+ * ## Why the trigger list does not cover it
+ *
+ * CI's own `paths:` trigger binds the gate to `packages/spec/**`, and the
+ * derivation reads that trigger (the section on CI's trigger above). But a
+ * ledger row cites its consumer by path — `evidence`, `producer`, `proof` —
+ * anywhere in the repository, and the gate reds when a cited file is deleted,
+ * stops naming the key, or loses a cited symbol or line. A diff that turns a
+ * cited renderer file into a re-export touches no spec path, derives no
+ * `check:liveness`, and meets the red first in CI.
+ *
+ * ## What it reads, and why wider than the gate
+ *
+ * Every path-shaped token in the raw text of each ledger file: a run of path
+ * characters holding a slash, not preceded by a path character (so
+ * `packages/x.ts` is not read inside `ui/packages/x.ts`), with a sentence's
+ * trailing dot dropped. The gate's own citation grammar lives in TypeScript
+ * under the spec package (`scanEvidence`), which this tool cannot import
+ * without an install, and copying it would be a second home for that grammar.
+ * The token read is a SUPERSET of it: a path named only in a row's `note`, or
+ * attributed to another repo, counts too. That direction costs one gate run;
+ * the other costs a CI round trip.
+ *
+ * Any change to a named path counts — an edit, a move, a delete — because
+ * deciding whether the edit removed the key or the symbol needs the gate.
+ */
+export const LIVENESS_LEDGER_DIR = 'packages/spec/liveness';
+const LEDGER_PATH_TOKEN = /(?<![\w.@/-])[\w.@-]+(?:\/[\w.@-]+)+/g;
+
+export function livenessLedgerPathTokens(text) {
+  const out = new Set();
+  for (const m of String(text).matchAll(LEDGER_PATH_TOKEN)) out.add(m[0].replace(/\.+$/, ''));
+  return out;
+}
+
+let livenessCited = null;
+export function livenessCitedPaths(root = ROOT, dir = LIVENESS_LEDGER_DIR) {
+  if (root === ROOT && dir === LIVENESS_LEDGER_DIR && livenessCited) return livenessCited;
+  let ledgers = [];
+  try {
+    ledgers = readdirSync(nodePath.join(root, dir)).filter((name) => name.endsWith('.json'));
+  } catch {
+    ledgers = [];
+  }
+  if (ledgers.length === 0) {
+    throw new Error(
+      `dispatch-gates: the liveness ledger (${dir}) yielded no JSON file, so the files its rows cite cannot be read. ` +
+        'The ledger moved: re-point this reader with it',
+    );
+  }
+  const paths = new Set();
+  for (const name of ledgers) {
+    for (const p of livenessLedgerPathTokens(readFileSync(nodePath.join(root, dir, name), 'utf8'))) paths.add(p);
+  }
+  const cited = { paths, ledgers: ledgers.length };
+  if (root === ROOT && dir === LIVENESS_LEDGER_DIR) livenessCited = cited;
+  return cited;
+}
+
+export function citedByALivenessRow(path, cited = livenessCitedPaths) {
+  return cited().paths.has(path.replace(/^\.\//, ''));
+}
+
+/**
  * The POPULATION NETS (#31257): for fifteen lint gates that walk a whole root,
  * the gate's own population and the gate's own first filter, so a diff that can
  * move the gate derives it and a diff that cannot does not.
@@ -12880,6 +12947,7 @@ const CHANGE_KIND_PREDICATES = Object.freeze({
   'durability-seam': guardsADurabilityCriticalCall,
   'cli-command-literal': (path) => carriesACliCommandLiteral(path),
   'adr-anchored-file': (path) => breaksAnAdrAnchor(path),
+  'liveness-cited-file': (path) => citedByALivenessRow(path),
   'ui-scripts-suite-input': (path) => readByUiScriptsSuite(path),
   'spec-migration-entry': (path) => readBySpecMigrationEntryConsumers(path),
   'os-regen-merge-input': (path) => changesOsRegenRouting(path),
