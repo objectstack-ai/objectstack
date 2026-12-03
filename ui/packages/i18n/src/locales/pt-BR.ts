@@ -2647,6 +2647,8 @@ const pt = {
         todo: "Nome, idioma e país padrão, fuso horário e moeda, salvos de uma vez.",
         name: "Nome da organização",
         nameRequired: "Informe um nome para a sua organização.",
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: 'A organização ainda usa o nome padrão da plataforma "{{name}}". Informe o nome próprio da sua organização.',
         prefilled: "Os valores ainda não definidos são sugeridos com base no seu navegador. Nada é salvo até você clicar em Salvar.",
         save: "Salvar",
         saved: "Dados básicos da organização salvos",

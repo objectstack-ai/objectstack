@@ -2580,6 +2580,8 @@ const ko = {
         todo: "조직 이름, 기본 언어와 국가, 시간대, 통화를 한 번에 저장합니다.",
         name: "조직 이름",
         nameRequired: "조직 이름을 입력하세요.",
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: '현재 시스템 기본 이름 "{{name}}"이(가) 사용되고 있습니다. 조직 고유의 이름을 입력하세요.',
         prefilled: "아직 설정하지 않은 항목은 브라우저 설정을 바탕으로 제안했습니다. 저장을 누르기 전에는 아무것도 저장되지 않습니다.",
         save: "저장",
         saved: "조직 기본 정보를 저장했습니다",

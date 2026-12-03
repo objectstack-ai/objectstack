@@ -2477,6 +2477,8 @@ const zh = {
         todo: '组织名称、默认语言和国家/地区、时区、货币，一次保存。',
         name: '组织名称',
         nameRequired: '请填写组织名称。',
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: '现在用的是系统默认名“{{name}}”，请填你们自己的名字。',
         prefilled: '尚未设置的项已按你的浏览器给出建议。点“保存”之前不会保存任何内容。',
         save: '保存',
         saved: '组织基本信息已保存',

@@ -2648,6 +2648,8 @@ const fr = {
         todo: "Nom, langue et pays par défaut, fuseau horaire et devise, enregistrés en une fois.",
         name: "Nom de l’organisation",
         nameRequired: "Saisissez un nom pour votre organisation.",
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: "L’organisation porte encore le nom par défaut de la plateforme « {{name}} ». Saisissez le nom propre de votre organisation.",
         prefilled: "Les valeurs non encore définies sont suggérées d’après votre navigateur. Rien n’est enregistré avant que vous cliquiez sur Enregistrer.",
         save: "Enregistrer",
         saved: "Informations de base de l’organisation enregistrées",

@@ -2934,6 +2934,8 @@ const en = {
         todo: 'Name, default language and country, time zone and currency, saved in one go.',
         name: 'Organization name',
         nameRequired: 'Enter a name for your organization.',
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: "The organization still has the platform's default name “{{name}}”. Enter your organization's own name.",
         prefilled: 'Values not set yet are suggested from your browser. Nothing is saved until you press Save.',
         save: 'Save',
         saved: 'Organization basics saved',
