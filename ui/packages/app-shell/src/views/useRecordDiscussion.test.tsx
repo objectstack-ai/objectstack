@@ -458,7 +458,9 @@ describe('useRecordDiscussion — a paged discussion against the row budget', ()
     const ds = makeDoor({ pageSize: 2, budget: 5 }, [comment(1)], range(6).map(reaction));
     const result = await read(ds);
     await waitFor(() => expect(bodies(result.current.items)).toEqual(['Comment 1']));
-    await waitFor(() => expect(readsOf(ds, 'sys_comment_reaction').length).toBeGreaterThan(3));
+    // The cut last page answers one row and more past it: the read is refused.
+    await waitFor(() =>
+      expect(readsOf(ds, 'sys_comment_reaction')).toEqual([[undefined, undefined], [2, 2], [4, 2], [4, 1]]));
     expect(result.current.items[0].reactions).toBeUndefined();
     expect(result.current.commentsVerdict).toBeUndefined();
   });
