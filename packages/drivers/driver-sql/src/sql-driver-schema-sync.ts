@@ -555,12 +555,13 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
         if (!colType) return false;
         await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${colType} NOT NULL`, [table, column]);
         return true;
+      case 'widen_varchar':
       case 'narrow_varchar':
         // #35862: a TEXT source is the keyed-TEXT conversion, with its own
         // data check, restated definition and bounded lock wait.
-        if (isTextFamilyColumn(ci?.type)) return convertMysqlTextColumnToVarchar.call(this, table, column, op.to);
-      // falls through
-      case 'widen_varchar':
+        if (op.type === 'narrow_varchar' && isTextFamilyColumn(ci?.type)) {
+          return convertMysqlTextColumnToVarchar.call(this, table, column, op.to);
+        }
         await this.knex.raw(`ALTER TABLE ?? MODIFY ?? varchar(${op.to})`, [table, column]);
         return true;
       case 'drop_column':
@@ -700,15 +701,20 @@ async function convertMysqlTextColumnToVarchar(
         ),
       )[0];
       if (!cat) return false;
-      const lit = (v: unknown) => trx.raw('?', [v]).toQuery();
+      const lit = (v: unknown) => trx.raw('?', [v as any]).toQuery();
       const parts = [`varchar(${chars})`];
       if (cat.cs) parts.push(`CHARACTER SET ${String(cat.cs)}`);
       if (cat.co) parts.push(`COLLATE ${String(cat.co)}`);
       parts.push(String(cat.nl).toUpperCase() === 'NO' ? 'NOT NULL' : 'NULL');
       if (cat.dv !== null && cat.dv !== undefined) {
         // An expression default (MySQL 8.0.13+, the only form a TEXT column
-        // can carry) is reported as its expression; restate it as one.
-        parts.push(/DEFAULT_GENERATED/i.test(String(cat.ex ?? '')) ? `DEFAULT (${String(cat.dv)})` : `DEFAULT ${lit(cat.dv)}`);
+        // can carry) is reported as its expression, with the catalog's
+        // backslash escaping of quotes (measured on 8.0.46:
+        // `_utf8mb4\'anon\'`); restate it as that expression. A default
+        // this cannot restate makes the ALTER fail, and the failure is
+        // reported and skipped: the column is never left without it.
+        const expr = String(cat.dv).replace(/\\(['\\])/g, '$1');
+        parts.push(/DEFAULT_GENERATED/i.test(String(cat.ex ?? '')) ? `DEFAULT (${expr})` : `DEFAULT ${lit(cat.dv)}`);
       }
       if (cat.cm) parts.push(`COMMENT ${lit(cat.cm)}`);
       await run(`ALTER TABLE ?? MODIFY ?? ${parts.join(' ')}`, [table, column]);
