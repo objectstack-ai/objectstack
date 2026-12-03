@@ -1318,7 +1318,7 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     expect(within(row).getByRole('progressbar', { name: 'Upload progress of quote.pdf' })).toHaveAttribute('aria-valuenow', '50');
     expect(within(row).getByRole('button', { name: 'Cancel uploading quote.pdf' })).toBeInTheDocument();
     // The row sits above the list's own rows.
-    const items = Array.from(container.querySelectorAll('li'));
+    const items: Element[] = Array.from(container.querySelectorAll('li'));
     expect(items.indexOf(row)).toBeLessThan(items.findIndex((li) => li.textContent?.includes('report.pdf')));
   });
 

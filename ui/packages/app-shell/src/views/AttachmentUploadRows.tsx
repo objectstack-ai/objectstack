@@ -50,7 +50,7 @@ export interface AttachmentUpload {
 }
 
 /** How long a just-uploaded row keeps its 「Uploaded」 mark. */
-export const UPLOADED_MARK_MS = 4000;
+const UPLOADED_MARK_MS = 4000;
 
 export interface UseAttachmentUploadsOptions {
   adapter: UploadAdapter;
@@ -97,12 +97,18 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   const timers = React.useRef(new Set<ReturnType<typeof setTimeout>>());
   // The newest callbacks, read when an upload settles rather than when it began.
   const latest = React.useRef(options);
-  latest.current = options;
+  React.useLayoutEffect(() => {
+    latest.current = options;
+  });
 
-  React.useEffect(() => {
+  // Another record: its rows start empty (an upload still in flight for the
+  // previous record finishes there, and is listed on that record's own page).
+  const [scope, setScope] = React.useState(options.scope);
+  if (scope !== options.scope) {
+    setScope(options.scope);
     setUploads([]);
     setJustUploaded(new Set());
-  }, [options.scope]);
+  }
 
   React.useEffect(() => {
     const pending = timers.current;
