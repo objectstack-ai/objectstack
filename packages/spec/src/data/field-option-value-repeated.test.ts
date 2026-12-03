@@ -59,6 +59,7 @@ describe('inline options with a repeated value', () => {
       },
     });
     expect(result.success).toBe(false);
+    expect((result as never as { error: { issues: Issue[] } }).error.issues).toHaveLength(1);
     expect(repeatIssues(result as never).map((issue) => issue.path)).toEqual([['fields', 's', 'options', 1, 'value']]);
   });
 

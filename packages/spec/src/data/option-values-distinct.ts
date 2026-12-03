@@ -4,8 +4,8 @@
  * One option list, one entry per stored value.
  *
  * A record stores an option's `value`; every reader that shows the record
- * (lists, chips, reports, the record validator's membership check) maps the
- * stored value back to its option. Two entries for one value make that map
+ * (lists, chips, reports, a stage renderer) maps the stored value back to
+ * its option. Two entries for one value make that map
  * ambiguous: which label, which colour, which `kind`. A shared `picklist`
  * whose options repeat a value has always been refused at registration
  * (`findDuplicatePicklistValue` in `@objectstack/objectql`). A field's inline
