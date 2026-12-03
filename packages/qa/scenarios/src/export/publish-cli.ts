@@ -29,6 +29,7 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { galleryPublish, PublishRefusal, renderOutcomes, type PublishDeps } from './publish.js';
 
@@ -157,4 +158,14 @@ export async function main(argv: readonly string[], deps: PublishCliDeps = {}): 
     io.err(`gallery-publish: refused — ${e.message}`);
     return 1;
   }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (e) => {
+      console.error(e instanceof Error ? e.message : e);
+      process.exit(1);
+    },
+  );
 }

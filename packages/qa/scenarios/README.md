@@ -833,7 +833,9 @@ that version, it prints one `skip: …` line and exits 0, having run nothing. It
    objects, `externalId: 'id'`, a user-handle field left out), which `objectstack.config.ts` imports into its `data:`.
    The config's `manifest` gains `installModes: ['unmanaged']` and the listing `solutionType: 'template'`, so the
    package installs as the customer's own editable copy; a build that carries code `plugins` is refused, since
-   `defineStack` refuses that install mode beside code;
+   `defineStack` refuses that install mode beside code. The README the manifest names as its `readmePath` (the scaffold's
+   `README.md`) is exported with the source, since `os package publish` reads it when no README flag is given and
+   exits 1 when it cannot; a `readmePath` that is missing or leaves the project refuses the app;
 3. creates the branch `export/<version>`, commits `apps/` and `index.json` under the checkout's own git identity, and
    prints the branch, the commit and a ready PR body.
 
@@ -907,6 +909,64 @@ written, declares no `installModes` containing `'unmanaged'`); a directory under
 `framework.version` that is not a stable release published for `@objectstack/cli` (read with `npm view … versions`,
 only when the index lists an app); and anywhere in the tree a `.env*` name, a `node_modules` directory, a symbolic link
 or a text file naming a local absolute path.
+
+## Publishing the gallery to the marketplace — `gallery-publish`
+
+```bash
+export OS_CLOUD_API_KEY=…   # the publishing organization's ObjectOS Cloud API key: read from here and nowhere else
+npx @objectstack/scenarios gallery-publish --gallery . --id-prefix PREFIX --icon-url URL --dry-run   # in a gallery clone
+npx @objectstack/scenarios gallery-publish --gallery . --id-prefix PREFIX --icon-url URL
+pnpm --filter @objectstack/scenarios gallery-publish --gallery "$(realpath ../gallery)" --id-prefix PREFIX …   # from a checkout
+```
+
+Publishes each app of a gallery checkout to the ObjectOS Cloud marketplace as a template a customer installs to try
+(`src/export/publish.ts`, CLI `src/export/publish-cli.ts`). For each app `index.json` lists:
+
+- **The version is the app's `framework.version`**, so each framework release yields a new snapshot of the app. The
+  package id is `PREFIX.<app id>` with `_` spelled `-` (`order_to_cash` → `PREFIX.order-to-cash`), checked against the
+  spec's `manifestId` rule before anything runs. A package id is permanent once published: `--id-prefix` is required
+  and has no default.
+- **The source is copied out of the checkout** (`apps/<id>/source`, without `node_modules`, `dist` or `.objectstack`)
+  into the work directory, and the project's own pinned CLI runs there: `npm install`, `npx objectstack build`, then
+  `npx objectstack package publish --visibility marketplace --submit`. The gallery checkout is never written.
+- **The listing**: `--description` is the app's one-sentence requirement (`summary.en`); `--readme-file` is a README
+  written from `index.json` (title, requirement in both languages), the screenshots (linked from the gallery), the
+  问数 transcript summary (the question, persona and turn counts, and how many askers of each question passed in the
+  last run, linked to the full transcript) and the app's gallery `README.md` (its relative links pointed at the
+  gallery); `--homepage-url` is the app's gallery page; `--note` names the framework version and the run; `--license`
+  is `Apache-2.0` unless given. The display name, the Chinese pair and the business functions come from the source's
+  `objectstack.manifest.json`, which the export wrote.
+- **A scheduled flow does not run on a Free-plan trial.** When the build declares one (`schedule` or `time_relative`,
+  counted as the control plane counts them), the description and the README say so. A dry run does not build, so it
+  cannot tell, and says that instead.
+- **The icon**: `--icon-url URL` (`{id}` is replaced with the app id) is preferred. `--icon-file PATH` uploads the file
+  through the control plane, which needs an icon store; a control plane without one answers 503, and the app fails
+  with that cause named.
+
+**Idempotent.** An app whose version is already published is skipped and named as skipped. The marketplace catalog
+(`GET /api/v1/marketplace/packages/:id`) is read first: a version it serves is skipped with nothing built or sent. The
+catalog shows approved versions only, so a version still in review, or a link-only package, reaches the publish, and
+the control plane's answer decides: its version door refuses a version the package already holds with `409` and
+`Version 'V' already exists for package 'ID'`, which `os package publish` prints and this command reads as a skip.
+That refusal comes after the publish's package upsert, which re-sends the same listing fields. Any other refusal is a
+failure, printed with the command's last lines.
+
+**Credentials.** The API key is read from `OS_CLOUD_API_KEY` only, never from a file in the gallery and never from
+`~/.objectstack/cloud.json`; a missing key refuses the run before any network call or child process, and a key flag
+on the command line is refused. The key reaches the publish child only, through its environment, never its argv:
+`npm install` and the build run without it. Every line of child output this command keeps has the key replaced.
+The control plane is `--server`, else `OS_CLOUD_URL`, else `https://cloud.objectos.ai`, and the publish child is
+pinned to the same one. `OS_ORG_ID`, when set, reaches `os package publish` as its `--org`.
+
+**`--dry-run`** prints, per app, `would publish` or `would skip` with the reason, and the exact commands with the key
+shown as `[redacted]`; it reads the catalog and builds, writes and publishes nothing. `--only ID[,ID]` limits the
+run to those apps. `--work DIR` keeps the copies and the listing READMEs (default: a temp directory, removed after a
+run with no failure and named on one). Exit 0 when every app was published or skipped, 1 on a refusal or any failed
+app, 2 on a usage error.
+
+⛔ **An app later removed from the gallery is not unpublished.** It left the gallery because it did not pass on a
+newer release; its last good version stays installable in the marketplace. This command only adds versions, and
+never withdraws, deprecates or deletes one.
 
 ## Other agent tools — Codex and the external driver contract
 
