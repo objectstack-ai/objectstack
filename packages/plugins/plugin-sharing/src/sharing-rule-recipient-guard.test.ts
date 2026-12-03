@@ -1,0 +1,241 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#38254] A sharing rule written through the `/data` door (the Setup
+ * sharing-rule form) is refused when its `user` recipient names no user the
+ * rule could share with — the refusal `defineRule` already made (#33912).
+ *
+ * Before: the `sys_sharing_rule` guards judged `object_name` and the criteria
+ * only, so `POST /api/v1/data/sys_sharing_rule` stored a rule whose recipient
+ * resolved to no user (or, behind a wall, to no member of the rule's
+ * organization). The rule granted no one access, and the author was told it
+ * saved.
+ *
+ * Now: `bindRuleRecipientGuard` refuses that insert, and an update that moves
+ * a rule onto such a recipient, with `VALIDATION_FAILED` under `recipient_id`
+ * and `defineRule`'s own sentence (`SharingService.userRecipientRefusal`,
+ * subject `rule`). An unknown id and a user of another organization get the
+ * same answer. The system context, and an update that keeps the stored
+ * recipient, are not judged.
+ *
+ * Real `ObjectQL` + `SqlDriver` (better-sqlite3 `:memory:`), so the hook runs
+ * on the engine's own write path and `ctx.previous` is the engine's pre-image.
+ * Each refusal sits beside a control that changes one value.
+ */
+
+import { describe, it, expect, afterEach } from 'vitest';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import type { ExecutionContext } from '@objectstack/spec/kernel';
+
+import { SharingService } from './sharing-service.js';
+import { SharingRuleService } from './sharing-rule-service.js';
+import { bindRuleRecipientGuard } from './rule-hooks.js';
+
+const OBJECT = 'os38254_deal';
+
+type Fields = Record<string, Record<string, unknown>>;
+const text = (name: string, extra: Record<string, unknown> = {}) => ({ type: 'text', name, label: name, ...extra });
+const fieldsOf = (...names: string[]): Fields => {
+  const out: Fields = { id: text('id', { primary: true }) };
+  for (const n of names) out[n] = text(n);
+  return out;
+};
+
+const DEAL_FIELDS = fieldsOf('stage', 'owner_id', 'organization_id');
+const RULE_FIELDS: Fields = {
+  ...fieldsOf(
+    'organization_id', 'name', 'label', 'description', 'object_name', 'criteria_json',
+    'recipient_type', 'recipient_id', 'access_level', 'managed_by', 'created_at', 'updated_at',
+  ),
+  active: { type: 'boolean', name: 'active', label: 'Active' },
+  customized: { type: 'boolean', name: 'customized', label: 'Customized' },
+};
+const USER_FIELDS = fieldsOf('name');
+const MEMBER_FIELDS = fieldsOf('user_id', 'organization_id', 'role');
+
+const ORG_A = 'org_a';
+const ORG_B = 'org_b';
+/** A member of ORG_A: the control recipient. */
+const MEMBER_A = 'u_member_a';
+/** An existing user who is a member of ORG_B only. */
+const MEMBER_B = 'u_member_b';
+/** No `sys_user`, no `sys_member`. */
+const UNKNOWN = 'nobody_xyz';
+
+const ORG_A_ADMIN = {
+  userId: 'u_admin',
+  tenantId: ORG_A,
+  positions: [],
+  permissions: [],
+  systemPermissions: ['manage_sharing'],
+} as unknown as ExecutionContext;
+const SYSTEM_A = { isSystem: true, tenantId: ORG_A, positions: [], permissions: [] } as unknown as ExecutionContext;
+
+const RULE_REFUSAL = (id: string) =>
+  `recipientId ${JSON.stringify(id)} does not name a user this rule can share with, `
+  + 'so the rule would grant no one access. Name an existing user '
+  + "(on a multi-organization deployment, a member of the rule's organization).";
+
+const open: SqlDriver[] = [];
+afterEach(async () => {
+  for (const d of open.splice(0)) {
+    try { await d.disconnect(); } catch { /* noop */ }
+  }
+});
+
+async function boot(posture: 'single' | 'isolated') {
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  open.push(driver);
+  const ql = new ObjectQL();
+  ql.registerDriver(driver as never, true);
+  await ql.init();
+  ql.setTenancyPostureProvider(() => posture);
+  ql.registerObject({ name: OBJECT, label: 'Deal', sharingModel: 'private', fields: DEAL_FIELDS } as never);
+  ql.registerObject({ name: 'sys_sharing_rule', label: 'Sharing Rule', isSystem: true, fields: RULE_FIELDS } as never);
+  ql.registerObject({ name: 'sys_user', label: 'User', isSystem: true, systemFields: { tenant: false }, fields: USER_FIELDS } as never);
+  ql.registerObject({ name: 'sys_member', label: 'Member', isSystem: true, fields: MEMBER_FIELDS } as never);
+  await driver.initObjects([
+    { name: OBJECT, fields: DEAL_FIELDS },
+    { name: 'sys_sharing_rule', fields: RULE_FIELDS },
+    { name: 'sys_user', fields: USER_FIELDS },
+    { name: 'sys_member', fields: MEMBER_FIELDS },
+  ] as never);
+
+  // Seeded through the driver: the fixture is the DATA at rest.
+  for (const id of [MEMBER_A, MEMBER_B, 'u_admin']) await driver.create('sys_user', { id, name: id } as never);
+  await driver.create('sys_member', { id: 'm_a', user_id: MEMBER_A, organization_id: ORG_A, role: 'member' } as never);
+  await driver.create('sys_member', { id: 'm_b', user_id: MEMBER_B, organization_id: ORG_B, role: 'member' } as never);
+
+  const sharing = new SharingService({ engine: ql as never, tenancy: () => ({ posture }) });
+  const rules = new SharingRuleService({ engine: ql as never, sharing });
+  bindRuleRecipientGuard(ql as never, sharing);
+  return {
+    ql,
+    rules,
+    storedRules: async () =>
+      (await driver.find('sys_sharing_rule', {} as never)) as unknown as Array<{ id: string; recipient_id: string; active: unknown }>,
+    /** A stored rule written straight to the driver: a row saved before this guard. */
+    seedRule: (id: string, recipientId: string, recipientType = 'user') =>
+      driver.create('sys_sharing_rule', { ...ruleRow(id, recipientId), recipient_type: recipientType } as never),
+  };
+}
+
+const ruleRow = (name: string, recipientId: string) => ({
+  id: `srule_${name}`,
+  organization_id: ORG_A,
+  name,
+  label: name,
+  object_name: OBJECT,
+  criteria_json: '{"stage":"won"}',
+  recipient_type: 'user',
+  recipient_id: recipientId,
+  access_level: 'read',
+  active: true,
+  managed_by: 'admin',
+});
+
+/** The refusal a write answers, or `null` when it was admitted. */
+async function refusalOf(call: Promise<unknown>): Promise<{ code: string; message: string; fields: unknown } | null> {
+  return call.then(
+    () => null,
+    (e: any) => ({ code: String(e?.code ?? '(no code)'), message: String(e?.message ?? e), fields: e?.fields }),
+  );
+}
+
+describe('[#38254] the /data door refuses a sharing rule whose user recipient does not resolve — walled posture', () => {
+  it('an insert naming no user is refused VALIDATION_FAILED under recipient_id, and nothing is stored', async () => {
+    const { ql, storedRules } = await boot('isolated');
+    const refusal = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_unknown', UNKNOWN), { context: ORG_A_ADMIN } as never));
+    expect(refusal, 'the unknown recipient was stored').not.toBeNull();
+    expect(refusal!.code).toBe('VALIDATION_FAILED');
+    expect(refusal!.message).toBe(RULE_REFUSAL(UNKNOWN));
+    expect(refusal!.fields).toEqual([{ field: 'recipient_id', code: 'invalid_value', message: RULE_REFUSAL(UNKNOWN) }]);
+    expect(await storedRules()).toEqual([]);
+  });
+
+  it('control: an insert naming a member of the rule\'s organization is stored', async () => {
+    const { ql, storedRules } = await boot('isolated');
+    await ql.insert('sys_sharing_rule', ruleRow('r_member', MEMBER_A), { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
+  });
+
+  it('a user of ANOTHER organization is answered exactly as an id that does not exist', async () => {
+    const { ql, storedRules } = await boot('isolated');
+    const foreign = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_foreign', MEMBER_B), { context: ORG_A_ADMIN } as never));
+    const unknown = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_unknown', UNKNOWN), { context: ORG_A_ADMIN } as never));
+    expect(foreign, 'the other-organization user was stored').not.toBeNull();
+    expect(foreign!.code).toBe(unknown!.code);
+    // The same sentence, the id aside: nothing tells the caller MEMBER_B exists.
+    expect(foreign!.message.replace(MEMBER_B, '<id>')).toBe(unknown!.message.replace(UNKNOWN, '<id>'));
+    expect(await storedRules()).toEqual([]);
+  });
+
+  it('the answer is defineRule\'s own: same code and sentence at both doors', async () => {
+    const { ql, rules } = await boot('isolated');
+    const viaData = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_data', UNKNOWN), { context: ORG_A_ADMIN } as never));
+    const viaService = await refusalOf(rules.defineRule({
+      name: 'r_service', label: 'r_service', object: OBJECT, criteria: { stage: 'won' }, recipientType: 'user', recipientId: UNKNOWN, accessLevel: 'read',
+    } as never, ORG_A_ADMIN));
+    expect(viaService!.message).toBe(`VALIDATION_FAILED: ${viaData!.message}`);
+  });
+
+  it('a non-user recipient is not judged by this guard', async () => {
+    const { ql, storedRules } = await boot('isolated');
+    await ql.insert('sys_sharing_rule', { ...ruleRow('r_position', 'sales_rep'), recipient_type: 'position' }, { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual(['sales_rep']);
+  });
+
+  it('the system context is not judged', async () => {
+    const { ql, storedRules } = await boot('isolated');
+    await ql.insert('sys_sharing_rule', ruleRow('r_system', UNKNOWN), { context: SYSTEM_A } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([UNKNOWN]);
+  });
+
+  it('an update that moves a stored rule onto a user that does not resolve is refused, and the row keeps its recipient', async () => {
+    const { ql, storedRules, seedRule } = await boot('isolated');
+    await seedRule('r_moved', MEMBER_A);
+    const refusal = await refusalOf(ql.update('sys_sharing_rule', { id: 'srule_r_moved', recipient_id: MEMBER_B }, { context: ORG_A_ADMIN } as never));
+    expect(refusal?.code).toBe('VALIDATION_FAILED');
+    expect(refusal?.message).toBe(RULE_REFUSAL(MEMBER_B));
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
+  });
+
+  it('an update that switches a stored rule from a position to an unresolved user is refused', async () => {
+    const { ql, seedRule } = await boot('isolated');
+    await seedRule('r_retype', UNKNOWN, 'position');
+    const refusal = await refusalOf(ql.update('sys_sharing_rule', { id: 'srule_r_retype', recipient_type: 'user' }, { context: ORG_A_ADMIN } as never));
+    expect(refusal?.message).toBe(RULE_REFUSAL(UNKNOWN));
+  });
+
+  it('control: an update that moves a stored rule onto a member is stored', async () => {
+    const { ql, storedRules, seedRule } = await boot('isolated');
+    await seedRule('r_ok', UNKNOWN);
+    await ql.update('sys_sharing_rule', { id: 'srule_r_ok', recipient_id: MEMBER_A }, { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
+  });
+
+  it('an update that keeps the stored recipient is not re-judged: a rule whose user has gone can still be switched off', async () => {
+    const { ql, storedRules, seedRule } = await boot('isolated');
+    await seedRule('r_stale', UNKNOWN);
+    await ql.update('sys_sharing_rule', { id: 'srule_r_stale', active: false }, { context: ORG_A_ADMIN } as never);
+    await ql.update('sys_sharing_rule', { id: 'srule_r_stale', recipient_type: 'user', recipient_id: UNKNOWN }, { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([UNKNOWN]);
+  });
+});
+
+describe('[#38254] the /data door refuses a sharing rule whose user recipient does not resolve — single posture', () => {
+  it('an id that names no user is refused', async () => {
+    const { ql, storedRules } = await boot('single');
+    const refusal = await refusalOf(ql.insert('sys_sharing_rule', ruleRow('r_unknown', UNKNOWN), { context: ORG_A_ADMIN } as never));
+    expect(refusal?.code).toBe('VALIDATION_FAILED');
+    expect(refusal?.message).toBe(RULE_REFUSAL(UNKNOWN));
+    expect(await storedRules()).toEqual([]);
+  });
+
+  it('control: any existing user is stored, with no membership asked', async () => {
+    const { ql, storedRules } = await boot('single');
+    await ql.insert('sys_sharing_rule', ruleRow('r_b', MEMBER_B), { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_B]);
+  });
+});

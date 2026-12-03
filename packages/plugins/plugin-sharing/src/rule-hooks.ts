@@ -4,6 +4,7 @@ import type { SharingRuleService } from './sharing-rule-service.js';
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import { isMatchAllCriteria, SharingCriteriaValidationError, SharingRuleObjectNotEnforcedError } from './rule-criteria.js';
 import type { SharingService } from './sharing-service.js';
+import { validationFailure } from '@objectstack/types';
 import {
   RULE_RECOMPUTE_ROW_CAP,
   RuleRegrantQueue,
@@ -32,6 +33,9 @@ export const RULE_CRITERIA_GUARD_PACKAGE = 'plugin-sharing:rule-criteria-guard';
 
 /** Package id of {@link bindRuleObjectEnforcementGuard}'s hooks. */
 export const RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE = 'plugin-sharing:rule-object-enforcement-guard';
+
+/** Package id of {@link bindRuleRecipientGuard}'s hooks. */
+export const RULE_RECIPIENT_GUARD_PACKAGE = 'plugin-sharing:rule-recipient-guard';
 
 /*
  * RETIRED — the `isSystem` materialisation skip, and with it the INFO line that
@@ -424,6 +428,71 @@ export function bindRuleObjectEnforcementGuard(
     if (refusal) throw new SharingRuleObjectNotEnforcedError(object, refusal);
   };
   const opts = { object: 'sys_sharing_rule', packageId: RULE_OBJECT_ENFORCEMENT_GUARD_PACKAGE, priority: 100 };
+  engine.registerHook('beforeInsert', guard(true), opts);
+  engine.registerHook('beforeUpdate', guard(false), opts);
+}
+
+/**
+ * [#38254] Refuse a `sys_sharing_rule` write whose `user` recipient names no
+ * user the rule could share with.
+ *
+ * `SharingRuleService.defineRule` refuses such a recipient (#33912), but the
+ * Setup sharing-rule form writes through the `/data` door, a plain write on
+ * this table that never reaches that method. Before this guard that door
+ * stored the rule: it granted no one access, and the author was told it
+ * saved. The verdict and the sentence are `defineRule`'s own
+ * ({@link SharingService.userRecipientRefusal}, subject `rule`), so the two
+ * doors cannot disagree, and the refusal is `VALIDATION_FAILED` (400) under
+ * `recipient_id`.
+ *
+ * Judged in the rule's organization: on an update the stored row's, on an
+ * insert the row's own `organization_id` or else the caller's active
+ * organization (the one the engine stamps on the row). An id that names no
+ * user and a user of another organization are answered alike, so the door
+ * is no oracle for who exists in another tenant. With no organization under
+ * a wall the verdict stands aside, as it does for `defineRule`: the engine
+ * refuses that insert for every recipient alike.
+ *
+ * An insert with a `user` recipient is judged. An update is judged only when
+ * it leaves a `user` recipient that differs from the pre-image (type or id),
+ * so a rule whose user has since left can still be switched off or edited
+ * otherwise. System writes pass, as with the object guard: `defineRule`
+ * judges its own non-system callers, and the remaining system writers are
+ * the platform's own machinery.
+ */
+export function bindRuleRecipientGuard(
+  engine: MinimalEngine,
+  sharing: Pick<SharingService, 'userRecipientRefusal'>,
+): void {
+  if (typeof engine.registerHook !== 'function') return;
+  if (typeof engine.unregisterHooksByPackage === 'function') {
+    engine.unregisterHooksByPackage(RULE_RECIPIENT_GUARD_PACKAGE);
+  }
+  const present = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 ? v : null);
+  const guard = (insert: boolean) => async (ctx: any) => {
+    if ((ctx?.session as any)?.isSystem) return;
+    const data = ctx?.input?.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+    const previous = !insert && ctx?.previous && typeof ctx.previous === 'object'
+      ? ctx.previous as Record<string, unknown>
+      : undefined;
+    const has = (key: string) => Object.prototype.hasOwnProperty.call(data, key);
+    if (!insert && !has('recipient_type') && !has('recipient_id')) return;
+    const recipientType = has('recipient_type') ? data.recipient_type : previous?.recipient_type;
+    if (recipientType !== 'user') return;
+    const recipientId = present(has('recipient_id') ? data.recipient_id : previous?.recipient_id);
+    // A missing id is the record validator's to answer (`required`), not this guard's.
+    if (!recipientId) return;
+    if (previous && previous.recipient_type === 'user' && previous.recipient_id === recipientId) return;
+    const organizationId = present(previous?.organization_id)
+      ?? present(data.organization_id)
+      ?? present(ctx?.session?.organizationId);
+    const refusal = await sharing.userRecipientRefusal(recipientId, organizationId, 'rule');
+    if (refusal) {
+      throw validationFailure(refusal, [{ field: 'recipient_id', code: 'invalid_value', message: refusal }]);
+    }
+  };
+  const opts = { object: 'sys_sharing_rule', packageId: RULE_RECIPIENT_GUARD_PACKAGE, priority: 100 };
   engine.registerHook('beforeInsert', guard(true), opts);
   engine.registerHook('beforeUpdate', guard(false), opts);
 }
