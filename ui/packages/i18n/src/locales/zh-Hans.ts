@@ -3725,6 +3725,16 @@ const zh = {
     leaveUnsaved: '离开设计布局？未保存的改动将会丢失。',
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再设计布局。',
+    notKept: '未保存的改动在页面重新加载后不会保留。',
+    results: {
+      title: '上次保存',
+      summary: '有改动没有保存',
+      saved: '已保存',
+      failed: '没有保存：{{reason}}',
+      notSent: '没有发送：仍保留，等下次保存。',
+      waited: '没有发送：它指向的「{{name}}」没有保存。',
+      dismiss: '关闭',
+    },
     menu: {
       title: '菜单',
       addItem: '添加菜单项',
@@ -3786,6 +3796,7 @@ const zh = {
       aiChatTooMany: '最多 {{max}} 个问题。',
       aiChatEdit: '编辑问询页',
       setAsHome: '设为首页',
+      resultLabel: '应用菜单',
     },
     pins: {
       button: '页头按钮',
@@ -3803,6 +3814,10 @@ const zh = {
       unknown: '「{{name}}」已不是这个对象的动作。请取消固定后再保存。',
       notPlaced: '「{{name}}」已不在这个页面上。请取消固定后再保存。',
       stale: '已不在这个页面上，保存时会去掉：{{names}}',
+      refusedNotListed: '这个对象所在的软件包没有列出，无法在这里修改它的页头按钮。',
+      refusedPendingDraft: '这个对象在应用工作室里有未发布的改动。请先在那里发布或丢弃，再在这里修改它的页头按钮。',
+      refusedWalled: '这个对象来自已安装的软件包，你无权定制该软件包，无法在这里修改它的页头按钮。',
+      refusedNotWritable: '这个应用的定制软件包不可写入，无法在这里修改它的页头按钮。',
     },
     recordTabs: {
       entry: '配置页签',

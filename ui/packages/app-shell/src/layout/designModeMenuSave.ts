@@ -88,6 +88,7 @@ import {
 import { navPayloadOf } from '../views/metadata-admin/previews/AppNavCanvas.js';
 import {
   inShownOrder,
+  menuTargets,
   rebaseMenuEdits,
   splitLabelEdits,
   storedEntriesById,
@@ -96,6 +97,7 @@ import {
   type MenuLabelLanguage,
 } from './designModeMenuModel.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
+import { designModeItemKey } from './designMode.js';
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
 function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -591,4 +593,23 @@ export function isSameLanguage(language: string, locale: string): boolean {
   const [baseA, ...restA] = a.split('-');
   const [baseB, ...restB] = b.split('-');
   return baseA === baseB && (restA.length === 0 || restB.length === 0);
+}
+
+/**
+ * The items the menu `navigation` points at, as the keys the design mode
+ * stages a whole item under (`designModeItemKey`): every dashboard, report,
+ * page, object list and view an entry opens, at every depth; a link is none.
+ * The menu is staged with them as its `references` (objectstack#39369), so
+ * whichever of them is staged commits before the menu, and a menu that would
+ * point at an item that failed to save is not sent.
+ */
+export function menuReferences(navigation: Menu): string[] {
+  const out: string[] = [];
+  for (const target of menuTargets(navigation)) {
+    const slash = target.indexOf('/');
+    const kind = target.slice(0, slash);
+    if (slash <= 0 || kind === 'url') continue;
+    out.push(designModeItemKey(kind, target.slice(slash + 1)));
+  }
+  return out;
 }

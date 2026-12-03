@@ -4311,6 +4311,16 @@ const en = {
     leaveUnsaved: 'Leave Design layout? Your unsaved changes will be lost.',
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before designing the layout.',
+    notKept: 'Unsaved changes are not kept if the page reloads.',
+    results: {
+      title: 'Last save',
+      summary: 'Not everything was saved',
+      saved: 'Saved',
+      failed: 'Not saved: {{reason}}',
+      notSent: 'Not sent: still staged for the next save.',
+      waited: 'Not sent: it points at {{name}}, which was not saved.',
+      dismiss: 'Dismiss',
+    },
     menu: {
       title: 'Menu',
       addItem: 'Add menu item',
@@ -4372,6 +4382,7 @@ const en = {
       aiChatTooMany: 'At most {{max}} questions.',
       aiChatEdit: 'Edit inquiry page',
       setAsHome: 'Set as home',
+      resultLabel: 'App menu',
     },
     pins: {
       button: 'Header buttons',
@@ -4389,6 +4400,10 @@ const en = {
       unknown: '"{{name}}" is no longer an action of this object. Unpin it, then save again.',
       notPlaced: '"{{name}}" is no longer offered on this page. Unpin it, then save again.',
       stale: 'No longer offered here, left out when you save: {{names}}',
+      refusedNotListed: 'This object\'s package is not listed, so its header buttons cannot be changed here.',
+      refusedPendingDraft: 'This object has unpublished changes in App Studio. Publish or discard them there to change its header buttons here.',
+      refusedWalled: 'This object is installed and you may not customize its package, so its header buttons cannot be changed here.',
+      refusedNotWritable: 'This app\'s customization package cannot be written, so its header buttons cannot be changed here.',
     },
     recordTabs: {
       entry: 'Configure tabs',

@@ -12,10 +12,20 @@
  * ({@link useObjectPins}), so the administrator sees the header they are
  * making.
  *
+ * Before the panel is offered, the object is asked whether a change to its
+ * header buttons could be saved at all (objectstack#39369,
+ * `useObjectPinsRefusal`): a draft already pending, a walled customization
+ * door, a package the caller may not write. Refused, the control opens on the
+ * reason instead of the panel and nothing can be staged; the header keeps the
+ * arrangement it is served with.
+ *
  * @module
  */
 
 import * as React from 'react';
+import { Lock, PanelTop } from 'lucide-react';
+import { Button, Popover, PopoverContent, PopoverTrigger } from '@object-ui/components';
+import { useObjectTranslation } from '@object-ui/i18n';
 import { useDesignModeActive, useDesignModeChange } from './designMode.js';
 // The side-effect-free subpath, never the package root: `ConsoleLayout` mounts
 // the bridge below on every first load, and the root would bring every grid
@@ -30,7 +40,55 @@ import {
   type PinPage,
 } from './designModeHeaderPinsModel.js';
 
-const HeaderPinsPanel = React.lazy(() => import('./DesignModeHeaderPinsPanel.js'));
+/** The control, loaded with the mode: the panel, unless the object is refused at selection. */
+const HeaderPinsControl = React.lazy(async () => {
+  const [{ default: Panel }, { useObjectPinsRefusal }] = await Promise.all([
+    import('./DesignModeHeaderPinsPanel.js'),
+    import('./designModeHeaderPinsSave.js'),
+  ]);
+  function Control(props: DesignModeHeaderPinsProps) {
+    const refusal = useObjectPinsRefusal(props.objectDef);
+    if (refusal.checking) return <PinsTrigger disabled />;
+    if (refusal.reason) return <RefusedPins reason={refusal.reason} />;
+    return <Panel {...props} />;
+  }
+  return { default: Control };
+});
+
+/** The control's button, as the panel draws it. */
+const PinsTrigger = React.forwardRef<HTMLButtonElement, React.ComponentProps<typeof Button>>(function PinsTrigger(props, ref) {
+  const { t } = useObjectTranslation();
+  return (
+    <Button
+      ref={ref}
+      size="sm"
+      variant="outline"
+      className="shadow-none h-7 gap-1 px-2 text-sm font-normal border-dashed"
+      data-testid="design-header-pins"
+      {...props}
+    >
+      <PanelTop className="h-3.5 w-3.5" />
+      <span>{t('designMode.pins.button', { defaultValue: 'Header buttons' })}</span>
+    </Button>
+  );
+});
+
+/** The object's header buttons cannot be changed here: the control opens on why, read-only. */
+function RefusedPins({ reason }: { reason: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <PinsTrigger data-refused="true" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-3 text-sm" data-testid="design-header-pins-refused">
+        <p className="flex gap-2">
+          <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>{reason}</span>
+        </p>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 type ServedObject = { readonly name?: unknown; readonly _packageId?: unknown; readonly actionLayout?: unknown };
 
@@ -81,7 +139,7 @@ export function DesignModeHeaderPins(props: DesignModeHeaderPinsProps) {
   if (!active) return null;
   return (
     <React.Suspense fallback={null}>
-      <HeaderPinsPanel {...props} />
+      <HeaderPinsControl {...props} />
     </React.Suspense>
   );
 }
