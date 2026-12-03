@@ -2265,7 +2265,20 @@ export const CEILINGS = new Map([
   // Same ruling (2026-10-27, tap A): 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
   // letter B).
   //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(15670 / 4)
-  ['skills/objectstack-ui/rules/actions.md', 3918],
+  // 3918 -> 4062 (#39203): one bullet under "Visibility, Disable & Feedback" teaches the action
+  // `notices` key: the named map and one spelled notice, the closed `severity` set, `title` /
+  // `body` as plain I18nLabels with at least one, `visible` in the action's own shape and scope
+  // (never the dialog's values), that it is display only, and that it is refused on an action
+  // that opens no dialog. PAID DOWN FIRST by 20 bytes of restatement in this file: the second
+  // " (Declared refusals)" pointer closing the "Refusing by code" paragraph (the same paragraph
+  // names that section four lines up). Nothing else in the file restates another passage (see
+  // the notes above), so the same ruling's second half carries the rest. Arithmetic: the file
+  // was 15669 bytes; the text adds 598, the cut removes 20, so it is 16247 bytes -> 4062 tokens,
+  // headroom 0 before, ceiling +144, the measured remainder only, pinned AT the measurement.
+  // Same ruling (2026-10-27, tap A): 「A:先削重复,余额按实测提高」 (ruling record 6513306068,
+  // letter B).
+  //   ceil($(wc -c < skills/objectstack-ui/rules/actions.md) / 4) == ceil(16247 / 4)
+  ['skills/objectstack-ui/rules/actions.md', 4062],
   // 6090 -> 6252 (#19715, card item 4): a 5-line table of contents at the top,
   // anchors to the file's existing headings, nothing else changed. +162 tokens,
   // zero headroom to absorb any of it, ceiling +162. Maintainer ruling
