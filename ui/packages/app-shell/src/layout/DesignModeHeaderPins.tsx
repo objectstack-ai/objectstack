@@ -48,7 +48,7 @@ const HeaderPinsControl = React.lazy(async () => {
   ]);
   function Control(props: DesignModeHeaderPinsProps) {
     const refusal = useObjectPinsRefusal(props.objectDef);
-    if (refusal.checking) return <PinsTrigger disabled />;
+    if (refusal.checking) return <PinsTrigger disabled data-testid="design-header-pins-checking" />;
     if (refusal.reason) return <RefusedPins reason={refusal.reason} />;
     return <Panel {...props} />;
   }
