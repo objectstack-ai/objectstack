@@ -115,35 +115,14 @@ export type GetFlowResponse = z.input<typeof GetFlowResponseSchema>;
 export type GetFlowResponseParsed = z.infer<typeof GetFlowResponseSchema>;
 
 // ==========================================
-// 4. Create Flow (POST /api/v1/automation)
+// 4. Create Flow — RETIRED (#38174)
 // ==========================================
-
-/**
- * Request body for creating a new flow.
- *
- * @example POST /api/v1/automation
- * { name: 'approval_flow', label: 'Approval Flow', type: 'autolaunched', ... }
- */
-export const CreateFlowRequestSchema = lazySchema(() => FlowSchema);
-export type CreateFlowRequest = z.input<typeof CreateFlowRequestSchema>;
-/** Post-parse shape of {@link CreateFlowRequest} — defaults applied, transforms run (ADR-0122). */
-export type CreateFlowRequestParsed = z.infer<typeof CreateFlowRequestSchema>;
-
-/**
- * Response after creating a flow.
- *
- * `data` is the CANONICALIZED flow the engine stored (#12206, Option A):
- * `FlowSchema.parse` output with schema defaults materialized (`version`,
- * `status`, `runAs`, per-edge `type`/`isDefault`) and `edge.condition`
- * strings lowered to their `{dialect, source}` envelopes — the same shape
- * `GET /api/v1/automation/:name` answers, never an echo of the request bytes.
- */
-export const CreateFlowResponseSchema = lazySchema(() => BaseResponseSchema.extend({
-  data: FlowSchema.describe('The created flow, canonicalized — the parsed shape the engine stored, identical to what a subsequent GET answers'),
-}));
-export type CreateFlowResponse = z.input<typeof CreateFlowResponseSchema>;
-/** Post-parse shape of {@link CreateFlowResponse} — defaults applied, transforms run (ADR-0122). */
-export type CreateFlowResponseParsed = z.infer<typeof CreateFlowResponseSchema>;
+//
+// `POST /api/v1/automation` and its `CreateFlowRequestSchema` /
+// `CreateFlowResponseSchema` are retired (ruling 7234518908, Q-g C): a new flow
+// belongs to a package (ADR-0070 D1), and the kernel refuses a package-less
+// create. A flow is created by `PUT /api/v1/meta/flow/:name?package=PKG`,
+// which registers and arms it in the same boot.
 
 // ==========================================
 // 5. Update Flow (PUT /api/v1/automation/:name)
@@ -171,9 +150,12 @@ export type UpdateFlowRequestParsed = z.infer<typeof UpdateFlowRequestSchema>;
 /**
  * Response after updating a flow.
  *
- * `data` is the canonicalized flow the engine stored — see
- * {@link CreateFlowResponseSchema}; the two write doors answer the same
- * shape (#12206, Option A). Unlike the old echo, it always carries `name`.
+ * `data` is the CANONICALIZED flow the engine stored (#12206, Option A):
+ * `FlowSchema.parse` output with schema defaults materialized (`version`,
+ * `status`, `runAs`, per-edge `type`/`isDefault`) and `edge.condition`
+ * strings lowered to their `{dialect, source}` envelopes — the same shape
+ * `GET /api/v1/automation/:name` answers. Unlike the old echo, it always
+ * carries `name`.
  */
 export const UpdateFlowResponseSchema = lazySchema(() => BaseResponseSchema.extend({
   data: FlowSchema.describe('The updated flow, canonicalized — the parsed shape the engine stored, identical to what a subsequent GET answers'),
@@ -1003,19 +985,14 @@ export type AutomationApiErrorCode = z.input<typeof AutomationApiErrorCode>;
  */
 export const AutomationApiContracts = {
   // No `listFlows` entry: the list route is retired (#19543) — flows are read
-  // through `GET /api/v1/meta/flow`. `POST /api/v1/automation` (createFlow)
-  // below is unaffected and stays at the same path.
+  // through `GET /api/v1/meta/flow`. No `createFlow` entry either: the create
+  // door is retired (#38174) — a flow is created by
+  // `PUT /api/v1/meta/flow/:name?package=PKG`.
   getFlow: {
     method: 'GET' as const,
     path: '/api/v1/automation/:name',
     input: GetFlowRequestSchema,
     output: GetFlowResponseSchema,
-  },
-  createFlow: {
-    method: 'POST' as const,
-    path: '/api/v1/automation',
-    input: CreateFlowRequestSchema,
-    output: CreateFlowResponseSchema,
   },
   updateFlow: {
     method: 'PUT' as const,

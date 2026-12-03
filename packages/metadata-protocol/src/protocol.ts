@@ -273,6 +273,7 @@ import {
     restoredBodyWriter,
     runAuthoringGate,
     sealedFlowNodeTypeVocabulary,
+    settledNotifyChannelRoster,
 } from './protocol-authoring-gate.js';
 // [#25467 cut 9] The credential carry-forward and the credential channel lookup.
 import {
@@ -1932,6 +1933,7 @@ export class ObjectStackProtocolImplementation implements
             resolveWritePackageScope: (...a) => this.resolveWritePackageScope(...a),
             rlsMembershipResolverKeys: (...a) => this.rlsMembershipResolverKeys(...a),
             sealedFlowNodeTypeVocabulary: (...a) => this.sealedFlowNodeTypeVocabulary(...a),
+            settledNotifyChannelRoster: (...a) => this.settledNotifyChannelRoster(...a),
             tenancyPostureInForce: (...a) => this.tenancyPostureInForce(...a),
             servicesRegistry: () => this.getServicesRegistry,
         };
@@ -2237,6 +2239,15 @@ export class ObjectStackProtocolImplementation implements
             get getServicesRegistry() { return readGetServicesRegistry(); },
         };
         return sealedFlowNodeTypeVocabulary.call(host);
+    }
+
+    /** [#38174] The messaging service's known channels once the boot has settled; the body's docblock is its contract. */
+    private settledNotifyChannelRoster(): readonly string[] | undefined {
+        const readGetServicesRegistry = () => this.getServicesRegistry;
+        const host: ThisParameterType<typeof settledNotifyChannelRoster> = {
+            get getServicesRegistry() { return readGetServicesRegistry(); },
+        };
+        return settledNotifyChannelRoster.call(host);
     }
 
     /**

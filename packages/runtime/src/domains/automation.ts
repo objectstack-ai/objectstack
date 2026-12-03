@@ -56,8 +56,8 @@ import { unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import {
     validationFailure, validationFailureDetails, fieldsFromZodIssues, VALIDATION_FAILED_STATUS,
 } from '../validation-failure.js';
-import { ExecutionStatus, collectFlowGraphs, type FlowNodeParsed } from '@objectstack/spec/automation';
-import { nearestName } from '@objectstack/formula';
+import { ExecutionStatus } from '@objectstack/spec/automation';
+import { unregisteredNotifyChannels } from '@objectstack/lint';
 import { ListRunsRequestSchema, RecordUpdateStartsRequestSchema, standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import { recordNotFoundError } from '@objectstack/metadata-protocol';
 import type { ResumeFailureDetails } from '@objectstack/spec/api';
@@ -536,7 +536,7 @@ const FLOW_WRITE_DENY_MESSAGE =
  * Shaped on {@link SCREEN_READ_DENY_MESSAGE} (#7968) one screen up: a second
  * constant for a second question, rather than a reworded shared one. Rewording
  * the shared sentence was considered and declined — it reads correctly for the
- * authoring writes that reach it (`POST /`, `PUT /:name`, `DELETE /:name`, and
+ * authoring writes that reach it (`PUT /:name`, `DELETE /:name`, and
  * [#12156]'s `POST /:name/clone`), and widening it to cover both would degrade
  * it for every one of them in order to fix one.
  *
@@ -620,10 +620,8 @@ function isFlowEnablementWrite(parts: string[], method: string): boolean {
  * keep the posture the #7900 audit recorded for them.
  */
 function isFlowAuthoringWrite(parts: string[], method: string): boolean {
-    // `POST /automation` — the create door. `parts` is empty only for the
-    // domain root, so `POST /trigger/:name` (parts `['trigger', name]`) and
-    // `POST /:name/trigger` cannot reach this arm.
-    if (method === 'POST' && parts.length === 0) return true;
+    // [#38174] `POST /automation`, the create door, is retired: no branch
+    // answers it, so there is nothing for this predicate to gate.
     // [commit 266436a7f] `POST /automation/:name/toggle` — the enablement door.
     //
     // Matched exactly as the ROUTER matches it, not approximately, because a
@@ -778,7 +776,7 @@ function refuseUngrantedFlowWrite(
 
 /**
  * [ADR-0131 D3 · D12 items 7–8] The walled refusal at the `/automation`
- * definition writes (`POST /`, `PUT /:name`, `DELETE /:name`,
+ * definition writes (`PUT /:name`, `DELETE /:name`,
  * `POST /:name/clone`). The decision is `walledCatalogWriteVerdict`'s
  * (`@objectstack/metadata-core`), never restated: admitted under `single`, with
  * no `tenancy` service, for `isSystem` and for the `PLATFORM_ADMIN` rung;
@@ -2088,7 +2086,7 @@ const FLOW_METADATA_TYPE = 'flow';
  * doors onto one definition cannot disagree about what is withheld; this
  * function holds no opinion of its own about what a credential is.
  *
- * Applied at the four exits — `GET /:name`, the `POST /` and `PUT /:name`
+ * Applied at the four exits — `GET /:name`, the `PUT /:name`
  * write answers (#12206: a write answers what the subsequent read serves) and
  * the clone answer — and NOT to `automationService.getFlow` itself: that is the
  * in-process read the clone copies a WHOLE definition through (ADR-0126 §7.1),
@@ -2165,7 +2163,7 @@ async function cloneTargetHeld(readHeld: (name: string) => Promise<unknown>, nam
 
 /**
  * [#20552] The write-path inverse for the two doors that overwrite a flow by
- * name (`POST /` onto an existing name, `PUT /:name`): a body that carries the
+ * name (`PUT /:name`): a body that carries the
  * projected form — no secret where the read served none — keeps the secret the
  * engine holds, so a read → edit → republish round trip never wipes it; an
  * explicit value replaces it. The metadata plane's own save door applies the
@@ -2295,35 +2293,6 @@ interface NotifyChannelRegistry {
     getKnownChannels(): ReadonlyArray<{ id: string; configured: boolean }>;
 }
 
-/** One channel name a `notify` node's `channels` carries, and where. */
-interface NotifyChannelEntry {
-    readonly channel: string;
-    /** Its key path below the node's `config.channels`: `[]` for the string form, `[i]` for a list member. */
-    readonly at: readonly number[];
-}
-
-/**
- * The channel names a `notify` node's `channels` value holds, read the way the
- * node's executor reads them at run time (`toStringList` in
- * `service-automation`'s `notify-node.ts`): a string or a list of strings,
- * read raw, each trimmed, blank entries dropped. An absent value names no
- * channel (the node then delivers to the inbox, the messaging default), so
- * nothing here is judged for it.
- */
-function notifyChannelEntries(value: unknown): NotifyChannelEntry[] {
-    if (Array.isArray(value)) {
-        const entries: NotifyChannelEntry[] = [];
-        value.forEach((member, index) => {
-            if (member == null) return;
-            const channel = String(member).trim();
-            if (channel) entries.push({ channel, at: [index] });
-        });
-        return entries;
-    }
-    if (typeof value === 'string' && value.trim()) return [{ channel: value.trim(), at: [] }];
-    return [];
-}
-
 /**
  * Refuse, at the `/automation` definition write doors, a `notify` node that
  * names a channel this deployment does not register (ruling 6810493176, letter
@@ -2373,7 +2342,9 @@ function notifyChannelEntries(value: unknown): NotifyChannelEntry[] {
  * registers a package's flows from the automation plugin's `start()`, before
  * the messaging plugin's `kernel:ready` handler has registered its providers,
  * and a stored row re-registered later must keep binding as it did when it
- * was saved. Every node is judged, at any region depth (`collectFlowGraphs`).
+ * was saved. Every node is judged, at any region depth: the predicate is
+ * `@objectstack/lint`'s `unregisteredNotifyChannels`, which the metadata
+ * door's publish gate asks too (#38174).
  */
 async function refuseUnknownNotifyChannels(
     deps: DomainHandlerDeps,
@@ -2410,25 +2381,11 @@ async function refuseUnknownNotifyChannels(
     const known = read as Array<{ id: string; configured: boolean }>;
     const knownIds = known.map((entry) => entry.id);
 
-    const lines: string[] = [];
-    const fields: Array<{ field: string; code: string; message: string }> = [];
-    for (const graph of collectFlowGraphs(flow as { nodes?: readonly FlowNodeParsed[] })) {
-        graph.nodes.forEach((node, index) => {
-            if (node.type !== 'notify') return;
-            const config = node.config as { channels?: unknown } | undefined;
-            for (const { channel, at } of notifyChannelEntries(config?.channels)) {
-                if (knownIds.includes(channel)) continue;
-                const field = [...graph.path, 'nodes', index, 'config', 'channels', ...at].join('.');
-                const where = graph.scope ? ` (in ${graph.scope})` : '';
-                const near = nearestName(channel, knownIds);
-                const line =
-                    `node '${node.id}' (\`notify\`)${where} names channel '${channel}' at ${field}, which no plugin ` +
-                    `registers in this deployment${near ? ` — did you mean '${near}'?` : ''}`;
-                lines.push(line);
-                fields.push({ field, code: 'invalid_value', message: line });
-            }
-        });
-    }
+    // [#38174] One predicate for both flow write doors: the metadata door's
+    // publish gate asks the same one (`flow-notify-channel-unregistered`).
+    const hits = unregisteredNotifyChannels(flow, knownIds);
+    const lines = hits.map((hit) => hit.line);
+    const fields = hits.map((hit) => ({ field: hit.field, code: 'invalid_value', message: hit.line }));
     if (lines.length === 0) return undefined;
 
     const roster = known.length === 0
@@ -2449,7 +2406,7 @@ async function refuseUnknownNotifyChannels(
 
 /**
  * [#20679, ADR-0126 §2] THE LOCKED BASE at this domain's definition-write and
- * removal doors — `PUT /:name`, `DELETE /:name`, and `POST /` onto a name the
+ * removal doors — `PUT /:name`, `DELETE /:name`, and (until #38174 retired it) `POST /` onto a name the
  * engine already holds (a create onto an existing name is an overwrite).
  *
  * ADR-0126 §2 puts a packaged flow in Regime C: "the packaged base is locked —
@@ -2511,7 +2468,7 @@ async function refusePackagedFlowBaseChange(
 
 /**
  * [#20761, ADR-0126 §2, ADR-0131 D6] THE AUTHORING RULE at this domain's
- * definition-write doors — `POST /`, `PUT /:name` and the copy
+ * definition-write doors — `PUT /:name` and the copy
  * `POST /:name/clone` writes: a flow written through an authoring door is
  * tenant-authored, no exception.
  *
@@ -2676,12 +2633,43 @@ function isFirstWriteConflict(refusal: unknown): boolean {
 }
 
 /**
+ * [#38174] Whether a store refusal is the kernel's package-less create refusal
+ * (`422 WRITABLE_PACKAGE_REQUIRED` naming no package): read from the ADR-0112
+ * envelope and the absence of a `packageId`, which ADR-0070 D1's read-only-base
+ * refusal always carries — never from the sentence.
+ */
+function isPackagelessCreateRefusal(refusal: unknown): refusal is { writablePackages?: readonly string[] } {
+    const envelope = refusal as { code?: unknown; status?: unknown; packageId?: unknown } | null | undefined;
+    return envelope?.code === 'WRITABLE_PACKAGE_REQUIRED' && envelope.status === 422 && envelope.packageId === undefined;
+}
+
+/**
+ * [#38174, ruling 7234518908 (Q-g C)] `PUT /automation/:name` updates flows
+ * that exist; a new name is created through the metadata door, in a package.
+ * The prescription comes first (a 4xx message can be truncated at a REST
+ * boundary), then the writable packages the kernel listed. ⛔ It never
+ * prescribes `?package=` on this door: that is a new door input.
+ */
+function flowNewNameRefusalMessage(name: string, refusal: { writablePackages?: readonly string[] }): string {
+    const writable = Array.isArray(refusal.writablePackages) ? refusal.writablePackages : undefined;
+    const listed = writable === undefined
+        ? ''
+        : writable.length === 0
+            ? ' No package in this environment is writable: create one first.'
+            : ` Writable packages here: ${writable.slice(0, FLOW_PACKAGES_SHOWN).join(', ')}`
+                + `${writable.length > FLOW_PACKAGES_SHOWN ? `, and ${writable.length - FLOW_PACKAGES_SHOWN} more` : ''}.`;
+    return `Create flow '${name}' through the metadata door, in a package: PUT ${FLOW_META_ITEM_ROUTE}/${name}?package=PKG `
+        + `with the flow definition as the body. /api/v1/automation updates flows that exist and reads no ?package=; `
+        + `a new flow belongs to a package (ADR-0070). Nothing was written.${listed}`;
+}
+
+/**
  * [#23501] The refusal a definition door answers for a write the store refused:
  * the store's own, as it was thrown, unless {@link flowPackagesRefusingWrite}
  * reads it as a name two or more packages hold — then this door's own
  * `409 RESOURCE_CONFLICT`, whose remedy is one its caller can follow:
  *
- *  - `'definition'` (`POST /`, `PUT /:name`) and `'delete'` (`DELETE /:name`):
+ *  - `'definition'` (`PUT /:name`) and `'delete'` (`DELETE /:name`):
  *    the metadata door's `?package=` route, {@link flowPackageRefusalMessage};
  *  - `'clone'`: the clone door's own taken-name refusal. A name two packages
  *    hold is taken, and a clone takes a NEW name (ADR-0126 §7.1) — writing the
@@ -2707,6 +2695,14 @@ async function flowWriteRefusal(
             code: 'RESOURCE_CONFLICT', status: FLOW_CLONE_NAME_TAKEN_STATUS,
         });
     }
+    // [#38174, ruling 7234518908 (Q-g C)] A new flow name: the kernel refuses
+    // the package-less create, and this door holds no package, so its remedy
+    // ("add ?package=") is relayed as the metadata door's route.
+    if (door === 'definition' && isPackagelessCreateRefusal(refusal)) {
+        return Object.assign(new Error(flowNewNameRefusalMessage(name, refusal)), {
+            code: 'WRITABLE_PACKAGE_REQUIRED', status: 422, docs: 'docs/adr/0070-package-first-authoring.md',
+        });
+    }
     const packageIds = await flowPackagesRefusingWrite(store, refusal, name);
     if (!packageIds) return refusal;
     const [message, status] = door === 'clone'
@@ -2717,7 +2713,7 @@ async function flowWriteRefusal(
 
 /**
  * [#20862, #20761, ADR-0126 §2, ADR-0131 D6] THE ONE PERSISTENCE PATH for this
- * domain's definition writes — `POST /`, `PUT /:name` and the copy
+ * domain's definition writes — `PUT /:name` and the copy
  * `POST /:name/clone` writes: register the definition in the engine, then save
  * it as a tenant row through the metadata protocol's own `saveMetaItem`.
  *
@@ -2734,6 +2730,10 @@ async function flowWriteRefusal(
  *    The default save mode is the live one (`active`), which is what the
  *    engine registration already is: a draft row would leave the engine
  *    running a flow the next boot does not bind.
+ *  - **A new name is refused** [#38174, ADR-0070 D1]: the kernel refuses a
+ *    package-less create, so `PUT /:name` updates flows that exist and a new
+ *    name answers `422 WRITABLE_PACKAGE_REQUIRED` with the metadata door's
+ *    route ({@link flowWriteRefusal}), the registration undone as below.
  *  - **No package, because no caller here holds one** [#23292]. The save
  *    resolves the row (ADR-0048): the one package's row when the flow's
  *    active rows are bound to exactly one, else the package-unbound row; a
@@ -2749,7 +2749,7 @@ async function flowWriteRefusal(
  *    The protocol's own remedy ("on the REST door add ?package=") is for the
  *    doors that read `?package=`, and this one does not, so it is not relayed
  *    as it is ({@link flowWriteRefusal}). `door` says which answer:
- *    `'definition'` (`POST /`, `PUT /:name`) sends the save to the metadata
+ *    `'definition'` (`PUT /:name`) sends the save to the metadata
  *    door's `PUT /meta/flow/:name?package=`; `'clone'` answers the clone
  *    door's own taken-name refusal, because a name two packages hold is taken
  *    and a clone takes a NEW name (ADR-0126 §7.1) — writing the copy into one
@@ -3839,11 +3839,10 @@ async function respondToRecordUpdateStarts(
  *   GET    /connectors           → getConnectorDescriptors (ADR-0022; ?type single-string
  *                                  filter — validated, #7360)
  *   GET    /:name                → getFlow
- *   POST   /                     → createFlow (registerFlow)
- *                                  ⚑ authoring write — `manage_metadata` (#10145)
- *                                  ⚑ packaged base locked — as `PUT /:name`
- *                                  ⚑ a name two packages hold — as `PUT /:name`
- *   PUT    /:name                → updateFlow
+ *   (POST  /                     → RETIRED, #38174: a new flow is created through
+ *                                  `PUT /api/v1/meta/flow/:name?package=` — no route answers)
+ *   PUT    /:name                → updateFlow (a flow that exists; a new name → 422
+ *                                  `WRITABLE_PACKAGE_REQUIRED` naming the `/meta` route, #38174)
  *                                  ⚑ authoring write — `manage_metadata` (#10145)
  *                                  ⚑ packaged base locked — the `/meta` door's
  *                                    `403` refusal, ADR-0126 §2 (#20679)
@@ -4269,9 +4268,9 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // /meta/flow」). With no branch for it, `GET /` reaches the `handled:
     // false` exit at the foot of this function, which `dispatch()` hands back
     // as-is, so the transport gives its own unmatched answer: the dispatcher
-    // plugin never mounts GET here (Hono then answers 405 + `Allow: POST`,
-    // since createFlow keeps the path), and a catch-all adapter answers its
-    // enveloped 404. The anonymous floor above still runs first, as for every
+    // plugin mounts nothing at this path since the create door retired too
+    // (#38174), so the host answers its own 404, and a catch-all adapter
+    // answers its enveloped 404. The anonymous floor above still runs first, as for every
     // path of this domain. ⛔ Do not re-add a branch that answers this path —
     // not even a 410: the retirement's contract is "no GET lives here", the
     // same answer as a path where one was never registered.
@@ -4295,60 +4294,15 @@ export async function handleAutomationRequest(deps: DomainHandlerDeps, path: str
     // not — every exit here answers `servedFlowDefinition(…)`, the metadata
     // plane's own `flow` redaction, so the secret is withheld on both planes.
 
-    // POST / → createFlow
-    if (parts.length === 0 && m === 'POST') {
-        if (typeof automationService.registerFlow === 'function') {
-            // [#3899] `registerFlow(body?.name, body)` used to run unchecked, so
-            // a definition whose `name` was missing or mistyped registered the
-            // flow under the key `undefined` — 200, body echoed back, caller
-            // convinced it succeeded, flow unreachable ever after. The name is
-            // the registry key; require it before touching the registry.
-            if (!body || typeof body !== 'object' || Array.isArray(body)) {
-                throw validationFailure('Flow definition body required', [
-                    { field: '(body)', code: 'invalid_type', message: 'expected a flow definition object' },
-                ]);
-            }
-            if (typeof body.name !== 'string' || body.name.trim() === '') {
-                throw validationFailure('Flow definition requires a non-empty `name` (the registry key this flow is stored and triggered under)', [
-                    { field: 'name', code: body.name === undefined ? 'required' : 'invalid_type', message: 'expected a non-empty string' },
-                ]);
-            }
-            // [#8055] The engine's verdict on the definition is served as a
-            // 400, not a 500 — see `flowDefinitionRefusal` above for what that
-            // does and does not change. Caught and RETURNED (rather than
-            // rethrown) for the reason the resume branch below already returns
-            // its engine-originated refusals: `dispatch()` re-throws everything
-            // that is not a permission denial, so a transport calling it
-            // directly would otherwise get an exception where every other
-            // refusal on this domain hands back a response.
-            // [#12206, Option A] The door answers the canonicalized PARSED
-            // flow `registerFlow` stored (schema defaults materialized,
-            // `edge.condition` strings lowered to their envelopes) — the same
-            // shape `GET /automation/:name` serves — never an echo of the
-            // caller's own pre-parse bytes.
-            // [#20679, ADR-0126 §2] Creating onto a name the engine already
-            // holds is an overwrite (below), so a packaged flow's name is
-            // locked here exactly as on `PUT /:name` — the same verdict, asked
-            // before anything is read or registered. A name no code package
-            // ships is created as before.
-            // [#20761] …through the one authoring rule, which reuses that
-            // verdict and also refuses a definition claiming a package's
-            // provenance for a name no package ships — see
-            // `refuseUnauthoredFlowWrite`.
-            const locked = await refuseUnauthoredFlowWrite(deps, context, body.name, body);
-            if (locked) return locked;
-            // [#20552] Creating onto a name the engine already holds is an
-            // overwrite, so the round-trip rule applies here as on `PUT /:name`.
-            const definition = await keepStoredFlowCredentials(automationService, body.name, body);
-            // [#20862] Registered AND saved as a tenant row, so the flow this
-            // answers `200` for survives a restart — see `registerAndSaveFlow`.
-            const written = await registerAndSaveFlow(
-                deps, context, automationService as FlowRegistrationService, body.name, definition, 'definition',
-            );
-            if ('refused' in written) return written.refused;
-            return { handled: true, response: deps.success(servedFlowDefinition(written.registered)) };
-        }
-    }
+    // [#38174, ruling 7234518908 (Q-g C)] `POST /` — the create door — is
+    // RETIRED. A new flow is created through the metadata door, in a package:
+    // `PUT /api/v1/meta/flow/NAME?package=PKG`, which registers and arms it in
+    // the same boot and judges the same refusals (the notify-channel one
+    // included, `flow-notify-channel-unregistered`). The kernel refuses a
+    // package-less create on every door (ADR-0070 D1), and this door holds no
+    // package. Like the flow list before it, no branch answers this path:
+    // `POST /` reaches the `handled: false` exit, and the transport gives its
+    // own unmatched answer. ⛔ Do not re-add a branch here, not even a 410.
 
     // GET /actions → list registered action descriptors (ADR-0018).
     // MUST precede the `/:name → getFlow` catch-all below, otherwise a
