@@ -106,8 +106,8 @@ os migrate meta --stored  # then --stored --apply --yes
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
-   preview, then `os migrate meta --stored --apply --yes` — without `--yes` any
-   non-TTY is refused, `confirmation_required` — until
+   preview, then `--stored --apply --yes` (without `--yes` any non-TTY is
+   refused: exit 1; `--json` says `confirmation_required`) until
    `os migrate meta --stored --json` exits 0. A release that dropped the
    conversions answers 0 whatever the row holds. Never hand-edit `sys_metadata`.
 4. **Data migrations are not metadata migrations.** The run names each
