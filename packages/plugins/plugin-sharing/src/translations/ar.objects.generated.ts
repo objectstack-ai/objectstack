@@ -362,10 +362,6 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "قواعد الإسناد",
     description: "ترسل كل سجل جديد يطابق شرطًا إلى قائمة انتظار أو إلى شخص.",
     fields: {
-      organization_id: {
-        label: "المؤسسة",
-        help: "المؤسسة التي تنتمي إليها هذه القاعدة."
-      },
       name: {
         label: "الاسم",
         help: "يعرّف القاعدة. أحرف لاتينية صغيرة وأرقام وشرطات سفلية فقط، ولا يجوز أن يكون اسم قاعدة يوفرها تطبيق مثبّت."

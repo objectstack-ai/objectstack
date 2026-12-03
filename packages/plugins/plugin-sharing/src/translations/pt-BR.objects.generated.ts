@@ -362,10 +362,6 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     pluralLabel: "Regras de atribuição",
     description: "Envia cada novo registro que atende a uma condição para uma fila ou para uma pessoa.",
     fields: {
-      organization_id: {
-        label: "Organização",
-        help: "A organização à qual esta regra pertence."
-      },
       name: {
         label: "Nome",
         help: "Identifica a regra. Apenas letras minúsculas, dígitos e sublinhados, e não pode ser o nome de uma regra fornecida por um aplicativo instalado."
