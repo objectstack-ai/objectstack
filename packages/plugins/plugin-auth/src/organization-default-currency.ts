@@ -38,8 +38,9 @@
  *   platform value.
  * - **The write** is the settings service's own `set`, one `tenant` row for
  *   the organization. That is the row `PUT /api/settings/localization` writes,
- *   so Setup → Localization shows the value and changes it. It is made only
- *   while the key still resolves from the default (`source: 'default'`). A
+ *   so Setup → Company Settings → Language & Region shows the value and
+ *   changes it. It is made only while the key still resolves from the
+ *   default (`source: 'default'`). A
  *   value on any rung (this organization's own, a `global` row, an env
  *   override) is an administrator's choice and is left as it is.
  *
@@ -151,7 +152,7 @@ export interface OrganizationCurrencyDeps {
 }
 
 const SET_IT_BY_HAND =
-  'An administrator can set it under Setup → Localization → Default currency; until then code-less amounts show as plain numbers.';
+  'An administrator can set it under Setup → Company Settings → Language & Region → Default currency; until then code-less amounts show as plain numbers.';
 
 /**
  * Give a newly created organization its creator's currency. Never throws:
@@ -176,7 +177,7 @@ export async function seedCreatedOrganizationCurrency(
     if (outcome.kind === 'written') {
       logger.info(
         `[auth] organization ${organizationId} takes ${outcome.currency} as its default currency, from ` +
-          `${creator!.from} (${creator!.locale}); Setup → Localization changes it`,
+          `${creator!.from} (${creator!.locale}); Setup → Company Settings → Language & Region changes it`,
       );
     } else if (outcome.kind === 'kept') {
       logger.debug(

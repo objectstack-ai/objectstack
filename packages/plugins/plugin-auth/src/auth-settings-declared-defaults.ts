@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What Setup → Authentication's switches read while nothing is stored: the
- * value the running config takes for the key, not the manifest's console
- * default.
+ * What the Setup → Login & Security → Sign-in Methods switches read while
+ * nothing is stored: the value the running config takes for the key, not the
+ * manifest's console default.
  *
  * The settings pass applies only stored or `OS_*` values, and with nothing
  * stored the running config keeps the deployment's own declaration (plugin
@@ -220,7 +220,7 @@ export function registerAuthDeclaredDefaults(
       host.registerDeclaredDefault('auth', key, () => compute(facts));
     } catch (err: any) {
       logger.warn(
-        `[auth] Setup → Authentication: the declared default of auth.${key} was NOT registered `
+        `[auth] Setup → Login & Security → Sign-in Methods: the declared default of auth.${key} was NOT registered `
           + `(${String(err?.message ?? err)}), so with nothing saved that setting shows the console default rather `
           + 'than what this deployment runs.',
       );

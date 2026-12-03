@@ -157,13 +157,13 @@ describe('refuse — a credential on the stack names itself and its environment 
     expect(issue?.message).toContain('OS_EMAIL_API_KEY');
   });
 
-  it('sms.provider is refused by name, prescribing OS_SMS_PROVIDER and Settings — a stack cannot select the delivering transport', () => {
+  it('sms.provider is refused by name, prescribing OS_SMS_PROVIDER and Setup → Notifications → SMS Channel — a stack cannot select the delivering transport', () => {
     const raw = { manifest, sms: { provider: 'twilio', retries: 1 } };
     const issue = unrecognized(parse(raw));
     expect(issue?.path).toEqual(['sms']);
     expect(issue?.keys).toEqual(['provider']);
     expect(issue?.message).toContain('OS_SMS_PROVIDER');
-    expect(issue?.message).toContain('Settings → SMS Delivery');
+    expect(issue?.message).toContain('Setup → Notifications → SMS Channel');
 
     const err = refusalOf(raw);
     expect(err.code).toBe('STACK_SCHEMA_INVALID');

@@ -3232,7 +3232,7 @@ export class AuthPlugin implements Plugin {
     let pass: Promise<void> = Promise.resolve();
     const runPass = (): Promise<void> => (pass = applySettings());
 
-    // Setup → Authentication states what runs when a switch says otherwise:
+    // Setup → Login & Security → Sign-in Methods states what runs when a switch says otherwise:
     // email and password stored on that a cloud-managed runtime does not
     // apply, or any other disagreement; sign-up stored on where the
     // deployment forces it off; and, while nothing is saved for the
@@ -3271,7 +3271,7 @@ export class AuthPlugin implements Plugin {
         });
       } catch (err: any) {
         ctx.logger.warn(
-          '[auth] Setup → Authentication: the live status was NOT registered '
+          '[auth] Setup → Login & Security → Sign-in Methods: the live status was NOT registered '
             + `(${String(err?.message ?? err)}), so where a saved email and password or sign-up value is not what `
             + 'runs (a cloud-managed or single-sign-on-only environment holding it off), the page shows the switch on '
             + 'with nothing saying it is off; and with no rate limit saved, the page shows a cap of 10 requests per 60 '
