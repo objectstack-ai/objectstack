@@ -301,6 +301,16 @@ export * from './renderer';
 // Shared composition layer over the vendored AI Elements (used by both
 // Studio's sidebar panel and Console's floating chatbot).
 export { ChatbotEnhanced } from './ChatbotEnhanced';
+// objectstack#39239 — what the composer attaches and how it names a refused
+// file, for a host that draws its own question box from `AIElements.PromptInput`.
+export {
+  AttachmentRefusedNotice,
+  CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+  CHAT_COMPOSER_MAX_FILE_SIZE,
+  promptMessageFiles,
+  useAttachmentRefusalNotice,
+} from './chat/composerAttachments';
+export type { ComposerAttachmentRefusal } from './chat/composerAttachments';
 // ADR-0038 L3 — the publish-health parse every publish-drafts host shares.
 export { publishHealthFromResponse } from './publishHealth';
 export type { PublishHealth } from './publishHealth';
