@@ -26,7 +26,10 @@
  *   5. a refusal (403) keeps its no-permission state and offers no Retry;
  *   6. attachments: a 500 on the payload's attachments part shows the panel's
  *      own load-failure state with a Retry and leaves the badge's count
- *      unknown (main already did; pinned, no attachments code changed).
+ *      unknown (main already did; pinned, no attachments code changed);
+ *   7. objectstack#39272: a comments read the deployment's row budget declines
+ *      (`400 QUERY_ROW_BUDGET_EXCEEDED`) shows the same notice, with no Retry
+ *      and no count.
  *
  * The rig is `RecordDetailView.recordOpenOneRequest-28470.test.tsx`'s.
  */
@@ -101,11 +104,19 @@ interface Answers {
   attachments?: unknown;
   /** Objects whose direct GET answers 500; `object@record` limits it to that record's thread. */
   failGet?: string[];
+  /** Objects whose direct GET the deployment's row budget declines: `400 QUERY_ROW_BUDGET_EXCEEDED`. */
+  declineGet?: string[];
   /** Answers for one record's page read, over the rest (objectstack#30145). */
   byRecord?: Record<string, Pick<Answers, 'activity' | 'discussion' | 'attachments'>>;
 }
 
 interface Held { method: string; path: string; body: any; released: boolean; release: () => void }
+
+/** The server's answer to a read that walks past the deployment's row budget, as the data door sends it. */
+const ROW_BUDGET_REFUSAL = {
+  success: false,
+  error: { code: 'QUERY_ROW_BUDGET_EXCEEDED', message: 'This read walks 3 rows, over the row budget of 2. Read it in pages with limit and offset.' },
+};
 
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -162,7 +173,7 @@ function heldTransport(answers: Answers) {
         method, path,
         body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
         released: false,
-        release: () => { if (h.released) return; h.released = true; const fail = (answers.failGet ?? []).some((spec) => { const [o, rec] = spec.split('@'); return method === 'GET' && path.startsWith(`/api/v1/data/${o}?`) && (!rec || path.includes(`${OBJECT}:${rec}`)); }); resolve(fail ? new Response(JSON.stringify({ success: false, error: { code: 'DATABASE_ERROR', message: 'db down' } }), { status: 500, headers: { 'content-type': 'application/json' } }) : json(answerFor(h, answers))); },
+        release: () => { if (h.released) return; h.released = true; const fail = (answers.failGet ?? []).some((spec) => { const [o, rec] = spec.split('@'); return method === 'GET' && path.startsWith(`/api/v1/data/${o}?`) && (!rec || path.includes(`${OBJECT}:${rec}`)); }); const declined = (answers.declineGet ?? []).some((o) => method === 'GET' && path.startsWith(`/api/v1/data/${o}?`)); resolve(fail ? new Response(JSON.stringify({ success: false, error: { code: 'DATABASE_ERROR', message: 'db down' } }), { status: 500, headers: { 'content-type': 'application/json' } }) : declined ? new Response(JSON.stringify(ROW_BUDGET_REFUSAL), { status: 400, headers: { 'content-type': 'application/json' } }) : json(answerFor(h, answers))); },
       };
       held.push(h);
     });
@@ -392,6 +403,43 @@ describe('objectstack#29188 — controls', () => {
     expect(panel.querySelector('[data-comments-composer]')).toBeNull();
     expect(failedSources(view.container)).toEqual([]);
     expect(retryButton(view.container)).toBeNull();
+  });
+});
+
+/**
+ * objectstack#39272 — on a deployment with a row budget and no page size, the
+ * discussion is read whole, and a record whose comments are more than the
+ * budget is refused (`400 QUERY_ROW_BUDGET_EXCEEDED`). That is not "no
+ * comments": the panel says the comments could not be loaded, with no Retry
+ * (it would send the same read), and the icon names no count.
+ */
+describe('objectstack#39272 — a discussion longer than the row budget is not an empty one', () => {
+  it('a declined discussion part shows the load-failure notice, no Retry, no count', async () => {
+    const { held, open } = await boot({
+      discussion: { error: { ...ROW_BUDGET_REFUSAL.error, status: 400 } },
+      activity: NO_ACTIVITY,
+    });
+    const view = open();
+    await settle(held);
+    expect(commentsCount(view.container)).toBeNull();
+    const panel = await commentsPanelOf(view.container, held);
+    expect(commentsNote(panel)).toBe('failed');
+    expect(panel.textContent).toContain(COMMENTS_FAILED);
+    expect(panelEmpty(panel)).toBe(false);
+    expect(panelRetry(panel)).toBeNull();
+    expect(retryButton(view.container)).toBeNull();
+  });
+
+  it('a declined direct sys_comment read shows the same notice', async () => {
+    const { held, open } = await bootDirect({ declineGet: ['sys_comment'] });
+    const view = open();
+    await settle(held);
+    expect(commentsCount(view.container)).toBeNull();
+    const panel = await commentsPanelOf(view.container, held);
+    expect(commentsNote(panel)).toBe('failed');
+    expect(panel.textContent).toContain(COMMENTS_FAILED);
+    expect(panelEmpty(panel)).toBe(false);
+    expect(panelRetry(panel)).toBeNull();
   });
 });
 

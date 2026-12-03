@@ -29,7 +29,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { extractMentions, useRecordVerdict } from '@object-ui/plugin-detail';
 import { isRefusedFeedRead } from '@object-ui/plugin-detail/core';
-import { classifyLoadError, notifyDataChanged } from '@object-ui/react';
+import { answeredLoadFailure, classifyLoadError, notifyDataChanged } from '@object-ui/react';
 import { resolveAffordance, type AffordanceGrantPrincipal, type ConfirmationHandler, type SchemaLike } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { isCommentAuthor } from '@object-ui/collaboration';
@@ -62,26 +62,39 @@ export type MentionSuggestion = { id: string; label: string; avatarUrl?: string 
  *   - `answered`: the read answered, even with zero rows (a bare 404, a table
  *     this deployment does not provision, answers empty), or it was refused
  *     for a reason no retry or grant changes (the object withholds its API, a
- *     400). The panel draws the rows, or its empty state.
+ *     400 other than the row budget's). The panel draws the rows, or its empty
+ *     state.
  *   - `refused`: the server REFUSED it (objectui#11195): 401 / 403, or a
  *     permission envelope, judged by plugin-detail's `isRefusedFeedRead`. The
  *     panel says the reader may not see that half. Never retried.
  *   - `failed`: it FAILED (objectstack#29188): a 5xx or a network failure
  *     (`feedReadVerdictOf`). The panel says it could not load that
  *     half and offers a Retry, which re-reads only the failed sources.
+ *   - `declined`: the server declined the read for the deployment's row
+ *     budget (`400 QUERY_ROW_BUDGET_EXCEEDED`): on a deployment with a row
+ *     budget and no page size, a read that names no page is the whole set,
+ *     and a set longer than the budget is refused whole. That is not "no
+ *     rows": the panel says it could not load that half, as it does for
+ *     `failed`, and offers no Retry, which would send the same read.
  */
-export type FeedReadVerdict = 'answered' | 'refused' | 'failed';
+export type FeedReadVerdict = 'answered' | 'refused' | 'failed' | 'declined';
 export type FeedSource = 'activity' | 'comments';
+
+/** The server's code for a read past the deployment's row budget (`OS_DATA_QUERY_ROW_BUDGET`). */
+const ROW_BUDGET_REFUSAL_CODE = 'QUERY_ROW_BUDGET_EXCEEDED';
 
 /**
  * A feed read's rejection, as a {@link FeedReadVerdict}. `failed` is a 5xx or
  * a rejection with no status at all (the request never got an answer):
  * `classifyLoadError`'s `network`, less the 4xx statuses it also folds there.
  * A 404 (a system table this deployment does not serve) stays the empty
- * answer it has always been.
+ * answer it has always been. `declined` is the row budget's refusal, named by
+ * its code (`QUERY_ROW_BUDGET_EXCEEDED`, the server's read limits); any other
+ * `400` stays `answered`.
  */
 export function feedReadVerdictOf(err: unknown): FeedReadVerdict {
   if (isRefusedFeedRead(err)) return 'refused';
+  if (answeredLoadFailure(err)?.code === ROW_BUDGET_REFUSAL_CODE) return 'declined';
   if (classifyLoadError(err) !== 'network') return 'answered';
   const e = err as { httpStatus?: unknown; status?: unknown; statusCode?: unknown; message?: unknown } | null;
   let status = [e?.httpStatus, e?.status, e?.statusCode].find((v): v is number => typeof v === 'number');
@@ -409,7 +422,9 @@ const DISCUSSION_READ_MAX_PAGES = 100;
  * retry changes (a `400`: the deployment's row budget stops any read that
  * walks this deep) ends the paging, and the pages read stand: the reader sees
  * as much as the deployment serves anyone. So does reaching
- * {@link DISCUSSION_READ_MAX_PAGES}, said once on the console.
+ * {@link DISCUSSION_READ_MAX_PAGES}, said once on the console. A FIRST page
+ * the row budget declines has no pages read to stand: it rejects, and the
+ * caller records `declined`.
  */
 async function readEveryPage(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
@@ -432,7 +447,8 @@ async function readEveryPage(
     try {
       page = await dataSource.find(object, { ...query, $top: pageSize, $skip: rows.length });
     } catch (err) {
-      if (feedReadVerdictOf(err) === 'answered') break;
+      const verdict = feedReadVerdictOf(err);
+      if (verdict === 'answered' || verdict === 'declined') break;
       throw err;
     }
     const data: Array<Record<string, unknown>> = Array.isArray(page?.data) ? page.data : [];
@@ -826,7 +842,8 @@ export function useRecordDiscussion({
       // A refused comment read is the same panel's other half (objectui#11195):
       // the panel says the member may not see the comments, instead of "No
       // comments yet". A failed one (5xx, network) says the comments could not
-      // be loaded, with a Retry (objectstack#29188).
+      // be loaded, with a Retry (objectstack#29188); a declined one (the row
+      // budget) says so too, with no Retry.
       .catch((err: unknown) => { recordVerdict(feedReadVerdictOf(err)); });
   };
 
