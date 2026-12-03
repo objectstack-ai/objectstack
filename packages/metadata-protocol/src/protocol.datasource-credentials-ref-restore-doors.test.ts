@@ -83,6 +83,9 @@ function matchesWhere(r: Row, where: Record<string, unknown>): boolean {
     return true;
 }
 
+/** The writable package the staged datasources are saved into. */
+const TEST_PKG = 'test_pkg';
+
 /** A double that STORES rows and history, and whose registry keys an item by its own `name`. */
 function makeStubEngine() {
     const rows = new Map<string, Row>();
@@ -182,7 +185,9 @@ function makeStubEngine() {
             getItem: (type: string, name: string) => registered.get(type)?.get(name),
             getAllObjects: () => [],
             getObject: () => undefined,
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             getArtifactItem: () => undefined,
             isPackageDisabled: () => false,
         },
@@ -246,12 +251,13 @@ function bindVersion(h: Harness, name: string, version: number, credentialsRef: 
 /**
  * `ledger` saved three times through the save door (history versions 1–3),
  * then bound by the admin door to `OWN_REF`; `vault` bound to `OTHER_REF`.
+ * [#38174] Both are saved into {@link TEST_PKG} (ADR-0070 D1).
  */
 async function stage(h: Harness): Promise<void> {
     for (const label of ['Ledger v1', 'Ledger v2', 'Ledger v3']) {
-        await h.protocol.saveMetaItem({ type: 'datasource', name: 'ledger', item: datasource('ledger', label) });
+        await h.protocol.saveMetaItem({ type: 'datasource', name: 'ledger', item: datasource('ledger', label), packageId: TEST_PKG });
     }
-    await h.protocol.saveMetaItem({ type: 'datasource', name: 'vault', item: datasource('vault', 'Vault') });
+    await h.protocol.saveMetaItem({ type: 'datasource', name: 'vault', item: datasource('vault', 'Vault'), packageId: TEST_PKG });
     bindRow(h, 'ledger', OWN_REF);
     bindRow(h, 'vault', OTHER_REF);
 }
@@ -266,6 +272,8 @@ const snapshot = (h: Harness) => JSON.stringify({
 const commitRow = (prevVersion: number) => ({
     id: 'c1',
     commit_id: 'c1',
+    // The package the commit is recorded for, whose rows a revert addresses.
+    package_id: TEST_PKG,
     organization_id: null,
     operation: 'apply',
     message: 'the commit under revert',

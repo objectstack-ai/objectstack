@@ -49,6 +49,11 @@ const CODE_DS = 'showcase_external';
 const PACKAGE_ID = 'com.example.showcase';
 /** A name no package declares: a runtime datasource. */
 const RUNTIME_DS = 'dogfood_rt_21899';
+/**
+ * [#38174] The installed writable package a runtime datasource is saved into:
+ * a package-less create is refused (ADR-0070 D1).
+ */
+const TEST_PKG = 'test_pkg';
 
 /**
  * What the two refusals say: the admin door's verdict as the first sentence, in
@@ -198,6 +203,7 @@ function makeSession(opts: {
             // artifact-only lookup misses it, exactly as on a booted showcase.
             getArtifactItem: () => undefined,
             getAllPackages: () => opts.packages ?? [],
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             removeRuntimeShadow: () => false,
             removeOverlayEntry: () => {},
         },
@@ -353,26 +359,26 @@ for (const { label, environmentId } of KERNELS) {
         it('control: a runtime datasource still saves and deletes through this door', async () => {
             const { protocol, rows } = session();
 
-            const saved = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, item: body(RUNTIME_DS, 'Runtime') });
+            const saved = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG, item: body(RUNTIME_DS, 'Runtime') });
             expect(saved).toMatchObject({ success: true });
             expect(Array.from(rows.values()).filter((r) => r.name === RUNTIME_DS)).toHaveLength(1);
 
-            const updated = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, item: body(RUNTIME_DS, 'Runtime 2') });
+            const updated = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG, item: body(RUNTIME_DS, 'Runtime 2') });
             expect(updated).toMatchObject({ success: true });
 
-            const removed = await protocol.deleteMetaItem({ type: 'datasource', name: RUNTIME_DS });
+            const removed = await protocol.deleteMetaItem({ type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG });
             expect(removed).toMatchObject({ success: true, reset: true });
             expect(Array.from(rows.values()).filter((r) => r.name === RUNTIME_DS)).toEqual([]);
 
             // A DELETE that removes nothing on a RUNTIME name keeps its no-op answer.
-            const none = await protocol.deleteMetaItem({ type: 'datasource', name: RUNTIME_DS });
+            const none = await protocol.deleteMetaItem({ type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG });
             expect(none).toMatchObject({ success: true, reset: false });
         });
 
         it('control: a runtime datasource whose body asserts `origin: code` is still a runtime datasource', async () => {
             const { protocol, rows } = session();
             const saved = await protocol.saveMetaItem({
-                type: 'datasource', name: RUNTIME_DS, item: { ...body(RUNTIME_DS, 'Runtime'), origin: 'code' },
+                type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG, item: { ...body(RUNTIME_DS, 'Runtime'), origin: 'code' },
             });
             expect(saved).toMatchObject({ success: true });
             expect(rows.size).toBe(1);
@@ -398,7 +404,7 @@ for (const { label, environmentId } of KERNELS) {
                 + 'See docs/adr/0062-external-datasource-runtime.md.',
             );
             expect(rows.size).toBe(0);
-            const runtime = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, item: body(RUNTIME_DS, 'Hatch') });
+            const runtime = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG, item: body(RUNTIME_DS, 'Hatch') });
             expect(runtime).toMatchObject({ success: true });
             expect(rows.size).toBe(1);
         });
@@ -565,7 +571,7 @@ for (const { label, environmentId } of KERNELS) {
 
         it('control: a runtime datasource still saves with the set registered', async () => {
             const { protocol, rows } = session();
-            const saved = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, item: body(RUNTIME_DS, 'Runtime') });
+            const saved = await protocol.saveMetaItem({ type: 'datasource', name: RUNTIME_DS, packageId: TEST_PKG, item: body(RUNTIME_DS, 'Runtime') });
             expect(saved).toMatchObject({ success: true });
             expect(Array.from(rows.values()).filter((r) => r.name === RUNTIME_DS)).toHaveLength(1);
         });

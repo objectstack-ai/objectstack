@@ -133,6 +133,15 @@ describe('[#33904] the environment\'s own action on an object no package\'s acti
             let booted = await boot(file);
             const saveP = () => booted.call('PUT', `/meta/action/${NAME}`, action('pkg', 'account'), { package: P });
             const saveEnv = () => booted.call('PUT', `/meta/action/${NAME}`, action('env', 'contact'));
+            if (order === 'the environment\'s save first') {
+                // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+                // environment's loose row is laid straight into the store, and
+                // its package-less save below runs in place.
+                await booted.engine.insert('sys_metadata', {
+                    type: 'action', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+                    state: 'active', version: 1, metadata: JSON.stringify(action('env', 'contact')),
+                }, { context: { isSystem: true } } as any);
+            }
             for (const save of order === 'P\'s save first' ? [saveP, saveEnv] : [saveEnv, saveP]) {
                 expect((await save()).status).toBe(200);
             }

@@ -97,23 +97,25 @@ async function boot(opts: { slack: boolean }) {
     return { dispatcher: new HttpDispatcher(kernel as never), saveMetaItem, flows };
 }
 
+// [#38174] `POST /` is retired: each first write goes through `PUT /:name` (the
+// store double's save is mocked, so the door's register-then-save path runs).
 describe('a notify node naming slack at the /automation save doors (#34730)', () => {
     it('is refused 400 where connector-slack is not composed, and nothing is saved', async () => {
         const h = await boot({ slack: false });
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', notifyFlow('tell_slack', ['inbox', 'slack']), AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation('/tell_slack', 'PUT', notifyFlow('tell_slack', ['inbox', 'slack']), AUTHOR(), undefined);
         expect([(response as any)?.status, (response as any)?.body?.error?.code]).toEqual([400, 'VALIDATION_FAILED']);
         expect(String((response as any)?.body?.error?.message)).toContain("names channel 'slack' at nodes.1.config.channels.1");
         expect(h.saveMetaItem).not.toHaveBeenCalled();
         expect(h.flows.has('tell_slack')).toBe(false);
 
         // The control: the same composition saves a node naming only channels it knows.
-        const known = await h.dispatcher.handleAutomation('', 'POST', notifyFlow('tell_inbox', ['inbox', 'email']), AUTHOR(), undefined);
+        const known = await h.dispatcher.handleAutomation('/tell_inbox', 'PUT', notifyFlow('tell_inbox', ['inbox', 'email']), AUTHOR(), undefined);
         expect((known.response as any)?.status).toBe(200);
     });
 
     it('saves where connector-slack is composed', async () => {
         const h = await boot({ slack: true });
-        const { response } = await h.dispatcher.handleAutomation('', 'POST', notifyFlow('tell_slack', ['inbox', 'slack']), AUTHOR(), undefined);
+        const { response } = await h.dispatcher.handleAutomation('/tell_slack', 'PUT', notifyFlow('tell_slack', ['inbox', 'slack']), AUTHOR(), undefined);
         expect((response as any)?.status).toBe(200);
         expect(h.saveMetaItem).toHaveBeenCalledTimes(1);
         expect(h.flows.has('tell_slack')).toBe(true);

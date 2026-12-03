@@ -148,7 +148,8 @@ function makeEngine() {
             getObject: (name: string) => artifacts.get('object')?.get(name) ?? runtimeItems.get('object')?.get(name),
             // The type listing (`GET /meta/types`) reads the live types from here.
             getRegisteredTypes: () => ['flow', 'object', 'permission', 'position', 'view', 'job', 'picklist'],
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
             // The producer's arity: `(type, item, keyStrategy, ownerId?)`.
@@ -205,6 +206,9 @@ function makeEngine() {
     };
     return engine;
 }
+
+/** The writable, installed package the controls' creates are saved into. */
+const TEST_PKG = 'test_pkg';
 
 function makeStack(environmentId?: string) {
     const engine = makeEngine();
@@ -306,6 +310,7 @@ describe('[ADR-0131 D6] the dispatcher /meta door: the hatch opens no write onto
             const created = responseOf(await dispatcher.handleMetadata(
                 '/flow/crm_new_alert', ctx(), 'PUT',
                 { name: 'crm_new_alert', label: 'New Alert', type: 'autolaunched', nodes: [{ id: 'start', type: 'start', label: 'Start' }], edges: [] },
+                { package: TEST_PKG },
             ));
             expect(created.status, JSON.stringify(created.body)).toBe(200);
             expect(activeRow(engine, 'flow', 'crm_new_alert')).toBeDefined();
@@ -339,7 +344,7 @@ describe('[#22411] the dispatcher /meta door: the type listing and the save door
             return { allowEnvironmentOverlay: entry.allowEnvironmentOverlay, overrideSource: entry.overrideSource };
         };
         const save = async (type: string, body: { name: string }) => {
-            const res = responseOf(await dispatcher.handleMetadata(`/${type}/${body.name}`, ctx(), 'PUT', body));
+            const res = responseOf(await dispatcher.handleMetadata(`/${type}/${body.name}`, ctx(), 'PUT', body, { package: TEST_PKG }));
             return { status: res.status, code: res.body?.error?.code, row: activeRow(engine, type, body.name) !== undefined };
         };
         return {

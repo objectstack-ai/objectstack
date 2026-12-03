@@ -117,6 +117,13 @@ const Z_RUNTIME_MODULE =
   + '  },\n'
   + '};\n';
 
+/**
+ * [#38174] The writable package the runtime-authored hooks are created in: a
+ * new item is saved into one (ADR-0070 D1), and the apps' code packages are
+ * read-only bases. It depends on app Y, whose object the hooks bind.
+ */
+const AUTHORED_PKG = 'com.pin.scope.authored';
+
 const js = (source: string) => ({ language: 'js', source, capabilities: [], timeoutMs: 5000 });
 
 /** The engine's logger: quiet, and read back for the binder's coded refusals. */
@@ -195,6 +202,11 @@ beforeAll(async () => {
   await kernel.use(createRestApiPlugin({}));
   await kernel.use(createDispatcherPlugin({}));
   await kernel.bootstrap();
+
+  (await engine()).registry.installPackage(
+    { id: AUTHORED_PKG, name: 'Scope authored', version: '1.0.0', type: 'app', dependencies: { [Y_APP.manifest.id]: '*' } },
+    'authored',
+  );
 
   httpServer = await kernel.getServiceAsync('http-server');
   app = httpServer.getRawApp();
@@ -282,7 +294,7 @@ describe('a hook handler name resolves inside its own package only — composed 
   });
 
   it('②b a body hook authored through the metadata door saves, binds and runs; so does one carrying both a `body` and a `handler`', async () => {
-    const bodyHook = await asAdmin('PUT', '/meta/hook/scope_authored_body', {
+    const bodyHook = await asAdmin('PUT', `/meta/hook/scope_authored_body?package=${AUTHORED_PKG}`, {
       name: 'scope_authored_body',
       object: Y_NOTE,
       events: ['beforeInsert'],
@@ -290,7 +302,7 @@ describe('a hook handler name resolves inside its own package only — composed 
     });
     expect(bodyHook.status, await bodyHook.text()).toBeLessThan(300);
     // A `body` beside a `handler` saves: the binder runs the body and never consults the name.
-    const bothHook = await asAdmin('PUT', '/meta/hook/scope_authored_both', {
+    const bothHook = await asAdmin('PUT', `/meta/hook/scope_authored_both?package=${AUTHORED_PKG}`, {
       name: 'scope_authored_both',
       object: Y_NOTE,
       events: ['beforeInsert'],

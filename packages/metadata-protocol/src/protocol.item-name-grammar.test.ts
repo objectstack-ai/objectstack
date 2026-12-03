@@ -56,6 +56,10 @@ interface Row {
     metadata: string;
 }
 
+/** [#38174] An installed writable package a create names, and the `task` object its views list. */
+const TEST_PKG = 'test_pkg';
+const TASK_IN_TEST_PKG = { name: 'task', label: 'Task', _packageId: TEST_PKG, fields: { name: { name: 'name', type: 'text', label: 'Name' } } };
+
 function makeProtocol(seedRows: Array<Partial<Row>> = []) {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -126,9 +130,12 @@ function makeProtocol(seedRows: Array<Partial<Row>> = []) {
             registerItem: () => {},
             registerObject: () => {},
             unregisterItem: () => {},
-            listItems: () => [],
+            // [#38174] A create names an installed writable package (ADR-0070
+            // D1), and a packaged view's `object` is judged inside its closure.
+            listItems: (type: string) => (type === 'object' ? [TASK_IN_TEST_PKG] : []),
             getItem: () => undefined,
             getArtifactItem: () => undefined,
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     const protocol = new ObjectStackProtocolImplementation(
@@ -161,7 +168,7 @@ const GRAMMAR_MESSAGE = /is not a legal metadata item name/;
 describe('#12194 — the names that must keep working', () => {
     it('accepts flat snake_case (`crm_lead`)', async () => {
         const { protocol, rows } = makeProtocol();
-        const result = await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', item: VIEW_BODY });
+        const result = await protocol.saveMetaItem({ type: 'view', name: 'crm_lead', packageId: TEST_PKG, item: VIEW_BODY });
         expect(result.success).toBe(true);
         expect(metaRows(rows)).toHaveLength(1);
         expect(metaRows(rows)[0]!.name).toBe('crm_lead');
@@ -169,7 +176,7 @@ describe('#12194 — the names that must keep working', () => {
 
     it('accepts the dotted qualified form (`crm_lead.pipeline`) — the ruling keeps the dot', async () => {
         const { protocol, rows } = makeProtocol();
-        const result = await protocol.saveMetaItem({ type: 'view', name: 'crm_lead.pipeline', item: VIEW_BODY });
+        const result = await protocol.saveMetaItem({ type: 'view', name: 'crm_lead.pipeline', packageId: TEST_PKG, item: VIEW_BODY });
         expect(result.success).toBe(true);
         expect(metaRows(rows)).toHaveLength(1);
         expect(metaRows(rows)[0]!.name).toBe('crm_lead.pipeline');
@@ -177,7 +184,7 @@ describe('#12194 — the names that must keep working', () => {
 
     it('accepts a multi-dot qualified name (`a.b.c` family)', async () => {
         const { protocol, rows } = makeProtocol();
-        const result = await protocol.saveMetaItem({ type: 'view', name: 'crm_lead.kanban.v2_board', item: VIEW_BODY });
+        const result = await protocol.saveMetaItem({ type: 'view', name: 'crm_lead.kanban.v2_board', packageId: TEST_PKG, item: VIEW_BODY });
         expect(result.success).toBe(true);
         expect(metaRows(rows)).toHaveLength(1);
     });
@@ -317,7 +324,7 @@ describe('#26128 — a translation item is named in snake_case, the BCP-47 tag g
 
     it('accepts the snake_case name (`zh_cn`) with `locale: \'zh-CN\'`', async () => {
         const { protocol, rows } = makeProtocol();
-        const result = await protocol.saveMetaItem({ type: 'translation', name: 'zh_cn', item: { ...TRANSLATION_BODY, name: 'zh_cn' } });
+        const result = await protocol.saveMetaItem({ type: 'translation', name: 'zh_cn', packageId: TEST_PKG, item: { ...TRANSLATION_BODY, name: 'zh_cn' } });
         expect(result.success).toBe(true);
         expect(metaRows(rows)).toHaveLength(1);
         expect(metaRows(rows)[0]!.name).toBe('zh_cn');

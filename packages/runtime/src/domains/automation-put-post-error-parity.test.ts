@@ -219,9 +219,13 @@ function assertValidationEnvelope(res: any, label: string) {
     return fields;
 }
 
+// [#38174] The create door `POST /automation` is RETIRED (a new flow is
+// created by `PUT /meta/flow/:name?package=`, ADR-0070 D1), so there is no
+// second definition door left to drift from `PUT /:name`: the parity pin
+// becomes "POST is not served at all, and PUT keeps the whole envelope".
 describe('#8123 — POST and PUT agree on the class of an identical flow refusal', () => {
     it.each(Object.entries(BAD_BODIES))(
-        'case "%s": POST and PUT answer the SAME envelope for the identical body',
+        'case "%s": POST is not served (#38174) and PUT answers the whole envelope for the body',
         async (label, body) => {
             const post = makeDispatcher();
             const postResult: any = await postFlow(post.dispatcher, body);
@@ -229,25 +233,16 @@ describe('#8123 — POST and PUT agree on the class of an identical flow refusal
             const put = makeDispatcher();
             const putResult: any = await putFlow(put.dispatcher, (body as any).name, body);
 
-            // Each door independently: the whole envelope, not just "not 500".
-            const postFields = assertValidationEnvelope(postResult.response, `POST ${label}`);
-            const putFields = assertValidationEnvelope(putResult.response, `PUT ${label}`);
+            // The retired door answers nothing and never reaches the engine.
+            expect(postResult.handled, `POST ${label}: no branch answers the retired door`).toBe(false);
+            expect(postResult.response, `POST ${label}`).toBeUndefined();
+            expect(post.calls, `${label}: POST must not consult the engine`).not.toContain((body as any).name);
 
-            // THE PIN: the two doors compared directly, for the SAME body.
-            // A per-route assertion above would already have caught #8123
-            // (PUT still 500) — this comparison is what keeps them from
-            // drifting apart again in either direction, on any future change
-            // to either branch.
-            expect(putResult.response.status, `${label}: status parity`).toBe(postResult.response.status);
-            expect(putResult.response.body.error.code, `${label}: code parity`).toBe(postResult.response.body.error.code);
-            expect(putFields, `${label}: fields parity`).toEqual(postFields);
-            expect(putResult.response.body.error.message, `${label}: message parity`)
-                .toBe(postResult.response.body.error.message);
+            // The remaining door: the whole envelope, not just "not 500".
+            assertValidationEnvelope(putResult.response, `PUT ${label}`);
 
-            // The engine was still ASKED on both doors — a classification of
-            // its verdict, not a new pre-check that changed which bodies
-            // reach it.
-            expect(post.calls, `${label}: POST must still consult the engine`).toContain((body as any).name);
+            // The engine was still ASKED on PUT — a classification of its
+            // verdict, not a new pre-check that changed which bodies reach it.
             expect(put.calls, `${label}: PUT must still consult the engine`).toContain((body as any).name);
         },
     );
@@ -320,12 +315,12 @@ describe('#8123 — POST and PUT agree on the class of an identical flow refusal
 // ---------------------------------------------------------------------------
 
 describe('#8123 — what must not change', () => {
-    it('a well-formed body still registers, 200, on BOTH doors', async () => {
+    it('a well-formed body still registers, 200, on PUT — and the retired POST registers nothing (#38174)', async () => {
         const post = makeDispatcher();
         const postResult: any = await postFlow(post.dispatcher, WELL_FORMED);
-        expect(postResult.response?.status).toBe(200);
-        expect(postResult.response?.body?.success).toBe(true);
-        expect(post.registered.has('welcome_flow')).toBe(true);
+        expect(postResult.handled).toBe(false);
+        expect(postResult.response).toBeUndefined();
+        expect(post.registered.has('welcome_flow')).toBe(false);
 
         const put = makeDispatcher();
         const putResult: any = await putFlow(put.dispatcher, WELL_FORMED.name, WELL_FORMED);

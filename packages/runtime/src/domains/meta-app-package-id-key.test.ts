@@ -55,6 +55,8 @@ const PREFIX = '/api/v1';
 const META = `${PREFIX}/meta`;
 /** `registry.registerObject` requires a package id (see the sibling real-stack tests). */
 const TEST_PACKAGE_ID = 'objectstack-test';
+/** [#38174] The writable package the stored view is created in (ADR-0070 D1: a create names one). */
+const VIEW_PKG = 'test_pkg';
 
 /** A package whose app the member does not hold (`requiredPermissions`). */
 const PAYROLL_PKG = 'com.acme.payroll';
@@ -123,11 +125,12 @@ async function bootStore() {
         useNullAsDefault: true,
     }), true);
     await engine.init();
-    engine.registry.registerObject(TASK as any, TEST_PACKAGE_ID);
+    engine.registry.registerObject(TASK as any, VIEW_PKG);
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
     await engine.syncSchemas();
+    engine.registry.installPackage({ id: VIEW_PKG, name: VIEW_PKG, version: '1.0.0', type: 'app' } as any, 'authored');
     engine.registry.registerApp(clone(PAYROLL_APP), PAYROLL_PKG);
     engine.registry.registerApp(clone(BUILD_APP), BUILD_PKG);
     engine.registry.registerApp(clone(SHADOW_APP), VIEW_KEY);
@@ -135,6 +138,7 @@ async function bootStore() {
     await protocol.saveMetaItem({
         type: 'view',
         name: VIEW_KEY,
+        packageId: VIEW_PKG,
         item: { name: VIEW_KEY, label: 'Grid', object: 'task', viewKind: 'list', columns: [{ field: 'name', label: 'Name' }] },
     } as any);
     return { protocol };

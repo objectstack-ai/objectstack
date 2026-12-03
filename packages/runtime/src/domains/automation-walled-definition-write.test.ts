@@ -52,7 +52,8 @@ const OPERATOR = { userId: 'u_operator', systemPermissions: ['manage_metadata'],
 const SYSTEM = { userId: 'usr_system', isSystem: true };
 
 const WRITES: Array<{ path: string; method: string; body?: unknown }> = [
-    { path: '/', method: 'POST', body: { ...DEFINITION, name: 'tenant_flow' } },
+    // [#38174] `POST /` is retired: a first write of a new name reaches `PUT /:name`.
+    { path: '/tenant_flow', method: 'PUT', body: { ...DEFINITION, name: 'tenant_flow' } },
     { path: `/${FLOW}`, method: 'PUT', body: { ...DEFINITION, label: 'Edited' } },
     { path: `/${FLOW}`, method: 'DELETE' },
     { path: `/${FLOW}/clone`, method: 'POST', body: { name: 'my_router', label: 'My Router' } },
@@ -103,7 +104,7 @@ describe('[ADR-0131 D12 items 7–8] /automation definition writes — the walle
 
     it('the capability gate still answers first: a caller without `manage_metadata` gets its sentence, not the posture one', async () => {
         const stack = boot('isolated');
-        const { response } = await stack.dispatcher.handleAutomation('/', 'POST', DEFINITION, ctx({ userId: 'u_x', systemPermissions: [] }), undefined);
+        const { response } = await stack.dispatcher.handleAutomation(`/${FLOW}`, 'PUT', DEFINITION, ctx({ userId: 'u_x', systemPermissions: [] }), undefined);
         expect((response as any)?.status).toBe(403);
         expect(String((response as any)?.body?.error?.message)).toContain('requires the `manage_metadata` capability');
         expect(touched(stack)).toEqual([]);

@@ -72,6 +72,9 @@ function keyOf(w: Record<string, unknown>) {
     return `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
 }
 
+/** [#38174] An installed writable package: a save of a NEW item names one (ADR-0070 D1). */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine() {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -116,7 +119,7 @@ function makeStubEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -190,7 +193,7 @@ describe('saveMetaItem — the Studio round-trip persists a byte-identical body 
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         const authored = objectBody('crm_invoice');
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: authored });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_invoice', item: authored });
         const firstStored = storedBody(rows, 'crm_invoice');
 
         // What Studio actually holds: the SERVED document, decorations included.
@@ -199,7 +202,7 @@ describe('saveMetaItem — the Studio round-trip persists a byte-identical body 
 
         // Edit one label and PUT the whole thing back, as the designer does.
         await protocol.saveMetaItem({
-            type: 'object',
+            type: 'object', packageId: TEST_PKG,
             name: 'crm_invoice',
             item: { ...served, label: 'Invoice (edited)' },
         });
@@ -216,7 +219,7 @@ describe('saveMetaItem — the Studio round-trip persists a byte-identical body 
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         await protocol.saveMetaItem({
-            type: 'object', name: 'crm_quote', item: objectBody('crm_quote'), mode: 'draft',
+            type: 'object', packageId: TEST_PKG, name: 'crm_quote', item: objectBody('crm_quote'), mode: 'draft',
         });
         // The badge comes from the PREVIEW read (`previewDrafts`), which is what
         // the designer's "preview pending changes" surface calls — a plain
@@ -227,7 +230,7 @@ describe('saveMetaItem — the Studio round-trip persists a byte-identical body 
         expect(draft._draft).toBe(true); // precondition — the preview read badges
 
         await protocol.saveMetaItem({
-            type: 'object', name: 'crm_quote', item: draft, mode: 'draft',
+            type: 'object', packageId: TEST_PKG, name: 'crm_quote', item: draft, mode: 'draft',
         });
 
         const stored = storedBody(rows, 'crm_quote');
@@ -241,13 +244,13 @@ describe('saveMetaItem — the Studio round-trip persists a byte-identical body 
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_lead', item: objectBody('crm_lead') });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_lead', item: objectBody('crm_lead') });
         const before = Array.from(rows.values()).find((r) => r.name === 'crm_lead')!.checksum;
 
         // Re-save the served document unchanged — the only difference is our own
         // decoration, so the content hash must not move.
         const served: any = (await protocol.getMetaItem({ type: 'object', name: 'crm_lead' })).item;
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_lead', item: served });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_lead', item: served });
 
         const after = Array.from(rows.values()).find((r) => r.name === 'crm_lead')!.checksum;
         expect(after).toBe(before);
@@ -307,7 +310,7 @@ describe('[#34901] the served object carries `_withheldFields`; a GET → edit �
     it('the served read stamps it, the layered (editor) read does not, and the PUT stores none of it', async () => {
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(withWithheldReader(engine));
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: objectBody('crm_invoice') });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_invoice', item: objectBody('crm_invoice') });
         const firstStored = storedBody(rows, 'crm_invoice');
 
         const served: any = (await protocol.getMetaItem({ type: 'object', name: 'crm_invoice' })).item;
@@ -316,7 +319,7 @@ describe('[#34901] the served object carries `_withheldFields`; a GET → edit �
         const layered: any = await (protocol as any).getMetaItemLayered({ type: 'object', name: 'crm_invoice' });
         expect(JSON.stringify(layered ?? null)).not.toContain('_withheldFields');
 
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_invoice', item: { ...served, label: 'Invoice (edited)' } });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_invoice', item: { ...served, label: 'Invoice (edited)' } });
         const stored = storedBody(rows, 'crm_invoice');
         expect('_withheldFields' in stored).toBe(false);
         expect({ ...stored, label: firstStored.label }).toEqual(firstStored);
@@ -325,7 +328,7 @@ describe('[#34901] the served object carries `_withheldFields`; a GET → edit �
     it('control: nothing withheld ⇒ no marker on the served read', async () => {
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(withWithheldReader(engine));
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_other', item: objectBody('crm_other') });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_other', item: objectBody('crm_other') });
         const served: any = (await protocol.getMetaItem({ type: 'object', name: 'crm_other' })).item;
         expect('_withheldFields' in served).toBe(false);
     });
@@ -335,8 +338,11 @@ describe('a served document survives its own (closed) schema — cloud#971', () 
     /** Serve `flowBody(name)` back through the real read path. */
     async function serveFlow(name: string): Promise<Record<string, unknown>> {
         const { engine } = makeStubEngine();
+        // [#38174] The flow is saved into a package, so its trigger object is
+        // judged inside that package's closure: the registry serves `task`.
+        engine.registry.listItems = (type: string) => (type === 'object' ? [{ name: 'task', label: 'Task' }] : []);
         const protocol = new ObjectStackProtocolImplementation(engine);
-        await protocol.saveMetaItem({ type: 'flow', name, item: flowBody(name) });
+        await protocol.saveMetaItem({ type: 'flow', packageId: TEST_PKG, name, item: flowBody(name) });
         const res: any = await protocol.getMetaItems({ type: 'flow' });
         const items: any[] = Array.isArray(res) ? res : (res?.items ?? []);
         const served = items.find((i) => i?.name === name);
@@ -454,7 +460,7 @@ describe('draft preview diagnostics do not judge the injected `_draft` badge (#7
             const { engine } = makeStubEngine();
             const protocol = new ObjectStackProtocolImplementation(engine);
             await protocol.saveMetaItem({
-                type: 'object', name: 'crm_quote', item: objectBody('crm_quote'), mode: 'draft',
+                type: 'object', packageId: TEST_PKG, name: 'crm_quote', item: objectBody('crm_quote'), mode: 'draft',
             });
 
             const served: any = (await protocol.getMetaItem({
@@ -505,7 +511,7 @@ describe('draft preview diagnostics do not judge the injected `_draft` badge (#7
             const { engine } = makeStubEngine();
             const protocol = new ObjectStackProtocolImplementation(engine);
             await protocol.saveMetaItem({
-                type: 'object', name: 'crm_quote', item: objectBody('crm_quote'), mode: 'draft',
+                type: 'object', packageId: TEST_PKG, name: 'crm_quote', item: objectBody('crm_quote'), mode: 'draft',
             });
 
             const served = await listed(protocol, 'crm_quote');
@@ -606,9 +612,9 @@ describe('[#20101] a page saved without `type` stores and serves the declared de
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
-        await protocol.saveMetaItem({ type: 'page', name: 'invoice_record', item: typelessPage('invoice_record') });
+        await protocol.saveMetaItem({ type: 'page', packageId: TEST_PKG, name: 'invoice_record', item: typelessPage('invoice_record') });
         await protocol.saveMetaItem({
-            type: 'page', name: 'invoice_record_next', item: typelessPage('invoice_record_next'), mode: 'draft',
+            type: 'page', packageId: TEST_PKG, name: 'invoice_record_next', item: typelessPage('invoice_record_next'), mode: 'draft',
         });
 
         expect(JSON.parse(rowOf(rows, 'invoice_record').metadata)).toEqual({ ...typelessPage('invoice_record'), type: DECLARED });
@@ -627,7 +633,7 @@ describe('[#20101] a page saved without `type` stores and serves the declared de
         const protocol = new ObjectStackProtocolImplementation(engine);
         const appPage = { name: 'launchpad', label: 'Launchpad', type: 'app' };
 
-        await protocol.saveMetaItem({ type: 'page', name: 'launchpad', item: appPage });
+        await protocol.saveMetaItem({ type: 'page', packageId: TEST_PKG, name: 'launchpad', item: appPage });
 
         expect(JSON.parse(rowOf(rows, 'launchpad').metadata)).toEqual(appPage);
         const single: any = await protocol.getMetaItem({ type: 'page', name: 'launchpad' });
@@ -638,12 +644,12 @@ describe('[#20101] a page saved without `type` stores and serves the declared de
         const { engine, rows } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
 
-        await protocol.saveMetaItem({ type: 'page', name: 'invoice_record', item: typelessPage('invoice_record') });
+        await protocol.saveMetaItem({ type: 'page', packageId: TEST_PKG, name: 'invoice_record', item: typelessPage('invoice_record') });
         const before = { ...rowOf(rows, 'invoice_record') };
 
         const served: any = (await protocol.getMetaItem({ type: 'page', name: 'invoice_record' })).item;
         expect(served.type).toBe(DECLARED); // precondition — the served body carries the default
-        await protocol.saveMetaItem({ type: 'page', name: 'invoice_record', item: served });
+        await protocol.saveMetaItem({ type: 'page', packageId: TEST_PKG, name: 'invoice_record', item: served });
 
         const after = rowOf(rows, 'invoice_record');
         expect(after.metadata).toBe(before.metadata);

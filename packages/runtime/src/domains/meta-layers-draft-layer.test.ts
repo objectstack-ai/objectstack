@@ -153,8 +153,14 @@ async function bootStore() {
     await draft('object', TASK_DRAFT, CRM);
     await draft('dashboard', { name: 'twin_dash', label: 'alpha draft', widgets: [] }, PKG_A);
     await draft('dashboard', { name: 'twin_dash', label: 'beta draft', widgets: [] }, PKG_B);
-    await draft('dashboard', BEACON_DRAFT);
-    await draft('app', LEDGER_APP_DRAFT);
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the two loose
+    // drafts these cases read are laid straight into the store, as the draft
+    // door wrote them before that refusal.
+    for (const [type, item] of [['dashboard', BEACON_DRAFT], ['app', LEDGER_APP_DRAFT]] as const) {
+        await engine.insert('sys_metadata', {
+            type, name: item.name, state: 'draft', package_id: null, metadata: JSON.stringify(item),
+        });
+    }
     // No save door accepts a cleartext credential: a row written before that
     // refusal existed is stored as it was, which is what this seeds.
     await engine.insert('sys_metadata', {

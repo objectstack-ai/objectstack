@@ -73,7 +73,10 @@ async function expectValidationFailure(run: Promise<unknown>, label: string) {
     return thrown as Error;
 }
 
-describe('#3899 ③ — POST /automation (registerFlow) requires a named definition', () => {
+// [#38174] The create door `POST /automation` is RETIRED (a new flow is
+// created by `PUT /meta/flow/:name?package=`, ADR-0070 D1): no branch answers
+// it, so no body — malformed or named — ever reaches `registerFlow` there.
+describe('#3899 ③ — POST /automation (retired by #38174) registers nothing', () => {
     it.each([
         ['missing name', { trigger: { type: 'manual' } }],
         ['empty name', { name: '   ' }],
@@ -81,21 +84,13 @@ describe('#3899 ③ — POST /automation (registerFlow) requires a named definit
         ['array body', [{ name: 'f1' }]],
         ['string body', 'garbage'],
         ['null body', null],
-    ])('rejects %s — a flow must never register under the key `undefined`', async (_label, body) => {
+        ['a named definition', { name: 'welcome_flow', trigger: { type: 'manual' } }],
+    ])('is not served for %s — a flow must never register through it', async (_label, body) => {
         const { dispatcher, spies } = makeDispatcher();
-        await expectValidationFailure(
-            dispatcher.handleAutomation('', 'POST', body, CTX),
-            JSON.stringify(body),
-        );
-        expect(spies.registerFlow).not.toHaveBeenCalled();
-    });
-
-    it('registers a named definition under its name', async () => {
-        const { dispatcher, spies } = makeDispatcher();
-        const body = { name: 'welcome_flow', trigger: { type: 'manual' } };
         const result = await dispatcher.handleAutomation('', 'POST', body, CTX);
-        expect(result.response?.status).toBe(200);
-        expect(spies.registerFlow).toHaveBeenCalledWith('welcome_flow', body);
+        expect(result.handled).toBe(false);
+        expect(result.response).toBeUndefined();
+        expect(spies.registerFlow).not.toHaveBeenCalled();
     });
 });
 

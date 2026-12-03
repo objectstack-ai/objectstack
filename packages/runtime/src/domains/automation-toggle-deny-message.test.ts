@@ -123,13 +123,10 @@ const statusOf = (r: any): unknown => r?.response?.status;
 const codeOf = (r: any): unknown => r?.response?.body?.error?.code ?? r?.response?.body?.error?.details?.code;
 const messageOf = (r: any): string => String(r?.response?.body?.error?.message ?? '');
 
-/** The three DEFINITION writes — the arm whose sentence must NOT move. */
+/** The DEFINITION writes — the arm whose sentence must NOT move. */
 const DEFINITION_WRITES = [
-    {
-        name: 'POST /automation (createFlow)',
-        drive: (h: Harness) => h.dispatch('POST', '/automation', { ...DEFINITION, name: 'probe_flow_x' }),
-        spy: (h: Harness) => h.registerFlow,
-    },
+    // [#38174] `POST /automation` (createFlow) is retired — no branch answers it,
+    // so it has no refusal sentence; pinned as unhandled below.
     {
         name: 'PUT /automation/:name (updateFlow)',
         drive: (h: Harness) => h.dispatch('PUT', `/automation/${FLOW}`, { ...DEFINITION, label: 'clobbered' }),
@@ -225,6 +222,15 @@ describe('#11666 — the enablement door refuses in its own words', () => {
                 expect(route.spy(h)).not.toHaveBeenCalled();
             });
         }
+
+        it('[#38174] POST /automation (the retired create door) answers nothing and registers nothing', async () => {
+            const h = boot();
+            const result = await h.dispatch('POST', '/automation', { ...DEFINITION, name: 'probe_flow_x' });
+
+            expect(result?.handled).toBe(false);
+            expect(messageOf(result)).toBe('');
+            expect(h.registerFlow).not.toHaveBeenCalled();
+        });
 
         it('a flow literally NAMED `toggle` is still a definition write on PUT /automation/toggle', async () => {
             // The sentence is chosen by the OPERATION, never by a substring of

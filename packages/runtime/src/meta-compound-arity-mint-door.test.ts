@@ -114,7 +114,8 @@ function makeEngine() {
             // Nothing here is package-stamped, so nothing is artifact-backed.
             getArtifactItem: () => undefined,
             getObject: (name: string) => runtimeItems.get('object')?.get(name),
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
             registerItem: (type: string, item: any, keyStrategy?: string) => {
@@ -192,6 +193,9 @@ const ctx = (): any => ({
     environmentId: 'env_1',
     executionContext: { userId: 'usr_1', systemPermissions: ['manage_metadata'] },
 });
+
+/** The writable, installed package the CONTROL's create is saved into. */
+const TEST_PKG = 'test_pkg';
 
 function makeStack() {
     const engine = makeEngine();
@@ -300,6 +304,7 @@ describe('#8421 — the compound `/meta` arity is not a metadata-type claim', ()
         const res = responseOf(await dispatcher.handleMetadata(
             '/webhook/midnight_hook', ctx(), 'PUT',
             { name: 'midnight_hook', label: 'Midnight', object: 'task', triggers: ['create'], url: 'https://example.com/hook' },
+            { package: TEST_PKG },
         ));
 
         expect(res.status).toBe(200);

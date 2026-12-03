@@ -122,10 +122,11 @@ const errorOf = (response: any): { code?: unknown } => response?.body?.error ?? 
 const dataOf = (response: any): any => response?.body?.data;
 
 describe('[#20761] the /automation definition-write doors apply the one authoring rule', () => {
-    it('POST / refuses a definition claiming a package for a name no package ships, and registers nothing', async () => {
+    // [#38174] `POST /` is retired: the claim on a name no package ships is driven through `PUT /:name`.
+    it('PUT /:name refuses a definition claiming a package for a name no package ships, and registers nothing', async () => {
         const h = boot();
         const { response } = await h.dispatcher.handleAutomation(
-            '', 'POST', { ...definitionOf('new_flow'), ...ASSERTED }, AUTHOR(), undefined,
+            '/new_flow', 'PUT', { ...definitionOf('new_flow'), ...ASSERTED }, AUTHOR(), undefined,
         );
 
         expect(statusOf(response)).toBe(422);
@@ -147,14 +148,15 @@ describe('[#20761] the /automation definition-write doors apply the one authorin
         expect(h.held(CUSTOMER)).toEqual(definitionOf(CUSTOMER));
     });
 
-    it('a round trip of a shipped flow is refused as a locked base, on both definition doors', async () => {
+    it('a round trip of a shipped flow is refused as a locked base at the definition door; the retired POST / answers nothing', async () => {
         const h = boot();
         const served = h.held(PACKAGED) as Record<string, unknown>;
-        for (const [path, method] of [[`/${PACKAGED}`, 'PUT'], ['', 'POST']] as const) {
-            const { response } = await h.dispatcher.handleAutomation(path, method, served, AUTHOR(), undefined);
-            expect(statusOf(response), `${method} ${path}`).toBe(403);
-            expect(errorOf(response).code).toBe('NOT_OVERRIDABLE');
-        }
+        const { response } = await h.dispatcher.handleAutomation(`/${PACKAGED}`, 'PUT', served, AUTHOR(), undefined);
+        expect(statusOf(response)).toBe(403);
+        expect(errorOf(response).code).toBe('NOT_OVERRIDABLE');
+        // [#38174] `POST /` is retired: no branch answers it.
+        const retired = await h.dispatcher.handleAutomation('', 'POST', served, AUTHOR(), undefined);
+        expect(retired.handled).toBe(false);
         expect(h.registerFlow).not.toHaveBeenCalled();
     });
 

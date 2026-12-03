@@ -118,6 +118,14 @@ async function bootStore() {
         protocol.saveMetaItem({ type, name, item, ...(packageId ? { packageId } : {}) } as any);
     await seed('view', 'case_grid', view('case_grid', 'live'), PROBE_PKG);
     await seed('view', 'other_grid', view('other_grid', 'other'), OTHER_PKG);
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): the env-local
+    // loose row is laid straight into the store, and its package-less save
+    // runs in place.
+    const layLooseRow = (name: string, item: unknown) => engine.insert('sys_metadata', {
+        type: 'view', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+        state: 'active', version: 1, metadata: JSON.stringify(item),
+    }, { context: { isSystem: true } } as any);
+    await layLooseRow('local_grid', view('local_grid', 'local'));
     await seed('view', 'local_grid', view('local_grid', 'local'));
     await seed('book', 'probe_book', {
         name: 'probe_book', label: 'Probe Book', groups: [{ key: 'pages', label: 'Pages', include: 'probe_*' }],
@@ -128,7 +136,7 @@ async function bootStore() {
         const rows = await engine.find('sys_metadata', { where: { type: 'view', name } });
         return (rows ?? []).map((r: any) => r.package_id ?? null);
     };
-    return { protocol, boundTo };
+    return { protocol, boundTo, layLooseRow };
 }
 
 // ── The two doors ─────────────────────────────────────────────────────────────
@@ -138,6 +146,8 @@ interface Door {
     read(path: string, query?: Record<string, string>): Promise<Answer>;
     put(path: string, item: unknown, query?: Record<string, string>): Promise<Answer>;
     boundTo(name: string): Promise<Array<string | null>>;
+    /** [#38174] Lay a package-less view row straight into the store. */
+    layLooseRow(name: string, item: unknown): Promise<unknown>;
 }
 
 /** The refusal's `code` in either door's envelope: nested under `error`, or beside a string `error`. */
@@ -168,7 +178,7 @@ function restRouteOf(path: string): { route: string; params: Record<string, stri
 }
 
 async function bootRestServer(): Promise<Door> {
-    const { protocol, boundTo } = await bootStore();
+    const { protocol, boundTo, layLooseRow } = await bootStore();
     const noop = () => {};
     const server = { get: noop, post: noop, put: noop, delete: noop, patch: noop, use: noop, listen: async () => {}, close: async () => {} };
     const rest: any = new RestServer(server as any, protocol as any, { api: { requireAuth: false } } as any);
@@ -184,6 +194,7 @@ async function bootRestServer(): Promise<Door> {
     };
     return {
         boundTo,
+        layLooseRow,
         read: (path, query = {}) => drive('GET', path, query),
         put: (path, item, query = {}) => drive('PUT', path, query, item),
     };
@@ -208,7 +219,7 @@ async function catchAll(dispatcher: HttpDispatcher, raw: Request) {
 }
 
 async function bootCatchAll(): Promise<Door> {
-    const { protocol, boundTo } = await bootStore();
+    const { protocol, boundTo, layLooseRow } = await bootStore();
     const get = (n: string) => (n === 'protocol' ? protocol : null);
     const kernel: any = { context: { getService: get }, getService: get, getServiceAsync: async (n: string) => get(n) };
     const dispatcher = new HttpDispatcher(kernel);
@@ -230,6 +241,7 @@ async function bootCatchAll(): Promise<Door> {
     };
     return {
         boundTo,
+        layLooseRow,
         read: (path, query = {}) => drive('GET', path, query),
         put: (path, item, query = {}) => drive('PUT', path, query, item),
     };
@@ -312,6 +324,15 @@ for (const [doorName, boot] of DOORS) {
 
         it('the save: PUT ?package=all writes the env-local row, as a save naming no package does; a real package id still binds', async () => {
             const door = await boot();
+            // [#38174] A NEW name is a package-less create under ?package=all,
+            // as under no package: both refused, nothing stored (ADR-0070 D1).
+            const bare = await door.put('/meta/view/fresh_grid', view('fresh_grid', 'unscoped'));
+            const all = await door.put('/meta/view/fresh_grid', view('fresh_grid', 'unscoped'), { package: 'all' });
+            expect([all.status, all.code]).toEqual([bare.status, bare.code]);
+            expect([all.status, all.code]).toEqual([422, 'WRITABLE_PACKAGE_REQUIRED']);
+            expect(await door.boundTo('fresh_grid')).toEqual([]);
+            // An env-local row that exists takes the ?package=all save in place.
+            await door.layLooseRow('fresh_grid', view('fresh_grid', 'seeded'));
             served(await door.put('/meta/view/fresh_grid', view('fresh_grid', 'unscoped'), { package: 'all' }));
             expect(await door.boundTo('fresh_grid')).toEqual([null]);
             // Control: the owning package binds the row.

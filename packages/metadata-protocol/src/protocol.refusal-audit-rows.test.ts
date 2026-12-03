@@ -48,6 +48,8 @@ const row = (o: Partial<Row> & { type: string; name: string }): Row => ({
 });
 
 const PARENT = 'crm_task';
+/** The writable package the control's create names. */
+const TEST_PKG = 'test_pkg';
 const FIELD = 'zz_probe';
 const DOTTED = `${PARENT}.${FIELD}`;
 
@@ -120,6 +122,9 @@ function makeKernel(seed: Row[] = [], artifacts: Record<string, unknown> = {}) {
             getItem: () => undefined,
             getArtifactItem: (t: string, n: string) => artifacts[`${t}|${n}`],
             removeRuntimeShadow: () => false, removeOverlayEntry: () => {}, uninstallPackage: () => {},
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
 
@@ -154,6 +159,7 @@ describe('[#28355] CONTROL — an allowed save leaves its allowed row and no den
             type: 'object',
             name: PARENT,
             item: { name: PARENT, label: PARENT, sharingModel: 'private', fields: { a: { name: 'a', type: 'text' } } },
+            packageId: TEST_PKG,
             actor: 'usr_author',
         });
         expect(audit).toEqual([

@@ -322,6 +322,9 @@ interface Row {
 const keyOf = (w: Record<string, unknown>) =>
     `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}`;
 
+/** The writable package an admitted new flow is saved into. */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine() {
     // ⚠️ Keyed BY TABLE, and that is a correctness property of this harness
     // rather than tidiness. One flat row map answers a read of `sys_metadata`
@@ -398,6 +401,8 @@ function makeStubEngine() {
                     ? [{
                         name: 'sweep_log',
                         label: 'Sweep Log',
+                        // [#38174] held by the package a new flow is saved into.
+                        _packageId: TEST_PKG,
                         fields: {
                             note: { type: 'text', label: 'Note' },
                             due_date: { type: 'date', label: 'Due' },
@@ -405,6 +410,9 @@ function makeStubEngine() {
                     }]
                     : [],
             getItem: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -469,7 +477,7 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
 
     it('allows the same flow once the author declares fields.organization_id', async () => {
         const { protocol, rows } = makeProtocol();
-        const result = await save(protocol, scheduledSweepWithOrg());
+        const result = await save(protocol, scheduledSweepWithOrg(), { packageId: TEST_PKG });
         expect(result.success).toBe(true);
         expect(flowRows(rows).length).toBe(1);
     });
@@ -477,7 +485,7 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
     it('allows it on a single-organization deployment', async () => {
         process.env.OS_TENANCY_POSTURE = 'single';
         const { protocol, rows } = makeProtocol();
-        const result = await save(protocol, scheduledSweep());
+        const result = await save(protocol, scheduledSweep(), { packageId: TEST_PKG });
         expect(result.success).toBe(true);
         expect(flowRows(rows).length).toBe(1);
     });
@@ -523,7 +531,7 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
         const { protocol, rows } = makeProtocol();
 
         // D1 — a draft is allowed to be half-finished and cannot execute.
-        const draft = await save(protocol, scheduledSweep(), { mode: 'draft' });
+        const draft = await save(protocol, scheduledSweep(), { mode: 'draft', packageId: TEST_PKG });
         expect(draft.success).toBe(true);
         expect(flowRows(rows).map((r) => r.state)).toContain('draft');
 
@@ -541,7 +549,7 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
         process.env.OS_ALLOW_UNLINTED_METADATA_WRITES = '1';
         const { protocol, rows } = makeProtocol();
 
-        const result = await save(protocol, scheduledSweep());
+        const result = await save(protocol, scheduledSweep(), { packageId: TEST_PKG });
         expect(result.success).toBe(true);
         expect(flowRows(rows).length).toBe(1);
 
@@ -570,6 +578,7 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
             type: 'flow',
             name: 'nightly_sweep',
             item: scheduledSweep(),
+            packageId: TEST_PKG,
         });
         expect(result.success).toBe(true);
         expect(flowRows(rows).length).toBe(1);
@@ -615,6 +624,6 @@ describe('#6285 refusal through saveMetaItem / publishMetaItem', () => {
         // …and a clean body is still publishable, so the fail-closed reading
         // never becomes "refuse everything".
         const { protocol: p2 } = makeProtocol();
-        await expect(save(p2, scheduledSweepWithOrg())).resolves.toMatchObject({ success: true });
+        await expect(save(p2, scheduledSweepWithOrg(), { packageId: TEST_PKG })).resolves.toMatchObject({ success: true });
     });
 });

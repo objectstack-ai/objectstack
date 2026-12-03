@@ -82,6 +82,9 @@ function keyOf(w: Record<string, unknown>) {
     return `${w.type}|${w.name}|${w.organization_id ?? '__env__'}|${w.state ?? 'active'}|${w.package_id ?? '__nopkg__'}`;
 }
 
+/** [#38174] An installed writable package: a save of a NEW item names one (ADR-0070 D1). */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine() {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -128,7 +131,7 @@ function makeStubEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -164,7 +167,7 @@ const INJECTED = [
 async function seed(name: string, item: Record<string, unknown> = authored(name), mode?: 'draft') {
     const { engine, rows } = makeStubEngine();
     const protocol = new ObjectStackProtocolImplementation(engine);
-    await protocol.saveMetaItem({ type: 'object', name, item, ...(mode ? { mode } : {}) });
+    await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name, item, ...(mode ? { mode } : {}) });
     return { protocol, rows, engine };
 }
 
@@ -431,7 +434,7 @@ describe('[#6562] the write path takes back exactly what the read added (#4326)'
 
         // Edit one label and PUT the whole thing back, as the designer does.
         await protocol.saveMetaItem({
-            type: 'object', name: 'crm_invoice', item: { ...served, label: 'Invoice (edited)' },
+            type: 'object', packageId: TEST_PKG, name: 'crm_invoice', item: { ...served, label: 'Invoice (edited)' },
         });
 
         const stored = storedBody(rows, 'crm_invoice');
@@ -447,7 +450,7 @@ describe('[#6562] the write path takes back exactly what the read added (#4326)'
         const before = Array.from(rows.values()).find((r) => r.name === 'crm_lead')!.checksum;
 
         const served: any = (await protocol.getMetaItem({ type: 'object', name: 'crm_lead' })).item;
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_lead', item: served });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_lead', item: served });
 
         expect(Array.from(rows.values()).find((r) => r.name === 'crm_lead')!.checksum).toBe(before);
     });
@@ -460,7 +463,7 @@ describe('[#6562] the write path takes back exactly what the read added (#4326)'
         expect(draft._draft).toBe(true);
         expect(draft.fields.created_at).toBeDefined();
 
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_quote', item: draft, mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_quote', item: draft, mode: 'draft' });
 
         const stored = storedBody(rows, 'crm_quote');
         expect(Object.keys(stored.fields)).toEqual(['amount']);
@@ -480,7 +483,7 @@ describe('[#6562] the write path takes back exactly what the read added (#4326)'
         };
         const { protocol, rows } = await seed('crm_asset', item);
         const served: any = (await protocol.getMetaItem({ type: 'object', name: 'crm_asset' })).item;
-        await protocol.saveMetaItem({ type: 'object', name: 'crm_asset', item: served });
+        await protocol.saveMetaItem({ type: 'object', packageId: TEST_PKG, name: 'crm_asset', item: served });
 
         const stored = storedBody(rows, 'crm_asset');
         expect(Object.keys(stored.fields).sort()).toEqual(['amount', 'owner_id']);

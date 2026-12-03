@@ -48,6 +48,7 @@ import { resetEnvWritableMetadataTypes } from './sys-metadata-repository.js';
 type Row = Record<string, any>;
 
 const PACKAGE_ID = 'com.example.dash';
+const TEST_PKG = 'test_pkg';
 const LOCK = { lock: 'full', reason: 'probe: locked by hand' } as const;
 
 /** Equality and `null`; any other operator is refused, so a matcher that ignored one cannot prove anything. */
@@ -118,7 +119,8 @@ function makeProtocol(artifacts: Array<{ type: string; item: Record<string, unkn
             getItem: (type: string, name: string) => shipped(type, name)[0],
             listItems: (type: string) => artifacts.filter((a) => a.type === type).map((a) => a.item),
             getObject: () => undefined,
-            getPackage: () => undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
         },
@@ -194,17 +196,17 @@ describe('the save door refuses a `protection` block — the card\'s probes', ()
 
         it(`${probe.type}: CONTROL — the same body without \`protection\` saves, its row carries none, and the item stays editable and deletable`, async () => {
             const { protocol, stored } = makeProtocol();
-            const first = await protocol.saveMetaItem({ type: probe.type, name: probe.name, item: probe.body() });
+            const first = await protocol.saveMetaItem({ type: probe.type, name: probe.name, packageId: TEST_PKG, item: probe.body() });
             expect(first.success).toBe(true);
             const [row] = stored(probe.type, probe.name).filter((r) => r.state === 'active');
             const body = JSON.parse(row!.metadata);
             expect(body).not.toHaveProperty('protection');
             expect(body.label).toBe(probe.body().label);
             const second = await protocol.saveMetaItem({
-                type: probe.type, name: probe.name, item: probe.body({ label: 'Edited' }),
+                type: probe.type, name: probe.name, packageId: TEST_PKG, item: probe.body({ label: 'Edited' }),
             });
             expect(second.success).toBe(true);
-            const removed = await protocol.deleteMetaItem({ type: probe.type, name: probe.name });
+            const removed = await protocol.deleteMetaItem({ type: probe.type, name: probe.name, packageId: TEST_PKG });
             expect(removed.success).toBe(true);
         });
     }

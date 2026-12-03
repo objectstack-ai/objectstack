@@ -61,6 +61,12 @@ const PREFIX = '/api/v1';
 const META = `${PREFIX}/meta`;
 /** `registry.registerObject` requires a package id (see the sibling real-stack tests). */
 const TEST_PACKAGE_ID = 'objectstack-test';
+/**
+ * [#38174] The writable package every door's save names: a new item is saved
+ * into one (ADR-0070 D1), and `task` is registered in it so the views bind an
+ * object inside its closure.
+ */
+const PKG = 'test_pkg';
 /** An author: `manage_metadata` saves, on both doors. */
 const AUTHOR = { userId: 'u_author', isSystem: false, systemPermissions: ['manage_metadata'] };
 
@@ -100,11 +106,12 @@ async function bootStore() {
         useNullAsDefault: true,
     }), true);
     await engine.init();
-    engine.registry.registerObject(TASK as any, TEST_PACKAGE_ID);
+    engine.registry.registerObject(TASK as any, PKG);
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
     await engine.syncSchemas();
+    engine.registry.installPackage({ id: PKG, name: PKG, version: '1.0.0', type: 'app' } as any, 'authored');
     const protocol = new ObjectStackProtocolImplementation(engine as any);
     /** The stored labels of a view, by lifecycle — the store, not the door's word for it. */
     const stored = async (name: string, state: 'active' | 'draft'): Promise<string[]> => {
@@ -169,7 +176,7 @@ async function bootRestServer(): Promise<Door> {
                 method: 'PUT', path: `${META}/view/${name}`, params: { type: 'view', name },
                 // The adapter's header record is lowercased (`c.req.header()`).
                 headers: Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
-                query, body: view(name, label),
+                query: { package: PKG, ...query }, body: view(name, label),
             }, res);
             return { status: res.statusCode, code: codeOf(res.body), message: messageOf(res.body), receipt: res.body };
         },
@@ -226,7 +233,7 @@ async function bootCatchAll(): Promise<Door> {
             return { status: res.response?.status ?? 0, envelope: res.response?.body?.data };
         },
         save: async (name, label, opts = {}) => {
-            const res = await catchAll(dispatcher, putRequest(name, label, opts));
+            const res = await catchAll(dispatcher, putRequest(name, label, { ...opts, query: { package: PKG, ...opts.query } }));
             const body = res.response?.body;
             return { status: res.response?.status ?? 0, code: codeOf(body), message: messageOf(body), receipt: body?.data };
         },

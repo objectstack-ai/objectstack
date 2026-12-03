@@ -742,10 +742,13 @@ describe('[ADR-0150 D4] a package-less save of an ACTION on an object the holder
     // delete naming no package removes the environment's row, never P's.
     for (const order of ['P first', 'environment first'] as const) {
         it(`[#33904] ${order}: the list names both items, the layered and published reads serve the environment's, and the delete naming no package removes the environment's row`, async () => {
-            const { protocol, rows } = makeProtocol();
+            const { protocol, rows, seedRow } = makeProtocol();
             const saveP = () => protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'p', 'invoice'), packageId: WRITABLE });
             const saveEnv = () => protocol.saveMetaItem({ type: 'action', name: NAME, item: action(NAME, 'env', 'task') });
-            if (order === 'P first') { await saveP(); await saveEnv(); } else { await saveEnv(); await saveP(); }
+            // [#38174] A package-less CREATE is refused (ADR-0070 D1): environment
+            // first, the environment's row is seeded loose and its save runs in place.
+            const seedEnv = () => seedRow({ type: 'action', name: NAME, package_id: null, metadata: JSON.stringify(action(NAME, 'seeded', 'task')), checksum: 'sha-seeded' });
+            if (order === 'P first') { await saveP(); await saveEnv(); } else { seedEnv(); await saveEnv(); await saveP(); }
             expect(stored(rows('action', NAME))).toEqual([[WRITABLE, 'invoice', 'p'], [null, 'task', 'env']]);
             const face = (item: any) => [item?.objectName ?? null, item?.label ?? null];
 
@@ -945,8 +948,11 @@ describe('an item TWO packages hold: a save naming neither is refused', () => {
 
 describe('CONTROL: what the resolution leaves alone', () => {
     it('an item with no package binding keeps the package-unbound row, and its receipt reads as before', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         const name = 'plain_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the item's
+        // package-unbound row is seeded, and the package-less saves run in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
         const first = await protocol.saveMetaItem({ type: 'app', name, item: app(name) });
         const second = await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'Edited' }) });
 
@@ -1195,8 +1201,11 @@ describe('an item TWO packages hold: a delete naming neither is refused', () => 
 
 describe('CONTROL: what the delete resolution leaves alone', () => {
     it('an item with no package binding: the package-unbound row is removed, and the receipt reads as before', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         const name = 'plain_delete_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-unbound row is seeded, and the package-less save runs in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name) });
 
         const receipt = await protocol.deleteMetaItem({ type: 'app', name });
@@ -1334,8 +1343,11 @@ describe('[#23297] CONTROL: one package and a package-less active row — the dr
  */
 describe('[#23291] the read naming no package serves the row the save naming none writes', () => {
     it('the card\'s five steps: every read serves the row the save addressed', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         const name = 's6_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-unbound row is seeded, and the package-less save runs in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
 
         // 1. A package-less save of an item with no binding: the unbound row.
         const first = await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }) });
@@ -1417,8 +1429,11 @@ describe('[#23291] the read naming no package serves the row the save naming non
     }
 
     it('the layered read naming a package with no row of its own still reports the package-unbound row (the stand-in)', async () => {
-        const { protocol } = makeProtocol();
+        const { protocol, seedRow } = makeProtocol();
         const name = 's6_layered_standin_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-unbound row is seeded, and the package-less save runs in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }) });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'pkg' }), packageId: WRITABLE });
 
@@ -1448,8 +1463,11 @@ describe('[#23291] the read naming no package serves the row the save naming non
     });
 
     it('the package-unbound row still stands in for a package with no row of its own (ADR-0048 prefer-local)', async () => {
-        const { protocol } = makeProtocol();
+        const { protocol, seedRow } = makeProtocol();
         const name = 's6_standin_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-unbound row is seeded, and the package-less save runs in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }) });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'pkg' }), packageId: WRITABLE });
 
@@ -1459,6 +1477,9 @@ describe('[#23291] the read naming no package serves the row the save naming non
     it('the draft reads serve the draft a package-less draft save writes: the package\'s', async () => {
         const { protocol, rows, seedRow } = makeProtocol();
         const name = 's6_draft_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-unbound row is seeded, and the package-less save runs in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }) });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'pkg' }), packageId: WRITABLE });
         // Drafts stored before this: the package-unbound one first, the package's beside it.
@@ -1481,8 +1502,11 @@ describe('[#23291] the read naming no package serves the row the save naming non
     });
 
     it('edge: another package holds a row too — the read is ADR-0048 §3.3\'s best effort, and the package-less save and delete are refused', async () => {
-        const { protocol, rows } = makeProtocol();
+        const { protocol, rows, seedRow } = makeProtocol();
         const name = 's6_shared_app';
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): the
+        // package-unbound row is seeded, and the package-less save runs in place.
+        seedRow({ type: 'app', name, package_id: null, metadata: JSON.stringify(app(name, { label: 'Seeded' })), checksum: 'sha-seeded' });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }) });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'pkg' }), packageId: WRITABLE });
         await protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'other' }), packageId: OTHER_WRITABLE });
@@ -1631,7 +1655,8 @@ describe('[#23495] the draft doors naming no package act on the draft the draft 
     async function stateOne(name: string, unboundFirst: boolean): Promise<Fixture> {
         const f = { ...makeProtocol(), name };
         if (unboundFirst) {
-            await saveDraft(f, 'stale');
+            // [#38174] Seeded: a package-less draft CREATE is refused (ADR-0070 D1).
+            f.seedRow({ type: 'app', name, state: 'draft', package_id: null, metadata: JSON.stringify(app(name, { label: 'stale' })), checksum: 'sha-stale' });
             await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'live' }), packageId: P });
             await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'pending' }), packageId: P, mode: 'draft' });
         } else {
@@ -1733,7 +1758,8 @@ describe('[#23495] the draft doors naming no package act on the draft the draft 
         const name = 's3_unbound_draft';
         const build = async (): Promise<Fixture> => {
             const f = { ...makeProtocol(), name };
-            await saveDraft(f, 'stale');
+            // [#38174] Seeded: a package-less draft CREATE is refused (ADR-0070 D1).
+            f.seedRow({ type: 'app', name, state: 'draft', package_id: null, metadata: JSON.stringify(app(name, { label: 'stale' })), checksum: 'sha-stale' });
             await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'live' }), packageId: P });
             return f;
         };
@@ -1794,7 +1820,8 @@ describe('[#23495] the draft doors naming no package act on the draft the draft 
                 const name = `s4_${unboundFirst ? 'unbound_first' : 'pkg_first'}`;
                 const build = async (): Promise<Fixture> => {
                     const f = { ...makeProtocol(), name };
-                    if (unboundFirst) await saveDraft(f, 'unbound');
+                    // [#38174] Seeded: a package-less draft CREATE is refused (ADR-0070 D1).
+                    if (unboundFirst) f.seedRow({ type: 'app', name, state: 'draft', package_id: null, metadata: JSON.stringify(app(name, { label: 'unbound' })), checksum: 'sha-unbound' });
                     await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'other' }), packageId: Q, mode: 'draft' });
                     // [#23657] Seeded, as an older build left it: a draft save naming
                     // no package over Q's only draft now updates Q's draft.
@@ -1882,7 +1909,8 @@ describe('[#23715] the strict draft read naming no package serves its content fr
      */
     async function unboundBesideQ(name: string, unboundFirst: boolean): Promise<Fixture> {
         const f = { ...makeProtocol(), name };
-        if (unboundFirst) await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }), mode: 'draft' });
+        // [#38174] Seeded: a package-less draft CREATE is refused (ADR-0070 D1).
+        if (unboundFirst) unboundDraft(f, 'unbound');
         await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'q' }), packageId: Q, mode: 'draft' });
         if (!unboundFirst) unboundDraft(f, 'unbound');
         return f;
@@ -1924,7 +1952,8 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         for (const unboundFirst of [true, false]) {
             const name = `u23715_two_active_${unboundFirst ? 'unbound_first' : 'p_first'}`;
             const f = { ...makeProtocol(), name };
-            if (unboundFirst) await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'unbound' }), mode: 'draft' });
+            // [#38174] Seeded: a package-less draft CREATE is refused (ADR-0070 D1).
+            if (unboundFirst) unboundDraft(f, 'unbound');
             await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'live P' }), packageId: P });
             await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'live Q' }), packageId: Q });
             await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: 'p' }), packageId: P, mode: 'draft' });
@@ -1940,6 +1969,8 @@ describe('[#23715] the strict draft read naming no package serves its content fr
 
     it('CONTROL: a single draft is served as before — the package-unbound one, or the one package\'s', async () => {
         const u = { ...makeProtocol(), name: 'u23715_only_unbound' };
+        // [#38174] Seeded: a package-less draft CREATE is refused (ADR-0070 D1); the save runs in place.
+        unboundDraft(u, 'seeded');
         const saved = await u.protocol.saveMetaItem({ type: 'app', name: u.name, item: app(u.name, { label: 'unbound' }), mode: 'draft' });
         const ur = await readDraft(u);
         expect(ur.item.label).toBe('unbound');
@@ -1981,6 +2012,8 @@ describe('[#23715] the strict draft read naming no package serves its content fr
  * grammar, keep rule, stored form) are `draft-changes.test.ts`'s.
  */
 describe('[#24395] the draft save records per-key provenance, the strict draft read serves it', () => {
+    // [#38174] A new item is saved into an installed writable package (ADR-0070 D1):
+    // every authoring save here names `WRITABLE`.
     const view = (name: string, extra: Record<string, unknown> = {}) => ({ ...viewBody(name, 'Base'), ...extra });
     const TWO_COLUMNS = [{ field: 'name', label: 'Name' }, { field: 'title', label: 'Title' }];
     const readDraft = (protocol: any, name: string) => protocol.getMetaItem({ type: 'view', name, state: 'draft' });
@@ -1991,28 +2024,28 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
         for (const surface of ['copilot', 'mcp', 'studio', 'api', undefined] as const) {
             const name = `v_${surface ?? 'none'}`;
             await protocol.saveMetaItem({
-                type: 'view', name, item: view(name), mode: 'draft', actor: 'u_1', ...(surface ? { surface } : {}),
+                packageId: WRITABLE, type: 'view', name, item: view(name), mode: 'draft', actor: 'u_1', ...(surface ? { surface } : {}),
             });
             const read = await readDraft(protocol, name);
             expect(read.draftChanges).toEqual([{ path: [], by: surface ?? 'api', actor: 'u_1', at: expect.stringMatching(ISO_Z) }]);
             expect(GetMetaItemResponseSchema.safeParse(read).success).toBe(true);
         }
         // No actor recorded → `null`, never a sentinel.
-        await protocol.saveMetaItem({ type: 'view', name: 'v_anon', item: view('v_anon'), mode: 'draft' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_anon', item: view('v_anon'), mode: 'draft' });
         expect((await readDraft(protocol, 'v_anon')).draftChanges[0].actor).toBeNull();
     });
 
     it('the first save is compared with the active row; the second replaces at or under what it changes', async () => {
         const { protocol } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_b', item: view('v_b', { description: 'pub' }) });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_b', item: view('v_b', { description: 'pub' }) });
         await protocol.saveMetaItem({
-            type: 'view', name: 'v_b', mode: 'draft', surface: 'copilot', actor: 'u_1',
+            packageId: WRITABLE, type: 'view', name: 'v_b', mode: 'draft', surface: 'copilot', actor: 'u_1',
             item: view('v_b', { description: 'pub', label: 'AI', columns: TWO_COLUMNS }),
         });
         const first = (await readDraft(protocol, 'v_b')).draftChanges;
         expect(first.map((e: any) => [e.path, e.by])).toEqual([[['label'], 'copilot'], [['columns'], 'copilot']]);
         await protocol.saveMetaItem({
-            type: 'view', name: 'v_b', mode: 'draft', surface: 'studio', actor: 'u_1',
+            packageId: WRITABLE, type: 'view', name: 'v_b', mode: 'draft', surface: 'studio', actor: 'u_1',
             item: view('v_b', { description: 'pub', label: 'Hand', columns: TWO_COLUMNS }),
         });
         const second = (await readDraft(protocol, 'v_b')).draftChanges;
@@ -2023,16 +2056,16 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
 
     it('a save that changes no key path leaves the entries as they were', async () => {
         const { protocol, rows } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_same', item: view('v_same'), mode: 'draft', surface: 'copilot' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_same', item: view('v_same'), mode: 'draft', surface: 'copilot' });
         const stored = rows('view', 'v_same', 'draft')[0].draft_changes;
-        await protocol.saveMetaItem({ type: 'view', name: 'v_same', item: view('v_same'), mode: 'draft', surface: 'studio' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_same', item: view('v_same'), mode: 'draft', surface: 'studio' });
         expect(rows('view', 'v_same', 'draft')[0].draft_changes).toBe(stored);
     });
 
     it('ABSENT on the active read, the ?preview=draft read, and a draft row saved before the writer', async () => {
         const { protocol, seedRow } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_abs', item: view('v_abs') });
-        await protocol.saveMetaItem({ type: 'view', name: 'v_abs', item: view('v_abs', { label: 'D' }), mode: 'draft', surface: 'studio' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_abs', item: view('v_abs') });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_abs', item: view('v_abs', { label: 'D' }), mode: 'draft', surface: 'studio' });
         expect((await readDraft(protocol, 'v_abs')).draftChanges).toHaveLength(1);
         expect('draftChanges' in (await protocol.getMetaItem({ type: 'view', name: 'v_abs' }))).toBe(false);
         expect('draftChanges' in (await protocol.getMetaItem({ type: 'view', name: 'v_abs', previewDrafts: true }))).toBe(false);
@@ -2044,24 +2077,24 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
 
     it('publish and discard leave no entry behind: the next draft starts from the published body', async () => {
         const { protocol, rows } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_p', item: view('v_p') });
-        await protocol.saveMetaItem({ type: 'view', name: 'v_p', item: view('v_p', { label: 'AI' }), mode: 'draft', surface: 'copilot' });
-        await protocol.publishMetaItem({ type: 'view', name: 'v_p' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_p', item: view('v_p') });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_p', item: view('v_p', { label: 'AI' }), mode: 'draft', surface: 'copilot' });
+        await protocol.publishMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_p' });
         expect(rows('view', 'v_p', 'draft')).toEqual([]);
         expect(rows('view', 'v_p', 'active').map((r) => r.draft_changes ?? null)).toEqual([null]);
-        await protocol.saveMetaItem({ type: 'view', name: 'v_p', item: view('v_p', { label: 'AI', description: 'd' }), mode: 'draft', surface: 'studio' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_p', item: view('v_p', { label: 'AI', description: 'd' }), mode: 'draft', surface: 'studio' });
         expect((await readDraft(protocol, 'v_p')).draftChanges.map((e: any) => [e.path, e.by])).toEqual([[['description'], 'studio']]);
 
-        expect((await protocol.deleteMetaItem({ type: 'view', name: 'v_p', state: 'draft' })).reset).toBe(true);
+        expect((await protocol.deleteMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_p', state: 'draft' })).reset).toBe(true);
         expect(rows('view', 'v_p', 'draft')).toEqual([]);
-        await protocol.saveMetaItem({ type: 'view', name: 'v_p', item: view('v_p', { label: 'AI', columns: TWO_COLUMNS }), mode: 'draft' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_p', item: view('v_p', { label: 'AI', columns: TWO_COLUMNS }), mode: 'draft' });
         expect((await readDraft(protocol, 'v_p')).draftChanges.map((e: any) => [e.path, e.by])).toEqual([[['columns'], 'api']]);
     });
 
     it('a draft whose body equals the published one records nothing, and the read answers it ABSENT, never []', async () => {
         const { protocol } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_eq', item: view('v_eq') });
-        await protocol.saveMetaItem({ type: 'view', name: 'v_eq', item: view('v_eq'), mode: 'draft', surface: 'copilot' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_eq', item: view('v_eq') });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_eq', item: view('v_eq'), mode: 'draft', surface: 'copilot' });
         const read = await readDraft(protocol, 'v_eq');
         expect(read.item.name).toBe('v_eq');
         expect('draftChanges' in read).toBe(false);
@@ -2069,16 +2102,16 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
 
     it('a `migrate-stored` rewrite of a draft row records no path: it is not authoring', async () => {
         const { protocol, rows } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_m', item: view('v_m'), mode: 'draft', surface: 'copilot' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_m', item: view('v_m'), mode: 'draft', surface: 'copilot' });
         const stored = rows('view', 'v_m', 'draft')[0].draft_changes;
-        await protocol.saveMetaItem({ type: 'view', name: 'v_m', item: view('v_m', { label: 'Rewritten' }), mode: 'draft', source: 'migrate-stored' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_m', item: view('v_m', { label: 'Rewritten' }), mode: 'draft', source: 'migrate-stored' });
         expect(JSON.parse(rows('view', 'v_m', 'draft')[0].metadata).label).toBe('Rewritten');
         expect(rows('view', 'v_m', 'draft')[0].draft_changes).toBe(stored);
     });
 
     it('an active save records nothing', async () => {
         const { protocol, rows } = makeProtocol();
-        await protocol.saveMetaItem({ type: 'view', name: 'v_a', item: view('v_a'), surface: 'studio' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_a', item: view('v_a'), surface: 'studio' });
         expect(rows('view', 'v_a', 'active')[0].draft_changes ?? null).toBeNull();
     });
 
@@ -2094,9 +2127,9 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
     it('[#27176] an `mcp` save stamps its OAuth client beside `by` on every path it changes; a later save keeps it on the paths it leaves', async () => {
         const { protocol } = makeProtocol();
         const client = { id: 'cli_claude', name: 'Claude' };
-        await protocol.saveMetaItem({ type: 'view', name: 'v_mcp', item: view('v_mcp', { description: 'pub' }) });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_mcp', item: view('v_mcp', { description: 'pub' }) });
         await protocol.saveMetaItem({
-            type: 'view', name: 'v_mcp', mode: 'draft', surface: 'mcp', client, actor: 'u_1',
+            packageId: WRITABLE, type: 'view', name: 'v_mcp', mode: 'draft', surface: 'mcp', client, actor: 'u_1',
             item: view('v_mcp', { description: 'pub', label: 'Agent', columns: TWO_COLUMNS }),
         });
         const first = (await readDraft(protocol, 'v_mcp'));
@@ -2106,7 +2139,7 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
         ]);
         expect(GetMetaItemResponseSchema.safeParse(first).success).toBe(true);
         await protocol.saveMetaItem({
-            type: 'view', name: 'v_mcp', mode: 'draft', surface: 'studio', actor: 'u_1',
+            packageId: WRITABLE, type: 'view', name: 'v_mcp', mode: 'draft', surface: 'studio', actor: 'u_1',
             item: view('v_mcp', { description: 'pub', label: 'Hand', columns: TWO_COLUMNS }),
         });
         const second = (await readDraft(protocol, 'v_mcp')).draftChanges;
@@ -2114,11 +2147,11 @@ describe('[#24395] the draft save records per-key provenance, the strict draft r
         expect(second[1]).toEqual({ path: ['label'], by: 'studio', actor: 'u_1', at: expect.stringMatching(ISO_Z) });
         // A client with no registered name is recorded by its id alone.
         await protocol.saveMetaItem({
-            type: 'view', name: 'v_mcp_id', item: view('v_mcp_id'), mode: 'draft', surface: 'mcp', client: { id: 'cli_x' },
+            packageId: WRITABLE, type: 'view', name: 'v_mcp_id', item: view('v_mcp_id'), mode: 'draft', surface: 'mcp', client: { id: 'cli_x' },
         });
         expect((await readDraft(protocol, 'v_mcp_id')).draftChanges[0].client).toEqual({ id: 'cli_x' });
         // An `mcp` save that states no client records none — absent, never a placeholder.
-        await protocol.saveMetaItem({ type: 'view', name: 'v_mcp_none', item: view('v_mcp_none'), mode: 'draft', surface: 'mcp' });
+        await protocol.saveMetaItem({ packageId: WRITABLE, type: 'view', name: 'v_mcp_none', item: view('v_mcp_none'), mode: 'draft', surface: 'mcp' });
         expect('client' in (await readDraft(protocol, 'v_mcp_none')).draftChanges[0]).toBe(false);
     });
 

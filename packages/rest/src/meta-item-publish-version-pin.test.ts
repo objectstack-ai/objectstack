@@ -92,6 +92,9 @@ async function boot() {
     engine.registry.registerObject(SysMetadata as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataHistoryObject as any, TEST_PACKAGE_ID);
     engine.registry.registerObject(SysMetadataAuditObject as any, TEST_PACKAGE_ID);
+    // [#38174] The item is saved into an installed, writable package: a
+    // package-less create is refused (ADR-0070 D1).
+    engine.registry.installPackage({ id: TEST_PACKAGE_ID, name: TEST_PACKAGE_ID, version: '1.0.0' } as any, 'code');
     await engine.syncSchemas();
 
     const protocol = new ObjectStackProtocolImplementation(engine as any);
@@ -123,7 +126,7 @@ async function boot() {
     const read = () => call('GET', `${META}/:type/:name`, { path, params: item });
     /** `PUT /meta/view/case_grid` — active unless `mode: 'draft'`. */
     const save = (body: unknown, query: Record<string, string> = {}, headers: Record<string, string> = {}) =>
-        call('PUT', `${META}/:type/:name`, { path, params: item, query, headers, body });
+        call('PUT', `${META}/:type/:name`, { path, params: item, query: { package: TEST_PACKAGE_ID, ...query }, headers, body });
     /** `GET /meta/view/case_grid?state=draft` — the strict draft read. */
     const readDraft = () => call('GET', `${META}/:type/:name`, { path, params: item, query: { state: 'draft' } });
     /** `POST /meta/view/case_grid/publish`, with the body given (`{}` when none). */

@@ -843,12 +843,24 @@ async function listedGlobalActions(bridge: any): Promise<string[]> {
  */
 async function saveAuthoredAction(kernel: ObjectKernel, boundTo?: string): Promise<void> {
     const protocol: any = kernel.getService('protocol');
-    await protocol.saveMetaItem({ type: 'action', name: AUTHORED, item: objectLessAction(AUTHORED, AUTHORED_HANDLER) });
+    // [#38174] A package-less CREATE is refused (ADR-0070 D1): each
+    // environment-authored loose row is laid straight into the store, and the
+    // save door's package-less save of it runs in place.
+    const engine: any = kernel.getService('objectql');
+    const layLooseRow = (name: string, item: Record<string, unknown>) => engine.insert('sys_metadata', {
+        type: 'action', name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+        state: 'active', version: 1, metadata: JSON.stringify(item),
+    }, { context: { isSystem: true } });
+    const authored = objectLessAction(AUTHORED, AUTHORED_HANDLER);
+    await layLooseRow(AUTHORED, authored);
+    await protocol.saveMetaItem({ type: 'action', name: AUTHORED, item: authored });
     if (boundTo) {
+        const bound = { ...objectLessAction(AUTHORED_BOUND, AUTHORED_HANDLER), objectName: boundTo };
+        await layLooseRow(AUTHORED_BOUND, bound);
         await protocol.saveMetaItem({
             type: 'action',
             name: AUTHORED_BOUND,
-            item: { ...objectLessAction(AUTHORED_BOUND, AUTHORED_HANDLER), objectName: boundTo },
+            item: bound,
         });
     }
 }

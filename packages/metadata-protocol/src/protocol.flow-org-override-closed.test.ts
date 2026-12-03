@@ -96,6 +96,9 @@ interface Row {
     metadata: string;
 }
 
+const TEST_PKG = 'test_pkg';
+const TASK_OBJECT = { name: 'task', label: 'Task', fields: { name: { name: 'name', type: 'text', label: 'Name' } }, _packageId: TEST_PKG };
+
 function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
     const rows = new Map<string, Row>();
     let nextId = 0;
@@ -132,12 +135,16 @@ function makeStubEngine(artifacts: Array<{ type: string; name: string }> = []) {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
-            listItems: () => [],
+            // [#38174] The flow trigger's object, in the test package: a flow
+            // saved into a package (ADR-0070 D1) is judged against its closure.
+            listItems: (type: string) => (type === 'object' ? [TASK_OBJECT] : []),
             getItem: () => undefined,
             // `isArtifactBacked` prefers this lookup — a hit here means the
             // name is shipped by a code package (`_packageId` provenance).
             getArtifactItem: (type: string, name: string) =>
                 artifactKeys.has(`${type}|${name}`) ? { name, _packageId: 'showcase' } : undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
@@ -262,6 +269,7 @@ describe('#6283 — flow: allowEnvironmentOverlay rolled back to false', () => {
         const result = await protocol.saveMetaItem({
             type: 'flow',
             name: 'escalate_overdue',
+            packageId: TEST_PKG,
             item: FLOW,
         });
 

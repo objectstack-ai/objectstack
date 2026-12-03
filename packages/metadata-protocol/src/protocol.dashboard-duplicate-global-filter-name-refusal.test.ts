@@ -16,6 +16,8 @@ import { describe, expect, it } from 'vitest';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
+const TEST_PKG = 'test_pkg';
+
 /** The engine surface the repository write path touches (as the container-issue-descent harness). */
 function makeProtocol() {
     const rows = new Map<string, Record<string, unknown>>();
@@ -37,7 +39,8 @@ function makeProtocol() {
             assertEngineDeleteDispatch(opts);
             return { deleted: 0 };
         },
-        registry: { registerItem: () => {}, registerObject: () => {} },
+        // [#38174] a create names an installed writable package (ADR-0070 D1).
+        registry: { registerItem: () => {}, registerObject: () => {}, getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined) },
     };
     const protocol: any = new ObjectStackProtocolImplementation(engine, () => new Map());
     return { protocol, rows };
@@ -71,7 +74,7 @@ describe('#29212 the save door refuses a dashboard that declares one global filt
             const { protocol, rows } = makeProtocol();
 
             const err = await rejection(protocol.saveMetaItem({
-                type: 'dashboard', name: 'dup_board', ...mode, item: boardWith([
+                type: 'dashboard', name: 'dup_board', packageId: TEST_PKG, ...mode, item: boardWith([
                     { name: 'r', field: 'region', type: 'text' },
                     { name: 'r', field: 'status', type: 'text' },
                 ]),
@@ -90,7 +93,7 @@ describe('#29212 the save door refuses a dashboard that declares one global filt
             const { protocol, rows } = makeProtocol();
 
             const result = await protocol.saveMetaItem({
-                type: 'dashboard', name: 'dup_board', ...mode, item: boardWith([
+                type: 'dashboard', name: 'dup_board', packageId: TEST_PKG, ...mode, item: boardWith([
                     { name: 'r', field: 'region', type: 'text' },
                     { name: 's', field: 'status', type: 'text' },
                 ]),

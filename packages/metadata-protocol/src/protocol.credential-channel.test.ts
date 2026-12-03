@@ -33,6 +33,7 @@ import { registerMetadataTypeRedactor } from '@objectstack/spec/kernel';
 
 import { ObjectStackProtocolImplementation, type MetadataCredentialChannel } from './protocol.js';
 
+const TEST_PKG = 'test_pkg';
 const V1 = 'pin-protocol-secret-v1-3f1a';
 const V2 = 'pin-protocol-secret-v2-b07c';
 const DRAFT = 'pin-protocol-secret-draft-77e2';
@@ -95,7 +96,8 @@ function makeEngine() {
             getItem: () => undefined,
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] a new item is saved into an installed writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows, historyRows };
@@ -180,7 +182,7 @@ describe('[#20790] the save door stores the body the credential channel returns'
         const { channel, held } = makeChannel();
         protocol.registerCredentialChannel('flows', channel);
 
-        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(V1) });
+        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(V1) });
 
         expect(held.get('channel_intake|active')).toBe(V1);
         expect(bodiesOf(rows)).toHaveLength(1);
@@ -195,11 +197,11 @@ describe('[#20790] the save door stores the body the credential channel returns'
         const protocol = new ObjectStackProtocolImplementation(engine);
         const { channel, held, calls } = makeChannel();
         protocol.registerCredentialChannel('flow', channel);
-        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(V1) });
+        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(V1) });
 
         // The served form round-trips: no secret in the body, none refused.
         await expect(
-            protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(undefined, 'Edited') }),
+            protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(undefined, 'Edited') }),
         ).resolves.toMatchObject({ success: true });
         expect(calls).toContain('heldPaths:active');
         expect(held.get('channel_intake|active')).toBe(V1);
@@ -211,7 +213,7 @@ describe('[#20790] the save door stores the body the credential channel returns'
         protocol.registerCredentialChannel('flow', makeChannel({ refuse: true }).channel);
 
         const refusal = await protocol
-            .saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(V1) })
+            .saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(V1) })
             .then(() => undefined, (e: any) => e);
         expect(refusal?.code).toBe('SERVICE_UNAVAILABLE');
         expect(refusal?.status).toBe(503);
@@ -229,8 +231,8 @@ describe('[#20790] the draft → active promotion reads the channel\'s held posi
         const { channel, held, calls } = makeChannel();
         protocol.registerCredentialChannel('flow', channel);
 
-        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(V1) });
-        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(DRAFT, 'Drafted'), mode: 'draft' });
+        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(V1) });
+        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(DRAFT, 'Drafted'), mode: 'draft' });
         expect(held.get('channel_intake|draft')).toBe(DRAFT);
         // The live row is untouched by the draft save.
         expect(held.get('channel_intake|active')).toBe(V1);
@@ -249,18 +251,18 @@ describe('[#20790] R2 — a rollback past the move keeps the channel\'s current 
         const protocol = new ObjectStackProtocolImplementation(engine);
 
         // v1 — stored the way every flow was before the channel existed.
-        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(V1) });
+        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(V1) });
         expect(bodiesOf(historyRows).join()).toContain(V1);
 
         // The channel arrives; v2 moves the secret (rotated) out of the body.
         const { channel, held, calls } = makeChannel();
         protocol.registerCredentialChannel('flow', channel);
-        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', item: inbound(V2, 'Moved') });
+        await protocol.saveMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, item: inbound(V2, 'Moved') });
         expect(held.get('channel_intake|active')).toBe(V2);
         const historyBefore = historyRows.length;
         calls.length = 0;
 
-        const result: any = await protocol.rollbackMetaItem({ type: 'flow', name: 'channel_intake', toVersion: 1 });
+        const result: any = await protocol.rollbackMetaItem({ type: 'flow', name: 'channel_intake', packageId: TEST_PKG, toVersion: 1 });
         expect(result?.success ?? true).toBe(true);
 
         // The restored row is version 1's body WITHOUT its credential …

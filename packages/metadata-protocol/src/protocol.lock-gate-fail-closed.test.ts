@@ -90,15 +90,22 @@ import { ErrorCode } from '@objectstack/spec/api';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 
+/** [#38174] An installed writable package: a save of a NEW item names one (ADR-0070 D1). */
+const TEST_PKG = 'test_pkg';
+/** [#38174] The `task` object the saved view lists, inside that package's closure. */
+const TASK_IN_TEST_PKG = { name: 'task', label: 'Task', _packageId: TEST_PKG, fields: { name: { name: 'name', type: 'text', label: 'Name' } } };
+
 /** A registry holding only what the test explicitly puts in it. */
-function registry(items: Record<string, unknown> = {}) {
+function registry(items: Record<string, unknown> = {}, objects: unknown[] = []) {
     return {
         getObject: () => undefined,
         getItem: (_type: string, name: string) => items[name],
-        listItems: () => [],
+        listItems: (type: string) => (type === 'object' ? objects : []),
         applyNavContributions: (x: unknown) => x,
         isPackageDisabled: () => false,
         getObjectOwner: () => undefined,
+        // [#38174] the writable package a create names (ADR-0070 D1).
+        getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
     };
 }
 
@@ -149,6 +156,8 @@ function engineWithTransientLockReadFault(opts: {
     failFirstRead: boolean;
     error?: () => unknown;
     registryItems?: Record<string, unknown>;
+    /** [#38174] Objects the registry lists (a packaged view's `object` is judged inside its package closure). */
+    registryObjects?: unknown[];
     /** Omit the overlay row entirely — a genuine "nothing is locked" miss. */
     noOverlayRow?: boolean;
 }): Harness {
@@ -172,7 +181,7 @@ function engineWithTransientLockReadFault(opts: {
         return row;
     };
     const engine: any = {
-        registry: registry(opts.registryItems ?? {}),
+        registry: registry(opts.registryItems ?? {}, opts.registryObjects ?? []),
         findOne: vi.fn(async (object: string, query: any) => {
             assertEngineFindOnePredicate(object, query);
             if (object !== 'sys_metadata') {
@@ -229,10 +238,11 @@ function protocolFor(h: Harness) {
 // because its union had a member that stripped unknown keys and required none —
 // the hole #5599 closed. Nothing here needs a contentless body: this file's
 // subject is WHICH writes the lock gate admits, not what a view looks like.
-const save = (p: ObjectStackProtocolImplementation) =>
+const save = (p: ObjectStackProtocolImplementation, packageId?: string) =>
     p.saveMetaItem({
         type: 'view',
         name: 'v1',
+        ...(packageId ? { packageId } : {}),
         // [#7741] carries the object binding the inline arm now requires.
         item: { name: 'v1', label: 'Edited', type: 'grid', columns: ['name'], object: 'task', viewKind: 'list' },
     } as any);
@@ -355,9 +365,10 @@ describe('[#5706] the gate still reaches the verdicts it could actually establis
     it('a genuine miss — healthy store, no lock row — still allows the write', async () => {
         // "Fail closed" must not become "refuse everything". Nothing is locked
         // here and the gate established that fact, so the save proceeds.
-        const h = engineWithTransientLockReadFault({ lock: 'none', failFirstRead: false, noOverlayRow: true });
+        const h = engineWithTransientLockReadFault({ lock: 'none', failFirstRead: false, noOverlayRow: true, registryObjects: [TASK_IN_TEST_PKG] });
 
-        const res: any = await save(protocolFor(h));
+        // [#38174] no row of `v1` is stored, so this save is a create: it names a package.
+        const res: any = await save(protocolFor(h), TEST_PKG);
 
         expect(res.success).toBe(true);
         expect(h.calls).toContain('insert:sys_metadata');
@@ -374,9 +385,11 @@ describe('[#5706] the benign unprovisioned store is still not an outage', () => 
             failFirstRead: true,
             error: missingTable,
             noOverlayRow: true,
+            registryObjects: [TASK_IN_TEST_PKG],
         });
 
-        const res: any = await save(protocolFor(h));
+        // [#38174] no row of `v1` is stored, so this save is a create: it names a package.
+        const res: any = await save(protocolFor(h), TEST_PKG);
 
         expect(res.success).toBe(true);
         expect(h.calls[0]).toBe(GATE_READ);

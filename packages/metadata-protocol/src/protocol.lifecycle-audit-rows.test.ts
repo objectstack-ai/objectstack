@@ -152,6 +152,9 @@ type Harness = {
     auditAttempts: any[];
 };
 
+/** The writable package `case_grid` is saved into. */
+const TEST_PKG = 'test_pkg';
+
 function makeStubEngine(opts: { failAudit?: boolean } = {}): Harness {
     const rows = new Map<string, Row>();
     const historyRows: HistoryRow[] = [];
@@ -254,7 +257,12 @@ function makeStubEngine(opts: { failAudit?: boolean } = {}): Harness {
         registry: {
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
+            // The objects the saves here name, held by that package, so its
+            // closure reaches them.
+            listItems: (type: string) => (type === 'object' ? [{ name: 'case', label: 'case', _packageId: TEST_PKG, fields: {} }] : []),
         },
     };
     return { engine, rows, historyRows, auditRows, auditAttempts };
@@ -304,7 +312,7 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
 
         expect(h.auditRows).toHaveLength(0);
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('v1'), actor: 'admin',
         } as any);
 
@@ -325,7 +333,7 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
         const protocol = new ObjectStackProtocolImplementation(h.engine);
 
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('staged'), mode: 'draft', actor: 'admin',
         } as any);
 
@@ -356,7 +364,7 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
 
         for (const label of ['v1', 'v2']) {
             await protocol.saveMetaItem({
-                type: 'view', name: 'case_grid',
+                type: 'view', name: 'case_grid', packageId: TEST_PKG,
                 item: viewBody(label), mode: 'draft', actor: 'admin',
             } as any);
             await protocol.publishMetaItem({
@@ -383,11 +391,11 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
         const protocol = new ObjectStackProtocolImplementation(h.engine);
 
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('v1'), actor: 'admin',
         } as any);
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('v2'), actor: 'admin',
         } as any);
 
@@ -422,13 +430,13 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
         const protocol = new ObjectStackProtocolImplementation(h.engine);
 
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('head'), actor: 'admin',
         } as any);
         const auditedBefore = h.auditRows.length;
 
         const caught = await rejection(() => protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('should not land'),
             parentVersion: 'sha256:stale', actor: 'admin',
         } as any));
@@ -464,7 +472,7 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
         const protocol = new ObjectStackProtocolImplementation(h.engine);
 
         await protocol.saveMetaItem({
-            type: 'view', name: 'case_grid',
+            type: 'view', name: 'case_grid', packageId: TEST_PKG,
             item: viewBody('staged'), mode: 'draft', actor: 'admin',
         } as any);
         await protocol.publishMetaItem({
@@ -490,7 +498,7 @@ describe('[#7748] the audit trail records the whole lifecycle, not only `save`',
             const protocol = new ObjectStackProtocolImplementation(h.engine);
 
             await protocol.saveMetaItem({
-                type: 'view', name: 'case_grid',
+                type: 'view', name: 'case_grid', packageId: TEST_PKG,
                 item: viewBody('staged'), mode: 'draft', actor: 'admin',
             } as any);
             const res = await protocol.publishMetaItem({

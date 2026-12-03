@@ -96,11 +96,16 @@ function makeStubEngine(code: Record<string, Row> = {}) {
             getItem: (type: string, name: string) => (type === 'object' ? code[name] : undefined),
             registerItem: () => {},
             registerObject: () => {},
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a
+            // writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
         },
     };
     return { engine, rows };
 }
+
+/** The writable package each case's first save creates its item in. */
+const TEST_PKG = 'test_pkg';
 
 /** A runtime-created business object (no artifact), so the save door writes a stored row. */
 const authored = (name: string, label = 'Invoice') => ({
@@ -130,7 +135,7 @@ describe('[#31196] the cached by-name read answers the item\'s own change time, 
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         vi.setSystemTime(new Date(T_SAVE));
-        await protocol.saveMetaItem({ type: 'object', name: 'invoice', item: authored('invoice') });
+        await protocol.saveMetaItem({ type: 'object', name: 'invoice', item: authored('invoice'), packageId: TEST_PKG });
 
         vi.setSystemTime(new Date(T_READ_1));
         const first = await protocol.getMetaItemCached({ type: 'object', name: 'invoice' });
@@ -150,7 +155,7 @@ describe('[#31196] the cached by-name read answers the item\'s own change time, 
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         vi.setSystemTime(new Date(T_SAVE));
-        await protocol.saveMetaItem({ type: 'object', name: 'invoice', item: authored('invoice') });
+        await protocol.saveMetaItem({ type: 'object', name: 'invoice', item: authored('invoice'), packageId: TEST_PKG });
         vi.setSystemTime(new Date(T_READ_1));
         const before = await protocol.getMetaItemCached({ type: 'object', name: 'invoice' });
 
@@ -195,7 +200,7 @@ describe('[#31196] the cached by-name read answers the item\'s own change time, 
         const { engine } = makeStubEngine();
         const protocol = new ObjectStackProtocolImplementation(engine);
         vi.setSystemTime(new Date(T_SAVE));
-        await protocol.saveMetaItem({ type: 'object', name: 'invoice', item: authored('invoice') });
+        await protocol.saveMetaItem({ type: 'object', name: 'invoice', item: authored('invoice'), packageId: TEST_PKG });
         const envelope = await protocol.getMetaItem({ type: 'object', name: 'invoice' });
 
         expect(JSON.stringify(envelope)).not.toContain(T_SAVE);

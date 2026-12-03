@@ -218,8 +218,12 @@ const BAD_BODIES = {
     },
 } as const;
 
+// [#38174] The create door `POST /automation` is retired; the definition
+// write door that remains, `PUT /automation/:name`, serves the same engine
+// verdict through the same `flowDefinitionRefusal` (#8123), so the class
+// these cases pin is driven through it.
 function postFlow(dispatcher: HttpDispatcher, body: unknown) {
-    return dispatcher.handleAutomation('', 'POST', body, CTX);
+    return dispatcher.handleAutomation(`/${WELL_FORMED.name}`, 'PUT', body, CTX);
 }
 
 /**
@@ -393,13 +397,13 @@ describe('#8055 — what must not change', () => {
     });
 
     it('the #3899 body checks still refuse BEFORE the engine is asked', async () => {
-        // A definition with no usable `name` must never reach `registerFlow` —
-        // it would register under the key `undefined`. That refusal is thrown,
-        // not returned, and this change must not have swallowed it into the new
-        // catch arm.
+        // A body that is not a definition object must never reach `registerFlow`.
+        // That refusal is thrown, not returned, and this change must not have
+        // swallowed it into the new catch arm. [#38174] On `PUT /:name` the name
+        // rides the path, so the #3899 check is the definition-shape one.
         const { dispatcher, spies } = makeDispatcher();
 
-        await expect(postFlow(dispatcher, { label: 'x', type: 'autolaunched', nodes: [], edges: [] }))
+        await expect(postFlow(dispatcher, [{ label: 'x', type: 'autolaunched', nodes: [], edges: [] }]))
             .rejects.toThrow();
         expect(spies.registerFlow).not.toHaveBeenCalled();
     });

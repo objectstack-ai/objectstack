@@ -115,7 +115,8 @@ function makeEngine() {
             getObject: () => undefined,
             // The type listing (`GET /meta/types`) reads the live types from here.
             getRegisteredTypes: () => ['sharing_rule', 'position'],
-            getPackage: () => undefined,
+            // [#38174] installs {@link TEST_PKG}: a new item is saved into a writable package (ADR-0070 D1).
+            getPackage: (id: string) => (id === TEST_PKG ? { manifest: { id } } : undefined),
             isPackageDisabled: () => false,
             applyNavContributions: (app: unknown) => app,
             // The producer's arity: `(type, item, keyStrategy, ownerId?)`.
@@ -173,6 +174,9 @@ function makeEngine() {
     };
     return engine;
 }
+
+/** The writable, installed package the control's create is saved into. */
+const TEST_PKG = 'test_pkg';
 
 function makeStack(environmentId?: string) {
     const engine = makeEngine();
@@ -273,7 +277,7 @@ describe('[ADR-0131 D6] the dispatcher /meta door authors no sharing rule', () =
         it(`control: a new position is still created through the same door (${kernel})`, async () => {
             const { engine, dispatcher } = makeStack(environmentId);
             const res = responseOf(await dispatcher.handleMetadata(
-                '/position/crm_new_position', ctx(), 'PUT', { name: 'crm_new_position', label: 'New Position' },
+                '/position/crm_new_position', ctx(), 'PUT', { name: 'crm_new_position', label: 'New Position' }, { package: TEST_PKG },
             ));
             expect(res.status, JSON.stringify(res.body)).toBe(200);
             expect(rowsOf(engine, 'position', 'crm_new_position')).toHaveLength(1);

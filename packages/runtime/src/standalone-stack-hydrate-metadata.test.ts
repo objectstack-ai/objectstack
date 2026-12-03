@@ -75,6 +75,12 @@ async function boot(plugins: readonly unknown[]) {
     return kernel;
 }
 
+/** [#38174] A package-less, env-wide row as the save door wrote one before ADR-0070 D1's create refusal. */
+const layLooseRow = (engine: ObjectQL, type: string, item: { name: string }) => engine.insert('sys_metadata', {
+    type, name: item.name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
+    state: 'active', version: 1, metadata: JSON.stringify(item),
+}, { context: { isSystem: true } } as never);
+
 describe('[#20071] createStandaloneStack declares sys_metadata hydration instead of deducing it from the environment id', () => {
     const dirs: string[] = [];
     const kernels: any[] = [];
@@ -137,18 +143,20 @@ describe('[#20071] createStandaloneStack declares sys_metadata hydration instead
         const first = await boot((await createStandaloneStack(stackConfig)).plugins);
         kernels.push(first);
         const protocol: any = first.getService('protocol');
-        await protocol.saveMetaItem({
-            type: 'object',
-            name: OBJECT,
-            item: {
-                name: OBJECT,
-                label: 'Widget',
-                sharingModel: 'private',
-                fields: { title: { type: 'text', label: 'Title' } },
-            },
-        });
-        await protocol.saveMetaItem({ type: 'app', name: APP, item: { name: APP, label: 'Hydration Console' } });
         const engine1 = first.getService<ObjectQL>('objectql');
+        const objectItem = {
+            name: OBJECT,
+            label: 'Widget',
+            sharingModel: 'private',
+            fields: { title: { type: 'text', label: 'Title' } },
+        };
+        const appItem = { name: APP, label: 'Hydration Console' };
+        // [#38174] A package-less CREATE is refused (ADR-0070 D1): each env-wide
+        // loose row is laid straight into the store, and its save runs in place.
+        await layLooseRow(engine1, 'object', objectItem);
+        await protocol.saveMetaItem({ type: 'object', name: OBJECT, item: objectItem });
+        await layLooseRow(engine1, 'app', appItem);
+        await protocol.saveMetaItem({ type: 'app', name: APP, item: appItem });
         // Harness health: both rows are persisted env-wide and active — exactly
         // the population `loadMetaFromDb` selects — so their absence from the
         // next boot's registry can only be the boot's doing.
@@ -199,6 +207,8 @@ describe('[#20071] createStandaloneStack declares sys_metadata hydration instead
         const stackConfig = { projectRoot: dir, databaseUrl, skipSeedData: true, runPlatformMigrations: false } as const;
         const first = await boot((await createStandaloneStack(stackConfig)).plugins);
         kernels.push(first);
+        // [#38174] The env-wide loose row is laid straight into the store; its save runs in place.
+        await layLooseRow(first.getService<ObjectQL>('objectql'), 'app', { name: APP, label: 'Hydration Console' });
         await (first.getService('protocol') as any).saveMetaItem({ type: 'app', name: APP, item: { name: APP, label: 'Hydration Console' } });
         await first.shutdown();
         kernels.splice(kernels.indexOf(first), 1);
