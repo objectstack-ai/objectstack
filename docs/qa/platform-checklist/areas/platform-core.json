@@ -861,7 +861,7 @@
       "title": "Settings hub round-trip: a value saves, PERSISTS, reaches an observable consumer, audits, env-locks, tests honestly, and stores secrets as handles served MASKED — anonymous denied",
       "since": "v15",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -880,11 +880,11 @@
       },
       "steps": [
         "as admin, GET /api/settings — capture the visible manifests (the 10 open-framework namespaces above, and no knowledge namespace: service-knowledge contributes it, with the ai embedder_* keys, only where it is mounted; the route is the SettingsService REST surface in settings-routes.ts)",
-        "pick localization (an OBSERVABLE-CONSUMER namespace — packages/core/src/security/resolve-authz-context.ts reads localization.timezone/locale/currency onto ExecutionContext). GET /api/settings/localization — capture {manifest, values}; note the timezone value and its source. On an `os dev --seed-admin` boot the dev seed has ALREADY written the host's zone (UTC in these containers) at tenant scope (packages/plugins/plugin-auth/src/auth-plugin.ts, #23175), so source reads 'tenant' before any PUT; only a boot without the dev seed starts at 'default'",
-        "change it: PUT /api/settings/localization { timezone: 'Asia/Tokyo' }; re-read GET /api/settings/localization and confirm the value persists and source is the scope, 'tenant' (localization scope is 'tenant'): on a dev-seeded boot the source already read 'tenant', so the value is what round-trips; on an unseeded boot the source flips from 'default'. For the console badge (steps[5]) pick a localization key the dev seed did NOT write (e.g. default_country), so its source starts at 'default'",
+        "pick localization (an OBSERVABLE-CONSUMER namespace — packages/core/src/security/resolve-authz-context.ts reads localization.timezone/locale/currency onto ExecutionContext). GET /api/settings/localization — capture {manifest, values}; note the timezone value and its source. On a fresh database the timezone reads UTC with source 'default' and the currency holds no stored row, on an `os dev --seed-admin` boot as on any other: the dev admin seed writes no localization setting (ruling record 7359875657 on #39043; packages/plugins/plugin-auth/src/auth-plugin.ts), so the first-run checklist offers the browser's zone and currency there. Source reads 'tenant' before any PUT only where an administrator already saved the key",
+        "change it: PUT /api/settings/localization { timezone: 'Asia/Tokyo' }; re-read GET /api/settings/localization and confirm the value persists and source is the scope, 'tenant' (localization scope is 'tenant'): on a fresh database the source flips from 'default'; where steps[1] already read 'tenant', the value is what round-trips. For the console badge (steps[5]) pick a localization key this run has not saved (e.g. default_country), so its source starts at 'default'",
         "prove EFFECT (not just the saved form): re-derive an ExecutionContext-dependent output and confirm it now resolves against the saved zone, not UTC. Two stock consumers serve: GET /api/v1/auth/me/localization (the resolved timezone the session carries), and a datetime the console renders — e.g. showcase_field_zoo's f_datetime on its record page, which shifts by exactly the zone offset. ⛔ The analytics date bucket has no stock observable (the only date-typed time dimension is due_date, and the seeded admin holds no export grant), so do not reach for it. If no localization effect is observable at all, fall back to branding.workspace_name visible in the console shell — but never tick effect off the form alone",
         "audit: GET /api/v1/data/sys_setting_audit filtered to namespace=localization,key=timezone — a row exists with action='set', source='api', actor_id=<admin>, new_hash set (SettingsServicePlugin.buildAuditWriter → sys_setting_audit)",
-        "source badge: open /apps/setup/system/settings/localization and confirm a field's source indicator flips from default to the persisted scope after save — use a key whose source was still 'default' before the save (e.g. default_country; on a dev-seeded boot the timezone is already tenant-scoped, steps[1]); screenshot",
+        "source badge: open /apps/setup/system/settings/localization and confirm a field's source indicator flips from default to the persisted scope after save — use a key whose source was still 'default' before the save (e.g. default_country; the timezone was saved in steps[2]); screenshot",
         "env-lock: set OS_LOCALIZATION_TIMEZONE=Europe/Paris (envKeyOf convention: OS_<NAMESPACE>_<KEY>, settings-service.types.ts) and restart; GET /api/settings/localization now reports timezone source='env', locked=true, lockedReason 'Set via env: OS_LOCALIZATION_TIMEZONE', and the console renders the EnvLockBadge; PUT /api/settings/localization { timezone: 'UTC' } is REFUSED 409 SETTINGS_LOCKED (server-side, effectiveEnvOverride)",
         "test action at the dev transport: POST /api/settings/mail/test. plugin-email is mounted on a stock boot, and its mail/test handler replaces the manifest's form-only fallback (mail.manifest.ts mailTestActionHandler answers only where no email plugin is mounted), so the answers are plugin-email's (packages/plugins/plugin-email/src/email-plugin.ts): with the stored default (provider smtp, no host) → ok:false 'SMTP host is required — nothing was sent.'; with provider=log (saved, or sent on the form), the live transport being the LogTransport → ok:false 'No delivery transport is active — the message was only logged …'. Neither fakes a delivery (framework#5087)",
         "secret handling — AT REST: on a namespace with an encrypted specifier (mail.smtp_password or ai.*_api_key — type 'password' or encrypted:true), PUT a value; then read sys_secret + sys_setting — the ciphertext lands in sys_secret keyed by a 'sec_' handle and sys_setting.value_enc holds the handle id, NOT plaintext",
@@ -896,7 +896,7 @@
       ],
       "acceptance": [
         {
-          "clause": "a settings value round-trips: PUT /api/settings/localization persists and GET re-reads it, with source reading the scope ('tenant'), never 'default' — on a boot without the dev seed that is a flip from 'default'; on an `os dev --seed-admin` boot the seed already wrote the zone at tenant scope (steps[1]), so the value is what round-trips",
+          "clause": "a settings value round-trips: PUT /api/settings/localization persists and GET re-reads it, with source reading the scope ('tenant'), never 'default' — on a fresh database, `os dev --seed-admin` included, that is a flip from 'default'; where an administrator already saved the zone (steps[1] read 'tenant'), the value is what round-trips",
           "oracle": "api",
           "verify": "the PUT + GET responses; the timezone value is Asia/Tokyo and source is the scope, not 'default'",
           "evidence": "the PUT + GET bodies with the source field"
@@ -1037,6 +1037,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[0], steps[0], acceptance[7], acceptance[12] and variants recounted for #33933: knowledgeSettingsManifest left builtinSettingsManifests (9 manifests, so a stock boot serves 10 namespaces with lifecycle), and service-knowledge contributes the knowledge namespace and the ai embedder_* keys only where it is mounted. variants drops knowledge; acceptance[7]'s global-scope list drops it. No clause weakened: every namespace a stock boot still serves is still read. Read from source, not driven live",
           "ref": "#33933"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-03",
+          "change": "steps[1], steps[2], steps[5] and acceptance[0].clause re-pointed: the `os dev --seed-admin` dev seed no longer writes the host's time zone or currency as the organization's settings (ruling record 7359875657, option A), so a fresh dev-seeded database reads timezone source 'default' and holds no currency row, as a production one does, and the round-trip is a flip from 'default' on every fresh boot. steps[1] no longer says the zone is already tenant-scoped (UTC in these containers). Not loosened: the PUT still has to persist, read back with source 'tenant', and the badge still has to flip on a key whose source was 'default' before the save",
+          "ref": "#39043"
         }
       ]
     },

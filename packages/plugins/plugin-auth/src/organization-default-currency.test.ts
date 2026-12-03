@@ -2,8 +2,8 @@
 
 /**
  * [#25495] The derivation and composition halves of a new organization's
- * default currency, in isolation: the host-locale reading, the never-overwrite
- * rule and the wrapping of a host's `onOrganizationCreated`. The CLDR table and
+ * default currency, in isolation: the creator's-language reading, the
+ * never-overwrite rule and the wrapping of a host's `onOrganizationCreated`. The CLDR table and
  * the locale → currency mapping live in `@objectstack/spec/shared`, and
  * `region-currency.test.ts` there pins them. The composed behaviour, through a real
  * `POST /organization/create` and the real settings service, is
@@ -13,7 +13,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   creatorLocaleForNewOrganization,
-  hostLocaleFromEnv,
   seedOrganizationCurrency,
   withOrganizationDefaultCurrency,
   type CurrencySettingsDoor,
@@ -33,26 +32,6 @@ function door(source: string) {
 }
 
 const silent = { info: () => {}, warn: () => {}, debug: () => {} };
-
-describe('hostLocaleFromEnv', () => {
-  it('reads LANG the POSIX way, dropping the codeset and modifier', () => {
-    expect(hostLocaleFromEnv({ LANG: 'zh_CN.UTF-8' })).toBe('zh-CN');
-    expect(hostLocaleFromEnv({ LANG: 'de_DE@euro' })).toBe('de-DE');
-  });
-
-  it('LC_ALL outranks LC_MONETARY, which outranks LANG', () => {
-    expect(hostLocaleFromEnv({ LC_ALL: 'ja_JP.UTF-8', LC_MONETARY: 'en_GB.UTF-8', LANG: 'zh_CN.UTF-8' })).toBe('ja-JP');
-    expect(hostLocaleFromEnv({ LC_MONETARY: 'en_GB.UTF-8', LANG: 'zh_CN.UTF-8' })).toBe('en-GB');
-    expect(hostLocaleFromEnv({ LC_ALL: '', LANG: 'zh_CN.UTF-8' })).toBe('zh-CN');
-  });
-
-  it('C, POSIX and an unset environment name no language — never the en-US Intl answers for them', () => {
-    expect(hostLocaleFromEnv({})).toBeUndefined();
-    expect(hostLocaleFromEnv({ LANG: 'C' })).toBeUndefined();
-    expect(hostLocaleFromEnv({ LANG: 'C.UTF-8' })).toBeUndefined();
-    expect(hostLocaleFromEnv({ LC_ALL: 'POSIX', LANG: 'zh_CN.UTF-8' })).toBeUndefined();
-  });
-});
 
 describe('seedOrganizationCurrency', () => {
   it('writes the derived currency as the organization\'s tenant value while the key resolves from the default', async () => {
