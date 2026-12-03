@@ -2013,6 +2013,56 @@ describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candi
     expect(sentence).not.toContain('Margins');
   });
 
+  it('a date dimension is named as one, with the calendar grains it can be grouped by, in four languages', async () => {
+    /** The date dimension as the sentence names it, after the plain one and before its dataset, labels as served. */
+    const DATE_DIMENSION: Record<string, (plain: string, dataset: string) => string> = {
+      en: (plain, dataset) => `${plain}, Ordered on (a date: by day, week, month, quarter or year) (dataset: ${dataset})`,
+      'zh-CN': (plain, dataset) => `${plain}、Ordered on（日期，可按日、周、月、季度、年分组）（数据集：${dataset}）`,
+      'zh-TW': (plain, dataset) => `${plain}、Ordered on（日期，可按日、週、月、季度、年分組）（資料集：${dataset}）`,
+      'ja-JP': (plain, dataset) => `${plain}、Ordered on（日付：日・週・月・四半期・年でグループ分けできます）（データセット：${dataset}）`,
+    };
+    const dated = { ...ORDER_BOOK, dimensions: [...ORDER_BOOK.dimensions, { name: 'ordered_on', label: 'Ordered on', field: 'quarter', type: 'date' }] };
+    for (const ctx of FOUR_LOCALES) {
+      const out = await ask(['booked'], ctx, [dated]);
+      expect(out.datasets[0].dimensions.map((d) => d.type), loc(ctx)).toEqual(['string', 'time']);
+      expect(sentenceOf(out.nextStep!.note, loc(ctx)), loc(ctx)).toContain(DATE_DIMENSION[loc(ctx)](out.datasets[0].dimensions[0].label, out.datasets[0].label));
+    }
+  });
+
+  it('with several measures offered, each is mentioned; with one, that one', async () => {
+    const SEVERAL: Record<string, readonly string[]> = {
+      en: ['mention each reading as a declared metric that cannot be split that way; do not compute any of them.'],
+      'zh-CN': ['并提一句有这些已声明指标、但它们不能按该口径拆分；不要计算它们。'],
+      'zh-TW': ['並提一句有這些已宣告指標、但它們不能按該口徑拆分；不要計算它們。'],
+      'ja-JP': ['それぞれの候補はその切り口では分けられない定義済みの指標として触れ'],
+    };
+    for (const ctx of FOUR_LOCALES) {
+      const out = await ask(['booked'], ctx, [ORDER_BOOK, MARGINS]);
+      expect(out.candidates!.filter((c) => c.member.startsWith('measures.')), loc(ctx)).toHaveLength(2);
+      for (const part of SEVERAL[loc(ctx)]) expect(sentenceOf(out.nextStep!.note, loc(ctx)), loc(ctx)).toContain(part);
+    }
+    const one = sentenceOf((await ask(['booked'])).nextStep!.note, 'en');
+    expect(one).toContain('mention the reading as a declared metric that cannot be split that way; do not compute it.');
+  });
+
+  it('a partial answer carries no such sentence: a dimension missing from it may be one the caller can group by', async () => {
+    const { service } = await bootWired();
+    for (const ctx of FOUR_LOCALES) {
+      for (const terms of [['booked', 'product category'], ['number of orders', 'booked']]) {
+        const out = await service.datasetTools({
+          loadDatasets: async () => ({ items: [ORDER_BOOK] as never, partial: true as const, warning: 'one source unavailable' }),
+        }).listDatasets({ terms }, ctx);
+        expectNextStepInvariants(out, terms);
+        expect(out.partial, loc(ctx)).toBe(true);
+        const note = out.nextStep!.note;
+        expect(note, `${loc(ctx)} ${terms.join('+')}`).not.toContain(GROUPED_ONLY_BY[loc(ctx)]);
+        // The word is asked about as before, after the re-send sentence.
+        expect(note.indexOf(RESEND[loc(ctx)]), loc(ctx)).toBeGreaterThan(-1);
+        expect(note, loc(ctx)).toContain(terms.length === 2 && terms[0] === 'booked' ? QUESTION[loc(ctx)] : ASK_FIRST[loc(ctx)]);
+      }
+    }
+  });
+
   it('names no dataset and no dimension the caller was not admitted to (N5)', async () => {
     // u_me may not read `crm_locked` (Totals is not listed) nor `margin` (Margin band is withheld).
     const out = await ask(['booked'], { ...ME, locale: 'en' } as ExecutionContext, [ORDER_BOOK, TOTALS, MARGINS]);
