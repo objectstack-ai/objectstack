@@ -12,6 +12,14 @@
  * every holder, and the dialog shows that refusal as a pick
  * (`PermissionSetHolderPick.tsx`): choosing a holder sends the clone again
  * from that holder's set. ⛔ Nothing is chosen by order.
+ *
+ * objectstack#38174 (ADR-0070 D1) — a copy with no package to land in is
+ * refused `422 WRITABLE_PACKAGE_REQUIRED`. The dialog shows that refusal in
+ * the server's words with one button per package the administrator can write
+ * (the package list's own `writable` verdict), and choosing one sends the
+ * clone again with that package as the body's `package`. ⛔ Nothing is chosen
+ * for the administrator, and with no writable package the server's sentence
+ * (which says to create one) stands alone.
  */
 
 import * as React from 'react';
@@ -28,13 +36,18 @@ import {
   Label,
 } from '@object-ui/components';
 import { t as translate, tFormat } from './i18n.js';
-import { clonePermissionSet, type PermissionSetCloned } from './permission-set-clone.js';
+import {
+  clonePermissionSet,
+  PermissionSetLandingRequired,
+  type PermissionSetCloned,
+} from './permission-set-clone.js';
 import {
   candidatePackage,
   PermissionSetHolderConflict,
   type PermissionSetHolderCandidate,
 } from './permission-set-holder.js';
 import { PermissionSetHolderPick } from './PermissionSetHolderPick.js';
+import { useWritablePackageIds } from './studioListSource.js';
 
 export interface PermissionSetCloneDialogProps {
   /** Machine name of the set being copied. */
@@ -66,30 +79,44 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
   const [refusal, setRefusal] = React.useState<string | null>(null);
   /** A refusal naming the name's holders, shown as a pick in place of {@link refusal}. */
   const [conflict, setConflict] = React.useState<PermissionSetHolderConflict | null>(null);
+  /** A refusal for want of a package to land in, shown with a pick of the writable packages. */
+  const [landing, setLanding] = React.useState<PermissionSetLandingRequired | null>(null);
+  /** The source package the last request named, so a landing pick re-sends the same source. */
+  const lastSource = React.useRef<string | undefined>(sourcePackage);
+  const writable = useWritablePackageIds(landing !== null);
   const ready = name.trim() !== '' && label.trim() !== '';
 
-  /** Send the clone of `fromPackage`'s set — none names the set by its name alone. */
-  async function submit(fromPackage: string | undefined) {
+  /**
+   * Send the clone of `fromPackage`'s set — none names the set by its name
+   * alone — saved in `intoPackage` when one was picked.
+   */
+  async function submit(fromPackage: string | undefined, intoPackage?: string) {
     if (!ready || busy) return;
+    lastSource.current = fromPackage;
     setBusy(true);
     setRefusal(null);
     setConflict(null);
+    setLanding(null);
     try {
       const cloned = await clonePermissionSet(
         source,
         { name: name.trim(), label: label.trim() },
         (status) => tFormat('perm.clone.failedHttp', locale, { status }),
         fromPackage,
+        intoPackage,
       );
       onCloned(cloned);
     } catch (err: unknown) {
       if (err instanceof PermissionSetHolderConflict) setConflict(err);
+      else if (err instanceof PermissionSetLandingRequired) setLanding(err);
       else setRefusal(err instanceof Error && err.message ? err.message : t('perm.clone.failed'));
       setBusy(false);
     }
   }
 
   const pick = (candidate: PermissionSetHolderCandidate) => void submit(candidatePackage(candidate));
+  const land = (packageId: string) => void submit(lastSource.current, packageId);
+  const landingIds = writable.status === 'read' ? [...writable.ids].sort() : [];
 
   return (
     <Dialog open onOpenChange={(open: boolean) => !open && !busy && onClose()}>
@@ -115,6 +142,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
                 setName(e.target.value);
                 setRefusal(null);
                 setConflict(null);
+                setLanding(null);
               }}
             />
           </div>
@@ -128,6 +156,7 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
                 setLabel(e.target.value);
                 setRefusal(null);
                 setConflict(null);
+                setLanding(null);
               }}
             />
           </div>
@@ -137,6 +166,30 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
             </p>
           )}
           {conflict !== null && <PermissionSetHolderPick conflict={conflict} locale={locale} busy={busy} onPick={pick} />}
+          {landing !== null && (
+            <div role="group" data-testid="perm-clone-landing-pick" className="space-y-2 rounded-md border p-3 text-sm">
+              <p role="alert" className="text-destructive">
+                {landing.message}
+              </p>
+              {landingIds.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {landingIds.map((id) => (
+                    <Button
+                      key={id}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => land(id)}
+                      data-testid={`perm-clone-landing-${id}`}
+                    >
+                      {tFormat('perm.holder.pick.package', locale, { package: id })}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
               {t('engine.cancel')}

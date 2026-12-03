@@ -12,7 +12,7 @@ feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — content/docs/permissions/permission-sets.mdx (the console's permission-set clone with no package; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
+Skills-docs: updated here — content/docs/permissions/permission-sets.mdx (a clone with no package to land in is refused, and the Console's "New similar" offers the writable packages; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
 
 <!-- adr-0087: registered packageless-create-refused -->
 
