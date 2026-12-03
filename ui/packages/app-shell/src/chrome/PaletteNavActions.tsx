@@ -20,9 +20,11 @@
  *   before it runs from the palette, in the runner's own confirm dialog, whose
  *   initial focus is its Cancel button. One that declares its own keeps it.
  * - **Drawn apart.** The entries are drawn in their own group, after every
- *   navigation result, so a query that finds a page and an action puts the
- *   page first; each row says that it runs something, and the footer reads
- *   "Run" on it (`NAV_ACTION_KIND`).
+ *   place the palette goes to (the app's entries and reports, a Studio page's
+ *   groups, the Studio's lists, the apps to switch to), so a query that finds
+ *   a place and an action puts the place first; only commands (theme, create,
+ *   full search) follow. Each row says that it runs something, and the footer
+ *   reads "Run" on it (`NAV_ACTION_KIND`).
  */
 
 import type { ReactNode } from 'react';

@@ -442,8 +442,8 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
   );
   // objectstack#39168 — the `action` entries, matched like the rest by their
   // label and their action's name; run through the sidebar's dispatcher for
-  // the package the app's entries are read from, and drawn after every
-  // navigation result (`PaletteNavActions`).
+  // the package the app's entries are read from, and drawn after every place
+  // to go, the apps to switch to included (`PaletteNavActions`).
   const navActionItems = navItems.filter((item) => item.type === 'action' && matchesNav(item, navLabel(item), navActionName(item)));
   const runNavAction = usePaletteNavActionRunner(
     typeof activeApp?._packageId === 'string' && activeApp._packageId !== '' ? activeApp._packageId : undefined,
@@ -922,14 +922,6 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
           </CommandGroup>
         )}
 
-        {/* objectstack#39168 — menu actions, after every navigation result. */}
-        <PaletteNavActionGroup
-          items={navActionItems}
-          label={navLabel}
-          entryText={navEntryText}
-          onRun={(item) => runCommand(() => runNavAction(item))}
-        />
-
         {/* objectstack#36900 — a Studio design page's own groups, first. */}
         {open && surface?.renderGroups({ query: inputValue, open: openStudio, onLoadingChange: setSurfaceLoading })}
 
@@ -999,6 +991,18 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
             </CommandGroup>
           </>
         )}
+
+        {/* objectstack#39168 — menu actions, after every place to go: the app's
+            entries and reports, a Studio page's groups, the Studio's lists and
+            the apps to switch to. Only commands follow (theme, create, full
+            search), so a query that finds a place and an action ranks the place
+            first. */}
+        <PaletteNavActionGroup
+          items={navActionItems}
+          label={navLabel}
+          entryText={navEntryText}
+          onRun={(item) => runCommand(() => runNavAction(item))}
+        />
 
         {/* Theme */}
         {themeCommands.length > 0 && (

@@ -148,7 +148,10 @@ function ActionRuntime({ api, children }: { api: (...args: unknown[]) => unknown
 
 const api = vi.fn();
 
-function mount(query: string) {
+/** A second app, whose name a query can share with a menu action. */
+const PURGE_DESK = { name: 'purge_desk_39168', label: 'Purge Desk', navigation: [] };
+
+function mount(query: string, apps: unknown[] = [APP]) {
   render(
     <I18nProvider instance={createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false })} persistLanguage={false}>
       <MemoryRouter initialEntries={['/apps/ops_39168/page/export_center?palette=1']}>
@@ -157,7 +160,7 @@ function mount(query: string) {
             <Routes>
               <Route path="*" element={<Where />} />
             </Routes>
-            <CommandPalette apps={[APP]} activeApp={APP} objects={[]} onAppChange={() => {}} />
+            <CommandPalette apps={apps as never[]} activeApp={APP} objects={[]} onAppChange={() => {}} />
           </CommandPaletteProvider>
         </ActionRuntime>
       </MemoryRouter>
@@ -254,6 +257,17 @@ describe('objectstack#39168 — an action entry is a palette hit, drawn apart', 
     // The page is the selected row, so Enter opens it.
     expect(items[0].getAttribute('data-selected')).toBe('true');
     expect(screen.getByTestId('palette-enter-hint').getAttribute('data-enter-action')).toBe('open');
+  });
+
+  it('a query that finds an app to switch to and an action puts the app first: an action follows every place to go', () => {
+    mount('purge', [APP, PURGE_DESK]);
+    const items = Array.from(document.querySelectorAll('[cmdk-item]'));
+    expect(rows().map((row) => row.kind)).toEqual(['app', 'nav-action']);
+    expect(heading(items[0])).toBe('Switch App');
+    expect(heading(items[1])).toBe('Run an action');
+    // The app row is the selected row, so Enter switches app, never runs the action.
+    expect(items[0].getAttribute('data-selected')).toBe('true');
+    expect(screen.getByTestId('palette-enter-hint').getAttribute('data-enter-action')).toBe('switchApp');
   });
 
   it('each action row carries a visible "Runs" marker, and the footer reads "Run" on it', () => {

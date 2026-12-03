@@ -422,11 +422,11 @@ const BaseNavItemSchema = z.object({
    * 「原名 X」 when the match came only through one. The liveness row is
    * `liveness/app.json` → `navigation.children.keywords` (`live`).
    *
-   * Read on all eight entry kinds that carry it, each offered by the
-   * palette: `object`, `dashboard`, `page`, `report`, `component`, `url`,
-   * `doc` and `action` (#39168: an `action` hit is drawn in its own group,
-   * after the navigation results, and runs through the sidebar's own
-   * dispatcher); and on a `group`, whose keywords (a renamed group's old
+   * Read on the eight leaf kinds, each offered by the palette: `object`,
+   * `dashboard`, `page`, `report`, `component`, `url`, `doc` and `action`
+   * (#39168: an `action` hit is drawn in its own group, after every place to
+   * go, and runs through the sidebar's own dispatcher); and on a `group`,
+   * the ninth kind that carries it, whose keywords (a renamed group's old
    * name) find the visible entries under it.
    */
   keywords: navKeywordsSchema().optional().describe(
@@ -434,7 +434,7 @@ const BaseNavItemSchema = z.object({
     + 'name after a rename. Source-language strings as authored; another locale\'s aliases come from the '
     + "translation bundle entry `apps.<app>.navigation.<id>.keywords`, keyed by this entry's `id`. Search only: "
     + 'never shown as the entry\'s text, never a route, never a gate. Each trimmed, non-empty, at most 60 '
-    + 'characters; at most 20. The command palette reads it on all eight kinds that carry it: object, dashboard, '
+    + 'characters; at most 20. The command palette reads it on the eight leaf kinds, object, dashboard, '
     + 'page, report, component, url, doc and action entries (an action hit is drawn apart and runs the action), '
     + 'and on a group, whose keywords find the entries under it.',
   ),

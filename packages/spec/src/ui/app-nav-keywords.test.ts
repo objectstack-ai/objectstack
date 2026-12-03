@@ -262,7 +262,7 @@ describe('#39168 — every entry kind that carries `keywords` is read, and the d
   });
 
   it('the describe no longer says an action or doc entry is unread', () => {
-    expect(describeText).toContain('all eight kinds');
+    expect(describeText).toContain('the eight leaf kinds');
     expect(describeText).not.toMatch(/nothing reads/i);
   });
 
