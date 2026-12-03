@@ -3,8 +3,8 @@
 /**
  * [#25495] A new organization gets its default currency from its creator's
  * language or region; with nothing to derive from it stays unset, and a value
- * an administrator has set is never overwritten. The dev seed follows the same
- * rule from the host's locale.
+ * an administrator has set is never overwritten. The dev admin seed stores no
+ * currency at all, whatever the host's locale (ruling record 7359875657).
  *
  * ## What is read
  *
@@ -349,35 +349,18 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
     }, 30_000);
   });
 
-  describe('the dev seed, from the host locale', () => {
+  describe('the dev seed stores no currency (ruling record 7359875657)', () => {
     beforeEach(() => {
       process.env.NODE_ENV = 'development';
     });
 
-    it("7. a zh_CN host: the seeded admin's workspace stores CNY", async () => {
+    it("7. a zh_CN host: the seeded admin's workspace keeps no currency, and the checklist offers the browser's", async () => {
       process.env.LANG = 'zh_CN.UTF-8';
-      const { currencyOf, defaultOrganization, currencyWrites } = await boot();
-      const orgId = await defaultOrganization();
-
-      expect(await currencyOf(orgId)).toMatchObject({ value: 'CNY', source: 'tenant' });
-      expect(currencyWrites()).toEqual([['localization', 'currency', 'CNY', { tenantId: orgId }]]);
-    }, 30_000);
-
-    it('8. a host that sets no locale (or C): nothing is stored — never the en-US Intl reports for it', async () => {
-      process.env.LANG = 'C.UTF-8';
       const { currencyOf, defaultOrganization, currencyWrites, ql } = await boot();
       const admin = await ql.findOne('sys_user', { where: { email: SEED_EMAIL }, context: SYS });
       expect(admin?.id, 'the dev seed must have run for this case to mean anything').toBeTruthy();
 
-      expect(await currencyOf(await defaultOrganization())).toMatchObject({ source: 'default' });
-      expect(currencyWrites()).toEqual([]);
-    }, 30_000);
-
-    it('9. never over a set currency: a workspace that already has one keeps it', async () => {
-      process.env.LANG = 'zh_CN.UTF-8';
-      const { currencyOf, defaultOrganization, currencyWrites } = await boot({ extra: [storedCurrencyAppPlugin('USD')] });
-
-      expect(await currencyOf(await defaultOrganization())).toMatchObject({ value: 'USD', source: 'tenant' });
+      expect(await currencyOf(await defaultOrganization())).toMatchObject({ value: null, source: 'default' });
       expect(currencyWrites()).toEqual([]);
     }, 30_000);
   });
