@@ -87,6 +87,7 @@ import { captureStoredExpressionChange, fillStoredExpressionChange } from './pro
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import { saveRegistryQuestion } from './registry-question.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
@@ -2158,6 +2159,17 @@ export class ProtocolSaveFacet {
         const intent: 'override-artifact' | 'runtime-only' = artifactBacked && !declaredOverride
             ? 'override-artifact'
             : 'runtime-only';
+        // [#38174, ADR-0070 D1, ruling 7184753035] A package-less CREATE is
+        // refused before anything is written: a save that still names no
+        // package after its address resolved, of a name no package holds and
+        // no loose row (active or draft) carries. In-place saves of an existing
+        // loose row, a holder's customization (ADR-0150 D4), the kernel-item
+        // overlay (W3), the external import (W4) and the binding-preserving
+        // migrations (W12) keep their answers. See {@link packagelessCreateRefusal}.
+        const createRefusal = await packagelessCreateRefusal(
+            host, request, singularTypeForRepo, itemDiscriminator(singularTypeForRepo, request.item), intent,
+        );
+        if (createRefusal) throw createRefusal;
         // D1 (ADR-0070) — a brand-new, DB-only ("runtime-only") metadata
         // item MUST resolve to a WRITABLE base. Binding it to a read-only
         // code/installed package makes it read back as "code-provided" and
@@ -2179,9 +2191,10 @@ export class ProtocolSaveFacet {
         //     taken.
         //   • a project-scoped base, or a bare ADR-0048 authoring-workspace
         //     id — both are writable; `isWritablePackage` returns true.
-        // A `null` packageId is still accepted here (legacy org-overlay
-        // destination); ADR-0070 D5 retires it once the surfaces always
-        // resolve a base and the orphan migration has run.
+        // A `null` packageId never reaches here for a create: the
+        // package-less create was refused just above (#38174). What still
+        // arrives with none is an in-place save of a loose row, a holder's
+        // customization, or one of the named exemptions.
         //
         // [#8361] THE SENTENCE IS THE REPOSITORY'S, the predicate is still
         // D1's. `SysMetadataRepository.readOnlyBaseCreateError` is CALLED, not

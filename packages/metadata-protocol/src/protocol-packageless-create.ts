@@ -1,0 +1,140 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#38174, ADR-0070 D1, ADR-0084 amendment 2026-11-26-org, ruling 7184753035]
+ * The kernel refuses a package-less CREATE.
+ *
+ * ADR-0070 D1: "A runtime **create** … MUST resolve to a **writable**
+ * `package_id`. The kernel write path is the enforcement point of last
+ * resort." Until this card the save path judged only a NAMED package (D1's
+ * read-only-base check in `saveMetaItemUnaudited`), and a save naming none
+ * stored a new loose row. Studio now asks for a package before a create
+ * (#38149) and loose rows have a move door (#38150); this is the backstop that
+ * stops new loose items from every other door: `/meta` publish and draft,
+ * `os meta register`, the automation definition doors, the MCP and AI doors.
+ *
+ * ## What is a create
+ *
+ * Asked after the save has resolved its address, so it judges the row the
+ * save would write:
+ *
+ *  - the save still names no package (`packageId` empty after the package-less
+ *    address, the row-held base and the one-enabled-holder rules have run:
+ *    a save those rules bind to a package is a save INTO that package);
+ *  - its intent is `runtime-only` (an `override-artifact` write customizes an
+ *    item a package ships: W3, the kernel-item overlay, is judged by
+ *    `packagelessOverlayWriteRefusal` and is not a create);
+ *  - no package holds the name: no active row of it is bound to a package
+ *    (a package-less save of a name a package holds customizes that holder,
+ *    ADR-0150 D4, and keeps its answer);
+ *  - no package-less row of it is stored, active or draft (saving a loose row
+ *    that already exists, in place, stays open: the ruling's sibling clause).
+ *
+ * ## The named exemptions, and no other
+ *
+ *  - W4, the ruled external-datasource import: `writeFace: 'external-import'`,
+ *    which only the datasource service states and no wire body reaches;
+ *  - W12, binding-preserving migrations: `source` set (`migrate-stored`, the
+ *    stored flow-credential move), server-stated, never on the wire;
+ *  - W3, the kernel-item overlay: intent `override-artifact`, above.
+ *
+ * W13, platform registration (`MetadataManager.register(…, { origin:
+ * 'platform' })`), writes the metadata service's own store and never reaches
+ * this path. `package-duplicate` always names its target, so it never arrives
+ * here package-less. Ruling 7184753035 answered Q-a A and Q-b C: no type and
+ * no case adds an exemption, and there is no flag or environment switch.
+ *
+ * Tests that need a loose row insert it directly through the engine with the
+ * system context (the fixture, not a fifth exemption).
+ */
+
+import type { ProtocolHost } from './protocol-host.js';
+
+/** How many writable packages the refusal names before it counts the rest. */
+export const PACKAGELESS_CREATE_NAMED_PACKAGES_CAP = 5;
+
+/** The save request fields this judgment reads. */
+export interface PackagelessCreateRequest {
+    readonly type: string;
+    readonly name: string;
+    readonly packageId?: string | null;
+    readonly source?: unknown;
+    readonly writeFace?: string;
+}
+
+/**
+ * The refusal a package-less create answers, or `undefined` when the save is
+ * not one (see the module docblock). Reads the stored rows of the name, so it
+ * is asked once, after the address is resolved and before anything is written.
+ */
+export async function packagelessCreateRefusal(
+    host: Pick<ProtocolHost, 'engine' | 'isWritablePackage' | 'packagelessAddress'>,
+    request: PackagelessCreateRequest,
+    singularType: string,
+    member: string | undefined,
+    intent: 'override-artifact' | 'runtime-only',
+): Promise<Error | undefined> {
+    if (intent !== 'runtime-only') return undefined;
+    if (request.packageId != null && request.packageId !== '') return undefined;
+    if (request.source !== undefined) return undefined;
+    if (request.writeFace === 'external-import' || request.writeFace === 'package-duplicate') return undefined;
+
+    const active = await host.packagelessAddress(singularType, request.name, member, 'active');
+    if (active.candidates.length > 0 || active.unbound) return undefined;
+    const drafts = await host.packagelessAddress(singularType, request.name, member, 'draft');
+    if (drafts.unbound) return undefined;
+
+    return packagelessCreateError(singularType, request.name, writablePackageIds(host));
+}
+
+/**
+ * The writable packages a refused create may name: every enabled package the
+ * registry holds that is a writable base (ADR-0070 D2), sorted. `undefined`
+ * when the registry cannot list them.
+ */
+function writablePackageIds(host: Pick<ProtocolHost, 'engine' | 'isWritablePackage'>): string[] | undefined {
+    const registry = (host.engine as { registry?: { getAllPackages?: () => unknown } } | undefined)?.registry;
+    if (typeof registry?.getAllPackages !== 'function') return undefined;
+    let listed: unknown;
+    try {
+        listed = registry.getAllPackages();
+    } catch {
+        return undefined;
+    }
+    if (!Array.isArray(listed)) return undefined;
+    const ids = new Set<string>();
+    for (const entry of listed as Array<{ manifest?: { id?: unknown }; enabled?: unknown } | undefined>) {
+        const id = entry?.manifest?.id;
+        if (typeof id !== 'string' || id === '') continue;
+        if (entry?.enabled === false) continue;
+        if (host.isWritablePackage(id)) ids.add(id);
+    }
+    return [...ids].sort();
+}
+
+/**
+ * `422 WRITABLE_PACKAGE_REQUIRED` (ADR-0070 D1's code): the item is new and no
+ * package was named. Names the writable packages, capped, as the MCP draft
+ * door's `packageRequiredMessage` does.
+ */
+export function packagelessCreateError(type: string, name: string, writable: readonly string[] | undefined): Error {
+    const head = `Cannot create ${type}/${name} with no package: a new item is saved into a writable package `
+        + `(ADR-0070). Name one (on the REST door add ?package=PKG, in the CLI --package PKG, in Studio choose a package). `
+        + `Nothing was saved.`;
+    let tail: string;
+    if (writable === undefined) tail = ' The packages could not be listed on this request; list them with GET /api/v1/packages.';
+    else if (writable.length === 0) tail = ' No package in this environment is writable: create one first.';
+    else {
+        const named = writable.slice(0, PACKAGELESS_CREATE_NAMED_PACKAGES_CAP).join(', ');
+        const more = writable.length - PACKAGELESS_CREATE_NAMED_PACKAGES_CAP;
+        tail = ` Writable packages here: ${named}${more > 0 ? `, and ${more} more` : ''}.`;
+    }
+    const err = new Error(head + tail) as Error & {
+        code: string; status: number; docs: string; writablePackages?: readonly string[];
+    };
+    err.code = 'WRITABLE_PACKAGE_REQUIRED';
+    err.status = 422;
+    err.docs = 'docs/adr/0070-package-first-authoring.md';
+    if (writable !== undefined) err.writablePackages = writable;
+    return err;
+}
