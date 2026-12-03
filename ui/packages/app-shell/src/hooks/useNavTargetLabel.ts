@@ -221,7 +221,7 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
   const { language, t } = useObjectTranslation();
   const drafts = useContext(DraftTargetLabels);
 
-  return useMemo<NavTargetLabelResolver>(() => answeringOnce((target: NavLabelTarget): string | undefined => {
+  return useMemo<NavTargetLabelResolver>(() => answeringOnce(targetKey, (target: NavLabelTarget): string | undefined => {
       switch (target.kind) {
         case 'object': {
           const objects = byName ? readObjectsByName(metadata, [target.objectName]) : metadata.objects;
@@ -270,16 +270,21 @@ export function useNavTargetLabel(options?: NavTargetLabelOptions): NavTargetLab
 }
 
 /**
- * `answer`, keeping the first answer it gives for each target and giving it
- * again (objectstack#38835): see the module comment.
+ * `answer`, keeping the first answer it gives for each target (keyed by `key`)
+ * and giving it again (objectstack#38835): see the module comment. The
+ * contract every nav target resolver keeps (`NavTargetLabelResolver` in
+ * `@object-ui/layout`); `useNavTargetIcon` / `useNavTargetColor` use it too.
  */
-function answeringOnce(answer: NavTargetLabelResolver): NavTargetLabelResolver {
+export function answeringOnce<T>(
+  key: (target: T) => string,
+  answer: (target: T) => string | undefined,
+): (target: T) => string | undefined {
   const answered = new Map<string, string | undefined>();
   return (target) => {
-    const key = targetKey(target);
-    if (answered.has(key)) return answered.get(key);
+    const k = key(target);
+    if (answered.has(k)) return answered.get(k);
     const text = answer(target);
-    answered.set(key, text);
+    answered.set(k, text);
     return text;
   };
 }

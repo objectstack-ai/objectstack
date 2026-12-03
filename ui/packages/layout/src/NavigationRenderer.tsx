@@ -230,9 +230,23 @@ export type NavLabelTarget =
  *
  * This layer holds no metadata, so the host supplies it: the console shell
  * reads the metadata cache it already loads (`useNavTargetLabel` in
- * `@object-ui/app-shell`). Because it is asked on every render and nothing is
- * stored, a renamed target shows its new name on the next render. Without it,
- * an unlabelled entry falls through to its target's machine name.
+ * `@object-ui/app-shell`). Without it, an unlabelled entry falls through to
+ * its target's machine name.
+ *
+ * ## Contract: a resolver's answers are fixed for its identity
+ *
+ * The rows are memoised (`sameRowAnswers`, objectstack#37575): a row keeps its
+ * current resolver when a new one answers the same for it, and the comparison
+ * asks BOTH resolvers when it runs. So one resolver must give the same answer
+ * for a target every time it is asked, and a host whose metadata changes hands
+ * the renderer a NEW resolver. A resolver that read live host state would
+ * answer the landed value for the old identity too, the comparison would find
+ * nothing changed, and the row would keep what it first drew
+ * (objectstack#38835).
+ *
+ * What a resolver may keep: the answers it has given, for its own lifetime,
+ * never across a metadata version. A renamed target shows its new name once
+ * the host's metadata changes and a new resolver is made.
  */
 export type NavTargetLabelResolver = (target: NavLabelTarget) => string | undefined;
 
@@ -248,17 +262,17 @@ export type NavIconTarget = { kind: 'object'; objectName: string };
 /**
  * Answers the icon name the target declares in the host's metadata (the object
  * schema's `icon`), or `undefined` when it declares none or is not loaded.
- * Asked on every render and nothing is stored, like
- * {@link NavTargetLabelResolver}; without it an entry with no `icon` keeps the
- * generic icon.
+ * Its answers are fixed for its identity, and it may keep them for its own
+ * lifetime only, under the same contract as {@link NavTargetLabelResolver}.
+ * Without it an entry with no `icon` keeps the generic icon.
  */
 export type NavTargetIconResolver = (target: NavIconTarget) => string | undefined;
 
 /**
  * Answers the palette colour the target declares in the host's metadata (the
  * object schema's `color`, objectstack#35985), or `undefined` when it declares
- * none or is not loaded. Asked on every render, like
- * {@link NavTargetIconResolver}. An `object` entry is always drawn as an
+ * none or is not loaded. Its answers are fixed for its identity, under the
+ * same contract as {@link NavTargetLabelResolver}. An `object` entry is always drawn as an
  * {@link ObjectIconTile}; without this resolver, or without a colour, the tile
  * is the neutral gray.
  */
@@ -2218,6 +2232,10 @@ const ROW_ANSWER_PROPS = new Set([...ROW_TARGET_RESOLVERS, 'checkCap']);
  * has, which still give those answers. A group draws its entries, and each of
  * those asks its own questions, so a group with any new resolver is redrawn and
  * its entries are compared one by one.
+ *
+ * This holds only because a resolver's answers are fixed for its identity
+ * (the contract on {@link NavTargetLabelResolver}): asked now, the current
+ * resolver answers what it drew.
  *
  * The capability checker is compared the same way: the host rebuilds it with
  * the resolvers, and a leaf row asks it about its own `requiresObject` and

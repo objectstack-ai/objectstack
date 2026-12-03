@@ -179,7 +179,6 @@ function mountView(lang: Lang) {
       readOnly={false}
       locale={LOCALE[lang]}
       variantKey="list"
-      familyKey="list"
       isHome={false}
       objectFieldsOverride={[]}
     />

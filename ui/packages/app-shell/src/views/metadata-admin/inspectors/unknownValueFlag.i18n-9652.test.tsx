@@ -153,7 +153,6 @@ describe('ViewVariantInspector — a view type the spec no longer offers', () =>
         readOnly={false}
         locale={locale}
         variantKey="list"
-        familyKey="list"
         isHome={false}
         objectFieldsOverride={[]}
       />,

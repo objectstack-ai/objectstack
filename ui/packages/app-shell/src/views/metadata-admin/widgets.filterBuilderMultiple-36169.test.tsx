@@ -230,7 +230,6 @@ describe('every host that builds the filter-builder field list carries `multiple
             readOnly={false}
             locale={'en-US'}
             variantKey="list"
-            familyKey="list"
             isHome={false}
             objectFieldsOverride={mapObjectFields(DEAL as never)}
           />

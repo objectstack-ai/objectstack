@@ -1473,12 +1473,6 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.view.noSchema': 'Spec schema unavailable — basic properties only.',
   // objectui#6900 — an object-required field inside a predicate-gated form
   // section (ruling 5749269225): name both facts, then the three remedies.
-  'engine.inspector.view.gatedRequired.title': 'Save is blocked: a required field sits in a conditional section.',
-  'engine.inspector.view.gatedRequired.issue': 'Field "{fieldLabel}" ({field}) is required on object "{object}", but it sits in section "{section}", which is shown only when {predicate}. The server never evaluates that condition, so whenever the section is hidden the form cannot be completed — the record save is refused over a field the user cannot see.',
-  'engine.inspector.view.gatedRequired.remedies': 'Fix it one of three ways:',
-  'engine.inspector.view.gatedRequired.remedyMove': 'Move "{fieldLabel}" into a section that has no visibleWhen.',
-  'engine.inspector.view.gatedRequired.remedyDrop': 'Remove visibleWhen from section "{section}".',
-  'engine.inspector.view.gatedRequired.remedyUnrequire': 'Make "{fieldLabel}" not required on object "{object}".',
   // Conditional formatting editor (list/grid views)
   'engine.inspector.view.cf.title': 'Conditional formatting',
   'engine.inspector.view.cf.add': 'Add rule',
@@ -3377,7 +3371,6 @@ const STUDIO_EN: Record<string, string> = {
     "The view's `type` may not be registered, or required fields are missing.",
   'engine.viewPreview.noObject':
     'This view has no object binding yet. Set the bound {object} in the right panel to fetch live data and field options.',
-  'engine.viewPreview.formFailed': "The form view references an object or field that doesn't resolve.",
   'engine.viewPreview.listFailed': "The view references an object or field that doesn't resolve.",
   'engine.viewPreview.listHeldForColumns':
     'The list preview is held: the server refuses its query while a column names a field the object does not have. Fix or remove the columns above to preview the list.',

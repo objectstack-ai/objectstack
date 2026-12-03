@@ -129,7 +129,6 @@ function Harness({
       readOnly={false}
       locale={'en-US'}
       variantKey="list"
-      familyKey="list"
       isHome={false}
       objectFieldsOverride={FIELDS}
     />
