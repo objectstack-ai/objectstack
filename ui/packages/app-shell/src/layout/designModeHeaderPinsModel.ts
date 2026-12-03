@@ -56,9 +56,29 @@ export interface PinCandidate {
 /** The most a header pins (`OBJECT_ACTION_LAYOUT_PINNED_LIMIT`, 3). */
 export const PIN_LIMIT = OBJECT_ACTION_LAYOUT_PINNED_LIMIT;
 
+const PINS_KEY_PREFIX = 'object-pins:';
+
 /** The design mode's key for the arrangement of `objectName`: one staged change per object, both scopes in it. */
 export function pinsChangeKey(objectName: string): string {
-  return `object-pins:${objectName}`;
+  return `${PINS_KEY_PREFIX}${objectName}`;
+}
+
+/**
+ * The arrangements staged among the mode's `changes`, by object name: each
+ * change under a {@link pinsChangeKey} key, its value as staged (the same
+ * object, so an unchanged arrangement reads the same). Every other change
+ * (the app's menu, …) is left out. Feeds the row menus' preview
+ * (objectstack#36820), as `useObjectPins` feeds the header's.
+ */
+export function stagedPinsByObject(changes: ReadonlyMap<string, { readonly value: unknown }>): ReadonlyMap<string, ObjectPins> {
+  const byObject = new Map<string, ObjectPins>();
+  for (const [key, change] of changes) {
+    if (!key.startsWith(PINS_KEY_PREFIX)) continue;
+    const name = key.slice(PINS_KEY_PREFIX.length);
+    const value = change.value;
+    if (name && value && typeof value === 'object') byObject.set(name, value as ObjectPins);
+  }
+  return byObject;
 }
 
 type PinnableAction = {

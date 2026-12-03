@@ -41,6 +41,11 @@ export { BulkActionBar } from './components/SelectionBar';
 // bars, and the kept scroll position a list host loads back to.
 // objectstack#35883 — the phone's 「Select」 and whether a selection is open.
 export { useListPageScope, requestListSelection, useListPageSelecting, useListPageSelectable } from './listPageScope';
+// objectstack#36820 — the host's staged action arrangements (the Console's
+// design mode, before a save), which the row menus read ahead of the served
+// `actionLayout.record`.
+export { StagedActionLayoutProvider, useStagedActionLayout } from './stagedActionLayout';
+export type { StagedActionLayout, StagedActionLayouts, StagedActionLayoutProviderProps } from './stagedActionLayout';
 export { readListScrollState } from './objectGridInfiniteLoad';
 export type { ListScrollState } from './objectGridInfiniteLoad';
 // The bare-name fold, its development warning and the bar's own gate (the

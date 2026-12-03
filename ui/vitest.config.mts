@@ -530,6 +530,7 @@ export default defineConfig({
       '@object-ui/components': path.resolve(__dirname, './packages/components/src'),
       '@object-ui/fields': path.resolve(__dirname, './packages/fields/src'),
       '@object-ui/plugin-dashboard': path.resolve(__dirname, './packages/plugin-dashboard/src'),
+      '@object-ui/plugin-grid/core': path.resolve(__dirname, './packages/plugin-grid/src/core.ts'),
       '@object-ui/plugin-grid': path.resolve(__dirname, './packages/plugin-grid/src'),
       '@object-ui/plugin-kanban': path.resolve(__dirname, './packages/plugin-kanban/src'),
       '@object-ui/plugin-charts': path.resolve(__dirname, './packages/plugin-charts/src'),

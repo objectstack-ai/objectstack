@@ -19,6 +19,7 @@ import {
   pinsRefusal,
   servedPins,
   shownArrangement,
+  stagedPinsByObject,
   staleNames,
   togglePin,
 } from '../designModeHeaderPinsModel';
@@ -136,5 +137,28 @@ describe('the header pins under the design mode (objectstack#36366)', () => {
     expect(headerReadsPins(page({ actions: ['convert', 'clone'] }))).toBe(false);
     expect(headerReadsPins(page({ subtitle: 'no actions' }))).toBe(false);
     expect(headerReadsPins({ header: { type: 'page:header', actions: [] } })).toBe(false);
+  });
+});
+
+describe('stagedPinsByObject (objectstack#36820)', () => {
+  it("lists each object's staged arrangement by name, the same value as staged, and leaves every other change out", () => {
+    const lead = { record: { pinned: ['convert'] } };
+    const account = {};
+    const byObject = stagedPinsByObject(
+      new Map<string, { value: unknown }>([
+        [pinsChangeKey('crm_lead'), { value: lead }],
+        [pinsChangeKey('crm_account'), { value: account }],
+        ['app-menu:crm', { value: { items: [] } }],
+        [pinsChangeKey(''), { value: lead }],
+        [pinsChangeKey('crm_case'), { value: null }],
+      ]),
+    );
+    expect([...byObject.keys()]).toEqual(['crm_lead', 'crm_account']);
+    expect(byObject.get('crm_lead')).toBe(lead);
+    expect(byObject.get('crm_account')).toBe(account);
+  });
+
+  it('control: nothing staged lists nothing', () => {
+    expect(stagedPinsByObject(new Map()).size).toBe(0);
   });
 });

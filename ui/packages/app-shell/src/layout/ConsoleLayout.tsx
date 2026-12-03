@@ -39,6 +39,7 @@ import { useHomePath } from '../hooks/useHomePath.js';
 import { AppHeader } from './AppHeader.js';
 import { DesignModeProvider, useDesignModeController } from './designMode.js';
 import { DesignModeBar } from './DesignModeBar.js';
+import { DesignModeStagedPinsBridge } from './DesignModeHeaderPins.js';
 import { useDesignModeArrival } from './useDesignModeArrival.js';
 import { useResponsiveSidebar } from '../hooks/useResponsiveSidebar.js';
 import { usePhoneNavDrawerHistory } from './usePhoneNavDrawerHistory.js';
@@ -302,6 +303,9 @@ export function ConsoleLayout({
         its column into it). */}
     <SidebarDocsNavSlotProvider>
     <DesignModeProvider value={designMode}>
+    {/* objectstack#36820 — the row menus of every grid on the shell's pages
+        preview a staged header arrangement, as the header does. */}
+    <DesignModeStagedPinsBridge changes={designMode.changes}>
     <AppShell
       sidebar={
         phoneDocsPage ? undefined : (
@@ -434,6 +438,7 @@ export function ConsoleLayout({
       {/* Under `md` the drawer is a bottom sheet (no room for a rail on a phone). */}
       {chatDock.sheet}
     </AppShell>
+    </DesignModeStagedPinsBridge>
     </DesignModeProvider>
     </SidebarDocsNavSlotProvider>
     </PhonePageBarProvider>
