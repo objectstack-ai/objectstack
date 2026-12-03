@@ -197,6 +197,12 @@ export class KnowledgeService implements IKnowledgeService {
    * always `false` on a service a host mounted itself.
    */
   private enablementPending: boolean;
+  /**
+   * [#38479] The record syncs that arrived while {@link enablementPending}:
+   * each waits here, calling no store, until {@link settleEnablement} reads
+   * the boot. Held ⇒ each then completes without a sync; enabled ⇒ each runs.
+   */
+  private readonly enablementWaiters: Array<() => void> = [];
 
   constructor(private readonly options: KnowledgeServiceOptions = {}) {
     this.defaultTopK = options.defaultTopK ?? 10;
@@ -1600,6 +1606,7 @@ export class KnowledgeService implements IKnowledgeService {
       dropUnverifiedHits: (...a) => service.dropUnverifiedHits(...a),
       get enablementPending() { return service.enablementPending; },
       set enablementPending(v) { service.enablementPending = v; },
+      get enablementWaiters() { return service.enablementWaiters; },
       enqueueReconcile: (...a) => service.enqueueReconcile(...a),
       faceOfKey: (...a) => service.faceOfKey(...a),
       facedRefusals: (...a) => service.facedRefusals(...a),
