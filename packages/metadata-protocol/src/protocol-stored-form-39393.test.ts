@@ -52,12 +52,26 @@ const expandHost = {
         }),
 } as never;
 
+/**
+ * The runtime door's expansion of a container named apart from its object,
+ * filed against another package's object: under its own name
+ * (`expandUnderOwnName`), so its form members are `OBJECT.CONTAINER.KEY`.
+ */
+const ownNameHost = {
+    expandStoredViewContainers: (_type: string, entries: readonly { data: unknown; packageId: string | undefined }[]) =>
+        entries.flatMap((container) => {
+            const data = container.data as { name: string; object: string };
+            return expandViewContainer(`${data.object}.${data.name}`, data)
+                .map((item) => ({ item: { ...item, object: data.object } as unknown as Record<string, unknown>, container }));
+        }),
+} as never;
+
 const sharing = (enabled: boolean) => ({ sharing: { publicLink: `/forms/${SLUG}`, enabled, allowAnonymous: true } });
 
 /** A stored container, as Studio saved it on 18.x: its forms carry the old `data` binding. */
-function containerRow(name: string, data: Record<string, unknown>, packageId?: string): StoredFormPlace {
+function containerRow(name: string, data: Record<string, unknown>, packageId?: string, host = expandHost): StoredFormPlace {
     const entry = { name, data: { name, ...data }, packageId, organizationId: null, type: 'view' };
-    return { type: 'view', packageId, entry, grain: 'expansion', holds: storedViewRowHoldings(expandHost, entry) };
+    return { type: 'view', packageId, entry, grain: 'expansion', holds: storedViewRowHoldings(host, entry) };
 }
 
 /** A stored `form` row: a pair's declared override when bound to the pair. */
@@ -139,7 +153,7 @@ describe('[ADR-0159 D2] the ceremony writes a moved form without the old `data` 
 
 describe('[ADR-0159 D3] a container stored under a name apart from its object', () => {
     it('its form is served as OBJECT.CONTAINER.KEY, which the form schema refuses: the census names it and the run would write nothing (ablate: no verdict on the body)', () => {
-        const place = containerRow(`${OBJECT}_quick`, { object: OBJECT, form: { type: 'simple', sections: [{ fields: [{ field: 'name' }] }], ...sharing(true) } });
+        const place = containerRow(`${OBJECT}_quick`, { object: OBJECT, form: { type: 'simple', sections: [{ fields: [{ field: 'name' }] }], ...sharing(true) } }, undefined, ownNameHost);
         const census = plan([place], {});
         const name = `${OBJECT}.${OBJECT}_quick.form`;
         expect(census.forms).toEqual([expect.objectContaining({ form: name, outcome: 'move', destination: { kind: 'environment_form' } })]);

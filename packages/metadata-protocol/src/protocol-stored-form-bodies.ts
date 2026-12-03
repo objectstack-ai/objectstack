@@ -230,8 +230,9 @@ export function storedFormBodyRefusalLine(refusal: StoredFormBodyRefusal): strin
     const row = refusal.row;
     const where = row.packageId !== undefined ? `package '${row.packageId}'` : 'no package';
     const member = row.name !== row.form ? ` (member '${row.form}')` : '';
-    return `${row.type} "${row.name}"${member}, ${where} — the form '${refusal.form}' it ${refusal.outcome === 'move' ? 'would be written as' : 'is'} `
-        + `is refused by the protocol-19 form schema at ${refusal.path || '(root)'}: ${refusal.message} ${refusal.action}`;
+    const what = refusal.writes ? `written as the form '${refusal.form}', it would be` : `the form '${refusal.form}' is`;
+    return `${row.type} "${row.name}"${member}, ${where} — ${what} refused by the protocol-19 form schema at `
+        + `${refusal.path || '(root)'}: ${refusal.message} ${refusal.action}`;
 }
 
 /** The refusal of a run that would write a body the `form` schema refuses: nothing is written. */
