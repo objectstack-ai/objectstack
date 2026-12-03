@@ -1087,7 +1087,20 @@ export const CEILINGS = new Map([
   // pinned. Raise path: ruling record 6513306068, letter B; the standing ruling (2026-10-27,
   // verbatim and untranslated): 「A:先削重复,余额按实测提高」.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8931 / 4)
-  ['skills/objectstack-data/SKILL.md', 2233],
+  // 2233 -> 2240 (#38939, the measurement round): the Field Types row's unit phrase reads "a
+  // unit of measure or `uom` (`unitConfig`, never free text)" in place of "units of measure
+  // (`unitConfig`)". With the old phrase a request for a `uom` text field was answered as plain
+  // text without opening `rules/field-types.md` (eval objects 22: 1 of 3 with the skill); the
+  // row now says the request's own word and that the plain answer is wrong (6 of 6). No
+  // restatement is left in the entry to pay it down: the two pointer lines under `### Object
+  // Definition` and `### Field Type Selection` are what a reader served one section by its
+  // heading follows. 8958 -> 8985 bytes (8931 -> 8958 priced), +27, -> 2240 tokens, zero
+  // headroom, the row moves +7, pinned AT the measurement; the entry stays inside the 9 KB
+  // budget. Raise path, for a remainder of at most 10 tokens: the standing note 7216253348 on
+  // the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and untranslated:
+  // 「后续遇到这种问题，能适当放宽token 的限制」.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
+  ['skills/objectstack-data/SKILL.md', 2240],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
