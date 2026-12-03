@@ -8,7 +8,7 @@
 ## Two spellings: `Field.*` factory or object literal
 
 The tables below give the **object-literal** spelling. Real apps mostly
-use the equivalent **`Field.*` factory** — same schema, plus
+use the **`Field.*` factory** — same schema, plus
 per-helper JSDoc and inference (`Field.lookup`'s const generic is what lets
 `defineSeed()` type its reference values). A helper exists for every type below
 except a few authored as literals (`tags`, `progress`, `repeater`, `vector`).
@@ -48,9 +48,9 @@ const fields = {
 
 | Type | When to Use | Config |
 |:-----|:------------|:-------|
-| `number` | Numeric value | `min`, `max`, `precision`, `scale`, `unitConfig` (→ Unit of measure) |
+| `number` | Numeric value | `min`, `max`, `precision` (total digits, ≥ 1; decimal places are `scale`), `scale`, `unitConfig` (→ Unit of measure) |
 | `currency` | Monetary amounts | `currencyConfig` (→ Currency) |
-| `percent` | Percentage; stored as a fraction (0-1) unless the field declares `max` above 1 (`max: 100`), then whole points; seeds, defaults, API values use that scale | `min`, `max`, `precision`, `percentDisplay` — the read-only face: unset or `'bar'` draws a progress bar, `'plain'` the number alone, for a rate or a probability |
+| `percent` | Percentage; stored as a fraction (0-1) unless the field declares `max` above 1 (`max: 100`), then whole points; seeds, defaults, API values use that scale | `min`, `max`, `precision` (total digits, ≥ 1; decimal places are `scale`), `percentDisplay` — the read-only face: unset or `'bar'` draws a progress bar, `'plain'` the number alone, for a rate or a probability |
 
 ## Date & Time
 
@@ -331,8 +331,8 @@ Beyond `SKILL.md` trap 1:
 | declared index removed, or its columns changed | `os migrate apply` (`--allow-destructive` when it drops, or rebuilds as `UNIQUE`) |
 
 **`required` is not the `NOT NULL` dial.** `required` is the
-**write contract** — the engine refuses an insert that omits the value — and it
-implies nothing about the column. The physical constraint is a separate explicit
+**write contract**: the engine refuses an insert that omits the value.
+The physical constraint is a separate explicit
 opt-in, `storage: { notNull: true }`, and it is what drift detection compares
 against. So tightening `required` on a deployed object is safe (existing null
 rows stay readable), while declaring `storage.notNull` over null rows is a
