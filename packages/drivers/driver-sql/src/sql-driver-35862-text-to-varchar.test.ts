@@ -199,7 +199,11 @@ function declareConversionSuite(cell: DialectCell): void {
       expect(entry!.message).toContain('BLOCKED');
       expect(drift.filter((d) => d.table === TABLE && d.category === 'destructive')).toEqual([]);
 
+      const warned: string[] = [];
+      (driver as any).logger = { ...(driver as any).logger, warn: (msg: string) => warned.push(msg) };
       const { applied, skipped } = await driver.applyMigrationEntries([entry!]);
+      // Refused by the apply's own re-probe, naming the row, not by the server.
+      expect(warned.filter((m) => m.includes('did not convert') && m.includes('id long (300 chars)'))).toHaveLength(1);
       expect(applied).toEqual([]);
       expect(skipped).toContain(entry);
       expect((await columnFacts(driver, 'user_id')).type).toBe('text');
