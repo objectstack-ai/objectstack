@@ -18,8 +18,8 @@ When files are read, by the opt-in or by a `NodeMetadataManager` you construct y
 
 - A type is one directory name with no glob characters. A name may contain `/` to reach a nested file under its type directory.
 - No part of a type or name may be empty, absolute, contain a backslash or NUL, begin with `.`, consist only of dots and spaces, or be `node_modules`.
-- A file is read only at its real path, and only when that path is inside the root after symbolic links are followed. A file is written only in a directory that is inside the root after symbolic links are followed.
-- A `NodeMetadataManager` that has a type registry reads a directory as metadata only for a type it knows exactly. A manager with no type registry reads every type. Its `filesystemLoader: false` option makes it read no metadata files at all.
+- A file is read only at its real path, and only when that path is inside the root after symbolic links are followed. A file is written only in a directory that is inside the root after symbolic links are followed, and a by-name save writes only a target (and, when asked for, a backup) that does not exist yet or is inside the root after symbolic links are followed; its temporary file never reuses a name a file already holds.
+- A `NodeMetadataManager` that has a type registry reads a directory as metadata only for a type it knows exactly. A manager with no type registry reads every type. Its `filesystemLoader: false` option makes it read and watch no metadata files at all, even with `watch: true`.
 
 A read that breaks these rules is answered as not found, the same as a missing item. A by-name save that breaks them is refused before anything is written. An explicit `path` passed to `FilesystemLoader.save()` is used as given. The file-system metadata repository (`@objectstack/metadata-fs`) follows the same name rules.
 

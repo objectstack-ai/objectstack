@@ -46,7 +46,10 @@ export function metadataFileInfix(type: string): string | null {
  * reaches `_loadFromFileSystem` on exactly ONE branch: `bootstrap` is `eager`
  * (the default) AND `options.artifactSource` is unset. An artifact source
  * routes eager to `_loadFromLocalFile` instead, and `lazy` / `artifact-only`
- * never glob at all. Re-measured on `origin/main` while writing this note:
+ * never glob at all. Even on that branch the glob finds files only when the
+ * plugin is built with `filesystemLoader: true`: metadata comes from the
+ * compiled artifact and stored metadata, and files under `rootDir` are read
+ * only on that opt-in. Re-measured on `origin/main` while writing this note:
  *
  * - Both non-test `new MetadataPlugin(...)` sites in this repo pass
  *   `artifactSource: { mode: 'local-file', path }` unconditionally —

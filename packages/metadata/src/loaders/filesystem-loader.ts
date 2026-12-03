@@ -24,7 +24,7 @@ import type { MetadataLoader, MetadataKeyedItem } from './loader-interface.js';
 import type { MetadataSerializer } from '../serializers/serializer-interface.js';
 import { TypeScriptSerializer, serializeTypeScriptForMetadataType } from '../serializers/typescript-serializer.js';
 import { AmbiguousMetadataStemError } from './ambiguous-metadata-stem.js';
-import { containedItemPath, containedTypeDir, realPathInside, writableDirInside } from './contained-path.js';
+import { containedItemPath, containedTypeDir, realPathInside, tempPathBeside, writableDirInside, writableFileInside } from './contained-path.js';
 
 /**
  * Options for {@link FilesystemLoader}.
@@ -588,7 +588,11 @@ export class FilesystemLoader implements MetadataLoader {
       const filePath = customPath || contained!;
       if (!customPath) {
         await fs.mkdir(this.rootDir, { recursive: true });
-        if (!(await writableDirInside(this.rootDir, path.dirname(filePath)))) {
+        const targets = backup ? [filePath, `${filePath}.bak`] : [filePath];
+        if (
+          !(await writableDirInside(this.rootDir, path.dirname(filePath)))
+          || !(await Promise.all(targets.map((t) => writableFileInside(this.rootDir, t)))).every(Boolean)
+        ) {
           throw new Error(`Metadata name cannot be stored under this loader's root: ${JSON.stringify(type)}/${JSON.stringify(name)}`);
         }
       }
@@ -647,8 +651,8 @@ export class FilesystemLoader implements MetadataLoader {
       // succeeded or not: a direct write can fail after creating the file.
       try {
         if (atomic) {
-          const tempPath = `${filePath}.tmp`;
-          await fs.writeFile(tempPath, content, 'utf-8');
+          const tempPath = tempPathBeside(filePath);
+          await fs.writeFile(tempPath, content, { encoding: 'utf-8', flag: 'wx' });
           await fs.rename(tempPath, filePath);
         } else {
           await fs.writeFile(filePath, content, 'utf-8');

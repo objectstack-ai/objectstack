@@ -2,6 +2,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 /**
  * Where a metadata `(type, name)` lives under a loader's root, or `null` when
@@ -76,6 +77,24 @@ export async function writableDirInside(rootDir: string, dir: string): Promise<b
       if ((error as NodeJS.ErrnoException | null)?.code !== 'ENOENT' || path.dirname(probe) === probe) return false;
     }
   }
+}
+
+/**
+ * Whether a file may be written at `target`: nothing exists there, or what
+ * exists there is, with every symbolic link followed, inside the root.
+ */
+export async function writableFileInside(rootDir: string, target: string): Promise<boolean> {
+  try {
+    await fs.lstat(target);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
+  }
+  return (await realPathInside(rootDir, target)) !== null;
+}
+
+/** A temp file name beside `filePath` that no earlier file can hold. */
+export function tempPathBeside(filePath: string): string {
+  return `${filePath}.${randomUUID()}.tmp`;
 }
 
 const TYPE_GLOB_METACHARACTERS = /[*?[\]{}()!+@]/;

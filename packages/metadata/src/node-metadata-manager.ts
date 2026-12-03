@@ -20,8 +20,9 @@ import { MetadataManager, type MetadataManagerOptions } from './metadata-manager
 export interface NodeMetadataManagerOptions extends MetadataManagerOptions {
   /**
    * Whether the manager reads metadata files under `rootDir` at all. Default
-   * `true`. `false` registers no filesystem loader: a composition whose
-   * metadata comes from a compiled artifact sets it.
+   * `true`. `false` registers no filesystem loader and watches no files, even
+   * with `watch: true`: a composition whose metadata comes from a compiled
+   * artifact sets it.
    */
   filesystemLoader?: boolean;
 }
@@ -31,9 +32,12 @@ export interface NodeMetadataManagerOptions extends MetadataManagerOptions {
  */
 export class NodeMetadataManager extends MetadataManager {
   private watcher?: FSWatcher;
+  /** Whether this manager reads metadata files under its root at all. */
+  private readonly readsFiles: boolean;
 
   constructor(config: NodeMetadataManagerOptions) {
     super(config);
+    this.readsFiles = config.filesystemLoader !== false;
 
     // Initialize Default Filesystem Loader if no loaders provided
     // This logic replaces the removed logic from base class
@@ -44,8 +48,9 @@ export class NodeMetadataManager extends MetadataManager {
       }));
     }
 
-    // Start watching if enabled
-    if (config.watch) {
+    // Start watching if enabled. A manager that reads no metadata files
+    // watches none: a file under its root is not metadata to it.
+    if (config.watch && this.readsFiles) {
       this.startWatching();
     }
   }
@@ -114,6 +119,7 @@ export class NodeMetadataManager extends MetadataManager {
     eventType: 'added' | 'changed' | 'deleted',
     filePath: string
   ): Promise<void> {
+    if (!this.readsFiles) return;
     const rootDir = this.config.rootDir || process.cwd();
     const relativePath = path.relative(rootDir, filePath);
     const parts = relativePath.split(path.sep);

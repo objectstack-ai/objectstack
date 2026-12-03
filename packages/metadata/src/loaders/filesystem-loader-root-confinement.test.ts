@@ -274,3 +274,60 @@ describe('a metadata file write stays inside the loader root', () => {
     expect(nested.path).toBe(path.join(root, 'view', 'crm', 'saved_nested.json'));
   });
 });
+
+describe('a by-name save writes only files that resolve inside the loader root', () => {
+  const OUTSIDE = 'outside_file.json';
+  const original = JSON.stringify({ name: 'original' });
+
+  const outsideBody = () => fs.readFile(path.join(base, OUTSIDE), 'utf8');
+
+  beforeEach(async () => {
+    await put(OUTSIDE, original);
+  });
+
+  /** [label, link path under the type directory, save name, save options] */
+  const REFUSED: ReadonlyArray<readonly [string, string, string, Record<string, unknown>]> = [
+    ['save 1', 'held_a.json', 'held_a', { atomic: false }],
+    ['save 2', 'held_b.json', 'held_b', { atomic: true }],
+    ['save 3', 'held_c.json.bak', 'held_c', { atomic: true, backup: true }],
+  ];
+
+  it.each(REFUSED)('%s is refused and the file it would reach is unchanged', async (_label, link, name, options) => {
+    const loader = new FilesystemLoader(root, serializers());
+    if (link.endsWith('.bak')) await put(`app/view/${name}.json`, JSON.stringify({ name }));
+    await fs.symlink(path.join(base, OUTSIDE), path.join(root, 'view', link));
+
+    await expect(loader.save('view', name, { name: 'replaced' }, { format: 'json', ...options })).rejects.toThrow(/cannot be stored under this loader's root/);
+    expect(await outsideBody()).toBe(original);
+  });
+
+  it('save 4: a link to a file that does not exist yet is refused, and no file is created', async () => {
+    const loader = new FilesystemLoader(root, serializers());
+    await fs.symlink(path.join(base, 'not_yet.json'), path.join(root, 'view', 'held_d.json'));
+
+    await expect(loader.save('view', 'held_d', { name: 'replaced' }, { format: 'json', atomic: false })).rejects.toThrow(/cannot be stored under this loader's root/);
+    await expect(fs.access(path.join(base, 'not_yet.json'))).rejects.toThrow();
+  });
+
+  it('save 5: an atomic save does not write through a file already standing at a temp name', async () => {
+    const loader = new FilesystemLoader(root, serializers());
+    await fs.symlink(path.join(base, OUTSIDE), path.join(root, 'view', 'held_e.json.tmp'));
+
+    const saved = await loader.save('view', 'held_e', { name: 'held_e' }, { format: 'json' });
+
+    expect(await outsideBody()).toBe(original);
+    expect((await fs.lstat(saved.path)).isSymbolicLink()).toBe(false);
+    expect(JSON.parse(await fs.readFile(saved.path, 'utf8'))).toEqual({ name: 'held_e' });
+  });
+
+  it('CONTROL: a target that resolves inside the root saves, through the link, with and without a backup', async () => {
+    const loader = new FilesystemLoader(root, serializers());
+    await fs.symlink(path.join(root, 'view', 'flat_view.json'), path.join(root, 'view', 'alias_view.json'));
+
+    await loader.save('view', 'alias_view', { name: 'via_alias' }, { format: 'json', atomic: false, backup: true });
+
+    expect(JSON.parse(await fs.readFile(path.join(root, 'view', 'flat_view.json'), 'utf8'))).toEqual({ name: 'via_alias' });
+    expect(JSON.parse(await fs.readFile(path.join(root, 'view', 'alias_view.json.bak'), 'utf8'))).toEqual({ name: 'flat_view' });
+    expect(await outsideBody()).toBe(original);
+  });
+});
