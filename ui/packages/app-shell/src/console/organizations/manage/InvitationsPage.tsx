@@ -26,7 +26,7 @@ import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Copy, Check, X, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { useOrgContext } from './orgContext.js';
-import { canCancelInvitations, canInviteMembers } from './orgCapabilities.js';
+import { canCancelInvitations, canInviteMembers, canListInvitations } from './orgCapabilities.js';
 import { resolveConsoleUrl } from '../resolveHomeUrl.js';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import { resolveOrgErrorMessage } from '../orgErrorMessage.js';
@@ -56,6 +56,22 @@ function statusBadgeVariant(status: AuthInvitationStatus): 'outline' | 'default'
   }
 }
 
+/** better-auth's refusal of the invitation list to a role without `invitation:["create"]`. */
+const LIST_INVITATIONS_REFUSED = 'YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS';
+
+/**
+ * Was this rejection the list's role refusal? Read by code only, never by the
+ * sentence: it is the server's verdict on this caller in this organization, so
+ * the page draws the not-allowed state instead of an error with a retry.
+ */
+function isListInvitationsRefusal(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: unknown }).code === LIST_INVITATIONS_REFUSED
+  );
+}
+
 export function InvitationsPage() {
   const { t } = useObjectTranslation();
   // Dates and numbers on this surface read the display locale; a bare
@@ -75,36 +91,49 @@ export function InvitationsPage() {
          who may create invitations but deliberately may not cancel them, keeps
          this one and loses the other.
 
-     What a `member` may READ here is a separate, server-side question and is
-     escalated as objectstack#8095 — deliberately NOT decided by this card. Only
-     the write affordances are gated; the ledger still renders. */
+     Reading the ledger at all is a third gate, `canListInvitations`: the
+     server refuses the list to every role that may not create invitations. A
+     role known to fall outside it is not asked; an unknown one (no member row
+     yet) asks, and the server's refusal draws the same not-allowed state. */
   const canCancel = canCancelInvitations(activeMember?.role);
   const canCopyLink = canInviteMembers(activeMember?.role);
+  const roleMayList = activeMember == null || canListInvitations(activeMember.role);
 
   const [invitations, setInvitations] = useState<AuthInvitation[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The rejection itself, not its sentence: the sentence is resolved at render,
+  // so the fetch does not depend on the translator.
+  const [loadFailure, setLoadFailure] = useState<{ err: unknown } | null>(null);
+  const [listRefused, setListRefused] = useState(false);
   const [filter, setFilter] = useState<StatusFilter>('all');
   const [cancelingInvitation, setCancelingInvitation] = useState<AuthInvitation | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const fetchInvitations = useCallback(async () => {
+    setLoadFailure(null);
+    setListRefused(false);
+    if (!roleMayList) {
+      setIsLoading(false);
+      return;
+    }
     setIsLoading(true);
-    setError(null);
     try {
       const data = await listInvitations(org.id);
       setInvitations(data);
     } catch (err) {
-      setError(
-        resolveOrgErrorMessage(err, t, {
-          key: 'organization.invitations.loadFailed',
-          defaultValue: 'Failed to load invitations',
-        }),
-      );
+      if (isListInvitationsRefusal(err)) setListRefused(true);
+      else setLoadFailure({ err });
     } finally {
       setIsLoading(false);
     }
-  }, [org.id, listInvitations, t]);
+  }, [org.id, listInvitations, roleMayList]);
+
+  const error = loadFailure
+    ? resolveOrgErrorMessage(loadFailure.err, t, {
+        key: 'organization.invitations.loadFailed',
+        defaultValue: 'Failed to load invitations',
+      })
+    : null;
 
   useEffect(() => {
     fetchInvitations();
@@ -155,6 +184,24 @@ export function InvitationsPage() {
   };
 
   const tabs: StatusFilter[] = ['all', 'pending', 'accepted', 'rejected', 'canceled'];
+
+  // A plain statement, not an error: there is nothing to retry. The sentence is
+  // the Members tab's own note, since the rule is the same one — the ledger
+  // belongs to the roles that may invite.
+  if (!roleMayList || listRefused) {
+    return (
+      <div className="space-y-4" data-testid="invitations-not-allowed">
+        <h2 className="text-lg font-semibold">
+          {t('organization.invitations.title', { defaultValue: 'Invitations' })}
+        </h2>
+        <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+          {t('organization.members.inviteRestrictedNote', {
+            defaultValue: 'Only organization admins can invite members.',
+          })}
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (
