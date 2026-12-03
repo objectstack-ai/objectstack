@@ -47,7 +47,7 @@ be constructed, so the plugin falls back to its log transport.
 Why the credentials stop at this door at all: the stack definition is what
 `objectstack build` compiles into the artifact, and artifacts are published.
 SMS provider settings — the provider and its credentials — live in the `sms`
-settings namespace (Setup → Settings → SMS Delivery), whose every key
+settings namespace (Setup → Notifications → SMS Channel), whose every key
 accepts its `OS_SMS_*` environment override; every refusal here says so.
 
 > **Source:** `packages/spec/src/system/sms-config.zod.ts`
@@ -70,7 +70,7 @@ const result = StackSmsConfigSchema.parse(data);
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **retries** | `integer` | optional | Retry attempts on transport throw (default 0); applies to whichever transport the sms settings namespace selects. The provider and its credentials are not authorable here: Setup → Settings → SMS Delivery, or OS_SMS_PROVIDER and the other OS_SMS_* overrides |
+| **retries** | `integer` | optional | Retry attempts on transport throw (default 0); applies to whichever transport the sms settings namespace selects. The provider and its credentials are not authorable here: Setup → Notifications → SMS Channel, or OS_SMS_PROVIDER and the other OS_SMS_* overrides |
 
 
 ---

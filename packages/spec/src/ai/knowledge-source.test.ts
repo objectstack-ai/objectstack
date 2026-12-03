@@ -349,13 +349,21 @@ describe('KnowledgeSourceSchema — `source.affinity`, the order for the caller 
     expect(KnowledgeSourceSchema.safeParse(withAffinity([BOOST, { ...BOOST, places: 1 }])).success).toBe(true);
   });
 
-  it('states the places bound on the key: 20, the most hits one search_knowledge answer carries', () => {
+  it('states the places bound on the key: 20 on one entry, the largest topK of search_knowledge', () => {
     expect(KNOWLEDGE_AFFINITY_MAX_PLACES).toBe(20);
     expect(KnowledgeSourceSchema.safeParse(withAffinity([{ ...BOOST, places: 20 }])).success).toBe(true);
     const issues = issuesOf(withAffinity([{ ...BOOST, places: 21 }]));
     expect(issues.map(([code, path]) => [code, path])).toEqual([['too_big', 'source.affinity.0.places']]);
-    expect(issues[0]![2]).toMatch(/^`places` is at most 20/);
+    expect(issues[0]![2]).toMatch(/^`places` is at most 20 on one entry, the largest `topK` of search_knowledge/);
     expect(issues[0]![2]).toContain('write a `nearest` entry instead');
+  });
+
+  it('the bound is one entry\'s: two boosts on one field at the bound parse, and their lift adds to 40', () => {
+    // The same (field, caller) pair twice is not refused (ADR-0161: "Several entries add"); the
+    // jsdoc and the refusal say the bound is one entry's. The order that sums them is pinned in
+    // service-knowledge (affinity-pins-38615.test.ts, 'two boosts on one field').
+    const twice = [{ ...BOOST, places: KNOWLEDGE_AFFINITY_MAX_PLACES }, { ...BOOST, places: KNOWLEDGE_AFFINITY_MAX_PLACES }];
+    expect(KnowledgeSourceSchema.parse(withAffinity(twice)).source.affinity).toEqual(twice);
   });
 
   it('refuses places that is not a positive whole number', () => {

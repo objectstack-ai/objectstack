@@ -2,6 +2,8 @@
 '@objectstack/metadata-core': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(metadata-core): the field-level-security scrub serves an object's closed states without the fields a caller cannot read
 
 Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.closedStates`)

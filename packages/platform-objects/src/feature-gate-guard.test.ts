@@ -199,6 +199,22 @@ const SHOWN_WHEN_ON: ReadonlyArray<[string, PublicAuthFeatureName]> = [
   ['sys_user.actions.remove_sso_user', 'cloudManaged'],
 ];
 
+/**
+ * Inputs that read a flag only to hide the ROWS their door refuses while it is
+ * on, never the input as a whole — the other polarity the registry does not
+ * model (its gates are whole-input conjuncts). These are: Set Password, whose
+ * door refuses an IdP-provisioned user under SSO-only mode unless the caller
+ * names themselves (#34225). Each must carry, as one `&&` conjunct, the
+ * negation of a group that starts `has(features.F) && features.F == true`, so
+ * a console holding no flag keeps the input offered (a faulting action
+ * predicate SHOWS anyway), and the flag on hides only the rows the rest of the
+ * group names. Its verdicts are pinned in
+ * `identity/sso-only-set-password-visibility.test.ts`.
+ */
+const ROW_SCOPED_HIDES: ReadonlyArray<[string, PublicAuthFeatureName]> = [
+  ['sys_user.actions.set_user_password', 'ssoEnforced'],
+];
+
 describe('feature-gate completeness guard (#2874)', () => {
   it('sanity: the walker actually sees the platform objects', () => {
     for (const name of ['sys_user', 'sys_organization', 'sys_oauth_application', 'sys_two_factor']) {
@@ -346,7 +362,11 @@ describe('feature-gate completeness guard (#2874)', () => {
       const booked = inputsByFlag.get(flag);
       expect(booked, `features.${flag} is a registry flag`).toBeDefined();
       const shown = SHOWN_WHEN_ON.some(([p, f]) => p === path && f === flag);
-      expect(booked!.has(path) || shown, `${path} is booked in ${flag}.gatedInputs (or in SHOWN_WHEN_ON)`).toBe(true);
+      const rowScoped = ROW_SCOPED_HIDES.some(([p, f]) => p === path && f === flag);
+      expect(
+        booked!.has(path) || shown || rowScoped,
+        `${path} is booked in ${flag}.gatedInputs (or in SHOWN_WHEN_ON / ROW_SCOPED_HIDES)`,
+      ).toBe(true);
     });
   });
 
@@ -360,6 +380,21 @@ describe('feature-gate completeness guard (#2874)', () => {
       for (const term of [`has(features.${flag})`, `features.${flag} == true`]) {
         expect(carriesGateConjunct(visibleSource!, term), `${path}: "${visibleSource}" must carry "${term}"`).toBe(true);
       }
+    });
+  });
+
+  describe('the inputs a flag hides only on some rows (ROW_SCOPED_HIDES)', () => {
+    it.each(ROW_SCOPED_HIDES)('%s carries a negated row group opened by %s', (path, flag) => {
+      const booked = (PUBLIC_AUTH_FEATURES[flag] as { gatedInputs?: readonly string[] }).gatedInputs ?? [];
+      expect(booked, `${path} is not also booked as a whole-input gate`).not.toContain(path);
+      const { visibleSource } = resolveGatedInput(path);
+      expect(visibleSource, `${path} has a visible predicate`).toBeDefined();
+      const negated = conjuncts(visibleSource!).filter((c) => c.startsWith('!(') && isWrappedInParens(c.slice(1)));
+      const opened = negated.some((c) => {
+        const inner = conjuncts(c.slice(2, -1));
+        return inner[0] === `has(features.${flag})` && inner[1] === `features.${flag} == true` && inner.length > 2;
+      });
+      expect(opened, `${path}: "${visibleSource}" must carry !(has(features.${flag}) && features.${flag} == true && <row terms>)`).toBe(true);
     });
   });
 });
