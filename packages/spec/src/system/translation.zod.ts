@@ -3044,7 +3044,7 @@ export const ServedTranslationDataSchema = lazySchema(() => {
     history: TRANSLATION_HISTORY,
     guidance: {
       metadataForms:
-        "the served document leaves 'metadataForms' out: Studio's authoring forms are translated "
+        "the served document leaves 'metadataForms' out: App Studio's authoring forms are translated "
         + 'on the server, and /meta/types serves each form already in the requested locale.',
     },
   }, {

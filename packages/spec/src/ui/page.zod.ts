@@ -123,7 +123,7 @@ export const RETIRED_PAGE_COMPONENT_TYPES: ReadonlyMap<string, string> = new Map
   // prose is authored here.
   ['element:filter', '`element:filter` was removed in @objectstack/spec 17 '
     + '(ADR-0049) — the whole `element:filter` element is retired: no renderer for it '
-    + 'ever shipped in objectui, framework or cloud (Studio\'s designer palette lists it as a '
+    + 'ever shipped in objectui, framework or cloud (App Studio\'s designer palette lists it as a '
     + 'no-renderer exclusion), so every key on this element was a capability claim nothing '
     + 'kept. Delete the `element:filter` component; list surfaces own their filtering — use a '
     + "view's `userFilters` quick-filter bar or the list toolbar's filter builder. "
@@ -197,7 +197,7 @@ export const RETIRED_PAGE_COMPONENT_TYPES: ReadonlyMap<string, string> = new Map
     + '`params: { source: \'marketplace\' }`.'],
   ['element:form', '`element:form` was removed in @objectstack/spec 17 '
     + '(ADR-0049) — the whole `element:form` element is retired: no renderer for it '
-    + 'ever shipped in objectui, framework or cloud (Studio\'s designer palette lists it as a '
+    + 'ever shipped in objectui, framework or cloud (App Studio\'s designer palette lists it as a '
     + 'no-renderer exclusion — "use the object-bound `object-form` block"), so every key on '
     + 'this element was a capability claim nothing kept. Delete the `element:form` component '
     + 'and use the object-bound `object-form` block instead — it is rendered, '
