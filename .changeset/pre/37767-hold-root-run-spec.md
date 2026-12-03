@@ -2,6 +2,8 @@
 '@objectstack/spec': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(spec): a run's writes name the root run of its tree (`ExecutionContext.flowRootRunId`, `HookContext.provenance.flowRootRunId`, ADR-0162 D5)
 
 Clause-②: yes (widening)

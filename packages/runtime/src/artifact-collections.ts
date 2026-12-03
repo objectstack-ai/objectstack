@@ -482,7 +482,8 @@ export function resolveArtifactCollections<T>(artifact: T): T {
     const declared = (artifact as { packages?: unknown }).packages;
     if (declared === undefined) return artifact;
 
-    const bodies = resolveArtifactPackageOrder(artifact) as Array<Record<string, unknown> | null | undefined>;
+    // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+    const bodies = resolveArtifactPackageOrder(artifact, { posture: 'at-rest' }) as Array<Record<string, unknown> | null | undefined>;
     // `resolveArtifactPackageOrder` has already refused any entry whose manifest
     // carries no usable id, so every body can be named in a refusal message.
     const labels = bodies.map((body) => `package "${artifactPackageId(body) ?? '<unnamed>'}"`);

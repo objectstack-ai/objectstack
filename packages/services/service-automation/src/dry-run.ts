@@ -751,7 +751,8 @@ export async function dryRun(this: DryRunHost, definition: unknown, options: Flo
     // "The name": the definition's own, judged as registration judges it;
     // nothing is registered.
     const ownName = (definition as { name?: unknown } | null | undefined)?.name;
-    const flow = this.judgeFlowRegistration(typeof ownName === 'string' ? ownName : '', definition);
+    // [#39282] `strict`: a dry run tries a definition being authored, never one at rest.
+    const flow = this.judgeFlowRegistration(typeof ownName === 'string' ? ownName : '', definition, 'strict').parsed;
 
     const tenantId = options.tenantId;
     const needsGrants = tenantId !== undefined || flow.runAs === 'system' || (Array.isArray(flow.requiredPermissions) && flow.requiredPermissions.length > 0);

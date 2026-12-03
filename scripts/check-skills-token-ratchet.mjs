@@ -1087,7 +1087,20 @@ export const CEILINGS = new Map([
   // pinned. Raise path: ruling record 6513306068, letter B; the standing ruling (2026-10-27,
   // verbatim and untranslated): 「A:先削重复,余额按实测提高」.
   //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8931 / 4)
-  ['skills/objectstack-data/SKILL.md', 2233],
+  // 2233 -> 2240 (#38939, the measurement round): the Field Types row's unit phrase reads "a
+  // unit of measure or `uom` (`unitConfig`, never free text)" in place of "units of measure
+  // (`unitConfig`)". With the old phrase a request for a `uom` text field was answered as plain
+  // text without opening `rules/field-types.md` (eval objects 22: 1 of 3 with the skill); the
+  // row now says the request's own word and that the plain answer is wrong (6 of 6). No
+  // restatement is left in the entry to pay it down: the two pointer lines under `### Object
+  // Definition` and `### Field Type Selection` are what a reader served one section by its
+  // heading follows. 8958 -> 8985 bytes (8931 -> 8958 priced), +27, -> 2240 tokens, zero
+  // headroom, the row moves +7, pinned AT the measurement; the entry stays inside the 9 KB
+  // budget. Raise path, for a remainder of at most 10 tokens: the standing note 7216253348 on
+  // the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and untranslated:
+  // 「后续遇到这种问题，能适当放宽token 的限制」.
+  //   ceil(($(wc -c < skills/objectstack-data/SKILL.md) - 27) / 4) == ceil(8958 / 4)
+  ['skills/objectstack-data/SKILL.md', 2240],
   // 5997 -> 6008 (the formula skills follow-ups of PRs #34443 and #34447): the
   // `label(record.f)` row teaches a multi-select (`multiple: true`) reading each
   // selected label in stored order, joined with `, `, and the built-ins line
@@ -2033,7 +2046,16 @@ export const CEILINGS = new Map([
   // sentence above, nothing restated. 19834 -> 19868 bytes -> 4967 tokens, ceiling +8, pinned
   // AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19868 / 4)
-  ['skills/objectstack-data/rules/security.md', 4967],
+  // 4967 -> 4966 (the follow-up the ruling of record 7288570890 names): delete on an owned
+  // `public_read_write` object now follows the record's owner, as on `private`, so the delete
+  // bullet states one rule for the three owned models (owner, `writeScope` depth, Modify All,
+  // an authored `delete` policy; a creator who no longer owns the row cannot) and keeps the
+  // creator floor for an object with no owner field, where such a policy still widens; the Three axes gloss loses its
+  // `public_read_write` exception. The `controlled_by_parent` clause now covers a detail
+  // deleted directly. REPLACED, nothing kept beside it. 19868 -> 19861 bytes, pinned AT the
+  // measurement.
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19861 / 4)
+  ['skills/objectstack-data/rules/security.md', 4966],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
   // block rests on a judgement a person made, so a machine-inferred signal — a

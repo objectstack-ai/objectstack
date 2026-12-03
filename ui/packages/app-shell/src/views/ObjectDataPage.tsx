@@ -649,7 +649,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   const listLabelRef = React.useRef(listLabel);
   listLabelRef.current = listLabel;
   const listRowsRef = React.useRef<ListShownRows>(listShownRowsOf([]));
-  const listTotalRef = React.useRef<number | undefined>(undefined);
+  const listTotalRef = React.useRef<number | null | undefined>(undefined);
   const handleListRowsChange = React.useCallback(
     (rows: ReadonlyArray<Record<string, unknown>>, groups?: ReadonlyArray<{ label: string; rows: ReadonlyArray<Record<string, unknown>> }>) => {
       listRowsRef.current = listShownRowsOf(rows, groups);
@@ -658,6 +658,10 @@ export function ObjectDataPage({ dataSource, objects }: any) {
   );
   const handleListTotalChange = React.useCallback((total: number) => {
     listTotalRef.current = total;
+  }, []);
+  // `null`: the list declined its total (objectstack#39270).
+  const handleListTotalDeclined = React.useCallback(() => {
+    listTotalRef.current = null;
   }, []);
   // The record's full page, with this page as its origin: the one way to it,
   // from the name and from the side drawer's ⤢ alike (objectstack#36300).
@@ -1228,6 +1232,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
             recordLinkAdornment={recordLinkAdornment}
             onRowsChange={handleListRowsChange}
             onTotalChange={handleListTotalChange}
+            onTotalDeclined={handleListTotalDeclined}
             // objectstack#33317 — a list-only object's rows open nothing, so
             // the grid draws them no record link and no Open.
             rowOpensRecord={recordServed}

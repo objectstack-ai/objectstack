@@ -394,7 +394,7 @@ export function currencyDefaultRefusal(
     `the hole ${hole} has no currency argument, so it formats in the tenant default currency (the `
     + '`localization.currency` setting), and no tenant default currency reached this render: the '
     + 'organization has none set, or the caller did not supply it. The amount is not formatted in any '
-    + `currency. Set the default currency in Setup → Localization, or ${remedy}`
+    + `currency. Set the default currency in Setup → Company Settings → Language & Region, or ${remedy}`
   );
 }
 

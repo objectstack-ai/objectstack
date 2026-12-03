@@ -3523,7 +3523,7 @@ const zhHant = {
         continue: '繼續',
         preparing: '正在準備…',
         enrollFailed: '無法開始繫結。',
-        unavailable: '此部署未開啟雙重驗證，暫時無法繫結身份驗證器。請聯絡管理員在“設定 → 認證”中開啟後再試。',
+        unavailable: '此部署未開啟雙重驗證，暫時無法繫結身份驗證器。請聯絡管理員在“系統設定 → 登入與安全 → 登入方式”中開啟後再試。',
         scanTitle: '使用身份驗證器掃碼',
         scanBody: '使用 Google Authenticator、1Password、Authy 等應用掃描此二維碼，然後輸入 6 位驗證碼。',
         backupTitle: '儲存您的備用碼',

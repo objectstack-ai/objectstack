@@ -257,9 +257,6 @@ export function UsageBarBlock({ schema, className }: BlockRendererProps) {
       {percent !== undefined && (
         <Progress
           value={percent}
-          // The primitive keeps `value` for its indicator and does not hand it
-          // to the root, so the bar states its own reading.
-          aria-valuenow={Math.round(percent)}
           aria-label={label}
           className={cn('h-2', over && '[&>div]:bg-destructive')}
           data-testid="usage-bar-progress"

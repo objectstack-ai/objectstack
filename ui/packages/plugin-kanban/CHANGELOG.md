@@ -1,5 +1,51 @@
 # @object-ui/plugin-kanban
 
+## 19.0.0-next.4
+
+### Patch Changes
+
+- Updated dependencies [a8fddca]
+- Updated dependencies [0f2778c]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [5064289]
+- Updated dependencies [67d87f3]
+- Updated dependencies [d38006b]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [878aebd]
+- Updated dependencies [d79520c]
+- Updated dependencies [84d209d]
+- Updated dependencies [444dce6]
+- Updated dependencies [1f92981]
+- Updated dependencies [dc4a2cd]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [53ca731]
+- Updated dependencies [3818f27]
+- Updated dependencies [06d5dff]
+- Updated dependencies [b98173c]
+- Updated dependencies [1f95c61]
+- Updated dependencies [599a005]
+- Updated dependencies [6a3e3ac]
+- Updated dependencies [1a66d75]
+- Updated dependencies [4b1be66]
+- Updated dependencies [724b369]
+- Updated dependencies [9743edf]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [1b8349f]
+- Updated dependencies [291563f]
+- Updated dependencies [6b2e596]
+  - @object-ui/i18n@19.0.0-next.4
+  - @object-ui/components@19.0.0-next.4
+  - @object-ui/core@19.0.0-next.4
+  - @object-ui/types@19.0.0-next.4
+  - @object-ui/react@19.0.0-next.4
+  - @object-ui/plugin-detail@19.0.0-next.4
+  - @object-ui/permissions@19.0.0-next.4
+  - @object-ui/fields@19.0.0-next.4
+
 ## 19.0.0-next.3
 
 ### Patch Changes

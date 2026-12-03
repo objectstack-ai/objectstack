@@ -22,7 +22,13 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 // `@object-ui/plugin-chatbot` is already a static member of this package's
 // barrel closure (`index.ts` re-exports `AiChatPage`, which imports it), so
 // this adds no package edge and no eager bundle weight.
-import { detectPendingApproval, QUESTION_SKIP_STORAGE_PREFIX, storedAnswerParts } from '@object-ui/plugin-chatbot/core';
+import {
+  detectPendingApproval,
+  QUESTION_SKIP_STORAGE_PREFIX,
+  storedAnswerParts,
+  storedUserTurnParts,
+  userTurnPartsOf,
+} from '@object-ui/plugin-chatbot/core';
 import type { StoredAnswerData } from '@object-ui/plugin-chatbot/core';
 // Type-only, so it is erased and pulls no barrel closure into the hook.
 import type { AnswerSource } from '@object-ui/plugin-chatbot';
@@ -268,6 +274,10 @@ interface CacheableChatMessage {
   recordCitations?: StoredAnswerData['recordCitations'];
   /** objectstack#38609 — why the answer's turn ended and whether it may be resumed, cached as read. */
   turnEnd?: StoredAnswerData['turnEnd'];
+  /** objectstack#39249 — a user turn's stored files, local attachments and model note, cached so it draws again. */
+  attachments?: Parameters<typeof userTurnPartsOf>[0]['attachments'];
+  localAttachments?: Parameters<typeof userTurnPartsOf>[0]['localAttachments'];
+  modelNote?: string;
 }
 
 /**
@@ -436,12 +446,18 @@ export function sanitizeChatMessagesForCache(
       // objectstack#37487 — with every other kept data part
       // (`STORED_ANSWER_DATA_PARTS`): the verified citations list is cached as
       // the `data-record-citations` part, so its chips survive a cache reload.
-      const parts: HydratedUIMessagePart[] = storedAnswerParts(
-        message.content ?? '',
-        message.role === 'assistant'
-          ? { charts: message.charts, recordCitations: message.recordCitations, turnEnd: message.turnEnd }
-          : {},
-      );
+      // objectstack#39249 — a user turn is cached with its stored files, its
+      // local attachments and its model note, so a cache restore draws the
+      // bubble the live turn drew.
+      const parts: HydratedUIMessagePart[] =
+        message.role === 'user'
+          ? (userTurnPartsOf(message) as HydratedUIMessagePart[])
+          : storedAnswerParts(
+              message.content ?? '',
+              message.role === 'assistant'
+                ? { charts: message.charts, recordCitations: message.recordCitations, turnEnd: message.turnEnd }
+                : {},
+            );
       if (message.role === 'assistant') {
         for (const tool of message.toolInvocations ?? []) {
           // objectui#9232 — the pending approval is re-minted into a compact
@@ -530,6 +546,13 @@ interface ServerMessage {
    * `extractTurnEnd` once it is a `data-turn-end` part, never here.
    */
   turnEnd?: unknown;
+  /**
+   * `AiMessageSchema.parts`: on a user message, the turn as the person sent it
+   * (their words, the marked model note, one `file` part per stored
+   * attachment), stored beside `content` by cloud#5401. Absent on a turn
+   * stored before it, and on one with neither a note nor an attachment.
+   */
+  parts?: unknown;
 }
 
 export interface ServerConversation {
@@ -683,7 +706,12 @@ export function toUIMessages(rows: ServerMessage[] | undefined): HydratedUIMessa
       return;
     }
     if (role !== 'user' && role !== 'assistant' && role !== 'system') return;
-    const parts = contentToParts(row.content);
+    // objectstack#39249 — a user turn stored with its parts draws from them:
+    // `content` is the text the agent read (the words, the model note and one
+    // reference line per file joined), never what the person wrote.
+    const parts =
+      (role === 'user' ? (storedUserTurnParts(row.parts) as HydratedUIMessagePart[] | undefined) : undefined) ??
+      contentToParts(row.content);
     if (parts.length === 0) return;
     if (role === 'assistant') {
       for (const part of parts) {

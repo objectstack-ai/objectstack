@@ -201,7 +201,7 @@ export const STACK_KEY_GUIDANCE: Readonly<
 > = Object.freeze({
   storage: {
     why: 'the file-storage backend is a deployment concern, not an application declaration. '
-      + 'Configure it with the OS_STORAGE_* environment variables, or per-deployment in Setup → Settings → Storage '
+      + 'Configure it with the OS_STORAGE_* environment variables, or per-deployment in Setup → Audit & Data → File Storage '
       + '(which also holds credentials — a stack definition would commit them to git and to any published artifact).',
   },
 });
