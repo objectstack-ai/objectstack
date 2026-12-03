@@ -82,6 +82,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:compose-stacks-job-name-across-packages-refused': ['jobs'],
   '19:field-group-shadowed-six-highlights': ['objects', 'objectExtensions'],
   '19:field-inline-edit-boolean-retired': ['objects', 'objectExtensions'],
+  '19:field-precision-zero-refused': ['objects', 'objectExtensions'],
   '19:flow-concurrent-branch-durable-pause-refused': ['flows'],
   '19:flow-condition-bare-ordering-before-record-date-arithmetic-refused': ['flows'],
   '19:flow-condition-mixed-or-index-spelling-date-text-refused': ['flows'],

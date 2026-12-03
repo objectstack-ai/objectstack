@@ -231,8 +231,10 @@ describe('field-level `precision` is total digits, never judged against the curr
   });
 
   it('accepts a total-digit count on every fraction-digit class (0: JPY, 2: USD, 3: KWD)', () => {
+    // The smallest legal count is 1: `precision: 0` admits only the value 0
+    // and is refused at parse (#39173), on a currency field as on any other.
     const cases: Array<[string, number]> = [
-      ['JPY', 0], ['JPY', 12], ['USD', 2], ['USD', 18], ['KWD', 3], ['KWD', 2], ['KWD', 15],
+      ['JPY', 1], ['JPY', 12], ['USD', 2], ['USD', 18], ['KWD', 3], ['KWD', 2], ['KWD', 15],
     ];
     for (const [code, precision] of cases) {
       const result = FieldSchema.safeParse({ ...base, precision, currencyConfig: fixed(code) });
