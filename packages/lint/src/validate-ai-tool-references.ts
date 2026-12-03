@@ -553,14 +553,17 @@ export function validateAiToolReferences(stack: AnyRec): AiToolRefFinding[] {
         // prefixes the runtime materialises (written out there and held to
         // `PLATFORM_TOOL_FAMILY_PREFIXES` by this rule's test) and the
         // runtime-plugin exception are `os explain ai-skill-tool-unresolved`.
+        // [#31531] The back-it line does not repeat the claim, which the
+        // verdict already names: under the qualified spelling a 64-character
+        // claim is a normal input, and echoing it ran the line past 200.
         hint: mcpOnly
           ? `Drop \`mcpPrompt: false\` if the skill is written for MCP clients, or remove "${ref}" and ` +
             `the instructions that mention it`
           : unexposed
             ? `Opt "${unexposed}" in with \`ai: { exposed: true, description: '…' }\` and a headless type, or ` +
               `drop the reference and have the instructions recommend the UI action`
-            : `Back "${ref}" with an opted-in action (\`ai.exposed: true\`, tool \`action_<name>\`) or a ` +
-              `registered platform tool, or remove it and the instructions that mention it`,
+            : 'Back it with an opted-in action (`ai.exposed: true`) or a registered platform tool, or ' +
+              'remove it and the instructions that mention it',
       });
     }
   }

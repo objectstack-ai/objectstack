@@ -14,6 +14,7 @@ import {
   PLATFORM_TOOLS_BY_PACKAGE,
   PLATFORM_TOOL_FAMILY_PREFIXES,
 } from '@objectstack/spec/system';
+import { AI_TOOL_NAME_MAX_LENGTH } from '@objectstack/spec/ai';
 import { explainRule } from './rule-explanations.js';
 
 // [#22161] Each finding is one verdict sentence; the reasoning it used to
@@ -588,6 +589,18 @@ describe('[#31531] the qualified action tool name — ai-skill-tool-unresolved',
     expect(global[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
   });
 
+  it('keeps the fix line of an unresolved 64-character qualified claim within 200 characters', () => {
+    // A 64-character claim is a normal input under the qualified spelling
+    // (AI_TOOL_NAME_MAX_LENGTH); the fix line must not grow with it.
+    const claim = `action_crm_${'q'.repeat(43)}__close_it`;
+    expect(claim).toHaveLength(AI_TOOL_NAME_MAX_LENGTH);
+    const findings = validateAiToolReferences(crm([claim]));
+    expect(findings).toHaveLength(1);
+    expect(findings[0].rule).toBe(AI_SKILL_TOOL_UNRESOLVED);
+    expect(findings[0].message).toContain(`"${claim}"`);
+    expect(findings[0].hint.length, findings[0].hint).toBeLessThanOrEqual(200);
+  });
+
   it('names the unexposed action for a claim in either spelling', () => {
     const unexposed = { name: 'convert_lead', label: 'Convert', type: 'script', target: 'convert_lead' };
     for (const claim of ['action_crm_lead__convert_lead', 'action_convert_lead']) {
@@ -694,7 +707,7 @@ describe('[#22161] one-line fixes — ai-skill-tool-unresolved', () => {
     // Coverage control: the MCP-only, opt-in and back-it arms all fired.
     expect(converted.some((f) => f.hint.startsWith('Drop `mcpPrompt: false`'))).toBe(true);
     expect(converted.some((f) => f.hint.startsWith('Opt "'))).toBe(true);
-    expect(converted.some((f) => f.hint.startsWith('Back "'))).toBe(true);
+    expect(converted.some((f) => f.hint.startsWith('Back it'))).toBe(true);
     expect(converted.some((f) => f.hint.startsWith('Set `mcpPrompt: false`'))).toBe(true);
     for (const f of converted) {
       expect(f.hint, f.rule).not.toContain('\n');
