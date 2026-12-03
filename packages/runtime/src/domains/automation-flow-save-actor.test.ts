@@ -32,6 +32,8 @@ import { SysMetadata, SysMetadataHistoryObject, SysMetadataAuditObject } from '@
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** `registry.registerObject` requires a package id (see the sibling real-stack tests). */
 const TEST_PACKAGE_ID = 'objectstack-test';

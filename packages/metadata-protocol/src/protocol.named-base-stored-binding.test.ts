@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 // `@objectstack/objectql`: objectql DEPENDS ON this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#26921, #26708, ADR-0070 D1] The named-base rule reaches the two doors

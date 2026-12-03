@@ -43,6 +43,17 @@ import MigrateMeta from './meta.js';
 import '@objectstack/runtime';
 import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
+import '@objectstack/service-datasource';
+import '@objectstack/driver-turso';
+import '@objectstack/plugin-security';
+import '@objectstack/rest';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/cloud-connection';
+import '@objectstack/metadata';
+import '@objectstack/plugin-hono-server';
+import '@objectstack/service-automation';
+import '@objectstack/service-settings';
+import '@objectstack/service-storage';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');

@@ -64,6 +64,8 @@ import { AppPlugin } from './app-plugin.js';
 import { DefaultDatasourcePlugin } from './default-datasource-plugin.js';
 import { createDispatcherPlugin } from './dispatcher-plugin.js';
 import { loadArtifactBundle } from './load-artifact-bundle.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const BOOT_TIMEOUT = 180_000;
 const ORIGIN = 'http://localhost:3000';

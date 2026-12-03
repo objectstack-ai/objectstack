@@ -55,6 +55,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const FLOW = 'lead_auto_assignment';
 const CAPABILITY = 'manage_metadata';

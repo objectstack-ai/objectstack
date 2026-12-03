@@ -60,6 +60,8 @@ import {
     PLATFORM_SCHEDULE_CREATE_RECORD_ORG_MISSING,
     findPlatformScheduleOrgGaps,
 } from './runtime-authoring-gate.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Fixtures — every one of them Zod-valid, so the refusal under test is the one

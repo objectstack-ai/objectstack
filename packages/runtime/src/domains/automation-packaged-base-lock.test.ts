@@ -47,6 +47,8 @@ import { SchemaRegistry } from '@objectstack/objectql';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /** A flow a code package ships — registered with a package id, as an artifact loader does. */
 const PACKAGED = 'pkg_alert_flow';

@@ -41,6 +41,8 @@ import {
     assertEngineFindOnePredicate,
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /** The owners these cases publish into, installed (a save naming an uninstalled package is refused first). */
 const OWNER_A = 'app.owner_a';

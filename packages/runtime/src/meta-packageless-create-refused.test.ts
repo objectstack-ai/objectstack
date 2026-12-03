@@ -42,6 +42,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, hashSpec } from '@objectstack/metadata-core';
 import { HttpDispatcher } from './http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const PREFIX = '/api/v1';
 const META = `${PREFIX}/meta`;

@@ -67,6 +67,8 @@ import {
     hashSpec,
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#26708] The packages this file's saves name, installed: a save naming a

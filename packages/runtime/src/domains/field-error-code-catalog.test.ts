@@ -48,6 +48,8 @@ import { HttpDispatcher } from '../http-dispatcher.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
 import { bindTestSecurityCatalog } from '../security/security-catalog.testkit.js';
 import { VALIDATION_FAILED_STATUS, validationFailureDetails } from '../validation-failure.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 interface FieldRow {
     field?: unknown;

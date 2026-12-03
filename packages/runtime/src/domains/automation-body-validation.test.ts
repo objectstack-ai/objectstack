@@ -25,6 +25,8 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { validationFailureDetails } from '../validation-failure.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 function makeDispatcher() {
     const spies = {

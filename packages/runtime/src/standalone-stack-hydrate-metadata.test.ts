@@ -76,7 +76,7 @@ async function boot(plugins: readonly unknown[]) {
 }
 
 /** [#38174] A package-less, env-wide row as the save door wrote one before ADR-0070 D1's create refusal. */
-const layLooseRow = (engine: ObjectQL, type: string, item: { name: string }) => engine.insert('sys_metadata', {
+const layLooseRow = (engine: ObjectQL, type: string, item: { name: string; [key: string]: unknown }) => engine.insert('sys_metadata', {
     type, name: item.name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge',
     state: 'active', version: 1, metadata: JSON.stringify(item),
 }, { context: { isSystem: true } } as never);

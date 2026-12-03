@@ -64,6 +64,8 @@ import '@objectstack/platform-objects/plugin';
 import '@objectstack/rest';
 import '@objectstack/runtime';
 import '@objectstack/service-datasource';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/spec/migrations';
 
 let dir: string;
 let file: string;

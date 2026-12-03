@@ -32,6 +32,8 @@ import {
 import { registerMetadataTypeRedactor } from '@objectstack/spec/kernel';
 
 import { ObjectStackProtocolImplementation, type MetadataCredentialChannel } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 const TEST_PKG = 'test_pkg';
 const V1 = 'pin-protocol-secret-v1-3f1a';

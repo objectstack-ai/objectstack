@@ -40,6 +40,8 @@ import { FlowSchema } from '@objectstack/spec/automation';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { FLOW_CLONE_STATUS } from '../flow-clone.js';
 import type { HttpProtocolContext } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const PACKAGED = 'pkg_alert_flow';
 const PACKAGE_ID = 'com.example.pkg';

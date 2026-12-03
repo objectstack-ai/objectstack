@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest';
 // `@objectstack/objectql`: objectql DEPENDS ON this package.
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 /**
  * [#24547 · ADR-0129 D2] The package namespace-prefix rule holds at ALL THREE

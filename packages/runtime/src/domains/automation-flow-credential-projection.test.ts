@@ -26,6 +26,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerMetadataTypeRedactor } from '@objectstack/spec/kernel';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const SECRET = 'stored-hook-secret-20552';
 const ROTATED = 'rotated-hook-secret-20552';

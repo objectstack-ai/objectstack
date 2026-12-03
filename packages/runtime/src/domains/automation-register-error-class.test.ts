@@ -72,6 +72,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { FlowSchema, validateControlFlow } from '@objectstack/spec/automation';
 
 import { HttpDispatcher } from '../http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 /**
  * [#21982] The node type the fake's #4277 walk judges: a PLUGIN type the spec

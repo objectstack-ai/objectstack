@@ -23,6 +23,8 @@ import { assertEngineUpdateDispatch, assertEngineFindOnePredicate } from '@objec
 import { ObjectStackProtocolImplementation } from './protocol.js';
 import { REFUSAL_AUDIT_CODES, refusalAuditEntry, withRefusalAudit } from './protocol-refusal-audit.js';
 import { resetEnvWritableMetadataTypes } from './sys-metadata-repository.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 interface Row {
     id: string;

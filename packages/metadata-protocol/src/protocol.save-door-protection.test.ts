@@ -44,6 +44,8 @@ import { applyProtection } from '@objectstack/spec/shared';
 import { resolveThrownHttpError } from '@objectstack/types';
 import { ObjectStackProtocolImplementation, overlaySchemaDeclaredKey } from './protocol.js';
 import { resetEnvWritableMetadataTypes } from './sys-metadata-repository.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 type Row = Record<string, any>;
 

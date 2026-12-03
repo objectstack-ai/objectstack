@@ -75,6 +75,8 @@ import {
 } from '@objectstack/metadata-core';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { HttpDispatcher } from './http-dispatcher.js';
+// Pays these dist-resolved deps' first load at collection, never inside a clocked case.
+import '@objectstack/metadata';
 
 const P = 'com.probe.p';
 const Q = 'com.probe.q';
