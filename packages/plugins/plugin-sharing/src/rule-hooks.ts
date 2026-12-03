@@ -445,9 +445,11 @@ export function bindRuleObjectEnforcementGuard(
  * doors cannot disagree, and the refusal is `VALIDATION_FAILED` (400) under
  * `recipient_id`.
  *
- * Judged in the rule's organization: on an update the stored row's, on an
- * insert the row's own `organization_id` or else the caller's active
- * organization (the one the engine stamps on the row). An id that names no
+ * Judged in the organization the write leaves the rule in: the
+ * `organization_id` the write supplies (on an update, a re-point the tenant
+ * wall admitted), else the stored row's, else the caller's active
+ * organization (the one the engine stamps on a new row; the Setup form
+ * posts none). An id that names no
  * user and a user of another organization are answered alike, so the door
  * is no oracle for who exists in another tenant. With no organization under
  * a wall the verdict stands aside, as it does for `defineRule`: the engine
@@ -484,8 +486,8 @@ export function bindRuleRecipientGuard(
     // A missing id is the record validator's to answer (`required`), not this guard's.
     if (!recipientId) return;
     if (previous && previous.recipient_type === 'user' && previous.recipient_id === recipientId) return;
-    const organizationId = present(previous?.organization_id)
-      ?? present(data.organization_id)
+    const organizationId = present(data.organization_id)
+      ?? present(previous?.organization_id)
       ?? present(ctx?.session?.organizationId);
     const refusal = await sharing.userRecipientRefusal(recipientId, organizationId, 'rule');
     if (refusal) {

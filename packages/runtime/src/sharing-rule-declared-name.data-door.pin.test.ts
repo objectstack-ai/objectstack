@@ -231,3 +231,17 @@ describe('[ADR-0131 D6 regime C] POST / PATCH /data/sys_sharing_rule onto a decl
     expect((await rowsNamed(OWN)).map((r) => r.id)).toEqual([own.id]);
   });
 });
+
+describe('[#38254] POST /data/sys_sharing_rule with a user recipient that names no user', () => {
+  it('answers 400 VALIDATION_FAILED under recipient_id at the HTTP door, and no row lands', async () => {
+    const name = 'pin_unknown_recipient';
+    const res = await as(adminToken, 'POST', RULES, { ...authoredRow(name), recipient_id: 'usr_nobody_38254' });
+    const payload = await readJson(res);
+    expect(res.status, JSON.stringify(payload)).toBe(400);
+    expect(payload?.code, JSON.stringify(payload)).toBe('VALIDATION_FAILED');
+    // The `/data` door's validation envelope carries `fields` at the top level.
+    const fields = payload?.fields;
+    expect(fields?.[0]?.field, JSON.stringify(payload)).toBe('recipient_id');
+    expect(await rowsNamed(name)).toEqual([]);
+  });
+});

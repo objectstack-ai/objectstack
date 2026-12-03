@@ -70,6 +70,10 @@ const ORG_A_ADMIN = {
   permissions: [],
   systemPermissions: ['manage_sharing'],
 } as unknown as ExecutionContext;
+/** A caller with no active organization (a platform operator's shape): the session supplies none. */
+const NO_ORG_ADMIN = {
+  userId: 'u_admin', positions: [], permissions: [], systemPermissions: ['manage_sharing'],
+} as unknown as ExecutionContext;
 const SYSTEM_A = { isSystem: true, tenantId: ORG_A, positions: [], permissions: [] } as unknown as ExecutionContext;
 
 const RULE_REFUSAL = (id: string) =>
@@ -84,7 +88,7 @@ afterEach(async () => {
   }
 });
 
-async function boot(posture: 'single' | 'isolated') {
+async function boot(posture: 'single' | 'isolated' | 'group') {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   open.push(driver);
   const ql = new ObjectQL();
@@ -236,6 +240,50 @@ describe('[#38254] the /data door refuses a sharing rule whose user recipient do
   it('control: any existing user is stored, with no membership asked', async () => {
     const { ql, storedRules } = await boot('single');
     await ql.insert('sys_sharing_rule', ruleRow('r_b', MEMBER_B), { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_B]);
+  });
+});
+
+describe('[#38254] the organization a write is judged in', () => {
+  it('an insert that carries no organization_id (the Setup form\'s shape) is judged in the caller\'s active organization', async () => {
+    const { ql, storedRules } = await boot('isolated');
+    const { organization_id: _dropped, ...formRow } = ruleRow('r_form', UNKNOWN);
+    const unknown = await refusalOf(ql.insert('sys_sharing_rule', formRow, { context: ORG_A_ADMIN } as never));
+    const { organization_id: _dropped2, ...foreignRow } = ruleRow('r_form_foreign', MEMBER_B);
+    const foreign = await refusalOf(ql.insert('sys_sharing_rule', foreignRow, { context: ORG_A_ADMIN } as never));
+    expect(unknown?.message).toBe(RULE_REFUSAL(UNKNOWN));
+    expect(foreign?.message).toBe(RULE_REFUSAL(MEMBER_B));
+    expect(await storedRules()).toEqual([]);
+    // Control: a member of the caller's organization, same shape, is stored.
+    const { organization_id: _dropped3, ...memberRow } = ruleRow('r_form_member', MEMBER_A);
+    await ql.insert('sys_sharing_rule', memberRow, { context: ORG_A_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
+  });
+
+  it('an update by a caller with no active organization is judged in the stored rule\'s organization', async () => {
+    const { ql, storedRules, seedRule } = await boot('isolated');
+    await seedRule('r_cross', UNKNOWN);
+    // The session names no organization, so only the stored row's (org_a) can judge: MEMBER_B is not in it.
+    const refusal = await refusalOf(ql.update('sys_sharing_rule', { id: 'srule_r_cross', recipient_id: MEMBER_B }, { context: NO_ORG_ADMIN } as never));
+    expect(refusal?.message).toBe(RULE_REFUSAL(MEMBER_B));
+    // Control: a member of the rule's organization is stored.
+    await ql.update('sys_sharing_rule', { id: 'srule_r_cross', recipient_id: MEMBER_A }, { context: NO_ORG_ADMIN } as never);
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_A]);
+  });
+
+  it('an update that re-points the rule to another organization is judged in the organization it moves to', async () => {
+    const { ql, storedRules, seedRule } = await boot('group');
+    await seedRule('r_repoint', UNKNOWN);
+    // MEMBER_A is a member of org_a, the organization the rule is LEAVING, not of org_b: refused.
+    const refusal = await refusalOf(ql.update(
+      'sys_sharing_rule', { id: 'srule_r_repoint', organization_id: ORG_B, recipient_id: MEMBER_A }, { context: ORG_A_ADMIN } as never,
+    ));
+    expect(refusal?.message).toBe(RULE_REFUSAL(MEMBER_A));
+    expect((await storedRules()).map((r) => r.recipient_id)).toEqual([UNKNOWN]);
+    // Control: a member of org_b, the organization the rule moves to, is stored.
+    await ql.update(
+      'sys_sharing_rule', { id: 'srule_r_repoint', organization_id: ORG_B, recipient_id: MEMBER_B }, { context: ORG_A_ADMIN } as never,
+    );
     expect((await storedRules()).map((r) => r.recipient_id)).toEqual([MEMBER_B]);
   });
 });
