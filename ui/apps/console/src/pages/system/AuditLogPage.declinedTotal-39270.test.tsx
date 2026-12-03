@@ -85,7 +85,7 @@ describe('objectstack#39270 — the audit page declines the total it never reads
     expect(next).toBeEnabled();
     fireEvent.click(next!);
     expect(await screen.findByText(`obj_${PAGE}`)).toBeInTheDocument();
-    await waitFor(() => expect(ledgerReads.at(-1)!.searchParams.get('$skip')).toBe(String(PAGE)));
-    expect(ledgerReads.at(-1)!.searchParams.get('count')).toBe('false');
+    await waitFor(() => expect(ledgerReads[ledgerReads.length - 1].searchParams.get('$skip')).toBe(String(PAGE)));
+    expect(ledgerReads[ledgerReads.length - 1].searchParams.get('count')).toBe('false');
   });
 });
