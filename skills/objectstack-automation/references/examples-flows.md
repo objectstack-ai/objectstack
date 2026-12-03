@@ -75,12 +75,14 @@ a `{token}` in one is refused.
 
 - `recipients` — a CSV is ONE id. `emailField` names an `email` field of the
   trigger record. An envelope yielding an address no user holds fails the node.
-- `template` is RAW and localizable. `message` — body; only with inline `title`.
+- `template` is RAW and localizable. `message` — body; only with inline `title`:
+  `"message": "Closed {{ record.closed_at | date:long }}"`.
 - RAW: `topic` (default `'notify'`), `severity` (CLOSED enum
   `info` | `warning` | `critical`), `channels` (default inbox).
 - `sourceObject` + `sourceId` — one without the other is dropped. The trigger
   record is the link only when there is one (not on delete/before-create).
-  `actionUrl` overrides the pair.
+  `actionUrl` overrides the pair:
+  `"sourceObject": "task", "sourceId": { "dialect": "cel", "source": "record.id" }, "actionUrl": "/tasks/{{ record.id }}"`.
 
 A recipient string, written or evaluated, may be an audience selector:
 
@@ -144,7 +146,8 @@ A recipient string, written or evaluated, may be an audience selector:
   query engine; a flow variable never shadows one, and only `filter` gets this
   hand-off.
 - **A `null` operand**: the dropped condition would let a routed `delete_record`
-  empty the object while the run reports success. A relation hop
+  empty the object while the run reports success. Route around the node with
+  a `decision`; to match an empty field, write the literal `null`. A relation hop
   (`record.owner.email`) needs the start node's `config.expand` to list the
   field — else the fault names the missing hop, not the remedy.
 - **A computed operand** is a string, number, bigint, boolean or date, or at an
@@ -157,7 +160,9 @@ A recipient string, written or evaluated, may be an audience selector:
 
 1. **Value slots** also: notify `templateData.*` / `sourceId`; `input.*` is
    `subflow` / `map`'s, `inputs.*` `script`'s, `collection` `loop` / `map`'s,
-   `filter` a CRUD node's. The spellings a refused `{…}` token is given:
+   `filter` a CRUD node's. A `{…}` token is refused at `objectstack validate`,
+   `registerFlow` and the executor. The spellings it is given:
+   - a field that may be empty: `source: 'has(record.owner) ? record.owner : null'`
    - CEL refuses an absent key where the template wrote nothing, so nothing /
      `null` / a default is now YOUR call; an indexed path is `'record.tags[0]'`;
      a deep path guards each step: `has(vars.source) && has(vars.source.id) ? vars.source.id : null`
@@ -180,7 +185,15 @@ A recipient string, written or evaluated, may be an audience selector:
    bare string stays a literal, never translated.
 
 2. **`script`** (item 3). `config.function` is **required**: an empty node refuses at
-   execute, an unregistered name fails loudly.
+   execute, an unregistered name fails loudly. The node that persists the
+   entry's `outputVariable: 'ai'`:
+
+   ```json
+   { "id": "apply", "type": "update_record", "label": "Apply", "config": {
+     "objectName": "helpdesk_ticket",
+     "filter": { "id": { "dialect": "cel", "source": "record.id" } },
+     "fields": { "category": { "dialect": "cel", "source": "ai.category" } } } }
+   ```
 
    **The name resolves from the flow's package, as `subflow`'s `flowName`
    does**, the platform's ownerless function in every flow's reach; a

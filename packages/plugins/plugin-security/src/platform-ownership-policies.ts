@@ -267,15 +267,22 @@ export function owdDeclaresOpenRowWrites(schema: unknown): boolean {
 
 /**
  * The write class {@link owdDeclaresOpenRowWrites} opens — `update` and nothing
- * else, so `owner_only_deletes` survives on a `public_read_write` object.
+ * else, so `owner_only_deletes` survives on a `public_read_write` object. Who
+ * deletes there is not this file's answer: on such an object with an owner
+ * column the record's owner, someone above the owner by depth and a Modify All
+ * holder delete, because record sharing answers that delete by ownership and
+ * its `allow` replaces the surviving floor (ruling of record 7288570890); the
+ * floor still decides it on such an object with no owner column, and for a
+ * write made on another user's behalf.
  *
  * This is the OWD vocabulary's own boundary, not a conservative guess:
  * `public_read_write` is defined as "everyone can see and edit", and the legacy
  * `full` alias that ALSO covered transfer/delete was refused a mechanical
  * conversion precisely because it is "wider than `public_read_write`"
- * (`spec/conversions/registry.ts`, ADR-0090 D4). An object that wants
- * cross-creator deletes declares it with an app-authored policy or a share,
- * both of which reach the compiler untouched.
+ * (`spec/conversions/registry.ts`, ADR-0090 D4). An object that wants deletes
+ * wider than ownership declares them with an app-authored policy, which
+ * reaches the compiler untouched (a share widens rows, never the delete verb,
+ * ADR-0111 D3).
  */
 export function owdOpenWritesCoversOperation(operation: string): boolean {
   return operation === 'update';

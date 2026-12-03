@@ -33,7 +33,10 @@ const ORG = 'org_opid';
 const ME = 'usr_opid_me';
 const OTHER = 'usr_opid_other';
 
-/** The parent of a cascade: open to every member, so its own delete is never the refusal. */
+/**
+ * The parent of a cascade, owned by the caller so its own delete is never the refusal: delete on an
+ * owned `public_read_write` object follows the record's owner (ruling of record 7288570890).
+ */
 const ORDER = 'qa_opid_order';
 /** Owner-scoped (`private` OWD with an `owner_id`): record sharing enforces on it. */
 const LINE = 'qa_opid_line';
@@ -329,7 +332,7 @@ describe('sharing write gate: a write the engine runs as a predicate meets the b
 
   describe('a cascade delete gives the answer the by-id delete of the refused child gives', () => {
     it('a child the caller reads and may edit but not delete: the same refusal envelope, and nothing is deleted', async () => {
-      await ql.insert(ORDER, { id: 'c1', name: 'c1' }, SYS);
+      await ql.insert(ORDER, { id: 'c1', name: 'c1', owner_id: ME }, SYS);
       const { mine, theirs } = await seedLines('c1', 'c1');
       await shareToMe(theirs, 'edit');
       // The child is on the caller's read door, so the refusal is the delete gate's.
@@ -345,7 +348,7 @@ describe('sharing write gate: a write the engine runs as a predicate meets the b
     });
 
     it('a cascade over children the caller owns deletes the parent and every child', async () => {
-      await ql.insert(ORDER, { id: 'c2', name: 'c2' }, SYS);
+      await ql.insert(ORDER, { id: 'c2', name: 'c2', owner_id: ME }, SYS);
       await ql.insert(LINE, [
         { id: 'c2_a', owner_id: ME, order: 'c2' },
         { id: 'c2_b', owner_id: ME, order: 'c2' },

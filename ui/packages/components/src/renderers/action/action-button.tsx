@@ -309,6 +309,8 @@ const ActionButtonRenderer = forwardRef<
           submitText: schema.submitText,
           // The dismiss-button label of the confirm and param dialogs.
           cancelText: schema.cancelText,
+          // The notices the confirm and param dialogs draw above their description.
+          notices: schema.notices,
           target: schema.target,
           // Static "open in new tab" switch for url actions — forward so the
           // runner's executeUrl honors it (dropped, the toggle is silently lost).

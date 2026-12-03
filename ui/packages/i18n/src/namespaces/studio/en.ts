@@ -834,6 +834,14 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.appNav.orderHint': 'Entries with a lower number come first in the menu; an entry without one counts as 0.',
   'engine.inspector.appNav.visibleHint': 'Shows this entry only to people for whom the condition is true. Leave it empty to show it to everyone.',
   'engine.inspector.appNav.visibleNotSaved': 'Not saved yet: the entry keeps its previous condition until this one has no errors.',
+  // objectstack#39147 — the nav editor's search keywords field (the entry's
+  // `keywords`); the spec's own message explains a refused list.
+  'engine.inspector.appNav.keywords': 'Search keywords',
+  'engine.inspector.appNav.keywordsHint': 'Other words people may type in search to find this entry, such as its old name after a rename.',
+  'engine.inspector.appNav.keywordsAdd': 'Add keyword',
+  'engine.inspector.appNav.keywordsItem': 'Word or phrase',
+  'engine.inspector.appNav.keywordsRemove': 'Remove keyword',
+  'engine.inspector.appNav.keywordsEmpty': 'No keywords',
   // Page block inspector
   'engine.inspector.pageBlock.kind': 'Block',
   'engine.inspector.pageBlock.close': 'Close block',

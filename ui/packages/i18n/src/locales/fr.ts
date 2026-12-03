@@ -1722,6 +1722,7 @@ const fr = {
     claimed: "Cet enregistrement vous appartient désormais.",
     claimTaken: "Quelqu'un d'autre a pris cet enregistrement en premier.",
     claimFailed: "La prise en charge n'a pas été acceptée.",
+    claimUnavailable: "Cet enregistrement n'attend plus d'être pris en charge.",
     cancel: "Annuler",
     cancelEdit: "Abandonner les modifications",
     sectionMoreDetails: "Plus de détails",
@@ -2346,6 +2347,14 @@ const fr = {
       noChatsYet: "Aucune discussion pour l'instant",
       noChatsDescription: "Démarrez une nouvelle conversation pour la voir ici.",
       noMatchingChats: "Aucune discussion correspondante.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "Afficher les discussions de",
+        app: "Cette app",
+        all: "Toutes",
+      },
+      noChatsInApp: "Aucune discussion dans cette app pour l’instant",
+      noChatsInAppDescription: "Passez à « Toutes » pour voir les discussions des autres apps.",
       newConversation: "Nouvelle conversation",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {

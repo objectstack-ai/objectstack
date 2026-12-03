@@ -1722,6 +1722,7 @@ const pt = {
     claimed: "Este registro agora é seu.",
     claimTaken: "Outra pessoa assumiu este registro primeiro.",
     claimFailed: "A solicitação não foi aceita.",
+    claimUnavailable: "Este registro não está mais aguardando para ser assumido.",
     cancel: "Cancelar",
     cancelEdit: "Descartar alterações",
     sectionMoreDetails: "Mais detalhes",
@@ -2345,6 +2346,14 @@ const pt = {
       noChatsYet: "Ainda não há conversas",
       noChatsDescription: "Inicie uma nova conversa para vê-la aqui.",
       noMatchingChats: "Nenhuma conversa correspondente.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "Mostrar conversas de",
+        app: "Este app",
+        all: "Todas",
+      },
+      noChatsInApp: "Ainda não há conversas neste app",
+      noChatsInAppDescription: "Mude para “Todas” para ver as conversas de outros apps.",
       newConversation: "Nova conversa",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {

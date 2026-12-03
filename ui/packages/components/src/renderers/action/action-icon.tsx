@@ -189,6 +189,8 @@ const ActionIconRenderer = forwardRef<
           submitText: schema.submitText,
           // The dismiss-button label of the confirm and param dialogs.
           cancelText: schema.cancelText,
+          // The notices the confirm and param dialogs draw above their description.
+          notices: schema.notices,
           target: schema.target,
           openIn: (schema as any).openIn,
           endpoint: schema.endpoint,

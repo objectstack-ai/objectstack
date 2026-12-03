@@ -1857,6 +1857,7 @@ const ar = {
     claimed: "أصبحت مالك هذا السجل الآن.",
     claimTaken: "استلم شخص آخر هذا السجل قبلك.",
     claimFailed: "لم يُقبل الاستلام.",
+    claimUnavailable: "لم يعد هذا السجل بانتظار الاستلام.",
     cancel: "إلغاء",
     cancelEdit: "تجاهل التغييرات",
     sectionMoreDetails: "مزيد من التفاصيل",
@@ -2534,6 +2535,14 @@ const ar = {
       noChatsYet: "لا توجد محادثات بعد",
       noChatsDescription: "ابدأ محادثة جديدة لتظهر هنا.",
       noMatchingChats: "لا توجد محادثات مطابقة.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "عرض المحادثات من",
+        app: "هذا التطبيق",
+        all: "الكل",
+      },
+      noChatsInApp: "لا توجد محادثات في هذا التطبيق بعد",
+      noChatsInAppDescription: "انتقل إلى «الكل» لرؤية المحادثات من التطبيقات الأخرى.",
       newConversation: "محادثة جديدة",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {

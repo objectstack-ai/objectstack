@@ -1502,6 +1502,7 @@ const zhHant = {
     claimed: '這條記錄現在歸你了。',
     claimTaken: '已有其他人先認領了這條記錄。',
     claimFailed: '認領未被接受。',
+    claimUnavailable: '這條記錄已不在待認領狀態。',
     cancel: '取消',
     cancelEdit: '放棄更改',
     sectionMoreDetails: '更多詳情',
@@ -2632,6 +2633,14 @@ const zhHant = {
       noChatsYet: '暫無對話',
       noChatsDescription: '開始新的對話後會顯示在這裡。',
       noMatchingChats: '沒有匹配的對話。',
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: '顯示哪些對話',
+        app: '當前應用',
+        all: '全部',
+      },
+      noChatsInApp: '當前應用還沒有對話',
+      noChatsInAppDescription: '切換到「全部」可檢視其他應用的對話。',
       newConversation: '新對話',
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {

@@ -41,7 +41,10 @@ Each write gate has a primary **tri-state** form, `checkEdit` (update) and
 - `abstain` — record sharing does not enforce on this row at all: a `public`
   object, an object with no owner field, a bypass-listed platform internal, or an
   object with no resolvable schema. The decision belongs to whatever else guards
-  the row. `checkDelete` abstains on exactly the rows `checkEdit` abstains on.
+  the row. `checkDelete` abstains on the rows `checkEdit` abstains on except
+  one class: on an object that declares `public_read_write` and has an owner
+  field, delete follows the record's owner, so `checkDelete` answers `allow`
+  or `deny` there as it does under `public_read`.
 - `deny` — refused: a sharing-enforced row where the caller has none of the
   bases above, a principal-less context, or a lookup that failed. A failure is
   always `deny`, never `abstain`.

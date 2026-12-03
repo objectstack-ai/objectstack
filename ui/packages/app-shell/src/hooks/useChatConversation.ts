@@ -136,6 +136,14 @@ export interface UseChatConversationOptions {
    * create, so its identity does not matter.
    */
   createMetadata?: Readonly<Record<string, unknown>>;
+  /**
+   * objectstack#35081 — the package id of the app the conversation is started
+   * in, sent as the create's `packageId` (service-ai records it when the
+   * caller can see an app that package ships, and the history list filters
+   * by it). Absent = the create names no app. Read at the moment of the
+   * create, as {@link createMetadata} is.
+   */
+  createPackageId?: string;
 }
 
 export interface UseChatConversationReturn {
@@ -762,12 +770,16 @@ export async function fetchConversation(apiBase: string, id: string): Promise<Se
 async function createConversation(
   apiBase: string,
   metadata?: Readonly<Record<string, unknown>>,
+  packageId?: string,
 ): Promise<ServerConversation> {
+  const body: Record<string, unknown> = {};
+  if (metadata) body.metadata = metadata;
+  if (packageId) body.packageId = packageId;
   const res = await authFetch(`${apiBase}/conversations`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: metadata ? JSON.stringify({ metadata }) : '{}',
+    body: JSON.stringify(body),
   });
   if (!res.ok) throw notSentCreateError(`POST conversation failed: ${res.status}`, res.status);
   return (await res.json()) as ServerConversation;
@@ -801,6 +813,7 @@ export function useChatConversation(
     legacyScope,
     adoptLegacy,
     createMetadata,
+    createPackageId,
   } = options;
   // The host's read of `activeId`, spent by the first resolve that uses it.
   const activeRecordRef = useRef(activeRecord);
@@ -836,14 +849,14 @@ export function useChatConversation(
   // event handler, after commit) acts for the surface the user is looking at.
   // Synced in a LAYOUT effect: those run before every passive effect of the
   // commit, the host's replay effect included.
-  const latestRef = useRef({ userId, scope, apiBase, createMetadata });
+  const latestRef = useRef({ userId, scope, apiBase, createMetadata, createPackageId });
   // Mirror of `conversationId`, written eagerly beside every create/settle so
   // a call landing before the re-render still sees the held id.
   const conversationIdRef = useRef<string | undefined>(conversationId);
   useLayoutEffect(() => {
-    latestRef.current = { userId, scope, apiBase, createMetadata };
+    latestRef.current = { userId, scope, apiBase, createMetadata, createPackageId };
     conversationIdRef.current = conversationId;
-  }, [userId, scope, apiBase, createMetadata, conversationId]);
+  }, [userId, scope, apiBase, createMetadata, createPackageId, conversationId]);
   // The cache key the hook has SETTLED on with no conversation: nothing to
   // resume, so the first send mints the row. `undefined` while a resolve runs
   // or once a conversation is held.
@@ -867,7 +880,7 @@ export function useChatConversation(
       if (mountedRef.current) setCreateError(undefined);
       entry.promise = (async (): Promise<string | undefined> => {
         try {
-          const fresh = await createConversation(base, latestRef.current.createMetadata);
+          const fresh = await createConversation(base, latestRef.current.createMetadata, latestRef.current.createPackageId);
           // The row exists and is the (user, scope)'s, whatever happens next.
           writeCache(key, fresh.id);
           // Adopt only while the hook is still waiting on THIS key. A resolve

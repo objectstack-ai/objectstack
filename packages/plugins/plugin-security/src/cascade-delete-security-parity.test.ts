@@ -56,7 +56,10 @@ const ORG = 'org_ccp';
 const ME = 'usr_ccp_me';
 const OTHER = 'usr_ccp_other';
 
-/** The parent: open to every member, so its own delete is never the refusal. */
+/**
+ * The parent, owned by the caller so its own delete is never the refusal: delete on an owned
+ * `public_read_write` object follows the record's owner (ruling of record 7288570890).
+ */
 const ORDER = 'qa_ccp_order';
 /** A record-shared child, owner-scoped (`private`), reached by two cascading lookups. */
 const LINE = 'qa_ccp_line';
@@ -243,7 +246,7 @@ describe('cascade delete: security parity between id-shaped and predicate-shaped
    * the caller at `edit` (read and update, never delete: ADR-0111 D3).
    */
   const seedOrder = async (prefix: string, refused?: 'unreadable' | 'edit-shared') => {
-    await ql.insert(ORDER, { id: prefix, name: prefix }, SYS);
+    await ql.insert(ORDER, { id: prefix, name: prefix, owner_id: ME }, SYS);
     await ql.insert(LINE, [
       { id: `${prefix}_a`, owner_id: ME, order: prefix },
       { id: `${prefix}_b`, owner_id: refused ? OTHER : ME, order: prefix },
@@ -309,7 +312,7 @@ describe('cascade delete: security parity between id-shaped and predicate-shaped
 
     it('a cascade the caller may complete leaves none of the children its probe found', async () => {
       const prefix = 'f_all';
-      await ql.insert(ORDER, { id: prefix }, SYS);
+      await ql.insert(ORDER, { id: prefix, owner_id: ME }, SYS);
       const lines = Array.from({ length: 12 }, (_, i) => ({ id: `${prefix}_l${String(i).padStart(2, '0')}`, owner_id: ME, order: prefix }));
       await ql.insert(LINE, lines, SYS);
       await ql.insert(NOTE, [{ id: `${prefix}_n1`, order: prefix }, { id: `${prefix}_n2`, order: prefix }], SYS);
@@ -326,7 +329,7 @@ describe('cascade delete: security parity between id-shaped and predicate-shaped
   describe('3. never more rows: the cascade deletes the children it probed and nothing else', () => {
     it('rows of the child objects under another order, or under none, stay', async () => {
       const prefix = 'm1';
-      await ql.insert(ORDER, [{ id: prefix }, { id: `${prefix}_other` }], SYS);
+      await ql.insert(ORDER, [{ id: prefix, owner_id: ME }, { id: `${prefix}_other`, owner_id: ME }], SYS);
       await ql.insert(LINE, [
         { id: `${prefix}_mine`, owner_id: ME, order: prefix },
         { id: `${prefix}_other_line`, owner_id: ME, order: `${prefix}_other` },
@@ -345,7 +348,7 @@ describe('cascade delete: security parity between id-shaped and predicate-shaped
 
     it('a child written after the probe (by a sibling\'s beforeDelete) is not deleted by this cascade', async () => {
       const prefix = 'm2';
-      await ql.insert(ORDER, { id: prefix }, SYS);
+      await ql.insert(ORDER, { id: prefix, owner_id: ME }, SYS);
       await ql.insert(LINE, [{ id: `${prefix}_a`, owner_id: ME, order: prefix }, { id: `${prefix}_b`, owner_id: ME, order: prefix }], SYS);
       spawnFrom = `${prefix}_a`;
 
@@ -363,7 +366,7 @@ describe('cascade delete: security parity between id-shaped and predicate-shaped
   describe('4. each child\'s delete-side work runs once per child', () => {
     it('one audit delete row, every share revoked, and each object-less hook phase once, per child, a child two relations reach included', async () => {
       const prefix = 'h1';
-      await ql.insert(ORDER, { id: prefix }, SYS);
+      await ql.insert(ORDER, { id: prefix, owner_id: ME }, SYS);
       await ql.insert(LINE, [
         { id: `${prefix}_by_order`, owner_id: ME, order: prefix },
         { id: `${prefix}_by_both`, owner_id: ME, order: prefix, alt_order: prefix },

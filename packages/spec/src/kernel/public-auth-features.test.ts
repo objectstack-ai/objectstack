@@ -7,6 +7,7 @@ import {
   PUBLIC_AUTH_FEATURE_NAMES,
   featureGatePredicate,
   lowerRequiresFeature,
+  type PublicAuthFeatureEntry,
 } from './public-auth-features';
 
 // Registry invariants (#2874 P0). The key-set ≡ getPublicConfig().features
@@ -65,6 +66,18 @@ describe('PUBLIC_AUTH_FEATURES registry', () => {
       for (const path of entry.gatedInputs ?? []) {
         expect(path, `${name}: ${path}`).toMatch(PATH);
       }
+    }
+  });
+
+  it('noticePaths follow the <object>.actions.<action>.notices.<name> grammar', () => {
+    const PATH = /^[a-z][a-z0-9_]*\.actions\.[a-z][a-z0-9_]*\.notices\.[a-z][a-z0-9_]*$/;
+    const booked = entries.flatMap(([name, entry]) =>
+      ((entry as PublicAuthFeatureEntry).noticePaths ?? []).map((path) => [name, path] as const));
+    // The invite actions' mail notice is booked today; a walker that finds
+    // none would make the loop below vacuous.
+    expect(booked.length).toBeGreaterThan(0);
+    for (const [name, path] of booked) {
+      expect(path, `${name}: ${path}`).toMatch(PATH);
     }
   });
 

@@ -378,6 +378,8 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
           submitText: action.submitText,
           // The dismiss-button label of the confirm and param dialogs.
           cancelText: action.cancelText,
+          // The notices the confirm and param dialogs draw above their description.
+          notices: action.notices,
           target: action.target,
           openIn: (action as any).openIn,
           endpoint: action.endpoint,

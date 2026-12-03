@@ -110,7 +110,7 @@ import {
 import { ChevronDown, Loader2, Lock } from 'lucide-react';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import { RefusalMessage } from '../components/RefusalMessage.js';
-import type { ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
+import type { ActionDialogNotices, ActionParamDef, ActionResult, ParamCollectionHandler } from '@object-ui/core';
 import {
   evalRowPredicate,
   hasDeclaredPredicate,
@@ -139,6 +139,7 @@ import { getLazyFieldWidget, fileIdOf, buildValidationRules, resolveParamWidgetT
 import { useInitialFieldFocus } from '@object-ui/plugin-form/core';
 import { paramToField, paramDegradesWithoutTarget } from '../utils/paramToField.js';
 import { useActionDialogReturnFocus } from './actionDialogReturnFocus.js';
+import { ActionDialogNoticeList } from './ActionDialogNotices.js';
 import type { DeclaredPreflight, ParamDialogCompanion } from './actionDialogCompanion.js';
 import { UserAssignedWorkPanel } from './UserAssignedWorkPanel.js';
 import { ResultField } from './ActionResultDialog.js';
@@ -194,6 +195,14 @@ export interface ParamDialogState {
    * through their own `required` mark.
    */
   companion?: ParamDialogCompanion;
+  /**
+   * The action's declared `notices` (`ActionSchema.notices`) with the
+   * dispatch's record — the runner's `ParamCollectionHandler` `notices`
+   * argument, their `title` / `body` already resolved by the caller (the
+   * translation bundle's `_actions.<action>.notices.<name>.*` first). Drawn
+   * between the title and the description, each while its condition holds.
+   */
+  notices?: ActionDialogNotices;
 }
 
 /**
@@ -957,6 +966,8 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
       >
         <DialogHeader>
           <DialogTitle>{state.title || t('actionDialog.title')}</DialogTitle>
+          {/* The action's declared notices, above the description (`ActionSchema.notices`). */}
+          <ActionDialogNoticeList notices={state.notices} actionLabel={state.title} />
           {/* `whitespace-pre-line` so a description composed of more than one
               paragraph renders as authored. objectui#5178 puts an admin-override
               warning ahead of the action's declared description here; collapsed

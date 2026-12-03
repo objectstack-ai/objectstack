@@ -15,25 +15,55 @@ import { FilesystemLoader } from './loaders/filesystem-loader.js';
 import { MetadataManager, type MetadataManagerOptions } from './metadata-manager.js';
 
 /**
+ * Options for {@link NodeMetadataManager}.
+ */
+export interface NodeMetadataManagerOptions extends MetadataManagerOptions {
+  /**
+   * Whether the manager reads metadata files under `rootDir` at all. Default
+   * `true`. `false` registers no filesystem loader and watches no files, even
+   * with `watch: true`: a composition whose metadata comes from a compiled
+   * artifact sets it.
+   */
+  filesystemLoader?: boolean;
+}
+
+/**
  * Node metadata manager class
  */
 export class NodeMetadataManager extends MetadataManager {
   private watcher?: FSWatcher;
+  /** Whether this manager reads metadata files under its root at all. */
+  private readonly readsFiles: boolean;
 
-  constructor(config: MetadataManagerOptions) {
+  constructor(config: NodeMetadataManagerOptions) {
     super(config);
+    this.readsFiles = config.filesystemLoader !== false;
 
     // Initialize Default Filesystem Loader if no loaders provided
     // This logic replaces the removed logic from base class
-    if (!config.loaders || config.loaders.length === 0) {
+    if ((!config.loaders || config.loaders.length === 0) && config.filesystemLoader !== false) {
       const rootDir = config.rootDir || process.cwd();
-      this.registerLoader(new FilesystemLoader(rootDir, this.serializers, this.logger));
+      this.registerLoader(new FilesystemLoader(rootDir, this.serializers, this.logger, {
+        admitsType: (type) => this.admitsFilesystemType(type),
+      }));
     }
 
-    // Start watching if enabled
-    if (config.watch) {
+    // Start watching if enabled. A manager that reads no metadata files
+    // watches none: a file under its root is not metadata to it.
+    if (config.watch && this.readsFiles) {
       this.startWatching();
     }
+  }
+
+  /**
+   * Whether a directory under the root may be read as metadata of `type`:
+   * only when `type` is, exactly, a metadata type this manager knows — a
+   * declared type of its type registry, or a type it holds items of. A manager
+   * with no type registry set declares nothing, so it admits every type.
+   */
+  private async admitsFilesystemType(type: string): Promise<boolean> {
+    if (this.typeRegistry.length === 0) return true;
+    return (await this.getRegisteredTypes()).includes(type);
   }
 
   /**
@@ -89,6 +119,7 @@ export class NodeMetadataManager extends MetadataManager {
     eventType: 'added' | 'changed' | 'deleted',
     filePath: string
   ): Promise<void> {
+    if (!this.readsFiles) return;
     const rootDir = this.config.rootDir || process.cwd();
     const relativePath = path.relative(rootDir, filePath);
     const parts = relativePath.split(path.sep);

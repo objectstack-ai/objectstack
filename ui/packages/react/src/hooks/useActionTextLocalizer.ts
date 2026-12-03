@@ -164,8 +164,37 @@ function resolveCopy(
   return answer === undefined || answer === source ? copy : { ...copy, source: answer };
 }
 
+/**
+ * An action's `notices` map with each notice's `title` / `body` resolved: the
+ * bundle entry at the notice's name first (`resolve`), then the authored
+ * `I18nLabel` collapsed to `language`. A text that resolves to nothing is
+ * dropped from its notice, never left as a locale map; the notice's other keys
+ * (`severity`, `visible`) pass through untouched. Shared by the dispatching
+ * surface (this hook, for the confirm dialog) and the console's param-dialog
+ * handler.
+ */
+export function localizeActionNotices(
+  notices: Record<string, unknown>,
+  resolve: (notice: string, attr: 'title' | 'body', fallback: string | undefined) => string | undefined,
+  language: string,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, declared] of Object.entries(notices)) {
+    if (!isConfigBag(declared)) continue;
+    const notice: Record<string, unknown> = { ...declared };
+    for (const attr of ['title', 'body'] as const) {
+      if (declared[attr] === undefined) continue;
+      const text = resolve(name, attr, pickLocalized(declared[attr] as never, language) || undefined);
+      if (text) notice[attr] = text;
+      else delete notice[attr];
+    }
+    out[name] = notice;
+  }
+  return out;
+}
+
 export function useActionTextLocalizer(): ActionTextLocalizer {
-  const { actionLabel, actionConfirm, actionSuccess, actionOutcome, actionDisabledReason, actionCancelText } = useObjectLabel();
+  const { actionLabel, actionConfirm, actionSuccess, actionOutcome, actionDisabledReason, actionCancelText, actionNoticeText } = useObjectLabel();
   const { language } = useObjectTranslation();
 
   return useMemo<ActionTextLocalizer>(() => {
@@ -260,7 +289,20 @@ export function useActionTextLocalizer(): ActionTextLocalizer {
         }
         out.outcomeMessages = outcomeMessages;
       }
+      // The dialog's declared notices (`ActionSchema.notices`): each notice's
+      // `title` / `body` reads the bundle at its notice name first, then the
+      // authored `I18nLabel` collapsed to the active language. The confirm
+      // dialog draws them as the runner hands them on, so they are resolved
+      // here, where `confirmText` is.
+      const authoredNotices: unknown = action.notices;
+      if (isConfigBag(authoredNotices)) {
+        out.notices = localizeActionNotices(
+          authoredNotices,
+          (notice, attr, fallback) => actionNoticeText(keyObject, name, notice, attr, fallback),
+          language,
+        );
+      }
       return out as T;
     }) as ActionTextLocalizer;
-  }, [actionLabel, actionConfirm, actionSuccess, actionOutcome, actionDisabledReason, actionCancelText, language]);
+  }, [actionLabel, actionConfirm, actionSuccess, actionOutcome, actionDisabledReason, actionCancelText, actionNoticeText, language]);
 }

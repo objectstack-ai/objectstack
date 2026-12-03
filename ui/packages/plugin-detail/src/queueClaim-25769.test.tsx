@@ -170,8 +170,54 @@ describe('claimQueuedRecord — one write, the server’s answer reported as giv
   });
 
   it('carries any other refusal through as refused, with its error', async () => {
-    const denied = Object.assign(new Error('Forbidden'), { status: 403 });
+    const invalid = Object.assign(new Error('Validation failed'), { httpStatus: 400, code: 'VALIDATION_FAILED' });
+    const writer = { update: vi.fn(async () => { throw invalid; }) };
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_me')).resolves.toEqual({ outcome: 'refused', error: invalid });
+  });
+});
+
+/**
+ * objectstack#39065, ruling B: a claim whose server check runs after another
+ * member's claim committed is answered as any request is at that moment:
+ * `404 RECORD_NOT_FOUND` when the record left the caller's sight, `403
+ * PERMISSION_DENIED` when the caller can still read it. Straight after a claim
+ * either answer means one thing to the user: the record is no longer waiting
+ * to be claimed. The client does not tell a lost race from a deleted record;
+ * it reports `unavailable`, and the page reloads the record.
+ */
+describe('claimQueuedRecord — a 404 or 403 straight after a claim is "no longer waiting" (objectstack#39065)', () => {
+  const refusedWith = (status: number, code: string, message: string) =>
+    Object.assign(new Error(message), { httpStatus: status, code });
+
+  it('reports 404 RECORD_NOT_FOUND as unavailable, with its error', async () => {
+    const gone = refusedWith(404, 'RECORD_NOT_FOUND', 'This record does not exist, or you do not have access to it.');
+    const writer = { update: vi.fn(async () => { throw gone; }) };
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_me')).resolves.toEqual({ outcome: 'unavailable', error: gone });
+  });
+
+  it('reports 403 PERMISSION_DENIED as unavailable, with its error', async () => {
+    const denied = refusedWith(403, 'PERMISSION_DENIED', 'You do not have permission to change this record.');
     const writer = { update: vi.fn(async () => { throw denied; }) };
-    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_me')).resolves.toEqual({ outcome: 'refused', error: denied });
+    await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_me')).resolves.toEqual({ outcome: 'unavailable', error: denied });
+  });
+
+  it('reads the status a raw fetch caller carries too (status, statusCode)', async () => {
+    for (const refusal of [
+      Object.assign(new Error('Forbidden'), { status: 403 }),
+      Object.assign(new Error('Not Found'), { statusCode: 404 }),
+    ]) {
+      const writer = { update: vi.fn(async () => { throw refusal; }) };
+      await expect(claimQueuedRecord(writer, 'ticket', 'r1', 'u_me')).resolves.toEqual({ outcome: 'unavailable', error: refusal });
+    }
+  });
+
+  it('keeps a 409 CONCURRENT_UPDATE as taken and a 401 as refused', async () => {
+    const lost = Object.assign(new Error('taken'), { httpStatus: 409, code: 'CONCURRENT_UPDATE' });
+    const unauthenticated = refusedWith(401, 'UNAUTHENTICATED', 'Sign in again.');
+    const outcomes: unknown[] = [];
+    for (const err of [lost, unauthenticated]) {
+      outcomes.push(await claimQueuedRecord({ update: vi.fn(async () => { throw err; }) }, 'ticket', 'r1', 'u_me'));
+    }
+    expect(outcomes).toEqual([{ outcome: 'taken' }, { outcome: 'refused', error: unauthenticated }]);
   });
 });

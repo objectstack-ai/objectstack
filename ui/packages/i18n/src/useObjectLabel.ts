@@ -789,6 +789,28 @@ export function useObjectLabel() {
     },
 
     /**
+     * Resolve the translated `title` or `body` of one of an action's declared
+     * `notices` (`@objectstack/spec` `ActionSchema.notices`), keyed by the
+     * snake_case notice name.
+     * Convention: `{ns}.objects.{objectName}._actions.{actionName}.notices.{notice}.{title|body}`;
+     * with no key object, `{ns}.globalActions.{actionName}.notices.{notice}.*`
+     * — the addresses the spec's translation bundle declares. Falls back to
+     * the metadata's literal string; undefined when nothing resolves.
+     */
+    actionNoticeText: (
+      objectName: string | undefined,
+      actionName: string | undefined,
+      notice: string,
+      attr: 'title' | 'body',
+      fallback?: string,
+    ) => {
+      const fb = fallback ?? '';
+      if (!actionName) return fb || undefined;
+      const resolved = resolve(actionSuffixes(objectName, actionName, `notices.${notice}.${attr}`), fb);
+      return resolved || undefined;
+    },
+
+    /**
      * Resolve the translated reason a greyed action gives — its declared
      * `disabledReason` (objectstack#26619), shown while its `disabled`
      * predicate is TRUE. Convention:
