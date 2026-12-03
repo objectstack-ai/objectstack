@@ -28,7 +28,10 @@
  * Ablation: dropping the `packagelessCreateRefusal` call from
  * `saveMetaItemUnaudited` (`protocol-save.ts`) turns every "refused" case RED
  * (the save answers 200 and a loose row is stored) and leaves every control
- * GREEN.
+ * GREEN. Each named exemption has its own: dropping the intent check turns W3
+ * RED (the overlay is refused as a create), dropping the `external-import`
+ * line turns W4 RED, and dropping the provenance line turns W5's "saved loose
+ * with it" cases RED.
  */
 
 // Pays the lint root's first load at collection, never inside a clocked case.
@@ -130,7 +133,7 @@ async function boot() {
         }, { context: { isSystem: true } } as any);
     };
 
-    return { protocol, put, rows, seedLooseRow };
+    return { engine, protocol, put, rows, seedLooseRow };
 }
 
 describe('[#38174] PUT /meta/:type/:name naming no package, of a new name, is refused', () => {
@@ -200,13 +203,16 @@ describe('[#38174] controls — what the close does not reach', () => {
         expect((await rows('view', 'drafted_grid')).map((r) => r.package_id)).toEqual([PKG]);
     });
 
-    it('W3, the kernel-item overlay: a package-less save of an item a code package ships is an overlay (intent `override-artifact`), never judged a create', async () => {
-        const { protocol } = await boot();
-        // `task` ships in BASE_PKG's code and no sys_metadata row carries it,
-        // so with the intent check gone this save would read as a create.
-        const answer = await protocol.saveMetaItem({ type: 'object', name: 'task', item: { ...TASK, label: 'Task (customized)' } })
-            .then(() => ({ code: 'SAVED' }), (error: { code?: string }) => ({ code: error?.code }));
-        expect(answer.code, JSON.stringify(answer)).not.toBe('WRITABLE_PACKAGE_REQUIRED');
+    it('W3, the kernel-item overlay: a package-less save of a view a code package ships is an overlay (intent `override-artifact`), never judged a create', async () => {
+        const { engine, protocol, rows } = await boot();
+        // The view ships in BASE_PKG's code (the registry), and no stored row
+        // carries it: the overlay is the only thing that makes this not a create.
+        const shipped = viewBody('shipped_grid', 'Shipped');
+        (engine.registry as any).registerItem('view', clone(shipped), 'name', BASE_PKG);
+        const result = await protocol.saveMetaItem({ type: 'view', name: 'shipped_grid', item: { ...shipped, label: 'Customized' } });
+        expect(result.success).toBe(true);
+        expect(result.message).toMatch(/customization overlay/);
+        expect((await rows('view', 'shipped_grid')).map((r) => r.package_id)).toEqual([null]);
     });
 
     it('W4, the external-datasource import: the server-stated `writeFace: \'external-import\'` lands loose', async () => {

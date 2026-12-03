@@ -12,7 +12,7 @@ feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v
 
 Clause-②: no (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: none — no skill teaches a package-less create, `POST /api/v1/automation` or `client.automation.create`; `skills/objectstack-platform/references/operations.md` lists `os meta register` as "create/update" and names no flag, which stays true (a create now names `--package`, and the refusal says so)
+Skills-docs: follow-up owed — content/docs/permissions/permission-sets.mdx (the console's permission-set clone with no package; skills/** teach no package-less create, `POST /api/v1/automation` or `client.automation.create`)
 
 <!-- adr-0087: registered packageless-create-refused -->
 
