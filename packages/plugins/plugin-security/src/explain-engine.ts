@@ -48,7 +48,7 @@ import type {
   ControlledByParentWriteUnresolvedReason,
 } from '@objectstack/spec/contracts';
 import type { FieldMaskingRule } from '@objectstack/spec/data';
-import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead } from '@objectstack/spec/data';
+import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type {
   AuthzPosture,
@@ -1361,7 +1361,9 @@ function describeOwdFor(schema: any, rlsOp: string, sharingDecidesDelete: boolea
   const owd = describeOwd(schema);
   if (!sharingDecidesDelete) return owd;
   const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
-  const owned = Boolean(schema?.fields && 'owner_id' in schema.fields);
+  // A federated object whose `owner_id` is only the injected anchor carries no
+  // owner column: plugin-sharing leaves its delete to the floor, so does this.
+  const owned = Boolean(schema?.fields && 'owner_id' in schema.fields) && !isOwnerAnchorUnprovable(schema);
   if (rlsOp !== 'delete' || declared !== 'public_read_write' || !owned) return owd;
   return { model: 'public_read_write (delete follows the record owner)', declared: true, effect: 'read' };
 }

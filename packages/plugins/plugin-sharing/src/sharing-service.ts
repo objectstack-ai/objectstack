@@ -348,11 +348,14 @@ function owdForPrincipal(
  * platform table (effective `public`) and a `controlled_by_parent` detail
  * (effective `public`, written through its master, ADR-0055) keep today's
  * answer, and so does every object with no owner column, whose only row-level
- * delete gate stays the platform floor.
+ * delete gate stays the platform floor. A federated object whose `owner_id` is
+ * only the platform's injected anchor ({@link hasPhantomOwnerAnchor}: no
+ * storage, no `columnMap` entry) carries no owner column either: no row of it
+ * has a provable owner, so it keeps today's answer too.
  */
 export function ownershipDecidesDeleteOnOpenWrites(schema: any): boolean {
   const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
-  return declared === 'public_read_write' && hasOwnerField(schema);
+  return declared === 'public_read_write' && hasOwnerField(schema) && !hasPhantomOwnerAnchor(schema);
 }
 
 /**
@@ -1625,7 +1628,10 @@ export class SharingService implements ISharingService {
    * DEPTH) or the `modifyAllRecords` super-user bypass — and NOTHING ELSE. An
    * `edit` (or legacy `full`) share opens update but not delete: sharing widens
    * rows, never verbs. Always `true` for system context, public objects, and
-   * objects without an owner field, matching {@link canEdit}.
+   * objects without an owner field, as {@link canEdit} is, except on an object
+   * that declares `public_read_write` and carries an owner column, where delete
+   * follows the record's owner ({@link ownershipDecidesDeleteOnOpenWrites},
+   * ruling of record 7288570890) while {@link canEdit} stays open.
    *
    * [#6428] The two-state PROJECTION of {@link checkDelete}, on the same rule
    * as {@link canEdit}: `true` for everything that is not a `deny`.

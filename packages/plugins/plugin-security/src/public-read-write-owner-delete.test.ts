@@ -49,7 +49,9 @@ const MANAGER = 'usr_prwd_manager';
 const MODIFY_ALL = 'usr_prwd_modify_all';
 /** An external principal (`org_external`). */
 const EXTERNAL = 'usr_prwd_external';
-const USERS = [OWNER, CREATOR, STRANGER, MANAGER, MODIFY_ALL, EXTERNAL];
+/** An organization admin on a wall-less posture: `organization_admin_no_bypass`, no Modify All. */
+const ORG_ADMIN = 'usr_prwd_org_admin';
+const USERS = [OWNER, CREATOR, STRANGER, MANAGER, MODIFY_ALL, EXTERNAL, ORG_ADMIN];
 
 /** `public_read_write`, owner column: the object the ruling governs. */
 const DEAL = 'qa_prwd_deal';
@@ -57,12 +59,15 @@ const DEAL = 'qa_prwd_deal';
 const SECRET = 'qa_prwd_secret';
 /** `public_read_write` with NO owner column: unchanged, the creator floor stays its only delete gate. */
 const MEMO = 'qa_prwd_memo';
+/** `public_read_write`, owner column, a cascade child of {@link SECRET}: the cascade leg of the ruling. */
+const LINE = 'qa_prwd_line';
 
 const CRUD = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } as const;
 const objectsWith = (extra: Record<string, unknown> = {}) => ({
   [DEAL]: { ...CRUD, ...extra },
   [SECRET]: { ...CRUD, ...extra },
   [MEMO]: { ...CRUD, ...extra },
+  [LINE]: { ...CRUD, ...extra },
 });
 /** Ordinary CRUD: every refusal below is row-level, never the object bit. */
 const REP = PermissionSetSchema.parse({ name: 'qa_prwd_rep', objects: objectsWith() });
@@ -73,6 +78,11 @@ const REP = PermissionSetSchema.parse({ name: 'qa_prwd_rep', objects: objectsWit
 const LEAD = PermissionSetSchema.parse({
   name: 'qa_prwd_lead',
   objects: objectsWith({ readScope: 'own_and_reports', writeScope: 'own_and_reports' }),
+});
+/** Ordinary CRUD plus the recycle bin's removal bit on the deal: the permanent delete's object gate. */
+const BIN = PermissionSetSchema.parse({
+  name: 'qa_prwd_bin',
+  objects: { ...objectsWith(), [DEAL]: { ...CRUD, manageRecycleBin: true } },
 });
 /** Modify All Data on the probed objects. */
 const ADMIN = PermissionSetSchema.parse({ name: 'qa_prwd_admin', objects: objectsWith({ viewAllRecords: true, modifyAllRecords: true }) });
@@ -98,6 +108,10 @@ const REFUSED = (object: string) => ({ kind: 'refused', status: object === SECRE
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 const SYS = { context: SYSTEM } as never;
 const member = (userId: string, set: string) => ({ userId, tenantId: ORG, positions: ['org_member'], permissions: [set] });
+/** [Ruling of record 7363759845] A member whose membership role is a custom string: the creator floor never binds it. */
+const customRole = (userId: string, set: string) => ({ userId, tenantId: ORG, positions: ['qa_custom_role'], permissions: [set] });
+/** [ADR-0105 D4] An org admin on a wall-less posture holds the no-bypass admin set, never `org_member`. */
+const orgAdmin = (userId: string) => ({ userId, tenantId: ORG, positions: ['org_admin'], permissions: ['organization_admin_no_bypass'] });
 const external = (userId: string, set: string) => ({
   userId, tenantId: ORG, positions: ['org_external'], audience: 'external', permissions: [set],
 });
@@ -154,6 +168,12 @@ function fixturePlugin(): Plugin {
           { name: DEAL, label: 'Deal', sharingModel: 'public_read_write', fields: fields() },
           { name: SECRET, label: 'Secret', sharingModel: 'private', fields: fields() },
           {
+            name: LINE,
+            label: 'Line',
+            sharingModel: 'public_read_write',
+            fields: { ...fields(), account: { type: 'lookup', reference: SECRET, deleteBehavior: 'cascade', label: 'Account' } },
+          },
+          {
             name: MEMO,
             label: 'Memo',
             sharingModel: 'public_read_write',
@@ -186,7 +206,7 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(fixturePlugin());
     await kernel.use(new SecurityPlugin({
-      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, ADMIN, PORTAL],
+      defaultPermissionSets: [...defaultPermissionSets, REP, LEAD, ADMIN, PORTAL, BIN],
       fallbackPermissionSet: 'member_default',
     }));
     await kernel.use(new SharingServicePlugin({ registerShareLinkRoutes: false }));
@@ -198,7 +218,7 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
     for (const userId of USERS) {
       await ql.insert('sys_user', { id: userId, name: userId, email: `${userId}@acme.test`, email_verified: true }, SYS);
       await ql.insert('sys_member', {
-        user_id: userId, organization_id: ORG, role: userId === EXTERNAL ? 'external' : 'member',
+        user_id: userId, organization_id: ORG, role: userId === EXTERNAL ? 'external' : userId === ORG_ADMIN ? 'admin' : 'member',
       }, SYS);
     }
   }, 120_000);
@@ -341,6 +361,76 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
     }
   });
 
+  describe('principals the creator floor never binds follow the owner too (ruling of record 7363759845)', () => {
+    for (const object of [DEAL, SECRET]) {
+      it(`${object}: a custom-role member deletes the row it owns and is refused another user's`, async () => {
+        const own = await seed(object, STRANGER, OWNER);
+        expect(await deleteById(object, own, customRole(STRANGER, REP.name))).toEqual({ kind: 'landed' });
+        const others = await seed(object, OWNER, STRANGER);
+        expect(await explainDelete(object, others, customRole(STRANGER, REP.name)), 'explain agrees').toBe(false);
+        expect(await deleteById(object, others, customRole(STRANGER, REP.name))).toMatchObject(REFUSED(object));
+        expect(await exists(object, others)).toBe(true);
+      });
+    }
+
+    it('control: on the object with no owner column the custom-role member is still unbound and deletes any row', async () => {
+      const memo = await seed(MEMO, null, CREATOR);
+      expect(await deleteById(MEMO, memo, customRole(STRANGER, REP.name))).toEqual({ kind: 'landed' });
+    });
+  });
+
+  describe('an org admin on a wall-less posture follows the owner, as on private', () => {
+    for (const object of [DEAL, SECRET]) {
+      it(`${object}: the no-bypass org admin deletes its own row and is refused a colleague's, and explain agrees`, async () => {
+        const own = await seed(object, ORG_ADMIN, CREATOR);
+        expect(await explainDelete(object, own, orgAdmin(ORG_ADMIN))).toBe(true);
+        expect(await deleteById(object, own, orgAdmin(ORG_ADMIN))).toEqual({ kind: 'landed' });
+        const colleagues = await seed(object, OWNER, ORG_ADMIN);
+        expect(await explainDelete(object, colleagues, orgAdmin(ORG_ADMIN))).toBe(false);
+        expect(await deleteById(object, colleagues, orgAdmin(ORG_ADMIN))).toMatchObject(REFUSED(object));
+        expect(await exists(object, colleagues)).toBe(true);
+      });
+    }
+  });
+
+  describe('a cascade into an owned public_read_write child follows the child\'s owner', () => {
+    const seedLine = async (account: string, owner: string, creator: string) => {
+      const id = `prwd_${++seq}`;
+      await ql.insert(LINE, { id, name: id, stage: 'open', owner_id: owner, created_by: creator, account }, SYS);
+      return id;
+    };
+
+    it('the parent\'s owner deleting it is refused whole when a child is another user\'s, even one it created', async () => {
+      const account = await seed(SECRET, OWNER, OWNER);
+      const line = await seedLine(account, STRANGER, OWNER);
+      const out = await deleteById(SECRET, account, member(OWNER, REP.name));
+      expect(out.kind, JSON.stringify(out)).toBe('refused');
+      expect(await exists(SECRET, account), 'the parent stays').toBe(true);
+      expect(await exists(LINE, line), 'the child stays').toBe(true);
+    });
+
+    it('control: with every child its own, the cascade removes parent and children', async () => {
+      const account = await seed(SECRET, OWNER, OWNER);
+      const line = await seedLine(account, OWNER, CREATOR);
+      expect(await deleteById(SECRET, account, member(OWNER, REP.name))).toEqual({ kind: 'landed' });
+      expect(await exists(SECRET, account)).toBe(false);
+      expect(await exists(LINE, line)).toBe(false);
+    });
+  });
+
+  describe('the permanent delete (the recycle bin\'s by-id purge) follows the owner', () => {
+    const purge = (id: string, context: unknown) =>
+      outcomeOf(ql.delete(DEAL, { where: { id }, permanent: true, context } as never));
+
+    it('the owner with the bin\'s removal bit purges its row; the creator who no longer owns it is refused', async () => {
+      const id = await seed(DEAL, OWNER, CREATOR);
+      expect(await purge(id, member(CREATOR, BIN.name))).toMatchObject({ kind: 'refused', status: 403 });
+      expect(await exists(DEAL, id)).toBe(true);
+      expect(await purge(id, member(OWNER, BIN.name))).toEqual({ kind: 'landed' });
+      expect(await exists(DEAL, id)).toBe(false);
+    });
+  });
+
   describe('externals follow the same rule (ruling of record 6355206139)', () => {
     it('with no grant speaking for the deal, the owner_only floor stands: the external owner deletes, its former creator does not', async () => {
       const owned = await seed(DEAL, EXTERNAL, CREATOR);
@@ -357,6 +447,14 @@ describe('[ruling 7288570890 C] delete on an owned public_read_write object foll
       const created = await seed(DEAL, OWNER, EXTERNAL);
       expect(await deleteById(DEAL, created, external(EXTERNAL, PORTAL.name))).toMatchObject({ kind: 'refused', status: 403 });
       expect(await exists(DEAL, created)).toBe(true);
+    });
+
+    it('the external owner of a row outside its grant\'s predicate is refused, and explain agrees', async () => {
+      const closed = await seed(DEAL, EXTERNAL, CREATOR, 'closed');
+      expect(await explainDelete(DEAL, closed, external(EXTERNAL, PORTAL.name))).toBe(false);
+      const out = await deleteById(DEAL, closed, external(EXTERNAL, PORTAL.name));
+      expect(out.kind, JSON.stringify(out)).toBe('refused');
+      expect(await exists(DEAL, closed)).toBe(true);
     });
   });
 });

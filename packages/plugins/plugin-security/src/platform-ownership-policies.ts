@@ -272,7 +272,8 @@ export function owdDeclaresOpenRowWrites(schema: unknown): boolean {
  * column the record's owner, someone above the owner by depth and a Modify All
  * holder delete, because record sharing answers that delete by ownership and
  * its `allow` replaces the surviving floor (ruling of record 7288570890); the
- * floor decides it only on an object with no owner column.
+ * floor still decides it on such an object with no owner column, and for a
+ * write made on another user's behalf.
  *
  * This is the OWD vocabulary's own boundary, not a conservative guess:
  * `public_read_write` is defined as "everyone can see and edit", and the legacy

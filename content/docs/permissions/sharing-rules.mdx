@@ -59,8 +59,9 @@ Two things the bits do **not** override, regardless of the OWD:
   platform baseline `member_default` ships creator-only `update`/`delete`
   policies (`created_by == current_user.id`, applicability domain
   `org_member`). Under `public_read_write` the update policy does not apply
-  (that OWD opens row updates) and the delete policy does; under every other
-  OWD both apply, and record sharing can replace them row by row, as below.
+  (that OWD opens row updates) and the delete policy does, which record
+  sharing replaces row by row on an object with an owner column; under every
+  other OWD both apply, and record sharing can replace them row by row, as below.
   A `controlled_by_parent` detail's write is judged by its master gate
   instead, by id and by predicate alike: a caller who may edit the master (or
   read it, where the detail declares `writeRequiresMasterRead`) updates and
@@ -101,7 +102,13 @@ Two things the bits do **not** override, regardless of the OWD:
   open to everyone who may edit. On an object with no `owner_id` it abstains
   on both, so both floors stay. An app-authored policy is never replaced.
   Org admins (`org_admin` / `org_owner`) are outside the `org_member`
-  applicability domain and are not narrowed by the baseline.
+  applicability domain and are not narrowed by the baseline. Record sharing
+  still answers them: where their admin set carries no `modifyAllRecords`
+  (`organization_admin_no_bypass`, granted on a deployment with no wall
+  between organizations), they delete only the rows they own or manage of an
+  owned `public_read_write` object, exactly as on a `private` one. Grant
+  `modifyAllRecords` on the object, or `admin_full_access`, to let them
+  clean up colleagues' rows.
 - **The Layer 0 tenant wall** (ADR-0095 D1) — always ANDs on top.
 
 None of this is an enterprise/open-core split: both bits are enforced by the

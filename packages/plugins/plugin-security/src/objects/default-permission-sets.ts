@@ -1001,7 +1001,9 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // with an owner field record sharing answers the write by ownership and
       // its `allow` replaces these floors (#5492), on every owned OWD — a
       // `public_read_write` object's delete included (ruling of record
-      // 7288570890); they decide alone only where no owner field exists.
+      // 7288570890); they still decide alone on an object with no owner field
+      // or an undeclared model on a platform table, and for a write made on
+      // another user's behalf.
       // [ADR-0090 P2] Applicability domain made EXPLICIT: with the baseline
       // resolving additively for every authenticated principal (the
       // `everyone` anchor — no more fallback cliff), these members-only
