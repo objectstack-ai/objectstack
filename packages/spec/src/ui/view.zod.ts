@@ -5506,7 +5506,9 @@ const FORM_VIEW_SUBFORMS_RETIRED =
   + 'forms take their child tables from the object, not from a form. Delete the key. To enter child rows '
   + 'with the record, place the child table on the object: a field group whose `relatedList` names the '
   + 'child relationship (`fieldGroups[].relatedList`, a child object name or `object.field`), which every '
-  + 'New and Edit form of the object draws at that group. The React `ObjectForm` block keeps its own '
+  + 'New and Edit form of the object draws at that group. A group places only a body table: a lookup '
+  + 'child\'s FK declares `relatedList: \'primary\'` (a master_detail FK that declares no `relatedList` '
+  + 'needs nothing), or the stack refuses the group. The React `ObjectForm` block keeps its own '
   + '`subforms` prop. '
   + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 

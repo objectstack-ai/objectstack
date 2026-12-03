@@ -78,7 +78,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       relatedLists: {
         label: "علامات تبويب صفحة السجل",
-        helpText: "علامات تبويب صفحة السجل بعد النظرة العامة، بالترتيب. كل إدخال اسم كائن فرعي (مثل task)، أو object.field عندما تكون لذلك الكائن الفرعي أكثر من علاقة بهذا الكائن، أو علامة تبويب مدمجة (sys_attachment وsys_approval_request وsys_activity)، أو إدخال بعنوانه وأعمدته الخاصة يُضبط في إعدادات الكائن في Studio. بمجرد إدراج أي شيء، لا تظهر علامة تبويب لقائمة مرتبطة لا يسمّيها أي إدخال، بما في ذلك قائمة تضيفها حزمة أخرى، إلى أن يسمّيها هذا الكائن؛ ولا تظهر المرفقات إلا عند إدراجها. فارغ: تظهر كل القوائم بالترتيب الافتراضي. يُرفض عند حفظ الكائن أي اسم لا يطابق علاقة تشير إلى هذا الكائن."
+        helpText: "علامات تبويب صفحة السجل بعد النظرة العامة، بالترتيب. كل إدخال اسم كائن فرعي (مثل task)، أو object.field عندما تكون لذلك الكائن الفرعي أكثر من علاقة بهذا الكائن، أو علامة تبويب مدمجة (sys_attachment وsys_approval_request وsys_activity)، أو إدخال بعنوانه وأعمدته الخاصة يُضبط في إعدادات الكائن في App Studio. بمجرد إدراج أي شيء، لا تظهر علامة تبويب لقائمة مرتبطة لا يسمّيها أي إدخال، بما في ذلك قائمة تضيفها حزمة أخرى، إلى أن يسمّيها هذا الكائن؛ ولا تظهر المرفقات إلا عند إدراجها. فارغ: تظهر كل القوائم بالترتيب الافتراضي. يُرفض عند حفظ الكائن أي اسم لا يطابق علاقة تشير إلى هذا الكائن."
       },
       pinOverview: {
         label: "Pin Overview",
@@ -3019,7 +3019,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "المتغيرات",
-        description: "المتغيرات المُعلنة. تُعرض كتلميحات في Studio ويتحقق منها sendTemplate() عندما تكون مطلوبة."
+        description: "المتغيرات المُعلنة. تُعرض كتلميحات في App Studio ويتحقق منها sendTemplate() عندما تكون مطلوبة."
       },
       delivery_overrides: {
         label: "تجاوزات التسليم",
@@ -3385,7 +3385,7 @@ export const arMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "التسمية",
-        helpText: "اسم العرض لواجهة Studio"
+        helpText: "اسم العرض في App Studio"
       },
       description: {
         label: "الوصف",

@@ -184,6 +184,8 @@ const es = {
         refusedListed: "El plano de control pide confirmar los cambios indicados abajo antes de esta actualización. Revísalos y vuelve a confirmar.",
         refusedReading: "El plano de control pide confirmar cambios en campos que ya contienen datos. Leyendo esos cambios…",
         refusedUnreadable: "El plano de control pide confirmar cambios en campos que ya contienen datos, pero esos cambios no se pudieron leer aquí, así que esta actualización no se puede confirmar desde este diálogo.",
+        refusedListedLocal: "Este runtime pide confirmar los cambios indicados abajo antes de esta instalación. Revísalos y vuelve a confirmar.",
+        refusedUnreadableLocal: "Este runtime pide confirmar cambios en campos que ya contienen datos, pero su respuesta no los enumera, así que esta instalación no se puede confirmar desde la consola.",
         undescribed: "Un cambio que el plano de control no describió.",
       },
       targetNamespace: {

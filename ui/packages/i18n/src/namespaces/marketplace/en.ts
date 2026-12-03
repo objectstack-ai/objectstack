@@ -151,6 +151,8 @@ const en = {
           refusedListed: 'The control plane asks you to confirm the changes listed below before this update. Review them, then confirm again.',
           refusedReading: 'The control plane asks you to confirm changes to fields that already hold data. Reading those changes…',
           refusedUnreadable: 'The control plane asks you to confirm changes to fields that already hold data, but those changes could not be read here, so this update cannot be confirmed from this dialog.',
+          refusedListedLocal: 'This runtime asks you to confirm the changes listed below before this install. Review them, then confirm again.',
+          refusedUnreadableLocal: 'This runtime asks you to confirm changes to fields that already hold data, but its answer did not list them, so this install cannot be confirmed from the console.',
           undescribed: 'A change the control plane did not describe.',
         },
         targetNamespace: {

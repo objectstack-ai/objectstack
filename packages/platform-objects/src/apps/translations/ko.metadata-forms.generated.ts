@@ -78,7 +78,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       relatedLists: {
         label: "레코드 페이지 탭",
-        helpText: "개요 뒤에 표시되는 레코드 페이지 탭을 순서대로 나열합니다. 각 항목은 하위 객체 이름(예: task), 그 하위 객체가 이 객체와 관계가 둘 이상이면 object.field, 기본 제공 탭(sys_attachment, sys_approval_request, sys_activity), 또는 Studio의 객체 설정에서 자체 제목과 열을 지정한 항목입니다. 하나라도 나열하면 어떤 항목에도 없는 관련 목록은 탭이 표시되지 않으며(다른 패키지가 추가한 목록 포함), 이 객체가 그것을 나열할 때까지 표시되지 않습니다. 첨부 파일은 나열된 경우에만 표시됩니다. 비어 있으면 모든 목록이 기본 순서로 표시됩니다. 이 객체를 가리키는 관계와 일치하지 않는 이름은 객체를 저장할 때 거부됩니다."
+        helpText: "개요 뒤에 표시되는 레코드 페이지 탭을 순서대로 나열합니다. 각 항목은 하위 객체 이름(예: task), 그 하위 객체가 이 객체와 관계가 둘 이상이면 object.field, 기본 제공 탭(sys_attachment, sys_approval_request, sys_activity), 또는 App Studio의 객체 설정에서 자체 제목과 열을 지정한 항목입니다. 하나라도 나열하면 어떤 항목에도 없는 관련 목록은 탭이 표시되지 않으며(다른 패키지가 추가한 목록 포함), 이 객체가 그것을 나열할 때까지 표시되지 않습니다. 첨부 파일은 나열된 경우에만 표시됩니다. 비어 있으면 모든 목록이 기본 순서로 표시됩니다. 이 객체를 가리키는 관계와 일치하지 않는 이름은 객체를 저장할 때 거부됩니다."
       },
       pinOverview: {
         label: "Pin Overview",
@@ -3019,7 +3019,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       variables: {
         label: "변수",
-        description: "선언된 변수입니다. Studio에서 힌트로 표시되며, 필수인 경우 sendTemplate()이 검증합니다."
+        description: "선언된 변수입니다. App Studio에서 힌트로 표시되며, 필수인 경우 sendTemplate()이 검증합니다."
       },
       delivery_overrides: {
         label: "전송 재정의",
@@ -3385,7 +3385,7 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
       },
       label: {
         label: "레이블",
-        helpText: "Studio UI의 표시 이름"
+        helpText: "App Studio에 표시되는 이름"
       },
       description: {
         label: "설명",

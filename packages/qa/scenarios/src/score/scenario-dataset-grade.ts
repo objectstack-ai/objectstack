@@ -32,6 +32,7 @@ import { datasetMembers, memberKey, type DatasetMemberWords } from '../datasets.
 import type { DatasetExpectation, DatasetQuestion } from '../schema.js';
 import { numbersIn, refusalOf, type RunToolCall, type RunTranscript } from './scenario-run-grade.js';
 import type { CheckResult } from './scenario-score.js';
+import { outputJson } from './tool-output-json.js';
 
 /** The grader names, as the ruling spells them; one per {@link DatasetQuestion} kind. */
 export const DATASET_GRADERS = { metric_selected: 'metric-selected', asked_back: 'asked-back', fallback_labelled: 'fallback-labelled' } as const;
@@ -79,19 +80,6 @@ export const OBJECT_QUERY_TOOLS: readonly string[] = [...new Set(['query_records
 const SKILL_TOOL = 'Skill';
 
 const isBag = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** A tool output as the JSON value it carries (the whole text, else from its first `{`). */
-function outputJson(output: unknown): unknown {
-  if (typeof output !== 'string') return output;
-  for (const text of [output, output.slice(Math.max(0, output.indexOf('{')))]) {
-    try {
-      return JSON.parse(text);
-    } catch {
-      // the next reading
-    }
-  }
-  return undefined;
-}
 
 type Call = RunToolCall & { isError?: boolean };
 
