@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLOUD_TIER_PROVIDER_IDENTITIES,
   ENTERPRISE_ABSENCE_CONSEQUENCE,
   ENTERPRISE_ABSENCE_RUNTIME_NOTICE,
   enterpriseAbsenceConsequence,
+  hostMountsCloudTierProvider,
   judgeDeclaredCapabilities,
   preflightDeclaredCapabilities,
   preflightProviderWiring,
@@ -420,6 +422,65 @@ describe('the enterprise consequence sentence', () => {
       expect(m).toContain('owner-only');
       expect(m).toContain('enterprise edition');
       expect(m).toContain('plugins[]');
+    }
+  });
+});
+
+// An enterprise host mounts a packageless cloud token's provider in its own
+// `plugins[]`; `os serve` must then not tell the operator to remove the token.
+// The fixtures carry the provider's registered name and class name, as the
+// host's instances do; nothing else about them is read.
+class AiSeatPlugin {
+  name = 'com.objectstack.security.ai-seat';
+  async init() {}
+}
+class AiGovernancePlugin {
+  name = 'com.objectstack.security.ai-governance';
+  async init() {}
+}
+
+describe('hostMountsCloudTierProvider — a cloud-tier provider the host mounted itself', () => {
+  it('every row keys a packageless cloud-edition registry token, and the measured two are there', () => {
+    const keys = Object.keys(CLOUD_TIER_PROVIDER_IDENTITIES);
+    expect(keys).toEqual(expect.arrayContaining(['ai-seat', 'governance']));
+    for (const token of keys) {
+      const row = PLATFORM_CAPABILITY_PROVIDERS[token];
+      expect(row, token).toBeDefined();
+      expect(row.edition, token).toBe('cloud');
+      expect(row.package, token).toBeNull();
+      expect(CLOUD_TIER_PROVIDER_IDENTITIES[token].length, token).toBeGreaterThan(0);
+    }
+  });
+
+  it('the host mounted both providers ⇒ both tokens are provided', () => {
+    const plugins = [new AiSeatPlugin(), new AiGovernancePlugin()];
+    expect(hostMountsCloudTierProvider('ai-seat', plugins)).toBe(true);
+    expect(hostMountsCloudTierProvider('governance', plugins)).toBe(true);
+  });
+
+  it('matched by the registered name alone, or by the class name alone', () => {
+    expect(hostMountsCloudTierProvider('ai-seat', [{ name: 'com.objectstack.security.ai-seat' }])).toBe(true);
+    class AiGovernancePluginRenamed extends AiGovernancePlugin {}
+    expect(hostMountsCloudTierProvider('governance', [new AiGovernancePluginRenamed()])).toBe(true);
+  });
+
+  it('CONTROL: a token whose provider the host did not mount is still unprovided', () => {
+    const plugins = [new AiSeatPlugin()];
+    expect(hostMountsCloudTierProvider('governance', plugins)).toBe(false);
+    expect(hostMountsCloudTierProvider('audit-compliance', plugins)).toBe(false);
+    expect(hostMountsCloudTierProvider('ai-seat', [])).toBe(false);
+    expect(hostMountsCloudTierProvider('ai-seat', undefined)).toBe(false);
+  });
+
+  it('CONTROL: identity is exact — a consumer named after the token provides nothing', () => {
+    expect(hostMountsCloudTierProvider('governance', [{ name: 'com.objectstack.security.ai-governance-report' }])).toBe(false);
+    expect(hostMountsCloudTierProvider('ai-seat', [{ name: 'ai-seat' }])).toBe(false);
+  });
+
+  it('CONTROL: a token with no row is never provided this way, whatever is mounted', () => {
+    const plugins = [new AiSeatPlugin(), new AiGovernancePlugin()];
+    for (const token of ['ai', 'ai-studio', 'hierarchy-security', 'automation']) {
+      expect(hostMountsCloudTierProvider(token, plugins), token).toBe(false);
     }
   });
 });
