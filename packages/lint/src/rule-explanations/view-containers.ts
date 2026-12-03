@@ -24,7 +24,7 @@ export const VIEW_CONTAINER_SHAPE_EXPLANATION: RuleExplanation = {
     '`viewItems:` is the machine-assembled channel for non-container view artifacts in a ' +
       'runtime-assembled manifest (a package export, an environment artifact), never an authoring ' +
       'surface: the stack schema types it `never`, and a hand-authored one is reported here for the ' +
-      'doors that do not parse. A standalone view is authored through the metadata door (Studio or ' +
+      'doors that do not parse. A standalone view is authored through the metadata door (App Studio or ' +
       '`PUT /api/v1/meta/view`), not in stack source.',
   ],
 };
