@@ -2,8 +2,7 @@
 
 /**
  * objectstack#34461 — the notes the console adds to a user turn about its
- * attachments (the spreadsheet brief, the "sent as files" line and each
- * not-read line) follow the CONVERSATION's language, like every other piece
+ * attachments (the spreadsheet brief and each not-read line) follow the CONVERSATION's language, like every other piece
  * of outbound text (`outboundAgentText.ts`): Chinese for a Chinese
  * conversation, English for any other. They used to be Chinese always.
  *
@@ -22,6 +21,8 @@
  *    Chinese;
  *  - a turn with files and no words, in a thread held in Chinese, takes the
  *    thread's language;
+ *  - objectstack#39249: a file that WAS sent is no longer named in the note
+ *    (the server names each file part to the model), in either language;
  *  - CONTROL: a turn with no attachment is sent exactly as typed.
  */
 
@@ -229,7 +230,7 @@ describe("AiChatPage — attachment notes follow the conversation's language (ob
     expect(text).toContain('[Attached spreadsheet claims.csv — 1 data rows × 2 columns');
     expect(text).toContain('Headers: merchant | amount');
     expect(text).toContain('Sample 1: Taxi | 42');
-    expect(text).toContain('Files the user attached (1): receipt.png — sent as files with this message.');
+    expect(text).not.toContain('sent as files');
     expect(text).toContain('over the 10 MB cap, were not uploaded, and their content was not read: huge.jpg');
     // Not one Chinese character anywhere in the turn.
     expect(text).not.toMatch(/[\u4e00-\u9fff]/);
@@ -243,7 +244,7 @@ describe("AiChatPage — attachment notes follow the conversation's language (ob
     expect(text).toContain('[附件表格 claims.csv — 1 数据行 × 2 列');
     expect(text).toContain('表头: merchant | amount');
     expect(text).toContain('样例1: Taxi | 42');
-    expect(text).toContain('用户附上了 1 个文件:receipt.png — 已作为文件随本条消息发送。');
+    expect(text).not.toContain('用户附上了');
     expect(text).toContain('超过 10 MB 上限,未上传,内容未读取:huge.jpg');
     expect(text).not.toMatch(/Attached spreadsheet|Files the user attached|not read/);
   });
@@ -252,10 +253,10 @@ describe("AiChatPage — attachment notes follow the conversation's language (ob
     await ready();
     await sendTurn('你好');
     await waitFor(() => expect(state.pane?.isLoading).not.toBe(true), { timeout: 4000 });
-    const text = await sendTurn('', [file('receipt.png', 'image/png')]);
+    const text = await sendTurn('', [file('huge.jpg', 'image/jpeg', 10 * 1024 * 1024 + 1)]);
 
-    expect(text).toContain('用户附上了 1 个文件:receipt.png');
-    expect(text).not.toContain('Files the user attached');
+    expect(text).toContain('超过 10 MB 上限,未上传,内容未读取:huge.jpg');
+    expect(text).not.toContain('over the 10 MB cap');
   });
 
   it('CONTROL: a turn with no attachment is sent exactly as typed', async () => {
