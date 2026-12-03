@@ -261,6 +261,12 @@ export interface ChatDockThreadProps {
   /** Replaces the target in place: a history row or a minted fresh thread. */
   onTargetChange?: (target: ChatDockTarget | undefined) => void;
   /**
+   * objectstack#35081 — a history row started in another app: move the console
+   * to that app, then show the target there (see {@link ChatDockConversation}).
+   * Unused with `children`.
+   */
+  onOpenInApp?: (packageId: string, target: ChatDockTarget) => void;
+  /**
    * ui ADR-0057 Amendment A5 — told the conversation the default body shows,
    * so the host can record it at a close. Unused with `children`.
    */
@@ -320,6 +326,7 @@ export function ChatDockPanel({
   title,
   target,
   onTargetChange,
+  onOpenInApp,
   onShownConversationChange,
   children,
 }: ChatDockPanelProps) {
@@ -407,6 +414,7 @@ export function ChatDockPanel({
               surfaceArtifactLabel={surfaceArtifactLabel}
               target={target}
               onTargetChange={onTargetChange}
+              onOpenInApp={onOpenInApp}
               presentation={full ? 'full' : 'rail'}
               historyOpen={historyOpen}
               onHistoryOpenChange={setHistoryOpen}
@@ -466,6 +474,7 @@ export function ChatDockMobileSheet({
   title,
   target,
   onTargetChange,
+  onOpenInApp,
   onShownConversationChange,
   children,
 }: ChatDockMobileSheetProps) {
@@ -525,6 +534,7 @@ export function ChatDockMobileSheet({
                 surfaceArtifactLabel={surfaceArtifactLabel}
                 target={target}
                 onTargetChange={onTargetChange}
+                onOpenInApp={onOpenInApp}
                 presentation="sheet"
                 historyOpen={historyOpen}
                 onHistoryOpenChange={setHistoryOpen}

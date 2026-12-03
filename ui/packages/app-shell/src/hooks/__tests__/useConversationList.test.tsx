@@ -106,3 +106,54 @@ describe('useConversationList selectBackfillRows (objectstack#37959)', () => {
     expect(result.current.conversations.find((r) => r.id === 'c')?.preview).toBeUndefined();
   });
 });
+
+// objectstack#35081 — the list route records the app a conversation was
+// started in (`packageId` on the row) and lists one app's conversations when
+// asked (`?packageId=`); the hook carries both.
+describe('useConversationList — the app a conversation was started in (objectstack#35081)', () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    fetchMock = vi.fn(async () =>
+      jsonResponse({
+        conversations: [
+          { id: 'in-crm', title: 'Open deals', packageId: 'app.crm', updatedAt: '2025-01-02T00:00:00.000Z' },
+          { id: 'no-app', title: 'At home', updatedAt: '2025-01-01T00:00:00.000Z' },
+          { id: 'blank-app', title: 'Blank', packageId: '', updatedAt: '2024-12-31T00:00:00.000Z' },
+        ],
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("each row carries the app the list route recorded, and a row with none carries no app", async () => {
+    const { result } = renderHook(() => useConversationList({ userId: 'u1', apiBase: API_BASE }));
+    await waitFor(() => expect(result.current.conversations).toHaveLength(3));
+    const byId = Object.fromEntries(result.current.conversations.map((row) => [row.id, row]));
+    expect(byId['in-crm'].packageId).toBe('app.crm');
+    expect(byId['no-app']).not.toHaveProperty('packageId');
+    expect(byId['blank-app']).not.toHaveProperty('packageId');
+  });
+
+  it('asks the list route for one app with `packageId`, and for every conversation without it', async () => {
+    const { rerender } = renderHook(
+      ({ packageId }: { packageId?: string }) => useConversationList({ userId: 'u1', apiBase: API_BASE, packageId }),
+      { initialProps: { packageId: 'app.crm' } as { packageId?: string } },
+    );
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const first = new URL(String(fetchMock.mock.calls[0][0]));
+    expect(first.pathname).toBe('/api/v1/ai/conversations');
+    expect(first.searchParams.get('packageId')).toBe('app.crm');
+    expect(first.searchParams.get('limit')).toBe('50');
+
+    rerender({ packageId: undefined });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const second = new URL(String(fetchMock.mock.calls[1][0]));
+    expect(second.searchParams.has('packageId')).toBe(false);
+    expect(second.searchParams.get('limit')).toBe('50');
+  });
+});
