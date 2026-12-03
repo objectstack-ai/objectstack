@@ -22,8 +22,8 @@ import type { MetadataActivationWriteOptions } from '@objectstack/core';
 import type { ConversionNotice, ConversionTodoNotice } from '@objectstack/spec';
 import { applyConversionsToFlow } from '@objectstack/spec';
 import { FLOW_HOOK_SECRET_KEY, flowCredentialClassLabel, flowCredentialPositions } from './flow-credential-projection.js';
-import type { FlowParsed } from '@objectstack/spec/automation';
-import { API_TRIGGER_SECRET_REF_KEY, FlowSchema, apiTriggerSecretRefOf, validateControlFlow } from '@objectstack/spec/automation';
+import type { AtRestFinding, FlowParsed, ParsePosture } from '@objectstack/spec/automation';
+import { API_TRIGGER_SECRET_REF_KEY, FlowSchema, apiTriggerSecretRefOf, parseWithPosture, validateControlFlow } from '@objectstack/spec/automation';
 import { FlowCredentialUnresolvableError } from './flow-credential-channel.js';
 // The values below (`CONVERSIONS_NOT_REPLAYED_AT_REHYDRATION`,
 // `flowRegistrationTodo` and `graftConditionEnvelopes`) are read only inside
@@ -115,14 +115,53 @@ export function registerConnectorProvider(this: Pick<FlowDefinitionsHost, 'conne
     this.logger.info(`Connector provider registered: ${providerKey}`);
 }
 
+/**
+ * [#39282] {@link canonicalizeFlow}'s options. `posture` is REQUIRED: every
+ * caller states whether it reads a body already at rest (`at-rest`, loaded past
+ * the rules of `AT_REST_TOLERATED_RULES` with findings) or one being written or
+ * tried (`strict`). `includeRetired` is {@link canonicalizeStoredFlow}'s.
+ */
+export interface FlowCanonicalizeOptions {
+    readonly posture: ParsePosture;
+    readonly includeRetired?: boolean;
+}
+
+/**
+ * [#39282] `AutomationEngine.registerFlow`'s options. `posture` is `strict`
+ * when omitted: the public door's callers are write doors and tests handing a
+ * body being authored. The automation plugin's arming steps — a package's flow,
+ * a stored row, a held body put back — pass `at-rest`.
+ */
+export interface FlowRegistrationOptions {
+    readonly posture?: ParsePosture;
+}
+
+/**
+ * {@link canonicalizeStoredFlow}'s options: `includeRetired` as before, and a
+ * `posture` that is `strict` when omitted — the contract face's callers are
+ * write doors, whose bodies are new writes (see the method's docblock).
+ */
+export interface StoredFlowCanonicalizeOptions {
+    readonly includeRetired?: boolean;
+    readonly posture?: ParsePosture;
+}
+
 /** The body of {@link AutomationEngine.canonicalizeStoredFlow}, moved unedited; that method's docblock is its contract. */
-export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonicalizeFlow' | 'registrationCheckRefusals'>, name: string, definition: unknown, options: { includeRetired?: boolean } = {}): {
+export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonicalizeFlow' | 'registrationCheckRefusals'>, name: string, definition: unknown, options: StoredFlowCanonicalizeOptions = {}): {
     parsed: FlowParsed;
     storable: unknown;
     notices: ConversionNotice[];
     todos: ConversionTodoNotice[];
+    findings: readonly AtRestFinding[];
 } {
-    const { parsed, storable, notices, todos: chainTodos } = this.canonicalizeFlow(name, definition, options);
+    // [#39282] `strict` unless the caller says otherwise: the contract face's
+    // callers are write doors (the metadata save door, a package duplication,
+    // an unmanaged import), whose bodies are new writes. The engine's own
+    // "already held?" comparison of a stored body passes `at-rest`.
+    const { parsed, storable, notices, todos: chainTodos, findings } = this.canonicalizeFlow(name, definition, {
+        posture: options.posture ?? 'strict',
+        ...(options.includeRetired !== undefined ? { includeRetired: options.includeRetired } : {}),
+    });
     // The registration checks run when `todos` is first READ, once: the
     // stored pass reads it, and the doors that only want `parsed` or
     // `storable` (the save door, a package duplication, the sync's
@@ -147,6 +186,7 @@ export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonica
         parsed,
         storable,
         notices,
+        findings,
         get todos(): ConversionTodoNotice[] {
             listedTodos ??= listRegistrationRefusals();
             return listedTodos;
@@ -155,11 +195,12 @@ export function canonicalizeStoredFlow(this: Pick<FlowDefinitionsHost, 'canonica
 }
 
 /** The body of {@link AutomationEngine.canonicalizeFlow}, moved unedited; that method's docblock is its contract. */
-export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'detectCycles'>, name: string, definition: unknown, options: { includeRetired?: boolean } = {}): {
+export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'detectCycles'>, name: string, definition: unknown, options: FlowCanonicalizeOptions): {
     parsed: FlowParsed;
     storable: unknown;
     notices: ConversionNotice[];
     todos: ConversionTodoNotice[];
+    findings: readonly AtRestFinding[];
 } {
     // ADR-0087 D2 — the runtime load seam. A stored flow authored against an
     // old shape (a `webhook`/`http_request` callout node, a `delete_record`
@@ -215,7 +256,16 @@ export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'det
     // a second, separately-remembered call to `normalizeControlFlowRegions`
     // right here, and every consumer that took a `FlowParsed` without making
     // it held a half-parsed flow that looked finished.
-    const parsed = FlowSchema.parse(converted);
+    //
+    // [#39282] Under the caller's REQUIRED posture: `at-rest` for a body already
+    // published or stored (the arming of a package's or a stored row's flow, a
+    // resumed run's recorded version), which is loaded past the rules of
+    // `AT_REST_TOLERATED_RULES` with one finding per hit; `strict` for a body
+    // being written or tried (a write door, `dryRun`), refused as `FlowSchema.parse`
+    // refuses it. Either way a refusal throws the parse's own `ZodError`.
+    const verdict = parseWithPosture(FlowSchema, converted, options.posture);
+    if (!verdict.success) throw verdict.error;
+    const parsed = verdict.data;
 
     // DAG cycle detection
     this.detectCycles(parsed);
@@ -230,6 +280,7 @@ export function canonicalizeFlow(this: Pick<FlowDefinitionsHost, 'logger' | 'det
         storable: graftConditionEnvelopes(converted, parsed),
         notices,
         todos,
+        findings: verdict.findings,
     };
 }
 

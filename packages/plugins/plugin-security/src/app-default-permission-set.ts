@@ -188,7 +188,8 @@ export function appDefaultPermissionSetName(permissions: unknown): string | unde
  * `undefined` for the same value.
  */
 function declaredDefaultPermissionSetName(config: unknown): string | undefined {
-  const bodies = resolveArtifactPackageOrder(config);
+  // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+  const bodies = resolveArtifactPackageOrder(config, { posture: 'at-rest' });
 
   const flattened = (config as { permissions?: unknown } | null | undefined)?.permissions;
   const fromFlattened = appDefaultPermissionSetName(flattened);

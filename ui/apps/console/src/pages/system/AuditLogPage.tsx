@@ -449,6 +449,11 @@ export function AuditLogPage() {
       params.set('$orderby', 'created_at desc');
       params.set('$top', String(PAGE_SIZE + 1));  // +1 to detect hasMore
       params.set('$skip', String(page * PAGE_SIZE));
+      // objectstack#39270 — the page pages on the row past the window above and
+      // never reads `total`, so it declines it: the server then skips the
+      // `count(*)` over the whole filtered ledger it would otherwise run beside
+      // every page (seconds on a grown ledger, the process stalled on SQLite).
+      params.set('count', 'false');
 
       const res = await authFetch(`${API_BASE}/data/sys_audit_log?${params.toString()}`, {
         credentials: 'include',
@@ -461,7 +466,7 @@ export function AuditLogPage() {
         throw new Error(readEnvelopeFailureText(body) ?? '');
       }
       const json = await res.json();
-      // REST envelope: { object, records, total, hasMore }
+      // REST envelope: { object, records, hasMore } (`total` declined above)
       const items: AuditRow[] = Array.isArray(json)
         ? json
         : Array.isArray(json?.records)

@@ -4,7 +4,10 @@
  * Two durable pauses on concurrent branches of one fan-out (#38838), and a
  * branch that parks the run taken before its siblings (#38875) — refused at
  * the flow parse, so `objectstack validate`, the metadata save and publish,
- * and `registerFlow` all refuse them before any run.
+ * and `registerFlow` all refuse them before any run. A body already published
+ * or stored is LOADED past both, with a finding (#39282,
+ * `at-rest-tolerance.ts`): the doors that read a body at rest parse it with
+ * `parseAtRest`, and every other parse stays strict.
  *
  * ## The limit
  *
