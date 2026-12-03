@@ -64,6 +64,12 @@ export interface UseAttachmentUploadsOptions {
    * last time nothing was: the panel's toast.
    */
   onBatchSettled: (count: number) => void;
+  /**
+   * An upload started for an earlier record, or before the panel was closed,
+   * was attached to that record as `attachmentId`: announced, never re-read
+   * or counted on the record shown now.
+   */
+  onUploadedElsewhere: (attachmentId: string) => void;
   /** The sentence a failed row shows for `err`. */
   describeFailure: (err: unknown) => string;
   /** Uploads belong to one record: a change of scope clears the rows. */
@@ -98,8 +104,9 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   /**
    * Which record the uploads in flight belong to: bumped when the record
    * changes or the panel goes away. An upload started under an older
-   * generation settles silently — it never re-reads, toasts or counts toward
-   * the batch of the record now shown.
+   * generation keeps going and attaches to the record it started on, but
+   * never patches this panel's rows, re-reads its list or counts toward its
+   * batch.
    */
   const generation = React.useRef(0);
   // The newest callbacks, read when an upload settles rather than when it began.
@@ -109,7 +116,7 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   });
 
   // Another record: its rows start empty. The previous record's uploads still
-  // in flight are aborted below, with the batch count.
+  // in flight carry on for that record (see below).
   const [scope, setScope] = React.useState(options.scope);
   if (scope !== options.scope) {
     setScope(options.scope);
@@ -117,14 +124,14 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
     setJustUploaded(new Set());
   }
 
-  // A change of record, or the panel going away, aborts every upload still in
-  // flight and starts a fresh batch: what was sent for one record is never
-  // announced, re-read or toasted on another.
+  // A change of record, or the panel going away (switching record tabs may
+  // unmount it), never aborts an upload: the user's file still lands on the
+  // record it was dropped on. It starts a fresh batch instead, and the uploads
+  // already in flight leave this panel's books.
   React.useEffect(() => {
     const inFlight = controllers.current;
     return () => {
       generation.current += 1;
-      for (const controller of inFlight.values()) controller.abort();
       inFlight.clear();
       uploadedInBatch.current = 0;
     };
@@ -169,10 +176,13 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
             if (current() && Number.isFinite(ratio)) patch(key, { progress: Math.min(1, Math.max(0, ratio)) });
           },
         });
-        if (!current()) return;
         const attachmentId = (uploaded.meta as { attachmentId?: unknown } | undefined)?.attachmentId;
         if (typeof attachmentId !== 'string' || !attachmentId) {
           throw new Error('The server completed the upload but did not attach it to this record');
+        }
+        if (!current()) {
+          latest.current.onUploadedElsewhere(attachmentId);
+          return;
         }
         patch(key, { state: 'done', progress: 1, attachmentId });
         uploadedInBatch.current += 1;

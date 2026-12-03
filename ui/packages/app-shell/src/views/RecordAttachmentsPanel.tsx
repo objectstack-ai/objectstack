@@ -527,6 +527,12 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     onBatchSettled: (count) => {
       toast.success(t('detail.attachmentsUploaded', { count, defaultValue: '{{count}} attachments uploaded' }));
     },
+    // Dropped on an earlier record, or before the panel closed: it is attached
+    // there. Announced and toasted (the toaster is the console's), not re-read here.
+    onUploadedElsewhere: (attachmentId) => {
+      notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
+      toast.success(t('detail.attachmentsUploaded', { count: 1, defaultValue: '{{count}} attachments uploaded' }));
+    },
   });
   const uploading = uploadQueue.activeCount > 0;
   const startUploads = uploadQueue.start;

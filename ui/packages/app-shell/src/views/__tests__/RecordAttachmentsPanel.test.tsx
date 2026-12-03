@@ -1213,11 +1213,13 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
   let xhrs: ReturnType<typeof fakeXhr>;
   let presignAnswers: Record<string, Array<() => Response>>;
   let completed: string[];
+  let completeBodies: Array<Record<string, unknown>>;
   let toastSuccess: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
     listed = [ROW];
     completed = [];
+    completeBodies = [];
     presignAnswers = {};
     xhrs = fakeXhr({ auto: false });
     toastSuccess = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-id');
@@ -1234,6 +1236,7 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
         const fileId = body.fileId as string;
         const name = fileId.slice(2);
         completed.push(name);
+        completeBodies.push(body);
         listed = [
           { id: `a-${name}`, file_id: fileId, file_name: name, mime_type: 'application/pdf', size: 2048, uploaded_by: 'me' },
           ...listed,
@@ -1432,7 +1435,7 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     expect(completed).toEqual(['quote.pdf']);
   });
 
-  it('moving to another record aborts the previous record\'s uploads: no re-read, no toast, no row there', async () => {
+  it('moving to another record does not abort: the file attaches to the record it was dropped on, and the new record shows no row and is not re-read', async () => {
     const dataSource = makeDataSource({ find: vi.fn(async () => [...listed]) });
     const panelFor = (recordId: string) => (
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
@@ -1446,7 +1449,7 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     xhr.progress(512, 2048);
 
     rerender(panelFor('r2'));
-    expect(xhr.aborted).toBe(true);
+    expect(xhr.aborted).toBe(false);
     await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
     await waitFor(() =>
       expect(dataSource.find).toHaveBeenLastCalledWith(
@@ -1455,25 +1458,33 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
       ),
     );
     const readsOnR2 = dataSource.find.mock.calls.length;
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
 
-    // Even a completion answered late is not announced on the record now shown.
+    // The late answer attaches the file to r1, the record it was dropped on.
     xhr.respond(200);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(completed).toEqual([]);
-    expect(toastSuccess).not.toHaveBeenCalled();
+    await waitFor(() => expect(completed).toEqual(['quote.pdf']));
+    expect(completeBodies[0]).toMatchObject({ attachTo: { parentObject: 'att_case', parentId: 'r1' } });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    // r2 shows no row for it and is not re-read.
+    expect(container.querySelector('[data-attachment-upload]')).toBeNull();
     expect(dataSource.find).toHaveBeenCalledTimes(readsOnR2);
     expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
   });
 
-  it('closing the panel aborts the uploads in flight', async () => {
-    const { container, unmount } = renderPanel();
+  it('closing the panel does not abort: a late answer still attaches the file to its record', async () => {
+    const { container, unmount, dataSource } = renderPanel();
     await screen.findByText('report.pdf');
     await pick(container, fileOf('quote.pdf'));
     const xhr = await xhrFor('quote.pdf');
+    const reads = dataSource.find.mock.calls.length;
     unmount();
-    expect(xhr.aborted).toBe(true);
-    expect(completed).toEqual([]);
-    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(xhr.aborted).toBe(false);
+
+    xhr.respond(200);
+    await waitFor(() => expect(completed).toEqual(['quote.pdf']));
+    expect(completeBodies[0]).toMatchObject({ attachTo: { parentObject: 'att_case', parentId: 'r1' } });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    expect(dataSource.find).toHaveBeenCalledTimes(reads);
   });
 
   it('cancel stops the bytes, takes the row away and completes nothing', async () => {
