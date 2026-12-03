@@ -44,6 +44,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { defineStack } from '@objectstack/spec';
 
 import { bootStack, type VerifyStack } from './harness.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/service-automation';
 import { runDeleteBehaviorProofs, type DeleteBehaviorReport } from './delete-behavior.js';
 
 // Booting the full in-process stack runs well past vitest's 5s default.
