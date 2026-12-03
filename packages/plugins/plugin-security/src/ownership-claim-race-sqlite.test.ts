@@ -66,7 +66,20 @@ const SET = PermissionSetSchema.parse({
   name: 'cq_member',
   objects: { [CASE]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
 });
-const SETS = [MEMBER_DEFAULT, SET];
+/** A user in no queue, holding no share: a transfer-grant holder from outside the queue. */
+const C = 'usr_cq_c';
+/** The two permissions that satisfy the gate's transfer grant on the case object. */
+const TRANSFER_SETS = {
+  allowTransfer: PermissionSetSchema.parse({
+    name: 'cq_transfer',
+    objects: { [CASE]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, allowTransfer: true } },
+  }),
+  modifyAllRecords: PermissionSetSchema.parse({
+    name: 'cq_modify_all',
+    objects: { [CASE]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true, modifyAllRecords: true } },
+  }),
+} as const;
+const SETS = [MEMBER_DEFAULT, SET, TRANSFER_SETS.allowTransfer, TRANSFER_SETS.modifyAllRecords];
 const memberOf = (userId: string) => ({
   userId, tenantId: ORG, positions: ['org_member'], permissions: [SET.name, 'member_default'], posture: 'MEMBER',
 });
@@ -99,7 +112,7 @@ async function boot(opts: { sharingModel: 'private' | 'public_read'; hook: HookS
       : { name: 'cq_touch', object: CASE, events: ['beforeUpdate'], handler: () => {} };
     bindHooksToEngine(engine as never, [hook as never], { packageId: 'app:cq', logger: QUIET as never });
   }
-  await engine.insert('sys_user', [A, B].map((id) => ({ id, name: id, email: `${id}@cq.test` })), SYS);
+  await engine.insert('sys_user', [A, B, C].map((id) => ({ id, name: id, email: `${id}@cq.test` })), SYS);
   await engine.insert('sys_organization', [{ id: ORG, name: 'CQ', slug: 'cq' }], SYS);
   let securityService: unknown;
   let sharing: SharingService | undefined;
@@ -223,6 +236,72 @@ for (const sharingModel of ['private', 'public_read'] as const) {
       const late = Object.entries(losers).filter(([k]) => k !== 'CONCURRENT_UPDATE/409').reduce((n, [, c]) => n + c, 0);
       expect(late, JSON.stringify(losers)).toBeGreaterThan(0);
     });
+  });
+}
+
+/**
+ * Holders of the transfer grant, measured and pinned as they stand (contract
+ * review 7365351117 on PR #39233).
+ *
+ * Ruling B's invariant above, exactly one owner and each loser answered 409,
+ * 404 or 403, is for claimants WITHOUT the transfer grant. The grant is the
+ * gate's `hasTransferGrant()`: `allowTransfer`, or `modifyAllRecords`, which
+ * satisfies it alone. A holder's owner write is a transfer, not a claim: it
+ * skips the conditional write, so two holders both succeed and the last
+ * writer owns the row. A holder is not a loser.
+ *
+ * `allowTransfer` opens an ownership change only on a row the holder can
+ * already read and edit, because the row check runs first. So a holder of
+ * `allowTransfer` alone, outside the queue and with no share, who writes after
+ * a member's claim committed, is answered as any request is: 404 under
+ * `private`, 403 under `public_read`, and the member stays the owner.
+ * `modifyAllRecords` opens the row too, so that holder's write lands.
+ */
+const TRANSFER_ROUNDS = 4;
+const holderOf = (userId: string, grant: keyof typeof TRANSFER_SETS) => ({
+  ...memberOf(userId), permissions: [TRANSFER_SETS[grant].name, SET.name, 'member_default'],
+});
+const transferAs = (engine: ObjectQL, id: string, user: string, grant: keyof typeof TRANSFER_SETS) =>
+  engine.update(CASE, { id, owner_id: user }, { where: { id }, context: holderOf(user, grant) } as never);
+const answerOf = (p: Promise<unknown>): Promise<string> =>
+  p.then(() => 'ok', (e: unknown) => `${(e as any)?.code}/${(e as any)?.status}`);
+const ownerOf = async (engine: ObjectQL, id: string): Promise<unknown> =>
+  ((await engine.findOne(CASE, { where: { id } } as never, SYS)) as any)?.owner_id;
+
+for (const sharingModel of ['private', 'public_read'] as const) {
+  describe(`[ADR-0142 D4] transfer-grant holders are not claimants — ${sharingModel} OWD`, () => {
+    for (const grant of ['allowTransfer', 'modifyAllRecords'] as const) {
+      it(`two ${grant} holders writing an unowned record at once both succeed; the last writer owns it`, async () => {
+        const engine = await boot({ sharingModel, hook: 'none' });
+        for (let round = 0; round < TRANSFER_ROUNDS; round++) {
+          const id = `case_tx_${grant}_${round}`;
+          await seed(engine, { id, name: 'parked', owner_id: null, queue: QUEUE });
+          const answers = await Promise.all([answerOf(transferAs(engine, id, A, grant)), answerOf(transferAs(engine, id, B, grant))]);
+          expect(answers, `round ${round}`).toEqual(['ok', 'ok']);
+          expect(await ownerOf(engine, id), `round ${round}: the last writer owns the row`).toBe(B);
+        }
+      });
+    }
+
+    const late: Record<'allowTransfer' | 'modifyAllRecords', { answer: string; owner: string }> = {
+      modifyAllRecords: { answer: 'ok', owner: C },
+      allowTransfer: sharingModel === 'private'
+        ? { answer: 'RECORD_NOT_FOUND/404', owner: A }
+        : { answer: 'PERMISSION_DENIED/403', owner: A },
+    };
+    for (const grant of ['modifyAllRecords', 'allowTransfer'] as const) {
+      const { answer, owner } = late[grant];
+      it(`a ${grant} holder outside the queue, after a member's claim committed: ${answer}, owner ${owner === C ? 'moves to the holder' : 'stays the member'}`, async () => {
+        const engine = await boot({ sharingModel, hook: 'none' });
+        for (let round = 0; round < TRANSFER_ROUNDS; round++) {
+          const id = `case_late_${grant}_${round}`;
+          await seed(engine, { id, name: 'parked', owner_id: null, queue: QUEUE });
+          expect(await answerOf(claim(engine, id, A)), `round ${round}: the member's claim`).toBe('ok');
+          expect(await answerOf(transferAs(engine, id, C, grant)), `round ${round}: the holder's write`).toBe(answer);
+          expect(await ownerOf(engine, id), `round ${round}: the stored owner`).toBe(owner);
+        }
+      });
+    }
   });
 }
 
