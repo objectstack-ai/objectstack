@@ -167,20 +167,40 @@ afterEach(() => {
   try { window.localStorage.removeItem(VIEW_COMMENTS_OPEN_KEY); } catch { /* none */ }
 });
 
-function mount(opts: { enable?: Record<string, unknown>; door?: boolean; search?: string; discussion?: unknown[]; threads?: unknown } = {}) {
+function mount(opts: {
+  enable?: Record<string, unknown>;
+  door?: boolean;
+  search?: string;
+  discussion?: unknown[];
+  threads?: unknown;
+  /** The deployment's data page size: a read naming no `$top` gets this many rows and `hasMore`. */
+  pageCap?: number;
+} = {}) {
   const object = taskObject(opts.enable);
   const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
   const queryCommentThreads = vi.fn(async () => opts.threads ?? THREADS);
   const discussion = opts.discussion ?? DISCUSSION;
-  const find = vi.fn(async (resource: string) => {
+  const find = vi.fn(async (resource: string, params?: { $top?: number; $skip?: number }) => {
     if (resource === 'tracker_task') return { data: ROWS, total: ROWS.length };
-    if (resource === 'sys_comment') return { data: discussion };
+    if (resource === 'sys_comment') {
+      if (opts.pageCap === undefined) return { data: discussion };
+      const skip = params?.$skip ?? 0;
+      const top = params?.$top ?? opts.pageCap;
+      if (top > opts.pageCap) throw Object.assign(new Error('HTTP 400 MAX_RECORDS_EXCEEDED'), { status: 400 });
+      const data = discussion.slice(skip, skip + top);
+      return { data, total: discussion.length, hasMore: skip + data.length < discussion.length };
+    }
     return { data: [] };
   });
+  // The comment by its id, as the data door answers it: `null` once it is deleted.
+  const findOne = vi.fn(async (resource: string, id: string) =>
+    resource === 'sys_comment'
+      ? (discussion as Array<{ id: string }>).find((row) => row.id === id) ?? null
+      : null);
   const create = vi.fn(async (_resource: string, data: Record<string, unknown>) => ({ ...data }));
   const dataSource = {
     find,
-    findOne: vi.fn(async () => null),
+    findOne,
     create,
     update: vi.fn(async () => ({})),
     delete: vi.fn(async () => ({})),
@@ -207,7 +227,7 @@ function mount(opts: { enable?: Record<string, unknown>; door?: boolean; search?
       </ExpressionProvider>
     </I18nProvider>,
   );
-  return { queryCommentThreads, find, create };
+  return { queryCommentThreads, find, findOne, create };
 }
 
 const settle = () => act(async () => {
@@ -404,6 +424,52 @@ describe('objectstack#39086 — the phone list page comments page', () => {
     await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
     await waitFor(() => expect(threadPage()).toBeNull(), { timeout: 5000 });
     expect(page()!.getAttribute('data-view-comments-page')).toBe('list');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
+  });
+});
+
+/**
+ * objectstack#39195 — on a deployment with a data page size, a record's
+ * discussion is read past its first page, and a thread is judged gone by its
+ * own top-level comment, never by its absence from a page.
+ */
+describe('objectstack#39195 — a thread past the first page of its record discussion', () => {
+  /** Three threads on `tracker_task:t1`, oldest first; `c3` starts past a two-row page. */
+  const LONG_DISCUSSION = [
+    ...DISCUSSION,
+    { id: 'c2', thread_id: 'tracker_task:t1', author_id: 'u3', author_name: 'Linus', body: 'Second thread', parent_id: null, created_at: '2026-12-02T10:00:00Z', is_resolved: false },
+    { id: 'c3', thread_id: 'tracker_task:t1', author_id: 'u2', author_name: 'Grace', body: 'Third thread', parent_id: null, created_at: '2026-12-02T11:00:00Z', is_resolved: false },
+    { id: 'r3', thread_id: 'tracker_task:t1', author_id: 'u3', author_name: 'Linus', body: 'Late reply', parent_id: 'c3', created_at: '2026-12-02T11:05:00Z' },
+  ];
+
+  it('opens a thread that starts past the first page, with its replies, and stays on it', async () => {
+    const { find } = mount({ search: '?comments=c3&commentsRecord=t1', discussion: LONG_DISCUSSION, pageCap: 2 });
+    await waitFor(() => expect(threadPage()?.getAttribute('data-comments-page')).toBe('thread'), { timeout: 5000 });
+    await waitFor(() => expect(threadPage()!.querySelector('[data-comment-id="r3"]')).not.toBeNull(), { timeout: 5000 });
+    expect(threadPage()!.textContent).toContain('Third thread');
+    await settle();
+    expect(threadPage()?.getAttribute('data-comments-page')).toBe('thread');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('c3');
+    // Read page after page, each the first page's size, from where the rows read end.
+    const pages = find.mock.calls
+      .filter(([resource]) => resource === 'sys_comment')
+      .map(([, params]) => [params?.$skip, params?.$top]);
+    expect(pages).toEqual(expect.arrayContaining([[undefined, undefined], [2, 2], [4, 2]]));
+  });
+
+  it('still falls back to the cards for a deleted thread, judged by its own comment', async () => {
+    const { findOne } = mount({ search: '?comments=c9&commentsRecord=t1', discussion: LONG_DISCUSSION, pageCap: 2 });
+    await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(threadPage()).toBeNull(), { timeout: 5000 });
+    expect(page()!.getAttribute('data-view-comments-page')).toBe('list');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
+    expect(findOne).toHaveBeenCalledWith('sys_comment', 'c9');
+  });
+
+  it('falls back to the cards for a link that names a reply, not a thread', async () => {
+    mount({ search: '?comments=r3&commentsRecord=t1', discussion: LONG_DISCUSSION, pageCap: 2 });
+    await waitFor(() => expect(document.querySelector('[data-view-comment-card="c1"]')).not.toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(threadPage()).toBeNull(), { timeout: 5000 });
     expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
   });
 });
