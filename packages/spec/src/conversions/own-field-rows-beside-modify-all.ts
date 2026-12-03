@@ -56,8 +56,7 @@
  *   row, so such a row beside View All alone hides a field on 19 that it did
  *   not hide there, and this list does not name it;
  * - before 18.3.0: neither bit cast a field vote, so a listed row already
- *   answered as it does on 19, and the `viewAllFields: true` the conversion
- *   writes opens a field another set hides.
+ *   answered as it does on 19.
  *
  * ## Which entries
  *

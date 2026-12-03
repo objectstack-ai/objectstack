@@ -63,9 +63,7 @@ export const entry: SemanticMigration = {
     + 'to 18.5.0 View All also read a field over the set\'s own `readable: false` row (18.6.0 lets the row '
     + 'bind), so beside View All without Modify All that row now hides its field and is not listed: delete it '
     + 'where the set\'s holders should still read the field; before 18.3.0 neither bit cast a field vote, so a '
-    + 'listed row already answered as it does on 19, and the `viewAllFields: true` the command writes opens a '
-    + 'field another set hides, which that source never did: delete it where the set should not read such '
-    + 'fields. It names no row beside an entry that already '
+    + 'listed row already answered as it does on 19. It names no row beside an entry that already '
     + 'carries `viewAllFields` (a source the edit was applied to, by `--write` or by hand): review those rows '
     + 'against the criteria below. The conversion replays only there: it is a default flip, '
     + 'retired from the load path, so the authoring funnel skips it, and the artifact-ingestion door and every '
@@ -78,8 +76,7 @@ export const entry: SemanticMigration = {
     + 'it writes nothing), and under an entry with Modify All each own field row protocol 19 narrows beside it '
     + '(its protocol-18 answer is again 18.3.0\'s to 18.6.0\'s: the note on an earlier 18.x above holds for a '
     + 'deployment last run on one). '
-    + 'From a source last run on 18.3.0 or later the error direction is fewer fields seen, never a field '
-    + 'opened.',
+    + 'The error direction is fewer fields seen, never a field opened.',
   acceptanceCriteria:
     'Before or after moving a deployment to protocol 19, the one-step check, for every permission set in '
     + 'source and every one stored in the deployment: the set is '
