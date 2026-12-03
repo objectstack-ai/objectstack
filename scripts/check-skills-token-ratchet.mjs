@@ -2037,11 +2037,11 @@ export const CEILINGS = new Map([
   // `public_read_write` object now follows the record's owner, as on `private`, so the delete
   // bullet states one rule for the three owned models (owner, `writeScope` depth, Modify All,
   // an authored `delete` policy; a creator who no longer owns the row cannot) and keeps the
-  // creator floor for an object with no owner field; the Three axes gloss loses its
+  // creator floor for an object with no owner field, where such a policy still widens; the Three axes gloss loses its
   // `public_read_write` exception. The `controlled_by_parent` clause now covers a detail
-  // deleted directly. REPLACED, nothing kept beside it. 19868 -> 19864 bytes, pinned AT the
+  // deleted directly. REPLACED, nothing kept beside it. 19868 -> 19861 bytes, pinned AT the
   // measurement.
-  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19864 / 4)
+  //   ceil($(wc -c < skills/objectstack-data/rules/security.md) / 4) == ceil(19861 / 4)
   ['skills/objectstack-data/rules/security.md', 4966],
   // 3024 -> 3109 (2026-08-31 app-repo-principles raise, see the block above).
   // Severity Levels listed the three values and left the CHOICE unstated: a
