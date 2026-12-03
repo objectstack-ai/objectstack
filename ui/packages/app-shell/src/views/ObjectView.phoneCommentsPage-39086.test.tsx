@@ -481,9 +481,13 @@ describe('objectstack#39195 — a thread past the first page of its record discu
 
   it("does not report gone a thread the deployment's row budget keeps out of the read", async () => {
     const { findOne } = mount({ search: '?comments=c3&commentsRecord=t1', discussion: LONG_DISCUSSION, pageCap: 2, rowBudget: 2 });
-    await waitFor(() => expect(findOne).toHaveBeenCalledWith('sys_comment', 'c3'), { timeout: 5000 });
+    // objectstack#39296: a discussion past the budget is declined whole, as
+    // the record page payload answers it, never the pages read before it.
+    await waitFor(() => expect(threadPage()?.textContent).toContain("We couldn't load the comments for this record."), { timeout: 5000 });
     await settle();
-    // The page stays on the thread's record, not back on the cards.
+    // A declined read says nothing about the thread: it is not judged gone,
+    // and the page stays on the thread's record, not back on the cards.
+    expect(findOne).not.toHaveBeenCalledWith('sys_comment', 'c3');
     expect(threadPage()).not.toBeNull();
     expect(page()!.getAttribute('data-view-comments-page')).toBe('thread');
     expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('c3');
