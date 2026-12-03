@@ -74,7 +74,8 @@ Two things the bits do **not** override, regardless of the OWD:
   `modifyAllRecords` does *not* short-circuit those policies
   (`plugin-security/src/security-plugin.ts` `computeLayeredRlsFilter`).
   Where record sharing enforces writes (an `owner_id` and a `private` or
-  `public_read` OWD), the sharing service's `allow` for a row replaces the
+  `public_read` OWD, or, for a delete only, an `owner_id` and a declared
+  `public_read_write` OWD), the sharing service's `allow` for a row replaces the
   baseline floor for that row: ownership at the caller's write depth or
   `modifyAllRecords`, and, for an update, an `edit` share. On an update, a
   row sitting in a queue the caller belongs to gets the same `allow` under
@@ -91,10 +92,14 @@ Two things the bits do **not** override, regardless of the OWD:
   a limit on deleting goes in a `beforeDelete` hook. For a master's details
   the limit goes in a hook on the detail object.
   A write made on
-  another user's behalf keeps the floor. Under
-  `public_read_write` the sharing service abstains on a delete, so the
-  delete floor stays; on an object with no `owner_id` it abstains on both,
-  so both floors stay. An app-authored policy is never replaced.
+  another user's behalf keeps the floor. Under a declared
+  `public_read_write` OWD a delete follows the record's owner: the sharing
+  service answers it as it does under `public_read` (ownership at the caller's
+  write depth, or `modifyAllRecords`), so a row's creator who does not own it
+  may not delete it, and a row with no owner only a `modifyAllRecords` holder
+  may delete; an update stays
+  open to everyone who may edit. On an object with no `owner_id` it abstains
+  on both, so both floors stay. An app-authored policy is never replaced.
   Org admins (`org_admin` / `org_owner`) are outside the `org_member`
   applicability domain and are not narrowed by the baseline.
 - **The Layer 0 tenant wall** (ADR-0095 D1) — always ANDs on top.
