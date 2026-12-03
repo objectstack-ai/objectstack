@@ -12,12 +12,15 @@
  * shared verdict (`resolveFieldRuleState`) folds the hand lock the same way.
  */
 import { describe, it, expect } from 'vitest';
+import * as formula from '@objectstack/formula';
 import {
   effectiveUiReadonlyWhen,
+  evalFieldPredicate,
   fieldHasConditionalHandLock,
   fieldLockPredicates,
   fieldReadOnlyByHand,
   fieldStaticallyReadOnlyByHand,
+  isBlankPredicateText,
   resolveFieldRuleState,
 } from '../../index';
 
@@ -152,5 +155,42 @@ describe('the object-level hand lock folds into the one verdict (#37402)', () =>
     expect(fieldLockPredicates({}, null)).toEqual([]);
     expect(fieldHasConditionalHandLock({}, ORDER)).toBe(true);
     expect(fieldHasConditionalHandLock({}, null)).toBe(false);
+  });
+});
+
+/**
+ * Ruling 「5395 A」 (objectstack-ai/cloud#5395) — the verdict moved into
+ * `@objectstack/formula`, so the in-app assistant's writes (a server linking
+ * no UI package) judge the same locks. The console must keep reading THAT
+ * function, never a copy: an identity pin, not a behaviour comparison, because
+ * two copies agreeing today is exactly how they fork tomorrow.
+ */
+describe('the console reads the one verdict in @objectstack/formula (5395 A)', () => {
+  it('every hand-lock name @object-ui/core exports IS the formula function', () => {
+    expect(fieldReadOnlyByHand).toBe(formula.fieldReadOnlyByHand);
+    expect(fieldStaticallyReadOnlyByHand).toBe(formula.fieldStaticallyReadOnlyByHand);
+    expect(fieldHasConditionalHandLock).toBe(formula.fieldHasConditionalHandLock);
+    expect(effectiveUiReadonlyWhen).toBe(formula.effectiveUiReadonlyWhen);
+    expect(fieldLockPredicates).toBe(formula.fieldLockPredicates);
+    // The evaluator the verdict runs through, and the blank rule it applies.
+    expect(evalFieldPredicate).toBe(formula.evalFieldPredicate);
+    expect(isBlankPredicateText).toBe(formula.isBlankPredicateText);
+  });
+
+  it("the form's lock half and the hand-lock verdict reach one answer over the same inputs", () => {
+    const ORDER = { uiReadonlyWhen: "record.status == 'confirmed'" };
+    const def = { readonlyWhen: "record.amount > 100" };
+    for (const record of [
+      { status: 'confirmed', amount: 1 },
+      { status: 'draft', amount: 500 },
+      { status: 'draft', amount: 1 },
+    ]) {
+      const form = resolveFieldRuleState(
+        { readonlyWhen: def.readonlyWhen, uiReadonlyWhen: formula.effectiveUiReadonlyWhen(def, ORDER) as string },
+        record,
+        {},
+      ).readonly;
+      expect(form).toBe(fieldReadOnlyByHand(def, record, { object: ORDER }));
+    }
   });
 });

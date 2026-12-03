@@ -20,6 +20,12 @@ import type { Expression } from '@objectstack/spec';
 import { ExpressionEngine } from './registry';
 import { subjectCapabilitiesOf, subjectPermissionsOf } from './subject-permissions';
 
+// This package compiles against `lib: ES2020` alone — no DOM and no node types
+// — and `console` is a host global in every runtime it ships to (browser,
+// node, workers). Module-scoped, so it never collides with a program that does
+// carry either declaration.
+declare const console: { warn(message?: unknown, ...optionalParams: unknown[]): void };
+
 /**
  * Is the predicate TEXT blank — in EITHER spelling? (objectui#3960)
  *
