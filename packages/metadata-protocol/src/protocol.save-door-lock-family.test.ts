@@ -358,7 +358,8 @@ for (const writeFace of AUTHOR_FACES) {
 describe('a lock a server face stamps still binds afterwards', () => {
     const faces = [
         { face: "`source: 'migrate-stored'`", extra: { source: 'migrate-stored', force: true } },
-        { face: "`writeFace: 'package-duplicate'`", extra: { writeFace: 'package-duplicate' } },
+        // The duplicate door always names its target package.
+        { face: "`writeFace: 'package-duplicate'`", extra: { writeFace: 'package-duplicate', packageId: TEST_PKG } },
     ] as const;
 
     for (const { face, extra } of faces) {

@@ -264,7 +264,8 @@ describe('the server-stated rewrites strip the block instead — a row stored be
     const app = PROBES[0];
     const rewrites = [
         { face: '`source: \'migrate-stored\'` (the stored migration, the flow credential move)', extra: { source: 'migrate-stored', force: true } },
-        { face: '`writeFace: \'package-duplicate\'`', extra: { writeFace: 'package-duplicate' } },
+        // The duplicate door always names its target package.
+        { face: '`writeFace: \'package-duplicate\'`', extra: { writeFace: 'package-duplicate', packageId: TEST_PKG } },
     ] as const;
 
     for (const rewrite of rewrites) {
