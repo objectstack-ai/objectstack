@@ -120,7 +120,7 @@ administrator, not for a contributor:
   administrator obtains it, and which permissions or scopes it must carry. You
   write the names; the administrator supplies the values. Once the app is
   installed, the Console lists the credentials its connectors still need in the
-  install result, and **Setup → Integrations → Connector Credentials** holds
+  install result, and **Setup → Integrations & Developer → Connector Credentials** holds
   every one of them ([Setting a credential](/docs/automation/connectors#setting-a-credential)).
   The README is still where the administrator learns what each value is and
   where to get it. An app that ships declarative
@@ -219,7 +219,7 @@ the detail.
 5. **Credentials.** Once the install lands, its result lists the credentials
    the app's connectors still need, each with a masked input and **Skip for
    now**. A skipped one leaves its connectors disconnected until it is set in
-   **Setup → Integrations → Connector Credentials**
+   **Setup → Integrations & Developer → Connector Credentials**
    ([Setting a credential](/docs/automation/connectors#setting-a-credential)).
    Your README says where each value comes from (see above).
 6. **Sample data.** The **⋯** (More install options) menu on the app's page
@@ -298,8 +298,8 @@ An app ships extras in one of two shapes:
 A customer who does not use one of your modules can switch it off, per
 environment, with `PATCH /api/v1/packages/:id/disable`, and back on with
 `PATCH /api/v1/packages/:id/enable`. In the Console, the admin opens the
-module's row under its app's line in **Setup → Installed Apps** (or **Setup → Packages** for a suite
-booted from code) and presses **Disable**, then confirms. The row's
+module's row under its app's line in **Setup → Installed Apps** (a suite booted from code is listed there
+too) and presses **Disable**, then confirms. The row's
 `disableable` key on `GET /api/v1/packages` is the runtime's own answer to
 whether the disable door accepts the package, and the Console offers
 **Disable** from it alone; `writable` stays `false` for a module, so its edit,

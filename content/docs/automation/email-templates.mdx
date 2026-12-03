@@ -153,7 +153,7 @@ refuses `currency:@path` by name.
 
 **`currency` with no argument formats in the tenant default currency.**
 `{{ amount | currency }}` formats in the organization's default currency, the
-`localization.currency` setting (Setup → Localization) that currency fields and
+`localization.currency` setting (Setup → Company Settings → Language & Region) that currency fields and
 dashboards read too. The notification channels hand it to every templated
 send; code that calls `sendTemplate` or `renderTemplate` itself passes it as
 `currency`. When no default currency reaches the render, the render fails with
