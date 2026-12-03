@@ -136,8 +136,8 @@ export const LIST_DATASETS_MAX_CANDIDATES_PER_TERM = 5;
  * cases the note leaves to today's question, are the executor's account.
  *
  * A term with a measure among its candidates is owed no question when the
- * question groups its number by something no dimension of those measures'
- * datasets carries (ADR-0149 D3, the grouping note of 2026-12-03): the records
+ * question groups its number and no one of those measures' datasets carries
+ * everything it groups by (ADR-0149 D3, the grouping note of 2026-12-03): the records
  * answer under rule 4's labelled fallback, and the measure is mentioned as a
  * declared metric that cannot be split that way. The term's candidates are
  * listed as before. Whether the condition holds is the client's to judge, and
@@ -343,7 +343,7 @@ export const ListDatasetsOutputSchema = lazySchema(() => z.object({
     + 'fields through different candidates, and a measure with no filter is offered as before; with another measure '
     + 'candidate left for the term, that one is asked about first and the field answers only if the question settles '
     + 'nothing. A term with a measure among its candidates is owed no question when the question breaks the number '
-    + 'down or ranks it by something no dimension of those measures\' datasets carries: the records answer it, '
+    + 'down or ranks it and no one of those measures\' datasets carries all it is split or ranked by: the records answer it, '
     + 'labelled as not from a governed metric, the measure is mentioned as a declared metric that cannot be split '
     + 'that way, and the term\'s candidates are listed as before. '
     + 'A candidate is not a match: its term has no entry in any dataset\'s `matches`. The '

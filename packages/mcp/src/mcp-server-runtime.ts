@@ -1919,7 +1919,7 @@ const DATASET_SELECTION_RULE =
   + 'Only the user\'s own word is asked about: one you cut out of a longer phrase of the question, or reworded, '
   + 'is sent to list_datasets once more as the user wrote it instead, never the whole question. '
   + 'A word with a measure among its candidates is not asked about when the question breaks the number down or '
-  + 'ranks it by something no dimension of those candidates\' datasets carries: the object query tools answer it, '
+  + 'ranks it and no one of those candidates\' datasets carries all it is split or ranked by: the object query tools answer it, '
   + 'labelled as not from a governed metric, and the candidate is mentioned as a declared metric that cannot be '
   + 'split that way. '
   + 'A word whose candidates are all dimensions is at most a possible grouping: never ask about it, and it never '

@@ -379,7 +379,7 @@ describe('[#35778] initialize instructions — the default text points at the se
 describe('[ADR-0149 D3 grouping note] initialize instructions — a grouping no candidate\'s dataset carries, in the same words as list_datasets', () => {
   const GROUPING_TERM =
     'A word with a measure among its candidates is not asked about when the question breaks the number down or '
-    + 'ranks it by something no dimension of those candidates\' datasets carries: the object query tools answer it, '
+    + 'ranks it and no one of those candidates\' datasets carries all it is split or ranked by: the object query tools answer it, '
     + 'labelled as not from a governed metric, and the candidate is mentioned as a declared metric that cannot be '
     + 'split that way.';
 

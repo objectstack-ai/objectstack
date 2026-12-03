@@ -183,7 +183,9 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * note carries ONE sentence (`groupingCheck`): what the datasets of the
  * measures offered can be grouped by, each dimension by its label as the
  * answer lists it, and that a question which breaks the number down or ranks
- * it by something none of them carries is not asked about; the object query
+ * it is not asked about when no one of those datasets carries everything it
+ * is split or ranked by (the note reads a question that groups by several
+ * things whole); the object query
  * tools answer it, labelled, and the reading is mentioned as a declared
  * metric that cannot be split that way. The sentence ends by handing over to
  * the question ("Otherwise:"), for the reason the sections above give: a
@@ -333,7 +335,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `"${t}" matches no member exactly; possible readings: ${ms}.`,
     candidateTail: 'For a word that is the user\'s own, ask the user which one they mean, listing each one\'s label, dataset label and description (with a single reading, ask whether it is the one meant); do not pick one, never treat a reading as a match, and compute nothing until they answer.',
     ownPhraseFirst: 'First check each such word against the question: a word you cut out of a longer phrase the user wrote, or reworded, is not asked about; call list_datasets once more with that phrase exactly as written, never the whole question.',
-    groupingCheck: (gs, several) => `Then check how the question wants the number broken down or ranked: these readings can be grouped only by ${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join(', ') : 'nothing'} (dataset: ${g.datasetLabel})`).join('; ')}. If it asks for a breakdown or a ranking by something none of those carries, no reading can give it, so do not ask about the word: answer with the object query tools (query_records, aggregate_records), say in the answer that no governed metric was used, and mention ${several ? 'each reading' : 'the reading'} as a declared metric that cannot be split that way; do not compute ${several ? 'any of them' : 'it'}. Otherwise:`,
+    groupingCheck: (gs, several) => `Then check how the question wants the number broken down or ranked: these readings can be grouped only by ${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join(', ') : 'nothing'} (dataset: ${g.datasetLabel})`).join('; ')}. If it asks for a breakdown or a ranking and ${gs.length > 1 ? 'no one of those datasets carries' : 'that dataset does not carry'} everything it is to be split or ranked by, no reading can give it, so do not ask about the word: answer with the object query tools (query_records, aggregate_records), say in the answer that no governed metric was used, and mention ${several ? 'each reading' : 'the reading'} as a declared metric that cannot be split that way; do not compute ${several ? 'any of them' : 'it'}. Otherwise:`,
     dateDimension: (label) => `${label} (a date: by day, week, month, quarter or year)`,
     groupingCandidateHit: (t, ms) => `"${t}" matches no member exactly; it may name a grouping: ${ms}.`,
     groupingCandidateTail: 'A possible grouping is not a question: do not ask the user about it, and it does not stop a matched measure; group the answer only as the question asks.',
@@ -362,7 +364,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指的是：${ms}。`,
     candidateTail: '如果这个词就是用户的原话，先问用户指的是哪一个，列出每一个的名称、所属数据集名称和说明（只有一个时，问是不是它）；不要替用户选，也不要把它当作匹配，用户回答前不要计算。',
     ownPhraseFirst: '先逐个对照用户的问题：如果某个词是你从用户写的更长词组里截出来的，或是你改写过的，就不要就它提问，改用用户原话里的完整词组（不是整句问题）再调用一次 list_datasets。',
-    groupingCheck: (gs, several) => `再核对问题要按什么拆分或排名这个数字：这些候选指标只能按以下维度分组：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '无'}（数据集：${g.datasetLabel}）`).join('；')}。如果问题要按这些维度都不包含的口径拆分或排名，候选指标给不出这个数，就不要就这个词反问：改用对象查询工具（query_records、aggregate_records）回答，在回答中注明未使用治理指标（非指标口径），并提一句有${several ? '这些' : '这个'}已声明指标、但${several ? '它们' : '它'}不能按该口径拆分；不要计算${several ? '它们' : '它'}。否则：`,
+    groupingCheck: (gs, several) => `再核对问题要按什么拆分或排名这个数字：这些候选指标只能按以下维度分组：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '无'}（数据集：${g.datasetLabel}）`).join('；')}。如果问题要拆分或排名，而${gs.length > 1 ? '没有任何一个数据集的维度能涵盖' : '该数据集的维度不能涵盖'}问题要求的全部分组口径，候选指标给不出这个数，就不要就这个词反问：改用对象查询工具（query_records、aggregate_records）回答，在回答中注明未使用治理指标（非指标口径），并提一句有${several ? '这些' : '这个'}已声明指标、但${several ? '它们' : '它'}不能按该口径拆分；不要计算${several ? '它们' : '它'}。否则：`,
     dateDimension: (label) => `${label}（日期，可按日、周、月、季度、年分组）`,
     groupingCandidateHit: (t, ms) => `「${t}」没有精确匹配任何成员，可能指分组维度：${ms}。`,
     groupingCandidateTail: '可能的分组维度不需要追问：不要就它问用户，它也不妨碍计算已匹配的指标；只按问题本身的要求分组。',
@@ -391,7 +393,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指的是：${ms}。`,
     candidateTail: '如果這個詞就是使用者的原話，先問使用者指的是哪一個，列出每一個的名稱、所屬資料集名稱和說明（只有一個時，問是不是它）；不要替使用者選，也不要把它當作符合，使用者回答前不要計算。',
     ownPhraseFirst: '先逐一對照使用者的問題：如果某個詞是你從使用者寫的更長詞組裡截出來的，或是你改寫過的，就不要就它提問，改用使用者原話裡的完整詞組（不是整句問題）再呼叫一次 list_datasets。',
-    groupingCheck: (gs, several) => `再核對問題要按什麼拆分或排名這個數字：這些候選指標只能按以下維度分組：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '無'}（資料集：${g.datasetLabel}）`).join('；')}。如果問題要按這些維度都不包含的口徑拆分或排名，候選指標給不出這個數，就不要就這個詞反問：改用物件查詢工具（query_records、aggregate_records）回答，在回答中註明未使用治理指標（非指標口徑），並提一句有${several ? '這些' : '這個'}已宣告指標、但${several ? '它們' : '它'}不能按該口徑拆分；不要計算${several ? '它們' : '它'}。否則：`,
+    groupingCheck: (gs, several) => `再核對問題要按什麼拆分或排名這個數字：這些候選指標只能按以下維度分組：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : '無'}（資料集：${g.datasetLabel}）`).join('；')}。如果問題要拆分或排名，而${gs.length > 1 ? '沒有任何一個資料集的維度能涵蓋' : '該資料集的維度不能涵蓋'}問題要求的全部分組口徑，候選指標給不出這個數，就不要就這個詞反問：改用物件查詢工具（query_records、aggregate_records）回答，在回答中註明未使用治理指標（非指標口徑），並提一句有${several ? '這些' : '這個'}已宣告指標、但${several ? '它們' : '它'}不能按該口徑拆分；不要計算${several ? '它們' : '它'}。否則：`,
     dateDimension: (label) => `${label}（日期，可按日、週、月、季度、年分組）`,
     groupingCandidateHit: (t, ms) => `「${t}」沒有精確符合任何成員，可能指分組維度：${ms}。`,
     groupingCandidateTail: '可能的分組維度不需要追問：不要就它問使用者，它也不妨礙計算已符合的指標；只按問題本身的要求分組。',
@@ -420,7 +422,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     candidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。候補：${ms}。`,
     candidateTail: 'ユーザー自身が書いた語については、どれを指しているかユーザーに確認し、それぞれの名前、データセット名、説明を示してください（候補が一つなら、それで合っているか確認してください）。代わりに選ばず、候補を一致として扱わず、回答があるまで計算しないでください。',
     ownPhraseFirst: 'まず各語を質問と照らし合わせてください。ユーザーが書いたより長い語句から切り出した語や、言い換えた語については確認せず、ユーザーが書いたとおりの語句（質問文全体ではなく）でもう一度だけ list_datasets を呼び出してください。',
-    groupingCheck: (gs, several) => `次に、質問がその数値をどう分けるか、どう順位付けするかを確認してください。これらの候補は次のディメンションでしかグループ分けできません：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : 'なし'}（データセット：${g.datasetLabel}）`).join('；')}。質問がこれらのどれにも含まれない切り口での内訳や順位を求めている場合、候補では答えられないので、その語については確認しないでください。オブジェクトのクエリツール（query_records、aggregate_records）で回答し、管理された指標を使っていないことを回答に明記し、${several ? 'それぞれの候補' : 'その候補'}はその切り口では分けられない定義済みの指標として触れ、計算はしないでください。それ以外の場合：`,
+    groupingCheck: (gs, several) => `次に、質問がその数値をどう分けるか、どう順位付けするかを確認してください。これらの候補は次のディメンションでしかグループ分けできません：${gs.map((g) => `${g.dimensions.length > 0 ? g.dimensions.join('、') : 'なし'}（データセット：${g.datasetLabel}）`).join('；')}。質問が内訳や順位を求めていて、${gs.length > 1 ? '求められた切り口のすべてを含むデータセットが一つもない' : 'このデータセットのディメンションが求められた切り口のすべてを含んでいない'}場合、候補では答えられないので、その語については確認しないでください。オブジェクトのクエリツール（query_records、aggregate_records）で回答し、管理された指標を使っていないことを回答に明記し、${several ? 'それぞれの候補' : 'その候補'}はその切り口では分けられない定義済みの指標として触れ、計算はしないでください。それ以外の場合：`,
     dateDimension: (label) => `${label}（日付：日・週・月・四半期・年でグループ分けできます）`,
     groupingCandidateHit: (t, ms) => `「${t}」はどのメンバーにも完全には一致しません。グループ分けの候補：${ms}。`,
     groupingCandidateTail: 'グループ分けの候補は確認の対象ではありません。ユーザーに確認せず、一致した指標の計算も止めないでください。グループ分けは質問が求めるとおりにしてください。',

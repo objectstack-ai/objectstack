@@ -1425,7 +1425,7 @@ describe('[#34919] list_datasets nextStep on examples/app-crm — the decision e
     const alone = (await ask(['金额'])).nextStep!.note;
     expect(alone).not.toContain('has no possible reading');
     expect(alone).not.toContain('no governed metric was used for them');
-    expect(alone.indexOf('query_records')).toBeGreaterThan(alone.indexOf('If it asks for a breakdown or a ranking by something none of those carries'));
+    expect(alone.indexOf('query_records')).toBeGreaterThan(alone.indexOf('If it asks for a breakdown or a ranking and that dataset does not carry everything it is to be split or ranked by'));
     expect(alone.indexOf('query_records')).toBe(alone.lastIndexOf('query_records'));
   });
 
@@ -1967,7 +1967,7 @@ describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candi
       expect(note.indexOf(QUESTION[loc(ctx)]), loc(ctx)).toBeGreaterThan(at);
     }
     const en = (await ask(['booked', 'product category'])).nextStep!.note;
-    expect(en).toContain('these readings can be grouped only by Industry (dataset: Order book). If it asks for a breakdown or a ranking by something none of those carries');
+    expect(en).toContain('these readings can be grouped only by Industry (dataset: Order book). If it asks for a breakdown or a ranking and that dataset does not carry everything it is to be split or ranked by, no reading can give it');
     expect(en).toContain('Otherwise: For a word that is the user\'s own, ask the user which one they mean');
   });
 
@@ -2011,6 +2011,31 @@ describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candi
     const sentence = sentenceOf(two.nextStep!.note, 'en');
     expect(sentence).toContain('Industry (dataset: Order book)');
     expect(sentence).not.toContain('Margins');
+  });
+
+  it('holds the condition to the whole grouping: everything the question groups by, within one dataset', async () => {
+    // The note reads a question that groups by several things whole. One dataset listed: it must carry all of it.
+    const WHOLE_ONE: Record<string, string> = {
+      en: 'and that dataset does not carry everything it is to be split or ranked by',
+      'zh-CN': '而该数据集的维度不能涵盖问题要求的全部分组口径',
+      'zh-TW': '而該資料集的維度不能涵蓋問題要求的全部分組口徑',
+      'ja-JP': 'このデータセットのディメンションが求められた切り口のすべてを含んでいない場合',
+    };
+    // Several listed: two things each carried by a different dataset are carried by no one of them.
+    const WHOLE_SEVERAL: Record<string, string> = {
+      en: 'and no one of those datasets carries everything it is to be split or ranked by',
+      'zh-CN': '而没有任何一个数据集的维度能涵盖问题要求的全部分组口径',
+      'zh-TW': '而沒有任何一個資料集的維度能涵蓋問題要求的全部分組口徑',
+      'ja-JP': '求められた切り口のすべてを含むデータセットが一つもない場合',
+    };
+    for (const ctx of FOUR_LOCALES) {
+      const one = sentenceOf((await ask(['booked'], ctx)).nextStep!.note, loc(ctx));
+      expect(one, loc(ctx)).toContain(WHOLE_ONE[loc(ctx)]);
+      expect(one, loc(ctx)).not.toContain(WHOLE_SEVERAL[loc(ctx)]);
+      const several = sentenceOf((await ask(['booked'], ctx, [ORDER_BOOK, TOTALS, MARGINS])).nextStep!.note, loc(ctx));
+      expect(several, loc(ctx)).toContain(WHOLE_SEVERAL[loc(ctx)]);
+      expect(several, loc(ctx)).not.toContain(WHOLE_ONE[loc(ctx)]);
+    }
   });
 
   it('a date dimension is named as one, with the calendar grains it can be grouped by, in four languages', async () => {
@@ -2087,7 +2112,7 @@ describe('[ADR-0149 D3 grouping note] list_datasets nextStep — a measure candi
 
   it('both doors\' texts carry the rule: list_datasets\' description states it before the grouping-candidate sentence', () => {
     const list = getDatasetToolDefinitions().find((d) => d.name === 'list_datasets')!;
-    const at = list.description.indexOf('A word with a measure among its candidates is not asked about when the question breaks the number down or ranks it by something no dimension of those candidates\' datasets carries');
+    const at = list.description.indexOf('A word with a measure among its candidates is not asked about when the question breaks the number down or ranks it and no one of those candidates\' datasets carries all it is split or ranked by');
     expect(at).toBeGreaterThan(list.description.indexOf('Only the user\'s own word is asked about'));
     expect(list.description.indexOf('A word whose candidates are all dimensions is at most a possible grouping')).toBeGreaterThan(at);
   });

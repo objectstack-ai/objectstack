@@ -91,7 +91,7 @@ async function measureToolsList(): Promise<{ total: number; rows: ToolRow[] }> {
  * The slimmed total (36,481 bytes, from 47,712), raised to 39,000 when
  * `get_current_user` joined the surface (38,569 bytes measured), and to 39,300
  * when `list_datasets`' description gained the sentence of ADR-0149 D3's
- * grouping note of 2026-12-03 (38,940 bytes before it, 39,277 with it). It
+ * grouping note of 2026-12-03 (38,940 bytes before it, 39,291 with it). It
  * leaves no room for another tool: a PR that needs more raises it beside its
  * own before/after table.
  */

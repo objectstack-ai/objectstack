@@ -126,7 +126,7 @@ const DATASET_FIELD_TERM_SENTENCE =
  */
 const DATASET_GROUPING_TERM_SENTENCE =
   'A word with a measure among its candidates is not asked about when the question breaks the number down or '
-  + 'ranks it by something no dimension of those candidates\' datasets carries: the object query tools answer it, '
+  + 'ranks it and no one of those candidates\' datasets carries all it is split or ranked by: the object query tools answer it, '
   + 'labelled as not from a governed metric, and the candidate is mentioned as a declared metric that cannot be '
   + 'split that way.';
 
