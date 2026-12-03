@@ -457,8 +457,8 @@ and there are three answers:
   unowned and the precondition was set, and the write then matched nothing because an owner had been set in between.
   This is the zero-rows answer of the paragraph above, and it is owed to that claimant alone.
 - **404 `RECORD_NOT_FOUND`** — to a claim judged after the owner is set, where the caller cannot read the record. A
-  member whose only basis was the queue loses it the moment a claim lands (D3), so on a `private` object this is what a
-  late claimant is told. It is the answer a by-id write gives for every row the caller cannot read, the one a
+  member whose only basis was the queue loses it the moment a claim lands (D3), so on a `private` object this is what
+  such a member is told. It is the answer a by-id write gives for every row the caller cannot read, the one a
   nonexistent id gets (ruling record
   [`5985885287`](https://github.com/objectstack-ai/objectstack/issues/21771#issuecomment-5985885287)); that rule stands
   whole.
@@ -472,10 +472,10 @@ request for the record is answered at that moment — which, for a caller who ca
 grant, is the transfer this section already admits, not a refusal. Which of the three answers a claimant receives is a
 matter of timing it does not control, so a client reads all three, straight after a claim, as "this record is no longer
 there to claim" and reloads, and a test asserts one owner and an answer from this set, never 409 alone. Neither 404 nor
-403 says that someone claimed the record: each is also what a record that is gone, or one the caller was never admitted
-to, answers. This narrows the reading the section was given before, that every loser hears 409, which cannot hold
-beside the rule above: to a claimant who can no longer read the record, "taken" would confirm a row that does not exist
-for them. ⛔ The gate does not admit a claim by its arrival time, and it does not look again at who owns the record
+403 says that someone claimed the record: 404 is also what a deleted record answers, and 403 what a record the caller
+was never admitted to claim answers. This narrows the reading the section was given before, that every loser hears 409,
+which cannot hold beside the rule above: to a claimant who can no longer read the record, "taken" would confirm a row
+that does not exist for them. ⛔ The gate does not admit a claim by its arrival time, and it does not look again at who owns the record
 after refusing one (options A and C of the ruling, not taken). Status codes, messages and the gate are unchanged by this
 note; no schema, context field or column is added.
 
