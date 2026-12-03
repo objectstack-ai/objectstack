@@ -95,20 +95,40 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   const uploadedInBatch = React.useRef(0);
   const nextKey = React.useRef(0);
   const timers = React.useRef(new Set<ReturnType<typeof setTimeout>>());
+  /**
+   * Which record the uploads in flight belong to: bumped when the record
+   * changes or the panel goes away. An upload started under an older
+   * generation settles silently — it never re-reads, toasts or counts toward
+   * the batch of the record now shown.
+   */
+  const generation = React.useRef(0);
   // The newest callbacks, read when an upload settles rather than when it began.
   const latest = React.useRef(options);
   React.useLayoutEffect(() => {
     latest.current = options;
   });
 
-  // Another record: its rows start empty (an upload still in flight for the
-  // previous record finishes there, and is listed on that record's own page).
+  // Another record: its rows start empty. The previous record's uploads still
+  // in flight are aborted below, with the batch count.
   const [scope, setScope] = React.useState(options.scope);
   if (scope !== options.scope) {
     setScope(options.scope);
     setUploads([]);
     setJustUploaded(new Set());
   }
+
+  // A change of record, or the panel going away, aborts every upload still in
+  // flight and starts a fresh batch: what was sent for one record is never
+  // announced, re-read or toasted on another.
+  React.useEffect(() => {
+    const inFlight = controllers.current;
+    return () => {
+      generation.current += 1;
+      for (const controller of inFlight.values()) controller.abort();
+      inFlight.clear();
+      uploadedInBatch.current = 0;
+    };
+  }, [options.scope]);
 
   React.useEffect(() => {
     const pending = timers.current;
@@ -139,14 +159,17 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
   const run = React.useCallback(
     async (key: string, file: File) => {
       const controller = new AbortController();
+      const startedIn = generation.current;
+      const current = () => generation.current === startedIn;
       controllers.current.set(key, controller);
       try {
         const uploaded = await latest.current.adapter.upload(file, {
           signal: controller.signal,
           onProgress: (ratio) => {
-            if (Number.isFinite(ratio)) patch(key, { progress: Math.min(1, Math.max(0, ratio)) });
+            if (current() && Number.isFinite(ratio)) patch(key, { progress: Math.min(1, Math.max(0, ratio)) });
           },
         });
+        if (!current()) return;
         const attachmentId = (uploaded.meta as { attachmentId?: unknown } | undefined)?.attachmentId;
         if (typeof attachmentId !== 'string' || !attachmentId) {
           throw new Error('The server completed the upload but did not attach it to this record');
@@ -156,6 +179,7 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
         markUploaded(key, attachmentId);
         latest.current.onUploaded(attachmentId);
       } catch (err) {
+        if (!current()) return;
         if (controller.signal.aborted || isAbort(err)) {
           // A cancel takes the row away: nothing was attached, nothing failed.
           setUploads((prev) => prev.filter((u) => u.key !== key));
@@ -168,8 +192,8 @@ export function useAttachmentUploads(options: UseAttachmentUploadsOptions): Atta
           });
         }
       } finally {
-        controllers.current.delete(key);
-        if (controllers.current.size === 0 && uploadedInBatch.current > 0) {
+        if (current()) controllers.current.delete(key);
+        if (current() && controllers.current.size === 0 && uploadedInBatch.current > 0) {
           const count = uploadedInBatch.current;
           uploadedInBatch.current = 0;
           latest.current.onBatchSettled(count);
@@ -290,15 +314,21 @@ export function AttachmentUploadRow({
                 {pct}%
               </span>
             )}
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-11 w-11 sm:h-7 sm:w-7 shrink-0 text-muted-foreground"
-              aria-label={t('detail.cancelAttachmentUpload', { defaultValue: 'Cancel uploading {{name}}', name })}
-              onClick={onCancel}
-            >
-              <X className="h-4 w-4" />
-            </Button>
+            {/* Once every byte is sent the upload is completing: the server may
+                already be attaching the file, so it can no longer be taken back. */}
+            {progress === 1 ? (
+              <span className="h-11 w-11 sm:h-7 sm:w-7 shrink-0" aria-hidden />
+            ) : (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-11 w-11 sm:h-7 sm:w-7 shrink-0 text-muted-foreground"
+                aria-label={t('detail.cancelAttachmentUpload', { defaultValue: 'Cancel uploading {{name}}', name })}
+                onClick={onCancel}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            )}
           </>
         )}
         {state === 'failed' && (

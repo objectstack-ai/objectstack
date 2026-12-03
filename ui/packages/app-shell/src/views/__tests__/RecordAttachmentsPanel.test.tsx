@@ -1407,6 +1407,73 @@ describe('RecordAttachmentsPanel — the upload states (objectstack#39274)', () 
     (await xhrFor('flaky.pdf')).respond(200);
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
     expect(completed).toEqual(['flaky.pdf']);
+    // One file, one row: the failed row became the list's row, not a second one.
+    await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
+    expect(screen.getAllByText('flaky.pdf')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'flaky.pdf' }).closest('[data-attachment-row]')).not.toBeNull();
+  });
+
+  it('once every byte is sent the cancel goes away, and the completing upload lands', async () => {
+    const { container } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    xhr.progress(1024, 2048);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel uploading quote.pdf' })).toBeInTheDocument());
+
+    // The bytes are all sent; the completion may already be attaching the file.
+    xhr.progress(2048, 2048);
+    await waitFor(() => expect(within(uploadRow('quote.pdf')).getByText('100%')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'Cancel uploading quote.pdf' })).not.toBeInTheDocument();
+
+    xhr.respond(200);
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('1 attachment uploaded'));
+    expect(xhr.aborted).toBe(false);
+    expect(completed).toEqual(['quote.pdf']);
+  });
+
+  it('moving to another record aborts the previous record\'s uploads: no re-read, no toast, no row there', async () => {
+    const dataSource = makeDataSource({ find: vi.fn(async () => [...listed]) });
+    const panelFor = (recordId: string) => (
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <RecordAttachmentsPanel objectName="att_case" recordId={recordId} dataSource={dataSource} currentUserId="me" />
+      </I18nProvider>
+    );
+    const { container, rerender } = render(panelFor('r1'));
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    xhr.progress(512, 2048);
+
+    rerender(panelFor('r2'));
+    expect(xhr.aborted).toBe(true);
+    await waitFor(() => expect(container.querySelector('[data-attachment-upload]')).toBeNull());
+    await waitFor(() =>
+      expect(dataSource.find).toHaveBeenLastCalledWith(
+        'sys_attachment',
+        expect.objectContaining({ $filter: { parent_object: 'att_case', parent_id: 'r2' } }),
+      ),
+    );
+    const readsOnR2 = dataSource.find.mock.calls.length;
+
+    // Even a completion answered late is not announced on the record now shown.
+    xhr.respond(200);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(completed).toEqual([]);
+    expect(toastSuccess).not.toHaveBeenCalled();
+    expect(dataSource.find).toHaveBeenCalledTimes(readsOnR2);
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+  });
+
+  it('closing the panel aborts the uploads in flight', async () => {
+    const { container, unmount } = renderPanel();
+    await screen.findByText('report.pdf');
+    await pick(container, fileOf('quote.pdf'));
+    const xhr = await xhrFor('quote.pdf');
+    unmount();
+    expect(xhr.aborted).toBe(true);
+    expect(completed).toEqual([]);
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 
   it('cancel stops the bytes, takes the row away and completes nothing', async () => {
