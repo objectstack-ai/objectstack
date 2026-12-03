@@ -3725,16 +3725,6 @@ const zh = {
     leaveUnsaved: '离开设计布局？未保存的改动将会丢失。',
     saveFailed: '部分改动没有保存：{{reason}}',
     editorOpen: '请先保存或取消仪表盘、报表的修改，再设计布局。',
-    notKept: '未保存的改动在页面重新加载后不会保留。',
-    results: {
-      title: '上次保存',
-      summary: '有改动没有保存',
-      saved: '已保存',
-      failed: '没有保存：{{reason}}',
-      notSent: '没有发送：仍保留，等下次保存。',
-      waited: '没有发送：它指向的「{{name}}」没有保存。',
-      dismiss: '关闭',
-    },
     menu: {
       title: '菜单',
       addItem: '添加菜单项',
@@ -3797,6 +3787,16 @@ const zh = {
       aiChatEdit: '编辑问询页',
       setAsHome: '设为首页',
       resultLabel: '应用菜单',
+    },
+    notKept: '未保存的改动在页面重新加载后不会保留。',
+    results: {
+      title: '上次保存',
+      summary: '有改动没有保存',
+      saved: '已保存',
+      failed: '没有保存：{{reason}}',
+      notSent: '没有发送：仍保留，等下次保存。',
+      waited: '没有发送：它指向的「{{name}}」没有保存。',
+      dismiss: '关闭',
     },
     pins: {
       button: '页头按钮',

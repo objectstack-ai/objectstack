@@ -4311,16 +4311,6 @@ const en = {
     leaveUnsaved: 'Leave Design layout? Your unsaved changes will be lost.',
     saveFailed: 'Some changes were not saved: {{reason}}',
     editorOpen: 'Save or cancel your dashboard or report changes before designing the layout.',
-    notKept: 'Unsaved changes are not kept if the page reloads.',
-    results: {
-      title: 'Last save',
-      summary: 'Not everything was saved',
-      saved: 'Saved',
-      failed: 'Not saved: {{reason}}',
-      notSent: 'Not sent: still staged for the next save.',
-      waited: 'Not sent: it points at {{name}}, which was not saved.',
-      dismiss: 'Dismiss',
-    },
     menu: {
       title: 'Menu',
       addItem: 'Add menu item',
@@ -4383,6 +4373,16 @@ const en = {
       aiChatEdit: 'Edit inquiry page',
       setAsHome: 'Set as home',
       resultLabel: 'App menu',
+    },
+    notKept: 'Unsaved changes are not kept if the page reloads.',
+    results: {
+      title: 'Last save',
+      summary: 'Not everything was saved',
+      saved: 'Saved',
+      failed: 'Not saved: {{reason}}',
+      notSent: 'Not sent: still staged for the next save.',
+      waited: 'Not sent: it points at {{name}}, which was not saved.',
+      dismiss: 'Dismiss',
     },
     pins: {
       button: 'Header buttons',
