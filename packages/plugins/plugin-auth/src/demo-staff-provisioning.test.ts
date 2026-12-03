@@ -5,8 +5,7 @@
  *
  * ## The composition
  *
- * The one the development admin seed is pinned on
- * (`dev-admin-seed-workspace-timezone.test.ts`): a real `ObjectKernel`, a real
+ * The one the development admin seed runs in: a real `ObjectKernel`, a real
  * ObjectQL engine on in-memory SQLite, the real `AuthPlugin` (the seed, the
  * `single` posture's Default Organization, and now the demo accounts) and the
  * real `SecurityPlugin` (first-user promotion — the hazard the prior-login gate

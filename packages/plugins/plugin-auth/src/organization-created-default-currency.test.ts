@@ -29,7 +29,7 @@
  * `AuthPlugin` is imported from SOURCE; `@objectstack/service-settings` and
  * `@objectstack/plugin-security` are aliased to their `src/` in this package's
  * `vitest.config.ts`. `ObjectKernel`, `ObjectQLPlugin` and `SqlDriver` are the
- * fixed instruments, read from `dist/` as the dev-seed time-zone test reads them.
+ * fixed instruments, read from `dist/` as this package's other kernel tests read them.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -185,6 +185,10 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
     const currencyOf = async (organizationId: string) =>
       (await settings.getNamespace('localization', { tenantId: organizationId })).values.currency;
 
+    const zoneOf = async (organizationId: string) =>
+      (await settings.getNamespace('localization', { tenantId: organizationId })).values.timezone;
+    const localizationWrites = () => settingsWrites.mock.calls.filter(([namespace]) => namespace === 'localization');
+
     const currencyWrites = () =>
       settingsWrites.mock.calls.filter(([namespace, key]) => namespace === 'localization' && key === 'currency');
 
@@ -232,7 +236,7 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
       return String(org!.id);
     };
 
-    return { ql, currencyOf, currencyWrites, signUp, createOrganization, defaultOrganization };
+    return { ql, currencyOf, currencyWrites, zoneOf, localizationWrites, signUp, createOrganization, defaultOrganization };
   }
 
   describe('through POST /organization/create', () => {
@@ -356,14 +360,17 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
       process.env.NODE_ENV = 'development';
     });
 
-    it("7. a zh_CN host: the seeded admin's workspace keeps no currency, and the checklist offers the browser's", async () => {
+    it("7. a zh_CN host: the seeded admin's workspace stores neither a currency nor a time zone; both resolve from the default", async () => {
       process.env.LANG = 'zh_CN.UTF-8';
-      const { currencyOf, defaultOrganization, currencyWrites, ql } = await boot();
+      const { currencyOf, zoneOf, defaultOrganization, localizationWrites, ql } = await boot();
       const admin = await ql.findOne('sys_user', { where: { email: SEED_EMAIL }, context: SYS });
       expect(admin?.id, 'the dev seed must have run for this case to mean anything').toBeTruthy();
 
-      expect(await currencyOf(await defaultOrganization())).toMatchObject({ value: null, source: 'default' });
-      expect(currencyWrites()).toEqual([]);
+      const orgId = await defaultOrganization();
+      expect(await currencyOf(orgId)).toMatchObject({ value: null, source: 'default' });
+      // The zone seed went with it: whatever this host's zone, no tenant row.
+      expect(await zoneOf(orgId)).toMatchObject({ value: 'UTC', source: 'default' });
+      expect(localizationWrites()).toEqual([]);
     }, 30_000);
   });
 });
