@@ -104,6 +104,16 @@ const LOCATIONS: ReadonlyArray<{ file: string; entries: string[]; locale?: strin
   { file: UI_PACK('en'), entries: ['nav_settings_auth'], only: 'Two-factor authentication is turned off' },
   { file: UI_PACK('zh-Hans'), entries: ['nav_settings_auth'], locale: 'zh-CN', only: '此部署未开启双重验证' },
   { file: UI_PACK('zh-Hant'), entries: ['nav_settings_auth'], locale: 'zh-Hant', only: '此部署未開啟雙重驗證' },
+  ...([
+    ['es', 'es-ES', 'La autenticación de dos factores está desactivada'],
+    ['ar', 'ar', 'المصادقة الثنائية متوقفة'],
+    ['fr', 'fr', "L'authentification à deux facteurs est désactivée"],
+    ['pt-BR', 'pt-BR', 'A autenticação de dois fatores está desativada'],
+    ['ru', 'ru', 'Двухфакторная аутентификация в этом развёртывании отключена'],
+    ['de', 'de', 'Die Zwei-Faktor-Authentifizierung ist in dieser Bereitstellung deaktiviert'],
+    ['ja', 'ja-JP', 'このデプロイでは二要素認証がオフ'],
+    ['ko', 'ko', '이 배포에서는 2단계 인증이 꺼져'],
+  ] as const).map(([pack, locale, only]) => ({ file: UI_PACK(pack), entries: ['nav_settings_auth'], locale, only })),
 ];
 
 /**
