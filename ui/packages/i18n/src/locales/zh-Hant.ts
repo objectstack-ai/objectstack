@@ -2477,6 +2477,8 @@ const zhHant = {
         todo: '組織名稱、預設語言和國家/地區、時區、貨幣，一次儲存。',
         name: '組織名稱',
         nameRequired: '請填寫組織名稱。',
+        // objectstack#39043: the line under the name while the organization carries the platform's name.
+        defaultNameNote: '現在用的是系統預設名“{{name}}”，請填你們自己的名字。',
         prefilled: '尚未設定的項已按你的瀏覽器給出建議。點“儲存”之前不會儲存任何內容。',
         save: '儲存',
         saved: '組織基本資訊已儲存',
