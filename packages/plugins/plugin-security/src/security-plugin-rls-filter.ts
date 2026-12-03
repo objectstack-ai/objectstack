@@ -260,7 +260,13 @@ export async function computeLayeredRlsFilter(
     //     the compiler and still refuses (ADR-0049);
     //   - only `update` (`owdOpenWritesCoversOperation`): `owner_only_deletes`
     //     stays, because `public_read_write` is "see and edit" and the alias
-    //     that also meant delete was removed for being wider than it.
+    //     that also meant delete was removed for being wider than it. It stays
+    //     as the gate the ownership authority REPLACES, not as the decider: on
+    //     such an object with an owner column `ISharingService` answers delete
+    //     by ownership (ruling of record 7288570890), so its `allow` replaces
+    //     the floor at the by-id gate exactly as on `private`, and its `deny`
+    //     refuses. Only an object with no owner column keeps the floor as its
+    //     one row-level delete gate.
     // Layer 0 (the tenant wall) is untouched — a `public_read_write` object is
     // org-wide open, never cross-tenant open.
     //

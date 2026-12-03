@@ -48,7 +48,7 @@ import type {
   ControlledByParentWriteUnresolvedReason,
 } from '@objectstack/spec/contracts';
 import type { FieldMaskingRule } from '@objectstack/spec/data';
-import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead } from '@objectstack/spec/data';
+import { controlledByParentMasterOf, controlledByParentWriteRequiresMasterRead, isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import type { PermissionSet } from '@objectstack/spec/security';
 import type {
   AuthzPosture,
@@ -572,6 +572,14 @@ export interface ExplainEngineDeps {
    * explanation for a `delete` must consult this rather than the update gate.
    */
   canDeleteRecord?: (object: string, recordId: string, context: any) => Promise<boolean>;
+  /**
+   * [Ruling of record 7288570890, option C] Whether the sharing service is
+   * installed, record id or not. Delete on an object that declares
+   * `public_read_write` with an owner column follows the record's owner only
+   * where it is, so the `owd_baseline` layer reads that delete as
+   * owner-scoped only then (`describeOwdFor`). Absent reads as not installed.
+   */
+  sharingServiceWired?: boolean;
   /**
    * [#5493 / ADR-0105 D3] The by-id write gate's DEFERRAL: whether an
    * APP-AUTHORED row-level policy admits the row for the refusing gate's verb
@@ -1334,6 +1342,30 @@ function describeOwd(schema: any): { model: string; declared: boolean; effect: '
       : { model: "(unset → 'private', ADR-0090 D1 fail-closed default)", declared: false, effect: 'private' };
   }
   return { model: `${String(m)} (unknown → private, fail-closed)`, declared: true, effect: 'private' };
+}
+
+/**
+ * [Ruling of record 7288570890, option C] The OWD reading for one RLS
+ * operation: {@link describeOwd}, except that a DELETE on an object that
+ * DECLARES `public_read_write` and carries the owner column meets the
+ * owner-writes baseline — plugin-sharing answers that delete by ownership,
+ * write depth and Modify All, exactly as on `public_read` (its
+ * `ownershipDecidesDeleteOnOpenWrites`). Edit on the same object stays open.
+ *
+ * Only where that answer exists: `sharingDecidesDelete` is whether the
+ * sharing service is installed. Without plugin-sharing no door reads
+ * the owner for that delete, so the report keeps the declared baseline and
+ * cannot claim a refusal the request would not meet.
+ */
+function describeOwdFor(schema: any, rlsOp: string, sharingDecidesDelete: boolean): ReturnType<typeof describeOwd> {
+  const owd = describeOwd(schema);
+  if (!sharingDecidesDelete) return owd;
+  const declared = schema?.sharingModel ?? schema?.security?.sharingModel;
+  // A federated object whose `owner_id` is only the injected anchor carries no
+  // owner column: plugin-sharing leaves its delete to the floor, so does this.
+  const owned = Boolean(schema?.fields && 'owner_id' in schema.fields) && !isOwnerAnchorUnprovable(schema);
+  if (rlsOp !== 'delete' || declared !== 'public_read_write' || !owned) return owd;
+  return { model: 'public_read_write (delete follows the record owner)', declared: true, effect: 'read' };
 }
 
 /** [ADR-0055] What each refusing leg of the master-detail write check means, for the report's prose. */
@@ -3505,7 +3537,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
   // stamps for plugin-sharing, so the report and the query cannot disagree.
   const owdOpClass: 'read' | 'write' = dataOp === 'find' ? 'read' : 'write';
   const owd = owdForPrincipal(
-    describeOwd(schema),
+    describeOwdFor(schema, rlsOp, deps.sharingServiceWired === true),
     context,
     isExternalAudienceContext(context) && deps.externalGrantSpeaks?.(sets, object, owdOpClass, dataOp, context) === true,
   );

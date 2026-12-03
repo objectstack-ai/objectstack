@@ -997,9 +997,13 @@ const baseDefaultPermissionSets: PermissionSet[] = [
       // (any member could edit/delete any record — #1985). These policies are
       // ENFORCED on writes via the security middleware's pre-image check (a
       // by-id update/delete never builds an RLS `where`, so the predicate is
-      // verified against the target row before the mutation). Objects that
-      // model transferable ownership with a dedicated owner field should
-      // override these with a per-object policy.
+      // verified against the target row before the mutation). On an object
+      // with an owner field record sharing answers the write by ownership and
+      // its `allow` replaces these floors (#5492), on every owned OWD — a
+      // `public_read_write` object's delete included (ruling of record
+      // 7288570890); they still decide alone on an object with no owner field
+      // or an undeclared model on a platform table, and for a write made on
+      // another user's behalf.
       // [ADR-0090 P2] Applicability domain made EXPLICIT: with the baseline
       // resolving additively for every authenticated principal (the
       // `everyone` anchor — no more fallback cliff), these members-only

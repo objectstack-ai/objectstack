@@ -943,3 +943,49 @@ describe('[#27662] a mapped owner column the driver did not serve is diagnosed, 
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * [Ruling of record 7288570890, C] Delete on an object that DECLARES
+ * `public_read_write` and carries an owner column follows the record's owner.
+ * The grandfathered showcase shape declares that model over a phantom owner
+ * anchor: no column, so no row of it has a provable owner. It is outside the
+ * ruling and keeps today's answer — record sharing abstains on its delete and
+ * the platform floor decides — instead of refusing every delete below Modify
+ * All. The local control with a real owner column takes the ruled answer.
+ */
+describe('[ruling 7288570890] delete on a public_read_write object over a phantom owner anchor keeps the floor', () => {
+  const FEDERATED_ROW = { id: 'c1', name: 'Aurora Labs', email: 'ap@aurora.example', region: 'NA' };
+  const LOCAL_OPEN = { name: 'local_open_deal', sharingModel: 'public_read_write', fields: { owner_id: { ...OWNER_FIELD_DEF }, ...REMOTE_COLUMNS } };
+  let svc: SharingService;
+  const ctx = { userId: MEMBER, __writeScope: 'own' } as never;
+
+  beforeEach(() => {
+    svc = new SharingService({
+      engine: makeEngine(
+        {
+          showcase_ext_customer: GRANDFATHERED_SHOWCASE_SHAPE,
+          local_open_deal: LOCAL_OPEN,
+          sys_record_share: { name: 'sys_record_share' },
+        },
+        {
+          showcase_ext_customer: [FEDERATED_ROW],
+          local_open_deal: [{ id: 'd1', owner_id: 'usr_someone_else', name: 'Not mine' }],
+        },
+      ),
+    });
+  });
+
+  it('the phantom-anchor object: checkDelete abstains and the delete write filter is open', async () => {
+    expect(await svc.checkDelete('showcase_ext_customer', 'c1', ctx)).toBe('abstain');
+    expect(await svc.checkDeleteMany!('showcase_ext_customer', ['c1'], ctx)).toEqual(['abstain']);
+    expect(await svc.canDelete('showcase_ext_customer', 'c1', ctx)).toBe(true);
+    expect(await svc.buildWriteFilter('showcase_ext_customer', ctx, 'delete')).toBeNull();
+  });
+
+  it('ANTI-VACUITY: the same model over a real owner column follows the owner', async () => {
+    expect(await svc.checkDelete('local_open_deal', 'd1', ctx)).toBe('deny');
+    expect(await svc.buildWriteFilter('local_open_deal', ctx, 'delete')).not.toBeNull();
+    // Edit on it stays open, as the ruling keeps it.
+    expect(await svc.checkEdit('local_open_deal', 'd1', ctx)).toBe('abstain');
+  });
+});
