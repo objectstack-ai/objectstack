@@ -37,7 +37,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * entry (a strategy on a user target, `least_loaded` without `load`, …);
  * a `criteria` or `load` the engine's CEL paths cannot compile; a user target
  * who is not an active member of the rule's organization; a row with no
- * organization. At insert time a target that no longer resolves leaves the
+ * organization (the row's own, else the caller's active one, which the
+ * platform's tenant column is stamped with). At insert time a target that no longer resolves leaves the
  * record ownerless and is logged once — intake is never refused.
  *
  * Field `description`s here are ADMIN-FACING help text rendered under each
@@ -72,16 +73,23 @@ export const SysAssignmentRule = ObjectSchema.create({
     },
   },
 
+  // Non-null: a stored rule always belongs to one organization. A rule that
+  // reaches every organization is a DECLARED rule, never a row here.
+  //
+  // The organization is the platform's tenant column, the one `sys_queue`
+  // rides: it is not declared here, so registration injects it
+  // (`applySystemFields`) and an insert is stamped with the caller's active
+  // organization before it is stored (the driver's `injectTenantOnInsert`; a
+  // system write's is resolved by the engine first). Declaring the column
+  // ourselves, `required`, made the record validator demand it from the
+  // caller before that stamp could run, so a rule created from Setup, whose
+  // form has no organization input, was refused with "Organization is
+  // required". Non-null is held where it is enforced: the tenant column is
+  // created NOT NULL (ADR-0131 D1), and the save guard
+  // (`assignment-rule-hooks.ts`) refuses a row that would land in no
+  // organization. A row that names its organization is stored under that
+  // name, as before; the stamp fills only an absent one.
   fields: {
-    // Non-null: a stored rule always belongs to one organization. A rule that
-    // reaches every organization is a DECLARED rule, never a row here.
-    organization_id: Field.lookup('sys_organization', {
-      label: 'Organization',
-      required: true,
-      group: 'System',
-      description: 'The organization this rule belongs to.',
-    }),
-
     name: Field.text({
       label: 'Name',
       required: true,
