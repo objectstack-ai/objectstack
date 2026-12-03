@@ -14,10 +14,14 @@
       "import": "./dist/index.js",
       "require": "./dist/index.umd.cjs"
     },
+    "./core": {
+      "types": "./dist/core.d.ts",
+      "import": "./dist/core.js"
+    },
     "./style.css": "./dist/index.css"
   },
   "scripts": {
-    "build": "vite build && node scripts/build-css.mjs",
+    "build": "vite build && vite build --config vite.es.config.ts && node scripts/build-css.mjs",
     "test": "vitest run --root ../.. packages/plugin-grid/",
     "type-check": "tsc --noEmit && tsc -p tsconfig.test.json",
     "lint": "eslint ."

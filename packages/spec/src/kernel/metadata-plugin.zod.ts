@@ -320,7 +320,7 @@ const MetadataTypeRegistryEntryBaseSchema = z.object({
   allowEnvironmentOverlay: z.boolean().default(false).describe(
     'Whether an environment may overlay an item of this type that a managed package ships '
     + '(ADR-0131 D6 regime O). Decides the save door, the managed-content seal on write and on '
-    + 'read, and Studio\'s write gate; the OS_METADATA_WRITABLE hatch does not reach a managed '
+    + 'read, and App Studio\'s write gate; the OS_METADATA_WRITABLE hatch does not reach a managed '
     + 'item. Default false.'
   ),
 

@@ -226,10 +226,10 @@ export const GetMetaTypesResponseSchema = lazySchema(() => z.object({
     loadOrder: z.number().int().describe('Loading priority (lower = earlier)'),
     domain: z.enum(['data', 'ui', 'automation', 'system', 'security', 'ai']).describe('Protocol domain'),
     overrideSource: z.enum(['registry', 'env']).describe('Whether allowEnvironmentOverlay comes from the static registry or is elevated by the OS_METADATA_WRITABLE environment variable'),
-    createSeed: z.unknown().optional().describe('Authoritative minimal valid create seed for this type — Studio/CLI/API derive create defaults from it (single source of truth in @objectstack/spec). Absent for canvas-create types whose shape is built interactively.'),
+    createSeed: z.unknown().optional().describe('Authoritative minimal valid create seed for this type — App Studio/CLI/API derive create defaults from it (single source of truth in @objectstack/spec). Absent for canvas-create types whose shape is built interactively.'),
     schema: z.record(z.string(), z.unknown()).optional().describe('JSON Schema of the type, derived from its spec schema, for the generic metadata editor. Absent for a type with neither a spec schema nor a hand-crafted one.'),
-    form: FormViewSchema.optional().describe('Form layout of the type\'s Studio editor, labels in the request locale. Absent for a type with no declared form, which Studio edits from `schema` alone.'),
-    list: MetadataListViewSchema.optional().describe('Studio list layout of this type: the columns its metadata list shows, each naming a key of the type schema, headers in the request locale. Absent for a type with no declared list, which Studio lists by name, label and description.'),
+    form: FormViewSchema.optional().describe('Form layout of the type\'s App Studio editor, labels in the request locale. Absent for a type with no declared form, which App Studio edits from `schema` alone.'),
+    list: MetadataListViewSchema.optional().describe('App Studio list layout of this type: the columns its metadata list shows, each naming a key of the type schema, headers in the request locale. Absent for a type with no declared list, which App Studio lists by name, label and description.'),
     actions: z.array(ActionSchema).optional().describe('Type-level actions on a definition of this type (e.g. a datasource "Test connection"): the registry\'s declarative actions merged with plugin-registered ones. Absent when there are none.'),
   })).optional().describe('Enriched per-type registry entries (Phase 3a)'),
 }));
@@ -471,7 +471,7 @@ export const GetMetaItemRequestSchema = lazySchema(() => z.object({
   member: z.string().optional().describe(BUNDLE_MEMBER_SELECTOR_DESCRIPTION),
   state: z.enum(['active', 'draft']).optional().describe(
     'Draft-visibility switch — which lifecycle row to read (strict mode): '
-    + '`\'draft\'` opens the pending draft buffer (Studio\'s editor read) and '
+    + '`\'draft\'` opens the pending draft buffer (App Studio\'s editor read) and '
     + 'fails when no draft exists; absent or `\'active\'` reads the live '
     + 'published row. Distinct from `previewDrafts`, which FALLS BACK to the '
     + 'active row when no draft exists. Declaration ≠ authorization: this '
@@ -608,10 +608,10 @@ const MetadataProtectionEnvelopeFields = {
  */
 export const MetadataAuthoringSurfaceSchema = z.enum(['copilot', 'mcp', 'studio', 'api']).describe(
   'The authoring surface of a metadata write. Closed: `copilot` is an AI assistant\'s tool writing on a '
-  + 'person\'s behalf (Studio\'s AI copilot); `mcp` is an AI agent outside the console writing on a '
+  + 'person\'s behalf (App Studio\'s AI copilot); `mcp` is an AI agent outside the console writing on a '
   + 'person\'s behalf through the MCP build door, as the OAuth client the person consented to; `studio` '
-  + 'is a person editing in Studio; `api` is any other caller of the save door. It names the surface, '
-  + 'not the person: a copilot write, an MCP write and a Studio write of the same user carry the same '
+  + 'is a person editing in App Studio; `api` is any other caller of the save door. It names the surface, '
+  + 'not the person: a copilot write, an MCP write and an App Studio write of the same user carry the same '
   + '`actor`.',
 );
 export type MetadataAuthoringSurface = z.input<typeof MetadataAuthoringSurfaceSchema>;
@@ -850,7 +850,7 @@ export const GetMetaItemResponseSchema = lazySchema(() => z.object({
   ),
   disabledActions: z.array(z.string()).optional().describe(
     'The names in `item.actions` that this deployment\'s activation ledger switches off (an administrator '
-    + 'turned them off through the activation door, for example on the action in Studio): a call to any of '
+    + 'turned them off through the activation door, for example on the action in App Studio): a call to any of '
     + 'them is refused 409 `ACTION_DISABLED`. Present only on an `object` read answered by a process '
     + 'whose data engine has an activation ledger attached, and then `[]` when none of this object\'s '
     + 'actions is switched off. '
@@ -889,10 +889,10 @@ export const GetMetaItemResponseSchema = lazySchema(() => z.object({
     by: MetadataAuthoringSurfaceSchema.describe(
       'The authoring surface of the write that last changed this path: the `surface` that save declared '
       + '(`SaveMetaItemRequestSchema.surface`), `api` when it declared none. Closed: `copilot` is an AI '
-      + 'assistant\'s tool writing on a person\'s behalf (Studio\'s AI copilot); `mcp` is an AI agent '
+      + 'assistant\'s tool writing on a person\'s behalf (App Studio\'s AI copilot); `mcp` is an AI agent '
       + 'outside the console writing on a person\'s behalf through the MCP build door; `studio` is a '
-      + 'person editing in Studio; `api` is any other caller of the save door. It names the surface, not '
-      + 'the person: a copilot write, an MCP write and a Studio write of the same user carry the same '
+      + 'person editing in App Studio; `api` is any other caller of the save door. It names the surface, not '
+      + 'the person: a copilot write, an MCP write and an App Studio write of the same user carry the same '
       + '`actor`.',
     ),
     actor: z.string().nullable().describe(
@@ -1039,7 +1039,7 @@ export const GetMetaItemLayeredResponseSchema = lazySchema(() => z.object({
     + 'absence means "not served", never "no draft".',
   ),
   _diagnostics: MetadataValidationResultSchema.optional().describe(
-    'Load-time spec-validation verdict for `effective`, so the Studio edit page '
+    'Load-time spec-validation verdict for `effective`, so the App Studio edit page '
     + 'can raise invalid-metadata banners and inline field errors without a '
     + 'second round trip. ABSENT for metadata types that register no Zod schema '
     + '(function / service / router) — absence means "no opinion", never "valid".',
@@ -1272,7 +1272,7 @@ export const SaveMetaItemRequestSchema = lazySchema(() => z.object({
     'ADR-0048 — the software package to bind the saved row to '
     + '(`sys_metadata.package_id`; `?package=<id>` on the REST door, where '
     + '`all` and an empty value name no package). Set when authoring inside '
-    + 'a Studio package workspace; a named read-only base package is '
+    + 'an App Studio package workspace; a named read-only base package is '
     + 'refused. On create the row is stamped with this id; on update an '
     + 'existing binding is preserved, never silently re-bound. Absent or '
     + '`null` names no package. An `active` save then writes the row of the '
@@ -1436,7 +1436,7 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
     + '`info`, because an `error` finding refuses the write and arrives as the '
     + '422 `invalid_metadata` envelope instead of here. A caller that ignores '
     + 'this key behaves exactly as before. Runtime-only: the CLI surfaces the '
-    + 'same findings on its own stdout, and a Studio / MCP / AI author has no '
+    + 'same findings on its own stdout, and an App Studio / MCP / AI author has no '
     + 'CLI at all, which is the gap this key exists to close. The gate runs on '
     + 'both write doors (D1), and both report: '
     + '`POST /meta/:type/:name/publish` carries the same key on '
@@ -1933,8 +1933,8 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
     + 'construction: every entry has `severity` `warning` or `info`, because '
     + 'an `error` finding refuses the promotion and arrives as the 422 '
     + '`invalid_metadata` envelope instead of here. A caller that ignores '
-    + 'this key behaves exactly as before. This door is the one Studio\'s '
-    + 'designer takes on every edit (draft save, then publish), and a Studio '
+    + 'this key behaves exactly as before. This door is the one App Studio\'s '
+    + 'designer takes on every edit (draft save, then publish), and an App Studio '
     + '/ MCP / AI author has no CLI at all — which is the gap this key exists '
     + 'to close.',
   ),
@@ -2528,7 +2528,7 @@ export const DeleteMetaItemRequestSchema = lazySchema(() => z.object({
     + 'believes is current (on the REST door, the `If-Match` request header). '
     + 'Present, a concurrent edit is reported as a 409 conflict instead of '
     + 'silently reset; absent = last-write-wins against the current row '
-    + '(Studio\'s "Reset" button is unpinned).',
+    + '(App Studio\'s "Reset" button is unpinned).',
   ),
   actor: z.string().optional().describe(
     'Identity recorded on the delete\'s history tombstone row. On the REST '

@@ -63,6 +63,14 @@
  * operand is a tenant-currency amount aggregate, or such a derived measure in
  * turn. A `ratio` or `product` of two amounts is no amount, and stays bare.
  *
+ * A `summary` that declares its currency is money too ({@link amountCurrencyOf}):
+ * `dynamic` in the tenant's, `fixed` in its code. Its column is priced, and an
+ * amount aggregate over a `dynamic` one is a tenant operand for
+ * `inTenantCurrency`. The resolved reading above, and so both guards, read a
+ * summary only through a record-mode `currencyField`, as they read any field
+ * that has one, so a summary's `dynamic` or `fixed` declaration moves no
+ * accept set (ruling record 7361078803: the result column only).
+ *
  * ## Not judged
  *
  * - No `declaredCurrency` hook (no data engine), or a field it cannot resolve.
@@ -77,12 +85,58 @@ import { datasetInvalidError } from './dataset-refusal.js';
 
 /**
  * A field's declared currency, as the host's `sourceFieldMeta` relays it:
- * `defaultCurrency` only under `fixed`, `currencyField` only under `record`.
+ * `defaultCurrency` only under `fixed`, `currencyField` only under `record`,
+ * and `currencyMode` only when the field declares a `currencyConfig` (an
+ * absent mode on a declared config is `'dynamic'`).
  */
 export interface DeclaredCurrency {
   readonly type?: string;
   readonly defaultCurrency?: string;
   readonly currencyField?: string;
+  readonly currencyMode?: string;
+}
+
+/**
+ * The one currency a field's amounts are in, when the field is money in a
+ * single currency: its `fixed` code, or the tenant's.
+ */
+export type AmountCurrency =
+  | { readonly kind: 'fixed'; readonly code: string; readonly summary: boolean }
+  | { readonly kind: 'tenant'; readonly summary: boolean };
+
+/**
+ * Is this source field money in one currency, and which: the ONE reading of
+ * "an amount aggregate over this field is priced" that the result column
+ * (`enrichResultColumns`) and the resolver below both ask. A record-mode
+ * amount (`currencyField`) is answered by its readers before this, because
+ * its currency is per row.
+ *
+ * - A `currency` field: its `fixed` code, else the tenant's (`dynamic`, the
+ *   mode an absent config reads as).
+ * - A `summary` declaring a `currencyConfig` (`field.zod.ts`,
+ *   `CurrencyConfigSchema`): `dynamic` rolls up amounts in the home currency
+ *   and shows in it, so it is the tenant's; `fixed` is its code. A summary
+ *   declaring nothing has no currency ("Absent: dynamic mode, and no currency
+ *   on a summary"), so nothing is inferred from what it rolls up.
+ *
+ * `summary` says which arm answered: the compile guards read only the
+ * `currency`-field arm (`resolvedOf`), so a summary prices its column and
+ * never moves what compiles.
+ */
+export function amountCurrencyOf(field: DeclaredCurrency | undefined): AmountCurrency | undefined {
+  if (!field || field.currencyField !== undefined) return undefined;
+  if (field.type === 'currency') {
+    return field.defaultCurrency !== undefined
+      ? { kind: 'fixed', code: field.defaultCurrency, summary: false }
+      : { kind: 'tenant', summary: false };
+  }
+  if (field.type === 'summary') {
+    if (field.currencyMode === 'dynamic') return { kind: 'tenant', summary: true };
+    if (field.currencyMode === 'fixed' && field.defaultCurrency !== undefined) {
+      return { kind: 'fixed', code: field.defaultCurrency, summary: true };
+    }
+  }
+  return undefined;
 }
 
 type Resolved =
@@ -147,10 +201,14 @@ export function measureCurrencyResolver(dataset: Dataset, declaredCurrency: Decl
       const field = fieldOf(m);
       if (field?.currencyField !== undefined) r = { kind: 'record', codeField: field.currencyField };
       else if (m.currency) r = { kind: 'code', code: m.currency, fixed: field?.defaultCurrency === m.currency };
-      else if (field?.type === 'currency') {
-        r = field.defaultCurrency !== undefined
-          ? { kind: 'code', code: field.defaultCurrency, fixed: true }
-          : { kind: 'tenant' };
+      else {
+        // The `currency`-field arm only: a summary's declared currency prices
+        // its column (`readsTenantAmount`, `enrichResultColumns`) and moves no
+        // accept set here.
+        const amount = amountCurrencyOf(field);
+        if (amount && !amount.summary) {
+          r = amount.kind === 'fixed' ? { kind: 'code', code: amount.code, fixed: true } : { kind: 'tenant' };
+        }
       }
     }
     resolving.delete(m.name);
@@ -169,12 +227,22 @@ export function measureCurrencyResolver(dataset: Dataset, declaredCurrency: Decl
     return r?.kind === 'code' && r.fixed ? r.code : undefined;
   };
   /**
+   * Whether a plain measure is an amount aggregate in the tenant's currency:
+   * no `currency` of its own, over a field {@link amountCurrencyOf} reads as
+   * the tenant's. Over a `currency` field that is exactly `resolvedOf`'s
+   * `tenant`; over a summary declaring `currencyMode: 'dynamic'` it is the
+   * column's reading, which `resolvedOf` leaves to the column.
+   */
+  const readsTenantAmount = (m: DatasetMeasure): boolean =>
+    !m.derived && !m.duration && !m.currency && AMOUNT_AGGREGATES.has(m.aggregate ?? '')
+    && amountCurrencyOf(fieldOf(m))?.kind === 'tenant';
+  /**
    * Whether a DERIVED measure is an amount in the tenant's currency (module
    * header): a `sum` / `difference` whose every operand, monetary or not, is
-   * an amount aggregate resolving to the tenant's currency or such a derived
-   * measure in turn. Any other operand (a `fixed` or explicit code, a
-   * record-mode amount, a `count`, a `ratio`, a missing or cyclic name) makes
-   * it `false`, so the column keeps today's answer.
+   * an amount aggregate in the tenant's currency ({@link readsTenantAmount})
+   * or such a derived measure in turn. Any other operand (a `fixed` or
+   * explicit code, a record-mode amount, a `count`, a `ratio`, a missing or
+   * cyclic name) makes it `false`, so the column keeps today's answer.
    */
   const inTenantCurrency = (m: DatasetMeasure, seen: ReadonlySet<string> = new Set()): boolean => {
     if (!m.derived || (m.derived.op !== 'sum' && m.derived.op !== 'difference')) return false;
@@ -182,7 +250,7 @@ export function measureCurrencyResolver(dataset: Dataset, declaredCurrency: Decl
     return m.derived.of.length > 0 && m.derived.of.every((name) => {
       const operand = byName.get(name);
       if (!operand || path.has(name)) return false;
-      return operand.derived ? inTenantCurrency(operand, path) : resolvedOf(operand)?.kind === 'tenant';
+      return operand.derived ? inTenantCurrency(operand, path) : readsTenantAmount(operand);
     });
   };
   return { fieldOf, resolvedOf, monetaryOperands, fixedCodeOf, inTenantCurrency };

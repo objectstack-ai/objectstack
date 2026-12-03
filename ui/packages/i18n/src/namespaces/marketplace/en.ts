@@ -155,6 +155,21 @@ const en = {
           refusedUnreadableLocal: 'This runtime asks you to confirm changes to fields that already hold data, but its answer did not list them, so this install cannot be confirmed from the console.',
           undescribed: 'A change the control plane did not describe.',
         },
+        // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+        uniqueScope: {
+          heading: "Some values must be unique across the whole installation",
+          intro: "These uniqueness rules apply across every organization in this installation, not within each one. Confirm them only if they are meant to be platform-wide; otherwise change the package so each is unique per organization.",
+          refused: "This runtime asks you to confirm the uniqueness rules listed below before this install. Review them, then confirm again.",
+          refusedUnreadable: "This runtime asks you to confirm uniqueness rules that apply across the whole installation, but its answer did not list them, so this install cannot be confirmed from the console.",
+          confirm: "Confirm rules and install",
+        },
+        accessUpgrade: {
+          heading: "This update changes what access choices made here cover",
+          intro: "Review each finding below. Confirming installs the update with these changes as listed.",
+          refused: "This runtime asks you to confirm the access findings listed below before this update. Review them, then confirm again.",
+          refusedUnreadable: "This runtime asks you to confirm changes to what access choices made here cover, but its answer did not list them, so this update cannot be confirmed from the console.",
+          confirm: "Confirm findings and update",
+        },
         targetNamespace: {
           label: 'Target namespace',
           placeholder: 'e.g. crm_copy',
@@ -199,6 +214,7 @@ const en = {
         installed: 'Installed {{name}}',
         installedBadge: 'Installed',
         installing: 'Installing…',
+        confirmTitle: "Confirm installing {{name}}",
       },
       // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
       // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec

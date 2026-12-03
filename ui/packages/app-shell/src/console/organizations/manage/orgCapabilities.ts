@@ -23,6 +23,12 @@
  *   | invite a member   | `/organization/invite-member`   | `invitation:["create"]` |
  *   | remove a member   | `/organization/remove-member`   | `member:["delete"]`     |
  *   | cancel invitation | `/organization/cancel-invitation` | `invitation:["cancel"]` |
+ *   | list invitations  | `/organization/list-invitations`  | `invitation:["create"]` |
+ *
+ * The list row is a READ gated on the create permission: better-auth 1.7.29's
+ * `canViewInvitations` (`plugins/organization/has-permission.mjs`) asks
+ * `invitation:["create"]` and the route answers `403
+ * YOU_ARE_NOT_ALLOWED_TO_LIST_INVITATIONS` to every role without it.
  *
  * Measured against better-auth 1.6.26's
  * `plugins/organization/access/statement.mjs` — `ownerAc` and `adminAc` both
@@ -107,4 +113,14 @@ export function canRemoveMembers(actorRole: unknown): boolean {
  */
 export function canCancelInvitations(actorRole: unknown): boolean {
   return orgRoleGrade(actorRole) >= ADMIN_GRADE;
+}
+
+/**
+ * Holds what the invitation list asks for — `invitation:["create"]`, the same
+ * permission {@link canInviteMembers} names, so the two answer for exactly the
+ * same roles. Its own name because the reason differs: a role outside this set
+ * is refused the whole ledger, not only an action on it.
+ */
+export function canListInvitations(actorRole: unknown): boolean {
+  return canInviteMembers(actorRole);
 }

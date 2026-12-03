@@ -477,6 +477,48 @@ export function actionParamReadsDenied(param: unknown, denied: ReadonlySet<strin
     return asThisObject(rest);
 }
 
+/**
+ * [#39182] How each key of one action notice (`ActionSchema.notices[name]`,
+ * `ui/action-notices.ts`) is read: `title` / `body` are the sentence the dialog
+ * draws — prose, like the action's own `confirmText` — `severity` is
+ * `record:alert`'s closed set, and `visible` is the notice's condition, the
+ * one reference a notice can make. A key this table does not name is read the
+ * fail-safe way, as every other key of the action is.
+ *
+ * Kept apart from {@link PROSE_KEYS} on purpose: an action's top-level `body`
+ * is its script body (`HookBodySchema`) and stays read.
+ */
+export const ACTION_NOTICE_POSITIONS = {
+    severity: 'vocabulary',
+    title: 'prose',
+    body: 'prose',
+    visible: 'expression',
+} as const satisfies Record<string, 'vocabulary' | 'prose' | 'expression'>;
+
+/**
+ * [#39182] An action's `notices`: display only by contract, so a notice's
+ * sentence never costs the caller the action — a body that says "no email will
+ * be sent" on an object with a denied `email` field is prose, not a read. Only
+ * a notice's `visible` (and a key {@link ACTION_NOTICE_POSITIONS} does not
+ * classify) is read against this object, and a hit drops the action, the rule
+ * every other predicate on it follows. The notice NAMES are map keys the
+ * dialog never shows and the translation address carries; they are not read.
+ * A value of the wrong shape is read whole, the fail-safe way.
+ */
+const actionNotices: EntryRead = (value, denied, scope) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return readsAsThisObject('notices')(value, denied, scope);
+    return Object.values(value as Record<string, unknown>).some((notice) => {
+        if (!notice || typeof notice !== 'object' || Array.isArray(notice)) return readsAsThisObject('notices')(notice, denied, scope);
+        const read: Record<string, unknown> = {};
+        for (const [key, inner] of Object.entries(notice as Record<string, unknown>)) {
+            const position = (ACTION_NOTICE_POSITIONS as Record<string, string>)[key];
+            if (position === 'prose' || position === 'vocabulary') continue;
+            read[key] = inner;
+        }
+        return mentionsDenied(read, denied, 'skip', 'classified');
+    });
+};
+
 /** An action's `params`: the action reads a denied field when any one param does. */
 const actionParams: EntryRead = (value, denied, scope) => (
     Array.isArray(value)
@@ -908,7 +950,9 @@ export const OBJECT_REFERENCE_POSITIONS: Readonly<Record<string, Scrub>> = {
     listViews: recordOf(presentationEntry(LIST_VIEW_NAME_LISTS), true),
     // An action's `params` are read one by one: a param's `field` under
     // `objectOverride` belongs to the object it names (see `actionParamReadsDenied`).
-    actions: arrayOf(presentationEntry({}, { params: actionParams })),
+    // An action's `notices` are display only: only each notice's `visible` is
+    // read (see `actionNotices`); its `title` / `body` are prose.
+    actions: arrayOf(presentationEntry({}, { params: actionParams, notices: actionNotices })),
     ...PROTECTION_ENVELOPE,
 };
 

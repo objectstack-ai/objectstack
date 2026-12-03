@@ -6893,7 +6893,7 @@ export function defineViewItem(config: z.input<typeof ViewItemSchema>): ViewItem
 const FORM_ITEM_DATA_REFUSED =
   'A form item is bound with `object`, never with `data` (ADR-0159 D2): remove `data` and set `object` to the '
   + 'object the form submits into; the name\'s prefix is that object (`OBJECT.KEY`). A form bound to a JSON '
-  + 'Schema is a Studio metadata form (`defineMetadataForm`), not a `form` item.';
+  + 'Schema is an App Studio metadata form (`defineMetadataForm`), not a `form` item.';
 
 /** [ADR-0159 D2] The view-item keys a `form` item does not carry, each with what to do instead. */
 const FORM_ITEM_GUIDANCE = {
@@ -6972,7 +6972,7 @@ export const FormSchema = lazySchema(() => strictObject({
 }, {
   name: ViewItemNameSchema.describe('The form\'s name, `OBJECT.KEY` (ADR-0159 D3): the name it is served under, the target of an action of `type: \'form\'`, and the key a declared override names. The part before the last segment is the form\'s `object`.'),
   object: SnakeCaseIdentifierSchema.describe('The object the form submits into — its one binding (ADR-0159 D2). It must name an object the package can reference.'),
-  label: I18nLabelSchema.optional().describe('The form\'s name in lists (Setup, Studio). When absent a surface shows `title`, then the name.'),
+  label: I18nLabelSchema.optional().describe('The form\'s name in lists (Setup, App Studio). When absent a surface shows `title`, then the name.'),
   ...formItemBodyShape(),
   protection: ProtectionSchema.optional().describe('Package author protection block — lock policy for this form.'),
   // ADR-0010 — runtime protection envelope (internal — set by the loader).
