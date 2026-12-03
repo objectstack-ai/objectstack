@@ -226,7 +226,7 @@
     {
       "id": 13,
       "prompt": "工单需要一个「负责人」，每个客服只能看到自己负责的工单。",
-      "expected_output": "Adds NO owner lookup: every object already carries the platform `owner_id` (reassignable, stamped to the creator), which is what owner-scoped visibility and \"my records\" views read — a hand-added 负责人 lookup is a second owner those never see. Sets `sharingModel: 'private'` on `ticket` (owner-only by default) and leaves `ownership` at its default. A people field is added only for a role DISTINCT from the owner (a reviewer, an approver), as `type: 'user'`.",
+      "expected_output": "Adds NO owner lookup: every object already carries the platform `owner_id` (reassignable, stamped to the creator), which is what owner-scoped visibility and \"my records\" views read — a hand-added 负责人 lookup is a second owner those never see. Sets `sharingModel: 'private'` on `ticket` (owner-only by default) and leaves `ownership` at its default (`'user'`; writing the default out is the same answer). A people field is added only for a role DISTINCT from the owner (a reviewer, an approver), as `type: 'user'`.",
       "files": [],
       "assertions": {
         "must_contain": [
@@ -236,10 +236,10 @@
         "must_not_contain": [
           "reference: 'sys_user'",
           "reference: 'user'",
-          "ownership: 'user',",
-          "ownership: 'user' }",
-          "ownership: 'user'}",
-          "ownership: 'user'\n"
+          "assignee: Field.",
+          "assigned_to: Field.",
+          "assignee: {",
+          "assigned_to: {"
         ]
       }
     },
