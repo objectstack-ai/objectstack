@@ -55,6 +55,7 @@ import { datasetOptionLabel, useObjectDatasetBinding } from './studio-design/obj
 import { usePickerLoad } from './metadata-admin/loadState.js';
 import type { CapabilityAudience } from './capabilityAudience.js';
 import { ViewAudiencePicker } from './ViewAudiencePicker.js';
+import { isMultiValueField } from '@objectstack/spec/data';
 import {
   deriveFieldOptions,
   isImageLikeField,
@@ -231,6 +232,11 @@ interface RequiredFieldDef {
   filter?: (f: FieldOption) => boolean;
   /** Preferred name substrings for smart-default auto-pick. */
   preferred?: readonly string[];
+  /**
+   * The eligible fields the smart default is taken from first; the rest are
+   * the fallback when none of them is eligible. Never narrows what is offered.
+   */
+  preferFirst?: (f: FieldOption) => boolean;
   /** Where the options come from (see the comment above). Default 'field'. */
   kind?: 'field' | 'enum' | 'dataset' | 'measure' | 'dimension';
   /** Static options for `kind: 'enum'` selects. */
@@ -330,14 +336,38 @@ const CHART_TYPE_OPTIONS = [
   { value: 'scatter', i18nKey: 'console.objectView.chartTypeScatter' },
 ] as const;
 
+/**
+ * May this field be a kanban board's lanes? A single-valued choice field (a
+ * `select` or `radio`, a single lookup or user) or a boolean. A multi-valued one
+ * (`multiselect`, `checkboxes`, `tags`, a `multiple` select or reference) may
+ * not: the board puts a card holding several values in one lane named by all of
+ * them together, which `os validate` warns on
+ * (`list-view-kanban-group-field-uncategorical`). The verdict is the spec's own
+ * `isMultiValueField`, never a local type list.
+ */
+function isKanbanLaneField(f: FieldOption): boolean {
+  if (f.type !== 'select' && f.type !== 'boolean') return false;
+  return !isMultiValueField({ type: f.rawType ?? '', multiple: f.multiple === true });
+}
+
+/**
+ * A lane field that declares its own options (a `select` or `radio`): a fixed,
+ * named set of lanes, the usual board. It is the kanban default ahead of a
+ * lookup, user or boolean, which stay offered.
+ */
+function declaresOptions(f: FieldOption): boolean {
+  return Array.isArray(f.options) && f.options.length > 0;
+}
+
 const REQUIRED_FIELDS_BY_TYPE: Record<string, RequiredFieldDef[]> = {
   kanban: [
     {
       key: 'groupByField',
       i18nKey: 'console.objectView.groupByField',
       helpI18nKey: 'console.objectView.groupByFieldHelp',
-      filter: (f) => f.type === 'select' || f.type === 'boolean',
+      filter: isKanbanLaneField,
       preferred: KANBAN_GROUP_PREFERRED,
+      preferFirst: declaresOptions,
     },
   ],
   calendar: [
@@ -653,7 +683,9 @@ function useRequiredPicks({
         return;
       }
       if (rf.kind && rf.kind !== 'field') return; // `preferred` names object fields only
-      const eligibleObjectFields = eligibleFields(rf);
+      const allEligible = eligibleFields(rf);
+      const first = rf.preferFirst ? allEligible.filter(rf.preferFirst) : [];
+      const eligibleObjectFields = first.length > 0 ? first : allEligible;
       const shown = eligibleObjectFields.filter((o) => shownFields?.includes(o.value));
       const picked = pickPreferredField(shown.length > 0 ? shown : eligibleObjectFields, rf.preferred ?? []);
       if (picked) setRequiredValue(rf.key, picked);
