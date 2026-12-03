@@ -361,11 +361,28 @@ A missing string in the **default** locale is an error; missing strings in
 other locales are warnings until you set `--strict` / `--threshold`. The Todo
 example ships a completeness test alongside its bundles — worth copying.
 
+**`os i18n check` is where translation completeness lives; default `os lint`
+does not list it.** A project that declares many locales and writes its labels
+in the source language alone is a normal project, so `os lint` keeps as issues
+only what is wrong today — a gap in the source locale, and a bundle that
+references metadata which does not exist — and folds every gap in the other
+locales into one summary line:
+
+```text
+  translations: 10 locales have untranslated keys (60 missing) — run `os i18n check` for the list
+```
+
+`os lint --json` carries the same count outside `issues`, as
+`untranslated: { locales: [{ locale, missing }], missing }` (`{ locales: [],
+missing: 0 }` when nothing was left out). `os lint --i18n-strict` lists every
+gap as an error issue, as before — use it, or `os i18n check --strict`, where a
+CI gate must fail on an incomplete translation.
+
 A package's own display name is part of that report. `os i18n extract` scaffolds
 `packages.<manifest id>.name` / `.description` for the stack's manifest and
-every composed package. `os lint` reports a missing one as the warning
-`i18n/missing-package`, and `os i18n check` lists the same gap by its key
-(`packages.com.acme.crm.name`). Clear it by adding the row to that package's
+every composed package. `os i18n check` lists a missing one by its key
+(`packages.com.acme.crm.name`); `os lint` counts it in its summary line, and
+lists it as `i18n/missing-package` under `--i18n-strict`. Clear it by adding the row to that package's
 own bundle for the locale; the source locale needs one only when the displayed
 name should differ from `manifest.name`:
 
@@ -476,7 +493,7 @@ Honest limits worth knowing before you plan around them:
   translator working from your bundles will not find those strings — every
   locale a map is to carry is one you write in the map itself.
 
-  **Coverage still counts it (#14749).** `os lint` reads the map's own
+  **Coverage still counts it (#14749).** `os i18n check` reads the map's own
   locales: the ones it carries count as covered, the ones it omits are
   reported against `supportedLocales`. A map written `{ en, 'zh-CN' }` under
   `supportedLocales: ['en', 'zh-CN', 'ja-JP']` therefore produces a real
@@ -532,8 +549,8 @@ Honest limits worth knowing before you plan around them:
   The runner's own chrome — the Cancel and Submit buttons — belongs to the
   console's message catalog rather than your app's bundle.
 
-  **The tooling asks for these keys like any other group's.** `os lint` reports
-  a missing `flows.*` key against `supportedLocales`, and `os i18n extract`
+  **The tooling asks for these keys like any other group's.** `os i18n check`
+  reports a missing `flows.*` key against `supportedLocales`, and `os i18n extract`
   scaffolds the group into your bundle. A flow's own `label` is asked for only
   when the flow has a screen node, at any depth, because the runner opens only
   on a screen: a scheduled or record-triggered flow with no screen has no
