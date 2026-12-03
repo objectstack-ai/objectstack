@@ -133,7 +133,7 @@ const STDIO_AUTH_UNPLACED_ROUTE =
 const CREDENTIAL_ENV_ROUTE =
   '`transport.credentialEnv` takes the NAME of the environment variable the stdio server reads, never the ' +
   "credential: set the secret where `auth: { type: 'bearer', credentialRef }` resolves (an environment variable " +
-  'or Setup → Connector credentials) and write the variable name here';
+  'or Setup → Integrations & Developer → Connector Credentials) and write the variable name here';
 
 /** One judged map: where it sits under the entry, what an entry of it is called, and its route. */
 interface JudgedMap {
