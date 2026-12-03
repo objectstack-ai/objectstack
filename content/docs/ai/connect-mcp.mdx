@@ -383,12 +383,31 @@ first by calling `list_datasets` with the question's business words; a word
 matches only when it equals a name, label or synonym; each word with exactly one
 measure match is answered with `query_dataset`, and two such words are two
 metrics computed both; several matches are a question for the user; a word with
-no match but with `candidates` in the answer (members offered as possible
-readings) is the same question, listing each candidate's label, dataset label
-and description, and is never treated as a match; no match and no candidates
-falls back to `query_records` / `aggregate_records`, saying the answer is not
-from a governed metric. A token without `data:read` gets neither tool and no
-such sentence.
+no match but with a measure among its `candidates` in the answer (members
+offered as possible readings) is the same question, listing each candidate's
+label, dataset label and description, and is never treated as a match; no match
+and no candidates falls back to `query_records` / `aggregate_records`, saying
+the answer is not from a governed metric. A token without `data:read` gets
+neither tool and no such sentence.
+
+The instructions scope that question about a candidate four ways:
+
+- Only the user's own word is asked about. A word the client cut out of a
+  longer phrase, or reworded, is sent to `list_datasets` once more as the user
+  wrote it.
+- A word with a measure among its candidates is not asked about when the
+  question breaks the number down or ranks it and no one of those candidates'
+  datasets carries everything it is split or ranked by. The object query tools
+  answer it, labelled as not from a governed metric, and the candidate is
+  mentioned as a declared metric that cannot be split that way.
+- A word whose candidates are all dimensions is at most a possible grouping.
+  It is never asked about, and it never stops a matched measure.
+- A word that names the field a filtered candidate measure aggregates is
+  answered from that field through the object query tools, labelled the same
+  way, and the measure is mentioned as a narrower declared metric.
+
+The `list_datasets` answer states which case the words are in as `nextStep`,
+and the instructions say to follow its `note`.
 
 The instructions also name the published skills package and the version to
 install, which is the server's own version

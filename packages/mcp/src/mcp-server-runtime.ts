@@ -1896,7 +1896,11 @@ const AUTHORING_CONTRACT_LINE: string | undefined = (() => {
  * same words as `list_datasets`' description; [ADR-0149 D3, note of
  * 2026-12-01] a word that names the field a filtered measure candidate
  * aggregates is answered from that field, labelled, the measure mentioned as a
- * narrower declared metric, again in `list_datasets`' own words;
+ * narrower declared metric, again in `list_datasets`' own words; [ADR-0149
+ * D3, the grouping note of 2026-12-03] a word with a measure among its
+ * candidates is not asked about when no one of the datasets of those
+ * measures carries everything the question groups by: the object tools
+ * answer it, labelled, and each such measure is mentioned, in the same words too;
  * only a word with no match and no candidate falls back to the object tools,
  * with the answer labelled. [#34919] The answer itself then states the
  * case (`list_datasets` `nextStep`, composed by the service-analytics
@@ -1914,6 +1918,10 @@ const DATASET_SELECTION_RULE =
   + 'way, listing each candidate\'s label, dataset label and description; do not pick one or treat it as a match. '
   + 'Only the user\'s own word is asked about: one you cut out of a longer phrase of the question, or reworded, '
   + 'is sent to list_datasets once more as the user wrote it instead, never the whole question. '
+  + 'A word with a measure among its candidates is not asked about when the question breaks the number down or '
+  + 'ranks it and no one of those candidates\' datasets carries all it is split or ranked by: the object query tools answer it, '
+  + 'labelled as not from a governed metric, and the candidate is mentioned as a declared metric that cannot be '
+  + 'split that way. '
   + 'A word whose candidates are all dimensions is at most a possible grouping: never ask about it, and it never '
   + 'stops a matched measure. '
   + 'A word that names the field a filtered candidate measure aggregates (it equals or is inside that field\'s '
