@@ -248,7 +248,7 @@ describe('AiChatPage — the bubble gets the words and the files, the agent what
     ]);
     expect(turn.bubble.content).toBe('');
     expect(turn.bubble.attachments).toEqual([
-      { url: storedUrl('file-receipt.png'), mediaType: 'image/png', filename: 'receipt.png' },
+      { url: storedUrl('file-receipt.png'), mediaType: 'image/png', filename: 'receipt.png', fileId: 'file-receipt.png' },
     ]);
     expect(turn.bubble.localAttachments).toBeUndefined();
   });
@@ -260,7 +260,7 @@ describe('AiChatPage — the bubble gets the words and the files, the agent what
     expect(turn.note).toBe('');
     expect(turn.bubble.content).toBe('Fill a claim from this');
     expect(turn.bubble.attachments).toEqual([
-      { url: storedUrl('file-invoice.pdf'), mediaType: 'application/pdf', filename: 'invoice.pdf' },
+      { url: storedUrl('file-invoice.pdf'), mediaType: 'application/pdf', filename: 'invoice.pdf', fileId: 'file-invoice.pdf' },
     ]);
   });
 
