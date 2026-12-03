@@ -188,14 +188,13 @@ export class ColumnCreationFacet {
         `column in a key without a key length. Column(s) ${staleNamed} are stored as TEXT even though the ` +
         `field ALREADY declares a usable \`maxLength\` — the column was created before that bound was ` +
         `declared, and the additive sync never rewrites a column's type, so re-declaring \`maxLength\` ` +
-        `changes nothing here. REMEDY: convert the column(s) to varchar(n) by hand, with a backup ` +
-        `taken first, restating the FULL column definition on MySQL (MODIFY drops a NOT NULL or DEFAULT you ` +
-        `do not repeat) — e.g. ALTER TABLE \`${tableName}\` MODIFY \`${firstColumn}\` ` +
-        `varchar(${firstBound}) plus that column's existing NOT NULL / DEFAULT clauses, restated verbatim; ` +
-        `— and let the next boot create this index. ObjectStack does NOT rewrite the column for you: that ` +
-        `ALTER needs an exclusive metadata lock on the table, which makes it a destructive, hard-to-roll-back ` +
-        `action and a deliberate manual floor rather than a boot-time one.${others} The table exists but this ` +
-        `index does NOT, so any uniqueness it declared is currently unenforced. A prefix index is deliberately ` +
+        `changes nothing here. REMEDY: run "os migrate plan", then "os migrate apply": it converts the ` +
+        `column(s) to varchar(n), keeping NOT NULL and DEFAULT, after checking that no stored value is longer ` +
+        `than n, and refuses with the rows named when one is (e.g. \`${firstColumn}\` to ` +
+        `varchar(${firstBound})). The next boot then creates this index. The plain boot sync does not ` +
+        `convert the column itself: the ALTER takes an exclusive metadata lock on the table, so it runs at ` +
+        `the migration door (an artifact-pinned boot passes through that door).${others} The table exists ` +
+        `but this index does NOT, so any uniqueness it declared is currently unenforced. A prefix index is deliberately ` +
         `not substituted: on a UNIQUE index it constrains the prefix rather than the value, and rejects two ` +
         `different values that share one.`
       );

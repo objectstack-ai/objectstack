@@ -172,7 +172,7 @@
 import { isUniqueViolationError } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { StorageNameMapping } from '@objectstack/spec/system';
-import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
+import { carriesNullSafeTenantKeyPart, ceremonyOwnedDropFinding, describeMissingIndexColumns, diffManagedIndexes, diffManagedTable, diffUnbuildableIndexes, driftKey, expectedIndexes, fieldHasColumn, GLOBAL_TENANT, indexedKeyColumns, isCeremonyOwnedColumnDrop, isIndexDriftOp, isManagedIndexName, isTextFamilyColumn, legacyUniqueReplacements, normalizeDeclaredIndex, type DeclaredIndexInput, type DriftOp, type ManagedDriftEntry, type PendingSchemaWork, type PhysicalColumn } from './schema-drift.js';
 import { activeConcurrentIndexDeferral, attachUniqueConstraintSql, clearConcurrentIndexDeferral, concurrentIndexSql, type ConcurrentIndexSpec, dropInvalidIndexSql, invalidIndexNames, isPostgresLockTimeout, openConcurrentIndexDeferral, withAutocommitSession, withLockTimeout } from './pg-concurrent-index.js';
 import { isJsonColumnType, mediaColumnMoveDialect, mediaColumnMovePlan, type MediaColumnMovePlan, type MediaColumnMoveRefusal, type MediaColumnMoveScan } from './media-column-move.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
@@ -555,8 +555,12 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
         if (!colType) return false;
         await this.knex.raw(`ALTER TABLE ?? MODIFY ?? ${colType} NOT NULL`, [table, column]);
         return true;
-      case 'widen_varchar':
       case 'narrow_varchar':
+        // #35862: a TEXT source is the keyed-TEXT conversion, with its own
+        // data check, restated definition and bounded lock wait.
+        if (isTextFamilyColumn(ci?.type)) return convertMysqlTextColumnToVarchar.call(this, table, column, op.to);
+      // falls through
+      case 'widen_varchar':
         await this.knex.raw(`ALTER TABLE ?? MODIFY ?? varchar(${op.to})`, [table, column]);
         return true;
       case 'drop_column':
@@ -584,6 +588,140 @@ export async function applyDriftOpInPlace(this: Pick<SchemaSyncHost, 'applyIndex
   }
   this.logger.warn(`[schema-drift] ${op.type} on ${table}.${column} is unsupported on dialect '${this.dialectName}' — skipped`);
   return false;
+}
+
+/**
+ * #35862: rows of `table` whose `column` holds a value longer than `chars`
+ * characters, as the operator needs them named: the count, and the ids and
+ * lengths of the first five. MySQL only (`CHAR_LENGTH`); every caller is.
+ */
+async function probeOverLongTextRows(
+  run: (sql: string, bindings: unknown[]) => Promise<unknown>,
+  table: string,
+  column: string,
+  chars: number,
+): Promise<{ count: number; sample: string }> {
+  const rowsOf = (res: any): any[] => (Array.isArray(res?.[0]) ? res[0] : (res?.rows ?? res ?? []));
+  const counted = rowsOf(await run('SELECT COUNT(*) AS n FROM ?? WHERE CHAR_LENGTH(??) > ?', [table, column, chars]));
+  const count = Number(counted?.[0]?.n ?? 0);
+  if (count === 0) return { count, sample: '' };
+  const sampled = rowsOf(
+    await run('SELECT ?? AS id, CHAR_LENGTH(??) AS len FROM ?? WHERE CHAR_LENGTH(??) > ? ORDER BY ?? LIMIT 5', [
+      'id',
+      column,
+      table,
+      column,
+      chars,
+      'id',
+    ]),
+  );
+  const shown = sampled.map((r) => `id ${String(r.id)} (${Number(r.len)} chars)`).join('; ');
+  return { count, sample: count > sampled.length ? `${shown}; …and ${count - sampled.length} more` : shown };
+}
+
+/**
+ * #35862: the plan-side probe of the MySQL TEXT → `varchar(n)` conversion
+ * `diffManagedTable` reports as `narrow_varchar` over a TEXT column. Clean data
+ * keeps the entry `needs_confirm`, at `warning`: the conversion loses nothing.
+ * Rows longer than n keep it `needs_confirm` and add an `applyLimit` naming
+ * them: the apply refuses the entry however it is confirmed, and the category
+ * is never `destructive`, which would refuse the artifact-pinned boot of a
+ * deployment that is already serving. A failed probe leaves the entry as the
+ * differ wrote it; the apply probes again before it alters anything.
+ *
+ * Module-local, not a `SqlDriver` method: the class's `.d.ts` carries its
+ * protected members, so a method would move a published entry point.
+ */
+async function applyTextToVarcharPreflight(knex: Knex, entries: ManagedDriftEntry[]): Promise<void> {
+  for (const d of entries) {
+    const op = d.op;
+    if (op.type !== 'narrow_varchar' || op.from !== undefined || !isTextFamilyColumn(d.actual)) continue;
+    let found: { count: number; sample: string };
+    try {
+      found = await probeOverLongTextRows((sql, b) => knex.raw(sql, b as any), op.table, op.column, op.to);
+    } catch {
+      continue;
+    }
+    if (found.count === 0) {
+      d.severity = 'warning';
+      d.message =
+        `${op.table}.${op.column}: the column is ${String(d.actual).toUpperCase()} but metadata builds it as ` +
+        `varchar(${op.to}), and MySQL cannot key a TEXT column. No stored value is longer than ${op.to} ` +
+        `characters, so "os migrate apply" converts it without losing data, keeping its NOT NULL and DEFAULT.`;
+      continue;
+    }
+    d.applyLimit = `${found.count} row(s) hold a value longer than ${op.to} characters: ${found.sample}`;
+    d.message =
+      `${op.table}.${op.column}: the column is ${String(d.actual).toUpperCase()} but metadata builds it as ` +
+      `varchar(${op.to}), and MySQL cannot key a TEXT column. ${d.applyLimit}. The conversion is BLOCKED: ` +
+      `"os migrate apply" probes again and refuses, and the column stays ${String(d.actual).toUpperCase()}. ` +
+      `Shorten or remove those values, or declare a larger \`maxLength\`, then re-run "os migrate plan".`;
+  }
+}
+
+/**
+ * #35862: the apply arm of `narrow_varchar` over a MySQL TEXT column. On ONE
+ * pinned connection: a bounded metadata-lock wait, strict SQL mode (so the
+ * ALTER refuses rather than truncates a value written after the probe), a
+ * re-probe that refuses on any value longer than `chars`, then `MODIFY` to
+ * `varchar(chars)` restating the column's NOT NULL, DEFAULT, character set,
+ * collation and comment from the catalog — MODIFY drops whatever it does not
+ * repeat. Answers `false` (skipped) on a refusal, with the rows named at warn.
+ * The session's prior `lock_wait_timeout` and `sql_mode` are restored.
+ */
+async function convertMysqlTextColumnToVarchar(
+  this: Pick<SchemaSyncHost, 'knex' | 'logger'>,
+  table: string,
+  column: string,
+  chars: number,
+): Promise<boolean> {
+  return this.knex.transaction(async (trx) => {
+    const run = (sql: string, bindings: unknown[] = []) => trx.raw(sql, bindings as any);
+    const rowsOf = (res: any): any[] => (Array.isArray(res?.[0]) ? res[0] : (res?.rows ?? res ?? []));
+    const prior = rowsOf(await run('SELECT @@session.lock_wait_timeout AS lw, @@session.sql_mode AS sm'))[0] ?? {};
+    await run('SET SESSION lock_wait_timeout = ?', [DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS]);
+    await run(`SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@session.sql_mode, ''), 'STRICT_ALL_TABLES')`);
+    try {
+      const found = await probeOverLongTextRows(run, table, column, chars);
+      if (found.count > 0) {
+        this.logger.warn(
+          `[schema-drift] did not convert ${table}.${column} to varchar(${chars}): ${found.count} row(s) hold a ` +
+            `value longer than ${chars} characters: ${found.sample}. The column stays TEXT.`,
+        );
+        return false;
+      }
+      const cat = rowsOf(
+        await run(
+          `SELECT is_nullable AS nl, column_default AS dv, extra AS ex, character_set_name AS cs,
+                  collation_name AS co, column_comment AS cm
+             FROM information_schema.columns
+            WHERE table_schema = database() AND table_name = ? AND column_name = ?`,
+          [table, column],
+        ),
+      )[0];
+      if (!cat) return false;
+      const lit = (v: unknown) => trx.raw('?', [v]).toQuery();
+      const parts = [`varchar(${chars})`];
+      if (cat.cs) parts.push(`CHARACTER SET ${String(cat.cs)}`);
+      if (cat.co) parts.push(`COLLATE ${String(cat.co)}`);
+      parts.push(String(cat.nl).toUpperCase() === 'NO' ? 'NOT NULL' : 'NULL');
+      if (cat.dv !== null && cat.dv !== undefined) {
+        // An expression default (MySQL 8.0.13+, the only form a TEXT column
+        // can carry) is reported as its expression; restate it as one.
+        parts.push(/DEFAULT_GENERATED/i.test(String(cat.ex ?? '')) ? `DEFAULT (${String(cat.dv)})` : `DEFAULT ${lit(cat.dv)}`);
+      }
+      if (cat.cm) parts.push(`COMMENT ${lit(cat.cm)}`);
+      await run(`ALTER TABLE ?? MODIFY ?? ${parts.join(' ')}`, [table, column]);
+      return true;
+    } finally {
+      try {
+        await run('SET SESSION lock_wait_timeout = ?', [Number(prior.lw ?? DEFERRED_DDL_LOCK_WAIT_TIMEOUT_SECONDS)]);
+        await run('SET SESSION sql_mode = ?', [String(prior.sm ?? '')]);
+      } catch {
+        // Best-effort: never mask the refusal being thrown past this block.
+      }
+    }
+  });
 }
 
 /**
@@ -1413,7 +1551,11 @@ export async function detectManagedDrift(this: Pick<SchemaSyncHost, 'detectTable
   const out: ManagedDriftEntry[] = [];
   for (const [tableName, meta] of tables) {
     if (!(await this.knex.schema.hasTable(tableName))) continue;
-    out.push(...(await this.detectTableDrift(tableName, meta.fields, meta.indexes)));
+    const entries = await this.detectTableDrift(tableName, meta.fields, meta.indexes);
+    // #35862: the TEXT → varchar(n) conversion's category is the data's to
+    // decide, so its probe runs here, on the plan's own read of the data.
+    await applyTextToVarcharPreflight(this.knex, entries);
+    out.push(...entries);
   }
   out.sort((a, b) => (a.table === b.table ? (a.column ?? '').localeCompare(b.column ?? '') : a.table.localeCompare(b.table)));
   return out;
