@@ -32,6 +32,11 @@ import { apiTriggerSignatureRefusals } from './api-trigger-signature.zod';
 import { flowStartConfigRefusals } from './flow-start-config-refusals';
 import { saveNoticePlacementRefusals } from './save-notice-placement';
 import { concurrentPauseRefusals, sequentialPauseRefusals } from './flow-concurrent-pause';
+import {
+  FLOW_CONCURRENT_PAUSE_RULE_ID,
+  FLOW_SEQUENTIAL_PAUSE_RULE_ID,
+  reportAtRestToleratedRule,
+} from './at-rest-tolerance';
 // [#23543 F3] The loose `config` keys of the two sibling-block node types — one
 // table, shared with the two D2 lifts that still run at rehydration.
 import { siblingBlockLooseConfigRefusals } from './flow-sibling-block-loose-keys';
@@ -1653,8 +1658,12 @@ export const FlowSchema = lazySchema(() => strictObject(
   // (#3267 禁; the engine is not made to serialise the branches). What counts
   // as concurrent, what "reach" means, the measured shapes and the boundaries
   // (`subflow` / `map`, plugin types) are `flow-concurrent-pause.ts`'s header.
+  //
+  // [#39282] Reported through the at-rest helper: a body already published or
+  // stored is LOADED past it with a finding (`parseAtRest`), while every other
+  // parse — save, publish, `os validate`, `defineFlow` — refuses as before.
   for (const refusal of concurrentPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)) {
-    ctx.addIssue({ code: 'custom', path: [...refusal.path], message: refusal.message });
+    reportAtRestToleratedRule(ctx, FLOW_CONCURRENT_PAUSE_RULE_ID, refusal);
   }
 
   // Its sequential twin (#38875): a node takes its conditioned out-edges one
@@ -1663,8 +1672,10 @@ export const FlowSchema = lazySchema(() => strictObject(
   // never back at the node — so the edges after a branch that may pause are
   // silently never taken. Same population, same "any path" reading; the
   // shapes and the boundaries are `flow-concurrent-pause.ts`'s header.
+  // [#39282] Loaded past at rest with a finding, refused everywhere else, as
+  // the concurrent rule above.
   for (const refusal of sequentialPauseRefusals(flow, FLOW_PAUSE_CAPABLE_NODE_TYPES)) {
-    ctx.addIssue({ code: 'custom', path: [...refusal.path], message: refusal.message });
+    reportAtRestToleratedRule(ctx, FLOW_SEQUENTIAL_PAUSE_RULE_ID, refusal);
   }
 
   // A blank string in a ledger `predicate` slot (#17493, ruling A) —

@@ -57,11 +57,11 @@ export interface AutomationFlowReadsHost {
 export function resolveFlowCanonicalizer(
     this: Pick<AutomationFlowReadsHost, 'getServicesRegistry'>,
 ):
-    ((name: string, body: unknown, options?: { includeRetired?: boolean }) => StoredFlowCanonicalization) | undefined {
+    ((name: string, body: unknown, options?: { includeRetired?: boolean; posture?: 'strict' | 'at-rest' }) => StoredFlowCanonicalization) | undefined {
     const automation = this.getServicesRegistry?.().get('automation') as
         | {
             canonicalizeStoredFlow?: (
-                name: string, definition: unknown, options?: { includeRetired?: boolean },
+                name: string, definition: unknown, options?: { includeRetired?: boolean; posture?: 'strict' | 'at-rest' },
             ) => StoredFlowCanonicalization;
         }
         | undefined;
