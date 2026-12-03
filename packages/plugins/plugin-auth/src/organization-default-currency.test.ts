@@ -11,6 +11,8 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/core/egress';
 import {
   creatorLocaleForNewOrganization,
   seedOrganizationCurrency,
