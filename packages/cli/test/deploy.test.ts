@@ -37,6 +37,7 @@ vi.mock('../src/utils/terminal-confirm.js', () => ({
 }));
 
 const { default: Deploy, reportVerdict } = await import('../src/commands/deploy.js');
+const { schemaUpgradeVerdict } = await import('@objectstack/metadata-core');
 const { waitUntilServed, interpretServedReport } = await import('../src/utils/served-version.js');
 const { devVersion } = await import('../src/utils/dev-version.js');
 const { default: PackageInstall } = await import('../src/commands/package/install.js');
@@ -53,6 +54,52 @@ interface PlaneOptions {
   served?: (published: { versionId: string; version: string }) => Record<string, unknown>;
   /** The environment's hostname on its detail read (default `acme.example.test`; `null` ⇒ none). */
   hostname?: string | null;
+  /**
+   * #30887: the version POST judges the install as cloud's publish door does
+   * (epic cloud#3652 Q3): refused 409 with {@link HOSTED_VERDICT}'s findings
+   * until the body carries its token as `confirm_schema_upgrade`.
+   */
+  judgeSchemaUpgrade?: boolean;
+  /** #30887: the version POST answers this refusal instead (another door's 4xx). */
+  versionRefusal?: { status: number; body: unknown };
+}
+
+/**
+ * The platform's verdict on a suspected rename, computed with the function
+ * cloud's install gate calls (`schemaUpgradeVerdict`), so the token in the
+ * fixture is the one cloud would mint for this pair.
+ */
+const HOSTED_VERDICT = schemaUpgradeVerdict('com.acme.crm', {
+  suspectedRenames: [{ object: 'acme_lead', field: 'company', type: 'text', candidates: [{ field: 'account_name', type: 'text' }] }],
+  typeChanges: [],
+} as any);
+
+/**
+ * Cloud's Q3 refusal on a version POST with `install_env_id`, in the shape
+ * `schemaUpgradeConfirmationRefusal` builds (service-cloud
+ * `routes/package-install/install.ts:302-349`, `failWithCode`'s envelope,
+ * read at cloud `19dbb424925b`; card comment 7370246763): no `preview`,
+ * because the version is being published and so is not stored.
+ */
+function hostedSchemaRefusal(version: string) {
+  return {
+    success: false,
+    error: {
+      code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+      message: `Upgrading Acme CRM from v1.1.0 to v${version} would change stored fields in a way the schema sync does not carry — `
+        + `1 finding(s): ${HOSTED_VERDICT.findings[0].describe} Nothing was installed. Version '${version}' was not published either.`,
+      httpStatus: 409,
+      details: {
+        package_id: 'pkg_1',
+        manifest_id: 'com.acme.crm',
+        previous_version: '1.1.0',
+        version,
+        findingSet: HOSTED_VERDICT.findingSet,
+        findings: HOSTED_VERDICT.findings,
+        confirmWith: { body: { confirm_schema_upgrade: HOSTED_VERDICT.findingSet } },
+      },
+    },
+  };
 }
 
 const ENV_ORIGIN = 'https://acme.example.test';
@@ -91,6 +138,13 @@ function stubPlane(options: PlaneOptions = {}): Call[] {
       return answer({ id: 'pkg_1', created: false, visibility: 'org' });
     }
     if (method === 'POST' && url.endsWith('/api/v1/cloud/packages/pkg_1/versions')) {
+      if (options.versionRefusal) {
+        return { ok: false, status: options.versionRefusal.status, statusText: '', json: async () => options.versionRefusal!.body } as any;
+      }
+      // A refused install stores no version row (cloud package-publish.ts:1919 returns before :1961).
+      if (options.judgeSchemaUpgrade && body.install_env_id && body.confirm_schema_upgrade !== HOSTED_VERDICT.findingSet) {
+        return { ok: false, status: 409, statusText: '', json: async () => hostedSchemaRefusal(body.version) } as any;
+      }
       versionCount += 1;
       published = { versionId: `ver_${versionCount}`, version: body.version };
       return answer({
@@ -136,6 +190,11 @@ describe('os deploy — the dev loop with no flags', () => {
     await writeFile(join(home, '.objectstack', 'cloud.json'), JSON.stringify({ url: CLOUD_PLANE, token: 'cloud_tok', createdAt: 'now' }));
     process.chdir(work);
 
+    // The terminal question (#30887): no terminal unless a case says so.
+    canAskOnTerminal.mockReset();
+    canAskOnTerminal.mockImplementation(() => false);
+    askYesNo.mockReset();
+    askYesNo.mockImplementation(async () => false);
     compileForDeploy.mockReset();
     compileForDeploy.mockImplementation((artifactPath: string) => {
       // A synchronous write, as the real child's exit is: the artifact exists when the step returns.
@@ -317,6 +376,137 @@ describe('os deploy — the dev loop with no flags', () => {
     expect(await deploy()).toBe(1);
     expect(text()).toContain('another install replaced it');
     expect(text()).not.toContain('Live:');
+  });
+  // ── #30887: the hosted upgrade stop (epic cloud#3652 Q3, the cloud target) ──
+
+  /** Run with `--json`, capturing what reaches the REAL stdout. */
+  async function deployJson(argv: string[]): Promise<{ exit: number | undefined; stdout: string }> {
+    const chunks: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, ...rest: unknown[]) => {
+      chunks.push(String(chunk));
+      const done = rest.find((r) => typeof r === 'function') as (() => void) | undefined;
+      done?.();
+      return true;
+    }) as any);
+    const exit = await deploy(['--json', ...argv]);
+    return { exit, stdout: chunks.join('') };
+  }
+  const versionPosts = (calls: Call[]) => calls.filter((c) => c.method === 'POST' && c.url.endsWith('/versions'));
+
+  it('a plan with no finding installs with no question, even on a terminal, and sends no confirmation', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: false });
+
+    expect(await deploy(), text()).toBeUndefined();
+
+    expect(askYesNo).not.toHaveBeenCalled();
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(versionPost(calls)!.body.confirm_schema_upgrade).toBeUndefined();
+    expect(text()).toContain('Live: Acme (env_acme) now serves');
+  });
+
+  it('the Q3 refusal stops the deploy off a terminal: the finding, both ways forward, exit 1, nothing published, no wait', async () => {
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true });
+
+    expect(await deploy()).toBe(1);
+
+    expect(askYesNo).not.toHaveBeenCalled();
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(packageReads(calls)).toHaveLength(0);
+    expect(text()).toContain('Nothing was published or installed.');
+    expect(text()).toContain('acme_lead.company (text) is removed while acme_lead.account_name (text) is added');
+    expect(text()).toContain("declare its old key in the new field's `renamedFrom`");
+    expect(text()).toContain(`os deploy --confirm-upgrade ${HOSTED_VERDICT.findingSet}`);
+    expect(text()).not.toContain('Live:');
+  });
+
+  it("on a terminal the Q3 refusal asks; yes publishes the SAME version again with the refusal's token", async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    askYesNo.mockImplementation(async () => true);
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true });
+
+    expect(await deploy(), text()).toBeUndefined();
+
+    expect(askYesNo).toHaveBeenCalledTimes(1);
+    const posts = versionPosts(calls);
+    expect(posts.map((p) => p.body.confirm_schema_upgrade ?? null)).toEqual([null, HOSTED_VERDICT.findingSet]);
+    expect(posts[1].body.version).toBe(posts[0].body.version);
+    expect(text()).toContain('Live: Acme (env_acme) now serves');
+  });
+
+  it('on a terminal, declining the Q3 refusal deploys nothing: exit 1, one POST', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true });
+
+    expect(await deploy()).toBe(1);
+
+    expect(askYesNo).toHaveBeenCalledTimes(1);
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(text()).toContain('Nothing was deployed to Acme (env_acme).');
+  });
+
+  it('--confirm-upgrade on the cloud target sends confirm_schema_upgrade on the first POST and installs', async () => {
+    const calls = stubPlane({ served: live, judgeSchemaUpgrade: true });
+
+    expect(await deploy(['--confirm-upgrade', HOSTED_VERDICT.findingSet]), text()).toBeUndefined();
+
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(versionPost(calls)!.body.confirm_schema_upgrade).toBe(HOSTED_VERDICT.findingSet);
+    expect(text()).toContain('Live: Acme (env_acme) now serves');
+  });
+
+  it('only the Q3 refusal asks: another refused POST on a terminal prints its reason and asks nothing', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    stubPlane({ versionRefusal: { status: 403, body: { success: false, error: { code: 'PERMISSION_DENIED', message: 'You are not an owner or admin of this organization.' } } } });
+
+    expect(await deploy()).toBe(1);
+
+    expect(askYesNo).not.toHaveBeenCalled();
+    expect(text()).toContain('Publish version failed (403): You are not an owner or admin of this organization.');
+  });
+
+  it('--json on the cloud target: the Q3 refusal as ONE document, exit 1, never asked', async () => {
+    canAskOnTerminal.mockImplementation(() => true);
+    const calls = stubPlane({ judgeSchemaUpgrade: true });
+
+    const { exit, stdout } = await deployJson([]);
+
+    expect(exit).toBe(1);
+    expect(askYesNo).not.toHaveBeenCalled();
+    expect(versionPosts(calls)).toHaveLength(1);
+    expect(compileForDeploy.mock.calls[0][1]).toEqual({ stdoutToStderr: true });
+    const doc = JSON.parse(stdout);
+    expect(doc).toMatchObject({
+      target: 'cloud',
+      url: CLOUD_PLANE,
+      result: 'refused',
+      package: { manifestId: 'com.acme.crm', installedVersion: '1.1.0' },
+      plan: null,
+      environment: null,
+      refusal: { status: 409, code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED' },
+      confirm: `os deploy --confirm-upgrade ${HOSTED_VERDICT.findingSet}`,
+    });
+    expect(doc.refusal.details.findingSet).toBe(HOSTED_VERDICT.findingSet);
+    expect(doc.wouldStop).toHaveLength(1);
+  });
+
+  it('--json on a clean cloud deploy: one document, result installed, exit 0', async () => {
+    stubPlane({ served: live });
+
+    const { exit, stdout } = await deployJson([]);
+
+    expect(exit).toBeUndefined();
+    expect(JSON.parse(stdout)).toMatchObject({ target: 'cloud', result: 'installed', error: null, refusal: null });
+  });
+
+  it('--dry-run on the cloud target builds nothing and sends nothing (the control plane previews only stored versions)', async () => {
+    const calls = stubPlane({ served: live });
+
+    expect(await deploy(['--dry-run'])).toBe(1);
+
+    expect(compileForDeploy).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+    expect(text()).toContain('Nothing was built or sent.');
   });
 });
 
@@ -655,15 +845,6 @@ describe('os deploy — a self-hosted runtime as the active target (os environme
     expect(compileForDeploy).not.toHaveBeenCalled();
   });
 
-  it('--confirm-upgrade is refused when the target is ObjectOS Cloud, before anything is sent', async () => {
-    await writeFile(join(home, '.objectstack', 'cloud.json'), JSON.stringify({ url: CLOUD_PLANE, token: 'cloud_tok', createdAt: 'now' }));
-    const sent = stubRuntime({});
-
-    expect(await deploy(['--confirm-upgrade', 'schema-upgrade:abc'])).toBe(1);
-    expect(sent).toHaveLength(0);
-    expect(compileForDeploy).not.toHaveBeenCalled();
-  });
-
   it('--confirm-global-uniques is refused when the target is ObjectOS Cloud, before anything is sent', async () => {
     await writeFile(join(home, '.objectstack', 'cloud.json'), JSON.stringify({ url: CLOUD_PLANE, token: 'cloud_tok', createdAt: 'now' }));
     const sent = stubRuntime({});
@@ -860,18 +1041,7 @@ describe('os deploy — a self-hosted runtime as the active target (os environme
     expect(sent).toHaveLength(0);
     expect(compileForDeploy).not.toHaveBeenCalled();
     expect(text()).toContain("`--dry-run` reads a self-hosted runtime's upgrade plan; the deploy target is ObjectOS Cloud");
-  });
-
-  it('--json is refused when the target is ObjectOS Cloud, as a document, before anything is built or sent', async () => {
-    await writeFile(join(home, '.objectstack', 'cloud.json'), JSON.stringify({ url: CLOUD_PLANE, token: 'cloud_tok', createdAt: 'now' }));
-    const sent = stubRuntime({});
-
-    const { exit, stdout } = await deployJson([]);
-
-    expect(exit).toBe(1);
-    expect(sent).toHaveLength(0);
-    expect(compileForDeploy).not.toHaveBeenCalled();
-    expect(JSON.parse(stdout)).toMatchObject({ target: 'cloud', result: 'failed' });
+    expect(text()).toContain('previews only a version it already stores');
   });
 
   it("os dev's d key on a plan with an undeclared rename: the question shows on a cooked terminal; declining deploys nothing", async () => {

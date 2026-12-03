@@ -40,6 +40,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { sendError } from '@objectstack/types';
+import { schemaUpgradeVerdict } from '@objectstack/metadata-core';
 import { serverBody } from '../src/utils/__tests__/server-body.js';
 import PackagePublish from '../src/commands/package/publish.js';
 
@@ -220,5 +221,140 @@ describe('os package publish — a failed publish shows the server’s reason', 
     // options, `ignoreManifest: undefined` among them.
     const commandOutput = output.filter((line) => !line.startsWith('(node:')).join('\n');
     expect(commandOutput).not.toContain('undefined');
+  });
+});
+
+// ── #30887: the hosted schema upgrade stop (epic cloud#3652 Q3) ─────────────
+//
+// The control plane's version POST with `install_env_id` judges the install
+// before any write. The refusal below is the shape cloud's
+// `schemaUpgradeConfirmationRefusal` builds (`service-cloud`
+// `routes/package-install/install.ts`, read at cloud `19dbb424925b`, card
+// comment 7370246763): 409, `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`, the
+// platform's findings and finding-set token in `details`, `confirmWith`
+// naming `confirm_schema_upgrade`, and no `preview` (the version is being
+// published, so it is not stored). The findings and token are the
+// framework's own verdict, computed here with the same function cloud calls.
+describe('os package publish --install — the hosted schema upgrade stop (#30887)', () => {
+  let dir = '';
+  const prevEnv = { url: process.env.OS_CLOUD_URL, key: process.env.OS_CLOUD_API_KEY };
+  let output: string[] = [];
+  const VERDICT = schemaUpgradeVerdict('com.acme.crm', {
+    suspectedRenames: [{ object: 'acme_lead', field: 'company', type: 'text', candidates: [{ field: 'account_name', type: 'text' }] }],
+    typeChanges: [],
+  } as any);
+
+  beforeEach(() => {
+    output = [];
+    for (const channel of ['error', 'log', 'warn'] as const) {
+      vi.spyOn(console, channel).mockImplementation((...args: unknown[]) => { output.push(args.map(String).join(' ')); });
+    }
+  });
+
+  afterEach(async () => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    process.env.OS_CLOUD_URL = prevEnv.url;
+    process.env.OS_CLOUD_API_KEY = prevEnv.key;
+    if (dir) await rm(dir, { recursive: true, force: true });
+    dir = '';
+  });
+
+  async function artifact(): Promise<string> {
+    dir = await mkdtemp(join(tmpdir(), 'package-publish-30887-'));
+    const path = join(dir, 'objectstack.json');
+    await writeFile(path, JSON.stringify({ manifest: { id: 'com.acme.crm', name: 'Acme CRM', version: '1.2.0' }, objects: [] }));
+    process.env.OS_CLOUD_URL = 'http://cloud.test';
+    process.env.OS_CLOUD_API_KEY = 'tok_123';
+    return path;
+  }
+
+  /** The control plane judging as cloud does: refused until the version POST carries the finding set's token. */
+  function stubJudgingCloud(): Array<{ url: string; body: any }> {
+    const calls: Array<{ url: string; body: any }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: any = {}) => {
+      const body = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
+      calls.push({ url, body });
+      const ok = (data: unknown) => ({ ok: true, status: 200, statusText: 'OK', json: async () => ({ success: true, data }) }) as any;
+      if (!url.endsWith('/versions')) return ok({ id: 'pkg_1', created: false, visibility: 'org' });
+      if (body.confirm_schema_upgrade === VERDICT.findingSet) {
+        return ok({ id: 'ver_1', version: body.version, listing_status: 'draft', installation: { environment_id: body.install_env_id, installation_id: 'inst_1' } });
+      }
+      return {
+        ok: false, status: 409, statusText: '',
+        json: async () => ({
+          success: false,
+          error: {
+            code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+            message: `Upgrading Acme CRM from v1.1.0 to v${body.version} would change stored fields in a way the schema sync does not carry — 1 finding(s): ${VERDICT.findings[0].describe} Nothing was installed. Version '${body.version}' was not published either.`,
+            httpStatus: 409,
+            details: {
+              package_id: 'pkg_1', manifest_id: 'com.acme.crm', previous_version: '1.1.0', version: body.version,
+              findingSet: VERDICT.findingSet, findings: VERDICT.findings,
+              confirmWith: { body: { confirm_schema_upgrade: VERDICT.findingSet } },
+            },
+          },
+        }),
+      } as any;
+    }));
+    return calls;
+  }
+
+  async function run(args: string[]): Promise<number | undefined> {
+    try {
+      await PackagePublish.run(args);
+      return undefined;
+    } catch (err: any) {
+      const exit = err?.oclif?.exit ?? err?.exitCode;
+      if (exit === undefined) throw err;
+      return exit;
+    }
+  }
+
+  it('an undeclared suspected rename stops the publish: the finding, both ways forward, exit 1, nothing published', async () => {
+    const path = await artifact();
+    const calls = stubJudgingCloud();
+
+    expect(await run([path, '--install', '--env', 'env_acme'])).toBe(1);
+
+    const printed = output.join('\n');
+    expect(calls.filter((c) => c.url.endsWith('/versions'))).toHaveLength(1);
+    expect(calls[1].body.confirm_schema_upgrade).toBeUndefined();
+    expect(printed).toContain('Upgrade stopped — it would rename or retype stored fields without carrying their values. Nothing was published or installed.');
+    expect(printed).toContain('acme_lead.company (text) is removed while acme_lead.account_name (text) is added');
+    expect(printed).toContain("declare its old key in the new field's `renamedFrom`");
+    expect(printed).toContain(`os package publish ${path} --install --env env_acme --confirm-upgrade ${VERDICT.findingSet}`);
+    expect(printed).not.toContain('Installed into environment');
+  });
+
+  it('--confirm-upgrade sends the token as confirm_schema_upgrade, and the install goes through', async () => {
+    const path = await artifact();
+    const calls = stubJudgingCloud();
+
+    expect(await run([path, '--install', '--env', 'env_acme', '--confirm-upgrade', VERDICT.findingSet]), output.join('\n')).toBeUndefined();
+
+    expect(calls[1].body).toMatchObject({ install_env_id: 'env_acme', confirm_schema_upgrade: VERDICT.findingSet });
+    expect(output.join('\n')).toContain('Installed into environment');
+  });
+
+  it('a stale token is refused again and the retry names only the current one', async () => {
+    const path = await artifact();
+    stubJudgingCloud();
+
+    expect(await run([path, '--install', '--env', 'env_acme', '--confirm-upgrade', 'schema-upgrade:stale'])).toBe(1);
+
+    const printed = output.join('\n');
+    expect(printed).toContain(`--confirm-upgrade ${VERDICT.findingSet}`);
+    expect(printed).not.toContain('schema-upgrade:stale');
+  });
+
+  it('--confirm-upgrade without --install is refused before any request', async () => {
+    const path = await artifact();
+    const calls = stubJudgingCloud();
+
+    expect(await run([path, '--confirm-upgrade', VERDICT.findingSet])).toBe(1);
+
+    expect(calls).toHaveLength(0);
+    expect(output.join('\n')).toContain('`--confirm-upgrade` confirms the schema findings of an install');
   });
 });
