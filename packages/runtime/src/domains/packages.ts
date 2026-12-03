@@ -628,6 +628,14 @@ async function knowledgeSourceInPackageReach(
  * source's own object is the one whose rules the caller can be asked about
  * before the copy exists.
  *
+ * Where no knowledge service is registered the predicate answers nothing
+ * for this door (ADR-0161 K8, the dated note of 2026-12-03): nothing on that
+ * deployment can judge the caller, so the sources are copied unserved, as
+ * they are in the package they are copied from. The capability gate ahead of
+ * this one is still asked there. A knowledge service that is registered and
+ * serves no instance in the request's scope, or cannot be resolved, refuses
+ * as before.
+ *
  * Fail direction: closed, as the predicate's is. A listing that throws
  * refuses `503`; a protocol with no per-package listing holds nothing to
  * judge.

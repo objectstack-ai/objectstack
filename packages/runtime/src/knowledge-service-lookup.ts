@@ -11,8 +11,9 @@
  *
  *  - an instance → the service, which the predicate asks;
  *  - nothing registered under the name → `undefined`: the deployment runs no
- *    knowledge service, and the predicate's refusal says so and names the
- *    stack's `requires` as the remedy;
+ *    knowledge service. The predicate refuses an author's save, saying so
+ *    and naming the stack's `requires` as the remedy, and lets the package
+ *    duplicate go on (ADR-0161 K8, the dated note of 2026-12-03);
  *  - a registration that serves no instance in the request's scope (a host's
  *    scoped `knowledge` factory) → `knowledgeServiceNotInScope`: the
  *    deployment does run one, so the predicate answers its own sentence and
