@@ -66,6 +66,9 @@ import {
 } from '../index';
 import { BreadcrumbSeparator } from '../ui/breadcrumb';
 import { ComponentRegistry } from '@object-ui/core';
+// Paid at collection, not inside a case's clock: the barrel above reaches a
+// dynamic `import('@object-ui/react-runtime')` (`pnpm check:test-source-alias`).
+import '@object-ui/react-runtime';
 // Module scope: this import IS the `progress` renderer's registration.
 import '../renderers/feedback/progress';
 
