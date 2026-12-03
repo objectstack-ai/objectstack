@@ -716,6 +716,14 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.inspector.appNav.orderHint': '数字越小，在菜单中越靠前；未填写的按 0 计。',
   'engine.inspector.appNav.visibleHint': '仅对条件为真的人显示此导航项。留空则对所有人显示。',
   'engine.inspector.appNav.visibleNotSaved': '尚未保存：在这条条件没有错误之前，导航项保留原来的条件。',
+  // objectstack#39147 — the nav editor's search keywords field (the entry's
+  // `keywords`); the spec's own message explains a refused list.
+  'engine.inspector.appNav.keywords': '搜索关键词',
+  'engine.inspector.appNav.keywordsHint': '用户在搜索中输入这些词也能找到此导航项，例如改名前的旧名称。',
+  'engine.inspector.appNav.keywordsAdd': '添加关键词',
+  'engine.inspector.appNav.keywordsItem': '词或短语',
+  'engine.inspector.appNav.keywordsRemove': '移除关键词',
+  'engine.inspector.appNav.keywordsEmpty': '暂无关键词',
   // Page block inspector
   'engine.inspector.pageBlock.kind': '区块',
   'engine.inspector.pageBlock.close': '关闭区块',
