@@ -152,7 +152,7 @@ from external configuration. Auto-connect is idempotent with it (whichever
 registers the datasource name first wins), so the two never conflict.
 </Callout>
 
-A connected external datasource is also visible in **Setup → Integrations →
+A connected external datasource is also visible in **Setup → Integrations & Developer →
 Datasources** (stamped `origin: code`, read-only in the UI) and via
 `GET /api/v1/datasources` and `GET /api/v1/meta/datasource`, where an admin can
 run the "Sync objects" wizard.
@@ -212,7 +212,7 @@ Every connect attempt's verdict is retained, so a datasource that is down no
 longer has to be diagnosed by restarting the server and re-reading boot logs
 ([#3827](https://github.com/objectstack-ai/objectstack/issues/3827)).
 
-**Setup → Integrations → Datasources** and `GET /api/v1/datasources` report a
+**Setup → Integrations & Developer → Datasources** and `GET /api/v1/datasources` report a
 `status` per datasource:
 
 | `status` | Meaning |
@@ -414,7 +414,7 @@ its header or query parameter. The rules:
 - **An instance that can lend.** The name must match a `connectors` entry of the stack
   that has a `provider` and an `auth` other than `none`. A catalog descriptor (no
   `provider`) or an instance with no `auth` is refused when the stack is validated, and a
-  datasource created or edited under Setup → Integrations → Datasources is judged the
+  datasource created or edited under Setup → Integrations & Developer → Datasources is judged the
   same way when it is saved.
 - **Fail-closed at connect.** An instance that cannot lend when the datasource connects
   (not declared, disabled with `enabled: false`, no `auth`), or a stack with no

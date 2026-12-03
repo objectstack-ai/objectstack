@@ -715,7 +715,7 @@ is now a considered `false` rather than an evaluation fault — the predicates
 guard the block with `has(record.viewer) && has(record.viewer.can_act)` before
 reading it, so a row without the block resolves cleanly instead of aborting at
 key resolution. Same empty toolbar, arrived at deliberately. The table stays
-available under **Setup → Approvals → Requests** for admins and diagnostics,
+available under **Setup → Routing & Approvals → Requests** for admins and diagnostics,
 which is what it is good for.
 </Callout>
 
@@ -870,10 +870,11 @@ property of the person and not of the app they happen to have open. Filtering it
 down to one app's objects is not an option today.
 
 <Callout type="info">
-The platform's own **Account** app mounts it exactly this way, and
-**Setup → Approvals → Approvals Inbox** mounts the same component for admins
-above the raw `sys_approval_request` / `sys_approval_action` /
-`sys_approval_delegation` tables.
+The platform's own **Account** app mounts it exactly this way. Setup has no
+inbox entry: **Setup → Routing & Approvals** keeps the admin's view of the raw
+`sys_approval_request` / `sys_approval_action` / `sys_approval_delegation`
+tables (**Requests**, **Action History**, **Delegations (OOO)**), and a request
+opened from **Requests** is its record page.
 </Callout>
 
 ### The decision
@@ -1415,7 +1416,7 @@ naming it (ADR-0131).
 `department` / `org_membership_level` keep their whole membership, so there is
 nothing to skip; a position-holder's leave is handled by position delegation
 (ADR-0091), not here. Out-of-office delegation is self-service — create your own
-row via the data API (Setup → Approvals → *Delegations (OOO)*). For a single
+row via the data API (Setup → Routing & Approvals → *Delegations (OOO)*). For a single
 in-flight request, `reassign` hands one slot to another user directly.
 </Callout>
 

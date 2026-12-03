@@ -123,8 +123,8 @@ export const localizationSettingsManifest: SettingsManifest = {
       // organization is created, plugin-auth writes this key as an ordinary
       // `tenant` row for it, derived from the creator's language or region
       // (their stored `sys_user.locale`, else the creating request's
-      // `Accept-Language`) through a CLDR region → currency table; the dev
-      // seed does the same from the host's POSIX locale. Nothing derivable ⇒
+      // `Accept-Language`) through a CLDR region → currency table. The dev
+      // admin seed writes nothing here. Nothing derivable ⇒
       // nothing is written (there is no fallback to `default_country` or
       // `locale`), and a value already set on any rung is never overwritten.
       // `organization-default-currency.ts` in plugin-auth is the authority.

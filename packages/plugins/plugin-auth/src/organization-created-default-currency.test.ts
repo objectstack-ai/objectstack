@@ -3,8 +3,8 @@
 /**
  * [#25495] A new organization gets its default currency from its creator's
  * language or region; with nothing to derive from it stays unset, and a value
- * an administrator has set is never overwritten. The dev seed follows the same
- * rule from the host's locale.
+ * an administrator has set is never overwritten. The dev admin seed stores no
+ * currency at all, whatever the host's locale (ruling record 7359875657).
  *
  * ## What is read
  *
@@ -29,10 +29,12 @@
  * `AuthPlugin` is imported from SOURCE; `@objectstack/service-settings` and
  * `@objectstack/plugin-security` are aliased to their `src/` in this package's
  * `vitest.config.ts`. `ObjectKernel`, `ObjectQLPlugin` and `SqlDriver` are the
- * fixed instruments, read from `dist/` as the dev-seed time-zone test reads them.
+ * fixed instruments, read from `dist/` as this package's other kernel tests read them.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/core/egress';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -183,6 +185,10 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
     const currencyOf = async (organizationId: string) =>
       (await settings.getNamespace('localization', { tenantId: organizationId })).values.currency;
 
+    const zoneOf = async (organizationId: string) =>
+      (await settings.getNamespace('localization', { tenantId: organizationId })).values.timezone;
+    const localizationWrites = () => settingsWrites.mock.calls.filter(([namespace]) => namespace === 'localization');
+
     const currencyWrites = () =>
       settingsWrites.mock.calls.filter(([namespace, key]) => namespace === 'localization' && key === 'currency');
 
@@ -230,7 +236,7 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
       return String(org!.id);
     };
 
-    return { ql, currencyOf, currencyWrites, signUp, createOrganization, defaultOrganization };
+    return { ql, currencyOf, currencyWrites, zoneOf, localizationWrites, signUp, createOrganization, defaultOrganization };
   }
 
   describe('through POST /organization/create', () => {
@@ -349,36 +355,22 @@ describe('a new organization takes its creator\'s default currency (#25495)', ()
     }, 30_000);
   });
 
-  describe('the dev seed, from the host locale', () => {
+  describe('the dev seed stores no currency (ruling record 7359875657)', () => {
     beforeEach(() => {
       process.env.NODE_ENV = 'development';
     });
 
-    it("7. a zh_CN host: the seeded admin's workspace stores CNY", async () => {
+    it("7. a zh_CN host: the seeded admin's workspace stores neither a currency nor a time zone; both resolve from the default", async () => {
       process.env.LANG = 'zh_CN.UTF-8';
-      const { currencyOf, defaultOrganization, currencyWrites } = await boot();
-      const orgId = await defaultOrganization();
-
-      expect(await currencyOf(orgId)).toMatchObject({ value: 'CNY', source: 'tenant' });
-      expect(currencyWrites()).toEqual([['localization', 'currency', 'CNY', { tenantId: orgId }]]);
-    }, 30_000);
-
-    it('8. a host that sets no locale (or C): nothing is stored — never the en-US Intl reports for it', async () => {
-      process.env.LANG = 'C.UTF-8';
-      const { currencyOf, defaultOrganization, currencyWrites, ql } = await boot();
+      const { currencyOf, zoneOf, defaultOrganization, localizationWrites, ql } = await boot();
       const admin = await ql.findOne('sys_user', { where: { email: SEED_EMAIL }, context: SYS });
       expect(admin?.id, 'the dev seed must have run for this case to mean anything').toBeTruthy();
 
-      expect(await currencyOf(await defaultOrganization())).toMatchObject({ source: 'default' });
-      expect(currencyWrites()).toEqual([]);
-    }, 30_000);
-
-    it('9. never over a set currency: a workspace that already has one keeps it', async () => {
-      process.env.LANG = 'zh_CN.UTF-8';
-      const { currencyOf, defaultOrganization, currencyWrites } = await boot({ extra: [storedCurrencyAppPlugin('USD')] });
-
-      expect(await currencyOf(await defaultOrganization())).toMatchObject({ value: 'USD', source: 'tenant' });
-      expect(currencyWrites()).toEqual([]);
+      const orgId = await defaultOrganization();
+      expect(await currencyOf(orgId)).toMatchObject({ value: null, source: 'default' });
+      // The zone seed went with it: whatever this host's zone, no tenant row.
+      expect(await zoneOf(orgId)).toMatchObject({ value: 'UTC', source: 'default' });
+      expect(localizationWrites()).toEqual([]);
     }, 30_000);
   });
 });

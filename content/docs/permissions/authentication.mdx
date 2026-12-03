@@ -39,7 +39,7 @@ The `@objectstack/plugin-auth` package provides enterprise-grade authentication 
 - ✅ **Organizations** - Multi-tenant support
 - ✅ **ObjectQL Integration** - Native ObjectStack data persistence (no ORM required)
 
-**Enterprise hardening (ADR-0069)** — configured from **Setup → Authentication**, each setting backed by real runtime enforcement:
+**Enterprise hardening (ADR-0069)** — configured from **Setup → Login & Security → Sign-in Methods**, each setting backed by real runtime enforcement:
 
 - ✅ **Password policy** - Complexity (min character classes), history (no-reuse), expiry, and breached-password rejection via Have I Been Pwned (k-anonymity)
 - ✅ **Account lockout & rate-limiting** - Per-account lockout after N failed sign-ins (admin **Unlock** action) and per-IP throttling
@@ -114,7 +114,7 @@ Set up your authentication secret in `.env`:
 OS_AUTH_SECRET=your-super-secret-key-min-32-chars
 
 # Optional: open-source Google login
-# You can also configure these in Setup → Authentication.
+# You can also configure these in Setup → Login & Security → Sign-in Methods.
 GOOGLE_CLIENT_ID=your-google-client-id
 GOOGLE_CLIENT_SECRET=your-google-client-secret
 
@@ -130,7 +130,7 @@ OS_AUTH_GOOGLE_ENABLED=true
 # admitted. It joins by accepting); `invite-only` grants membership only
 # through an explicit act — creating a workspace, accepting an invitation, an
 # admin adding them, or SSO just-in-time provisioning.
-# Also configurable in Setup → Authentication → Membership.
+# Also configurable in Setup → Login & Security → Sign-in Methods → Membership.
 OS_AUTH_MEMBERSHIP_POLICY=invite-only
 ```
 
@@ -632,7 +632,7 @@ const response = await fetch('http://localhost:3000/api/v1/auth/sign-in/phone-nu
 #### OTP sign-in and self-service reset (requires SMS delivery)
 
 The OTP surface opens only when a **deliverable SMS service** is configured
-(`services.sms`, Setup → Settings → SMS Delivery). Without one — no SMS
+(`services.sms`, Setup → Notifications → SMS Channel). Without one — no SMS
 service wired, or only the log transport in production — `send-otp` answers
 `400` with `code: "SMS_SERVICE_REQUIRED"` and a message naming the fix, while
 `request-password-reset` keeps answering `{status:true}` (it never reveals
@@ -812,7 +812,7 @@ the first account of a fresh install.
 ## Enterprise Authentication Hardening (ADR-0069)
 
 Beyond the core flows above, `@objectstack/plugin-auth` ships an enterprise
-hardening layer. Every toggle is configured from **Setup → Authentication** and
+hardening layer. Every toggle is configured from **Setup → Login & Security → Sign-in Methods** and
 is wired to real runtime enforcement (ADR-0049 — no setting ships without the
 code that reads it). Changes take effect immediately; no restart is required.
 
@@ -945,7 +945,7 @@ These rules apply to `allowed_ip_ranges`.
   address by the same rule as the gate (`server.trustProxy` decides whether the
   forwarded headers count). If no entry matches it, the save is refused with
   `400 SETTINGS_VALIDATION` and nothing is stored. The check sits on the settings
-  API save, `PUT /api/settings/auth`, which **Setup → Authentication** calls, so any
+  API save, `PUT /api/settings/auth`, which **Setup → Login & Security → Sign-in Methods** calls, so any
   HTTP client gets the same answer. The message names your address, says the list
   would refuse your own next sign-in, and asks you to add your address or its range,
   or to save from an address the list matches. It ends with the recovery steps below.
@@ -956,7 +956,7 @@ These rules apply to `allowed_ip_ranges`.
   already in force again is not refused. Writes made inside the server (boot, seed,
   migrations) carry no request, so no address is checked for them.
 - **Setup shows your address before you save.** Under the field, **Setup →
-  Authentication** shows the address the server judges for your request, read from
+  Login & Security → Sign-in Methods** shows the address the server judges for your request, read from
   `GET /api/v1/auth/admin/client-address` (platform administrators only), which
   answers `{ clientAddress, trustProxy }`: the note says whether that address came
   from the forwarded headers of a proxy the server trusts (`server.trustProxy`) or
@@ -976,7 +976,7 @@ These rules apply to `allowed_ip_ranges`.
   2. Sign in.
   3. Clear the stored list: send `PUT /api/settings/auth` with
      `{ "allowed_ip_ranges": null }`. While the variable is set the field is locked,
-     so **Setup → Authentication** shows it read-only and any other save to it is
+     so **Setup → Login & Security → Sign-in Methods** shows it read-only and any other save to it is
      refused with `409 SETTINGS_LOCKED`; a clear (`null`) is the one write the lock
      lets through. It clears the stored value and changes nothing in force: the
      answer still reads the empty value from the environment.

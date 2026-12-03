@@ -151,7 +151,7 @@ and per-class budgets:
 - [ ] `server.security.rateLimit` enabled with a budget sized for your
       traffic; the boot log shows `Inbound rate limit armed`. Sign-in can take its
       own tighter budget (`rate_limit_max` / `rate_limit_window_seconds` in
-      Setup → Authentication).
+      Setup → Login & Security → Sign-in Methods).
 - [ ] `server.trustProxy` matches the topology: behind reverse proxies, the
       trusted-network form naming them (`{ networks: [...] }`); `true` only
       behind a proxy that overwrites `X-Forwarded-For`, never one that
