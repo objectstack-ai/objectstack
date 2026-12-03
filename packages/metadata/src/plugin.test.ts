@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi } from 'vitest';
+import '@objectstack/metadata-fs';
 import { MetadataPlugin } from './plugin.js';
 import { NodeMetadataManager } from './node-metadata-manager.js';
 
@@ -21,6 +22,7 @@ describe('MetadataPlugin — bootstrap × watch coupling (D2)', () => {
     it('attaches a filesystem watcher in eager mode when watch=true', () => {
         const plugin = new MetadataPlugin({
             watch: true,
+            filesystemLoader: true,
             config: { bootstrap: 'eager' },
         });
         const mgr = (plugin as any).manager as NodeMetadataManager;
@@ -32,10 +34,21 @@ describe('MetadataPlugin — bootstrap × watch coupling (D2)', () => {
     it('attaches a filesystem watcher in lazy mode when watch=true', () => {
         const plugin = new MetadataPlugin({
             watch: true,
+            filesystemLoader: true,
             config: { bootstrap: 'lazy' },
         });
         const mgr = (plugin as any).manager as NodeMetadataManager;
         expect((mgr as any).watcher).toBeDefined();
+        return mgr.stopWatching();
+    });
+
+    it('attaches no filesystem watcher when watch=true but the plugin reads no metadata files', () => {
+        const plugin = new MetadataPlugin({
+            watch: true,
+            config: { bootstrap: 'eager' },
+        });
+        const mgr = (plugin as any).manager as NodeMetadataManager;
+        expect((mgr as any).watcher).toBeUndefined();
         return mgr.stopWatching();
     });
 
@@ -109,6 +122,7 @@ describe('MetadataPlugin — watch defaults to false, matching its documented co
     it('still attaches a filesystem watcher when `watch: true` is explicit', () => {
         const plugin = new MetadataPlugin({
             watch: true,
+            filesystemLoader: true,
             config: { bootstrap: 'eager' },
         });
         const mgr = (plugin as any).manager as NodeMetadataManager;

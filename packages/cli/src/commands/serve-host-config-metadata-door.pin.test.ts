@@ -29,10 +29,11 @@
  *     collections and keeps the default `'app-plugin'` registrar. ⛔ The wrap's
  *     `'artifact-door'` declaration is never keyed on this door.
  *   • `bootstrap: 'lazy'`: the default `eager` mode runs a filesystem priming
- *     pass when no artifact is named, which would register a second copy of
- *     anything under `rootDir/<type>/`. The behavioural leg below shows the
- *     option is load-bearing: the same root primes an item under `eager` and
- *     none under `lazy`.
+ *     pass when no artifact is named, which, for a plugin that opts in to
+ *     metadata files (`filesystemLoader: true`), would register a second copy
+ *     of anything under `rootDir/<type>/`. The behavioural leg below pins both
+ *     facts: without the opt-in neither mode primes an item, and with it the
+ *     same root primes an item under `eager` and none under `lazy`.
  *   • `rootDir` is `hostRoot`, the served app's root, never the operator's cwd.
  *   • It is `kernel.use`d after the HTTP server plugin, at the dev door's site.
  *   • Under production it mounts no dev `GET /api/v1/dev/metadata-events`; the
@@ -148,7 +149,7 @@ describe('#22989 A — `os serve` of a HOST config composes an artifact-less Met
         expect(await mounted('development')).toContain('GET /api/v1/dev/metadata-events');
     });
 
-    it('behavioural: `bootstrap: \'lazy\'` is load-bearing — the same root primes an item under eager and none under lazy', async () => {
+    it('behavioural: without the file opt-in neither mode primes an item; with it, `bootstrap: \'lazy\'` is load-bearing — eager primes the item and lazy none', async () => {
         const root = fs.mkdtempSync(path.join(os.tmpdir(), 'os-22989-door-'));
         try {
             fs.mkdirSync(path.join(root, 'object'), { recursive: true });
@@ -179,10 +180,14 @@ describe('#22989 A — `os serve` of a HOST config composes an artifact-less Met
                     await plugin.destroy();
                 }
             };
-            // CONTROL: the default mode primes the item this root holds.
-            expect(await primed({ watch: false, rootDir: root })).toEqual(['object/probe_door']);
+            // Without the opt-in, metadata files are not read: neither mode primes.
+            expect(await primed({ watch: false, rootDir: root })).toEqual([]);
             // The composition's options: nothing is primed.
             expect(await primed({ watch: false, config: { bootstrap: 'lazy' }, rootDir: root })).toEqual([]);
+            // CONTROL, opted in: the default mode primes the item this root holds...
+            expect(await primed({ watch: false, filesystemLoader: true, rootDir: root })).toEqual(['object/probe_door']);
+            // ...and `lazy` still primes none, so the option stays load-bearing.
+            expect(await primed({ watch: false, filesystemLoader: true, config: { bootstrap: 'lazy' }, rootDir: root })).toEqual([]);
             // Attaching the repository writes nothing at boot.
             expect(fs.existsSync(path.join(root, '.objectstack', 'metadata'))).toBe(false);
         } finally {

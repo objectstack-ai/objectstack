@@ -24,6 +24,20 @@ import type { MetadataLoader, MetadataKeyedItem } from './loader-interface.js';
 import type { MetadataSerializer } from '../serializers/serializer-interface.js';
 import { TypeScriptSerializer, serializeTypeScriptForMetadataType } from '../serializers/typescript-serializer.js';
 import { AmbiguousMetadataStemError } from './ambiguous-metadata-stem.js';
+import { containedItemPath, containedTypeDir, realPathInside, tempPathBeside, writableDirInside, writableFileInside } from './contained-path.js';
+
+/**
+ * Options for {@link FilesystemLoader}.
+ */
+export interface FilesystemLoaderOptions {
+  /**
+   * Which types a read by type may look under the root for. A type it does
+   * not admit reads as empty: a directory under the root is a metadata type
+   * only when the host says the type exists. Omitted, every type that passes
+   * the path rule is admitted.
+   */
+  admitsType?: (type: string) => boolean | Promise<boolean>;
+}
 
 /**
  * The pre-#14205 key: a body's own top-level `name`, when it has one. Kept for
@@ -113,8 +127,21 @@ export class FilesystemLoader implements MetadataLoader {
   constructor(
     private rootDir: string,
     private serializers: Map<MetadataFormat, MetadataSerializer>,
-    private logger?: Logger
+    private logger?: Logger,
+    private options: FilesystemLoaderOptions = {},
   ) {}
+
+  /**
+   * The type directory a READ by `type` may look in, or `null`: the path rule
+   * ({@link containedTypeDir}) and then the host's admission
+   * ({@link FilesystemLoaderOptions.admitsType}).
+   */
+  private async readableTypeDir(type: string): Promise<string | null> {
+    const typeDir = containedTypeDir(this.rootDir, type);
+    if (typeDir === null) return null;
+    if (this.options.admitsType && !(await this.options.admitsType(type))) return null;
+    return typeDir;
+  }
 
   async load(
     type: string,
@@ -140,7 +167,7 @@ export class FilesystemLoader implements MetadataLoader {
         };
       }
 
-      const { filePath, stats } = resolved;
+      const { realPath, stats } = resolved;
 
       // Check cache
       if (useCache && ifNoneMatch && stats.etag === ifNoneMatch) {
@@ -170,8 +197,8 @@ export class FilesystemLoader implements MetadataLoader {
         }
       }
 
-      // Load and deserialize
-      const content = await fs.readFile(filePath, 'utf-8');
+      // Load and deserialize — the real path the resolution checked.
+      const content = await fs.readFile(realPath, 'utf-8');
       const serializer = this.getSerializer(stats.format!);
 
       if (!serializer) {
@@ -272,8 +299,9 @@ export class FilesystemLoader implements MetadataLoader {
     type: string,
     options?: MetadataLoadOptions
   ): Promise<MetadataKeyedItem<T>[]> {
-    const typeDir = path.join(this.rootDir, type);
+    const typeDir = await this.readableTypeDir(type);
     const keyed: MetadataKeyedItem<T>[] = [];
+    if (typeDir === null) return keyed;
 
     for (const entry of await this.loadManyEntries<T>(type, options)) {
       const name =
@@ -301,14 +329,11 @@ export class FilesystemLoader implements MetadataLoader {
   ): Promise<{ file: string; data: T }[]> {
     const { patterns = ['**/*'], recursive: _recursive = true, limit } = options || {};
 
-    const typeDir = path.join(this.rootDir, type);
+    const typeDir = await this.readableTypeDir(type);
     const items: { file: string; data: T }[] = [];
+    if (typeDir === null) return items;
 
     try {
-      // Build glob patterns
-      const globPatterns = patterns.map(pattern =>
-        path.join(typeDir, pattern)
-      );
 
       // [commit c1d274de7] Matched first, read second. The two-body answer this card
       // names is produced HERE, not by `list()`: the walk reads both files of
@@ -316,27 +341,28 @@ export class FilesystemLoader implements MetadataLoader {
       // ever be addressed. The refusal therefore has to sit in front of the
       // whole matched set — not per pattern, and not after `limit` truncates —
       // so whether a tree is refused cannot depend on how many items the
-      // caller happened to ask for. An absolute pattern makes `glob` answer
-      // with absolute paths, which is what `resolvableNames()` measures.
-      const files: string[] = [];
-      for (const pattern of globPatterns) {
-        files.push(
-          ...(await glob(pattern, {
-            ignore: ['**/node_modules/**', '**/*.test.*', '**/*.spec.*', '**/*[*]*'],
-            nodir: true,
-          })),
-        );
+      // caller happened to ask for. The walk runs in the type directory
+      // (`cwd`), as `list()`'s does, and keeps only this type's own files
+      // ({@link ownFiles}).
+      const owned: { file: string; realPath: string }[] = [];
+      for (const pattern of patterns) {
+        const matched = await glob(pattern, {
+          cwd: typeDir,
+          ignore: ['**/node_modules/**', '**/*.test.*', '**/*.spec.*', '**/*[*]*'],
+          nodir: true,
+        });
+        owned.push(...(await this.ownFiles(type, typeDir, matched)));
       }
 
-      this.resolvableNames(type, typeDir, files);
+      this.resolvableNames(type, typeDir, owned.map((own) => own.file));
 
-      for (const file of files) {
+      for (const { file, realPath } of owned) {
         if (limit && items.length >= limit) {
           break;
         }
 
         try {
-          const content = await fs.readFile(file, 'utf-8');
+          const content = await fs.readFile(realPath, 'utf-8');
           const format = this.detectFormat(file);
           const serializer = this.getSerializer(format);
 
@@ -373,12 +399,11 @@ export class FilesystemLoader implements MetadataLoader {
     // [#24537] A remembered path is confirmed with the one probe it needs, so
     // `exists()` cannot go on answering `true` for a file that was deleted —
     // the same repair `resolveStats` makes for `load()`.
-    try {
-      await fs.access(filePath);
+    if ((await realPathInside(this.rootDir, filePath)) !== null) {
       return true;
-    } catch {
-      return (await this.findFile(type, name, true)) !== null;
     }
+    const fresh = await this.findFile(type, name, true);
+    return fresh !== null && (await realPathInside(this.rootDir, fresh)) !== null;
   }
 
   async stat(type: string, name: string): Promise<MetadataStats | null> {
@@ -401,7 +426,7 @@ export class FilesystemLoader implements MetadataLoader {
     type: string,
     name: string,
     fresh: boolean,
-  ): Promise<{ filePath: string; stats: MetadataStats } | null> {
+  ): Promise<{ filePath: string; realPath: string; stats: MetadataStats } | null> {
     for (let fromDisk = fresh; ; fromDisk = true) {
       const filePath = await this.findFile(type, name, fromDisk);
 
@@ -409,14 +434,23 @@ export class FilesystemLoader implements MetadataLoader {
         return null;
       }
 
+      // Checked on every read, a remembered path included: the file read is
+      // the real path inside the root, or nothing.
+      const realPath = await realPathInside(this.rootDir, filePath);
+      if (realPath === null) {
+        if (!fromDisk) continue;
+        return null;
+      }
+
       try {
-        const stats = await fs.stat(filePath);
-        const content = await fs.readFile(filePath, 'utf-8');
+        const stats = await fs.stat(realPath);
+        const content = await fs.readFile(realPath, 'utf-8');
         const etag = this.generateETag(content);
         const format = this.detectFormat(filePath);
 
         return {
           filePath,
+          realPath,
           stats: {
             size: stats.size,
             modifiedAt: stats.mtime.toISOString(),
@@ -468,7 +502,8 @@ export class FilesystemLoader implements MetadataLoader {
    * {@link resolvableExtensions} for why.
    */
   async list(type: string): Promise<string[]> {
-    const typeDir = path.join(this.rootDir, type);
+    const typeDir = await this.readableTypeDir(type);
+    if (typeDir === null) return [];
 
     let files: string[];
     try {
@@ -492,7 +527,30 @@ export class FilesystemLoader implements MetadataLoader {
     // the same silence the refusal exists to end.
     // `cwd` makes these relative; `resolvableNameForPath()` measures against
     // the type directory, so hand it the absolute path it expects.
-    return this.resolvableNames(type, typeDir, files.map(file => path.join(typeDir, file)));
+    return this.resolvableNames(type, typeDir, (await this.ownFiles(type, typeDir, files)).map((own) => own.file));
+  }
+
+  /**
+   * The files of a walk of `typeDir` (paths relative to it) that belong to
+   * `type`: each must be nameable under the path rule
+   * ({@link containedItemPath}) and, once links are followed, inside the root.
+   * `file` is the type-directory spelling, `realPath` the path to read.
+   * Shared by {@link list} and {@link loadManyEntries}, so what is listed and
+   * what is loaded stay one set.
+   */
+  private async ownFiles(
+    type: string,
+    typeDir: string,
+    relativePaths: readonly string[],
+  ): Promise<{ file: string; realPath: string }[]> {
+    const own: { file: string; realPath: string }[] = [];
+    for (const rel of relativePaths) {
+      if (containedItemPath(this.rootDir, type, rel.split(path.sep).join('/'), '') === null) continue;
+      const file = path.join(typeDir, rel);
+      const realPath = await realPathInside(this.rootDir, file);
+      if (realPath !== null) own.push({ file, realPath });
+    }
+    return own;
   }
 
   async save(
@@ -521,9 +579,23 @@ export class FilesystemLoader implements MetadataLoader {
       }
 
       // Determine file path
-      const typeDir = path.join(this.rootDir, type);
-      const fileName = `${name}${serializer.getExtension()}`;
-      const filePath = customPath || path.join(typeDir, fileName);
+      // A by-name write stays under ROOT/TYPE/ like a read; an explicit
+      // `options.path` is the caller's own choice of file and is taken as given.
+      const contained = containedItemPath(this.rootDir, type, name, serializer.getExtension());
+      if (!customPath && contained === null) {
+        throw new Error(`Metadata name cannot be stored under this loader's root: ${JSON.stringify(type)}/${JSON.stringify(name)}`);
+      }
+      const filePath = customPath || contained!;
+      if (!customPath) {
+        await fs.mkdir(this.rootDir, { recursive: true });
+        const targets = backup ? [filePath, `${filePath}.bak`] : [filePath];
+        if (
+          !(await writableDirInside(this.rootDir, path.dirname(filePath)))
+          || !(await Promise.all(targets.map((t) => writableFileInside(this.rootDir, t)))).every(Boolean)
+        ) {
+          throw new Error(`Metadata name cannot be stored under this loader's root: ${JSON.stringify(type)}/${JSON.stringify(name)}`);
+        }
+      }
 
       // Check if file exists
       if (!overwrite) {
@@ -579,8 +651,8 @@ export class FilesystemLoader implements MetadataLoader {
       // succeeded or not: a direct write can fail after creating the file.
       try {
         if (atomic) {
-          const tempPath = `${filePath}.tmp`;
-          await fs.writeFile(tempPath, content, 'utf-8');
+          const tempPath = tempPathBeside(filePath);
+          await fs.writeFile(tempPath, content, { encoding: 'utf-8', flag: 'wx' });
           await fs.rename(tempPath, filePath);
         } else {
           await fs.writeFile(filePath, content, 'utf-8');
@@ -752,6 +824,12 @@ export class FilesystemLoader implements MetadataLoader {
    * when `fromDisk` is set; the probe's answer is remembered either way.
    */
   private async findFile(type: string, name: string, fromDisk = false): Promise<string | null> {
+    // A type the host does not admit has no files here; asked before the
+    // memo, so a type admitted later is not answered from an older miss.
+    if ((await this.readableTypeDir(type)) === null) {
+      return null;
+    }
+
     if (fromDisk) {
       this.forgetResolution(type, name);
     } else {
@@ -774,7 +852,11 @@ export class FilesystemLoader implements MetadataLoader {
 
   /** The disk read behind {@link findFile}: one `fs.access` per resolvable extension, in precedence order. */
   private async probeFile(type: string, name: string): Promise<string | null> {
-    const typeDir = path.join(this.rootDir, type);
+    // A name that cannot stay under ROOT/TYPE/ is a miss, never a probe.
+    const typeDir = containedTypeDir(this.rootDir, type);
+    if (typeDir === null || containedItemPath(this.rootDir, type, name, '') === null) {
+      return null;
+    }
     if (!this.probedTypeDirs.has(typeDir) && this.probedTypeDirs.size >= FilesystemLoader.PROBED_TYPE_DIR_CAP) {
       this.probedTypeDirs.clear();
     }
@@ -782,13 +864,18 @@ export class FilesystemLoader implements MetadataLoader {
     const extensions = this.resolvableExtensions();
 
     for (const ext of extensions) {
-      const filePath = path.join(typeDir, `${name}${ext}`);
+      const filePath = containedItemPath(this.rootDir, type, name, ext);
+      if (filePath === null) continue;
 
       try {
         await fs.access(filePath);
-        return filePath;
       } catch {
         // File doesn't exist, try next extension
+        continue;
+      }
+
+      if ((await realPathInside(this.rootDir, filePath)) !== null) {
+        return filePath;
       }
     }
 

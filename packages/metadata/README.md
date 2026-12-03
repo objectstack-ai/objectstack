@@ -49,7 +49,7 @@ persistence:
 
 | Runtime context | Storage | Mutability | Description |
 |:----------------|:--------|:-----------|:------------|
-| ObjectOS local/dev | Filesystem or local artifact | Read-only at boot | `MetadataPlugin` scans files or hydrates from `dist/objectstack.json`. |
+| ObjectOS local/dev | Local artifact | Read-only at boot | `MetadataPlugin` hydrates from `dist/objectstack.json`; it reads metadata files under `rootDir` only when built with `filesystemLoader: true`. |
 | ObjectOS production | Artifact API response | Read-only at boot | Metadata is immutable for a `commitId` / `checksum`; project DB stores business rows only. |
 | Control plane / tooling | `DatabaseLoader` when explicitly configured | Writable | Stores project metadata revisions, overlays, and history outside the ObjectOS project DB. |
 
@@ -107,17 +107,18 @@ The `MetadataManager` is the main orchestrator. It provides:
 
 Extends `MetadataManager` with Node.js-specific capabilities:
 
-- Auto-configures `FilesystemLoader` for local development
+- Auto-configures `FilesystemLoader` over `rootDir` (reads stay inside the root, under the directory of a known metadata type)
 - File watching via **chokidar** for hot-reload during development
 - Detects file add/change/delete events and notifies subscribers
+- With `filesystemLoader: false` it reads and watches no metadata files
 
 ### 7. MetadataPlugin
 
 Integrates with the ObjectStack kernel plugin system:
 
 - Registers as the primary `IMetadataService` provider
-- Auto-loads all metadata types from the filesystem on startup (sorted by `loadOrder`)
-- Can hydrate runtime metadata from a local project artifact (`dist/objectstack.json`)
+- Serves metadata from a local project artifact (`dist/objectstack.json`) and stored metadata
+- Reads metadata files under `rootDir` only when built with `filesystemLoader: true`; with it, the `eager` mode loads every metadata type from those files on startup (sorted by `loadOrder`)
 - Supports YAML, JSON, TypeScript, and JavaScript metadata formats
 - Keeps ObjectOS metadata read-only; database persistence is not auto-enabled
 
@@ -128,9 +129,9 @@ on `start()`. Pick the mode that matches the deployment target:
 
 | Mode | When to use | Behavior |
 |:-----|:------------|:---------|
-| `eager` (default) | Local dev, traditional servers | Scans filesystem (or hydrates the artifact source if set) at boot. |
-| `lazy` | Cold-start sensitive runtimes, on-demand workloads | Skips the filesystem priming pass — reads flow through `MetadataManager.load*` / `list*` and registered loaders (incl. the DatabaseLoader read-through cache). An `artifactSource` is still honored if provided. |
-| `artifact-only` | **Edge / serverless / read-only production** | Refuses to touch the filesystem. Requires `artifactSource.mode = 'local-file'`. Throws if no artifact source is configured. |
+| `eager` (default) | Local dev, traditional servers | Hydrates the artifact source if set; otherwise, with `filesystemLoader: true`, loads the metadata files under `rootDir` at boot. |
+| `lazy` | Cold-start sensitive runtimes, on-demand workloads | Primes nothing at boot — reads flow through `MetadataManager.load*` / `list*` and registered loaders (incl. the DatabaseLoader read-through cache). An `artifactSource` is still honored if provided. |
+| `artifact-only` | **Edge / serverless / read-only production** | Never reads metadata files, even with `filesystemLoader: true`. Requires `artifactSource.mode = 'local-file'`. Throws if no artifact source is configured. |
 
 ```typescript
 // Edge / serverless: fail-fast if no artifact is wired
@@ -265,8 +266,10 @@ manager.watchService('object', (event) => {
 ```typescript
 import { MetadataPlugin } from '@objectstack/metadata/node';
 
+// Metadata files under rootDir are read only with the opt-in.
 const plugin = new MetadataPlugin({
   rootDir: './src',
+  filesystemLoader: true,
   watch: process.env.NODE_ENV === 'development',
 });
 // Register with ObjectStack kernel

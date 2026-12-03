@@ -60,7 +60,9 @@ capability name travels through five stations:
 ```
 
 1. **Declare** — `defineCapability(...)` on the stack's `capabilities` array,
-   or a `*.capability.ts` / `*.capability.yml` file the filesystem loader globs.
+   or a `*.capability.ts` file in the app's source, compiled into its artifact.
+   (A `*.capability.yml` file is read only by a `MetadataPlugin` built with
+   `filesystemLoader: true`.)
 2. **Register** — at boot, `AppPlugin` puts each stack-declared capability into
    the metadata registry under the `capability` kind, so the security catalog
    and runtime resolvers can list it.
@@ -308,8 +310,9 @@ operator reads the walled refusal every environment-metadata write takes there
 (ADR-0131 D3, D12 items 7–8) before any of these.
 
 The package-declaration channel is untouched: `AppPlugin` registers stack
-`capabilities[]` through the in-memory registry and the filesystem loader globs
-`filePatterns`; neither goes through the runtime write door.
+`capabilities[]` through the in-memory registry, and a `MetadataPlugin` built
+with `filesystemLoader: true` globs `filePatterns`; neither goes through the
+runtime write door.
 `supportsOverlay: false` still holds — a capability is a name, a label and a
 scope, with no merge semantic.
 

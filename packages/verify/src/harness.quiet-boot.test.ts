@@ -12,8 +12,11 @@
 //
 //   1. at the default level (`OS_LOG_LEVEL` unset, `OS_REGISTRY_LOG` unset) a
 //      passing boot writes no `[Registry]` line, no INFO record (the metadata
-//      manager's `Registered metadata loader` included), no `DATABASE_ERROR`
-//      and no stack frame;
+//      plugin's `[MetadataPlugin] …` records included), no `DATABASE_ERROR`
+//      and no stack frame. This boot reads no metadata files, so its metadata
+//      manager registers no loader and holds no line before the kernel's
+//      logger reaches it; that the held lines replay at the host's level is
+//      pinned in metadata's `metadata-manager-host-logger.test.ts`;
 //   1a. an expected refusal (the starter's: a memo with no title) writes
 //      exactly ONE `warn` line, with no stack, naming the object, the
 //      operation, the field and the reason, and the caller is still told
@@ -130,12 +133,12 @@ const isRegistryLine = (line: string) => line.startsWith('[Registry]');
 /** An INFO record of the kernel's logger (or of a logger that follows it). */
 const isKernelInfoRecord = (line: string) => KERNEL_RECORD('INFO').test(line);
 /**
- * `MetadataManager`'s loader registration. The manager is built before the
- * kernel and used to log it through its own logger fixed at `info`; it now
- * holds the line and replays it through the kernel's logger, so it follows
- * the boot's level.
+ * The metadata plugin's own INFO records (`[MetadataPlugin] Bootstrapping
+ * metadata`, the lazy-bootstrap line, the repository attach): written on
+ * every boot of this app, through the kernel's logger, so they follow the
+ * boot's level.
  */
-const isLoaderRegistrationRecord = (line: string) => /^\S+Z INFO Registered metadata loader: /.test(line);
+const isMetadataPluginInfoRecord = (line: string) => /^\S+Z INFO \[MetadataPlugin\] /.test(line);
 
 const isDatabaseError = (line: string) => line.includes('DATABASE_ERROR');
 /** A stack frame, printed raw or escaped inside a JSON context. */
@@ -258,8 +261,8 @@ describe('[#32154] a passing bootStack run reads as a passing run', () => {
       expect(quietBoot.lines.filter(isKernelInfoRecord)).toEqual([]);
     });
 
-    it('writes no `INFO Registered metadata loader` line: the metadata manager follows the boot level', () => {
-      expect(quietBoot.lines.filter(isLoaderRegistrationRecord)).toEqual([]);
+    it('writes no `INFO [MetadataPlugin]` record: the metadata plugin follows the boot level', () => {
+      expect(quietBoot.lines.filter(isMetadataPluginInfoRecord)).toEqual([]);
     });
 
     it('writes no DATABASE_ERROR for a sequences table that is simply not there yet, and no stack', () => {
@@ -293,8 +296,8 @@ describe('[#32154] a passing bootStack run reads as a passing run', () => {
       expect(infoBoot.lines.filter(isRegistryLine).length).toBeGreaterThan(0);
     });
 
-    it('writes the `INFO Registered metadata loader` line the default boot leaves out', () => {
-      expect(infoBoot.lines.filter(isLoaderRegistrationRecord).length).toBeGreaterThan(0);
+    it('writes the `INFO [MetadataPlugin]` records the default boot leaves out', () => {
+      expect(infoBoot.lines.filter(isMetadataPluginInfoRecord).length).toBeGreaterThan(0);
     });
 
     it('still writes no DATABASE_ERROR: the table probe asks the catalog, at any level', () => {
