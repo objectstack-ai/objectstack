@@ -25,29 +25,29 @@
  * `--repo <owner>/<name>` naming THIS checkout to derive as a not-yet-written
  * path, or name the other repo and be refused with both repos named (exit 2).
  *
- * ## Run --self-test DETACHED on an agent container (#14281)
+ * ## Run --self-test in the FOREGROUND, or record it NOT-MEASURED
  *
  * The battery re-spawns this tool's own CLI as a child process many times —
  * deliberate (see `check-dispatch-gates.mjs`'s header for why a self-test this
- * size is not fixture-only) — and on an agent container it now runs
- * cap-SIZED, not cap-exceeding: since #18201 made discovery run once per tree
- * per process instead of many times over, it fits inside a quiet container's
- * foreground command cap with room to spare — but the cap is a property of
- * the CALLER's container and the margin a property of how contended it is,
- * neither of which this file can see, and an agent box runs several agents at
- * once. Do not run `--self-test` (or `pnpm check:pm-dispatch-gates`, which is
- * exactly that flag) in the foreground there. Detach it and poll the log
- * instead:
+ * size is not fixture-only) — and on an agent container it runs cap-SIZED:
+ * discovery runs once per tree per process, and the fast tier (what
+ * `pnpm check:pm-dispatch-gates` runs on a dev box with no flag) fits a quiet
+ * container's foreground command cap. The cap and the margin are properties
+ * of the CALLER's container, which this file cannot see, so the rule is the
+ * one the dispatched dev's instructions (`.claude/agents/os-dev.md`) state for
+ * every gate, quoted here rather than paraphrased:
  *
- *   nohup pnpm check:pm-dispatch-gates > /tmp/pm-dispatch-gates.log 2>&1 &
+ *   前台上限内跑不完者 ⛔ 不转后台(任何拼法):`--ran` 记 `NOT-MEASURED <command> :: <实测原因>`,归 CI。
  *
- * then tail the log file until it stops growing. Each case's `✓`/`✗` line
- * prints the moment that case is decided, so a run killed mid-battery — by
- * this cap, or by anything else — still leaves every case decided before the
- * kill in the log, readable as a partial result rather than a silent zero. The
- * measured runtime and case count are not repeated here — they move with the
- * tree and belong to a named commit, not to this header (see #14281 for the
- * reading that motivated this section).
+ * Run it in the foreground; if the cap kills it, record `NOT-MEASURED pnpm
+ * check:pm-dispatch-gates :: <the measured reason>` in the `--ran` record and
+ * leave the run to CI. ⛔ Never detach it, in any spelling: a dev session's
+ * command classifier refuses the background form. Each case's `✓`/`✗` line
+ * prints the moment that case is decided, so a run killed mid-battery still
+ * leaves every case decided before the kill on its output — a partial result
+ * to read, never a run to record. The measured runtime and case count are not
+ * repeated here — they move with the tree and belong to a named commit, not
+ * to this header.
  *
  * ## Harvest the machine-readable modes, never this prose (#13462)
  *

@@ -389,9 +389,9 @@ export function selfTest({ tier = 'full' } = {}) {
   // the line below is not a preview of the tail loop's output — it prints the
   // SAME verdict, just however many calls earlier than a buffered run did. A
   // run that dies mid-battery (the container's foreground cap SIGTERMs a run
-  // past ~10 minutes; see check-dispatch-gates.mjs's header for the detached
-  // workaround) used to leave zero case lines; now the log already carries
-  // every case decided before the kill. `cases` still collects every entry —
+  // past ~10 minutes; check-dispatch-gates.mjs's header says what to record
+  // then: NOT-MEASURED, left to CI) used to leave zero case lines; now the
+  // output already carries every case decided before the kill. `cases` still collects every entry —
   // the tail's `failed`/`length` summary reads it unchanged.
   const t = (name, cond, detail = null) => {
     cases.push([name, cond]);
