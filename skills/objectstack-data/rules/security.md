@@ -23,17 +23,17 @@ export const salesUser = definePermissionSet({
 - **Three axes.** Object permission: `allowCreate` / `allowRead` /
   `allowEdit` / `allowDelete` (plus `allowTransfer`, ownership change) decide
   whether the caller can use the object at all. Record scope:
-  `viewAllRecords` / `modifyAllRecords` (bypass sharing; ⚠️ not a `public_read_write`
-  delete, below) widen which records the caller reaches; from v19 they open no
-  field (use `viewAllFields`). Fields: § Field visibility.
-- `allowDelete` removes only rows the caller created (`owner_only_deletes`); an `edit`
-  share never widens it. `{ allowRead: true, allowDelete: true, writeScope: 'org' }` (or
-  `modifyAllRecords: true`) does, only on `private` / `public_read` with
-  `ownership: 'user'`. ⚠️ On `public_read_write` neither does (403, Modify All
-  included); an authored `delete` row policy does, on any object:
+  `viewAllRecords` / `modifyAllRecords` (bypass sharing) widen which records the
+  caller reaches; from v19 they open no field (use `viewAllFields`). Fields: § Field
+  visibility.
+- `allowDelete` removes only rows the caller owns, on `private`, `public_read` and
+  `public_read_write`: ⚠️ not a creator who no longer owns it; no `edit` share widens it.
+  `{ allowRead: true, allowDelete: true, writeScope: 'org' }` or `modifyAllRecords: true`
+  (alone reaches an ownerless row) does. No owner field: only the creator
+  (`owner_only_deletes`). An authored `delete` policy widens either:
   `{ name: 'hr_deletes', object: 'leave_request', operation: 'delete', using: "status != 'approved'" }`.
-  Each `cascade` child needs its own `allowDelete` and row rule too (`controlled_by_parent`:
-  edit on the master row).
+  A `cascade` child needs its own `allowDelete` and row rule; a `controlled_by_parent`
+  detail, however deleted, by default edit on its master row.
 - **`isDefault: true` = the `everyone` baseline (ADR-0090 D5).** A published package
   declares **exactly one**, anchor-safe: `describeAnchorForbiddenBits(set, 'everyone')`
   (`@objectstack/spec/security`) returns `null`, else lint
