@@ -11,10 +11,12 @@ export const entry: SemanticMigration = {
   id: 'field-precision-zero-refused',
   surface:
     'object field `precision: 0` — on `number`, `currency`, `percent`, `rating` or `slider` (or any type) in '
-    + '`defineStack({ objects })`, an object extension\'s fields, or an `object` metadata item saved through the '
-    + 'metadata save door',
+    + '`defineStack({ objects })`, an object extension\'s fields, an `object` metadata item or a standalone `field` '
+    + 'metadata item saved through the metadata save door',
   replacement:
-    'For a whole number, `scale: 0` and no `precision` (or a positive `precision` such as `precision: 10, scale: 0`); '
+    'On a `number`, `percent`, `rating` or `slider` field meant as a whole number, `scale: 0` and no `precision` (or '
+    + 'a positive `precision` such as `precision: 10, scale: 0`); on a `currency` field, delete `precision`: its '
+    + 'decimal places are the currency\'s own and `scale` is refused there; '
     + 'for a digit bound, the total digit count as a positive integer (`precision: 10, scale: 2` holds up to '
     + '99999999.99); for no digit limit, no `precision` at all',
   reason:

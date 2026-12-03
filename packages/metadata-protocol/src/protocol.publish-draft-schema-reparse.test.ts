@@ -385,7 +385,8 @@ describe('[#39173] an object whose number field declares `precision: 0` is refus
             .then(() => 'published', (e: unknown) => e);
 
         expect(outcome).toMatchObject({ code: 'INVALID_METADATA', status: 422 });
-        expect(precisionIssues(outcome)).not.toEqual([]);
+        const [issue] = precisionIssues(outcome);
+        expect(issue?.message).toContain('`scale: 0`');
         expect(rowsFor(rows, name)).toEqual([{ state: 'draft', package_id: PKG }]);
     });
 

@@ -1323,17 +1323,22 @@ const SCALE_UPPER_BOUND_MESSAGE =
  * The refusal text for a `precision` below 1. `precision` is the TOTAL digit
  * count, so `0` admits only the value 0 and every other write is refused with
  * `max_precision`; the measured author of `precision: 0` meant zero DECIMAL
- * places, which is `scale`. The sentence says what the key counts and where
- * decimal places go, so the author (an AI build agent included) can fix the
- * declaration from the refusal alone. A negative value takes the same sentence:
- * it is no more a digit count than 0 is.
+ * places. Where decimal places live depends on the type, and the sentence says
+ * both: `scale` on `number` / `percent` / `rating` / `slider`, the currency's
+ * own on a `currency` field, where `scale` is refused (see the currency `scale`
+ * refusal in the superRefine below) — so the author (an AI build agent
+ * included) can fix the declaration from the refusal alone on every type the
+ * key applies to. A negative value takes the same sentence: it is no more a
+ * digit count than 0 is.
  */
 const PRECISION_LOWER_BOUND_MESSAGE =
   '`precision` must be a positive integer: it is the total digit count of the value (the `p` of a '
   + 'DECIMAL(p, s), integer and decimal digits together), so `precision: 0` would admit only the value 0 '
-  + 'and refuse every other write. Decimal places are `scale` — a whole number declares `scale: 0`, not '
-  + '`precision: 0`. Declare the total digits (`precision: 10, scale: 2` holds up to 99999999.99), or '
-  + 'omit `precision` for no digit limit.';
+  + 'and refuse every other write. Decimal places are not declared with `precision`: on a `number`, '
+  + '`percent`, `rating` or `slider` field they are `scale` (a whole number declares `scale: 0`, not '
+  + '`precision: 0`); on a `currency` field they are the currency\'s own and `scale` is refused there, so '
+  + 'delete `precision`. Declare the total digits (`precision: 10, scale: 2` holds up to 99999999.99; on a '
+  + 'currency, `precision: 12`), or omit `precision` for no digit limit.';
 
 /**
  * What `z.array(z.any())` cost on the two explicit column lists below (#9227):

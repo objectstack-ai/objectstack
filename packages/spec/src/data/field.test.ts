@@ -3179,6 +3179,15 @@ describe('FieldSchema — `precision: 0` is refused at authoring, naming `scale`
     });
   }
 
+  it('on a `currency` field the sentence sends the author to delete `precision`, since `scale` is refused there too', () => {
+    const issue = precisionIssue(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type: 'currency', precision: 0 }));
+    expect(issue?.code).toBe('too_small');
+    expect(issue?.message).toContain('on a `currency` field they are the currency\'s own and `scale` is refused there, so delete `precision`');
+    // The prescription holds on that type: without `precision` the field parses.
+    expect(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type: 'currency' }).success).toBe(true);
+    expect(FieldSchema.safeParse({ name: 'amount', label: 'Amount', type: 'currency', precision: 12 }).success).toBe(true);
+  });
+
   it('the object parse (what the save door and the publish run) refuses it at fields.FIELD.precision', () => {
     const result = ObjectSchema.safeParse({
       name: 'hr_department',
