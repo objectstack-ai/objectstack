@@ -162,6 +162,7 @@ import {
 import {
   combineAuthLiveStatus,
   describeEmailPasswordLiveStatus,
+  describeRateLimitLiveStatus,
   describeSignUpLiveStatus,
   type AuthLiveStatus,
 } from './auth-settings-live-status.js';
@@ -3235,7 +3236,9 @@ export class AuthPlugin implements Plugin {
     // Setup → Authentication states what runs when a switch says otherwise:
     // email and password stored on that a cloud-managed runtime does not
     // apply, or any other disagreement; sign-up stored on where the
-    // deployment forces it off. See auth-settings-live-status.ts.
+    // deployment forces it off; and, while nothing is saved for the
+    // rate-limit pair, the limit that runs in place of the 10 / 60 it shows.
+    // See auth-settings-live-status.ts.
     if (typeof settings.registerLiveStatus === 'function') {
       const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
       try {
@@ -3259,6 +3262,12 @@ export class AuthPlugin implements Plugin {
               emailPasswordShown,
               locale,
             }),
+            describeRateLimitLiveStatus({
+              shownMax: await settings.get('auth', 'rate_limit_max', pageCtx),
+              shownWindow: await settings.get('auth', 'rate_limit_window_seconds', pageCtx),
+              declared: this.declaredAuthOptions.rateLimit,
+              locale,
+            }),
           ]);
         });
       } catch (err: any) {
@@ -3266,7 +3275,8 @@ export class AuthPlugin implements Plugin {
           '[auth] Setup → Authentication: the live status was NOT registered '
             + `(${String(err?.message ?? err)}), so where a saved email and password or sign-up value is not what `
             + 'runs (a cloud-managed or single-sign-on-only environment holding it off), the page shows the switch on '
-            + 'with nothing saying it is off.',
+            + 'with nothing saying it is off; and with no rate limit saved, the page shows a cap of 10 requests per 60 '
+            + 'seconds that no request is held to.',
         );
       }
     }
