@@ -295,6 +295,33 @@ does not exist is an authoring error in either distribution. So a skill written
 against the open framework keeps its full meaning when the app runs on
 ObjectOS; nothing is authored twice.
 
+### An app's `ask` skills share an 8,000-character cap
+
+On ObjectOS the `ask` agent puts every skill an app binds on the `ask`
+surface into its system prompt, so the text one app (package) adds there is
+capped at **8,000 characters** (`PACKAGE_SKILL_TEXT_CAP`,
+`@objectstack/spec/ai`). One skill counts as the section the runtime composes
+for it — its heading `### {label} ({name})`, its `description`, its
+`instructions` and its `Tools: …` line — and the app's total sums every active
+skill whose `surface` is `'ask'` or `'both'`, or unset (the default is `'ask'`).
+A `'build'` skill and a skill with `active: false` count nothing.
+
+Three doors hold the cap, with one measure (`packageSkillTextTotal`):
+
+- `os validate` and `os build` fail an app over it, naming the app, its total
+  and the cap (`8,520 / 8,000`).
+- Saving a skill — in Studio, through the REST metadata API or as an MCP
+  draft — that would put its app over the cap, or raise the total of an app already over it, is refused `422
+  INVALID_METADATA` with the same numbers. A save that brings an over-cap app
+  down is accepted, so an app can be trimmed one skill at a time.
+- Studio → AI → Skills shows each app's total against the cap, in red when
+  over.
+
+To get back under it, shorten the skills' `description` or `instructions`,
+drop tools a skill does not need, set `surface: 'build'` on a skill the
+`ask` agent does not need, or set `active: false` on a skill the app does not
+need.
+
 ## The shape of an agent
 
 An agent is typed metadata validated by `AgentSchema` — exported, together with the

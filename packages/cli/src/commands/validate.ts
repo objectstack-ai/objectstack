@@ -84,6 +84,8 @@ import { findViewContainerNameRefusals } from '../utils/view-container-names.js'
 // bucket 2/3 types has one package holder: the package door's predicate and
 // sentence, walked over the artifact's packages in boot order.
 import { findNamespaceNameRefusals } from '../utils/namespace-co-owner-names.js';
+// cloud ADR-0118 D5: the app skill text cap — the walk; the measure is the spec's.
+import { findAppSkillTextCapRefusals } from '../utils/app-skill-text-cap.js';
 // [ADR-0150 D6, child K] A namespace never equals an object name, both directions,
 // and no object is short-named `custom` — the spec's predicate over one artifact.
 import { findNamespaceObjectNameRefusals } from '../utils/namespace-object-names.js';
@@ -593,6 +595,31 @@ export default class Validate extends Command {
         printBulletList(
           namespaceNameRefusals.map((r) => r.message),
           { noun: 'namespace name refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
+        );
+        this.exit(1);
+      }
+
+      // 2c-bis'. [cloud ADR-0118 D5] An app whose skills on the `ask` surface
+      //     add up to more than the cap the hosted `ask` runtime holds them
+      //     to. The cap, the measure and the sentence are the spec's, the ones
+      //     the metadata save door refuses the same app with.
+      const skillTextCapRefusals = findAppSkillTextCapRefusals(result.data as Record<string, unknown>);
+      if (skillTextCapRefusals.length > 0) {
+        if (flags.json) {
+          await emitJson({
+            valid: false,
+            errors: skillTextCapRefusals,
+            warnings: warningsSoFar(),
+            conversions: conversionNotices,
+            duration: timer.elapsed(),
+          });
+          this.exit(1);
+        }
+        console.log('');
+        printError(`App skill text over the cap (${skillTextCapRefusals.length} app${skillTextCapRefusals.length > 1 ? 's' : ''})`);
+        printBulletList(
+          skillTextCapRefusals.map((r) => r.message),
+          { noun: 'skill text cap refusal(s)', remedy: JSON_FULL_LIST_REMEDY },
         );
         this.exit(1);
       }

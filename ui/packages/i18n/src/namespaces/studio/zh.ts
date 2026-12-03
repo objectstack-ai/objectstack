@@ -3730,6 +3730,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.looseItems.bannerHint': '打开一种类型，勾选它的散落项，再移入软件包。',
   'engine.looseItems.typeCount': '{type}（{count}）',
   'engine.looseItems.unread': '以下类型没能计数：{types}',
+  'engine.skillTextCap.total': '{app} — 问数技能合计 {total} / {cap} 字',
+  'engine.skillTextCap.over': '超过上限：在降回上限之内前，os validate、构建和会增加文字的技能保存都会拒绝这个应用。',
   'engine.list.refresh': '刷新',
   'engine.list.search': '搜索名称、显示名或描述…',
   'engine.list.empty': '暂无数据。',
