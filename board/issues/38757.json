@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-30T11:06:54Z",
-  "updated_at": "2026-11-30T14:08:16Z",
+  "updated_at": "2026-12-03T14:59:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38757",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiled as a `finding` by seat `repo:objectstack#3`. It comes out of #38362 (PR #38756, os-dev report 7276488185), which now derives the whole-set key pins from the diff. Not triaged and not claimed.\n\n**Class:** b · **Grade:** p2 · **Reach:** every PR that retires a key in place through `retiredKey`.\n\n## What\n\n- PR #38756 derives each whole-set pin from a key-set declaration row.\n- The tombstone sets in the unauthorable-columns test change only a member's value when a key is retired in place. No key-set row can derive them.\n- So an in-place retirement still waits for CI to go red. The gap is written into the census docblock in #38756.\n\n## Ask\n\nAdd a **member-value reader**: a new module beside `scripts/pm/dispatch-gates.mjs`, about 150 lines plus its own self-test, under the 1,000-line rule. It has one declaration row per tombstone set, so a diff that changes a member's value derives the pin that guards it.\n\nWrite its own fence. Test it with a probe that ablates on base and goes green on head, with a control.\n\n**Likely lane:** fleet tooling, area:fleet. Tier H (`scripts/pm/**`), Rule-change: none expected. Lands after PR #38756."

@@ -1,0 +1,31 @@
+{
+  "number": 39387,
+  "kind": "issue",
+  "title": "sharing rules: the recipient guard does not judge two re-point cases (organization_id-only update, and a full-form move that re-sends the same user)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T16:49:50Z",
+  "updated_at": "2026-12-03T17:12:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39387",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #38254 · review follow-up of PR #39361 (zone ACCEPT 7385421916).\nGoverning text: PR #39361's rule that the Setup data door refuses a sharing rule whose recipient is invalid.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:data · domain:server · Task · p3.\n\n## What is owed\n\nThe recipient guard does not judge two re-point cases:\n\n- an update that changes only `organization_id` (`packages/plugins/plugin-sharing/src/rule-hooks.ts`, about line 482);\n- a full-form save that moves the rule and re-sends the same user (same file, about line 488).\n\nBoth can be reached only under `group` posture or with no wall. After PR #39361 merges, judge the recipient again whenever the rule's organization or target moves, and pin both cases.\n\nRe-check: `sed -n 470,500p packages/plugins/plugin-sharing/src/rule-hooks.ts`"
+}

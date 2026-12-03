@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T14:16:55Z",
-  "updated_at": "2026-12-01T15:05:26Z",
+  "updated_at": "2026-12-03T14:43:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38943",
   "body": "repo:cloud#3 · zhuangjianguo · session_01TsNV8Bsjqmw7aXCo2QuLU1\n\nFiling category ③: a declared-but-unenforced follow-up found in flight. Source: the contract review of objectstack-ai/cloud PR #5321 (cloud#5302), comment 7313954867, §②. For triage's first touch (lane and domain).\n\n## 维护者速读\n\n- **问题**：`AiChatRequestSchema.options` 和 `AiCompleteRequestSchema.options` 是开放记录。后者的描述写着「(model, temperature, maxTokens, …)」，读起来像是还接受别的选项。云端三个 AI 裸接口现在只接受 `model`、`temperature`、`maxTokens`，有搭建权限的人在 `/chat` 上还可以传 `tools`，其余一律丢弃（cloud PR #5321）。\n- **改法**：按「声明 > 实现」收紧 spec：写明这三个键（以及 `tools` 的适用条件），或把记录收窄为这几个键。不在客户端那边去迁就。\n- **要你做什么**：无，交分诊定车道。\n\n## Where (pinned framework `8a7e65b4`)\n\n`packages/spec/src/api/protocol.zod.ts`:4621 (`AiChatRequestSchema.options`) and :4639 (`AiCompleteRequestSchema.options`). The in-process `AIRequestOptions` (`packages/spec/src/contracts/ai-service.ts`:108-121) is the service interface, not the wire request, and is not in scope.\n\n## Acceptance\n\n- The wire request schemas name what the doors honour (descriptions and/or a closed shape), with a liveness or enforcement note as the repo's ADR-0049 practice requires.\n- No first-party client breaks: the console transport sends no nested `options` (`ui/packages/plugin-chatbot/src/useObjectChat.ts`:911-946).\n\nDedupe: objectstack `AiCompleteRequestSchema options` open cards 0."

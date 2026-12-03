@@ -14,18 +14,20 @@
     "area:build",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T13:01:14Z",
-  "updated_at": "2026-12-03T13:22:50Z",
+  "updated_at": "2026-12-03T14:48:09Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39335",
   "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound off-clause by the pre-release `priority:P0` round #39334 at main `23e859ae`.\n\n**What:** every showcase boot prints one `[Registry] [nav_contribution_group_renamed]` warning. The source is the platform's own contribution in `packages/services/service-automation/src/connector-credentials-ui.ts` (line 62, `group: 'group_integrations'`). The sibling Setup contributions were re-pointed to `group_integrations_dev` (#39058: `service-datasource/src/datasource-admin-plugin.ts`, `service-messaging/src/slack-setup-ui.ts`); this one was not, so it lands only through the target group's `renamedFrom` and warns on every boot.\n\n**Repro:** boot any showcase (`objectstack dev --seed-admin --no-compile -p PORT -d file:/tmp/x.db` in `examples/app-showcase`), then grep the boot log for `nav_contribution_group_renamed`. Expected 0 lines; actual 1.\n\n**Why it matters:** low severity. The entry still renders in the right group. But the platform ships a warning against its own nav on every boot, which trains operators to ignore the diagnostic that is meant to catch a real app's stale group id.\n\n**Done when:** the contribution names `group_integrations_dev` and a boot logs no `nav_contribution_group_renamed`.\n\nQA-source: #39334 · platform-core.boot-health · off-clause (boot log warning)"

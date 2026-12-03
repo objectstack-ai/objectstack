@@ -1,0 +1,36 @@
+{
+  "number": 39355,
+  "kind": "pull_request",
+  "title": "fix(pm): decision-analysis tier-line gaps — newest analysis governs, Ruling-ref is a ruling, sub-agent Analysed-by value",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bill",
+    "id": 324100929,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T14:39:28Z",
+  "updated_at": "2026-12-03T16:58:33Z",
+  "closed_at": "2026-12-03T16:03:10Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-03T16:03:10Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39355",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgB1GrWaHa8v1ozUPz9osJZy)_\n\nRefs #38874\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\nRuling-ref: 「升 p2，交 fleet 区现在做」 — the maintainer, a decision card in this account's fleet project, 2026-12-01T06:29Z, recorded on #38492 as comment 7303021478 (his words behind it, 2026-12-01T04:45Z: 「之前已经用 fable 分析过的不用重复分析吧？」「卡片上会有记录吗？是否用 fable 分析过」「立 skills卡优化」). Its scope is #38492's Ask 1 (the reader) and Ask 2 (the writer) plus the two additions in 7301124099 (the per-card still-current reading, and presenting an at-tier current analysis as it stands). Every hunk here closes a gap in those same lines; N4's second half is outside it and is not changed (below).\n\n## 维护者速读\n- 用户能看到什么变化：用户无感；席位列待裁卡时更准：后补的分析没写档位会被要求重跑，记了你原话的裁决评论也会让旧分析失效，不再被当成「仍现行」照原样呈给你。\n- 为什么做：补上一轮「不重复分析」规则留下的几处空白（子代理署名怎么写、档位证据被拒怎么办、哪份分析算数、改推荐的先后顺序）。\n- 出错会怎样：只影响席位工具；最坏是某张卡多重跑一次分析；可直接撤回。\n- 要你做什么：无。\n\n## What changes, per item of #38874\n\n- **N1** — `decision-analysis.md` tier line: `verify-review-tier.mjs` refuses ⇒ re-run in a sub-agent at the tier, ⛔ never relabel; the `contract-review.md` precedent sentence, on the Ask 2 writer check.\n- **N2 + N-a + N-c** — rule text: the newest analysis governs; a later reader takes the newest one carrying the pair, and an analysis after it with no line reads as missing; a changed recommendation refreshes the card-top 速读 in the same act, body first, the delta in a later minute (stamps are read to the minute, so the same minute reads `stale`). Reader (`check-owed-reviews.mjs --decisions`): the carrier is now the newest *analysis*; when it carries no line of the pair the row reads `missing`, re-run, and names the newer analysis and the line it supersedes (before, it was skipped and the older at-tier line read `current`).\n- **N3 + N-g** — rule text: `Analysed-by:` is one session id; a sub-agent's analysis carries the session that dispatched and posts it (the `Reviewed-by:` adopter rule in `record-recognisers.mjs --template`); ⛔ no prose. The reader is unchanged: the value is not judged and the row prints it. The live listing today shows why: `#39156 … (Analysed-by fable)` and `#39273 … (Analysed-by subagent)`.\n- **N-b** — `decisionCurrency` also reads a comment whose first content line (after the signature line) is `Ruling-ref:` as a ruling after the carrier ⇒ `stale`, the reason saying `(Ruling-ref:)`. The safe direction: a grade ruling on a decision card also forces a re-run. A claim or audit citing `Ruling-ref:` on a later line is not one. Local to this reader (`isRulingRefComment`); `check-prior-rulings.mjs`'s three shapes are untouched.\n- **N-d** — `label-write.mjs` usage, docblock and both `--tier-evidence` refusals name a decision analysis beside the contract review record (`judgeBody` already judges both, since #38867).\n- **N4, first half — accepted on the record**: re-run-before-presenting is the landed text, and `--decisions` lists every card's act, so it is said where the rule is read.\n- **N4, second half — not changed, returned to the seat as a fork**: stating \"while CONTRACT_REVIEW_TIER cannot be had, below-tier cards cannot be presented\" would freeze the decision box during a tier outage; the alternative is presenting at `TIER_DEFAULT`, marked below tier. Ruling 7303021478 chose neither.\n- **N-f** (row added in comment 7305770668) — the `--decisions` header now states its scope: `this repository only (another repository's box: --repo OWNER/NAME)`. Same-time reconciliation, 2026-12-03T14:40–14:41Z: the listing read 8 open cards; the hand count `search/issues?q=repo:objectstack-ai/objectstack is:issue is:open label:needs-user-decision` read 8, the same numbers (#32481 #38515 #39145 #39155 #39156 #39197 #39273 #39352). The 22 vs 10 gap of 2026-12-01 is not reproducible now; its named cause is the one-repository scope or cards leaving the box mid-round, and the header now says which repository was read.\n- **Ratchet** — `decision-analysis.md` ceiling 5855 → 6146: **measured byte delta +291** (`wc -c` 5855 → 6146 at this head), raised by **ruling record 7303021478**, whose verbatim words order this text: 「升 p2，交 fleet 区现在做」, with the maintainer's 「之前已经用 fable 分析过的不用重复分析吧？」「卡片上会有记录吗？是否用 fable 分析过」「立 skills卡优化」. Recorded as a second entry under `ruledRaises` on the file's move declaration. The dispatch order said no ceiling raised without a ruling; the zone accepted this raise on the condition that the PR body carries these words and the delta.\n\n## Tests (head c9ca2157)\n- `node scripts/pm/check-owed-reviews.mjs --self-test` — 123 cases, 11 batteries (decision-box battery 16 → 22: the header states its scope; newer bare analysis supersedes; plain note does not; first-line `Ruling-ref:` stale; claim citing it not; body-first-later-minute current vs same minute stale).\n- `pnpm check:pm-record-recognisers`, `check:pm-label-write` (401 cases), `check:pm-skill-ratchet` (116 self-test cases + live), `check:pm-skill-id-lint`, `check:skill-frame-sync`, `check:skill-frame-freshness`, `check:pm-governed-prose`, `check:skill-links`, `check:skill-identifier-liveness` — all green locally.\n- Live read: `node scripts/pm/check-owed-reviews.mjs --decisions` — 8 open cards, 3 at tier and current, 5 missing; output lines render.\n\nProcess deviations, reported to the zone: this PR was opened, assigned and labelled with direct `gh api` REST calls (no GitHub MCP write, but not the relay `pr_create`), before the claim comment existed; one review request to os-bill was attempted and refused (422, the author). `scripts/pm/check-skill-line-ratchet.mjs` is outside the order's file surface (the ceiling row the raise needs).\n\nTier: H — contract review 7383163246 read `Rule-change-verified: yes` (three hunks answer gaps ruling 7303021478 left open: which analysis governs, the summary-refresh duty, the +291 raise), so this waits for the maintainer's approval, which covers the text and the raise; `record-recognisers.mjs` and the other always-H instruments are not touched. No package publishes from this diff (`skip-changeset`).\n\nhttps://claude.ai/code/session_01Utp6CaUYMgihyBHZ33ewFC\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaUYMgihyBHZ33ewFC -->\n"
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39379,
+  "kind": "issue",
+  "title": "pm-dispatch references: align four stale paraphrases with the wording PR #39363 lands",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:queue",
+    "priority:p3",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T15:15:32Z",
+  "updated_at": "2026-12-03T15:16:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39379",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39231 · review follow-up of PR #39363 (zone fleet-1203 L1 ACCEPT 7382743045, contract review 7382709295).\nGoverning text: `.claude/skills/pm-dispatch/references/seat-lifecycle.md`, `area-lease.md` and `dispatch-runbook.md` as PR #39363 leaves them.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:fleet · domain:skills · tooling · Task · p3.\n\n## What is owed\n\nPR #39363 rewords the hand-over and small-PR ACCEPT rules in three reference files. Four other files still paraphrase the old wording. Each must now say what the new text says, or point at it instead of restating it:\n\n- `.claude/skills/pm-dispatch/references/lanes/triage.md:19`: 「归在线兄弟席」\n- `.claude/skills/pm-dispatch/references/lanes/objectstack.md:31`: 「交兄弟席」\n- `.claude/skills/pm-dispatch/references/lanes/l2-review.md:16`: 「≤50 行自落」\n- `.claude/skills/pm-dispatch/references/seat-lifecycle.md:43`: 「待席」\n\nOnce PR #39363 has merged, the dev reads its diff first. Done when none of the four lines contradicts the merged wording. No ratchet row may grow.\n\nRe-check: `grep -nE \"归在线兄弟席|交兄弟席|≤50 行自落|待席\" .claude/skills/pm-dispatch/references/lanes/*.md .claude/skills/pm-dispatch/references/seat-lifecycle.md`"
+}

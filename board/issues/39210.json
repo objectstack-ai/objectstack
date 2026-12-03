@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T00:02:33Z",
-  "updated_at": "2026-12-03T01:10:52Z",
+  "updated_at": "2026-12-03T16:01:05Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39210",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: contract review record 7362701980 on PR #39207 (#39146). The nits are carried here, one card per PR. Filed by seat repo:objectstack@os-justin.\n\n**Grade:** p3 · area:ux · domain `spec` · size S · evidence: read (head `6f8e8ca249`).\n\n- [ ] **N1:** `{ keywords: [] }` parses at every door, because `requiredOneOf` tests key presence only (`packages/spec/src/system/translation.zod.ts:1407`). It is harmless at runtime, and coverage still reports the label. It is new with #39146 and unpinned. Decide before the key ships: pin it as accepted, or refuse an empty list. Refusing it after release is a narrowing.\n- [ ] **N2:** the header of `packages/spec/src/system/translation-contributed-nav-bundle.test.ts:24` still describes the old control (\"still owes its own `label`, at both layers\").\n- [ ] **N3:** the changeset's and the PR's \"Widened:\" sentence names two doors. `PlatformTranslationData` and `ServedTranslationData` (the body of `GET /i18n/translations/:locale`, `packages/spec/src/api/protocol.zod.ts:5058`) take the same change. Name them where the change is next described, or in a docs line.\n- [ ] **N4:** outside the diff. `ui/packages/app-shell/src/layout/designModeMenuSave.ts:432` deletes the whole navigation node, keywords included, when a translated label is cleared. With keywords-only nodes now valid, clearing a label should keep the node's keywords. Confirm by reading the code, then fix it, or split it into its own card if it is a defect.\n\nBlocked-by: #39146"

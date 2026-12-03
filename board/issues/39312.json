@@ -13,18 +13,20 @@
   "labels": [
     "area:data",
     "domain:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T11:34:00Z",
-  "updated_at": "2026-12-03T12:13:02Z",
+  "updated_at": "2026-12-03T14:25:06Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39312",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 评审发现的缺陷（PR #39309 的 L1 评审；os-dev 报告 7376678770 范围外第 1 条）。Source: #39297\nRelated: #39297 (the record-page reaction read chunks for itself) · not part of topic #39077 (a driver-wide defect)\n定级：area:data · Bug · priority:p3 · size M · reach: Oracle or SQL Server deployments, any read that binds a long id list without chunking · evidence: read (code), not measured on those drivers\n\n## 维护者速读\n\n- SQL 驱动把一个 `$in` 条件原样变成一个 IN 列表，不分批。\n- Oracle 超过 1000 个、SQL Server 超过约 2100 个参数就会报错；有些调用方自己分了批，有些没有（评论表情权限、共享规则等）。\n- 修法由开发定：驱动里统一分批，或规定调用方必须分批并加门禁。\n\n## Scope and acceptance\n\n`packages/drivers/driver-sql/src/sql-driver-filter-helpers.ts` (the `case '$in'` / `'$nin'` arms) hands a literal list straight to knex `whereIn`. Nothing in `driver-sql/src` splits it, although the package declares `oracledb` and `tedious` peers. Oracle refuses an IN list of more than 1,000 expressions, and SQL Server a request of more than 2,100 parameters. Several callers chunk for themselves: `RECORD_SCOPED_DELETE_CHUNK = 200`, `SharingRuleService` 200, `closed-state-lock` `IN_CHUNK = 500`, `SUMMARY_GROUPED_AGGREGATE_CHUNK = 500`, and the record-page reactions after #39309. Callers that do not chunk meet the ceiling, for example:\n\n- the comment reaction read gate (`computeReactionVisibilityFilter`, `comment-access-hooks.ts`), whose `comment_id $in kept` can carry up to `READ_SCAN_LIMIT` = 2,000 ids on a broad reaction read;\n- sharing's `owner_id $in ownerIds` under `unit` / `unit_and_below` scopes;\n- the `sys_comment` thread gate, one `ReadableIds` branch per registered parent object, whose total parameter count G is unmeasured.\n\nDirection is the builder's call. One option is driver-side splitting into OR-ed groups below 1,000 for Oracle, with a parameter ceiling (or a typed refusal) for MSSQL. The other is a documented per-caller contract plus a gate. Either way, measure G on MSSQL.\n\n- Acceptance: a driver-sql (or gate) test shows a `$in` of more than 1,000 ids answered correctly (or refused with a typed error naming the ceiling) and goes red without the fix; the thread gate's parameter count on SQL Server is measured and recorded.\n- Clause-②: no (expected) · Metadata-protocol: none.\n\nDedupe: `driver-sql whereIn IN list limit`, `ORA-01795`, `bind parameters 2100`, `$in chunking driver` (open issues) → only #39297."

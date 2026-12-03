@@ -13,18 +13,18 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T12:18:26Z",
-  "updated_at": "2026-12-03T13:22:35Z",
+  "updated_at": "2026-12-03T15:25:07Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39324",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nBlocked-by: #39320\n\n## What\n`os g <kind>`, in a project that declares locales other than the source, prints one line: the source label was written, run `os i18n check`, and where to add translations. Write no stubs, because coverage counts any string as translated.\n\nSize: S.\n\n## Ruling\nMaintainer Bill (`os-bill`), 2026-12-03 12:13Z: the blank template and the Starter ship all 11 platform locales (`PLATFORM_LOCALE_TAGS`); generators (`os g`) write the source language only; translation completeness is checked by the dedicated `os i18n check`, not as warnings in default `os lint`. The #21325 zero-findings pin stays as written. This supersedes ruling 7251614638 on #38456 (template single-language). Ruling record: on #38456.\nGoverning text: the ruling above; `packages/spec/src/system/platform-locales.ts` (canonical tags, `zh-Hans`; `zh-CN` is a read alias, ruling F 6580034558 on #29349).\n\n## Facts read on main, 2026-12-03\n- `os i18n check` exists with `--strict/--threshold/--locales/--show-keys` (`packages/cli/src/commands/i18n/check.ts:94-164`), same `computeI18nCoverage` as lint.\n- Default `os lint` folds coverage in as `i18n/missing-*` warnings (`packages/cli/src/commands/lint.ts:59-79`, ~1203); `--skip-i18n` / `--i18n-strict` exist; `os validate` / `os build` do not run coverage.\n- The #21325 pin counts every lint issue regardless of severity (`packages/cli/test/generate-scaffold-gates.e2e.test.ts:309` `findingsOf`).\n- Generators hardcode `label: '${toTitleCase(name)}'` (`packages/cli/src/commands/generate.ts:332`).\n- Console language menu = `PLATFORM_LOCALES` ∩ the app's `supportedLocales` (#30514).\n\nAnalysis: three rounds at CONTRACT_REVIEW_TIER in the maintainer's template-i18n thread; drafts in `/mnt/project-files/card-template-i18n-1203/cards.md`."

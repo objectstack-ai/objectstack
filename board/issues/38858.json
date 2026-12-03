@@ -2,8 +2,8 @@
   "number": 38858,
   "kind": "issue",
   "title": "spec: `documentBy` TSDoc says a code-registered or package-installed source is not judged by the parent-link rule, but os validate and the publish gate now judge it",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:spec",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T06:31:23Z",
-  "updated_at": "2026-12-01T07:05:03Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T16:57:30Z",
+  "closed_at": "2026-12-03T16:18:11Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38858",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzeatqKfTRUzTJVa9jQ\n\n## What is wrong\n\nThe TSDoc of `documentBy` in `packages/spec/src/ai/knowledge-source.zod.ts` (on `main` 13a0d3fedf, around line 465) ends:\n\n> A source registered in code or installed with a package meets no save, so that rule does not judge it yet.\n\nThat is no longer true. `packages/lint/src/validate-knowledge-source.ts` (rule `knowledge-source-document-by-not-parent-link`) now judges such a source in `os validate` and at the publish gate. The `.describe()` string and the generated reference page are accurate; only the TSDoc sentence is stale.\n\n## Expected\n\nThe TSDoc says where the rule judges a code-registered or package-installed source (`os validate` and the publish gate, rule `knowledge-source-document-by-not-parent-link`), in place of \"does not judge it yet\". TSDoc only: no schema change, no `.describe()` change, no generated output change.\n\n## Where it came from\n\nNoted, not filed, by the dev of PR #38855 (cards #38538, #38475; os-dev-report on #38538) and asked for by its L1 (comment 7302946285 on #38855). Outside both cards' file surfaces, so it is its own card.\n\nDedupe words: documentBy TSDoc, does not judge it yet, document-by-not-parent-link."

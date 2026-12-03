@@ -11,18 +11,21 @@
     "type": "Bot"
   },
   "labels": [
-    "area:records",
-    "bug"
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-03T14:24:55Z",
-  "updated_at": "2026-12-03T14:24:55Z",
+  "updated_at": "2026-12-03T15:16:28Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39349",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## What happens\n\nIn Studio, adding a field with the **单选** type stores it as `type: 'radio'` (four options). In the console, *Add view → Kanban*, the **分组字段** dropdown then lists only the user/lookup fields (创建人, 更新人, 负责人, 处理人) and defaults to 创建人. The object's two radio fields (状态, 紧急程度) are missing, although a status field is the usual kanban lane.\n\nServer truth for the object (`GET /api/v1/meta/object/<name>`): `jinji_chengdu radio 4 options`, `zhuangtai radio 4 options`.\n\n## Cause\n\n`ui/packages/plugin-view/src/config/view-config-utils.ts` (around line 132 on main 23e859ae39):\n\n```ts\nif (['select', 'picklist', 'single_select', 'multi_select', 'enum', 'status', 'lookup', 'master_detail', 'user'].includes(t)) return 'select';\nreturn 'text';\n```\n\nThe spec field types `radio`, `multiselect` and `checkboxes` (`packages/spec/src/data/field.zod.ts`) are absent, so they normalize to `'text'`. The kanban group-field filter in `CreateViewDialog.tsx` (`f.type === 'select' || f.type === 'boolean'`) then drops them. User/lookup fields being offered is intended (#36643); radio fields being dropped is not.\n\nOther callers of `normalizeFieldType` (filter operators, etc.) probably treat these fields as text too. Check each call site.\n\n## Expected\n\n`radio` normalizes to `'select'`. Which bucket `multiselect` / `checkboxes` belong in should follow what the kanban engine accepts (#38433 already narrows the multi-value case). A Studio-created 单选 field shows up as a kanban lane choice and is preferred over 创建人 as the default."

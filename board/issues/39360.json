@@ -1,0 +1,37 @@
+{
+  "number": 39360,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): with SSO-only mode on, Set Password is not offered on an IdP-provisioned user",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T14:44:15Z",
+  "updated_at": "2026-12-03T16:13:18Z",
+  "closed_at": "2026-12-03T16:13:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T16:13:15Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39360",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg4SUAdM9jHAnrRj2SwqK64X)_\n\nFixes #34225\n\nThread session: `session_01Utp6CbZLcNVF5cbbuDifLD` (card thread of zone data-1203, claim 7381634042)\n\n## What changes\n\n- `sys_user.set_user_password`'s `visible` gains one `&&` conjunct, `!(SSO_ONLY_REFUSED_ROW)`: with SSO-only mode on, Set Password is not offered on an IdP-provisioned row (`source == 'idp_provisioned'`) unless it is the caller's own row (the break-glass password a platform administrator may set for themselves).\n  - It reads the two facts the door reads: `features.ssoEnforced` is served from `resolveSsoOnly()` (`auth-manager.ts:6187`), the same accessor the door's `isSsoOnlyMode()` returns (`auth-manager.ts:5847`, read at `admin-user-endpoints.ts:1246`), and the row's stored `source`, which `judgeSsoOnlyLocalPassword` reads (`sso-only-local-password.ts:212`).\n  - `has()` on the flag and on `source` keeps today's offer when the console holds neither; the door still judges.\n  - `idp_pending` is not refused by this rule (only by the cloud-managed one, where the action is already hidden), so it keeps the offer.\n- `feature-gate-guard.test.ts`: the registry books only whole-input conjunct gates, so a row-scoped read gets a guard-local list, `ROW_SCOPED_HIDES` (beside `SHOWN_WHEN_ON`). The reverse walk accepts it, and a new row asserts the input carries `!(has(features.F) && features.F == true && <row terms>)` and is not also booked in `gatedInputs`.\n- `public-auth-features.ts`: `ssoEnforced`'s `exempt.reason` text says Set Password reads it to hide those rows. No served key, semantics or surface changes.\n- `platform-objects.test.ts`: the lowering matrix row for `set_user_password` pins the new predicate.\n\n## Why\n\nWith SSO-only mode on, Setup → Users offered Set Password on an IdP-provisioned user and the door then answered `409 RESOURCE_CONFLICT`. The action is now offered only where the door would accept it.\n\n## Verification\n\n- New `identity/sso-only-set-password-visibility.test.ts` evaluates the parsed predicate through `@objectstack/formula`: hidden on an IdP-provisioned row under SSO-only mode; CONTROLs offered on `env_native`, `null` source, `idp_pending`, the admin's own IdP row, an unprojected `source`; SSO-only off or no flag served keeps every row's offer; non-admin and cloud-managed still hide.\n- Ablation: dropping the new conjunct turns 2 rows red (the pin above and the `ROW_SCOPED_HIDES` guard row); restored green.\n- `packages/platform-objects`: 133 files / 2364 tests pass. `packages/spec` `src/kernel`: 65 files / 1519 pass.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed (a reason string only; no generated artifact carries it).\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbZLcNVF5cbbuDifLD\n"
+}

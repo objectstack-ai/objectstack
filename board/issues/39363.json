@@ -1,0 +1,36 @@
+{
+  "number": 39363,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): small-PR ACCEPT and trigger-flow effort point to the tier section; released cards return to the queue",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T14:47:14Z",
+  "updated_at": "2026-12-03T15:35:14Z",
+  "closed_at": "2026-12-03T15:35:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T15:35:12Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39363",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgBx3sVyvEeemM6pLcLsoiqW)_\nFixes #39231\nFixes #38935\n\nClause-②: no\nMetadata-protocol: none\nRule-change: ruled\nRuling-ref: 「这个是新技能要求，没问题本项目现在就可以执行」 — the maintainer, project thread, answering the decision card, 2026-12-03T01:00:36Z, recorded as ruling 7363859210 on #39187 (option A); and 「写进技能」 — the maintainer's decision-card choice, 2026-12-01T13:03:07Z, recorded in the body of #38916 (no comment carries it, so no comment id exists; landed by PR #38927)\n\n## 维护者速读\n\n- 用户无感：只改车队派发技能里三句规则文字，坐席与区线程按新句子判断。\n- 为什么做：把小改动的放行审核交给高投入的审核线程或隔离子代理，并落实你已定的「交接不占卡」规则。\n- 出错会怎样：只影响车队内部流程判断，可直接撤回这个改动，不碰产品代码。\n- 要你做的：无。\n\n## What changes\n\nCard 1 — align two sentences with the tier section (`execution-duties.md` 〈定档〉), by pointer only, no value restated:\n\n- `area-lease.md` 送审: a small PR (50 lines or fewer, text or tests only, `Clause-②: no`, no other contract surface) no longer has its ACCEPT written by the zone itself. The L1 thread or an isolated sub-agent reads it against `l1-review-checklist.md`, and the zone still lands it. Larger PRs still go to the L1 thread, with no second agent before `contract-review.md`. The new tail 「effort 照〈定档〉」 points the reader's effort at the tier section, which names `high` for an L1 ACCEPT and says a `medium` session passes it explicitly.\n- `dispatch-runbook.md` 五②: the trigger flow cannot take `model`/`effort`, so the sentence now states the inheritance rule: the session inherits the starting seat's tier, the claim says so, and when that is below what the tier section gives the card, start it from a session at that value or do not use this flow.\n\nCard 2 — `seat-lifecycle.md` hand-over lines, aligned with the claim-only rule in 〈认领〉:\n\n- 收班: in-flight cards are released back to the queue and claimed by whichever seat starts them (was 「回队待兄弟席」).\n- 下班席: in-flight cards return to the queue; an online sibling seat of the same lane is the natural taker and does not hold the card (was 「在飞归同车道在线兄弟席」).\n\nByte payments (same file, no rule lost):\n\n| File | Deleted | Why it loses no rule |\n|:--|:--|:--|\n| `area-lease.md` | 「域席已退役,」 in 留道 | every `domains/*.md` states it on its own line 3; 留道's rule is the rest of the sentence |\n| `area-lease.md` | 「(含各区转来)」 | 「全部已 PASS 受管 PR」 already includes PRs handed over by zones |\n| `dispatch-runbook.md` | 「,即「离永久还有多远」」 | a gloss on the criterion stated just before it |\n| `seat-lifecycle.md` | 「照该值」 in 「请账号主人照该值重开」 | the tier section's own line reads 「请账号主人重开」 |\n\n## Tests\n\n<details><summary>Byte budget against the ratchet rows (no ceiling changed)</summary>\n\n| File | Before | After | Ceiling |\n|:--|--:|--:|--:|\n| `area-lease.md` | 7484 | 7476 | 7484 |\n| `dispatch-runbook.md` | 20477 | 20481 | 20483 |\n| `seat-lifecycle.md` | 8883 | 8900 | 8901 |\n\n`pnpm check:pm-skill-ratchet` exit 0 on head c5a5151b.\n</details>\n\n## Acceptance notes\n\n- The `area-lease.md` ceiling row is left at 7484 although the file is now 7476 bytes: the queued follow-up that shares that row can use the room, and lowering it would touch a script for no rule.\n- The 「写进技能」 record lives in the body of #38916, not in a comment, so the `Ruling-ref:` line names the body and gives no comment id.\n- The `Ruling-ref:` line carries both rulings on one line, because the governed-merge reader takes exactly one bare `Ruling-ref:` line.\n\n## Verification\n\nRead first: `area-lease.md` line 47 (送审), then `dispatch-runbook.md` 五②, then `seat-lifecycle.md` 收班 and 下班席.\n\nTwo-minute check: `grep -n \"自审\" .claude/skills/pm-dispatch/references/area-lease.md` prints nothing (before: line 47), and `grep -n \"兄弟席\" .claude/skills/pm-dispatch/references/seat-lifecycle.md` shows no line where a sibling seat holds or waits for a card.\n\n<details><summary>Local gates on head c5a5151b</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 21 families; all 21 ran in the foreground, each exit captured before any pipe, each exit 0 (including `pnpm check:pm-skill-ratchet`, `pnpm check:pm-skill-id-lint` 135 files clean, `pnpm check:nul-bytes`, `pnpm check:doc-authoring`). `dispatch-gates --ran`: 21 derived, 21 run, 0 NOT-MEASURED, 0 UNRUN, exit 0. CI families are read from this PR's check-runs.\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CaYXxVJPdu1E6vEfMT)_\n"
+}

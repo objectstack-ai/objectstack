@@ -1,0 +1,31 @@
+{
+  "number": 39385,
+  "kind": "issue",
+  "title": "spec TSDoc still teaches the unqualified action_<name> tool name that the AI skill now teaches as action_<object>__<action>",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T15:54:38Z",
+  "updated_at": "2026-12-03T16:22:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39385",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #39331 · review follow-up of PR #39364 (contract review 7382664201, nit N4).\nGoverning text: `actionToolName` (the object-qualified spelling `action_<object>__<action>`), as `skills/objectstack-ai/SKILL.md` teaches it after PR #39364.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:ai · domain:spec · Task · p3.\n\n## What is owed\n\nThe unqualified `action_<name>` family is still in TSDoc at:\n\n- `packages/spec/src/ai/skill.zod.ts`, about lines 408–441\n- `packages/spec/src/system/constants/platform-tool-names.ts`, about lines 25, 170 and 223\n\nLint still resolves the older spelling, but an AI author reading these docblocks learns the spelling the skill no longer teaches. Once PR #39364 merges, rewrite these docblocks to the qualified spelling, or say that the unqualified form is the legacy alias. Done when no spec docblock teaches the unqualified form as the primary spelling.\n\nRe-check: `grep -n \"action_<\" packages/spec/src/ai/skill.zod.ts packages/spec/src/system/constants/platform-tool-names.ts`"
+}

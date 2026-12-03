@@ -1,0 +1,36 @@
+{
+  "number": 39367,
+  "kind": "pull_request",
+  "title": "fix(components): Progress states its value to assistive technology",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T15:12:14Z",
+  "updated_at": "2026-12-03T15:59:26Z",
+  "closed_at": "2026-12-03T15:59:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T15:59:23Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39367",
+  "body": "Fixes #39311\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 读屏用户在附件上传、用量条、批量操作和导入进度条上,现在能听到具体的百分比,不再一律被读成“忙碌中”;界面上的进度条外观不变。\n- 属于界面无障碍体验问题,替依赖读屏软件的用户解决进度条读不出数值的问题。\n- 出错时读屏会读到错误或缺失的数值,画面本身不受影响;改动只在界面组件层,可直接撤回。\n- 无\n\n## What changes\n\nThe Shadcn `Progress` primitive (`ui/packages/components/src/ui/progress.tsx`) takes `value` out of its props to paint the fill and never hands it to the Radix root, so Radix renders every bar as `data-state=\"indeterminate\"` with no `aria-valuenow`. Upstream ships the same file: `https://ui.shadcn.com/r/styles/default/progress.json`, the source `shadcn-components.json` names for it, destructures `value` and spreads only the rest onto the root. So this is an upstream defect, and a resync would put the drop back. The primitive is synced and ⛔ not edited here.\n\n- **New `custom/progress.tsx`.** It composes `ProgressPrimitive.Root` itself, with the primitive's classes, and hands it `value` and `max`. A determinate bar now carries `aria-valuenow`, `aria-valuetext` and `data-state=\"loading\"` (`\"complete\"` at the maximum). A bar with no value stays indeterminate. The painted `translateX` is byte-identical for the default `max`; with an explicit `max`, the fill now scales to it.\n- **`src/index.ts`** re-exports that `Progress` by name. A named export takes precedence over the `export * from './ui'` star, so every `@object-ui/components` consumer gets the fix with no import change. The public surface keeps the same name and props type, and adds no new export. It is not added to `custom/index.ts`, for the same reason `resizable` is not: two star exports of one name collide (TS2308).\n- **The `progress` renderer** (`renderers/feedback/progress.tsx`) imports the custom module. Before, it imported the `../../ui` barrel directly and would have bypassed the shadowing.\n- **Consumer workarounds removed.** `AttachmentUploadRows.tsx` drops `aria-valuenow`, `aria-valuetext` and `data-upload-progress`. Nothing reads `data-upload-progress`, and Radix's `data-state` now states the same fact. `productBlocks.tsx` (`usage-bar`) drops `aria-valuenow={Math.round(percent)}`, so its `aria-valuenow` is now the unrounded percent, with `aria-valuetext` rounded by Radix.\n\nConsumers measured at `origin/main` 850d240b8, all through `@object-ui/components`, so all are covered by the named export: `AttachmentUploadRows.tsx`, `productBlocks.tsx`, `plugin-grid` `ImportWizard.tsx` and `BulkActionDialog.tsx`, and the `progress` renderer. Some files the claim listed do not import `Progress`: `DecisionProgressIndicator.tsx`, `RecordApprovalsPanel.tsx` and `ApprovalDecisionPanel.tsx` hand-roll their own `role=\"progressbar\"`, which already carries `aria-valuenow`. No file outside the primitive and the new module imports `@radix-ui/react-progress`.\n\n## Tests\n\n- New top-level describe `Progress announces its value` in the existing Progress harness `snapshot-critical.test.tsx`:\n  - value 50 gives `data-state=\"loading\"`, `aria-valuenow=\"50\"` and `aria-valuetext=\"50%\"`;\n  - an undefined value stays `indeterminate` with no `aria-valuenow`;\n  - the registered `progress` renderer states `aria-valuenow=\"50\"`.\n- The three `Progress snapshots` entries had pinned the defect (`indeterminate` at 0, 50 and 100). They are re-recorded. The `transform` line is unchanged in all three.\n- Existing pins stay green with the workarounds gone:\n  - the `RecordAttachmentsPanel.test.tsx` progressbar `aria-valuenow 50` pin;\n  - the two `productBlocks-12197.test.tsx` `aria-valuenow 25` pins.\n- Ablation: the fix was committed first, then the named export and the renderer import were put back to the primitive on disk. 8 tests went red: the 2 determinate pins, the 3 snapshots, the attachments pin and the 2 usage-bar pins. The indeterminate pin stayed green, as it should. Restored with `git checkout HEAD --`.\n\n## Acceptance notes\n\n- `@object-ui/app-shell` is private, so the patch changeset names `@object-ui/components` only.\n- The edited harness file gained a module-top `import '@object-ui/react-runtime'`, as `pnpm check:test-source-alias` asked of a touched test whose barrel import reaches a dynamic import.\n\n## Verification\n\nRead first:\n1. `ui/packages/components/src/index.ts`. The named `Progress` export must sit after `export * from './ui'` and is what makes the fix reach consumers.\n2. `ui/packages/components/src/custom/progress.tsx`. The fill math must stay identical to the primitive at `max` 100.\n3. The snapshot diff. Only `aria-*`, `data-state` and `data-value` lines move.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/components/src/__tests__/snapshot-critical.test.tsx` should report 23 passed.\n\n<details><summary>Local readings</summary>\n\nAll readings at head 7dbb8e9a0 unless noted. Lock wall times are shared-box seconds.\n\n- Tests (vitest, root `ui/`): `snapshot-critical.test.tsx` + `RecordAttachmentsPanel.test.tsx` + `productBlocks-12197.test.tsx` gave 3 files passed, 102 tests passed (`VERDICT command-exit 0`) at 6c0345e66. `snapshot-critical.test.tsx` alone gave 23 passed at 7dbb8e9a0.\n- Ablation (on disk, 42712e64f + snapshots): 3 files failed, 8 tests failed, 94 passed (`VERDICT command-exit 1`).\n- `pnpm --filter @object-ui/components type-check`: `VERDICT command-exit 0`. `pnpm --filter @object-ui/app-shell type-check`: `VERDICT command-exit 0`.\n- `dispatch-gates --commands`: 38 derived families, all exit 0 (`check:test-source-alias` red, then green after the module-top import). `--ran` gave 38 derived, 38 run, 0 NOT-MEASURED, 0 UNRUN. Families whose 200 s gate timeout expired on the shared box were re-run with a longer budget, and both exited 0: `check:query-options-erasure` and `check-comment-mask-corpus`.\n- `pnpm --dir ui exec vitest run scripts/`: 172 files passed, 2 skipped; 5161 tests passed (`VERDICT command-exit 0`).\n- `ui` `pnpm check:new-line-citations`: 0 new citations. `overlap-check`: merges cleanly with origin/main, `VERDICT clean exit 0`.\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbFgiyGToVRBFwedwF)_\n"
+}

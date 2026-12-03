@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T08:28:00Z",
-  "updated_at": "2026-12-02T09:03:57Z",
+  "updated_at": "2026-12-03T14:54:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39099",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the #38959 dev (report 7338023136, out-of-scope class a) at the `os validate` door and with a formula probe. ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：流程条件里拿日期字段和数字比大小（如 `due_date > 5`），发布时完全不报错，运行到这一步才出错。\n- 用户看到的：流程发布成功，跑起来在这个条件上失败。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured\n\n- `os validate` reported clean on `due_date > 5`, `record.due_date > 5`, `record['due_date'] > 5` and `[due_date].exists(d, d > 5)`. A formula probe showed each one faults at run time.\n- So a date ordered against a number goes unflagged in every spelling. PR #39072 (#38959) does not change this. It also does not unmask such a comparison when it sits ahead of date arithmetic in the same source; that is noted in its Acceptance notes.\n\n## Expected\n\nA flow condition that orders a date or datetime against a number is refused at publish (or warned at the grade the date-text family uses), in all four spellings, with a pin per spelling. A comparison that evaluates stays clean.\n\nDedupe: searched `date ordered against number`, `timestamp greater than int condition`, `flow condition unflagged` (open and closed). Only #38959 is related; its five items do not include this shape.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 (a flow that publishes and then fails on its condition) · reach: measured at the public `os validate` door."

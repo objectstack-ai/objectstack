@@ -1,0 +1,31 @@
+{
+  "number": 39353,
+  "kind": "issue",
+  "title": "plugin-sharing: the assignment-rule name refusal is still English hook text; localize it the way PR #39153 did for queues",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T14:31:59Z",
+  "updated_at": "2026-12-03T14:31:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39353",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbFgiyGToVRBFwedwF\n\nFound by the #39156 card thread while reading record-form name handling (comment 7381573253).\n\n**Premise.** At `origin/main`, `packages/plugins/plugin-sharing/src/assignment-rule-hooks.ts:168` refuses a bad `sys_assignment_rule.name` with a hard-coded English message (\"An assignment rule name is a machine name — lowercase letters, digits and underscores, starting with a letter …\"); the guard is registered at `:295`. PR #39153 fixed the same refusal for `sys_queue` so it reaches the caller in their language.\n\n**Ask.** Give the assignment-rule name refusal the same treatment as PR #39153 (caller-language message, same key vocabulary), with a pin beside the hook test.\n\n**Scope.** `packages/plugins/plugin-sharing/src/assignment-rule-hooks.ts`, its test, the plugin-sharing translations, and a patch changeset. No contract change."
+}

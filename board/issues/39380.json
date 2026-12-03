@@ -1,0 +1,31 @@
+{
+  "number": 39380,
+  "kind": "issue",
+  "title": "knowledge source: the lint header and the protocol docs still say the validator judges a source that code registers",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:spec",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T15:20:56Z",
+  "updated_at": "2026-12-03T15:22:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39380",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #38858 · review follow-up of PR #39362 (contract review 7382786931, delta 7382971562).\nGoverning text: the `documentBy` TSDoc in `packages/spec/src/ai/knowledge-source.zod.ts` as PR #39362 leaves it. A packaged source is judged by `os validate` and the publish gate (`knowledge-source-document-by-not-parent-link`). A code-registered source is in no stack collection and meets neither.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:ai · domain:spec · Task · p3.\n\n## What is owed\n\nTwo texts still teach the old, false wording:\n\n- The file header of `packages/lint/src/validate-knowledge-source.ts` (around line 9: \"package ships or code registers\"). `validateKnowledgeSource` reads `stack.knowledgeSources` only, so it never sees a code-registered source.\n- `content/docs/protocol/knowledge.mdx`, near line 232, makes the same claim.\n\nAlso, the N6 pin row omits the lint rule `knowledge-source-affinity-field-not-caller-target`.\n\nAfter PR #39362 merges, make both texts say what the TSDoc says, and add the missing rule to the pin row. Done when no text claims that the validator or the publish gate judges a code-registered source.\n\nRe-check: `grep -rn \"code registers\\|code-registered\" packages/lint/src/validate-knowledge-source.ts content/docs/protocol/knowledge.mdx`"
+}

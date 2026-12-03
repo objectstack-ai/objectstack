@@ -2,8 +2,8 @@
   "number": 39311,
   "kind": "issue",
   "title": "Progress bar announces no value to assistive technology: the shared Progress drops `value` from the Radix root",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T11:31:03Z",
-  "updated_at": "2026-12-03T13:58:38Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T16:00:28Z",
+  "closed_at": "2026-12-03T15:59:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39311",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbFgiyGToVRBFwedwF\n\nFiling gate ① (user-visible defect with a named site) · Source: found while building #39274 (PR #39310, os-dev report 7376692096), confirmed by the zone's isolated L1 read · Type: Bug · Suggested grade: p3 · accessibility only; the painted bar is correct.\n\nreach: every consumer of `@object-ui/components` `Progress` — screen-reader users get an indeterminate progressbar with no `aria-valuenow`, whatever the value.\n\n## Where\n\n`ui/packages/components/src/ui/progress.tsx:19` destructures `value` and never passes it to `ProgressPrimitive.Root` (`:20-27`); only the indicator's `translateX` (`:30`) reads it. Radix therefore renders `data-state=\"indeterminate\"` and omits `aria-valuenow` (measured in jsdom at value 50 in PR #39310's pin before its local workaround).\n\nConsumers that inherit it (read at `origin/main`): `ui/packages/components/src/renderers/feedback/progress.tsx`, `ui/packages/app-shell/src/console/blocks/productBlocks.tsx`, `ui/packages/plugin-grid/src/components/BulkActionDialog.tsx`, `ui/packages/plugin-grid/src/ImportWizard.tsx`; plus `AttachmentUploadRows.tsx` from PR #39310, which sets `aria-valuenow`/`aria-valuetext` itself as a workaround (drop it when this lands).\n\n## Expected\n\n`Progress` passes `value` (and `max`) to the Radix root, so a determinate bar reads `data-state=\"loading\"` with `aria-valuenow`; an undefined value stays indeterminate. One-line fix plus a pin; remove the workaround in `AttachmentUploadRows.tsx` in the same PR if #39310 has merged.\n\nDedupe: searched `Progress aria-valuenow`, `progress indeterminate value`, `progress.tsx value` (open and closed): no hit."

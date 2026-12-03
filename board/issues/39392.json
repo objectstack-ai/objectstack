@@ -1,0 +1,32 @@
+{
+  "number": 39392,
+  "kind": "issue",
+  "title": "cli: `os migrate meta --from 18 --write` deletes the view forms it reports as moved to `forms[...]` and writes no form item, so an upgraded app silently loses its forms (public web-to-lead form 404)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T18:46:34Z",
+  "updated_at": "2026-12-03T19:16:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39392",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by two independent runs on the published `19.0.0-next.4` (tag commit `779ff419`): the post-release npm smoke #39390 (cell U, K1) and the 18.6.0 → 19 upgrade acceptance #39391 (S2, D1). Reproduced twice in each. Full evidence is in those records.\n\n**What:** `os migrate meta --from 18 --write` lists a view's `form` / `formViews.*` as written (\"moved to forms[name=…]\"), deletes the block from the source, and writes no `form` item anywhere (no `forms:` collection, no form file). It reports \"no mechanical change remains\", and `os validate` can pass afterwards.\n\n**Repro A (blank app, #39390 U):** `create-objectstack@19.0.0-next.3`; add `formViews: { intake: { type: 'simple', data: { provider: 'object', object: 'uapp_company' }, sections: [...] } }` to `company.view.ts`; bump the six pins to `19.0.0-next.4`; `pnpm install`; `os migrate meta --from 18 --write`. Actual: \"Wrote 1 of 1\", the `formViews` block is gone, one `not written: forms` warning, exit 0, `os validate` passes.\n\n**Repro B (18.6.0 showcase, #39391 S2):** pins at next.4; `os migrate meta --from 18 --to 19 --json --out before.json` shows 6 forms; `--write` lists `task.view.ts` `views[0].form` and `formViews.tabbed|wizard|split|quick` and `inquiry.view.ts` `formViews.contact` as written; `git diff` shows those blocks deleted with nothing added (the zh-CN `_views.contact.submitBehavior` tail too); `--out after.json` has `forms: []`. After the remaining listed edits, build and boot: `GET /api/v1/forms/contact-us` answers 404 `FORM_NOT_FOUND` (200 with the forms restored by hand).\n\n**Expected:** the forms are written as `form` items, or left in place and listed as not written. upgrading.mdx: \"--write applies the ones it can prove\".\n\n**Why p1:** silent loss of authored forms, including a public intake form, on the upgrade path the maintainer named as the GA focus (#38907). Proposed GA-gating there.\n\nQA-source: #39390 · smoke:npm-19.0.0-next.4 · U\nQA-source: #39391 · upgrade:18.6.0-to-19.0.0-next.4 · S2 D1"
+}

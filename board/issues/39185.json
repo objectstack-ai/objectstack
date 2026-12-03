@@ -2,7 +2,7 @@
   "number": 39185,
   "kind": "pull_request",
   "title": "chore(pm): attribute retired seat numbers qa#1 and eval#1 to os-justin",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": true,
   "author": {
@@ -18,11 +18,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-02T22:38:58Z",
-  "updated_at": "2026-12-02T22:39:44Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T15:08:17Z",
+  "closed_at": "2026-12-03T15:08:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39185",
   "body": "qa#1 · os-justin · session_01QSeKYpxQpmErd1ixfkgbYh\n\n## What\nTwo rows in `scripts/pm/seat-numbers.mjs`: `{ lane: 'qa', number: 1, account: 'os-justin' }` and `{ lane: 'eval', number: 1, account: 'os-justin' }`.\n\n## Why\nThe verification seat (qa + eval in one seat, ruling #34632 D6-A) has signed as `qa#1` / `eval#1`. Seats are now named `LANE@ACCOUNT` (ruling record 7249169754, Q1 A). Per `seat-post-protocol.md`, a renamed seat lands its row here first and renames only after the row is on `main`. Once this merges, seat posts #31433 and #33468 are renamed in place to `qa@os-justin` / `eval@os-justin`, and the seat opens its mailbox PR. The maintainer approved both steps in the verification seat's session on 2026-12-02 (「同意」).\n\n## Checks\n`node scripts/pm/check-half-states.mjs --self-test`: 5476 cases pass. That includes the retired-seat-numbers battery, 33/33.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QSeKYpxQpmErd1ixfkgbYh\n"

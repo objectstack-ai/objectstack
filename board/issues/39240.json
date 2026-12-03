@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-03T02:24:13Z",
-  "updated_at": "2026-12-03T03:06:03Z",
+  "updated_at": "2026-12-03T15:02:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39240",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYHCfrNqXVPhRFuHmE\n\nFollow-up of #39036 (PR #39232, L1 ACCEPT 7365400580, contract review 7365298391). Pre-existing docs drift, raised by the docs-drift bot on that PR (comment 7364625662); not this PR's surface, so not folded.\n\nFiling gate: ③ published documentation contradicts the spec on `main` · Source: fleet · reach: any author or AI builder reading the layout DSL page for a related list.\n\n## What is wrong\n- `content/docs/protocol/objectui/layout-dsl.mdx` lines 682-683 (at `main` 724b3695) say `RecordRelatedListProps` `columns` \"is an array of field-name strings, never column-definition objects\".\n- The schema accepts both spellings, one per list: `packages/spec/src/ui/component.zod.ts` (`columns: z.union([z.array(z.string()), z.array(ListColumnSchema)])`, the object arm since #18639). After PR #39232 the refusal for a mixed array tells the author to write `{ field: 'name' }` on this very prop, so the page and the refusal now disagree.\n\n## Expected\n- [ ] The page states both spellings (all strings, or all `ListColumn` objects with `field` required), one spelling per list, as the schema's own `describe()` does.\n\n## Dedupe\n- `layout-dsl related list columns`, `related_list columns strings only` (is:issue, open and closed): no hit.\n\nSuggested-grade: p3 · docs only, no runtime effect."

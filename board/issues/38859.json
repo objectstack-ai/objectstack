@@ -14,18 +14,20 @@
     "area:ux",
     "domain:ui",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T06:39:07Z",
-  "updated_at": "2026-12-01T07:05:06Z",
+  "updated_at": "2026-12-03T14:53:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38859",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzfcCk7a8bQdgyaxzu7\n\nFiling gate: follow-up from a landed fix (out-of-scope findings of the #38835 os-dev report, comment 7303002807; agreed by L1 on PR #38856, comment 7303080051). Source: fleet, zone osa-ux.\n\n**Background.** #38835 (sidebar showed raw object names) was a race between the first sidebar render and the by-name object read. `sameRowAnswers` in `ui/packages/layout/src/NavigationRenderer.tsx` (around L2184–2230) skips a row redraw when the new resolver answers the same as the previous one, and it asks BOTH resolvers at comparison time. The host resolver read live provider refs, so the old resolver also answered the landed label and the row kept the machine name. PR #38856 fixed it in `ui/packages/app-shell/src/hooks/useNavTargetLabel.ts`: each resolver now answers as of the render that made it (a per-resolver answer cache, new resolver per metadata version). L1 confirmed the hook is the right place; making the comparator redraw on every new resolver would undo the #37575 memo work.\n\n**What is left:**\n1. **Resolver contract.** `sameRowAnswers` assumes a resolver's answers are fixed for its identity, but no resolver type says so. Write that contract into the TSDoc of `NavTargetLabelResolver` and its icon / colour siblings.\n2. **Stale TSDoc.** The `NavTargetLabelResolver` TSDoc (`NavigationRenderer.tsx` L225–235) says \"nothing is stored\". The host resolver now keeps answers per metadata version, so the doc should say what a resolver may keep (answers for its own lifetime, never across a metadata version).\n3. **Icon and colour siblings.** `useNavTargetIcon` / `useNavTargetColor` (the `resolveTargetIcon` / `resolveTargetColor` resolvers) are compared by the same `sameRowAnswers` (L2227–2230). If either reads live provider state, an object's icon or colour first drawn before its read lands sticks the same way. Not measured: the #38835 repro objects declare no icon or colour. Read each, and if it reads live state, give it the same as-of-its-render guard with a pin like `useNavTargetLabel.answersAsOfItsRender-38835.test.tsx`.\n\n**Done when:** the three resolver types document that answers are fixed for a resolver's identity and what it may keep; the label TSDoc no longer says nothing is stored; the icon and colour resolvers are either shown not to read live state, or guarded and pinned (a pin that fails with the guard removed).\n\nGrading: area:ux · Task · latent defect (reach not measured) plus contract docs · p3.\n\nDedupe: `sameRowAnswers` → only #38835; `NavTargetLabelResolver` → only #38835; `sidebar icon stale resolver` → no open match."

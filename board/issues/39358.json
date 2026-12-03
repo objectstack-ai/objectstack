@@ -1,0 +1,32 @@
+{
+  "number": 39358,
+  "kind": "issue",
+  "title": "package duplicate: a copied seed's records still pass through the free-text namespace rewrite, and its `dependsOn` object names do not follow the copy",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T14:42:47Z",
+  "updated_at": "2026-12-03T15:16:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39358",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CY1DVmttnuNH77G3ht\n\nFiling gate: ① product defect with a named locus (read, not measured) · Source: fleet (isolated L1 of PR #39347, card #39341; filed by zone package-1203 under the areas' standing follow-up permission)\nGrading: area:package · Bug · p3 · reach: by reading — any duplicate of a package whose seeds carry record values spelled like a renamed object name, or a `dependsOn` naming an object by its bare name · evidence: read at PR #39347 head `6187abde`, not measured.\nParent: #39341 (sub-issue; #39341's fix makes copied seeds land, so these two effects now reach the copy).\nDedupe: searched `duplicate seed rewrite records`, `seed dependsOn duplicate rename`, `planNamespaceRename seed` → no card.\nReader: a zone of seat `repo:objectstack@os-bill` after triage's first touch.\n\n## Business reason\n\nBefore #39341 a duplicated package lost its seeds outright. Now they land, but a copy whose seed data happens to contain a value spelled like one of the package's object names gets that value silently changed, and a seed whose load order names an object by its bare name may be refused at load. Either one is silent data damage in the copy the organization takes as its own.\n\n## What happens (by reading)\n\n- `duplicatePackage` (`packages/metadata-protocol/src/protocol-package-commits.ts` ~:640–650) sends every copied body, seeds included, through `rename.rewrite`. Its free-text pass (`package-namespace-rename.ts:425`) rewrites whole-identifier matches of prefixed object names anywhere in the body, so a seed `records` value spelled like a renamed object name is rewritten in the copy. A record field whose key is a reference-site name (`object`, `flow`, …) is also rewritten.\n- The unmanaged import (`protocol-package-commits.ts` ~:973, #30808) already treats seeds as data and never passes them through `rewrite`; the duplicate door does not.\n- `dependsOn` holds object names but is not a reference site, so a bare name there does not follow the copied object; the loader may then refuse the copy's seed load.\n\n## Done when\n\n- First measure both effects on `main` after #39341 lands (a package whose seed has a record value equal to a renamed object name, and a `dependsOn` naming a bare object). Close with the reading if neither reproduces.\n- The duplicate door copies a seed without the free-text rewrite (as the unmanaged import does), maps `object` and `dependsOn` through the object renames, and the copy's seeds load. Pinned on a booted kernel, with an ablation.\n- The `name` delete #39341 added becomes unnecessary if seeds skip `rewrite`; remove it in the same PR if so."
+}

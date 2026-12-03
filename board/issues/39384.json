@@ -1,0 +1,31 @@
+{
+  "number": 39384,
+  "kind": "issue",
+  "title": "Setup Users: idp_pending rows still offered Set Password outside cloud-managed, and a stale env_native comment in public-auth-features",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T15:44:44Z",
+  "updated_at": "2026-12-03T16:22:26Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39384",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nPart of #34225 · review follow-up of PR #39360 (zone L1 ACCEPT 7383619424, contract review 7383603252).\nGoverning text: PR #39360's rule that Set Password is offered only where the door would accept it.\nFiling gate: ③ a follow-up the reviewed change owes. Grading: area:data · domain:server · Task · p3.\n\n## What is owed\n\n1. The door refuses `idp_pending` rows in every mode (`admin-user-endpoints.ts`:1222–1231), yet Setup still offers Set Password for them outside cloud-managed. Pending rows are created only on cloud-managed (`pending-sso-users.ts`:596), so no user can reach this today. Offer the action only where the door accepts it, and pin that.\n2. The comment at `public-auth-features.ts`:325–326 on main is stale: `env_native` under cloud-managed has been refused since #33203. Correct it.\n\nDone when Setup never offers Set Password for a row the door refuses, and the comment matches the code.\n\nRe-check: `grep -n \"idp_pending\" packages/*/src/**/admin-user-endpoints.ts; sed -n 320,330p $(git ls-files '*public-auth-features.ts')`"
+}

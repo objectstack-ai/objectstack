@@ -14,18 +14,20 @@
     "area:workflow",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-02T04:08:14Z",
-  "updated_at": "2026-12-02T05:21:21Z",
+  "updated_at": "2026-12-03T14:53:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39032",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: ① (a product defect with a named landing point and a measured reproduction) · Source: fleet — measured by the #38876 dev on the flow-route rig (report 7334544557, out-of-scope class a). ⛔ Not a claim.\n\n## 维护者速读\n\n- 出了什么事：引擎因为规则把一次运行判为失败、或取消一个挂在审批上的子运行时，这次运行已经开出的审批请求不会被作废，仍显示\"待审批\"；审批人去批时只会得到 409 `RESUME_TARGET_LOST`。\n- 用户看到的：一个永远批不成功的待办。\n- 要你做什么：无（分诊定级与路由）。\n\n## What is measured\n\n- Through registerFlow + execute + `ApprovalService.decide` on the real engine and approval service: when the engine fails a run that already parked at an approval (the new branch-suspension refusal of PR #39030; the existing region refusal's child-run cancel likewise), the approval request stays `pending`, and deciding it throws `409 RESUME_TARGET_LOST`.\n- Mechanism (read): the approval node implements no `onSuspensionReleased`, and a refused run's own unpersisted suspension is never released at all, so nothing tells the approvals plugin the run it waits for is gone.\n- This is the second clause of #38876's invariant (\"a pending request whose decision cannot resume its run must not exist\"), for runs the ENGINE ends.\n\n## Expected\n\nWhen the engine fails or cancels a run that holds an approval suspension, the request is closed (cancelled / voided, with a reason the requester and approvers see), and the record's approval state follows; or the decision door answers a clear refusal and the reconciler judges it. Pinned red-first on the engine-refusal and region-cancel paths.\n\nDedupe: #38985 (os-support-ai, in flight; PR #39013) covers a request opened by a sibling AFTER a run failed from a failing branch — a different trigger (no engine refusal, the request opens late); the fix may share the approvals-side \"refuse/close on a non-running run\" mechanism, so whoever lands second reuses the first. `RESUME_TARGET_LOST` open issues: #38876 only. `onSuspensionReleased approval`: none.\n\nGrading: area:workflow · Bug · Suggested-grade: p2 (a pending request that can never be decided) · reach: measured on the real engine and approval service."

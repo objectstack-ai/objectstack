@@ -1,0 +1,32 @@
+{
+  "number": 39368,
+  "kind": "issue",
+  "title": "Epic: runtime design mode grows from menu layout into in-place design of dashboards, reports, record layouts and shared views (supersedes #36692 mutual exclusion and #36758 naming)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:epic",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-03T15:13:31Z",
+  "updated_at": "2026-12-03T16:23:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39368",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Rulings (maintainer, 2026-12-03, desktop session)\n\n- 「我觉得 设计布局应该改为 设计模式，在设计模式下不止可以改左侧菜单，选中仪表盘等可设计的界面时也可以直接设计。」\n- 「记录页 ，不考虑 ① 自定义的 full 记录页，共享视图的结构修改我觉得并入设计模式？」 Fully-authored (`kind: 'full'`) record pages are out of scope. Shared list-view structure joins design mode.\n- 「按建议整体通过，立专题卡」 This approves the eight recommendations listed under \"Decisions\" below, the scope table and the card split.\n\n## Why\n\nToday the app menu's 「设计布局」 mode edits only the menu, header action pins and record-page tabs (`ui/packages/app-shell/src/layout/designMode.tsx:22-25`). Selecting a dashboard in that mode shows it read-only. Editing it means leaving the mode and using the page header's Edit, or coming from a Studio list, which swaps the whole shell into the running app (`StudioAreaAppOpen.tsx`, `?studio=`). The maintainer hit this today: 「选中 dashboard，再点设计，会被弹来弹去」.\n\n## What this supersedes\n\n- **#36692** 「照 Twenty 分开」: dashboard and report editors are mutually exclusive with design mode. They now join design mode. The defect behind that ruling (two Save/Cancel sets, a builder silently detached after the bar's Cancel) must not come back. See the invariants below.\n- **#36758**: the door and the bar were renamed 「设计模式」 → 「设计布局」. They go back to 「设计模式」. The separate 「编辑应用」 row (opens Studio) stays.\n- **#36737 item 2** (amended 2026-11-23 15:12Z, 「tweetty 编辑布局时，列表视图还是正常显示保存」): shared-view structure moves into design mode.\n- **#36906 / #36890 decision 6**: a Studio list click on a dashboard or report opens the owning app's design mode with that item selected, not the item's own edit state.\n- Not superseded this round: **#36890 decision 3** (custom pages stay in Studio). Child 8 only links out.\n\n## Invariants every child keeps\n\n1. Inside design mode there is exactly one Save/Cancel: the bar. An editor's own save/discard is not drawn while the mode is on, and its buffer lives in the mode's staging area (`useDesignModeChange`), not in component state.\n2. An editor's lifetime is bound to the mode. Cancel on the bar discards every staged change and returns every page to read-only. Switching the selected item keeps what was staged.\n3. A change that cannot be saved is refused when the item is selected (pending draft, read-only package without a customization door, per-item permission), not at Save.\n\n## Scope\n\n| Surface | Verdict |\n|---|---|\n| App menu, header pins, record tabs | Already in design mode. The menu gains add/rename/remove group |\n| Record field groups and highlights (default and slotted pages only) | Join, committed with pins and tabs as one write per object |\n| Dashboard | Join first. It validates the staging model |\n| Report | Join after the dashboard lands. Gate unified with the dashboard's |\n| Shared list-view structure | Join. Structure goes through the mode; personal state does not (see child 7) |\n| Custom app page | Link out only this round |\n| Public form | Deferred |\n| Object, field, validation, hook, action definition, flow, permission set / RLS, position, sharing, dataset, AI types, translation, email template, advanced types | Stay in Studio. The mode only links out |\n\n## Decisions (approved as recommended)\n\n1. **Report gate.** Tightened to the dashboard's: admin plus metadata authoring (`useStudioDesignGate.ts:185-187`). Today it is admin only (`ReportView.tsx:129`, `AppReportIndexView.tsx:107`, `ReportNewPage.tsx:105`).\n2. **Page-header Edit on a dashboard or report** stays, and now means \"enter design mode with this item selected\".\n3. **Creating a report or dashboard** keeps today's flows this round (a dashboard saves the menu first and then opens; a report is created from the reports index). Folding creation into staging is later.\n4. **#36737 item 2 is superseded** for shared-view structure.\n5. **Custom pages** link out only. #36890 decision 3 stands.\n6. **Partial save.** Changes already saved stay saved, the failed change and everything after it stay staged, and the user sees a per-item result list. No server-side batch transaction.\n7. **Personal reports and dashboards for business users** are out of this round. The kept header Edit (decision 2) is where they will attach later.\n8. **Undo and a change log** go to a separate epic.\n\n## Children\n\nChild 0 blocks every other child except 1. Child 2 lands and is verified in the browser before 4–8 are released.\n\nEvidence: browser on main (showcase app, admin). Code read on main 23e859ae39. An independent review of the staging model was run as well; its unverified points are marked in each child."
+}

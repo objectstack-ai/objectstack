@@ -1,0 +1,32 @@
+{
+  "number": 39395,
+  "kind": "issue",
+  "title": "cli: `os migrate meta --stored --apply` leaves a stored list view's `bulkActions` unconverted whenever the object already declares `actionLayout.selection`, even the identical one the source migration just wrote",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T18:49:05Z",
+  "updated_at": "2026-12-03T19:16:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39395",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by the upgrade acceptance #39391 (S1, D3) on the published `19.0.0-next.4`; strong (run plus code reading).\n\n**What:** after the source half of the upgrade adds `actionLayout.selection.pinned` to an object (exactly what `os migrate meta --write` writes), `os migrate meta --stored --apply --yes` exits 1 and leaves a stored list view row's `bulkActions` as stored. Its TODO prescribes an edit that is already done. Cause, as read: `planObject` in the published spec (`dist/chunk-HUCUWDQ6.js`) returns the TODO on `layout.selection !== undefined` without comparing.\n\n**Repro:** S1 of #39391: an 18.6.0 app with a Studio-saved list view whose `bulkActions` are in non-default order; upgrade to next.4; finish the source edits (they add `actionLayout.selection.pinned` in the same order); run `--stored --apply --yes` → exit 1, row unchanged. Re-saving the row (the printed fix) works.\n\n**Expected (upgrading.mdx \"The stored half\"):** the row is rewritten when the declared selection equals what the row carries.\n\nQA-source: #39391 · upgrade:18.6.0-to-19.0.0-next.4 · S1 D3"
+}

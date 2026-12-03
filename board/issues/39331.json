@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T12:56:01Z",
-  "updated_at": "2026-12-03T14:23:58Z",
+  "updated_at": "2026-12-03T14:53:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39331",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nParent: #38941 (found by PR #39326's re-runs; see its Acceptance notes and L2 records 7378829491 / 7379033136).\n\n## Finding\n`skills/objectstack-ui/rules/actions.md` names `BulkActionResult` but never shows one entry. With the skill loaded (sonnet, medium), 7 of 9 aggregate answers to views eval 23 got the entry wrong over three rounds: they wrote `{ id, error }`, `{ id, reason }`, or objects pushed into `succeeded`. None of those parse under `BulkActionResultSchema` (`packages/spec`).\n\n## Done when\n- `rules/actions.md` shows the entry shape from `BulkActionResultSchema`: `succeeded` holds ids, and each `failed` entry is `{ id, message }`.\n- views eval 23 reads at least 2/3 with the skill.\n- #38892 also edits that bullet; land after it, or fold into it.\nGoverning text: `BulkActionResultSchema` in `packages/spec` (spec declaration > docs)."

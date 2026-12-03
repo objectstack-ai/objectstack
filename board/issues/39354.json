@@ -1,0 +1,36 @@
+{
+  "number": 39354,
+  "kind": "pull_request",
+  "title": "docs(adr-0161): a dated note under K8 — where no knowledge service is registered, the package duplicate copies each knowledge source unserved",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T14:33:56Z",
+  "updated_at": "2026-12-03T15:47:03Z",
+  "closed_at": "2026-12-03T15:35:57Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-03T15:35:56Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39354",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg7AMM8dXvf6YgWaMfFD2gBZ)_\n\nPart of #39346. This is the first of the card's two PRs, the dated note; the code change follows in a second PR once this one is merged, and that one carries the card to its end.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：这一份只改决策记录，用户无感；它记下「没有知识服务的自建环境里，复制带知识源的应用照常成功，副本里的知识源不生效」这条已裁的规则，代码在下一份里改。\n- 为什么做：属于「知识检索平台化」专题，是基础模板带知识源那张卡的前置；规则先写进决策记录，代码才能跟着改。\n- 出错会怎样：最坏是记录里的措辞和裁决有出入，后面的代码照着错的写；这一份只加文字，可以直接撤回。\n- 要你做什么：请批准这份决策记录的修订（受管文件，需要授权批准后由席位落地）。\n\n## What changes\n\nOne file, add-only: `docs/adr/0161-knowledge-platform-boundary-platform-owns-assembly-sync-split-record-return-knowledge-source-is-a-governed-type.md`.\n\n- A tenth `Amended` line in the header.\n- A dated note under the table of K8, placed directly below the note of 2026-11-28 on item 12, whose sentence it amends.\n\nThe note records ruling A on #38374 (record 7380897321, answering analysis 7380145720) and nothing past it:\n\n1. The sentence amended is the one under \"◆ Ruled: an author's save\" in the note of 2026-11-28: \"What it answers where no knowledge service is registered, and to a caller who may not search what a source indexes, is unchanged\". Only its first half changes.\n2. Where no knowledge service is registered, the package duplicate is not refused for that reason and copies each knowledge source unserved.\n3. A registered service that serves no instance in the request's environment, and one that cannot be resolved, keep their refusals. Where a service answers, its verdict is asked as before.\n4. An author's save is unchanged: ruling D of #37983 stands, and the package move-in stays an author's save.\n5. The author-may-search gate is not asked for a duplicate on such a deployment; the capability gate is. The bound is stated in three facts: the copy lists the fields the installed source lists, nothing is built or embedded until an operator mounts the service and it is enabled, and every search asks the searcher's own gates.\n6. No notice field on the duplicate's answer; the boot's statement stays the statement.\n7. \"Not in this note\" names what the ruling did not decide, so the note is not read as deciding it.\n\nThe earlier note's text is left as written. The note adds no contract member, no door value, no exported input, no settings key and no capability token.\n\n## Tests\n\nNo code changes, so no test changes. The premise the card names was read on a booted kernel before the first edit, on `main` at `850d240b` with the Starter of PR #39340 (head `ca114a34`) laid over the tree, on the Starter's own install-test host (no `requires`):\n\n<details><summary>Readings</summary>\n\n- Today: `POST /packages/com.example.starter-copy/duplicate` answers 503 `SERVICE_UNAVAILABLE`, naming `biz_articles` and the stack's `requires`; `PUT /meta/knowledge_source/x` answers 503.\n- With the one branch changed (an uncommitted probe, restored afterwards): the duplicate answers 200 with `knowledge_source starter_second_articles` among `copied`; `PUT /meta/knowledge_source/x` still answers 503. The answer's `failedCount` is 3, the three seeds of the known seed defect, which the ruling says to read as \"answers 200 with the source copied\".\n- The probe needed no new door value, no new exported input and no touch on a save door.\n- On `main` alone the Starter holds no knowledge source, so the Starter itself reproduces the 503 only with PR #39340's files; the refusal on `main` is the pin \"a host with no knowledge service refuses a duplicate that copies a source 503\" in `packages/runtime/src/domains/packages-knowledge-source-gate.test.ts`.\n\n</details>\n\n## Acceptance notes\n\n- One sentence of the note is a reading of code, not of the ruling: that the boot's statement counts a copy \"from the next boot\" when the copy is among the published `knowledge_source` items. It follows from `packages/objectql/src/knowledge-source-unserved.ts`, which reads the published items once per boot; it was read, not run.\n- \"Not in this note\" says a source copied where no service was registered is not judged for its copier when a service is first mounted. That is today's behaviour for every source that arrives by a package install, stated so that the note is not read as promising a later judgement. The analysis lists it as not designed (its confidence gap d).\n- `skip-changeset`: `docs/adr/**` publishes nothing.\n\n## Verification\n\nRead first: the new note (search the file for \"Note (2026-12-03\"), then the bullet \"◆ Ruled: an author's save\" of the note above it, then ruling record 7380897321 on #38374.\n\nTwo-minute check: `git diff origin/main...HEAD --stat` shows one file, 13 insertions, 0 deletions.\n\nLocal gates at `b4cea7b2`, the derived set for this diff (`node scripts/pm/dispatch-gates.mjs --commands`, 21 commands), all exit 0: `check-adr-links` and its self-test, `check-closing-keyword-parity` and its self-test, `check-comment-mask-corpus`, `plan-test-core-shards --self-test`, `check:doc-formula-expressions`, `check:adr-anchors`, `check:adr-index`, `check:adr-symbol-anchors`, `check:ci-filter-parity`, `check:closed-ceremony-text`, `check:cross-package-test-inputs`, `check:doc-authoring`, `check:driver-memory-census`, `check:gitlink-declared`, `check:nul-bytes`, `check:pm-governed-merges`, `check:pm-prior-rulings`, `check:refd-timer-probe`, `check:watch-hint-literal`. Everything else is CI's.\n\nTier H (`docs/adr/**`): this PR stays a draft and waits for a contract review of record and an authorized approval; the owning seat lands it.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CXDYNpike5DVnd7xXE)_\n"
+}

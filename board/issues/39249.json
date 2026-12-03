@@ -2,8 +2,8 @@
   "number": 39249,
   "kind": "issue",
   "title": "AI 对话附文件发送后，用户自己的消息气泡里显示的是给模型看的说明「(Files the user attached (1): image.png — sent as files with this message.)」，看不到附件本身",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "os-bob",
@@ -21,9 +21,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T03:12:33Z",
-  "updated_at": "2026-12-03T12:14:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T16:45:36Z",
+  "closed_at": "2026-12-03T16:45:36Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 7,
   "locked": false,

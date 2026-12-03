@@ -13,18 +13,20 @@
   "labels": [
     "area:build",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-02T21:27:24Z",
-  "updated_at": "2026-12-02T22:07:52Z",
+  "updated_at": "2026-12-03T15:00:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39177",
   "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nFiling gate: the L1/L2 follow-up exception (one card per PR, each item ticked) · Source: fleet. These are the review nits and noted reads of PR #39160 (#38924), from contract records 7356653135 and 7358236921 and dev report 7358028382. The substantive one, N3, is filed on its own card as a ① defect.\n\nBusiness reason: these keep the migration tool's 18 → 19 hints honest for developers upgrading. Without them, a test passes a looping choice, and two sentences misread on a dry run.\n\nReader: the next dev on `packages/spec/src/conversions/own-field-rows-beside-modify-all*` or the step-19 semantic entry (batch it there), or the area's weekly sweep.\n\n- [ ] **D1:** the convergence case in `own-field-rows-beside-modify-all.test.ts` maps every outcome to a hand-written `{ readable: true, editable: true }` and accepts any of three phrases for any outcome. A printed choice that looped again would still pass. Derive the followed row from the choice text.\n- [ ] **D2:** \"The same command, with or without `--write`, names each own field row beside a Modify All bit it writes `viewAllFields: true` beside in that run\". Without `--write` nothing is written, so it should read \"adds, or would add\".\n- [ ] **D3:** \"The conversion replays only there\" sits three sentences from its antecedent (`os migrate meta --from 18 --write`). Restate the subject.\n- [ ] **Noted read 1 (untraced):** the predicate reads an omitted `readable` as `true` (the schema default), while `fieldPermissionVote` reads `readable === true` on an unparsed entry. They agree on a parsed body. Trace whether a stored set can reach the merge unparsed; if it can, file a ① card.\n- [ ] **Noted read 2:** comments outside the diff still say the bit \"keeps every read\": `packages/core/src/security/effective-object-permissions.ts:1048` and `packages/spec/src/security/permission.zod.ts:763`. These are comments only and never printed.\n\nNot carried: D4 (the changeset headline's unqualified \"names each\") is already in a merged changeset, so no fix applies. D5 was applied to the PR body by the seat.\n\nDedupe: `\"PR #39160\"` (1 hit: #38924 closed), `ownFieldRowNarrowing` (1: #38924 closed). No open card.\n\nGrading: area:build · Task · p3 · reach: review reads (code), no public-door cost beyond wording."

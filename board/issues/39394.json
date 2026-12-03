@@ -1,0 +1,32 @@
+{
+  "number": 39394,
+  "kind": "issue",
+  "title": "docs(v19): the release page's \"Coming from 18.x\" and upgrading.mdx \"The loop\" omit the mandatory `os migrate protocol --to 19` switch, and the release page is still on next.3 with none of next.4's 11 breaking changes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:docs",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T18:48:15Z",
+  "updated_at": "2026-12-03T19:16:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39394",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nFound by #39390 (cell F1b part iii, FAIL) and #39391 (D5) on the published `19.0.0-next.4` (tag commit `779ff419`).\n\n**What:**\n- Since #38844 a database created before this release must run `os migrate protocol --to 19` (preview, then `--apply --yes`) before it will boot; the boot refusal names the command. `content/docs/releases/v19/index.mdx` \"Coming from 18.x\" does not mention it (`git show 779ff419:content/docs/releases/v19/index.mdx | grep -c 'migrate protocol'` → 0), and `upgrading.mdx` \"The loop\" does not either; only its runtime section (lines 172–185), `stored-forms-upgrade.mdx` and `cli.mdx` do. The shipped upgrade skill does list it.\n- The release page's status line still names next.3 (\"Read on 2026-12-02\"), and none of next.4's 11 `!` commits is on the page: `git log ea6e312a..779ff419 --format='%h %s' | grep -E '^[0-9a-f]+ [a-z]+(\\([^)]*\\))?!:'` lists 11 (PRs #39306/#39282, #39216, #39211, #39144, #39076, #39072, #39061, #38957, #38970, #38949, #38871), each with 0 hits on the page.\n\n**Expected:** the release page and \"The loop\" carry the switch as a step in order, and the page covers next.4.\n\nRelated, not folded: CHANGELOG completeness stays on #38300 (one non-breaking changeset, `.changeset/39313-reaction-read-budget-one-walk.md`, was left unconsumed at the release commit).\n\nQA-source: #39390 · smoke:npm-19.0.0-next.4 · F1b\nQA-source: #39391 · upgrade:18.6.0-to-19.0.0-next.4 · D5"
+}

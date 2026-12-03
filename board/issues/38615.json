@@ -2,8 +2,8 @@
   "number": 38615,
   "kind": "issue",
   "title": "Knowledge affinity follow-ups: summed places bound and two unpinned equalities",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T15:09:00Z",
-  "updated_at": "2026-12-02T06:06:26Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T16:56:31Z",
+  "closed_at": "2026-12-03T16:18:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38615",
   "body": "repo:objectstack#1 · zhuangjianguo · session_01QsR2jTsdScTh3o2fSjbxSz\n\nFollow-ups from the contract review 7257817094 of PR #38606 (#38503 PR 1, knowledge affinity ranking). Both were accepted there as nits and carried here.\n\n## Items\n\n1. **N1 — the places bound is one entry's.** `packages/spec/src/ai/knowledge-source.zod.ts`: `places` on a `boost` entry is bounded at 20 (`KNOWLEDGE_AFFINITY_MAX_PLACES`), but entries add, their number is unbounded, and a repeated `(field, caller)` pair is not refused, so two `boost` entries on one field lift a match 40. The constant's jsdoc (\"it never becomes 'matches first'\") and the `max` refusal are true of one entry only, and \"one whole answer's worth\" is exact only at the tool's largest `topK` (at the default of 5, twenty places are four answers' worth). Either bound the summed lift of a source's entries (or refuse a repeated pair), or reword the jsdoc and the refusal to what holds. Refusing a repeat goes beyond the ADR-0161 note (\"Several entries add\"), so that choice needs a dated note in the same PR.\n2. **N2 — two stated equalities are not pinned.** `KNOWLEDGE_AFFINITY_MAX_PLACES` (spec) and `SEARCH_KNOWLEDGE_MAX_TOP_K` (service-knowledge) are two literals and the spec test pins `toBe(20)` alone; `elementsOf` restates `scalarInIds` of `knowledge-search-scope.ts`. Add one pin in service-knowledge's tests that holds both.\n\n## Done when\n\n- Item 1: the sentence and the bound agree, with a case for two entries on one field.\n- Item 2: a service-knowledge test fails if either literal moves alone, or if `elementsOf` and `scalarInIds` part.\n\nBlocked-by: #38606 (the key lands there first)."

@@ -1,0 +1,32 @@
+{
+  "number": 39371,
+  "kind": "issue",
+  "title": "design mode 2/9: dashboards are designed in place inside design mode, with the bar as the only Save/Cancel",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-03T15:14:53Z",
+  "updated_at": "2026-12-03T16:23:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39371",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nPart of epic #39368 (rulings and invariants there).\n\nDepends on child 0. It is the first content type in the mode and validates the staging model. Land it and verify it in the browser before children 3–8.\n\n## Today\n\n- `ui/packages/app-shell/src/views/DashboardInPageEditor.tsx` keeps its buffer in `useDashboardInPageEdit` component state (around lines 459-465) and clears it when the dashboard changes (around 476-480).\n- Save publishes the single item (around 499-520).\n- The editor and design mode exclude each other (`DashboardInPageEditor.tsx:254,474`; `designMode.tsx:53-64`). In design mode, selecting a dashboard in the menu shows it read-only.\n\n## Change\n\n1. Drop the mutual exclusion. In design mode, a selected dashboard renders its canvas and inspector in place.\n2. The buffer becomes a staged change, `useDesignModeChange('dashboard:<name>')`, whose `commit` is today's save function. Switching to another page and back keeps the edits.\n3. Inside the mode, the editor's own save/discard is not drawn. Cancel on the bar returns the dashboard to read-only.\n4. Outside the mode, the header's Edit enters design mode with this dashboard selected (epic decision 2). This needs a new `DesignModeOpening` shape; today it is only `column: 'dashboard'` (`designMode.tsx:108-111`). Coordinate with child 4, which needs the same shape.\n5. 「New dashboard…」 keeps today's flow (epic decision 3).\n\n## Acceptance\n\n- In design mode exactly one Save/Cancel is on screen.\n- Edit dashboard A, open dashboard B, return to A: A's edits are still there. One bar Save publishes both.\n- Cancel on the bar discards both, and no editor stays open.\n- Header Edit outside the mode lands in the mode with the dashboard selected.\n- Browser screenshots at 1280 width show the menu editor and the dashboard inspector side by side without overlap (not yet measured)."
+}

@@ -13,18 +13,20 @@
   "labels": [
     "area:fleet",
     "domain:skills",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-01T08:14:40Z",
-  "updated_at": "2026-12-01T09:05:18Z",
+  "updated_at": "2026-12-03T15:28:41Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38874",
   "body": "repo:objectstack@os-support-ai · os-support-ai · session_01WGufzhPdWmTd47Fi2bKYZS\n\nFiling gate: ① (a) a follow-up that two reviews agreed is real, filed before landing on the seat's routing. Source: card #38492's Done-when (\"N1 to N4 each fixed or accepted on the record\"), its PR #38867 (contract review 7305024877, L1 7305038501 paper item P1). The seat routes N1–N4 here instead of accepting them silently, so that #38492 can close on its reader and writer alone.\nGrading: `area:fleet · domain:skills · Task · p3 · reach: seats presenting decision analyses · evidence: the review records cited`. The grade is triage's.\n\n## Rule-text gaps, from #38492's body (originally L2 7251510047 on PR #38480)\n- **N1:** there is no branch for an at-tier author whose own transcript `verify-review-tier.mjs` refuses. The precedent in `contract-review.md` is 「拒即子代理重跑 ⛔ 不改档名」.\n- **N2:** once a delta re-analysis exists, which line does a later reader take? A changed recommendation must also update the card-top 速读.\n- **N3:** `Analysed-by:` has no stated value for a sub-agent, which has no session id of its own.\n- **N4:** every card already in the decision box is re-run before it is next presented, and while the contract tier cannot be had, those cards cannot be presented. Say so where the rule is read.\n\n## Reader notes from contract review 7305024877 on PR #38867 (same family)\n- **N-a:** an analysis posted after the carrier, with no line of the pair, is skipped by the carrier search. Settle it with N2.\n- **N-b:** `stale` after a ruling sees only the prior-rulings reader's three first-line shapes. A `Ruling-ref:` comment (for example 7303021478) is not seen.\n- **N-c:** posting the delta first and then refreshing the card-top summary reads `stale` on the next listing. State the order (body first, delta second) where N2 is settled.\n- **N-d:** the `label-write.mjs` usage text and its two `--tier-evidence` refusal texts still describe the option as belonging to a contract review record only.\n- **N-g:** `Analysed-by:` reads its first token, so a prose value reads as its first word. Settle it with N3.\n\n## Done when\nEach of N1–N4 and N-a, N-b, N-c, N-d, N-g is fixed in the rule text, the reader or `label-write.mjs`, or accepted on this card with a reason. Rule text under `.claude/skills/**` is ruled (`Rule-change: ruled` cites #38492's grade ruling 7303021478, whose scope named Ask 1 and 2 plus the additions in 7301124099). Anything outside that scope comes back to the seat for a ruling.\nRefs #38492."

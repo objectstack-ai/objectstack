@@ -21,11 +21,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-02T15:00:59Z",
-  "updated_at": "2026-12-02T15:07:21Z",
+  "updated_at": "2026-12-03T14:49:35Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39156",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nSource: #39039, whose PR #39153 delivers the display-name-first order, the 「API 名称」 label and a refusal in the caller's locale through a declared `format` rule (`queue_name_shape`). The card's Expected also asks that the machine name be derived from the display name, \"or at least validated client-side before submit\". Neither is delivered there; this card carries that half. Independent L1 on PR #39153 head 32ae5550 measured it.\n\n## What is missing\n\n- **No derive on record forms.** The metadata-admin form derives an API name from a label (`createDerive`), but the record create form path that Setup › Queues uses has no derive precedent, so the user still types `after_sales` by hand.\n- **No pre-submit check of declared format rules.** Record forms do not evaluate an object's declared `format` validation rules before submit. The only client evaluators are in studio-design and metadata-admin (`ui/packages/core/src/validation/validators/object-validation-engine.ts`, `ui/packages/app-shell/src/views/metadata-admin/clientValidation.ts`). A bad machine name is refused only after the round trip (400 `VALIDATION_FAILED`, `fields[name].code: invalid_format`).\n\nSame family on other system objects with a machine `name` and a human `label`: `sys_assignment_rule` (its guard is also still English hook text, `packages/plugins/plugin-sharing/src/assignment-rule-hooks.ts:168`, `:295`).\n\n## Expected\n\nOn a record create form for an object whose machine-name field carries a declared `format` rule: the machine name is suggested from the display name when the user has not typed one, and the declared rule is checked before submit with the same localized message the server gives.\n\nDedup: searched open issues for `createDerive` (1: #39039), `client-side format rule` (3: #39039 and two seat posts), `derive api name record form` (40, none on this gap).\n"
