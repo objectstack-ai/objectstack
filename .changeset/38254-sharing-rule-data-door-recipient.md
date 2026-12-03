@@ -7,6 +7,8 @@ fix(plugin-sharing): a sharing rule saved through the `/data` door (the Setup sh
 Clause-②: no (narrowing)
 Metadata-protocol: none
 
+<!-- adr-0087: not-required (no-migration-prescription) a rule whose user recipient resolves to no user was already inert and is refused by defineRule; existing rows are untouched and remain editable, so there is nothing for an upgrader to migrate -->
+
 Who sees it: an administrator saving a sharing rule in Setup, or any caller of `POST`/`PATCH /api/v1/data/sys_sharing_rule`.
 
 - **Before:** a rule whose `user` recipient named no user (or, on a multi-organization deployment, no member of the rule's organization) was stored. It granted no one access, and the form said it saved.

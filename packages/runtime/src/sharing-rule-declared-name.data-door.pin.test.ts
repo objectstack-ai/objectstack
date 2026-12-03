@@ -96,6 +96,13 @@ const PIN_APP: any = {
   sharingRules: [declaredRule(DECLARED_CREATE, 'red'), declaredRule(DECLARED_RENAME, 'amber')],
 };
 
+/**
+ * The authored rows' recipient: the signed-in admin, a real user. Since #38254
+ * the data door refuses a `user` recipient that names no user, so a made-up id
+ * would be refused before the declared-name guard this file pins is reached.
+ */
+let ownRecipient = '';
+
 /** A complete authored row, as Setup's New form posts it. */
 const authoredRow = (name: string) => ({
   name,
@@ -103,7 +110,7 @@ const authoredRow = (name: string) => ({
   object_name: 'pin_project',
   criteria_json: JSON.stringify({ status: 'red' }),
   recipient_type: 'user',
-  recipient_id: 'usr_own_recipient',
+  recipient_id: ownRecipient,
   access_level: 'read',
 });
 
@@ -166,6 +173,9 @@ beforeAll(async () => {
   app = httpServer.getRawApp();
   engine = await kernel.getServiceAsync('objectql');
   adminToken = await signIn(ADMIN);
+  const [admin] = await engine.find('sys_user', { where: { email: ADMIN.email }, context: { isSystem: true } });
+  ownRecipient = String(admin?.id ?? '');
+  if (!ownRecipient) throw new Error('pin precondition: the dev admin has no sys_user row');
 }, BOOT_TIMEOUT);
 
 afterAll(async () => {
