@@ -29,6 +29,21 @@
 //     full, the threads read reaching the driver as ONE statement carrying
 //     the planned read as a subquery (the driver's call log is the query log).
 //
+// Inside it, `[hosted]` drives the same read on the same boot through a runtime
+// `HttpDispatcher` alone (`hosted-dispatcher.testkit.ts`), the way a hosted
+// tenant kernel with no `http.server` is reached: the dispatcher's `/comments`
+// domain forwards the request to the kernel's comment member. A full reader
+// and the row-scoped member are each answered exactly the threads on the
+// records they read; the member with no read gets `403 PERMISSION_DENIED`;
+// anonymous `401`; and behind a host whose kernel resolver places the request
+// in an environment, a signed-in non-member is refused
+// `403 PROJECT_MEMBERSHIP_REQUIRED` before the read is planned while a member
+// of it is answered. The membership store is a fixture standing in for the
+// cloud-provided `sys_environment_member`; the judgment over it is the
+// dispatcher's own. Without the domain's `POST` shape each of those answers,
+// except the membership refusal (the preamble answers it before any route is
+// matched), is the dispatcher's route miss instead.
+//
 // The second describe drives the same read (`queryCommentThreads`, the body
 // the route runs after its shell) on the real engine, the real SecurityPlugin
 // and the SQL driver, one cell per dialect: the past-the-cap view and the one
@@ -49,6 +64,10 @@
 //
 // `@objectstack/plugin-audit` resolves through its BUILT output here.
 // Fixtures are synthetic.
+//
+// The authorization conformance matrix row this file proves (the
+// `authz-row:` line below is the row id, read by `authz-conformance.test.ts`):
+// authz-row: comment-threads-read-session
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
@@ -62,6 +81,7 @@ import { defineStack } from '@objectstack/spec';
 import { ObjectSchema, Field, isComposedReadableIds } from '@objectstack/spec/data';
 import { PermissionSetSchema, type PermissionSet } from '@objectstack/spec/security';
 import { catalogPermissionSet } from './catalog-permission-set.js';
+import { hostedDispatcherDoor, type HostedDoorCall } from './hosted-dispatcher.testkit.js';
 
 const SYS = { isSystem: true } as const;
 const COMMENT = 'sys_comment';
@@ -198,6 +218,66 @@ const ctqNoDealSet: PermissionSet = PermissionSetSchema.parse({
   objects: { [QUIET]: { allowRead: true, allowCreate: false, allowEdit: false, allowDelete: false } },
 });
 
+/** The environment-membership store a hosted host judges against (cloud-provided; a fixture here). */
+const ENV_MEMBER = 'sys_environment_member';
+/** The environment the `[hosted]` environment host places every request in. */
+const HOSTED_ENV = 'env_ctq_hosted';
+
+/**
+ * Registers `sys_environment_member` with the two columns the dispatcher's
+ * membership judgment reads (`environment_id`, `user_id`). The object is
+ * provided by the cloud runtime and absent from an open-source boot, where the
+ * judgment does not apply at all; this fixture stands in for that store so the
+ * dispatcher's own gate can be driven over the real stack.
+ */
+function environmentMembersPlugin(): Plugin {
+  return {
+    name: 'test.ctq.environment-members',
+    type: 'standard',
+    version: '1.0.0',
+    dependencies: ['com.objectstack.engine.objectql'],
+    async init(ctx: PluginContext) {
+      ctx.getService<{ register(m: unknown): unknown }>('manifest').register({
+        id: 'test.ctq.environment-members',
+        namespace: 'ctqh',
+        version: '1.0.0',
+        type: 'plugin',
+        name: 'Environment membership store fixture',
+        objects: [
+          {
+            name: ENV_MEMBER,
+            label: 'Environment Member',
+            fields: {
+              environment_id: { type: 'text', label: 'Environment' },
+              user_id: { type: 'text', label: 'User' },
+            },
+          },
+        ],
+      });
+    },
+  };
+}
+
+/**
+ * A hosted host's kernel: it serves nothing itself, and its `kernel-resolver`
+ * places every request in {@link HOSTED_ENV} on `tenant` — the shape a cloud
+ * host hands the dispatcher, so its environment-membership gate applies.
+ */
+function environmentHostKernel(tenant: unknown): unknown {
+  const resolver = {
+    resolveKernel: async (context: { environmentId?: string }) => {
+      context.environmentId = HOSTED_ENV;
+      return tenant;
+    },
+  };
+  return {
+    getService(name: string) {
+      if (name === 'kernel-resolver') return resolver;
+      throw new Error(`the host kernel serves no '${name}'`);
+    },
+  };
+}
+
 describe('POST /comments/threads/query — at HTTP, as members with different row scope', () => {
   let stack: VerifyStack;
   let ql: any;
@@ -246,7 +326,7 @@ describe('POST /comments/threads/query — at HTTP, as members with different ro
         // read on deals at all. Each member holds exactly the set granted below.
         defaultPermissionSets: [...securityDefaultPermissionSets, ctqMemberSet, ctqScopedSet, ctqNoDealSet],
       }),
-      extraPlugins: [new AuditPlugin()],
+      extraPlugins: [new AuditPlugin(), environmentMembersPlugin()],
       orgContext: true,
     });
     ql = await stack.kernel.getServiceAsync('objectql');
@@ -426,6 +506,55 @@ describe('POST /comments/threads/query — at HTTP, as members with different ro
     expect(dealReads).toHaveLength(1);
     expect(dealReads[0].query?.limit ?? 0).toBeLessThanOrEqual(2);
   }, 120_000);
+
+  describe('[hosted] the same read on the dispatcher alone: a hosted tenant kernel with no http.server', () => {
+    let hosted: HostedDoorCall;
+    let environmentHost: HostedDoorCall;
+    const hostedCall = async (door: HostedDoorCall, who: string | undefined, body: unknown): Promise<Answer> => {
+      const res = await door(who ? tok[who] : undefined, 'POST', ROUTE, body);
+      return { status: res.status, json: await res.json().catch(() => ({})) };
+    };
+
+    beforeAll(async () => {
+      hosted = hostedDispatcherDoor(stack);
+      environmentHost = hostedDispatcherDoor({ kernel: environmentHostKernel(stack.kernel) } as VerifyStack);
+      // Dee is a member of the environment; Erin, who reads every deal, is not.
+      await ql.insert(ENV_MEMBER, { environment_id: HOSTED_ENV, user_id: uid.dee }, { context: SYS });
+    });
+
+    it('[hosted] a full reader and a row-scoped member: each answered exactly the threads on the records they read — not a route miss', async () => {
+      const admin = await hostedCall(hosted, 'admin', OPEN);
+      expect(admin.status, JSON.stringify(admin.json)).toBe(200);
+      expect(ids(admin.json.data)).toEqual([t.d2, t.d3, t.d1]);
+      const bob = await hostedCall(hosted, 'bob', OPEN);
+      expect(bob.status, JSON.stringify(bob.json)).toBe(200);
+      expect(ids(bob.json.data)).toEqual([t.d2, t.d1]);
+      expect(bob.json.data.threads.map((x: Row) => x.record.id)).toEqual([deal.d2, deal.d1]);
+    });
+
+    it('[hosted] a member with no read on the object: that read\'s 403 PERMISSION_DENIED; anonymous: 401 UNAUTHENTICATED', async () => {
+      const carol = await hostedCall(hosted, 'carol', OPEN);
+      expect(carol.status, JSON.stringify(carol.json)).toBe(403);
+      expect(carol.json?.error?.code).toBe('PERMISSION_DENIED');
+      const anonymous = await hostedCall(hosted, undefined, OPEN);
+      expect(anonymous.status, JSON.stringify(anonymous.json)).toBe(401);
+      expect(anonymous.json?.error?.code).toBe('UNAUTHENTICATED');
+    });
+
+    it('[hosted] behind a host that places the request in an environment: a signed-in non-member is refused 403 PROJECT_MEMBERSHIP_REQUIRED before the read is planned; a member is answered', async () => {
+      let refused: Answer | undefined;
+      const calls = await engineCallsDuring(async () => {
+        refused = await hostedCall(environmentHost, 'erin', OPEN);
+      });
+      expect(refused!.status, JSON.stringify(refused!.json)).toBe(403);
+      expect(refused!.json?.error?.code).toBe('PROJECT_MEMBERSHIP_REQUIRED');
+      expect(calls).toEqual([]);
+      // CONTROL a member of the environment is answered the read, through the same host.
+      const member = await hostedCall(environmentHost, 'dee', OPEN);
+      expect(member.status, JSON.stringify(member.json)).toBe(200);
+      expect(ids(member.json.data)).toEqual([t.d2, t.d3, t.d1]);
+    });
+  });
 });
 
 // ─────────────────── the engine cells: SQLite and PostgreSQL ───────────────────
