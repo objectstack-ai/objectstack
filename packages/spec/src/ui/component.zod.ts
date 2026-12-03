@@ -1934,7 +1934,7 @@ export const RecordHighlightsField = z.union([
         '`record:highlights` field `icon` was removed in @objectstack/spec 17 (ADR-0049) — '
         + 'no render path ever read it: the renderer normalized the authored object and passed '
         + '`icon` to a highlight chip with no icon slot, and the key could travel nowhere else '
-        + '(`useRegisterHighlightFields` registers field NAMES only; the Studio designer publishes '
+        + '(`useRegisterHighlightFields` registers field NAMES only; the App Studio designer publishes '
         + 'the field list as plain strings), so an authored value was accepted and drawn by '
         + 'nothing. Delete the key — no replacement: the renderer never drew it, and the chip '
         + 'renders label and value only. '
@@ -3219,7 +3219,7 @@ export const ElementButtonPropsSchema = lazySchema(() => strictObject({
 const elementFilterRetired = (key: string): string =>
   '`element:filter` property `' + key + '` was removed in @objectstack/spec 17 '
   + '(ADR-0049) — the whole `element:filter` element is retired: no renderer for it '
-  + 'ever shipped in objectui, framework or cloud (Studio\'s designer palette lists it as a '
+  + 'ever shipped in objectui, framework or cloud (App Studio\'s designer palette lists it as a '
   + 'no-renderer exclusion), so every key on this element was a capability claim nothing '
   + 'kept. Delete the `element:filter` component; list surfaces own their filtering — use a '
   + "view's `userFilters` quick-filter bar or the list toolbar's filter builder. "
@@ -3268,7 +3268,7 @@ export const ElementFilterPropsSchema = lazySchema(() => strictObject({
 const elementFormRetired = (key: string): string =>
   '`element:form` property `' + key + '` was removed in @objectstack/spec 17 '
   + '(ADR-0049) — the whole `element:form` element is retired: no renderer for it '
-  + 'ever shipped in objectui, framework or cloud (Studio\'s designer palette lists it as a '
+  + 'ever shipped in objectui, framework or cloud (App Studio\'s designer palette lists it as a '
   + 'no-renderer exclusion — "use the object-bound `object-form` block"), so every key on '
   + 'this element was a capability claim nothing kept. Delete the `element:form` component '
   + 'and use the object-bound `object-form` block instead — it is rendered, '

@@ -764,7 +764,7 @@ const GLOBAL_NAV_RETIRED =
   + 'enforce-or-remove) — no running-app surface ever rendered it. The console command palette '
   + '(`⌘K`) builds its groups from nav items, objects, dashboards, pages, reports, recent items '
   + 'and record search; it reads no action metadata at all, so an action declaring this location '
-  + 'never reached a user. The only thing that DID draw it was the Studio designer, which '
+  + 'never reached a user. The only thing that DID draw it was the App Studio designer, which '
   + 'previewed a command-palette frame for a surface the product does not have — an authoring '
   + 'tool teaching authors to write dead metadata (ADR-0078). Place the action on a location a '
   + 'renderer serves (`list`, `record`, `record_page`, `record_row`, `record_related`, '
