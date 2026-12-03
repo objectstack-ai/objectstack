@@ -211,11 +211,15 @@ function refuseDocumentByOutsideMetadataFields(
 
 /**
  * The most units one `boost` entry of `source.affinity` lets a matching hit
- * pass ({@link KnowledgeAffinityEntrySchema}`.places`). It is the most hits one
- * `search_knowledge` answer carries (that tool's `topK` bound): a match passes
- * at most one whole answer's worth of hits, so a boost brings a match into an
- * answer from at most one answer's length below it, and it never becomes
- * "matches first", which is what `nearest` is for.
+ * pass ({@link KnowledgeAffinityEntrySchema}`.places`). It equals the largest
+ * `topK` of the `search_knowledge` tool, so one entry lifts a match by at most
+ * the longest answer that tool gives (at its default `topK` of 5, twenty
+ * places are four answers' worth).
+ *
+ * The bound is one entry's, not a source's: entries add, so a hit that
+ * matches several `boost` entries (two on one field included) passes the sum
+ * of their `places`, which may exceed it. To put the matches first whatever
+ * their number, write a `nearest` entry.
  */
 export const KNOWLEDGE_AFFINITY_MAX_PLACES = 20;
 
@@ -309,15 +313,16 @@ export const KnowledgeAffinityEntrySchema = lazySchema(() => strictObject(
     /**
      * A `boost` entry's lift: a matching hit passes at most this many hits of
      * its tier that match nothing. A whole number from 1 to
-     * {@link KNOWLEDGE_AFFINITY_MAX_PLACES} (20, the most hits one
-     * `search_knowledge` answer carries). Refused on a `nearest` entry.
+     * {@link KNOWLEDGE_AFFINITY_MAX_PLACES} (20, the largest `topK` of
+     * `search_knowledge`); the bound is this entry's, and a hit matching
+     * several `boost` entries passes their sum. Refused on a `nearest` entry.
      */
     places: z.number({ error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}.` })
       .int({ error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}, for example \`places: 3\`.` })
       .min(1, { error: () => `\`places\` is a whole number from 1 to ${KNOWLEDGE_AFFINITY_MAX_PLACES}: a boost of no places lifts nothing. Write at least \`places: 1\`, or remove the entry.` })
       .max(KNOWLEDGE_AFFINITY_MAX_PLACES, {
-        error: () => `\`places\` is at most ${KNOWLEDGE_AFFINITY_MAX_PLACES}, the most hits one search_knowledge answer carries: `
-          + 'a match already passes a whole answer\'s worth of hits at that number. Write a smaller number; to put the '
+        error: () => `\`places\` is at most ${KNOWLEDGE_AFFINITY_MAX_PLACES} on one entry, the largest \`topK\` of search_knowledge: `
+          + 'at that number one entry lifts a match by the longest answer that tool gives. Write a smaller number; to put the '
           + 'caller\'s own business unit first, write a `nearest` entry instead.',
       })
       .optional()
@@ -486,7 +491,10 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      * caller (`user`, or the `business_unit` chain), and a match moves the hit
      * up. `nearest` puts the hits of the caller's own unit first, then those of
      * each parent unit in order, then every other hit; `boost` lets a matching
-     * hit pass up to `places` hits that match nothing. Several entries add.
+     * hit pass up to `places` hits that match nothing. Several entries add:
+     * a hit matching two `boost` entries (on one field or two) passes the sum
+     * of their `places`, so {@link KNOWLEDGE_AFFINITY_MAX_PLACES} bounds one
+     * entry, not the lift of a source.
      *
      * It re-orders by position and never by score, and only this source's hits
      * among the places they hold: a hit keeps the `score` its store answered,
