@@ -258,6 +258,22 @@ describe('useRecordDiscussion — reactions past the deployment page cap', () =>
     expect(reactionsOf(result.current.items, 'c-1')).toEqual([['👍', 2, false]]);
   });
 
+  it('stops at its page ceiling when the server answers hasMore on every page', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    // A server that ignores `$skip`: the same row and `hasMore` on every page.
+    const find = vi.fn(async (object: string) =>
+      object === 'sys_comment' ? { data: [COMMENTS[0]], hasMore: true } : { data: [] });
+    const ds = { ...makePagedDataSource(), find };
+    const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
+    await act(async () => {
+      await result.current.readComments(null);
+    });
+    expect(find.mock.calls.filter(([object]) => object === 'sys_comment')).toHaveLength(100);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(result.current.commentsVerdict).toBeUndefined();
+    warn.mockRestore();
+  });
+
   it('shows the comments without reactions when a later page fails', async () => {
     const ds = makePagedDataSource({ skip: 2, status: 503 });
     const { result } = renderHook(() => useRecordDiscussion(inputFor(ds, 'a')), { wrapper });
