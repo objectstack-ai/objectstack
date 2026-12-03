@@ -174,7 +174,11 @@ describe('AppAskPage (objectstack#37788)', () => {
     expect(pane).toHaveAttribute('data-hide-header', 'true');
     expect(pane).toHaveAttribute('data-held', 'How do I apply?');
     await waitFor(() => expect(creates()).toHaveLength(1));
-    expect(JSON.parse(String((creates()[0][1] as RequestInit).body))).toEqual({ metadata: { activePackageId: PKG } });
+    // objectstack#35081 — and the app it was started in, the drawer history's per-app filter.
+    expect(JSON.parse(String((creates()[0][1] as RequestInit).body))).toEqual({
+      metadata: { activePackageId: PKG },
+      packageId: PKG,
+    });
     // The address names the conversation once it exists.
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?c=conv-1'));
   });

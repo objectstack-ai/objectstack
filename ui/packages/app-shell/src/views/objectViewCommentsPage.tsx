@@ -239,7 +239,12 @@ function ViewCommentThreadPage({
             threadTitle={recordName ? { label: recordName, onPress: () => onOpenRecord(thread.recordId) } : undefined}
             onEngage={engage}
           />
-          <ThreadGone threadId={thread.id} onGone={onBack} />
+          <ThreadGone
+            threadId={thread.id}
+            discussionId={`${objectName}:${thread.recordId}`}
+            dataSource={dataSource}
+            onGone={onBack}
+          />
         </>
       )}
     </ViewRecordDiscussion>
@@ -247,19 +252,53 @@ function ViewCommentThreadPage({
 }
 
 /**
- * The named thread is not in its record's discussion once that is read
- * (deleted, here or elsewhere, or a stale link): back to the cards, rather
- * than the record's own list of threads.
+ * The named thread is gone (deleted, here or elsewhere, or a stale link):
+ * back to the cards, rather than the record's own list of threads.
+ *
+ * Gone is judged by the thread's own top-level comment, read by its id, and
+ * asked only once the record's discussion is read without it: a discussion
+ * the deployment serves only in part may lack a thread that exists. The
+ * comment answers gone when no row comes back, or the row is not a top-level
+ * comment of this record's discussion. A refused or failed read says nothing
+ * about the thread, so the page stays.
  */
-function ThreadGone({ threadId, onGone }: { threadId: string; onGone: () => void }) {
+function ThreadGone({
+  threadId,
+  discussionId,
+  dataSource,
+  onGone,
+}: {
+  threadId: string;
+  /** The record's discussion key, `object:recordId`, as `sys_comment.thread_id` stores it. */
+  discussionId: string;
+  dataSource: DataSource;
+  onGone: () => void;
+}) {
   const { threads, loading, denied, failed } = useRecordComments();
-  const gone = !loading && !denied && !failed && !threads.some((candidate) => String(candidate.root.id) === threadId);
+  const absent = !loading && !denied && !failed && !threads.some((candidate) => String(candidate.root.id) === threadId);
   const goneRef = useRef(onGone);
   goneRef.current = onGone;
   useEffect(() => {
-    if (gone) goneRef.current();
-  }, [gone]);
+    if (!absent) return undefined;
+    let live = true;
+    Promise.resolve(dataSource.findOne('sys_comment', threadId)).then(
+      (row) => {
+        if (live && !isThreadRoot(row, discussionId)) goneRef.current();
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [absent, threadId, discussionId, dataSource]);
   return null;
+}
+
+/** `row` is a top-level comment of the discussion `discussionId`. */
+function isThreadRoot(row: unknown, discussionId: string): boolean {
+  if (!row || typeof row !== 'object') return false;
+  const { thread_id: discussion, parent_id: parent } = row as { thread_id?: unknown; parent_id?: unknown };
+  return String(discussion) === discussionId && (parent == null || parent === '');
 }
 
 export default ObjectViewCommentsPage;

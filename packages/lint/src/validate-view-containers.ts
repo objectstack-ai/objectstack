@@ -112,7 +112,7 @@ export function validateViewContainers(stack: Record<string, unknown>): ViewCont
         + 'runtime-assembled manifests (package export, environment artifacts) — it is not an '
         + 'authoring surface.',
       hint: 'Author views as defineView containers in `views:`; author a standalone view through '
-        + 'the metadata door (Studio / `PUT /api/v1/meta/view`), not in stack source.',
+        + 'the metadata door (App Studio / `PUT /api/v1/meta/view`), not in stack source.',
     });
   }
 
@@ -139,7 +139,7 @@ export function validateViewContainers(stack: Record<string, unknown>): ViewCont
         // [#22161] One remedy line; that machine-assembled manifests carry a
         // ViewItem under `viewItems:` is the explanation's.
         hint: 'Wrap it in a defineView container (defineView({ list: { type, data, columns, ... }, '
-          + 'listViews: { ... } })), or author it through the metadata door (Studio / `PUT /api/v1/meta/view`)',
+          + 'listViews: { ... } })), or author it through the metadata door (App Studio / `PUT /api/v1/meta/view`)',
       });
       continue;
     }

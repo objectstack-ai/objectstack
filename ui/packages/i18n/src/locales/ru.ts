@@ -2417,6 +2417,14 @@ const ru = {
       noChatsYet: "Чатов пока нет",
       noChatsDescription: "Начните новый диалог, и он появится здесь.",
       noMatchingChats: "Подходящих чатов нет.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "Показывать чаты из",
+        app: "Это приложение",
+        all: "Все",
+      },
+      noChatsInApp: "В этом приложении пока нет чатов",
+      noChatsInAppDescription: "Переключитесь на «Все», чтобы увидеть чаты из других приложений.",
       newConversation: "Новый диалог",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4810,6 +4818,11 @@ const ru = {
       queuedCancel: "Отмена",
       fileTooLarge: "Слишком большой файл для вложения (лимит {{limit}}): {{files}}",
       addAttachment: "Добавить вложение",
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "Не отправлено, загрузка не удалась: {{files}}",
+      notRead: "Не прочитано: {{files}}",
     },
     answer: {
       showFull: 'Показать ответ полностью',

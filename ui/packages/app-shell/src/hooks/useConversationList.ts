@@ -43,6 +43,13 @@ export interface ConversationListItem {
    * carries it; absent when the row carries none or a value that is not a record.
    */
   metadata?: Record<string, unknown>;
+  /**
+   * objectstack#35081 — the package id of the app the conversation was started
+   * in, as the list route records it (service-ai's `packageId`, written at the
+   * create from the app the console was in). Absent = no app: a conversation
+   * started outside any app, or created before the server recorded one.
+   */
+  packageId?: string;
 }
 
 export interface UseConversationListOptions {
@@ -51,6 +58,12 @@ export interface UseConversationListOptions {
   limit?: number;
   /** Bump to force a refetch (e.g. after creating/deleting a conversation). */
   refreshKey?: number | string;
+  /**
+   * objectstack#35081 — list only the conversations started in this app (the
+   * list route's `packageId` filter). Absent = every conversation, rows with
+   * no app included.
+   */
+  packageId?: string;
   /**
    * The rows the caller actually shows, picked from the sorted list page. Only
    * those rows have their missing title and preview read from each one's
@@ -83,6 +96,7 @@ interface ServerConversation {
   preview?: unknown;
   messages?: Array<{ role: string; content: unknown }>;
   metadata?: unknown;
+  packageId?: unknown;
 }
 
 function readMetadata(value: unknown): Record<string, unknown> | undefined {
@@ -165,6 +179,7 @@ function normalize(row: ServerConversation): ConversationListItem {
     updatedAt: row.updatedAt,
     preview,
     metadata: readMetadata(row.metadata),
+    ...(typeof row.packageId === 'string' && row.packageId ? { packageId: row.packageId } : {}),
   };
 }
 
@@ -200,7 +215,7 @@ export async function readConversationRow(apiBase: string, id: string): Promise<
 export function useConversationList(
   options: UseConversationListOptions,
 ): UseConversationListReturn {
-  const { userId, apiBase, limit = 50, refreshKey, selectBackfillRows } = options;
+  const { userId, apiBase, limit = 50, refreshKey, packageId, selectBackfillRows } = options;
   const selectBackfillRowsRef = useRef(selectBackfillRows);
   selectBackfillRowsRef.current = selectBackfillRows;
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
@@ -263,10 +278,9 @@ export function useConversationList(
     setError(undefined);
     (async () => {
       try {
-        const res = await authFetch(
-          `${apiBase}/conversations?limit=${encodeURIComponent(String(limit))}`,
-          { credentials: 'include' },
-        );
+        const query = new URLSearchParams({ limit: String(limit) });
+        if (packageId) query.set('packageId', packageId);
+        const res = await authFetch(`${apiBase}/conversations?${query.toString()}`, { credentials: 'include' });
         if (!res.ok) throw new Error(`GET conversations failed: ${res.status}`);
         const body = (await res.json()) as
           | ServerConversation[]
@@ -318,7 +332,7 @@ export function useConversationList(
     return () => {
       cancelled = true;
     };
-  }, [userId, apiBase, limit, internalKey, refreshKey]);
+  }, [userId, apiBase, limit, packageId, internalKey, refreshKey]);
 
   return { conversations, isLoading, error, refetch, remove, rename };
 }

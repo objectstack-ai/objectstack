@@ -1094,6 +1094,16 @@ export interface UIActionSchema {
    */
   cancelText?: SpecAction['cancelText'];
 
+  /**
+   * Notices the dialog the action opens before it runs (`ActionSchema.notices`)
+   * — its confirm dialog or its param dialog — draws above its description,
+   * each while its `visible` condition holds: a map from a snake_case notice
+   * name to `record:alert`'s `{ severity, title, body, visible }`. DERIVED from
+   * the spec; the console resolves each `title` / `body` after the translation
+   * bundle's `_actions.ACTION.notices.NAME.*` entry.
+   */
+  notices?: SpecAction['notices'];
+
   /** Permission required to execute */
   permission?: string;
   

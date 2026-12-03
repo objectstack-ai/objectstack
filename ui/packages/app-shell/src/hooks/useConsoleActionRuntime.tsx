@@ -31,6 +31,7 @@ import { toast } from 'sonner';
 import type {
   ActionContext,
   ActionDef,
+  ActionDialogNotices,
   ActionParamDef,
   ActionResult,
   ConfirmationHandler,
@@ -45,6 +46,7 @@ import { useActionModal } from './useActionModal.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../views/ActionConfirmDialog.js';
 import { ActionParamDialog, type ParamDialogState } from '../views/ActionParamDialog.js';
 import { resolveParamDialogCompanion } from '../views/actionDialogCompanion.js';
+import { localizeDialogNotices } from '../views/ActionDialogNotices.js';
 import { ActionResultDialog, type ResultDialogState } from '../views/ActionResultDialog.js';
 import { FlowRunner, type ScreenSpec } from '../views/FlowRunner.js';
 import { FlowRefusalNotice, type FlowRefusalState } from '../views/FlowRefusalNotice.js';
@@ -177,7 +179,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // `requiredPermissions` action closed on exactly the deployments this
   // doctrine exists to protect (objectui#4656).
   const { systemPermissions } = usePermissions();
-  const { fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionResultDialog, actionPreflight } = useObjectLabel();
+  const { fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionNoticeText, actionResultDialog, actionPreflight } = useObjectLabel();
   // Entitlement 403s render as a dialog, not a toast — its copy is localized
   // here rather than taken from the server (objectui#2458 / cloud#959).
   // `language` also resolves inline per-locale action-param labels below, and
@@ -274,7 +276,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   // whole function under the compiler — every other read below is a declared
   // `ActionDef` field, and the one that was not is the reason objectui#4282
   // backed the narrowing out.
-  const paramCollectionHandler = useCallback<ParamCollectionHandler>((params: ActionParamDef[], action?: ConsoleActionDispatch, interpolate?: (text: string) => string, run?: Parameters<ParamCollectionHandler>[3], interpolateRead?: Parameters<ParamCollectionHandler>[4]) => {
+  const paramCollectionHandler = useCallback<ParamCollectionHandler>((params: ActionParamDef[], action?: ConsoleActionDispatch, interpolate?: (text: string) => string, run?: Parameters<ParamCollectionHandler>[3], interpolateRead?: Parameters<ParamCollectionHandler>[4], notices?: ActionDialogNotices) => {
     return new Promise<Record<string, any> | null>((resolve) => { void (async () => {
       // ⭐ Ask the store for the object type BEFORE resolving (`6cc910b6d`).
       // `ensureType` is idempotent and answers from cache in a microtask once
@@ -358,6 +360,14 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
       // The dismiss button's label (`cancelText`), resolved the same way.
       // Absent, the dialog keeps its default "Cancel".
       const cancelText = actionCancelText(objForI18n, action?.name, pickLocalized(action?.cancelText, language) || undefined);
+      // The action's declared notices (`ActionSchema.notices`), in declared
+      // order: each `title` / `body` reads the bundle's
+      // `_actions.<name>.notices.<notice>.*` first, then the authored text.
+      const localizedNotices = localizeDialogNotices(
+        notices,
+        (notice, attr, fallback) => actionNoticeText(objForI18n, action?.name, notice, attr, fallback),
+        language,
+      );
       setParamState({
         open: true,
         params: localized,
@@ -374,6 +384,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
           : declaredDescription,
         submitText,
         cancelText,
+        ...(localizedNotices ? { notices: localizedNotices } : {}),
         interpolate,
         resolve,
         // The runner's `run`, so Confirm runs the action from inside the
@@ -394,7 +405,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         }),
       });
     })(); });
-  }, [objectName, objectDef, objects, metadata, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionPreflight, language]);
+  }, [objectName, objectDef, objects, metadata, fieldLabel, fieldOptionLabel, actionParamText, actionParamOptionLabel, actionSubmitText, actionCancelText, actionNoticeText, actionPreflight, language]);
 
   const currentUser = user
     ? { id: user.id, name: user.name, avatar: user.image, isPlatformAdmin: (user as any)?.isPlatformAdmin ?? false, systemPermissions }

@@ -78,7 +78,11 @@ import {
   type SeedSettlementSnapshot,
   type SeedSuppressionReason,
 } from '@objectstack/spec/contracts';
-import { judgeDeclaredCapabilities, missingProviderMessage } from '../utils/capability-preflight.js';
+import {
+  hostMountsCloudTierProvider,
+  judgeDeclaredCapabilities,
+  missingProviderMessage,
+} from '../utils/capability-preflight.js';
 import { composeSeedSettledMessage } from '../utils/seed-settled-message.js';
 // The deployment's product name, for `AuthPlugin` — the same resolver the email
 // capability's template context reads (`resolveEmailCapabilityArg`), so the two
@@ -5547,12 +5551,15 @@ export default class Serve extends Command {
       // before any request, in the sentence
       // `os validate` and `os verify` print for the same token, and only when
       // nothing in `plugins[]` provides it. A warning, never a refusal: the
-      // boot is unchanged.
+      // boot is unchanged. A packageless cloud token whose provider the host
+      // mounted itself (an enterprise host's `AiSeatPlugin`) is mounted, not
+      // missing: the judgement below cannot see that, so it is filtered here.
       const unmountedKnownTokens = [...declaredRequires].filter(
         (cap) =>
           !CAPABILITY_PROVIDERS[cap] &&
           !Object.prototype.hasOwnProperty.call(Serve.CAPABILITY_TO_TIER, cap) &&
-          PLATFORM_CAPABILITY_TOKENS.includes(cap),
+          PLATFORM_CAPABILITY_TOKENS.includes(cap) &&
+          !hostMountsCloudTierProvider(cap, plugins),
       );
       if (unmountedKnownTokens.length > 0) {
         const judged = await judgeDeclaredCapabilities({

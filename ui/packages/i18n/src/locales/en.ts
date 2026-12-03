@@ -3107,6 +3107,14 @@ const en = {
       noChatsYet: 'No chats yet',
       noChatsDescription: 'Start a new conversation to see it here.',
       noMatchingChats: 'No matching chats.',
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: 'Show chats from',
+        app: 'This app',
+        all: 'All',
+      },
+      noChatsInApp: 'No chats in this app yet',
+      noChatsInAppDescription: 'Switch to All to see chats from other apps.',
       newConversation: 'New conversation',
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -5553,6 +5561,11 @@ const en = {
       queuedCancel: 'Cancel',
       fileTooLarge: 'Too large to attach (limit {{limit}}): {{files}}',
       addAttachment: 'Add attachment',
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: 'Not sent, the upload failed: {{files}}',
+      notRead: 'Not read: {{files}}',
     },
     answer: {
       showFull: 'Show full answer',

@@ -407,6 +407,51 @@ async function readCommentReactionRows(
 }
 
 /**
+ * A record's whole discussion from `sys_comment` (`thread_id` is the
+ * record's `object:id` key), oldest first, as one `{ data }` answer.
+ *
+ * A deployment with a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` /
+ * `OS_DATA_MAX_PAGE_SIZE`) answers a read that names no page with its first
+ * page and `hasMore`; the discussion is every comment, including the newest
+ * and every thread that starts past that page (a surface that opens a thread
+ * by its id judges it gone from these rows). So while the answer says there
+ * is more, the next page is read, each the size the first page was
+ * (never over the deployment's maximum) and starting where the rows read so
+ * far end. With no page size the first answer is the whole discussion, read
+ * once, as before.
+ *
+ * A later page that fails (a 5xx, a network failure) or is refused fails the
+ * whole read, as the first page's would: a discussion missing comments it
+ * cannot name is not the discussion. A later page the server declines for a
+ * reason no retry changes (a `400`: the deployment's row budget stops any read
+ * that walks this deep) ends the paging, and the pages read stand: the reader
+ * sees as much of the discussion as the deployment serves anyone.
+ */
+async function readRecordComments(
+  dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
+  threadId: string,
+): Promise<{ data: unknown[] }> {
+  const query = { $filter: { thread_id: threadId }, $orderby: { created_at: 'asc' as const } };
+  const first = await dataSource.find(COMMENT_OBJECT, query);
+  const rows: unknown[] = Array.isArray(first?.data) ? [...first.data] : [];
+  if (first?.hasMore !== true || rows.length === 0) return { data: rows };
+  const pageSize = rows.length;
+  for (;;) {
+    let page: Awaited<ReturnType<typeof dataSource.find>>;
+    try {
+      page = await dataSource.find(COMMENT_OBJECT, { ...query, $top: pageSize, $skip: rows.length });
+    } catch (err) {
+      if (feedReadVerdictOf(err) === 'answered') break;
+      throw err;
+    }
+    const data: unknown[] = Array.isArray(page?.data) ? page.data : [];
+    rows.push(...data);
+    if (page?.hasMore !== true || data.length === 0) break;
+  }
+  return { data: rows };
+}
+
+/**
  * Reaction rows grouped per comment into the `{ emoji: userIds[] }` shape the
  * `sys_comment.reactions` column stores, so both stores reach the screen
  * through one aggregator. `own` keeps the row id of each of `userId`'s own
@@ -617,7 +662,7 @@ export function useRecordDiscussion({
     };
 
     const commentsRead: Promise<{ data?: any[]; reactionRows?: Array<Record<string, unknown>> | null }> =
-      served ?? dataSource.find('sys_comment', { $filter: { thread_id: threadId }, $orderby: { created_at: 'asc' } });
+      served ?? readRecordComments(dataSource, threadId);
     return commentsRead
       .then(async (res: any) => {
         recordVerdict('answered');

@@ -19,6 +19,7 @@
  * - Knowledge source — the `knowledge_source` kind the knowledge service indexes from (ADR-0161 K4)
  * - Usage           — token accounting + per-call cost
  * - MCP             — references and bindings to external MCP servers
+ * - App skill text — the cap on one app's `ask` skill text and the one measure of it (cloud ADR-0118 D5)
  * - AI face name    — the derived flat name an item is listed under (ADR-0150 D6)
  * - Dataset tools   — `list_datasets` / `query_dataset` inputs and outputs (ADR-0149 D2)
  * - Context pack    — the `ai_context` kind and the `get_record_context` tool's input and output (ADR-0160)
@@ -42,6 +43,7 @@ export * from './model-registry.zod';
 export * from './usage.zod';
 export * from './mcp.zod';
 export * from './face-name';
+export * from './package-skill-text';
 export * from './dataset-tools.zod';
 export * from './ai-context.zod';
 export * from './record-context-tools.zod';

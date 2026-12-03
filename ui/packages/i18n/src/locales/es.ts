@@ -2351,6 +2351,14 @@ const es = {
       noChatsYet: "Todavía no hay chats",
       noChatsDescription: "Inicie una conversación nueva para verla aquí.",
       noMatchingChats: "No hay chats coincidentes.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "Mostrar chats de",
+        app: "Esta app",
+        all: "Todos",
+      },
+      noChatsInApp: "Aún no hay chats en esta app",
+      noChatsInAppDescription: "Cambia a «Todos» para ver los chats de otras apps.",
       newConversation: "Nueva conversación",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4707,6 +4715,11 @@ const es = {
       queuedCancel: "Cancelar",
       fileTooLarge: "Demasiado grande para adjuntar (límite {{limit}}): {{files}}",
       addAttachment: "Adjuntar archivo",
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "No enviado, la carga falló: {{files}}",
+      notRead: "No leído: {{files}}",
     },
     answer: {
       showFull: 'Mostrar respuesta completa',

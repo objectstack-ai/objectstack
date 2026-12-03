@@ -250,9 +250,9 @@ describe('AiChatPage — image and PDF attachments ride the turn as stored file 
         providerMetadata: { objectstack: { fileId: 'file-invoice.pdf' } },
       },
     ]);
-    expect(turn.text).toContain('Fill a claim from these');
-    expect(turn.text).toContain('receipt.png, invoice.pdf');
-    expect(turn.text).not.toContain('not read');
+    // objectstack#39249 — the sent files are named to the model by the
+    // server, so the turn's text is the person's words alone.
+    expect(turn.text).toBe('Fill a claim from these');
     expect(parseSpreadsheetFile).not.toHaveBeenCalled();
   });
 

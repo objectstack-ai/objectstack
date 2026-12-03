@@ -13,10 +13,13 @@
  *   file's address as `url` (never an inline data URL) and its `sys_file` id
  *   under `providerMetadata.objectstack.fileId`, where the agent reads it.
  * - Every other attached file — over the cap, of another type, or whose upload
- *   failed — is not sent, and the turn's text names it and says why, so the
- *   user and the model both know its content was not read.
+ *   failed — is not sent. The model note names it and says why, so the model
+ *   knows its content was not read; the user's bubble shows it as a file not
+ *   sent, with why, in the console's language (objectstack#39249).
+ * - A file that WAS sent is not named in the note: the server gives the
+ *   model one line per file part, naming it and whether it was read.
  */
-import type { ChatFilePart } from '@object-ui/plugin-chatbot';
+import type { ChatFilePart, ChatLocalAttachment } from '@object-ui/plugin-chatbot';
 import type { UploadResult } from '@object-ui/types';
 import { joinAttachmentNames, resolveAttachmentNoteText, type AttachmentNoteKey } from './outboundAgentText.js';
 
@@ -107,19 +110,33 @@ export async function uploadChatAttachments(
 }
 
 /**
- * The lines the turn's text carries about its non-spreadsheet files: which
- * were sent as files, and which were not and why. Empty when there were none.
- * In the conversation's language (objectstack#34461): Chinese for a Chinese
- * conversation, English for any other.
+ * The lines the turn's model note carries about its non-spreadsheet files
+ * that were NOT sent, and why. Empty when every file was sent: the server
+ * names each file part to the model itself (cloud `chatFileReferenceLine` and
+ * the turn's read status), so the note no longer repeats them
+ * (objectstack#39249). In the conversation's language (objectstack#34461):
+ * Chinese for a Chinese conversation, English for any other.
  */
 export function chatAttachmentNotes(outcome: ChatAttachmentOutcome, conversationIsZh: boolean): string {
   const names = (files: readonly File[]) => joinAttachmentNames(conversationIsZh, files.map((f) => f.name));
   const note = (key: AttachmentNoteKey, files: readonly File[]) =>
     resolveAttachmentNoteText(conversationIsZh, key, { count: String(files.length), names: names(files) });
   const lines: string[] = [];
-  if (outcome.sent.length > 0) lines.push(note('filesSent', outcome.sent));
   if (outcome.tooLarge.length > 0) lines.push(note('filesTooLarge', outcome.tooLarge));
   if (outcome.unsupported.length > 0) lines.push(note('filesUnsupported', outcome.unsupported));
   if (outcome.failed.length > 0) lines.push(note('filesUploadFailed', outcome.failed));
   return lines.map((line) => `\n\n${line}`).join('');
+}
+
+/**
+ * The turn's non-spreadsheet files that were not sent, as the user's bubble
+ * names them (objectstack#39249): each with why, in the order attached
+ * within each reason.
+ */
+export function unsentChatAttachments(outcome: ChatAttachmentOutcome): ChatLocalAttachment[] {
+  return [
+    ...outcome.tooLarge.map((f) => ({ name: f.name, state: 'too_large' as const })),
+    ...outcome.unsupported.map((f) => ({ name: f.name, state: 'unsupported' as const })),
+    ...outcome.failed.map((f) => ({ name: f.name, state: 'upload_failed' as const })),
+  ];
 }

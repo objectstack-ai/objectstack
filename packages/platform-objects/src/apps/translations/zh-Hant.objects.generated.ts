@@ -161,6 +161,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           sent: "已向 {{ result.email }} 傳送邀請",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
+        notices: {
+          mail_not_delivered: {
+            title: "此伺服器未設定郵件",
+            body: "不會發出任何郵件，因此受邀者不會收到這份邀請的通知。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+          }
+        },
         params: {
           role: {
             helpText: "擁有者：完全控制組織，包括刪除組織。\n管理員：管理成員、邀請、團隊和組織設定。\n受託管理員：可以邀請人員，並且只能將其安排到管理員已委託的範圍內。\n成員：使用組織的應用程式，存取權限由其權限集決定。\n外部成員：來自組織外部的人員（如供應商或客戶），只能看到與其共用的內容。",
@@ -725,6 +731,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           sent: "已向 {{ result.email }} 傳送邀請",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
+        notices: {
+          mail_not_delivered: {
+            title: "此伺服器未設定郵件",
+            body: "不會發出任何郵件，因此受邀者不會收到這份邀請的通知。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+          }
+        },
         params: {
           role: {
             helpText: "擁有者：完全控制組織，包括刪除組織。\n管理員：管理成員、邀請、團隊和組織設定。\n受託管理員：可以邀請人員，並且只能將其安排到管理員已委託的範圍內。\n成員：使用組織的應用程式，存取權限由其權限集決定。\n外部成員：來自組織外部的人員（如供應商或客戶），只能看到與其共用的內容。",
@@ -830,6 +842,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "已向 {{ result.email }} 傳送邀請",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "此伺服器未設定郵件",
+            body: "不會發出任何郵件，因此受邀者不會收到這份邀請的通知。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           sent: "已向 {{ result.email }} 傳送邀請",
           link_only: "已為 {{ result.email }} 建立邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
         },
+        notices: {
+          mail_not_delivered: {
+            title: "此伺服器未設定郵件",
+            body: "不會發出任何郵件，因此受邀者不會收到這份邀請的通知。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+          }
+        },
         params: {
           role: {
             helpText: "擁有者：完全控制組織，包括刪除組織。\n管理員：管理成員、邀請、團隊和組織設定。\n受託管理員：可以邀請人員，並且只能將其安排到管理員已委託的範圍內。\n成員：使用組織的應用程式，存取權限由其權限集決定。\n外部成員：來自組織外部的人員（如供應商或客戶），只能看到與其共用的內容。",
@@ -1009,6 +1033,12 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "已向 {{ result.email }} 重新發送邀請",
           link_only: "已為 {{ result.email }} 續期邀請。此伺服器未設定郵件，因此沒有發出任何郵件。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "此伺服器未設定郵件",
+            body: "不會發出任何郵件，因此受邀者不會收到這份邀請的通知。接受邀請需要已驗證的電子郵件地址：沒有郵件時，只有透過社群或 SSO 登入且地址已被驗證的受邀者才能接受。其他人請由平台管理員為其建立帳號。"
+          }
         }
       },
       copy_invitation_link: {

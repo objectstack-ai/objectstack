@@ -2347,6 +2347,14 @@ const fr = {
       noChatsYet: "Aucune discussion pour l'instant",
       noChatsDescription: "Démarrez une nouvelle conversation pour la voir ici.",
       noMatchingChats: "Aucune discussion correspondante.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "Afficher les discussions de",
+        app: "Cette app",
+        all: "Toutes",
+      },
+      noChatsInApp: "Aucune discussion dans cette app pour l’instant",
+      noChatsInAppDescription: "Passez à « Toutes » pour voir les discussions des autres apps.",
       newConversation: "Nouvelle conversation",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4703,6 +4711,11 @@ const fr = {
       queuedCancel: "Annuler",
       fileTooLarge: "Trop volumineux pour être joint (limite {{limit}}) : {{files}}",
       addAttachment: "Ajouter une pièce jointe",
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: "Non envoyé, le téléversement a échoué : {{files}}",
+      notRead: "Non lu : {{files}}",
     },
     answer: {
       showFull: 'Afficher toute la réponse',

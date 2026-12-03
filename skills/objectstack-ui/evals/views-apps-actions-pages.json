@@ -282,6 +282,17 @@
         "must_contain_any": [["defineForm", "forms:"], ["form-public-address-taken", "FORM_ADDRESS_TAKEN", "holds its address"]],
         "must_not_contain": ["defineView(", "provider: 'object'"]
       }
+    },
+    {
+      "id": 29,
+      "prompt": "Our `quote` object has a 'Send Quote' action, `crm_send_quote`, that asks for the recipient's email in a dialog. When the quote is already past its `valid_until` date, the dialog should warn the sender before they submit, and say nothing otherwise. Add that to the action.",
+      "expected_output": "The one `defineAction` keeps its `params` (the dialog the notice is drawn in) and gains `notices`, a map keyed by a snake_case notice name: `notices: { quote_expired: { severity: 'warning', title: 'This quote has expired', body: 'Its validity date has passed. Update the date before sending.', visible: P`record.valid_until < today()` } }`. `visible` is a bare CEL predicate over the same scope as the action's own `visible` (the record, the user, `features`), never the values typed into the dialog; `title` / `body` are plain text with no `{{ }}` hole. The answer says the notice is display only: it does not stop the submit, so a rule that must hold is a hook or validation. Not a second twin action per condition, not the unconditional `description`, not `confirmText` (refused beside `params`), and not `alerts` / `warnings` (refused, naming `notices`).",
+      "files": [],
+      "assertions": {
+        "must_contain": ["notices", "params", "visible", "record.valid_until"],
+        "must_contain_any": [["severity: 'warning'", "severity: \"warning\""], ["body:", "title:"]],
+        "must_not_contain": ["alerts:", "warnings:", "confirmText:", "dismissible", "visibleWhen"]
+      }
     }
   ]
 }

@@ -161,6 +161,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitation sent to {{ result.email }}",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "Mail is not configured on this server",
+            body: "No email will go out, so the invitee will not be told about this invitation. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+          }
+        },
         params: {
           role: {
             helpText: "Owner: full control of the organization, including deleting it.\nAdmin: manages members, invitations, teams and organization settings.\nDelegated Admin: invites people and places them only where an administrator has delegated that.\nMember: works in the organization's apps with the access their permission sets give.\nExternal: someone from outside the organization, such as a supplier or customer, who sees only what is shared with them.",
@@ -725,6 +731,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitation sent to {{ result.email }}",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "Mail is not configured on this server",
+            body: "No email will go out, so the invitee will not be told about this invitation. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+          }
+        },
         params: {
           role: {
             helpText: "Owner: full control of the organization, including deleting it.\nAdmin: manages members, invitations, teams and organization settings.\nDelegated Admin: invites people and places them only where an administrator has delegated that.\nMember: works in the organization's apps with the access their permission sets give.\nExternal: someone from outside the organization, such as a supplier or customer, who sees only what is shared with them.",
@@ -830,6 +842,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Invitation sent to {{ result.email }}",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "Mail is not configured on this server",
+            body: "No email will go out, so the invitee will not be told about this invitation. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitation sent to {{ result.email }}",
           link_only: "Invitation created for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "Mail is not configured on this server",
+            body: "No email will go out, so the invitee will not be told about this invitation. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+          }
+        },
         params: {
           role: {
             helpText: "Owner: full control of the organization, including deleting it.\nAdmin: manages members, invitations, teams and organization settings.\nDelegated Admin: invites people and places them only where an administrator has delegated that.\nMember: works in the organization's apps with the access their permission sets give.\nExternal: someone from outside the organization, such as a supplier or customer, who sees only what is shared with them.",
@@ -1009,6 +1033,12 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Invitation resent to {{ result.email }}",
           link_only: "Invitation renewed for {{ result.email }}. Mail is not configured on this server, so no email went out. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "Mail is not configured on this server",
+            body: "No email will go out, so the invitee will not be told about this invitation. Accepting needs a verified email address: without mail, only an invitee whose social or SSO sign-in verifies the address can accept. For anyone else, a platform administrator creates the account."
+          }
         }
       },
       copy_invitation_link: {

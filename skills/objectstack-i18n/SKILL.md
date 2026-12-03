@@ -80,7 +80,8 @@ objects.{object}: label, pluralLabel, description
     bulkActions.{bulkActionDefs_name}
   _actions.{action}: label, description, confirmText, submitText, cancelText,
     successMessage, disabledReason, params.{param}(.options.{value}),
-    outcomeMessages.{outcome}, resultDialog.{title,description,acknowledge},
+    outcomeMessages.{outcome}, notices.{notice}.{title,body},
+    resultDialog.{title,description,acknowledge},
     resultDialog.fields.{path}, resultDialog.columns.{path}.{column_path},
     preflight.fields.{path}, preflight.columns.{path}.{column_path},
     refusals.{CODE}.message, refusals.{CODE}.reasons.{reason}.message, texts.{key}.message
@@ -115,7 +116,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
-  `preflight` holds `fields` and `columns` only, no `title`.
+  `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child field's `relatedListTitle`, else its plural label.
 - A report block is keyed by its `name`; a `books` group by its stable `key`, never its

@@ -220,7 +220,7 @@ describe('[#22161] one-line fixes — view-container-shape', () => {
     });
     expect(f!.hint).toBe(
       'Wrap it in a defineView container (defineView({ list: { type, data, columns, ... }, listViews: { ... } })), ' +
-        'or author it through the metadata door (Studio / `PUT /api/v1/meta/view`)',
+        'or author it through the metadata door (App Studio / `PUT /api/v1/meta/view`)',
     );
   });
 });

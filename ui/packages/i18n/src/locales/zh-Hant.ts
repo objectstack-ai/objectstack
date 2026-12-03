@@ -2633,6 +2633,14 @@ const zhHant = {
       noChatsYet: '暫無對話',
       noChatsDescription: '開始新的對話後會顯示在這裡。',
       noMatchingChats: '沒有匹配的對話。',
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: '顯示哪些對話',
+        app: '當前應用',
+        all: '全部',
+      },
+      noChatsInApp: '當前應用還沒有對話',
+      noChatsInAppDescription: '切換到「全部」可檢視其他應用的對話。',
       newConversation: '新對話',
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
@@ -4867,6 +4875,11 @@ const zhHant = {
       queuedCancel: '取消',
       fileTooLarge: '檔案過大，無法新增（上限 {{limit}}）：{{files}}',
       addAttachment: '新增附件',
+    },
+    // objectstack#39249 — under the user's own bubble: a file the turn did not send or read.
+    attachment: {
+      uploadFailed: '上傳失敗，未傳送：{{files}}',
+      notRead: '未讀取：{{files}}',
     },
     answer: {
       showFull: '展開全文',

@@ -29,6 +29,7 @@ import { isAiStudioEnabled } from '../runtime-config.js';
 import type { ChatSurfaceContext } from './chatSurfaceContext.js';
 import { surfaceRecord, useConversationFocus } from './chatFocus.js';
 import {
+  ambientAppPackage,
   sameDockTarget,
   type ChatDockConversationActions,
   type ChatDockPresentation,
@@ -68,6 +69,12 @@ export interface ChatDockConversationProps {
   target?: ChatDockTarget;
   /** Replaces the target in place: a picked history row or a minted fresh thread. */
   onTargetChange?: (target: ChatDockTarget | undefined) => void;
+  /**
+   * objectstack#35081 — opens a history row started in another app: the host
+   * moves the console to the app `packageId` names, then shows `target` there.
+   * Absent → every row opens in place through {@link onTargetChange}.
+   */
+  onOpenInApp?: (packageId: string, target: ChatDockTarget) => void;
   /** Rail (history behind a button), full window (history beside the chat), or phone sheet. */
   presentation?: ChatDockPresentation;
   /** Rail and sheet only: the history list shown over the chat. */
@@ -106,11 +113,12 @@ export interface ChatDockConversationProps {
   /**
    * objectstack#38454 — what a fresh target shows before its first question,
    * in place of the pane: the host's own start (the page's entry copy and
-   * question box). `ask` sends the question as the thread's first message.
-   * The pane then keeps the chat's built-in empty state for an empty thread.
-   * Absent → the pane with the shared empty conversation.
+   * question box). `ask` sends the question as the thread's first message,
+   * with the files attached to it (objectstack#39239), as the composer's
+   * first send does. The pane then keeps the chat's built-in empty state for
+   * an empty thread. Absent → the pane with the shared empty conversation.
    */
-  renderEmptyState?: (ask: (text: string) => void) => React.ReactNode;
+  renderEmptyState?: (ask: (text: string, files?: File[]) => void) => React.ReactNode;
   /**
    * objectstack#38454 — the target conversation as the host has already read
    * it, which the thread hydrates from instead of reading it again
@@ -159,6 +167,7 @@ export function ChatDockConversation({
   surfaceArtifactLabel,
   target,
   onTargetChange,
+  onOpenInApp,
   presentation = 'rail',
   historyOpen = false,
   onHistoryOpenChange,
@@ -224,6 +233,10 @@ export function ChatDockConversation({
     ? `${apiBase}/agents/${encodeURIComponent(activeAgent)}/chat`
     : undefined;
   const product = chatProductOfAgent(activeAgent);
+  // objectstack#35081 — the app in view (an authorable one; none at Home or in
+  // a built-in app): a new conversation is recorded as started in it, and the
+  // history lists its conversations by default.
+  const ambientApp = ambientAppPackage(appPackageId);
   const scope = activeAgent ? (hostScope?.key ?? chatConversationScope({ product })) : undefined;
   const requestedConversationId = legacyConversationId ? undefined : target?.conversationId;
   const forceNew = Boolean(target?.fresh) && !requestedConversationId;
@@ -245,6 +258,7 @@ export function ChatDockConversation({
     activeRecord,
     forceNew,
     createMetadata: hostScope?.createMetadata,
+    createPackageId: ambientApp,
   });
   // #2450 — hand the pane only a scope-matched conversation. Switching agents
   // changes the scope while the dock stays mounted; until the hook
@@ -314,10 +328,11 @@ export function ChatDockConversation({
   const [asked, setAsked] = React.useState<{ origin: string | undefined } | null>(null);
   if (asked !== null && asked.origin !== focusOrigin) setAsked(null);
   const askFirst = React.useCallback(
-    (text: string) => {
+    (text: string, files?: File[]) => {
       const content = text.trim();
-      if (!content) return;
-      pendingFirstMessageRef.current = { content };
+      const attached = files && files.length > 0 ? files : undefined;
+      if (!content && !attached) return;
+      pendingFirstMessageRef.current = attached ? { content, files: attached } : { content };
       setAsked({ origin: focusOrigin });
     },
     [focusOrigin],
@@ -350,16 +365,23 @@ export function ChatDockConversation({
     onTargetChange?.({ agent: activeAgentRoute, fresh: true });
     onHistoryOpenChange?.(false);
   }, [onTargetChange, activeAgentRoute, onHistoryOpenChange]);
+  // objectstack#35081 — a row started in another app moves the console to
+  // that app first (the host's `onOpenInApp`), and the thread opens there; a
+  // row with no app, or started in the app in view, opens in place.
   const openConversation = React.useCallback(
-    (conversation: { id: string; agentId?: string }) => {
+    (conversation: { id: string; agentId?: string; packageId?: string }) => {
       const next: ChatDockTarget = {
         agent: conversation.agentId ? agentRouteName(conversation.agentId) : activeAgentRoute,
         conversationId: conversation.id,
       };
-      if (!sameDockTarget(next, target)) onTargetChange?.(next);
+      if (conversation.packageId && conversation.packageId !== appPackageId && onOpenInApp) {
+        onOpenInApp(conversation.packageId, next);
+      } else if (!sameDockTarget(next, target)) {
+        onTargetChange?.(next);
+      }
       onHistoryOpenChange?.(false);
     },
-    [activeAgentRoute, target, onTargetChange, onHistoryOpenChange],
+    [activeAgentRoute, appPackageId, target, onTargetChange, onOpenInApp, onHistoryOpenChange],
   );
 
   // History freshness: a sent turn moves its row up, and the server titles a
@@ -441,6 +463,10 @@ export function ChatDockConversation({
       onSelectConversation={openConversation}
       onNewConversation={startNewConversation}
       rowFilter={historyRowFilter}
+      // objectstack#35081 — the app in view's own conversations first, with an
+      // 「All」 switch. A host that lists its own rows (the ai:chat page's
+      // filter) keeps exactly those, with no switch.
+      appPackageId={historyRowFilter ? undefined : ambientApp}
       className={presentation === 'full' ? 'w-72 shrink-0 border-r' : 'border-r-0'}
     />
   );

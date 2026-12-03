@@ -161,6 +161,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitation envoyée à {{ result.email }}",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "L’envoi d’e-mails n’est pas configuré sur ce serveur",
+            body: "Aucun e-mail ne sera envoyé : l’invité ne sera donc pas informé de cette invitation. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+          }
+        },
         params: {
           role: {
             helpText: "Propriétaire : contrôle total de l’organisation, y compris sa suppression.\nAdministrateur : gère les membres, les invitations, les équipes et les paramètres de l’organisation.\nAdministrateur délégué : invite des personnes et les place uniquement là où un administrateur le lui a délégué.\nMembre : travaille dans les applications de l’organisation avec l’accès que lui donnent ses ensembles d’autorisations.\nExterne : une personne extérieure à l’organisation, comme un fournisseur ou un client, qui ne voit que ce qui est partagé avec elle.",
@@ -725,6 +731,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitation envoyée à {{ result.email }}",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "L’envoi d’e-mails n’est pas configuré sur ce serveur",
+            body: "Aucun e-mail ne sera envoyé : l’invité ne sera donc pas informé de cette invitation. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+          }
+        },
         params: {
           role: {
             helpText: "Propriétaire : contrôle total de l’organisation, y compris sa suppression.\nAdministrateur : gère les membres, les invitations, les équipes et les paramètres de l’organisation.\nAdministrateur délégué : invite des personnes et les place uniquement là où un administrateur le lui a délégué.\nMembre : travaille dans les applications de l’organisation avec l’accès que lui donnent ses ensembles d’autorisations.\nExterne : une personne extérieure à l’organisation, comme un fournisseur ou un client, qui ne voit que ce qui est partagé avec elle.",
@@ -830,6 +842,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Invitation envoyée à {{ result.email }}",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "L’envoi d’e-mails n’est pas configuré sur ce serveur",
+            body: "Aucun e-mail ne sera envoyé : l’invité ne sera donc pas informé de cette invitation. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+          }
         },
         params: {
           role: {
@@ -983,6 +1001,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           sent: "Invitation envoyée à {{ result.email }}",
           link_only: "Invitation créée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
         },
+        notices: {
+          mail_not_delivered: {
+            title: "L’envoi d’e-mails n’est pas configuré sur ce serveur",
+            body: "Aucun e-mail ne sera envoyé : l’invité ne sera donc pas informé de cette invitation. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+          }
+        },
         params: {
           role: {
             helpText: "Propriétaire : contrôle total de l’organisation, y compris sa suppression.\nAdministrateur : gère les membres, les invitations, les équipes et les paramètres de l’organisation.\nAdministrateur délégué : invite des personnes et les place uniquement là où un administrateur le lui a délégué.\nMembre : travaille dans les applications de l’organisation avec l’accès que lui donnent ses ensembles d’autorisations.\nExterne : une personne extérieure à l’organisation, comme un fournisseur ou un client, qui ne voit que ce qui est partagé avec elle.",
@@ -1009,6 +1033,12 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         outcomeMessages: {
           sent: "Invitation renvoyée à {{ result.email }}",
           link_only: "Invitation renouvelée pour {{ result.email }}. L’envoi d’e-mails n’est pas configuré sur ce serveur, aucun e-mail n’a donc été envoyé. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+        },
+        notices: {
+          mail_not_delivered: {
+            title: "L’envoi d’e-mails n’est pas configuré sur ce serveur",
+            body: "Aucun e-mail ne sera envoyé : l’invité ne sera donc pas informé de cette invitation. L’acceptation exige une adresse e-mail vérifiée : sans e-mail, seul un invité dont la connexion sociale ou SSO vérifie l’adresse peut accepter. Pour toute autre personne, un administrateur de la plateforme crée le compte."
+          }
         }
       },
       copy_invitation_link: {

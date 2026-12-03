@@ -246,6 +246,17 @@ export { Chatbot, TypingIndicator }
 export { useObjectChat } from './useObjectChat';
 export type { UseObjectChatOptions, UseObjectChatReturn } from './useObjectChat';
 export type { ChatFilePart, ChatFileJsonValue } from './useObjectChat';
+// objectstack#39249 — what a user turn carries besides the person's words.
+export {
+  MODEL_NOTE_PROVIDER_METADATA,
+  LOCAL_ATTACHMENTS_PART_TYPE,
+} from './chat/userTurn';
+export type {
+  ChatTurnExtras,
+  ChatLocalAttachment,
+  ChatLocalAttachmentState,
+  ChatMessageAttachment,
+} from './chat/userTurn';
 /**
  * What `useObjectChat` emits from `messages` and `onSend` — neither the
  * `@object-ui/types` AUTHORING contract (which the hook used to declare while
@@ -301,6 +312,16 @@ export * from './renderer';
 // Shared composition layer over the vendored AI Elements (used by both
 // Studio's sidebar panel and Console's floating chatbot).
 export { ChatbotEnhanced } from './ChatbotEnhanced';
+// objectstack#39239 — what the composer attaches and how it names a refused
+// file, for a host that draws its own question box from `AIElements.PromptInput`.
+export {
+  AttachmentRefusedNotice,
+  CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+  CHAT_COMPOSER_MAX_FILE_SIZE,
+  promptMessageFiles,
+  useAttachmentRefusalNotice,
+} from './chat/composerAttachments';
+export type { ComposerAttachmentRefusal } from './chat/composerAttachments';
 // ADR-0038 L3 — the publish-health parse every publish-drafts host shares.
 export { publishHealthFromResponse } from './publishHealth';
 export type { PublishHealth } from './publishHealth';
