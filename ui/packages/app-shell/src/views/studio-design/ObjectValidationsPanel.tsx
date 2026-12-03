@@ -101,6 +101,7 @@ import {
 import { ConditionBuilder, RECORD_CONDITION_SUBJECTS } from '../metadata-admin/inspectors/ConditionBuilder.js';
 import { expressionSource, writeExpressionSource } from '../metadata-admin/inspectors/expression-envelope.js';
 import { readFields, toFieldNameOrEmpty } from '../metadata-admin/previews/object-fields-io.js';
+import { romanizeHan, useWhenRomanizerLands } from '../metadata-admin/romanizeHan.js';
 import { t, tFormat, useMetadataLocale } from '../metadata-admin/i18n.js';
 import type { ExpressionInput } from '@objectstack/spec/shared';
 import { ScriptValidationSchema, type ScriptValidationParsed } from '@objectstack/spec/data';
@@ -355,11 +356,15 @@ const DERIVED_RULE_NAME_MAX = 48;
 
 /**
  * A rule name read off its message (`Hours over 40` → `hours_over_40`), made
- * unique against `taken`; `null` when the message yields no machine name (a
- * message in a non-Latin script), so the minted name stays.
+ * unique against `taken`; `null` when the message yields no machine name, so
+ * the minted name stays. A Chinese message derives through its pinyin
+ * (`工时超过四十` → `gongshi_chaoguo_sishi`), as every other Studio door that
+ * names an item from its words does (`romanizeHan`); only a script with no
+ * romanisation, or a Chinese message typed before the dictionary landed,
+ * keeps the minted name here.
  */
 function ruleNameFromMessage(message: string, taken: ReadonlySet<string>): string | null {
-  const base = toFieldNameOrEmpty(message).slice(0, DERIVED_RULE_NAME_MAX).replace(/_+$/, '');
+  const base = toFieldNameOrEmpty(romanizeHan(message)).slice(0, DERIVED_RULE_NAME_MAX).replace(/_+$/, '');
   if (!base) return null;
   let name = base;
   for (let i = 2; taken.has(name); i++) name = `${base}_${i}`;
@@ -1174,6 +1179,17 @@ export function ObjectValidationsPanel({
   const selType = (typeof sel?.type === 'string' ? sel.type : 'script') as RuleType;
   const selUnsaved = sel !== null && isUnsaved(sel.name);
   const selMissing = selUnsaved && sel ? missingPart(sel) : null;
+
+  // The pinyin dictionary is a lazy chunk: a Chinese message typed before it
+  // landed left the minted name in place. When it lands, a name this panel
+  // still owns takes the one its message derives — once, as the object,
+  // report and dataset designers do; a name the author typed never moves.
+  useWhenRomanizerLands(() => {
+    if (disabled || !sel?.name || !sel.message || !derivedNames.current.has(sel.name)) return;
+    const taken = new Set(listed.map((r) => r.name ?? '').filter((n) => n !== sel.name));
+    const next = ruleNameFromMessage(sel.message, taken);
+    if (next && next !== sel.name) patchMessage(sel.name, sel.message);
+  }, sel?.message ?? '');
 
   // Switching a rule's type REPLACES it with a fresh valid skeleton (so stale
   // type-specific keys — a state_machine's `transitions`, a format's `regex` —
