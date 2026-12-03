@@ -23,6 +23,16 @@ import {
   isBlankPredicateText,
   resolveFieldRuleState,
 } from '../../index';
+// Internal to this package (kept off its entry), so read from the modules.
+import {
+  SUBJECT_CAPABILITIES,
+  SUBJECT_PERMISSIONS,
+  bindSubjectCapabilities,
+  bindSubjectPermissions,
+  subjectCapabilitiesOf,
+  subjectPermissionsOf,
+} from '../subjectPermissions';
+import { UNEVALUABLE_PREDICATE_REASON, isUnevaluablePredicate } from '../unevaluablePredicate';
 
 describe('fieldReadOnlyByHand (#36806)', () => {
   it('the static half: readonly or uiReadonly', () => {
@@ -175,6 +185,16 @@ describe('the console reads the one verdict in @objectstack/formula (5395 A)', (
     // The evaluator the verdict runs through, and the blank rule it applies.
     expect(evalFieldPredicate).toBe(formula.evalFieldPredicate);
     expect(isBlankPredicateText).toBe(formula.isBlankPredicateText);
+    expect(isUnevaluablePredicate).toBe(formula.isUnevaluablePredicate);
+    expect(UNEVALUABLE_PREDICATE_REASON).toBe(formula.UNEVALUABLE_PREDICATE_REASON);
+    // The subject binding the evaluator reads `current_user.can()` and
+    // `hasCapability()` from: one binding, so the keys cannot fork either.
+    expect(bindSubjectPermissions).toBe(formula.bindSubjectPermissions);
+    expect(subjectPermissionsOf).toBe(formula.subjectPermissionsOf);
+    expect(bindSubjectCapabilities).toBe(formula.bindSubjectCapabilities);
+    expect(subjectCapabilitiesOf).toBe(formula.subjectCapabilitiesOf);
+    expect(SUBJECT_PERMISSIONS).toBe(formula.SUBJECT_PERMISSIONS);
+    expect(SUBJECT_CAPABILITIES).toBe(formula.SUBJECT_CAPABILITIES);
   });
 
   it("the form's lock half and the hand-lock verdict reach one answer over the same inputs", () => {
