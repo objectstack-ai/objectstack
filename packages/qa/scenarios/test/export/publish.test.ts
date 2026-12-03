@@ -192,7 +192,7 @@ describe('gallery-publish — the version skip', () => {
     const code = await main(['--gallery', gallery(), '--id-prefix', 'ai.objectos.gallery'], { ...f.deps, io: o.io });
     expect(code).toBe(0);
     expect(o.out[0]).toBe(`skipped: ${APP.id} as ai.objectos.gallery.asset-lifecycle@${VERSION} — the control plane already holds version ${VERSION} of ai.objectos.gallery.asset-lifecycle (it answered 409 to the version publish)`);
-    expect(o.out.at(-1)).toBe('gallery-publish: 0 published, 1 skipped, 0 failed');
+    expect(o.out[o.out.length - 1]).toBe('gallery-publish: 0 published, 1 skipped, 0 failed');
   });
 
   it('a 409 for another version, or another 409, is a failure, never a skip', async () => {
@@ -300,7 +300,7 @@ describe('gallery-publish --dry-run', () => {
       `    OS_CLOUD_API_KEY=[redacted] OS_CLOUD_URL=https://cloud.objectos.ai npx objectstack package publish --manifest-id ai.objectos.gallery.asset-lifecycle --version ${VERSION} --visibility marketplace --submit --readme-file ${join(w, 'asset_lifecycle.listing.md')} --license Apache-2.0 --icon-url https://cdn.example.org/asset_lifecycle.png --description '${APP.summary.en}' --homepage-url https://github.com/objectstack-ai/gallery/tree/main/apps/asset_lifecycle --note 'Built and verified on ObjectStack ${VERSION}: scenario run ${APP.run} on ${APP.runDate}.'`,
     );
     expect(o.out).toContain(`would skip: order_to_cash as ai.objectos.gallery.order-to-cash@${VERSION} — the marketplace catalog already serves version ${VERSION} of ai.objectos.gallery.order-to-cash`);
-    expect(o.out.at(-1)).toBe('gallery-publish --dry-run: 1 to publish, 1 to skip; nothing was built or published');
+    expect(o.out[o.out.length - 1]).toBe('gallery-publish --dry-run: 1 to publish, 1 to skip; nothing was built or published');
     expect(existsSync(join(w, 'asset_lifecycle'))).toBe(false);
   });
 });
