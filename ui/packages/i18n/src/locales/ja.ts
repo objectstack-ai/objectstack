@@ -2288,6 +2288,14 @@ const ja = {
       noChatsYet: "チャットはまだありません",
       noChatsDescription: "新しい会話を開始するとここに表示されます。",
       noMatchingChats: "一致するチャットはありません。",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "表示するチャット",
+        app: "このアプリ",
+        all: "すべて",
+      },
+      noChatsInApp: "このアプリにはまだチャットがありません",
+      noChatsInAppDescription: "「すべて」に切り替えると、他のアプリのチャットも表示されます。",
       newConversation: "新しい会話",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {

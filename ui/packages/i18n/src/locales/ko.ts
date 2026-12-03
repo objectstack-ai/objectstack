@@ -2286,6 +2286,14 @@ const ko = {
       noChatsYet: "아직 채팅이 없습니다",
       noChatsDescription: "새 대화를 시작하면 여기에 표시됩니다.",
       noMatchingChats: "일치하는 채팅이 없습니다.",
+      // objectstack#35081 — the drawer history: this app's chats by default, or all of them.
+      historyScope: {
+        label: "표시할 채팅",
+        app: "이 앱",
+        all: "전체",
+      },
+      noChatsInApp: "이 앱에는 아직 채팅이 없습니다",
+      noChatsInAppDescription: "다른 앱의 채팅을 보려면 '전체'로 전환하세요.",
       newConversation: "새 대화",
       // ui ADR-0057 Amendment A4 — the app's AI inquiry page: its static scope badge.
       askPage: {
