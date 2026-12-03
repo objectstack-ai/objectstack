@@ -34,8 +34,15 @@
  * is not an admin, is `record-page.dogfood.test.ts`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES, RecordPageResponseSchema } from '@objectstack/spec/api';
+import {
+    DATA_DEFAULT_PAGE_SIZE_ENV,
+    DATA_QUERY_ROW_BUDGET_ENV,
+    assertQueryReadRows,
+    planQueryReadWindow,
+    resolveQueryReadLimits,
+} from '@objectstack/types';
 import { RestServer } from './rest-server.js';
 // The server reaches `@objectstack/objectql` only through a dynamic import inside a
 // handler; paid here at module scope so the first load lands during collection,
@@ -468,16 +475,24 @@ describe('[#28470] the record\'s streams and the related rows\' names ride in th
         });
         expect(data.related[0]).toEqual({ object: 'note', field: 'account', total: 7, records: [{ id: 'note-1', owner: { id: 'user-1', name: 'Una' } }] });
 
-        // The discussion: the whole thread (no page size), oldest first; then
-        // the reactions of exactly those comments, oldest first.
+        // The discussion: the whole thread (no page size), oldest first (ties
+        // by id); then the reactions of exactly those comments, oldest first.
         expect(reads).toContainEqual({
             object: 'sys_comment',
-            query: { object: 'sys_comment', where: { thread_id: 'account:a1' }, orderBy: [{ field: 'created_at', order: 'asc' }] },
+            query: {
+                object: 'sys_comment',
+                where: { thread_id: 'account:a1' },
+                orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }],
+            },
             context: CTX,
         });
         expect(reads).toContainEqual({
             object: 'sys_comment_reaction',
-            query: { object: 'sys_comment_reaction', where: { comment_id: { $in: ['c1', 'c2'] } }, orderBy: [{ field: 'created_at', order: 'asc' }] },
+            query: {
+                object: 'sys_comment_reaction',
+                where: { comment_id: { $in: ['c1', 'c2'] } },
+                orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }],
+            },
             context: CTX,
         });
         expect(data.discussion).toEqual({
@@ -599,6 +614,140 @@ describe('[#28470] the record\'s streams and the related rows\' names ride in th
         }
         expect(getData).not.toHaveBeenCalled();
         expect(findData).not.toHaveBeenCalled();
+    });
+});
+
+describe('[#39271] the discussion is the whole thread on a deployment with a data page size', () => {
+    afterEach(() => { vi.unstubAllEnvs(); });
+
+    /**
+     * The data door's list read over `tables`, windowed as `findData` windows
+     * it: the deployment's limits (`planQueryReadWindow`, from the env), a
+     * read with no `limit` given the default page, `hasMore` and `total` from
+     * the count, and a read past the row budget refused with the door's own
+     * error. Rows are filtered by the two predicates the discussion reads use,
+     * and ordered by the read's `orderBy`.
+     */
+    const pagingDoor = (tables: Record<string, Array<Record<string, any>>>) => async (req: any) => {
+        const query = req.query ?? {};
+        const read = {
+            surface: 'list' as const,
+            object: req.object,
+            limit: typeof query.limit === 'number' ? query.limit : undefined,
+            offset: typeof query.offset === 'number' ? query.offset : undefined,
+        };
+        const plan = planQueryReadWindow(read, resolveQueryReadLimits());
+        const where = query.where ?? {};
+        // Field equality and `$in` only: the discussion reads use no other,
+        // and a combinator or operator this double does not implement is
+        // refused, never answered as a field.
+        const matches = (row: Record<string, any>) => Object.entries(where).every(([key, cond]: [string, any]) => {
+            if (key.startsWith('$')) throw new Error(`pagingDoor: the combinator '${key}' is not implemented`);
+            if (cond && typeof cond === 'object') {
+                if (!Array.isArray(cond.$in) || Object.keys(cond).length !== 1) {
+                    throw new Error(`pagingDoor: the operator of '${key}' is not implemented`);
+                }
+                return cond.$in.includes(row[key]);
+            }
+            return row[key] === cond;
+        });
+        const all = (tables[req.object] ?? [])
+            .filter(matches)
+            .sort((a, b) => {
+                for (const { field, order } of query.orderBy ?? []) {
+                    const diff = String(a[field]).localeCompare(String(b[field]));
+                    if (diff !== 0) return order === 'desc' ? -diff : diff;
+                }
+                return 0;
+            });
+        const offset = read.offset ?? 0;
+        const rows = plan.limit === undefined ? all.slice(offset) : all.slice(offset, offset + plan.limit);
+        assertQueryReadRows(read, plan, rows.length);
+        return { object: req.object, records: rows, total: all.length, hasMore: offset + rows.length < all.length };
+    };
+
+    // Seven comments, two sharing a timestamp (their order is their id), and
+    // eight reactions: past the page of 3 on both reads.
+    const COMMENTS = [
+        { id: 'c1', thread_id: 'account:a1', created_at: '2026-01-01T00:00:01Z' },
+        { id: 'c3', thread_id: 'account:a1', created_at: '2026-01-01T00:00:02Z' },
+        { id: 'c2', thread_id: 'account:a1', created_at: '2026-01-01T00:00:02Z' },
+        { id: 'c4', thread_id: 'account:a1', created_at: '2026-01-01T00:00:03Z' },
+        { id: 'c5', thread_id: 'account:a1', created_at: '2026-01-01T00:00:04Z', parent_id: 'c1' },
+        { id: 'c6', thread_id: 'account:a1', created_at: '2026-01-01T00:00:05Z' },
+        { id: 'c7', thread_id: 'account:a1', created_at: '2026-01-01T00:00:06Z' },
+        { id: 'other', thread_id: 'account:a2', created_at: '2026-01-01T00:00:00Z' },
+    ];
+    const REACTIONS = Array.from({ length: 8 }, (_, i) => ({
+        id: `x${i + 1}`,
+        comment_id: `c${(i % 7) + 1}`,
+        emoji: '👍',
+        user_id: 'u1',
+        created_at: `2026-01-01T00:01:0${i}Z`,
+    }));
+    const tables = { sys_comment: COMMENTS, sys_comment_reaction: REACTIONS };
+    const threadIds = ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'];
+
+    it('with a page smaller than the thread, the payload carries every comment and every reaction, in order', async () => {
+        vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, '3');
+        const { call, findData } = boot({ findData: pagingDoor(tables) });
+        const answer = await call({ discussion: true });
+        expect(answer.status).toBe(200);
+        const data = RecordPageResponseSchema.parse(answer.body.data);
+        expect(data.discussion).toEqual({
+            comments: COMMENTS.filter((row) => row.thread_id === 'account:a1')
+                .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)),
+            reactions: { records: REACTIONS },
+        });
+        expect((data.discussion as any).comments.map((row: any) => row.id)).toEqual(threadIds);
+        // The first read names no page (the deployment's default answers it);
+        // each later one is the next page of that size where the rows end.
+        const windows = findData.mock.calls.map(([req]) => [req.object, req.query.limit, req.query.offset]);
+        expect(windows).toEqual([
+            ['sys_comment', undefined, undefined],
+            ['sys_comment', 3, 3],
+            ['sys_comment', 3, 6],
+            ['sys_comment_reaction', undefined, undefined],
+            ['sys_comment_reaction', 3, 3],
+            ['sys_comment_reaction', 3, 6],
+        ]);
+        expect(findData.mock.calls.at(-1)?.[0].query.where).toEqual({ comment_id: { $in: threadIds } });
+    });
+
+    it('a thread that fits the row budget is read whole, its last page cut to end at the budget', async () => {
+        vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, '3');
+        vi.stubEnv(DATA_QUERY_ROW_BUDGET_ENV, '8');
+        const { call, findData } = boot({ findData: pagingDoor(tables) });
+        const data = RecordPageResponseSchema.parse((await call({ discussion: true })).body.data);
+        expect((data.discussion as any).comments.map((row: any) => row.id)).toEqual(threadIds);
+        expect((data.discussion as any).reactions).toEqual({ records: REACTIONS });
+        const reactionWindows = findData.mock.calls
+            .filter(([req]) => req.object === 'sys_comment_reaction')
+            .map(([req]) => [req.query.limit, req.query.offset]);
+        expect(reactionWindows).toEqual([[undefined, undefined], [3, 3], [2, 6]]);
+    });
+
+    it('a thread past the row budget is the door\'s refusal, never the rows read so far', async () => {
+        vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, '3');
+        vi.stubEnv(DATA_QUERY_ROW_BUDGET_ENV, '6');
+        const { call } = boot({ findData: pagingDoor(tables) });
+        const answer = await call({ discussion: true });
+        expect(answer.status).toBe(200);
+        const data = RecordPageResponseSchema.parse(answer.body.data);
+        expect(data.discussion).toEqual({
+            error: { code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400, message: expect.any(String) },
+        });
+    });
+
+    it('reactions past the row budget refuse the reactions alone; the whole thread is answered', async () => {
+        vi.stubEnv(DATA_DEFAULT_PAGE_SIZE_ENV, '3');
+        vi.stubEnv(DATA_QUERY_ROW_BUDGET_ENV, '7');
+        const { call } = boot({ findData: pagingDoor(tables) });
+        const data = RecordPageResponseSchema.parse((await call({ discussion: true })).body.data);
+        expect((data.discussion as any).comments.map((row: any) => row.id)).toEqual(threadIds);
+        expect((data.discussion as any).reactions).toEqual({
+            error: { code: 'QUERY_ROW_BUDGET_EXCEEDED', status: 400, message: expect.any(String) },
+        });
     });
 });
 

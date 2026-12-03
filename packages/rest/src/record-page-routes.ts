@@ -49,7 +49,7 @@ import {
 } from '@objectstack/spec/api';
 import { isMultiValueField, parseFilterAST, referenceTargetOf } from '@objectstack/spec/data';
 import { measureServerTiming } from '@objectstack/observability';
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, sendError, sendOk } from '@objectstack/types';
+import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, resolveQueryReadLimits, sendError, sendOk } from '@objectstack/types';
 import { recordNotFoundError } from '@objectstack/core';
 import { refuseUnknownQueryParams } from './query-allowlist.js';
 import { recordLockPayload } from './approvals-routes.js';
@@ -73,6 +73,12 @@ const COMMENT_OBJECT = 'sys_comment';
 const COMMENT_REACTION_OBJECT = 'sys_comment_reaction';
 const ACTIVITY_OBJECT = 'sys_activity';
 const ATTACHMENT_OBJECT = 'sys_attachment';
+/**
+ * [#39271] The order the discussion's reads page in: `created_at`, then `id`,
+ * so rows that share a timestamp keep one order across pages and a page
+ * boundary between them neither repeats nor skips a row.
+ */
+const DISCUSSION_ORDER = [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }] as const;
 /** [#28737] The record's field changes the timeline counts: the ledger's own object. */
 const AUDIT_LOG_OBJECT = 'sys_audit_log';
 /** [#28737] The ledger's write actions — the entries the 动态 stream draws as field changes. */
@@ -301,7 +307,7 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                 const readStream = async (
                     name: string,
                     read: Record<string, unknown>,
-                ): Promise<{ records: any[]; total: number } | { error: PartRefusal }> => {
+                ): Promise<{ records: any[]; total: number; hasMore: boolean } | { error: PartRefusal }> => {
                     const item = streamItems.get(name);
                     const denial = item ? apiAccessDenialFromEnable(item.enable, name, 'list') : null;
                     if (denial) {
@@ -316,30 +322,65 @@ export function registerRecordPageEndpoints(this: RecordPageRouteHost, basePath:
                         } satisfies ServerScopedDataRequest<FindDataRequest>);
                         const records = Array.isArray(found?.records) ? found.records : [];
                         const total = typeof found?.total === 'number' ? found.total : records.length;
-                        return { records, total };
+                        return { records, total, hasMore: found?.hasMore === true };
                     } catch (error) {
                         return { error: refusalOf(error, name) };
                     }
                 };
 
-                // The thread, as the record feed reads it (no page size), then
-                // its comments' reactions; the reactions' refusal leaves the
+                // [#39271] Every row of one stream read, as the spec's stream
+                // table spells the discussion: no page size. A deployment with
+                // a data page size (`OS_DATA_DEFAULT_PAGE_SIZE` /
+                // `OS_DATA_MAX_PAGE_SIZE`) answers a read that names no page
+                // with its first page and `hasMore`, so while an answer says
+                // there is more the next page is read, the size the first page
+                // was and starting where the rows read so far end. With no page
+                // size the first answer is the whole set, read once. The data
+                // door's `hasMore` is its count against the window, so the
+                // paging ends when the rows are read, whatever the thread's
+                // length. A deployment's row budget (`OS_DATA_QUERY_ROW_BUDGET`)
+                // bounds how deep one read may walk: the last page is cut to end
+                // at the budget, and a thread with rows past it is the door's
+                // own refusal of the read that would walk there
+                // (`QUERY_ROW_BUDGET_EXCEEDED`), carried as the part's answer,
+                // never the rows read so far passed off as the thread.
+                const readWholeStream = async (
+                    name: string,
+                    where: Record<string, unknown>,
+                ): Promise<{ records: any[] } | { error: PartRefusal }> => {
+                    const first = await readStream(name, { where, orderBy: DISCUSSION_ORDER });
+                    if ('error' in first) return first;
+                    const records = [...first.records];
+                    if (!first.hasMore || records.length === 0) return { records };
+                    const pageSize = records.length;
+                    const { rowBudget } = resolveQueryReadLimits();
+                    for (;;) {
+                        const room = rowBudget === undefined ? pageSize : Math.min(pageSize, rowBudget - records.length);
+                        const page = await readStream(name, {
+                            where,
+                            orderBy: DISCUSSION_ORDER,
+                            limit: room > 0 ? room : pageSize,
+                            offset: records.length,
+                        });
+                        if ('error' in page) return page;
+                        records.push(...page.records);
+                        if (!page.hasMore || page.records.length === 0) return { records };
+                    }
+                };
+
+                // The whole thread, as the record feed reads it (no page size),
+                // then its comments' reactions, each read whole
+                // (`readWholeStream`); the reactions' refusal leaves the
                 // comments answered.
                 const answerDiscussion = async () => {
-                    const comments = await readStream(COMMENT_OBJECT, {
-                        where: { thread_id: `${object}:${id}` },
-                        orderBy: [{ field: 'created_at', order: 'asc' }],
-                    });
+                    const comments = await readWholeStream(COMMENT_OBJECT, { thread_id: `${object}:${id}` });
                     if ('error' in comments) return { error: comments.error };
                     const ids = comments.records
                         .map((row: any) => row?.id)
                         .filter((value: unknown) => typeof value === 'string' || typeof value === 'number')
                         .map(String);
                     if (ids.length === 0) return { comments: comments.records, reactions: { records: [] } };
-                    const reactions = await readStream(COMMENT_REACTION_OBJECT, {
-                        where: { comment_id: { $in: ids } },
-                        orderBy: [{ field: 'created_at', order: 'asc' }],
-                    });
+                    const reactions = await readWholeStream(COMMENT_REACTION_OBJECT, { comment_id: { $in: ids } });
                     return {
                         comments: comments.records,
                         reactions: 'error' in reactions ? { error: reactions.error } : { records: reactions.records },
