@@ -20,6 +20,8 @@
  * `examples/app-showcase/src/system/books/index.ts` (`showcase_manual`).
  */
 
+// Pays the lint root's first load at collection, never inside a clocked case.
+import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
 import { BookSchema } from '@objectstack/spec/system';
 import { assertEngineFindOnePredicate, type EngineFindOneQueryInput } from '@objectstack/metadata-core';
