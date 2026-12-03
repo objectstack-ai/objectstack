@@ -46,7 +46,7 @@ async function saveOver(stored: Record<string, unknown>, labels: Record<string, 
       publishPin: { ifMatch: 'v1' },
       writesMenu: false,
       translation: { name: TRANSLATION, locale: 'zh-CN', labels },
-    } as Parameters<typeof writeAppMenu>[0],
+    },
     TEXTS,
     doors,
   );

@@ -407,8 +407,9 @@ export function menuTranslationName(appName: string, locale: string): string {
  * Write the menu labels `write` as the translation of the app `appName` in
  * `target` (objectstack#36504), and publish it: the item as stored, its other
  * keys kept, with `apps.APP.navigation.ID.label` set (or dropped, for
- * `null`, keeping the node's `keywords` when it has any) for each label. Translations of app navigation are read by entry
- * id at those keys (`translateApp`), the pair's own first on a customized
+ * `null`, keeping the node's `keywords` when it has any) for each label.
+ * Translations of app navigation are read by entry id at those keys
+ * (`translateApp`), the pair's own first on a customized
  * installed app (ADR-0146 D2), so the reader's language reads the new name
  * and every other language keeps its own.
  *
