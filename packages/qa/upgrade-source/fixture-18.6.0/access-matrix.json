@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "permissionSet": "crm18_auditor",
+      "object": "crm18_account",
+      "create": false,
+      "read": true,
+      "edit": false,
+      "delete": false,
+      "viewAllRecords": true,
+      "modifyAllRecords": false,
+      "sharingModel": "private"
+    },
+    {
+      "permissionSet": "crm18_auditor",
+      "object": "crm18_contact",
+      "create": false,
+      "read": true,
+      "edit": true,
+      "delete": true,
+      "viewAllRecords": true,
+      "modifyAllRecords": true,
+      "sharingModel": "private"
+    },
+    {
+      "permissionSet": "crm18_member",
+      "object": "crm18_account",
+      "create": false,
+      "read": true,
+      "edit": false,
+      "delete": false,
+      "viewAllRecords": false,
+      "modifyAllRecords": false,
+      "readScope": "org",
+      "sharingModel": "private"
+    },
+    {
+      "permissionSet": "crm18_member",
+      "object": "crm18_contact",
+      "create": true,
+      "read": true,
+      "edit": true,
+      "delete": false,
+      "viewAllRecords": false,
+      "modifyAllRecords": false,
+      "readScope": "own",
+      "sharingModel": "private"
+    }
+  ]
+}
