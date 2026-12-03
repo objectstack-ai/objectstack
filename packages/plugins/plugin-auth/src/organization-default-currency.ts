@@ -38,8 +38,8 @@
  *   platform value.
  * - **The write** is the settings service's own `set`, one `tenant` row for
  *   the organization. That is the row `PUT /api/settings/localization` writes,
- *   so Setup → Company Settings → Language & Region shows the value and
- *   changes it. It is made only while the key still resolves from the
+ *   so the localization page (Setup → Company Settings → Language & Region)
+ *   shows the value and changes it. It is made only while the key still resolves from the
  *   default (`source: 'default'`). A
  *   value on any rung (this organization's own, a `global` row, an env
  *   override) is an administrator's choice and is left as it is.
@@ -177,7 +177,7 @@ export async function seedCreatedOrganizationCurrency(
     if (outcome.kind === 'written') {
       logger.info(
         `[auth] organization ${organizationId} takes ${outcome.currency} as its default currency, from ` +
-          `${creator!.from} (${creator!.locale}); Setup → Company Settings → Language & Region changes it`,
+          `${creator!.from} (${creator!.locale}); it is changed under Setup → Company Settings → Language & Region`,
       );
     } else if (outcome.kind === 'kept') {
       logger.debug(

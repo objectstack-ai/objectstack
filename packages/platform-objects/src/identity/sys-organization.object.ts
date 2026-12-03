@@ -469,9 +469,9 @@ export const SysOrganization = ObjectSchema.create({
     // column's, and this column does not read or write that setting.
     //
     // [#25347] So the help says which one wins, in the reader's terms: this
-    // column changes no date calculation today, and the Default timezone on
-    // Setup → Company Settings → Language & Region is the one in effect (its
-    // help says the same from the other side). The old help said date
+    // column changes no date calculation today, and the Default timezone
+    // (Setup → Company Settings → Language & Region) is the one in effect
+    // (its help says the same from the other side). The old help said date
     // boundaries ARE computed in this zone, a claim no reader backed
     // (AGENTS.md Prime Directive #10).
     //

@@ -53,7 +53,7 @@ describe('RemediationOverlay — an enrollment refusal reads in the user’s lan
     refusal = refused('Two-factor enable failed (404)', { status: 404 });
     submitPassword('zh', '确认您的密码');
     expect(
-      await screen.findByText('此部署未开启双重验证，暂时无法绑定身份验证器。请联系管理员在“设置 → 认证”中开启后再试。'),
+      await screen.findByText('此部署未开启双重验证，暂时无法绑定身份验证器。请联系管理员在“系统设置 → 登录与安全 → 登录方式”中开启后再试。'),
     ).toBeTruthy();
     expect(screen.queryByText('Two-factor enable failed (404)')).toBeNull();
     expect(enrollTotp).toHaveBeenCalledTimes(1);
@@ -64,7 +64,7 @@ describe('RemediationOverlay — an enrollment refusal reads in the user’s lan
     submitPassword('en', 'Confirm your password');
     expect(
       await screen.findByText(
-        'Two-factor authentication is turned off on this deployment, so an authenticator app cannot be set up yet. Ask an administrator to turn it on in Setup → Authentication, then try again.',
+        'Two-factor authentication is turned off on this deployment, so an authenticator app cannot be set up yet. Ask an administrator to turn it on in Setup → Login & Security → Sign-in Methods, then try again.',
       ),
     ).toBeTruthy();
   });

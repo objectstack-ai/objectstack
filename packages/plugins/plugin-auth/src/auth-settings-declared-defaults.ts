@@ -1,9 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * What the Setup → Login & Security → Sign-in Methods switches read while
- * nothing is stored: the value the running config takes for the key, not the
- * manifest's console default.
+ * What the switches of the auth settings page
+ * (Setup → Login & Security → Sign-in Methods) read while nothing is
+ * stored: the value the running config takes for the key, not the manifest's
+ * console default.
  *
  * The settings pass applies only stored or `OS_*` values, and with nothing
  * stored the running config keeps the deployment's own declaration (plugin

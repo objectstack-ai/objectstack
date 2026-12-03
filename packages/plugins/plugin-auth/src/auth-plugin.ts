@@ -3232,7 +3232,8 @@ export class AuthPlugin implements Plugin {
     let pass: Promise<void> = Promise.resolve();
     const runPass = (): Promise<void> => (pass = applySettings());
 
-    // Setup → Login & Security → Sign-in Methods states what runs when a switch says otherwise:
+    // The auth settings page (Setup → Login & Security → Sign-in Methods)
+    // states what runs when a switch says otherwise:
     // email and password stored on that a cloud-managed runtime does not
     // apply, or any other disagreement; sign-up stored on where the
     // deployment forces it off; and, while nothing is saved for the
@@ -5875,8 +5876,9 @@ export class AuthPlugin implements Plugin {
 
     // ────────────────────────────────────────────────────────────────────
     // Revoke ONE session, named by its `sys_session.id` — the door behind the
-    // `sys_session` Revoke Session row action (Setup → Sessions, Account →
-    // Active Sessions). The server resolves the session from the id, so the
+    // `sys_session` Revoke Session row action (in Setup at
+    // Setup → Login & Security → Active Sessions, and Account → Active
+    // Sessions). The server resolves the session from the id, so the
     // session token never travels to or from the console. The owner lane
     // re-dispatches to better-auth's own `/revoke-session`; another user's
     // session is revocable by a platform administrator only (ADR-0068 D2
