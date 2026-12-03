@@ -1783,6 +1783,12 @@ export const UNTYPED_RECEIVERS = [
   },
   {
     file: 'packages/services/service-automation/src/engine-enablement-facet.ts',
+    receiver: 'this.subflowBranchDeclinedFlows',
+    engine: false,
+    what: 'the automation engine\'s own in-memory `Map<string, string>` field `subflowBranchDeclinedFlows` (`AutomationEngine[\'subflowBranchDeclinedFlows\']`, read through the facet host) -- `delete(key)` drops an entry from it',
+  },
+  {
+    file: 'packages/services/service-automation/src/engine-enablement-facet.ts',
     receiver: 'this.subflowRetryDeclinedFlows',
     engine: false,
     what: 'the automation engine\'s own in-memory `Map<string, string>` field `subflowRetryDeclinedFlows` (`AutomationEngine[\'subflowRetryDeclinedFlows\']`, read through the facet host) -- `delete(key)` drops an entry from it',

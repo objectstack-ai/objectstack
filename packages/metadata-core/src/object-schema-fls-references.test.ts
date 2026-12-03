@@ -10,7 +10,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { FieldSchema, InlineGridColumnSchema, ObjectSchema } from '@objectstack/spec/data';
-import { ColumnPrefixSchema, ColumnSummaryConfigSchema, ListColumnSchema } from '@objectstack/spec/ui';
+import { ActionSchema, ColumnPrefixSchema, ColumnSummaryConfigSchema, ListColumnSchema } from '@objectstack/spec/ui';
 import {
     applyObjectSchemaMask,
     relateObjectSchemaMaskPosture,
@@ -25,6 +25,7 @@ import {
     LIST_COLUMN_POSITIONS,
     LOOKUP_AUTOFILL_PAIR_POSITIONS,
     OBJECT_REFERENCE_POSITIONS,
+    ACTION_NOTICE_POSITIONS,
     mentionsDenied,
 } from './object-schema-fls-references.js';
 import {
@@ -255,6 +256,29 @@ describe('[ADR-0106 D1] references to a denied field — object level', () => {
             ],
         });
         expect(served.actions.map((a: any) => a.name)).toEqual(['retitle']);
+    });
+
+    // [#39182] A notice is display only: its sentence never costs the caller the
+    // action; only its condition is a read, as every other predicate on it is.
+    it('keeps an action whose notice SAYS a denied field\'s name, and drops one whose notice condition READS it', () => {
+        const host = { type: 'api', target: '/x', params: [{ name: 'note', type: 'text' }] };
+        const served = mask({
+            name: 'thing',
+            fields: fieldsWith(),
+            actions: [
+                { ...host, name: 'prose_body', notices: { heads_up: { severity: 'warning', body: 'The secret_score is not sent.' } } },
+                { ...host, name: 'locale_body', notices: { heads_up: { title: 'Heads up', body: { en: 'secret_score stays.', 'zh-CN': 'secret_score 保留。' } } } },
+                { ...host, name: 'named_like_it', notices: { secret_score: { body: 'Named like the field.' } } },
+                { ...host, name: 'reads_it', notices: { heads_up: { body: 'High.', visible: 'record.secret_score > 10' } } },
+                { ...host, name: 'reads_envelope', notices: { heads_up: { body: 'High.', visible: { dialect: 'cel', source: 'record.secret_score > 10' } } } },
+                { ...host, name: 'reads_other', notices: { heads_up: { body: 'secret_score aside.', visible: 'record.title != ""' } } },
+                { ...host, name: 'unknown_key', notices: { heads_up: { body: 'x', futureFacet: 'secret_score' } } },
+                { ...host, name: 'top_level_body', type: 'script', body: { language: 'js', source: 'return record.secret_score;' } },
+            ],
+        });
+        expect(served.actions.map((a: any) => a.name)).toEqual(['prose_body', 'locale_body', 'named_like_it', 'reads_other']);
+        // Served as written: the mask removes an action, never part of a notice.
+        expect(served.actions[0].notices).toEqual({ heads_up: { severity: 'warning', body: 'The secret_score is not sent.' } });
     });
 
     it('drops a list view KEYED by the denied field\'s name; the others stay', () => {
@@ -872,6 +896,26 @@ describe('[ADR-0106 D1] every position is classified — closed against the live
             expect(Object.keys(table).filter((key) => !keys.includes(key))).toEqual([]);
         });
     }
+
+    // [#39182] An action notice's keys: a new one must be classified before it ships.
+    it('classifies every action notice key, and nothing it no longer declares', () => {
+        // Through the wrappers in the way (`lazy`, `pipe`, `optional`) to the
+        // action's shape, then to the notice map's value schema.
+        const peel = (schema: unknown, done: (node: any) => boolean): any => {
+            let node: any = schema;
+            for (let i = 0; i < 12 && !done(node); i++) {
+                const def = node?._def ?? node?.def;
+                node = def?.getter?.() ?? def?.innerType ?? def?.in ?? def?.schema;
+            }
+            if (!done(node)) throw new Error('the pin could not reach the notice schema');
+            return node;
+        };
+        const action = peel(ActionSchema, (n) => n?.shape && 'notices' in n.shape);
+        const record = peel(action.shape.notices, (n) => (n?._def ?? n?.def)?.type === 'record');
+        const keys = declaredKeys((record._def ?? record.def).valueType);
+        expect(keys.filter((key) => !(key in ACTION_NOTICE_POSITIONS)), 'classify each new action notice key').toEqual([]);
+        expect(Object.keys(ACTION_NOTICE_POSITIONS).filter((key) => !keys.includes(key))).toEqual([]);
+    });
 
     it('classifies nothing the spec no longer declares', () => {
         const objectKeys = new Set(declaredKeys(ObjectSchema));

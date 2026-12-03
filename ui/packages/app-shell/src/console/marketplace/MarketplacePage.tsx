@@ -25,6 +25,13 @@ import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from '@object-ui/components';
 import {
   Package, Search, Store, AlertCircle, CheckCircle2, Settings, Loader2, ChevronDown, Copy, Check,
@@ -67,6 +74,15 @@ import { MarketplaceFacetFilters } from './MarketplaceFacetFilters.js';
 import { CardLanguagesLine } from './MarketplaceLanguages.js';
 import { indexInstalls, updateTarget, type InstallIndex } from './installState.js';
 import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
+import { InstallConfirmFindings } from './InstallConfirmFindings.js';
+import {
+  confirmationsWith,
+  installConfirmActionKey,
+  installConfirmRefusalOf,
+  installConfirmUnreadableKey,
+  type InstallConfirmations,
+  type InstallConfirmRefusal,
+} from './installConfirmations.js';
 import {
   EMPTY_FACET_SELECTION,
   NO_SERVED_FACETS,
@@ -422,6 +438,18 @@ function MarketplacePageBody() {
     protocolNote?: string;
   } | null>(null);
   const [orgDeploy, setOrgDeploy] = useState<OrgDeployState | null>(null);
+  // objectstack#39183 — an org card install the door stopped for a
+  // confirmation: the package, the refusal's findings and what confirms them
+  // (`pending`), the confirmations the stopped request already carried
+  // (`sent`), and who refused (`door`: this runtime's install-local door, or
+  // the control plane through the tenant-runtime door). The confirm drawn from
+  // it sends the install again with `sent` and `pending`'s confirmation.
+  const [orgConfirm, setOrgConfirm] = useState<{
+    pkg: OrgPackageSummary;
+    pending: InstallConfirmRefusal;
+    sent: InstallConfirmations;
+    door: 'runtime' | 'controlPlane';
+  } | null>(null);
   // What this environment holds, from BOTH install listings: the one state the
   // catalog card and the org card draw (`installState.ts`). A package the
   // control plane lists as uninstalled (a soft disable that keeps the row) is
@@ -593,12 +621,18 @@ function MarketplacePageBody() {
   //     (no env→cloud service key) and is the wrong semantics anyway.
   //   - cloud-managed environments: desired state lives in the control
   //     plane — /cloud-connection/install resolves the env by hostname.
-  const doOrgInstall = async (pkg: OrgPackageSummary) => {
+  //
+  // objectstack#39183 — `confirmations` answers the door's earlier refusals
+  // (`installConfirmations.ts`): every family on install-local; on the hosted
+  // route only the schema upgrade token, the one key the tenant-runtime door
+  // forwards (objectstack#39149).
+  const doOrgInstall = async (pkg: OrgPackageSummary, confirmations: InstallConfirmations = {}) => {
     setOrgInstalling(pkg.id);
     setOrgMsg(null);
+    const local = getRuntimeConfig().features.installLocal;
     try {
-      if (getRuntimeConfig().features.installLocal) {
-        const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: 'latest' });
+      if (local) {
+        const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: 'latest', ...confirmations });
         // objectstack#30326 — installed, its platform protocol range unchecked.
         const protocolNote = protocolCheckSkippedText(result);
         // objectui#12098 — `hotLoaded: false` is the runtime's lenient path
@@ -620,7 +654,12 @@ function MarketplacePageBody() {
         // without a manual browser refresh.
         if (result.hotLoaded) emitMetadataRefresh();
       } else {
-        const installResp = await installPackage({ packageId: pkg.id, environmentId: '', seedSampleData: true });
+        const installResp = await installPackage({
+          packageId: pkg.id,
+          environmentId: '',
+          seedSampleData: true,
+          ...(confirmations.confirmSchemaUpgrade ? { confirmSchemaUpgrade: confirmations.confirmSchemaUpgrade } : {}),
+        });
         // objectui#12097 — this answer lands while the runtime still serves the
         // PRE-install kernel, so nothing is refreshed here: the wait refreshes
         // once the package's app is served. Not awaited, and not cancelled on
@@ -631,6 +670,23 @@ function MarketplacePageBody() {
         await load();
       }
     } catch (e: any) {
+      // objectstack#39183 — the door stopped the install for a confirmation
+      // this card can send: its findings are drawn in the confirm, whose
+      // button installs again with them confirmed. A refusal listing none is
+      // said in the console's words. The hosted route forwards the schema
+      // upgrade token alone, so the other families keep the door's message.
+      const stopped = installConfirmRefusalOf(e);
+      if (stopped && (local || stopped.family === 'schemaUpgrade')) {
+        if (stopped.refusal) {
+          setOrgConfirm({ pkg, pending: stopped.refusal, sent: confirmations, door: local ? 'runtime' : 'controlPlane' });
+        } else {
+          setOrgMsg({
+            ok: false,
+            text: t(local ? installConfirmUnreadableKey(stopped.family) : 'marketplace.install.schemaUpgrade.refusedUnreadable'),
+          });
+        }
+        return;
+      }
       // ADR-0141 D2 — a `DEPENDENCY_MISSING` refusal reads one line per unmet
       // dependency, from its own facts; anything else keeps its message.
       setOrgMsg({ ok: false, text: dependencyMissingText(e) ?? e?.message ?? String(e) });
@@ -1089,6 +1145,33 @@ function MarketplacePageBody() {
         )}
         </>
       )}
+      {/* objectstack#39183 — the confirm an org card install opens when the
+          door stops it for a confirmation: the findings, and a button that
+          installs again with them confirmed. Cancelling installs nothing. */}
+      <AlertDialog open={orgConfirm !== null} onOpenChange={(open) => { if (!open) setOrgConfirm(null); }}>
+        <AlertDialogContent data-testid="org-install-confirm-dialog" aria-describedby={undefined}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t('marketplace.org.confirmTitle', { name: orgConfirm?.pkg.display_name ?? '' })}
+            </AlertDialogTitle>
+          </AlertDialogHeader>
+          {orgConfirm && <InstallConfirmFindings refusal={orgConfirm.pending} door={orgConfirm.door} />}
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="org-install-confirm"
+              onClick={() => {
+                if (!orgConfirm) return;
+                const { pkg, sent, pending } = orgConfirm;
+                setOrgConfirm(null);
+                void doOrgInstall(pkg, confirmationsWith(sent, pending));
+              }}
+            >
+              {orgConfirm ? t(installConfirmActionKey(orgConfirm.pending.family)) : null}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
     </div>
   );

@@ -4260,7 +4260,7 @@ const ObjectSchemaBase = strictObject(
     history:
       'Until this shape was closed these were dropped silently on the PARSE path — '
       + '`ObjectSchema.create()` has rejected them, but `defineStack({ objects })`, '
-      + '`/api/v1/meta/types/object` and the Studio form all go through `parse()`, which did not.',
+      + '`/api/v1/meta/types/object` and the App Studio form all go through `parse()`, which did not.',
   },
   {
   /**
@@ -6889,7 +6889,7 @@ function objectExtensionPlaceDescription(): string {
     'whose item it is. A ' +
     'group key another package\'s extension already adds is not refused: the merge adds it once and names the ' +
     'second. Applied ' +
-    'once, by the registry merge, so the record page, the forms and Studio show one arrangement; uninstalling ' +
+    'once, by the registry merge, so the record page, the forms and App Studio show one arrangement; uninstalling ' +
     'the package removes its items and leaves the extended object\'s own order as it was. Example: ' +
     '`place: [{ field: \'tax_id\', group: \'basic\', after: \'industry\' }, { list: \'contract\', after: ' +
     '\'opportunity\', columns: [\'name\', \'amount\'] }]`.'

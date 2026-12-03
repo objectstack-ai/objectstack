@@ -188,6 +188,21 @@ const es = {
         refusedUnreadableLocal: "Este runtime pide confirmar cambios en campos que ya contienen datos, pero su respuesta no los enumera, así que esta instalación no se puede confirmar desde la consola.",
         undescribed: "Un cambio que el plano de control no describió.",
       },
+      // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+      uniqueScope: {
+        heading: "Algunos valores deben ser únicos en toda la instalación",
+        intro: "Estas reglas de unicidad se aplican a todas las organizaciones de esta instalación, no dentro de cada una. Confírmelas solo si deben aplicarse a toda la plataforma; de lo contrario, cambie el paquete para que cada una sea única por organización.",
+        refused: "Este entorno de ejecución pide confirmar las reglas de unicidad indicadas abajo antes de esta instalación. Revíselas y vuelva a confirmar.",
+        refusedUnreadable: "Este entorno de ejecución pide confirmar reglas de unicidad que se aplican a toda la instalación, pero su respuesta no las enumera, así que esta instalación no se puede confirmar desde la consola.",
+        confirm: "Confirmar reglas e instalar",
+      },
+      accessUpgrade: {
+        heading: "Esta actualización cambia lo que cubren las decisiones de acceso tomadas aquí",
+        intro: "Revise cada hallazgo a continuación. Al confirmar se instala la actualización con estos cambios tal como se indican.",
+        refused: "Este entorno de ejecución pide confirmar los hallazgos de acceso indicados abajo antes de esta actualización. Revíselos y vuelva a confirmar.",
+        refusedUnreadable: "Este entorno de ejecución pide confirmar cambios en lo que cubren las decisiones de acceso tomadas aquí, pero su respuesta no los enumera, así que esta actualización no se puede confirmar desde la consola.",
+        confirm: "Confirmar hallazgos y actualizar",
+      },
       targetNamespace: {
         label: "Espacio de nombres de destino",
         placeholder: "p. ej., crm_copy",
@@ -232,6 +247,7 @@ const es = {
       installed: "{{name}} instalado",
       installedBadge: "Instalado",
       installing: "Instalando…",
+      confirmTitle: "Confirmar la instalación de {{name}}",
     },
     // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
     // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec

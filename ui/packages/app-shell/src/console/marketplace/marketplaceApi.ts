@@ -1147,24 +1147,34 @@ export async function listOrgPackages(): Promise<OrgPackagesResult> {
  * `409 SCHEMA_UPGRADE_CONFIRMATION_REQUIRED` refusal (`schemaUpgradeRefusalOf`),
  * sent only when set: it confirms exactly the findings that refusal listed
  * (objectstack#39149). Absent, the request is the one every install sent.
+ * `confirmAccessUpgrade` (the access refusal's finding-set token) and
+ * `confirmGlobalUniques` (the unique-scope refusal's finding ids) answer the
+ * door's two other confirmations the same way, each sent only when set
+ * (`installConfirmations.ts`, objectstack#39183).
  */
 export function installLocal(input: {
   packageId: string;
   versionId?: string;
   installMode?: undefined;
   confirmSchemaUpgrade?: string;
+  confirmAccessUpgrade?: string;
+  confirmGlobalUniques?: string[];
 }): Promise<LocalManagedInstallResult>;
 export function installLocal(input: {
   packageId: string;
   versionId?: string;
   installMode?: LocalInstallMode;
   confirmSchemaUpgrade?: string;
+  confirmAccessUpgrade?: string;
+  confirmGlobalUniques?: string[];
 }): Promise<LocalInstallResult>;
 export async function installLocal(input: {
   packageId: string;
   versionId?: string;
   installMode?: LocalInstallMode;
   confirmSchemaUpgrade?: string;
+  confirmAccessUpgrade?: string;
+  confirmGlobalUniques?: string[];
 }): Promise<LocalInstallResult> {
   // objectstack#29119 — an install changes this environment's package list.
   const res = await serverFetch(`${API_BASE}/install-local`, {
@@ -1176,6 +1186,8 @@ export async function installLocal(input: {
       ...(input.versionId ? { versionId: input.versionId } : {}),
       ...(input.installMode ? { installMode: input.installMode } : {}),
       ...(input.confirmSchemaUpgrade ? { confirmSchemaUpgrade: input.confirmSchemaUpgrade } : {}),
+      ...(input.confirmAccessUpgrade ? { confirmAccessUpgrade: input.confirmAccessUpgrade } : {}),
+      ...(input.confirmGlobalUniques && input.confirmGlobalUniques.length > 0 ? { confirmGlobalUniques: input.confirmGlobalUniques } : {}),
     }),
   }).finally(forgetPackageListReads);
   let payload: any = null;
@@ -1187,7 +1199,7 @@ export async function installLocal(input: {
     (err as any).status = res.status;
     // The refusal's facts ride along for a page that draws them — the
     // `DEPENDENCY_MISSING` entries (ADR-0141 D2, `dependencyMissing.ts`), and
-    // a schema upgrade refusal's findings and token (`schemaUpgradePlan.ts`).
+    // a confirmation refusal's findings and token (`installConfirmations.ts`).
     if (payload?.error?.details !== undefined) (err as any).details = payload.error.details;
     throw err;
   }

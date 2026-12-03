@@ -315,7 +315,7 @@ export type StudioPluginContributionsParsed = z.infer<typeof StudioPluginContrib
 
 const STUDIO_ACTIVATION_EVENTS_RETIRED =
   '`studioPluginManifest.activationEvents` was removed in @objectstack/spec 17.0.0 '
-  + '(ADR-0049) — no Studio host ever read it: every plugin loads and activates '
+  + '(ADR-0049) — no App Studio host ever read it: every plugin loads and activates '
   + 'immediately on registration, so the declared lazy-activation window never existed. '
   + 'Delete the key; `activate()` still runs at registration time. Lazy activation, if '
   + 'built, returns via the enforce route of ADR-0049 with a vocabulary its executor '
@@ -358,15 +358,15 @@ export const StudioPluginManifestSchema = lazySchema(() => strictObject({
     // one: an author declares an entry point, gets a plugin that loads and
     // contributes nothing, and it looks exactly like a broken `activate()`.
     main:
-      'there is no entry-point key — a Studio plugin declares its contributions here and registers '
+      'there is no entry-point key — an App Studio plugin declares its contributions here and registers '
       + 'the runtime components imperatively in its `activate()` call. Nothing is loaded from a path.',
     engines: 'there is no engine-compatibility field; a plugin carries `version` and nothing gates it',
     categories: 'there is no category taxonomy — UI grouping comes from `contributes.sidebarGroups`',
-    keywords: 'there is no keyword index for Studio plugins',
+    keywords: 'there is no keyword index for App Studio plugins',
     repository: 'manifest metadata is limited to `id` / `name` / `version` / `description` / `author`',
     icon: 'the manifest carries no icon — icons are Lucide names on the CONTRIBUTION (`contributes.metadataIcons`, or an action / panel / command `icon`)',
     dependencies:
-      'Studio plugins declare no dependency graph — every plugin loads and activates '
+      'App Studio plugins declare no dependency graph — every plugin loads and activates '
       + 'immediately on registration, and contributions are independent of each other',
   },
 }, {

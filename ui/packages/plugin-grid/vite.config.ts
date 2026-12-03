@@ -59,7 +59,11 @@ export default defineConfig({
     lib: {
       entry: resolve(__dirname, 'src/index.tsx'),
       name: 'ObjectUIPluginGrid',
-      fileName: 'index',
+      // The UMD build only. The ESM build (`dist/index.js`, `dist/core.js`)
+      // is `vite.es.config.ts`, a second pass: a lib build with more than one
+      // entry cannot emit UMD.
+      formats: ['umd'],
+      fileName: () => 'index.umd.cjs',
     },
     rollupOptions: {
       external: (id) => !/^[./]/.test(id) && !id.startsWith(__dirname),

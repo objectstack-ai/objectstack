@@ -194,7 +194,7 @@ Column footer summary configuration
 | :--- | :--- | :--- | :--- |
 | **name** | `string` | ✅ | The form's name, `OBJECT.KEY` (ADR-0159 D3): the name it is served under, the target of an action of `type: 'form'`, and the key a declared override names. The part before the last segment is the form's `object`. |
 | **object** | `string` | ✅ | The object the form submits into — its one binding (ADR-0159 D2). It must name an object the package can reference. |
-| **label** | `string \| Record<string, string>` | optional | The form's name in lists (Setup, Studio). When absent a surface shows `title`, then the name. |
+| **label** | `string \| Record<string, string>` | optional | The form's name in lists (Setup, App Studio). When absent a surface shows `title`, then the name. |
 | **type** | `Enum<'simple' \| 'tabbed' \| 'wizard'>` | optional (default: `"simple"`) | Form layout: 'simple' (stacked sections, the default), 'tabbed' (one tab per section) or 'wizard' (one gated step per section). Where the form opens is the caller's choice, not the form's |
 | **layout** | `Enum<'vertical' \| 'horizontal'>` | optional | Field layout direction — 'vertical' (the renderer default) or 'horizontal'. Multi-column is not a layout value: set `columns` |
 | **columns** | `integer` | optional | Number of columns for the form body |
@@ -300,7 +300,7 @@ Column footer summary configuration
 | :--- | :--- | :--- | :--- |
 | **lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | ✅ | Lock policy — none \| no-overlay \| no-delete \| full. |
 | **reason** | `string` | ✅ | User-visible reason shown when the lock blocks an action. |
-| **docsUrl** | `string` | optional | Optional URL the Studio banner links to for more context. |
+| **docsUrl** | `string` | optional | Optional URL the App Studio banner links to for more context. |
 
 ### Nested Shape: `Form.overrides`
 
@@ -2208,7 +2208,7 @@ Tab configuration for multi-tab view interface
 | :--- | :--- | :--- | :--- |
 | **lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | ✅ | Lock policy — none \| no-overlay \| no-delete \| full. |
 | **reason** | `string` | ✅ | User-visible reason shown when the lock blocks an action. |
-| **docsUrl** | `string` | optional | Optional URL the Studio banner links to for more context. |
+| **docsUrl** | `string` | optional | Optional URL the App Studio banner links to for more context. |
 
 
 ---
@@ -2477,7 +2477,7 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | ✅ | Lock policy — none \| no-overlay \| no-delete \| full. |
 | **reason** | `string` | ✅ | User-visible reason shown when the lock blocks an action. |
-| **docsUrl** | `string` | optional | Optional URL the Studio banner links to for more context. |
+| **docsUrl** | `string` | optional | Optional URL the App Studio banner links to for more context. |
 
 ### Nested Shape: `ViewItem.overrides`
 
@@ -2595,7 +2595,7 @@ This schema accepts one of the following structures:
 | :--- | :--- | :--- | :--- |
 | **lock** | `Enum<'none' \| 'no-overlay' \| 'no-delete' \| 'full'>` | ✅ | Lock policy — none \| no-overlay \| no-delete \| full. |
 | **reason** | `string` | ✅ | User-visible reason shown when the lock blocks an action. |
-| **docsUrl** | `string` | optional | Optional URL the Studio banner links to for more context. |
+| **docsUrl** | `string` | optional | Optional URL the App Studio banner links to for more context. |
 
 ### Nested Shape: `ViewItemWire.overrides`
 

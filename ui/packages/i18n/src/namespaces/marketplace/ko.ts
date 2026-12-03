@@ -183,6 +183,21 @@ const ko = {
         refusedUnreadableLocal: "이 런타임이 이미 데이터가 있는 필드의 변경 사항 확인을 요청하지만, 응답에 해당 변경 사항이 나열되지 않아 콘솔에서 이 설치를 확인할 수 없습니다.",
         undescribed: "컨트롤 플레인이 설명하지 않은 변경 사항입니다.",
       },
+      // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+      uniqueScope: {
+        heading: "일부 값은 전체 설치에서 고유해야 합니다",
+        intro: "이 고유성 규칙은 조직별이 아니라 이 설치의 모든 조직에 걸쳐 적용됩니다. 플랫폼 전체에서 고유해야 하는 경우에만 확인하고, 그렇지 않으면 각 규칙이 조직별로 고유하도록 패키지를 변경하세요.",
+        refused: "이 런타임은 설치 전에 아래 고유성 규칙을 확인하도록 요청합니다. 검토한 후 다시 확인하세요.",
+        refusedUnreadable: "이 런타임은 전체 설치에 적용되는 고유성 규칙의 확인을 요청하지만 응답에 해당 규칙이 나열되지 않아 콘솔에서 이 설치를 확인할 수 없습니다.",
+        confirm: "규칙 확인 후 설치",
+      },
+      accessUpgrade: {
+        heading: "이 업데이트는 여기서 정한 액세스 설정의 적용 범위를 변경합니다",
+        intro: "아래 각 발견 사항을 검토하세요. 확인하면 나열된 변경 사항으로 업데이트가 설치됩니다.",
+        refused: "이 런타임은 업데이트 전에 아래 액세스 발견 사항을 확인하도록 요청합니다. 검토한 후 다시 확인하세요.",
+        refusedUnreadable: "이 런타임은 액세스 설정 적용 범위의 변경 확인을 요청하지만 응답에 해당 변경이 나열되지 않아 콘솔에서 이 업데이트를 확인할 수 없습니다.",
+        confirm: "발견 사항 확인 후 업데이트",
+      },
       targetNamespace: {
         label: "대상 네임스페이스",
         placeholder: "예: crm_copy",
@@ -227,6 +242,7 @@ const ko = {
       installed: "{{name}} 설치됨",
       installedBadge: "설치됨",
       installing: "설치 중…",
+      confirmTitle: "{{name}} 설치 확인",
     },
     // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
     // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec
