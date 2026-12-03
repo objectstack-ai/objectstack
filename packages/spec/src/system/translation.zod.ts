@@ -433,6 +433,7 @@ const actionTranslationSchema = (surface: string) => strictObject({
     disabledHint: 'disabledReason', disabledText: 'disabledReason',
     submitLabel: 'submitText', confirmLabel: 'submitText',
     cancelLabel: 'cancelText',
+    alerts: 'notices', warnings: 'notices',
     parameters: 'params', args: 'params', inputs: 'params',
     result: 'resultDialog', dialog: 'resultDialog',
     refusal: 'refusals',
@@ -468,6 +469,20 @@ const actionTranslationSchema = (surface: string) => strictObject({
   // `translateAction` key by key, only for outcomes the action declares.
   outcomeMessages: z.record(SnakeCaseIdentifierSchema, z.string()).optional()
     .describe('Translated success copy per handler outcome, keyed by the snake_case outcome name the action\'s `outcomeMessages` declares'),
+  // [#39182] `ActionSchema.notices` — each notice's title and body, keyed by
+  // the same snake_case notice name the action declares, so a bundle key that
+  // names no declared notice is refused by the translation-reference lint
+  // rather than shipped as a translation nothing draws. Overlaid by
+  // `translateAction` per notice, only for notices the action declares and
+  // only on an action that opens the dialog that draws them.
+  notices: z.record(SnakeCaseIdentifierSchema, strictObject({
+    surface: 'this action notice translation',
+    history: TRANSLATION_HISTORY,
+    aliases: { message: 'body', text: 'body', description: 'body', label: 'title' },
+  }, {
+    title: z.string().optional().describe('Translated notice title'),
+    body: z.string().optional().describe('Translated notice body'),
+  })).optional().describe('Translated notices the action\'s dialog draws, keyed by the snake_case notice name the action\'s `notices` declares'),
   params: z.record(z.string(), strictObject({
     surface: 'this action parameter translation',
     history: TRANSLATION_HISTORY,
@@ -793,6 +808,7 @@ export const ObjectTranslationDataSchema = lazySchema(() => strictObject({
    *   objects.<object>._actions.<action_name>.submitText
    *   objects.<object>._actions.<action_name>.cancelText
    *   objects.<object>._actions.<action_name>.outcomeMessages.<outcome>
+   *   objects.<object>._actions.<action_name>.notices.<notice_name>.title / .body
    *   objects.<object>._actions.<action_name>.params.<param_name>.label
    *   objects.<object>._actions.<action_name>.params.<param_name>.helpText
    *   objects.<object>._actions.<action_name>.params.<param_name>.placeholder
@@ -1433,6 +1449,7 @@ const appTranslationDataShape = () => ({
    *   globalActions.<action_name>.submitText
    *   globalActions.<action_name>.cancelText
    *   globalActions.<action_name>.outcomeMessages.<outcome>
+   *   globalActions.<action_name>.notices.<notice_name>.title / .body
    *   globalActions.<action_name>.params.<param_name>.label
    *   globalActions.<action_name>.params.<param_name>.helpText
    *   globalActions.<action_name>.params.<param_name>.placeholder

@@ -4208,6 +4208,24 @@ describe('validateTranslationReferences — keyed children of an action entry (#
         },
       },
       { name: 'plain_env', label: 'Plain', objectName: 'crm_env', type: 'script', target: 'plainEnv' },
+      // [#39182] A dialog host with a notice, bound and object-less.
+      {
+        name: 'invite_env',
+        label: 'Invite',
+        objectName: 'crm_env',
+        type: 'api',
+        target: '/api/v1/invite',
+        params: [{ name: 'email', label: 'Email', type: 'email' }],
+        notices: { mail_not_delivered: { severity: 'warning', title: 'No email', body: 'No email will be sent.', visible: 'features.emailDelivery != true' } },
+      },
+      {
+        name: 'invite_org',
+        label: 'Invite (org)',
+        type: 'api',
+        target: '/api/v1/invite',
+        confirmText: 'Invite?',
+        notices: { mail_not_delivered: { title: 'No email' } },
+      },
       {
         name: 'check_updates',
         label: 'Check',
@@ -4303,6 +4321,56 @@ describe('validateTranslationReferences — keyed children of an action entry (#
       );
       expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
         [TRANSLATION_TARGET_UNKNOWN, 'error', `${ENV}.plain_env.outcomeMessages.archived`],
+      ]);
+    });
+  });
+
+  describe('notices.<notice> (#39182)', () => {
+    it('refuses a notice `_actions.<name>` does not declare', () => {
+      const findings = validateTranslationReferences(
+        actionStack(onEnv({ invite_env: { notices: { mail_not_delivered: { body: '不会发送邮件。' }, mail_not_deliverd: { body: '拼错' } } } })),
+      );
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+        [TRANSLATION_TARGET_UNKNOWN, 'error', `${ENV}.invite_env.notices.mail_not_deliverd`],
+      ]);
+      expect(findings[0]?.message).toContain('mail_not_delivered');
+    });
+
+    it('refuses a notice `globalActions.<name>` does not declare', () => {
+      const findings = validateTranslationReferences(
+        actionStack({ globalActions: { invite_org: { notices: { ghost: { title: '幽灵' } } } } }),
+      );
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+        [TRANSLATION_TARGET_UNKNOWN, 'error', `${GLOBAL}.invite_org.notices.ghost`],
+      ]);
+    });
+
+    it('accepts every notice the action declares, at both addresses (the control)', () => {
+      expect(
+        validateTranslationReferences(
+          actionStack({
+            ...onEnv({ invite_env: { notices: { mail_not_delivered: { title: '不会发送邮件', body: '此部署不投递邮件。' } } } }),
+            globalActions: { invite_org: { notices: { mail_not_delivered: { title: '不发邮件' } } } },
+          }),
+        ),
+      ).toEqual([]);
+    });
+
+    it('refuses a leaf the declared notice does not author: the bundle translates text, it does not add it', () => {
+      const findings = validateTranslationReferences(
+        actionStack({ globalActions: { invite_org: { notices: { mail_not_delivered: { title: '不发邮件', body: '多出来的正文' } } } } }),
+      );
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+        [TRANSLATION_TARGET_UNKNOWN, 'error', `${GLOBAL}.invite_org.notices.mail_not_delivered.body`],
+      ]);
+    });
+
+    it('refuses every notice on an action that declares no `notices`', () => {
+      const findings = validateTranslationReferences(
+        actionStack(onEnv({ plain_env: { notices: { mail_not_delivered: { body: '不会发送邮件。' } } } })),
+      );
+      expect(findings.map((f) => [f.rule, f.severity, f.path])).toEqual([
+        [TRANSLATION_TARGET_UNKNOWN, 'error', `${ENV}.plain_env.notices.mail_not_delivered`],
       ]);
     });
   });
@@ -4644,7 +4712,7 @@ describe('validateTranslationReferences — keyed children of an action entry (#
     };
 
     type Address = 'bound' | 'global';
-    type Host = 'outcome' | 'dialog' | 'noDialog' | 'noParams' | 'noPreRunDialog' | 'preflight' | 'noRefusals' | 'noTexts';
+    type Host = 'outcome' | 'dialog' | 'noDialog' | 'noParams' | 'noPreRunDialog' | 'preflight' | 'noRefusals' | 'noTexts' | 'noNotices';
     /**
      * Which declared action a ghost is written under, per address. `noDialog`
      * names an action that declares no `resultDialog`: the dialog's leaves
@@ -4669,6 +4737,9 @@ describe('validateTranslationReferences — keyed children of an action entry (#
       // [#34374 PR2] An action that declares no `texts`, so a text key under
       // it is read by nothing (`coverageStack` gives the outcome hosts some).
       noTexts: { bound: 'plain_env', global: 'mint_token' },
+      // [#39182] An action that declares no `notices`, so a notice key under
+      // it is read by nothing (`coverageStack` gives the outcome hosts one).
+      noNotices: { bound: 'plain_env', global: 'mint_token' },
     };
     type Coverage =
       | { kind: 'reference-checked'; host: Host; ghost: Record<string, unknown>; suffix: string; rule: string }
@@ -4789,6 +4860,13 @@ describe('validateTranslationReferences — keyed children of an action entry (#
         suffix: '.texts.ghost_key',
         rule: TRANSLATION_TARGET_UNKNOWN,
       },
+      notices: {
+        kind: 'reference-checked',
+        host: 'noNotices',
+        ghost: { notices: { ghost_notice: { body: 'x' } } },
+        suffix: '.notices.ghost_notice',
+        rule: TRANSLATION_TARGET_UNKNOWN,
+      },
     };
 
     // The global action needs a param with inline options for the options ghost.
@@ -4804,6 +4882,10 @@ describe('validateTranslationReferences — keyed children of an action entry (#
         // [#34374 PR2] …and declared texts.
         (stack.actions.find((a) => a.name === name) as Record<string, unknown>).texts = {
           audit_line: { message: 'Done.' },
+        };
+        // [#39182] …and a notice (both hosts open a param dialog).
+        (stack.actions.find((a) => a.name === name) as Record<string, unknown>).notices = {
+          heads_up: { title: 'Heads up', body: 'Read this first.' },
         };
       }
       return stack;
@@ -4851,6 +4933,7 @@ describe('validateTranslationReferences — keyed children of an action entry (#
             params: { mode: { label: 'x', helpText: 'x', placeholder: 'x', options: { soft: 'x' } } },
             refusals: { NOT_READY: { message: 'x', reasons: { stale: { message: 'x' } } } },
             texts: { audit_line: { message: 'x' } },
+            notices: { heads_up: { title: 'x', body: 'x' } },
           },
           [dialog]: {
             resultDialog: { title: 'x', description: 'x', acknowledge: 'x', fields: { token: 'x' }, columns: { rows: { id: 'x' } } },

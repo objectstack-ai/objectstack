@@ -69,6 +69,7 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
 import { ACTION_TARGET_ALIASES } from './action-target-aliases';
@@ -2435,7 +2436,7 @@ export const RecordAlertProps = strictObject({
     visibility: 'visible',
   },
 }, {
-  severity: z.enum(['info', 'warning', 'error', 'success']).optional().describe('Banner severity — styling, default icon, and the a11y role (`error` renders `role="alert"`/assertive; the rest `role="status"`/polite). Renderer default: `info`.'),
+  severity: AlertSeveritySchema.optional().describe('Banner severity — styling, default icon, and the a11y role (`error` renders `role="alert"`/assertive; the rest `role="status"`/polite). Renderer default: `info`.'),
   title: I18nLabelSchema.optional().describe('Banner title — a string or an inline locale map ({ en, "zh-CN", … }), resolved to the current language at render (pickLocalized).'),
   body: I18nLabelSchema.optional().describe('Banner body — a string or an inline locale map, resolved like `title`.'),
   visible: z.union([z.boolean(), EvaluatedExpressionInputSchema], {

@@ -177,6 +177,19 @@ function slot(schema: unknown, ...path: string[]): z.ZodType {
   return node as z.ZodType;
 }
 
+/** A record key's VALUE schema, through the same wrappers. */
+function recordValue(schema: unknown, ...path: string[]): z.ZodType {
+  let node: any = slot(schema, ...path);
+  for (let i = 0; i < 8; i++) {
+    const def = node?._def ?? node?.def;
+    if (def?.type === 'record' && def.valueType) return def.valueType as z.ZodType;
+    const next = def?.getter?.() ?? def?.in ?? def?.innerType ?? def?.schema;
+    if (!next || next === node) break;
+    node = next;
+  }
+  throw new Error('recordValue: not a record schema');
+}
+
 /** An array key's ELEMENT schema, through the same wrappers. */
 function element(schema: unknown, ...path: string[]): z.ZodType {
   let node: any = slot(schema, ...path);
@@ -191,10 +204,16 @@ function element(schema: unknown, ...path: string[]): z.ZodType {
 }
 
 /**
- * The 33 declaring positions, keyed the way the ADR-0058 D7 conformance ledger
+ * The 34 declaring positions, keyed the way the ADR-0058 D7 conformance ledger
  * keys them (`file:Schema.field`). Re-derived by identity on this tree, ⛔ not
  * inherited from the card: 31 declaring source lines, two of which are
- * file-local alias consts mounting two slots each.
+ * file-local alias consts mounting two slots each, and one of those alias
+ * consts handed into a factory for a third.
+ *
+ * [#39182] It was 33 over 31 lines. `ui/action.zod.ts:actionObject.notices`
+ * joined: each action notice's `visible`, the action's own
+ * `ActionConditionInputSchema` handed into `actionNoticesSchema`
+ * (`ui/action-notices.ts`), so a new evaluated position on no new line.
  *
  * [#28022] It was 32 over 30 lines. `ui/app.zod.ts:AppLandingEntrySchema.visible`
  * joined: an app's per-audience landing predicate, a new evaluated position.
@@ -241,6 +260,8 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
   ['ui/action.zod.ts:actionObject.disabled', () => slot(ActionSchema, 'disabled')],
   // [#27946] Mounted directly, no boolean arm: the reader's pressed state.
   ['ui/action.zod.ts:actionObject.pressed', () => slot(ActionSchema, 'pressed')],
+  // [#39182] The same alias, through the notice factory: a notice's condition.
+  ['ui/action.zod.ts:actionObject.notices', () => slot(recordValue(ActionSchema, 'notices'), 'visible')],
   ['ui/app.zod.ts:BaseNavItemSchema.visible', () => slot(ObjectNavItemSchema, 'visible')],
   // [#28022] Mounted directly, required: the audience a landing entry is for.
   ['ui/app.zod.ts:AppLandingEntrySchema.visible', () => slot(AppLandingEntrySchema, 'visible')],
@@ -263,10 +284,10 @@ const POSITIONS: ReadonlyArray<readonly [string, () => z.ZodType]> = [
 ];
 
 describe('every evaluated slot refuses the two shapes no engine can run', () => {
-  it('reaches exactly the 33 declaring positions the census enumerated', () => {
+  it('reaches exactly the 34 declaring positions the census enumerated', () => {
     // A position that stops being reachable must red here rather than fall out
     // of the table: that silent drop is the #17630 failure in another costume.
-    expect(POSITIONS.length).toBe(33);
+    expect(POSITIONS.length).toBe(34);
     for (const [key, get] of POSITIONS) {
       expect(() => get(), `unreachable: ${key}`).not.toThrow();
     }
@@ -307,7 +328,7 @@ describe('every evaluated slot refuses the two shapes no engine can run', () => 
   });
 
   it('CONTROL — the persistence contract is NOT narrowed and still accepts both shapes', () => {
-    // This is what makes the 33 `false`s above a reading. Ruling item 2:
+    // This is what makes the 34 `false`s above a reading. Ruling item 2:
     // `ExpressionSchema` / `ExpressionInputSchema` keep `source` OR `ast`.
     for (const schema of [ExpressionSchema, ExpressionInputSchema, PredicateInputSchema]) {
       expect(schema.safeParse(AST_ONLY).success).toBe(true);
@@ -315,7 +336,7 @@ describe('every evaluated slot refuses the two shapes no engine can run', () => 
     }
   });
 
-  it('CONTROL — a healthy predicate still parses at every one of the 33 positions', () => {
+  it('CONTROL — a healthy predicate still parses at every one of the 34 positions', () => {
     // The narrowing removes accepted shapes and adds none. The settings-manifest
     // pair speaks its own closed non-CEL grammar (#7169), so it gets the
     // predicate that grammar accepts; every other slot gets CEL.
