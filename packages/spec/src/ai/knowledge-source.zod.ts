@@ -467,8 +467,9 @@ export const ObjectKnowledgeSourceSchema = lazySchema(() => strictObject(
      * index stores beside each passage. Saving a source also refuses a field
      * that is not a single-valued parent link: a `lookup` or `master_detail`
      * field (never `multiple: true`), not credential-class or `internal`. A
-     * source registered in code or installed with a package meets no save,
-     * so that rule does not judge it yet.
+     * source registered in code or installed with a package meets no save;
+     * `os validate` and the publish gate judge it by the same rule
+     * (`knowledge-source-document-by-not-parent-link`).
      */
     documentBy: z.string().optional()
       .describe('Field linking each record to its parent document (a lookup or master_detail listed in metadataFields); record-level search answers one hit per parent'),
