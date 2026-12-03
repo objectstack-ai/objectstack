@@ -19,7 +19,7 @@
  */
 import * as React from 'react';
 import { cn } from '@object-ui/components';
-import { useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
+import { useSafeTranslate } from '@object-ui/i18n';
 import { Copy, Check, RefreshCw, CornerDownLeft, Bot, Clock3 } from 'lucide-react';
 import type { ChatStatus } from 'ai';
 import {
@@ -91,11 +91,16 @@ import {
 import { AnswerCharts, isToolCallPlaceholder, layoutAnswer } from './chat/answerLayout';
 import { renderToolDetail, type ToolDetailContext } from './chat/toolDetail';
 import {
-  ComposerNotice,
   ErrorBanner,
-  formatSizeLimit,
   SendErrorNotice,
 } from './chat/composerNotices';
+import {
+  AttachmentRefusedNotice,
+  CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+  CHAT_COMPOSER_MAX_FILE_SIZE,
+  promptMessageFiles,
+  useAttachmentRefusalNotice,
+} from './chat/composerAttachments';
 import { QuestionCard } from './QuestionCard';
 import { ComposerGate } from './chat/composerGate';
 import { QuestionMessage } from './chat/questionMessage';
@@ -241,12 +246,10 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       maxHeight = '500px',
       enableMarkdown: _enableMarkdown = true,
       enableFileUpload = false,
-      // Spreadsheets included (cloud#797 WS3): the AI build panel parses
-      // .xlsx/.xlsm/.csv/.tsv attachments locally and briefs the agent — an
-      // accept list without them made that whole flow unreachable from the UI
-      // (the composer's type filter rejected the file before anything ran).
-      acceptedFileTypes = 'image/*,.pdf,.doc,.docx,.txt,.csv,.tsv,.xlsx,.xlsm',
-      maxFileSize = 10 * 1024 * 1024,
+      // objectstack#39239 — the composer's own list and limit, shared with a
+      // host's first-question box (see `chat/composerAttachments`).
+      acceptedFileTypes = CHAT_COMPOSER_ACCEPTED_FILE_TYPES,
+      maxFileSize = CHAT_COMPOSER_MAX_FILE_SIZE,
       suggestions,
       renderEmptyState,
       labels,
@@ -342,7 +345,6 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
     // objectstack#32984 — a message typed during a running turn waits here.
     const queuedLabel = tt('chatbot.composer.queued', 'Sends when the current reply finishes');
     const queuedCancelLabel = tt('chatbot.composer.queuedCancel', 'Cancel');
-    const { t: tCount, language: composerLanguage } = useObjectTranslation();
 
     // Resolve localizable strings once. Precedence is host `labels` prop ->
     // locale pack -> the English default this component always shipped, so a
@@ -477,62 +479,22 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
       ReadonlyArray<{ id: number; text: string; files?: File[] }>
     >([]);
     const queuedSeqRef = React.useRef(0);
-    // objectstack#34463 — a picked, pasted or dropped file the composer
-    // refuses for size is named to the user with the limit, instead of only
-    // reaching `console.warn` while the file silently fails to attach. Cleared
-    // by the next send or the notice's close button; a later refusal replaces it.
-    // A file whose type `acceptedFileTypes` does not admit is named the same way,
-    // with the accepted list. Refusals reported by ONE pick (a wrong-type file
-    // and an over-size one) all show: the sentences of the same tick are joined.
-    const [attachmentNotice, setAttachmentNotice] = React.useState<string | null>(null);
-    const attachmentNoticeTickRef = React.useRef<string[] | null>(null);
-    const handlePromptInputError = React.useCallback(
-      (e: { code: string; message: string; files?: File[] }) => {
-        let sentence: string | null = null;
-        if (e.code === 'max_file_size' && e.files?.length) {
-          sentence = tCount('chatbot.composer.fileTooLarge', {
-            files: e.files.map((f) => f.name).join(', '),
-            limit: formatSizeLimit(maxFileSize, composerLanguage),
-            defaultValue: 'Not attached, over the {{limit}} limit: {{files}}',
-          });
-        } else if (e.code === 'accept' && e.files?.length) {
-          const allowed = acceptedFileTypes
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .join(', ');
-          sentence = tCount('fields.file.typeNotAccepted', {
-            name: e.files.map((f) => f.name).join(', '),
-            accept: allowed,
-            defaultValue: '"{{name}}" is not an accepted file type ({{accept}})',
-          });
-        }
-        if (sentence === null) {
-          console.warn('[plugin-chatbot] prompt-input error', e);
-          return;
-        }
-        if (attachmentNoticeTickRef.current === null) {
-          const tick: string[] = [];
-          attachmentNoticeTickRef.current = tick;
-          queueMicrotask(() => {
-            if (attachmentNoticeTickRef.current === tick) attachmentNoticeTickRef.current = null;
-          });
-        }
-        attachmentNoticeTickRef.current.push(sentence);
-        setAttachmentNotice(attachmentNoticeTickRef.current.join(' '));
-      },
-      [tCount, maxFileSize, composerLanguage, acceptedFileTypes],
-    );
+    // objectstack#34463, objectstack#35276 — a file the composer refuses is
+    // named to the user; the one implementation lives in
+    // `chat/composerAttachments` (objectstack#39239).
+    const {
+      notice: attachmentNotice,
+      report: handlePromptInputError,
+      dismiss: dismissAttachmentNotice,
+    } = useAttachmentRefusalNotice({ acceptedFileTypes, maxFileSize });
     const handleSubmit = React.useCallback(
       (payload: PromptInputMessage) => {
         const hasText = Boolean(payload.text?.trim());
-        const files = payload.files
-          ?.map((f) => (f as unknown as { file?: File }).file)
-          .filter(Boolean) as File[] | undefined;
-        const hasFiles = Boolean(files && files.length > 0);
+        const files = promptMessageFiles(payload);
+        const hasFiles = files.length > 0;
         if (!(hasText || hasFiles)) return;
         const text = payload.text?.trim() ?? '';
-        setAttachmentNotice(null);
+        dismissAttachmentNotice();
         if (isLoading) {
           queuedSeqRef.current += 1;
           const id = queuedSeqRef.current;
@@ -541,7 +503,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         }
         sendTyped(text, files);
       },
-      [isLoading, sendTyped]
+      [isLoading, sendTyped, dismissAttachmentNotice]
     );
     // The turn ended: send the oldest queued message. Its own turn holds the
     // rest until it ends too. On the next task, so a StrictMode effect re-run
@@ -1256,12 +1218,7 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
         ) : null}
 
         {attachmentNotice && !readOnly ? (
-          <ComposerNotice
-            text={attachmentNotice}
-            testId="chat-attachment-refused"
-            closeLabel={tt('common.close', 'Close')}
-            onClose={() => setAttachmentNotice(null)}
-          />
+          <AttachmentRefusedNotice text={attachmentNotice} onClose={dismissAttachmentNotice} />
         ) : null}
 
         {readOnly ? null : (

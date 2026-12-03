@@ -106,11 +106,12 @@ export interface ChatDockConversationProps {
   /**
    * objectstack#38454 — what a fresh target shows before its first question,
    * in place of the pane: the host's own start (the page's entry copy and
-   * question box). `ask` sends the question as the thread's first message.
-   * The pane then keeps the chat's built-in empty state for an empty thread.
-   * Absent → the pane with the shared empty conversation.
+   * question box). `ask` sends the question as the thread's first message,
+   * with the files attached to it (objectstack#39239), as the composer's
+   * first send does. The pane then keeps the chat's built-in empty state for
+   * an empty thread. Absent → the pane with the shared empty conversation.
    */
-  renderEmptyState?: (ask: (text: string) => void) => React.ReactNode;
+  renderEmptyState?: (ask: (text: string, files?: File[]) => void) => React.ReactNode;
   /**
    * objectstack#38454 — the target conversation as the host has already read
    * it, which the thread hydrates from instead of reading it again
@@ -314,10 +315,11 @@ export function ChatDockConversation({
   const [asked, setAsked] = React.useState<{ origin: string | undefined } | null>(null);
   if (asked !== null && asked.origin !== focusOrigin) setAsked(null);
   const askFirst = React.useCallback(
-    (text: string) => {
+    (text: string, files?: File[]) => {
       const content = text.trim();
-      if (!content) return;
-      pendingFirstMessageRef.current = { content };
+      const attached = files && files.length > 0 ? files : undefined;
+      if (!content && !attached) return;
+      pendingFirstMessageRef.current = attached ? { content, files: attached } : { content };
       setAsked({ origin: focusOrigin });
     },
     [focusOrigin],
