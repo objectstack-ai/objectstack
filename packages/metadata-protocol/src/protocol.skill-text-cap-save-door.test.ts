@@ -16,6 +16,8 @@
  * each pin can fail on its own.
  */
 
+// The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/lint';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     assertEngineDeleteDispatch,
