@@ -1,0 +1,424 @@
+import { test, expect, type APIRequestContext, type Browser, type Locator, type Page } from '@playwright/test';
+import { signInMember, type LiveMember } from '../member';
+
+/**
+ * Shared fixtures for the Setup navigation e2e (objectstack#39060, the
+ * end-to-end row of the Setup navigation epic objectstack#39050).
+ *
+ * Two roles are driven here, each read from the code on `main`:
+ *
+ * - the PLATFORM ADMINISTRATOR is the dev server's seeded admin, the account
+ *   `global-setup.ts` signs in (`admin_full_access`, every capability), so a
+ *   spec drives it with the config's own storageState;
+ * - the AUDITOR is the separation-of-duties audit officer `setup.app.ts`
+ *   names on `group_audit_data`: a member who may open Setup (`setup.access`,
+ *   the app's own gate) and holds the ledger's read capability
+ *   (`view_all_audit_log`, `@objectstack/plugin-audit`'s gate on the Audit
+ *   Log entry) and no platform-settings power (`manage_platform_settings`).
+ *   `packages/cli/test/setup-diagnostics-audience.pin.test.ts` pins that exact
+ *   pair (`['setup.access', 'view_all_audit_log']`) over the wire. No shipped
+ *   set carries the pair, so the spec authors one the way an administrator
+ *   does, through the metadata door (`PUT /api/v1/meta/permission/:name`,
+ *   ADR-0131 D3), and the member is created holding it (`member.ts`).
+ *
+ * The department administrator the card names has no definition on `main`
+ * (no permission set, position or seeded user carries the role), so it is not
+ * driven here: the dev report raises it as an open question.
+ */
+
+const API = process.env.LIVE_API_URL || 'http://localhost:3000';
+
+/** The Setup app's address (`setup.app.ts`, `name: 'setup'`). */
+export const SETUP = '/apps/setup';
+
+/** The permission set this file authors for the auditor: exactly the pinned pair. */
+export const AUDITOR_PERMISSION_SET = 'e2e_setup_auditor_39060';
+const AUDITOR_CAPABILITIES = ['setup.access', 'view_all_audit_log'];
+
+/**
+ * Author (or find) the auditor's permission set and sign a member holding it
+ * in. `admin` is the spec's `request` fixture (the global setup's admin).
+ */
+export async function signInAuditor(admin: APIRequestContext): Promise<LiveMember> {
+  const saved = await admin.put(`${API}/api/v1/meta/permission/${AUDITOR_PERMISSION_SET}`, {
+    data: {
+      name: AUDITOR_PERMISSION_SET,
+      label: 'E2E Setup Auditor',
+      objects: {},
+      systemPermissions: AUDITOR_CAPABILITIES,
+    },
+  });
+  expect(saved.status(), `saving ${AUDITOR_PERMISSION_SET}: ${await saved.text()}`).toBe(200);
+  return signInMember(admin, AUDITOR_PERMISSION_SET);
+}
+
+/** The desktop sidebar (the off-canvas phone drawer carries `data-mobile`). */
+export function desktopSidebar(page: Page): Locator {
+  return page.locator('[data-sidebar="sidebar"]:not([data-mobile="true"])');
+}
+
+/** The phone's app home, where the app's menu is drawn (objectstack#35881). */
+export function phoneMenu(page: Page): Locator {
+  return page.getByTestId('phone-app-home-menu');
+}
+
+/** Every group disclosure button in the menu (`NavigationGroupSection`'s label). */
+function groupButtons(menu: Locator): Locator {
+  return menu.locator('button[data-sidebar="group-label"]');
+}
+
+/** A Setup group's disclosure button, by its label. */
+export function groupButton(menu: Locator, label: string): Locator {
+  return groupButtons(menu).and(menu.getByRole('button', { name: label, exact: true }));
+}
+
+/** The labels of every group disclosure in the menu, in order. */
+export async function groupLabels(menu: Locator): Promise<string[]> {
+  const names = await groupButtons(menu).evaluateAll((els) =>
+    els.map((el) => {
+      // The label is the button's first text; the closed-count badge is aria-hidden.
+      const clone = el.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+      return (clone.textContent ?? '').trim();
+    }),
+  );
+  return names.filter((n) => n !== '');
+}
+
+/** An entry row's link, by its label. */
+export function entryLink(menu: Locator, label: string): Locator {
+  return menu.getByRole('link', { name: label, exact: true });
+}
+
+/**
+ * What a role is shown in Setup, read from the gates on `main`: the app's
+ * `requiredPermissions` (`setup.access`), each group's and each entry's
+ * (`setup.app.ts`, `setup-nav.contributions.ts` and the contributing
+ * plugins), and the console's object-read prune for an `object` entry.
+ */
+export interface RoleExpectation {
+  /** The group labels the role is shown, in the ruled order, and no other. */
+  groups: string[];
+  /**
+   * Entries the role is shown, by group, in their order inside the group (other
+   * entries may sit between them). A group named in `exact` lists all of them.
+   */
+  sees: Record<string, string[]>;
+  /** Groups whose entries are listed in full, in order. */
+  exact: string[];
+  /** Entry labels the role is shown nowhere in Setup. */
+  notShown: string[];
+  /** Whether the pinned System Overview entry is drawn above the groups. */
+  overview: boolean;
+}
+
+/** The ten groups, in the ruled order (epic ruling D1, `setup.app.ts`). */
+export const ALL_GROUPS = [
+  'Users & Organization',
+  'Access & Sharing',
+  'Apps & AI',
+  'Routing & Approvals',
+  'Audit & Data',
+  'Company Settings',
+  'Currency & Units',
+  'Notifications',
+  'Login & Security',
+  'Integrations & Developer',
+];
+
+/** The entries gated on `manage_platform_settings`, alone or by their group's gate. */
+const PLATFORM_SETTINGS_ENTRIES = [
+  // group_apps_ai: every entry carries the gate.
+  'Installed Apps',
+  'AI Model Service',
+  'Connect an AI Assistant',
+  // group_routing_approvals: the group's own gate.
+  'Requests',
+  'Assignment Rules',
+  'Queues',
+  // group_access_sharing: plugin-sharing's entries.
+  'Sharing Rules',
+  'Record Shares',
+  // group_audit_data
+  'Data Retention',
+  'File Storage',
+  // group_notifications
+  'Email Channel',
+  'SMS Channel',
+  'Delivery Log',
+  // group_login_security
+  'Sign-in Methods',
+  'Active Sessions',
+  // group_integrations_dev: the group's own gate.
+  'API Keys',
+  'OAuth Applications',
+  'Datasources',
+  'Public Forms',
+];
+
+export const ROLES = {
+  /**
+   * The seeded platform administrator: every gate passes, so every group is
+   * shown, the pinned System Overview above them.
+   */
+  admin: {
+    overview: true,
+    groups: ALL_GROUPS,
+    sees: {
+      'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
+      // Ruling 7363954462 (permission sets: option A): five entries.
+      'Access & Sharing': [
+        'Positions and Permissions',
+        'Position Holders',
+        'Permission Set Assignment',
+        'Sharing Rules',
+        'Record Shares',
+      ],
+      'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
+      'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Queues', 'Queue Members'],
+      'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
+      'Company Settings': ['Branding', 'Language & Region', 'Working Calendars', 'Holidays & Workday Swaps'],
+      'Currency & Units': ['Exchange Rates', 'Units of Measure', 'Standard Unit Decimals'],
+      Notifications: ['Notification Templates', 'Email Channel', 'SMS Channel', 'Notification Preferences', 'Delivery Log'],
+      'Login & Security': ['Sign-in Methods', 'Access policy', 'Active Sessions'],
+      'Integrations & Developer': ['API Keys', 'OAuth Applications', 'Datasources', 'Webhooks', 'HTTP Deliveries', 'Public Forms'],
+    },
+    exact: ['Access & Sharing'],
+    // Retired from Setup by the epic: the All Settings hub (the command palette
+    // finds every settings page) and the Approvals Inbox (ruling D2).
+    notShown: ['All Settings', 'Approvals Inbox'],
+  },
+  /**
+   * The auditor (`setup.access` + `view_all_audit_log`): the Audit Log, which
+   * is gated on its own read capability, and the entries no capability gates;
+   * nothing gated on `manage_platform_settings` (alone or by its group) and
+   * not the environment directory (`studio.access`). Apps & AI, Routing &
+   * Approvals and Integrations & Developer are not shown at all: every entry
+   * of the first, and the whole of the other two, carry that gate. Currency &
+   * Units and Notifications are shown for the object entries the member
+   * baseline reads (`member_default`).
+   */
+  auditor: {
+    overview: false,
+    groups: [
+      'Users & Organization',
+      'Access & Sharing',
+      'Audit & Data',
+      'Company Settings',
+      'Currency & Units',
+      'Notifications',
+      'Login & Security',
+    ],
+    sees: {
+      'Users & Organization': ['Company Information', 'Users'],
+      'Access & Sharing': ['Position Holders', 'Permission Set Assignment'],
+      'Audit & Data': ['Audit Log', 'Recycle Bin'],
+      'Company Settings': ['Language & Region'],
+      'Login & Security': ['Access policy'],
+    },
+    exact: ['Access & Sharing', 'Audit & Data'],
+    notShown: ['System Overview', 'Positions and Permissions', ...PLATFORM_SETTINGS_ENTRIES],
+  },
+} satisfies Record<string, RoleExpectation>;
+
+export type RoleName = keyof typeof ROLES;
+
+/** The group container (`SidebarGroup`) whose disclosure is `label`. */
+function groupSection(menu: Locator, label: string): Locator {
+  const page = menu.page();
+  return menu.locator('[data-sidebar="group"]').filter({
+    has: page.locator('button[data-sidebar="group-label"]').and(page.getByRole('button', { name: label, exact: true })),
+  });
+}
+
+/** The entry labels a group lists, in order. */
+async function entryLabels(menu: Locator, label: string): Promise<string[]> {
+  return groupSection(menu, label)
+    .getByRole('link')
+    .evaluateAll((els) => els.map((el) => (el.textContent ?? '').trim()));
+}
+
+/** Open every group of `labels` that is closed. */
+export async function openGroups(menu: Locator, labels: string[]): Promise<void> {
+  for (const label of labels) {
+    const button = groupButton(menu, label);
+    if ((await button.getAttribute('aria-expanded')) === 'false') await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+  }
+}
+
+/** Wait until the menu has drawn its groups. */
+export async function menuDrawn(menu: Locator, firstGroup: string): Promise<void> {
+  await expect(groupButton(menu, firstGroup)).toBeVisible({ timeout: 30_000 });
+}
+
+/**
+ * Assert the role's Setup menu: its groups in order, then (every group opened)
+ * the entries it must list, in order, and the ones it must not list anywhere.
+ */
+export async function expectRoleMenu(menu: Locator, role: RoleExpectation): Promise<void> {
+  await menuDrawn(menu, role.groups[0]);
+  expect(await groupLabels(menu)).toEqual(role.groups);
+  if (role.overview) await expect(entryLink(menu, 'System Overview')).toBeVisible();
+  else await expect(entryLink(menu, 'System Overview')).toHaveCount(0);
+
+  await openGroups(menu, role.groups);
+  for (const [group, wanted] of Object.entries(role.sees)) {
+    const listed = await entryLabels(menu, group);
+    if (role.exact.includes(group)) {
+      expect({ group, listed }).toEqual({ group, listed: wanted });
+    } else {
+      // In order, with other entries allowed between them.
+      const inOrder = listed.filter((name) => wanted.includes(name));
+      expect({ group, listed: inOrder }).toEqual({ group, listed: wanted });
+    }
+  }
+  for (const name of role.notShown) {
+    await expect(entryLink(menu, name), `${name} is not shown`).toHaveCount(0);
+  }
+}
+
+/** The command palette's dialog (`COMMAND_PALETTE_TESTID` in `@object-ui/app-shell`). */
+export function palette(page: Page): Locator {
+  return page.getByTestId('overlay:command-palette');
+}
+
+/** The palette rows that open a navigation entry, by the entry label they show. */
+export function paletteEntry(page: Page, label: string): Locator {
+  return palette(page)
+    .getByRole('option')
+    .filter({ has: page.getByTestId('palette-nav-entry-path').filter({ hasText: new RegExp(`(^|› )${escapeRegExp(label)}$`) }) });
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * The searches by an old name (`keywords`, objectstack#39052 / #39057): each
+ * renamed entry's former source-language label, and the entry it must find.
+ * Both are open to every role that may enter Setup (no capability gate).
+ */
+export const OLD_NAME_SEARCHES = [
+  { query: 'Localization', finds: 'Language & Region', group: 'Company Settings' },
+] as const;
+
+/** An old name only the administrator's entry answers (`manage_platform_settings`). */
+export const ADMIN_ONLY_OLD_NAME = { query: 'Mail Delivery', finds: 'Email Channel', group: 'Notifications' } as const;
+
+/** The two viewports the card names. */
+export type Viewport = 'desktop' | 'phone';
+
+/** The browser options of each viewport (the phone ones are the phone drawer spec's). */
+export const VIEWPORTS = {
+  desktop: { viewport: { width: 1280, height: 900 } },
+  phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+} as const;
+
+/** The Setup menu of the viewport: the desktop sidebar, or the phone's app home. */
+export function setupMenu(page: Page, kind: Viewport): Locator {
+  return kind === 'desktop' ? desktopSidebar(page) : phoneMenu(page);
+}
+
+/**
+ * Open the command palette from the search button the viewport draws: the
+ * sidebar's 「Search…」 on a desktop, the bottom bar's on a phone.
+ */
+export async function openPalette(page: Page, kind: Viewport): Promise<void> {
+  if (kind === 'desktop') await page.getByTestId('action:command-palette:open').click();
+  else await page.getByTestId('phone-app-nav-search').tap();
+  await expect(palette(page)).toBeVisible();
+}
+
+/** Type `query` into the open palette. */
+export async function searchPalette(page: Page, query: string): Promise<void> {
+  const input = palette(page).locator('input');
+  await input.fill(query);
+  await expect(input).toHaveValue(query);
+}
+
+/**
+ * Open Setup as `role` at the viewport, in a context of its own. The admin is
+ * the session the config hands every spec (`use.storageState`, written by
+ * `global-setup.ts`); a context the `browser` fixture makes does not inherit
+ * it, so it is named.
+ */
+async function openSetupAs(kind: Viewport, role: RoleName, browser: Browser, request: APIRequestContext): Promise<Page> {
+  const storageState =
+    role === 'admin' ? test.info().project.use.storageState : (await signInAuditor(request)).storageState;
+  expect(storageState, `a session for the ${role}`).toBeTruthy();
+  const context = await browser.newContext({ ...VIEWPORTS[kind], storageState });
+  const page = await context.newPage();
+  await page.goto(SETUP);
+  return page;
+}
+
+/**
+ * The cases, for every role, at one viewport. Each viewport's spec file calls
+ * it once, so the desktop and phone runs drive the same assertions.
+ */
+export function defineSetupNavSuite(kind: Viewport): void {
+  for (const role of Object.keys(ROLES) as RoleName[]) {
+    const expected = ROLES[role];
+
+    test.describe(`Setup navigation, ${role}, ${kind}`, () => {
+      test('shows the groups and entries its gates allow, and none they withhold', async ({ browser, request }) => {
+        const page = await openSetupAs(kind, role, browser, request);
+        await expectRoleMenu(setupMenu(page, kind), expected);
+        await page.context().close();
+      });
+
+      test('a group it closes stays closed after a reload, and one it opens stays open', async ({ browser, request }) => {
+        const page = await openSetupAs(kind, role, browser, request);
+        const menu = setupMenu(page, kind);
+        await menuDrawn(menu, expected.groups[0]);
+        // Audit & Data opens by default (ruling: the first five groups) and holds
+        // neither role's landing page; Company Settings starts closed.
+        const opened = groupButton(menu, 'Audit & Data');
+        const closed = groupButton(menu, 'Company Settings');
+        await expect(opened).toHaveAttribute('aria-expanded', 'true');
+        await expect(closed).toHaveAttribute('aria-expanded', 'false');
+
+        await opened.click();
+        await closed.click();
+        await expect(opened).toHaveAttribute('aria-expanded', 'false');
+        await expect(closed).toHaveAttribute('aria-expanded', 'true');
+
+        await page.reload();
+        await menuDrawn(menu, expected.groups[0]);
+        await expect(opened).toHaveAttribute('aria-expanded', 'false');
+        await expect(closed).toHaveAttribute('aria-expanded', 'true');
+        await page.context().close();
+      });
+
+      test('the command palette finds a renamed entry by its old name', async ({ browser, request }) => {
+        const page = await openSetupAs(kind, role, browser, request);
+        await menuDrawn(setupMenu(page, kind), expected.groups[0]);
+        for (const search of OLD_NAME_SEARCHES) {
+          await openPalette(page, kind);
+          await searchPalette(page, search.query);
+          const row = paletteEntry(page, search.finds);
+          await expect(row).toHaveCount(1);
+          await expect(row.getByTestId('palette-nav-entry-path')).toHaveText(`${search.group} › ${search.finds}`);
+          await expect(row.getByTestId('palette-nav-entry-keyword')).toContainText(search.query);
+          await row.click();
+          await expect(page).toHaveURL(/\/settings\/localization(?:[?#]|$)/);
+        }
+
+        // An old name whose entry is gated on manage_platform_settings: found by
+        // the administrator only. From Setup's root again: a phone draws its
+        // bottom bar's search button there, not on a settings page.
+        await page.goto(SETUP);
+        await menuDrawn(setupMenu(page, kind), expected.groups[0]);
+        await openPalette(page, kind);
+        await searchPalette(page, OLD_NAME_SEARCHES[0].query);
+        await expect(paletteEntry(page, OLD_NAME_SEARCHES[0].finds)).toHaveCount(1);
+        await searchPalette(page, ADMIN_ONLY_OLD_NAME.query);
+        // The rows have followed the new query before the answer is read.
+        await expect(paletteEntry(page, OLD_NAME_SEARCHES[0].finds)).toHaveCount(0);
+        await expect(paletteEntry(page, ADMIN_ONLY_OLD_NAME.finds)).toHaveCount(role === 'admin' ? 1 : 0);
+        await page.context().close();
+      });
+    });
+  }
+}
