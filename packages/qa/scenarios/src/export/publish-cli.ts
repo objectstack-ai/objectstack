@@ -18,7 +18,11 @@
  *   --only ID[,ID]      only these apps
  *   --work DIR          where each source is copied, built and published from (default: a temp
  *                       directory, removed after a run with no failure)
- *   --dry-run           print, per app, publish or skip and the exact commands; build and publish nothing
+ *   --dry-run           print, per app, publish or skip and the exact commands; build, write and publish
+ *                       nothing (not even --work DIR is created)
+ *
+ * The publishing CLI is installed into a temp directory of its own, apart from
+ * the work directory, and removed after every run.
  *
  * The API key comes from `OS_CLOUD_API_KEY` only. Exit 0 when every app was
  * published or skipped (or, dry, planned), 1 on a refusal or any failed app,
@@ -82,20 +86,40 @@ export function parsePublishArgs(argv: readonly string[]): PublishCliArgs {
   return a as PublishCliArgs;
 }
 
-/** The real child process: output kept whole (stdout and stderr together), never echoed. */
+/**
+ * The real child process: output kept whole (stdout and stderr together), never
+ * echoed. On POSIX the child leads a process group of its own, and the whole
+ * group is killed the moment the child exits (or times out): a process an
+ * install script or a build left running does not outlive its step, nor hold
+ * the run open.
+ */
 export const spawnChild: PublishDeps['spawn'] = (cmd, args, opts) =>
   new Promise((done) => {
-    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const group = process.platform !== 'win32';
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['ignore', 'pipe', 'pipe'], detached: group });
     let output = '';
     const keep = (d: Buffer) => {
       output = (output + d.toString()).slice(-64_000);
     };
     child.stdout.on('data', keep);
     child.stderr.on('data', keep);
-    const timer = setTimeout(() => child.kill('SIGTERM'), opts.timeoutMs);
-    child.on('close', (exit) => {
+    const kill = (signal: NodeJS.Signals) => {
+      try {
+        if (group && child.pid !== undefined) process.kill(-child.pid, signal);
+        else child.kill(signal);
+      } catch {
+        // the group is already gone
+      }
+    };
+    const timer = setTimeout(() => kill('SIGKILL'), opts.timeoutMs);
+    let exitCode: number | null = null;
+    child.on('exit', (code) => {
+      exitCode = code;
+      kill('SIGKILL');
+    });
+    child.on('close', () => {
       clearTimeout(timer);
-      done({ exit, output });
+      done({ exit: exitCode, output });
     });
     child.on('error', (e) => {
       clearTimeout(timer);
@@ -129,14 +153,22 @@ export async function main(argv: readonly string[], deps: PublishCliDeps = {}): 
     io.err(PUBLISH_USAGE);
     return 2;
   }
-  const work = resolve(args.work ?? mkdtempSync(join(tmpdir(), 'gallery-publish-')));
-  mkdirSync(work, { recursive: true });
+  // A dry run creates nothing: the directories it prints are where a real run would put them.
+  const work = resolve(args.work ?? (args.dryRun ? join(tmpdir(), 'gallery-publish-work') : mkdtempSync(join(tmpdir(), 'gallery-publish-'))));
+  const cliDir = args.dryRun ? join(tmpdir(), 'gallery-publish-cli') : mkdtempSync(join(tmpdir(), 'gallery-publish-cli-'));
+  if (!args.dryRun) mkdirSync(work, { recursive: true });
+  const cleanup = (keepWork: boolean) => {
+    if (args.dryRun) return;
+    rmSync(cliDir, { recursive: true, force: true });
+    if (!keepWork && args.work === undefined) rmSync(work, { recursive: true, force: true });
+  };
   try {
     const outcomes = await galleryPublish(
       {
         galleryDir: resolve(args.gallery),
         idPrefix: args.idPrefix,
         workDir: work,
+        cliDir,
         dryRun: args.dryRun,
         ...(args.iconUrl !== undefined ? { iconUrl: args.iconUrl } : {}),
         ...(args.iconFile !== undefined ? { iconFile: resolve(args.iconFile) } : {}),
@@ -149,11 +181,11 @@ export async function main(argv: readonly string[], deps: PublishCliDeps = {}): 
     );
     for (const line of renderOutcomes(outcomes)) io.out(line);
     const failed = outcomes.some((o) => o.kind === 'failed');
-    if (failed) io.err(`work directory: ${work}`);
-    else if (args.work === undefined) rmSync(work, { recursive: true, force: true });
+    if (failed && !args.dryRun) io.err(`work directory: ${work}`);
+    cleanup(failed);
     return failed ? 1 : 0;
   } catch (e) {
-    if (args.work === undefined) rmSync(work, { recursive: true, force: true });
+    cleanup(false);
     if (!(e instanceof PublishRefusal)) throw e;
     io.err(`gallery-publish: refused — ${e.message}`);
     return 1;

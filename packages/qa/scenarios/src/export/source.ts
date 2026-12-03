@@ -61,6 +61,15 @@ export function readAuthoredSource(projectDir: string): AuthoredSource {
   const listing = found.find(([rel]) => rel === LISTING_MANIFEST)?.[1];
   const readme = listing === undefined ? undefined : manifestReadmePath(listing.toString('utf8'));
   if (readme !== undefined && !found.some(([rel]) => rel === readme)) {
+    // Every directory on the way is the project's own: a symbolic link anywhere on it is refused (the
+    // file itself through `take`'s lstat), so the path cannot resolve anywhere but inside the project.
+    const segs = readme.split('/');
+    for (let i = 1; i < segs.length; i++) {
+      const dir = segs.slice(0, i).join('/');
+      if (existsSync(join(projectDir, dir)) && lstatSync(join(projectDir, dir)).isSymbolicLink()) {
+        throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which reaches ${dir}, a symbolic link: only the project's own files are exported`);
+      }
+    }
     if (!existsSync(join(projectDir, readme))) {
       throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which the project does not hold: \`os package publish\` refuses a package whose readmePath it cannot read`);
     }

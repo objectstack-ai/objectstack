@@ -9,7 +9,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1082,11 +1082,22 @@ describe('exportGallery — the README `objectstack.manifest.json` names as `rea
       ['{ "readmePath": "../README.md" }', /names `readmePath` \.\.\/README\.md, outside the project/],
       ['{ "readmePath": "/etc/hostname" }', /outside the project/],
       ['{ "readmePath": "node_modules/x/README.md" }', /inside a tree the export never copies/],
+      ['{ "readmePath": "dist/README.md" }', /inside a tree the export never copies/],
     ] as const) {
       const { opts } = await withManifest(manifest);
       const s = await exportGallery(opts());
       expect(s.exported).toEqual([]);
       expect(s.refused[0]!.reasons.join(' ')).toMatch(reason);
     }
+  });
+
+  it('refused when a directory on the readmePath is a symbolic link out of the project: the README is not the project\'s own text', async () => {
+    const outside = tempDir('readme-outside-');
+    writeFileSync(join(outside, 'listing.md'), '# not the project\'s\n');
+    const { fx, opts } = await withManifest('{ "readmePath": "docs/listing.md" }\n');
+    symlinkSync(outside, join(scratchProjectDir(fx.work, fx.scenario.card), 'docs'));
+    const s = await exportGallery(opts());
+    expect(s.exported).toEqual([]);
+    expect(s.refused[0]!.reasons.join(' ')).toMatch(/names `readmePath` docs\/listing\.md, which reaches docs, a symbolic link/);
   });
 });

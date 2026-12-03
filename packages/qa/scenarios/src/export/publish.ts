@@ -16,11 +16,17 @@
  *   2. Skip when the marketplace catalog already serves that version
  *      (`GET /api/v1/marketplace/packages/:id`, which lists the APPROVED
  *      versions of a listed package): nothing is built or sent.
- *   3. Otherwise `apps/<id>/source` is copied into the work directory (the
- *      gallery checkout is never written), and the project's own pinned CLI
- *      runs there: `npm install`, `npx objectstack build`, then
- *      `npx objectstack package publish --submit` with the listing metadata
- *      ({@link publishArgv}).
+ *   3. Otherwise, before any gallery code runs, `@objectstack/cli@<version>` is
+ *      installed once per version with `--ignore-scripts` into the CLI
+ *      directory, apart from the work directory, and its tree is fingerprinted
+ *      ({@link treeDigest}). Then `apps/<id>/source` is copied into the work
+ *      directory (the gallery checkout is never written) and built there with
+ *      the project's own installed CLI, run by path: `npm install
+ *      --include=dev`, then `node node_modules/@objectstack/cli/bin/run.js
+ *      build` (⛔ never `npx`, which fetches and runs a package it cannot find
+ *      locally). Last, the CLI the gallery did not install, checked against
+ *      its fingerprint, runs `package publish --submit` with the listing
+ *      metadata ({@link publishArgv}).
  *   4. The publish answer decides ({@link classifyPublish}): exit 0 is
  *      published; the control plane's duplicate-version refusal is a skip; an
  *      icon upload refused is a failure that names it; anything else is a
@@ -36,21 +42,38 @@
  * in its `fail()` envelope (`error.message`). `os package publish`
  * (`packages/cli/src/commands/package/publish.ts`, the `!verRes.ok` branch)
  * prints that as `Publish version failed (409): <message>` and exits 1, after
- * its step 1 package upsert, which re-sends the same listing fields. A 409 that
- * is not that sentence (the hosted schema upgrade stop is a 409 too, only with
- * `--install`, which this command never passes) is a failure, never a skip.
- * The catalog read of step 2 sees approved versions only, so a version still
- * in review reaches the publish and is skipped on its 409.
+ * its step 1 package upsert, which rewrites the package's listing fields
+ * (README, description, icon, licence, homepage, visibility) from this run's
+ * values even though the version is skipped. Only that sentence, for this
+ * version of this package, is a skip; any other 409 (the hosted schema
+ * upgrade stop is a 409 too, only with `--install`, which this command never
+ * passes) is a failure. The catalog read of step 2 sees approved versions of a
+ * listed package only, and the control plane's duplicate lookup reads no
+ * status, so a version in review, approved but unlisted, or rejected reaches
+ * the publish and is skipped on its 409, named as such.
  *
  * ## Credentials
  *
  * The API key is read from `OS_CLOUD_API_KEY` and nowhere else — never from a
  * file in the gallery, never from `~/.objectstack/cloud.json`. A missing key
  * refuses the whole run before any network call or child process
- * ({@link PublishRefusal}). The key reaches the publish child only, through
- * its environment (never its argv), with `OS_CLOUD_URL` pinned to the same
- * control plane the catalog was read from; `npm install` and the build run
- * without it, since a dependency's install script would otherwise read it.
+ * ({@link PublishRefusal}). The key is never on an argv and never in the
+ * environment of the CLI install, the gallery's `npm install` or its build,
+ * which get an allowlisted environment ({@link TOOL_ENV}). It reaches the
+ * publish child only, whose environment is `PATH`, a fresh `HOME`, the key,
+ * `OS_CLOUD_URL` pinned to the control plane the catalog was read from, and
+ * `OS_ORG_ID` when set (no `NODE_OPTIONS`, no `npm_config_*`), and whose
+ * script is the CLI installed with `--ignore-scripts` outside the work
+ * directory before any gallery code ran, refused when its tree changed since.
+ * Each child runs in its own process group, killed when the child exits, so a
+ * process the install or build left running does not outlive it.
+ *
+ * ⛔ This is not a sandbox. The install and the build run the gallery's code
+ * as the same user, with the same file system: code that finds the CLI
+ * directory and rewrites it is caught by the fingerprint, but code that
+ * escapes its process group, or reads files the user can read, is not
+ * stopped. Run the command where the key is the only secret, on a runner
+ * that is thrown away after the job.
  * The key is replaced in every line of child output this command keeps.
  *
  * ## The trial note
@@ -67,8 +90,9 @@
  * stays installable. This command only adds versions.
  */
 
-import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 
 import { resolveFlowTriggerKind } from '@objectstack/spec/automation';
 import { PackageSchema } from '@objectstack/spec/marketplace';
@@ -117,6 +141,8 @@ export interface GalleryPublishOptions {
   only?: readonly string[];
   /** Where each app's source is copied, built and published from. */
   workDir: string;
+  /** Where the publishing CLI is installed, once per version, and each publish's fresh `HOME`; apart from {@link workDir}. */
+  cliDir: string;
   dryRun: boolean;
 }
 
@@ -127,7 +153,7 @@ export interface ChildResult {
 }
 
 export interface PublishDeps {
-  /** The process environment: the API key and the server are read from it, children inherit it. */
+  /** The process environment: the API key and the server are read from it; children get an allowlist of it. */
   env: Readonly<Record<string, string | undefined>>;
   /** Run one command to completion. */
   spawn: (cmd: string, args: readonly string[], opts: { cwd: string; env: Record<string, string>; timeoutMs: number }) => Promise<ChildResult>;
@@ -258,7 +284,7 @@ export interface PublishPlan {
   icon?: { url: string } | { file: string };
 }
 
-/** `os package publish`'s arguments for one app (after `npx objectstack package publish`). The key is never among them. */
+/** `os package publish`'s arguments for one app (after `run.js package publish`). The key is never among them. */
 export function publishArgv(p: PublishPlan): string[] {
   return [
     '--manifest-id', p.manifestId,
@@ -274,9 +300,30 @@ export function publishArgv(p: PublishPlan): string[] {
   ];
 }
 
-/** The install and build steps, in the copied source; they run without the API key. */
-export const INSTALL_ARGV = ['npm', ['install', '--no-audit', '--no-fund']] as const;
-export const BUILD_ARGV = ['npx', ['objectstack', 'build']] as const;
+/** The CLI's script inside a `node_modules` tree: run with `node`, by path, never through `npx`. */
+export const CLI_SCRIPT = join('node_modules', '@objectstack', 'cli', 'bin', 'run.js');
+
+/** Install the publishing CLI of `version` into `prefix`: no install script runs, nothing is saved. */
+export function cliInstallArgv(prefix: string, version: string): string[] {
+  return ['install', '--ignore-scripts', '--no-save', '--no-package-lock', '--no-audit', '--no-fund', '--prefix', prefix, `@objectstack/cli@${version}`];
+}
+
+/** The gallery project's install: dev dependencies kept whatever `NODE_ENV` says (the CLI is one). */
+export const INSTALL_ARGV = ['npm', ['install', '--include=dev', '--no-audit', '--no-fund']] as const;
+
+/**
+ * The environment variables the install and build children may get from the
+ * caller's: the search path, the home and temp directories, the locale, CI,
+ * the proxy and certificate settings npm needs, and npm's cache, registry and
+ * user config. Not `NODE_ENV` (production drops the dev dependencies), not
+ * `NODE_OPTIONS`, not any credential.
+ */
+export const TOOL_ENV: readonly string[] = [
+  'PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'TERM', 'CI',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS',
+  'npm_config_cache', 'npm_config_registry', 'npm_config_userconfig', 'NPM_CONFIG_CACHE', 'NPM_CONFIG_REGISTRY', 'NPM_CONFIG_USERCONFIG',
+  'SystemRoot', 'ComSpec', 'PATHEXT', 'APPDATA', 'LOCALAPPDATA', 'USERPROFILE',
+];
 
 /** A command as a shell line, for printing: each argument quoted when it needs to be. */
 export function shellLine(cmd: string, args: readonly string[]): string {
@@ -290,8 +337,8 @@ const ICON_REFUSED = /Icon upload failed \((\d+)\): ([^\n]*)/;
 /**
  * What one `os package publish` run answered: published (exit 0, with the
  * listing state it printed), skipped (the control plane's duplicate-version
- * refusal for exactly this version), or failed (an icon upload refused, named
- * as such; anything else).
+ * refusal for exactly this version of exactly this package), or failed (an
+ * icon upload refused, named as such; anything else).
  */
 export function classifyPublish(result: ChildResult, plan: { manifestId: string; version: string }): { kind: 'published'; listing?: string } | { kind: 'skipped'; why: string } | { kind: 'failed'; why: string } {
   if (result.exit === 0) {
@@ -299,14 +346,16 @@ export function classifyPublish(result: ChildResult, plan: { manifestId: string;
     return listing ? { kind: 'published', listing } : { kind: 'published' };
   }
   const dup = DUPLICATE_VERSION.exec(result.output);
-  if (dup && dup[1] === plan.version) return { kind: 'skipped', why: `the control plane already holds version ${plan.version} of ${dup[2]} (it answered 409 to the version publish)` };
+  if (dup && dup[1] === plan.version && dup[2] === plan.manifestId) {
+    return { kind: 'skipped', why: `the control plane already holds version ${plan.version} of ${plan.manifestId}, in review, approved but unlisted, or rejected (it answered 409 to the version publish; the catalog does not serve it)` };
+  }
   const icon = ICON_REFUSED.exec(result.output);
   if (icon) {
     const status = Number(icon[1]);
     const cause = status === 503
       ? 'the control plane has no icon store (a control plane without its registry bucket answers 503)'
       : `the control plane refused it (${status}: ${icon[2]!.trim()})`;
-    return { kind: 'failed', why: `the icon upload (--icon-file) was refused: ${cause}. Nothing was published; pass --icon-url instead` };
+    return { kind: 'failed', why: `the icon upload (--icon-file) was refused: ${cause}. No version was published, but the package row was registered or updated before the upload; pass --icon-url instead` };
   }
   return { kind: 'failed', why: `os package publish exited ${result.exit === null ? 'without a code (killed or not started)' : result.exit}` };
 }
@@ -318,12 +367,52 @@ export function redactKey(text: string, key: string): string {
 
 const tail = (text: string, n = 30) => text.split('\n').slice(-n).join('\n');
 
-/** The environment a child gets: the caller's, without any credential, plus `extra`. */
-function childEnv(env: PublishDeps['env'], extra: Record<string, string> = {}): Record<string, string> {
+/** The environment the CLI install, the install and the build get: the {@link TOOL_ENV} allowlist of the caller's. */
+function toolEnv(env: PublishDeps['env']): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(env)) if (v !== undefined && k !== API_KEY_ENV && k !== 'OS_TOKEN') out[k] = v;
-  return { ...out, ...extra };
+  for (const k of TOOL_ENV) {
+    const v = env[k];
+    if (v !== undefined) out[k] = v;
+  }
+  return out;
 }
+
+/** The publish child's whole environment: the search path, a fresh home, the key, the control plane, the org when set. */
+function publishEnv(env: PublishDeps['env'], home: string, key: string, server: string): Record<string, string> {
+  return { PATH: env.PATH ?? '', HOME: home, [API_KEY_ENV]: key, OS_CLOUD_URL: server, ...(env.OS_ORG_ID ? { OS_ORG_ID: env.OS_ORG_ID } : {}) };
+}
+
+/**
+ * A fingerprint of every entry under `dir`: each path, its kind and mode, a
+ * file's content hash, a link's target. Taken after the CLI install and
+ * checked before each keyed publish, so a CLI tree the gallery's code rewrote
+ * in between is never run with the key.
+ */
+export function treeDigest(dir: string): string {
+  const h = createHash('sha256');
+  const walk = (rel: string) => {
+    const names = readdirSync(join(dir, rel)).sort();
+    for (const name of names) {
+      const r = rel === '' ? name : `${rel}/${name}`;
+      const p = join(dir, r);
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) h.update(`L ${r} ${readlinkSync(p)}\n`);
+      else if (st.isDirectory()) {
+        h.update(`D ${r} ${st.mode}\n`);
+        walk(r);
+      } else if (st.isFile()) h.update(`F ${r} ${st.mode} ${createHash('sha256').update(readFileSync(p)).digest('hex')}\n`);
+      else h.update(`O ${r} ${st.mode}\n`);
+    }
+  };
+  walk('');
+  return h.digest('hex');
+}
+
+/** Whether `p` is `dir` or lies inside it. */
+const within = (dir: string, p: string) => {
+  const r = relative(resolve(dir), resolve(p));
+  return r === '' || (!r.startsWith('..') && !isAbsolute(r));
+};
 
 /** Copy the app's source into `dst`, nothing it built and no symbolic link. */
 function copySource(src: string, dst: string): void {
@@ -361,6 +450,9 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
     throw new PublishRefusal(`${API_KEY_ENV} is not set: the ObjectOS Cloud API key of the publishing organization is read from it and from nowhere else. Nothing was built or sent`);
   }
   if (opts.iconUrl !== undefined && opts.iconFile !== undefined) throw new PublishRefusal('pass --icon-url or --icon-file, not both');
+  if (within(opts.workDir, opts.cliDir) || within(opts.cliDir, opts.workDir)) {
+    throw new PublishRefusal(`the CLI directory ${opts.cliDir} and the work directory ${opts.workDir} must lie apart: the gallery's code runs in the work directory`);
+  }
   const indexFile = join(opts.galleryDir, 'index.json');
   if (!existsSync(indexFile)) throw new PublishRefusal(`${indexFile} does not exist: not a gallery checkout`);
   let apps: GalleryApp[];
@@ -382,18 +474,44 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
   const galleryUrl = opts.galleryUrl ?? DEFAULT_GALLERY_URL;
   const license = opts.license ?? DEFAULT_LICENSE;
 
-  const outcomes: AppOutcome[] = [];
+  // Each app's decision, in index order; the apps to publish carry what their build and publish need.
+  interface Pending {
+    app: GalleryApp;
+    manifestId: string;
+    version: string;
+    sourceDir: string;
+    appReadme: string;
+    transcript: TranscriptView;
+  }
+  const decided = new Map<string, AppOutcome>();
+  const pending: Pending[] = [];
+  const cliPrefix = (version: string) => join(opts.cliDir, version);
+  const homeOf = (id: string) => join(opts.cliDir, 'home', id);
+  const planOf = (app: GalleryApp, manifestId: string, version: string, scheduledFlows: number): PublishPlan => ({
+    manifestId,
+    version,
+    readmeFile: join(opts.workDir, `${app.id}.listing.md`),
+    description: listingDescription(app, scheduledFlows),
+    homepage: `${galleryUrl.replace(/\/+$/, '')}/tree/main/${app.path}`,
+    note: `Built and verified on ObjectStack ${version}: scenario run ${app.run} on ${app.runDate}.`,
+    license,
+    ...(opts.iconUrl !== undefined ? { icon: { url: opts.iconUrl.replace(/\{id\}/g, app.id) } } : opts.iconFile !== undefined ? { icon: { file: opts.iconFile } } : {}),
+  });
+  const publishLine = (app: GalleryApp, p: PublishPlan) =>
+    `env -i PATH="$PATH" HOME=${shellLine(homeOf(app.id), [])} ${API_KEY_ENV}=[redacted] OS_CLOUD_URL=${shellLine(server, [])}${deps.env.OS_ORG_ID ? ` OS_ORG_ID=${shellLine(deps.env.OS_ORG_ID, [])}` : ''} ${shellLine(process.execPath, [join(cliPrefix(p.version), CLI_SCRIPT), 'package', 'publish', ...publishArgv(p)])}`;
+
   for (const app of apps) {
     const manifestId = manifestIdOf(opts.idPrefix, app.id);
     const version = app.framework.version;
     const appDir = join(opts.galleryDir, app.path);
     const sourceDir = join(appDir, APP_LAYOUT.source);
+    const fail = (why: string) => decided.set(app.id, { id: app.id, kind: 'failed', manifestId, version, why });
     if (!STABLE_VERSION.test(version)) {
-      outcomes.push({ id: app.id, kind: 'failed', manifestId, version, why: `framework.version ${version} is not a stable MAJOR.MINOR.PATCH release` });
+      fail(`framework.version ${version} is not a stable MAJOR.MINOR.PATCH release`);
       continue;
     }
     if (!existsSync(join(sourceDir, 'objectstack.config.ts'))) {
-      outcomes.push({ id: app.id, kind: 'failed', manifestId, version, why: `${relative(opts.galleryDir, sourceDir)} holds no objectstack.config.ts` });
+      fail(`${relative(opts.galleryDir, sourceDir)} holds no objectstack.config.ts`);
       continue;
     }
     let appReadme: string;
@@ -402,67 +520,82 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
       appReadme = readFileSync(join(appDir, APP_LAYOUT.readme), 'utf8');
       transcript = readTranscript(join(appDir, APP_LAYOUT.transcriptJson));
     } catch (e) {
-      outcomes.push({ id: app.id, kind: 'failed', manifestId, version, why: `the listing cannot be written: ${e instanceof Error ? e.message : String(e)}` });
+      fail(`the listing cannot be written: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }
-
-    const work = join(opts.workDir, app.id);
-    const readmeFile = join(opts.workDir, `${app.id}.listing.md`);
-    const plan = (scheduledFlows: number): PublishPlan => ({
-      manifestId,
-      version,
-      readmeFile,
-      description: listingDescription(app, scheduledFlows),
-      homepage: `${galleryUrl.replace(/\/+$/, '')}/tree/main/${app.path}`,
-      note: `Built and verified on ObjectStack ${version}: scenario run ${app.run} on ${app.runDate}.`,
-      license,
-      ...(opts.iconUrl !== undefined ? { icon: { url: opts.iconUrl.replace(/\{id\}/g, app.id) } } : opts.iconFile !== undefined ? { icon: { file: opts.iconFile } } : {}),
-    });
-    const publishEnv = { [API_KEY_ENV]: key, OS_CLOUD_URL: server };
 
     const catalog = await catalogHolds(deps, server, manifestId, version);
     if ('holds' in catalog && catalog.holds) {
       const why = `the marketplace catalog already serves version ${version} of ${manifestId}`;
-      outcomes.push(opts.dryRun ? { id: app.id, kind: 'planned', manifestId, version, decision: 'skip', why, commands: [] } : { id: app.id, kind: 'skipped', manifestId, version, why });
+      decided.set(app.id, opts.dryRun ? { id: app.id, kind: 'planned', manifestId, version, decision: 'skip', why, commands: [] } : { id: app.id, kind: 'skipped', manifestId, version, why });
       continue;
     }
 
     if (opts.dryRun) {
-      const p = plan(0);
-      outcomes.push({
+      const work = join(opts.workDir, app.id);
+      decided.set(app.id, {
         id: app.id,
         kind: 'planned',
         manifestId,
         version,
         decision: 'publish',
-        why: `${'unread' in catalog ? `${catalog.unread}; ` : 'the catalog does not serve it; '}a version already in review or unlisted is skipped on the control plane's 409`,
+        why: `${'unread' in catalog ? `${catalog.unread}; ` : 'the catalog does not serve it; '}a version already in review, unlisted or rejected is skipped on the control plane's 409`,
         commands: [
+          `${shellLine('npm', cliInstallArgv(cliPrefix(version), version))}   # once per version, before any gallery code runs; the tree is fingerprinted`,
           `cp -R ${shellLine(relative(opts.galleryDir, sourceDir) || '.', [])} ${shellLine(work, [])}   # node_modules, dist and .objectstack left out`,
           `cd ${shellLine(work, [])}`,
           shellLine(INSTALL_ARGV[0], INSTALL_ARGV[1]),
-          shellLine(BUILD_ARGV[0], BUILD_ARGV[1]),
-          `${API_KEY_ENV}=[redacted] OS_CLOUD_URL=${shellLine(server, [])} ${shellLine('npx', ['objectstack', 'package', 'publish', ...publishArgv(p)])}`,
-          `# the listing README is written to ${readmeFile} after the build; when the build declares a scheduled flow, --description and the README add: ${FREE_PLAN_NOTE}`,
+          shellLine(process.execPath, [join(work, CLI_SCRIPT), 'build']),
+          `# the listing README is written to ${planOf(app, manifestId, version, 0).readmeFile} after the build; when the build declares a scheduled flow, --description and the README add: ${FREE_PLAN_NOTE}`,
+          `# the CLI tree must still match its fingerprint, else the app fails and nothing runs with the key`,
+          publishLine(app, planOf(app, manifestId, version, 0)),
         ],
       });
       continue;
     }
+    pending.push({ app, manifestId, version, sourceDir, appReadme, transcript });
+  }
 
+  // ⛔ Every publishing CLI is installed before any gallery code runs: no install script, no key, apart from the work directory.
+  const clis = new Map<string, { script: string; digest: string } | { failed: string; output?: string }>();
+  for (const version of [...new Set(pending.map((p) => p.version))]) {
+    const prefix = cliPrefix(version);
+    rmSync(prefix, { recursive: true, force: true });
+    mkdirSync(prefix, { recursive: true });
+    const res = await deps.spawn('npm', cliInstallArgv(prefix, version), { cwd: prefix, env: toolEnv(deps.env), timeoutMs: 10 * 60_000 });
+    const script = join(prefix, CLI_SCRIPT);
+    if (res.exit !== 0) clis.set(version, { failed: `installing @objectstack/cli@${version} exited ${res.exit}`, output: res.output });
+    else if (!existsSync(script)) clis.set(version, { failed: `installing @objectstack/cli@${version} wrote no ${CLI_SCRIPT}`, output: res.output });
+    else clis.set(version, { script, digest: treeDigest(prefix) });
+  }
+
+  for (const { app, manifestId, version, sourceDir, appReadme, transcript } of pending) {
     const failed = (why: string, out?: string): void => {
-      outcomes.push({ id: app.id, kind: 'failed', manifestId, version, why, ...(out !== undefined ? { tail: tail(redactKey(out, key)) } : {}) });
+      decided.set(app.id, { id: app.id, kind: 'failed', manifestId, version, why, ...(out !== undefined ? { tail: tail(redactKey(out, key)) } : {}) });
     };
+    const publisher = clis.get(version)!;
+    if ('failed' in publisher) {
+      failed(publisher.failed, publisher.output);
+      continue;
+    }
+    const work = join(opts.workDir, app.id);
     try {
       copySource(sourceDir, work);
     } catch (e) {
       failed(`the source cannot be copied: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }
-    const install = await deps.spawn(INSTALL_ARGV[0], INSTALL_ARGV[1], { cwd: work, env: childEnv(deps.env), timeoutMs: 15 * 60_000 });
+    const install = await deps.spawn(INSTALL_ARGV[0], INSTALL_ARGV[1], { cwd: work, env: toolEnv(deps.env), timeoutMs: 15 * 60_000 });
     if (install.exit !== 0) {
       failed(`npm install exited ${install.exit}`, install.output);
       continue;
     }
-    const build = await deps.spawn(BUILD_ARGV[0], BUILD_ARGV[1], { cwd: work, env: childEnv(deps.env), timeoutMs: 10 * 60_000 });
+    const localCli = join(work, CLI_SCRIPT);
+    if (!existsSync(localCli)) {
+      failed(`npm install left no @objectstack/cli in node_modules (${CLI_SCRIPT}): the project must declare it; the build is never fetched through npx`, install.output);
+      continue;
+    }
+    const build = await deps.spawn(process.execPath, [localCli, 'build'], { cwd: work, env: toolEnv(deps.env), timeoutMs: 10 * 60_000 });
     const artifactFile = join(work, 'dist', 'objectstack.json');
     if (build.exit !== 0 || !existsSync(artifactFile)) {
       failed(build.exit !== 0 ? `objectstack build exited ${build.exit}` : 'objectstack build wrote no dist/objectstack.json', build.output);
@@ -475,15 +608,30 @@ export async function galleryPublish(opts: GalleryPublishOptions, deps: PublishD
       failed(`dist/objectstack.json is not JSON: ${e instanceof Error ? e.message : String(e)}`);
       continue;
     }
-    writeFileSync(readmeFile, listingReadme(app, appReadme, transcript, scheduledFlows, galleryUrl));
-    const p = plan(scheduledFlows);
-    const res = await deps.spawn('npx', ['objectstack', 'package', 'publish', ...publishArgv(p)], { cwd: work, env: childEnv(deps.env, publishEnv), timeoutMs: 10 * 60_000 });
+    const p = planOf(app, manifestId, version, scheduledFlows);
+    rmSync(p.readmeFile, { force: true });
+    writeFileSync(p.readmeFile, listingReadme(app, appReadme, transcript, scheduledFlows, galleryUrl), { flag: 'wx' });
+    // ⛔ The key only ever reaches the CLI this command installed, unchanged since.
+    let digest: string;
+    try {
+      digest = treeDigest(cliPrefix(version));
+    } catch (e) {
+      digest = `unreadable: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    if (digest !== publisher.digest) {
+      failed(`the publishing CLI under ${cliPrefix(version)} changed after it was installed (code the install or build ran reached it): nothing was run with the key`);
+      continue;
+    }
+    const home = homeOf(app.id);
+    rmSync(home, { recursive: true, force: true });
+    mkdirSync(home, { recursive: true });
+    const res = await deps.spawn(process.execPath, [publisher.script, 'package', 'publish', ...publishArgv(p)], { cwd: work, env: publishEnv(deps.env, home, key, server), timeoutMs: 10 * 60_000 });
     const verdict = classifyPublish(res, { manifestId, version });
-    if (verdict.kind === 'published') outcomes.push({ id: app.id, kind: 'published', manifestId, version, scheduledFlows, ...(verdict.listing ? { listing: verdict.listing } : {}) });
-    else if (verdict.kind === 'skipped') outcomes.push({ id: app.id, kind: 'skipped', manifestId, version, why: verdict.why });
+    if (verdict.kind === 'published') decided.set(app.id, { id: app.id, kind: 'published', manifestId, version, scheduledFlows, ...(verdict.listing ? { listing: verdict.listing } : {}) });
+    else if (verdict.kind === 'skipped') decided.set(app.id, { id: app.id, kind: 'skipped', manifestId, version, why: verdict.why });
     else failed(verdict.why, res.output);
   }
-  return outcomes;
+  return apps.map((a) => decided.get(a.id)!);
 }
 
 /** The lines the CLI prints for the outcomes, one block per app, then a count. */
