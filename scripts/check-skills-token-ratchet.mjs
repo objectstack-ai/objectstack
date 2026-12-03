@@ -1704,7 +1704,20 @@ export const CEILINGS = new Map([
   // AT the measurement. Raise path: ruling record 6513306068, letter B; the standing ruling
   // (2026-10-27, verbatim and untranslated): 「A:先削重复,余额按实测提高」.
   //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18262 / 4)
-  ['skills/objectstack-data/rules/field-types.md', 4566],
+  // 4566 -> 4576 (#39213): the `number` and `percent` rows gloss `precision` as the spec's
+  // refusal does (`PRECISION_LOWER_BOUND_MESSAGE`): total digits, at least 1, decimal places
+  // are `scale`; +100 bytes, 50 a row. PAID DOWN FIRST by two same-file restatement cuts, 58
+  // bytes (11 + 47): "equivalent" before the `Field.*` factory (home: "same schema", in
+  // the same sentence) and "and it implies nothing about the column" under `## Changing a
+  // field that has data` (home: that paragraph's bold opening, `required` is not the
+  // `NOT NULL` dial). `wc -c` = 18304 bytes (+42) -> ceil(18304 / 4) = 4576 tokens, zero
+  // headroom, ceiling +10, the measured remainder, pinned AT the measurement. Raise path: the
+  // standing ruling (2026-10-27, verbatim and untranslated): 「A:先削重复,余额按实测提高」,
+  // ruling record 6513306068; and, for a remainder of at most 10 tokens, the standing note
+  // 7216253348 on the ratchet card, the maintainer's words of 2026-11-27 05:20Z, verbatim and
+  // untranslated: 「后续遇到这种问题，能适当放宽token 的限制」.
+  //   ceil($(wc -c < skills/objectstack-data/rules/field-types.md) / 4) == ceil(18304 / 4)
+  ['skills/objectstack-data/rules/field-types.md', 4576],
   ['skills/objectstack-data/rules/indexing.md', 2495], // -746 to the measurement (was 3241)
   // 1590 -> 1909 (#32364, 2026-11-11): § Sealing (`seal`) teaches `lifecycle.seal`
   // (+1574 B). PAID DOWN FIRST by three same-file restatements (-296 B): the ❌
