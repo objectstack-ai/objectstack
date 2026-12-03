@@ -1,0 +1,36 @@
+{
+  "number": 39287,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a record discussion the row budget declines is not shown as empty",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T08:43:19Z",
+  "updated_at": "2026-12-03T09:36:11Z",
+  "closed_at": "2026-12-03T09:36:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T09:36:09Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39287",
+  "body": "Fixes #39272\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 在只设了单次读取行数上限、没设分页大小的部署上，评论数超过上限的记录：记录页评论面板、列表页评论和手机评论页以前显示「还没有评论」，现在显示已有的「无法加载此记录的评论」提示，评论图标不再显示数字。\n- 属于记录评论专题，替在这类部署上查看评论的用户解决「以为没人留言」的误导。\n- 只影响评论读取被行数上限拒绝的那一种情况；出错时最坏是该提示多显示，改动可直接撤回。\n- 无\n\n## What changes\n\nOn a deployment with a row budget (`OS_DATA_QUERY_ROW_BUDGET`) and no page size, a record's discussion is one unpaged read, and a record with more comments than the budget is refused `400 QUERY_ROW_BUDGET_EXCEEDED`. `feedReadVerdictOf` mapped that first-page 400 to `answered`, so `readComments` recorded an answered read with no rows and every discussion surface drew \"No comments yet\" (premise re-read on `main` at ee2be200: holds).\n\n- `ui/packages/app-shell/src/views/useRecordDiscussion.ts`: a fourth `FeedReadVerdict`, `declined`, for the row budget's refusal, named by the server's code (read through `answeredLoadFailure`, so a code the client lifts and a code parked in the envelope both count). Any other 400 stays `answered`. `readEveryPage` still ends paging on a LATER page the budget declines, so the pages read stand as before.\n- The panel components that render the discussion's empty / failed state (named in this body at PR creation, after the edits, not before them as the claim asked; L1 found the files within the claim's delegation): the two hosts that turn the verdict into the panel's `DiscussionContextProvider` props.\n  - `RecordDetailView.tsx` (record page): `commentsFailed` is true for `declined` as for `failed`; the header comments icon names no count; no Retry (it would send the same read).\n  - `objectViewCommentsShared.tsx` (list-page comments column and phone comments page): `commentsFailed` true for `declined`, no Retry.\n- Wording: no new text. The panel reuses its existing failure notice, `detail.commentsLoadFailed` (\"We couldn't load the comments for this record.\"), drawn by plugin-detail's `CommentsPanel` / `CommentsPage`, which are unchanged. The Retry button there is only drawn when the host passes `onRetryFeed`, which stays `failed`-only.\n- Reactions (decided: out, no signal). A reaction read the budget declines is caught and the comments show without reactions, exactly as a failed (5xx) reaction read already does. A signal would need new user-facing wording with no precedent in the panel (there is no reactions-could-not-load key), so it is not added here; a test pins the current behaviour.\n\n## Tests\n\nRun at 376f45c1, from `ui/` under the shared verify lock: `pnpm exec vitest run --maxWorkers=2` over the three files below. Result: `Test Files 3 passed (3)`, `Tests 44 passed (44)`.\n\n- `useRecordDiscussion.test.tsx`, new describe: a first-page budget refusal records `declined` with no rows and one read. CONTROL: any other 400 stays answered. A budget-declined reaction read keeps the comments without reactions.\n- `RecordDetailView.feedLoadFailure-29188.test.tsx` (the record page's shared failure harness, through the real `ObjectStackAdapter`), new describe:\n  - a declined page-payload discussion part shows the failure note with no Retry and no icon count;\n  - a direct `sys_comment` GET answering `400 QUERY_ROW_BUDGET_EXCEEDED` shows the same note. This case shows that the real client carries the code.\n- `ObjectView.phoneCommentsPage-39086.test.tsx` (phone page harness), new describe: with a row budget smaller than the discussion and no page size, the page says the comments could not be loaded, draws no empty state and no Retry, and does not judge the linked thread gone. The harness's budget refusal now carries the server's `code`, so the existing later-page case (#39195) runs through the new `declined` branch of `readEveryPage` and stays green.\n\n<details><summary>Ablation (feedReadVerdictOf's declined line replaced, via scripts/ablation-replace.mjs)</summary>\n\n```\nablation-replace: ok mutation landed: anchor 1 -> 0, blob 41804c240f8a -> bc1c76cbfce4\n     × a declined discussion part shows the load-failure notice, no Retry, no count\n     × a declined direct sys_comment read shows the same notice\n     × records a comment read the row budget declines as declined, not as answered with no rows\n     × says the comments could not be loaded, with no Retry, and stays on the thread\n Test Files  3 failed (3)\n      Tests  4 failed | 40 passed (44)\nablation-replace: ok restored: blob == HEAD (41804c240f8a) and `git diff HEAD` is empty\n```\n</details>\n\n<details><summary>Type-check and gates</summary>\n\n- `pnpm --filter @object-ui/app-shell type-check` (both `tsc --noEmit` and `tsconfig.test.json`): exit 0, 0 errors.\n- `dispatch-gates --ran`: `39 derived famil(ies) accounted for — 37 run, 2 NOT-MEASURED`. All 37 that were run exited 0.\n- NOT MEASURED, left to CI: `pnpm --dir ui exec vitest run scripts/` (no `ui/scripts` file touched) and `pnpm check:query-options-erasure`. Both are timeout kills on the shared box (exit 124), not gate refusals.\n- `overlap-check.mjs`: `VERDICT clean exit 0` against origin/main d0c7b718, with 0 open PR heads sharing a file.\n</details>\n\n## Acceptance notes\n\n- The `sys_activity` read shares `feedReadVerdictOf`, so an activity read the budget declines now records `declined` too. The activity panel maps only `refused` / `failed`, so what it draws is unchanged. Its reads are `$top`-bounded windows, so the budget reaches them only when it is below that window. This is not wired, and it is not filed.\n- A comment re-read that later answers clears `declined`, as it clears `refused` / `failed`.\n\n## Verification\n\nFiles to read first, ordered by risk:\n\n1. `useRecordDiscussion.ts`: `feedReadVerdictOf` and the `readEveryPage` break.\n2. `RecordDetailView.tsx`: the `commentsCount` and `commentsFailed` hunks.\n3. `objectViewCommentsShared.tsx`.\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/views/RecordDetailView.feedLoadFailure-29188.test.tsx -t 39272`. Expect 2 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6Ca2yTZZiHWkyVgD2oK)_\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK -->\n"
+}

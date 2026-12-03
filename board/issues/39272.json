@@ -2,8 +2,8 @@
   "number": 39272,
   "kind": "issue",
   "title": "Record discussion: a read refused for the row budget shows an empty thread instead of saying the comments could not be shown",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T06:16:28Z",
-  "updated_at": "2026-12-03T07:40:36Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-03T09:39:36Z",
+  "closed_at": "2026-12-03T09:36:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39272",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 开发发现的缺陷（#39253 的 os-dev 报告 7369590224 范围外第 2 条，class a）。Source: #39253\nPart of #39077 · related to #39195 / #39253 (discussion reads under the deployment's read limits)\n定级：area:ux · Bug · priority:p3 · reach: a record discussion (record page, list-page comments column, phone page) on a deployment with a row budget and no page size, for a record whose comments exceed the budget · evidence: read (code), not measured at a public door\n\n## 维护者速读\n\n- 在只设了「单次读取行数上限」的部署上，评论特别多的记录，评论区会显示成「还没有评论」，而不是「评论太多暂时显示不了」。\n- 用户会以为没人留言；修好后会明确提示读取失败或给出可继续的方式。\n\n## Scope and acceptance\n\n- Today (read on the #39253 branch; the builder re-reads on `main`): an unpaged list read over `OS_DATA_QUERY_ROW_BUDGET` on a deployment with no page size is refused `400 QUERY_ROW_BUDGET_EXCEEDED` (`packages/types/src/query-read-limits.ts`). In `ui/packages/app-shell/src/views/useRecordDiscussion.ts`, `feedReadVerdictOf` maps a first-page `400` to `answered`, so `readComments` records `answered` with no rows, and the discussion panel shows an empty thread. For reactions, the `400` is caught, and the comments show without reactions.\n- Direction: the first-page budget refusal is not \"no comments\". The builder proposes the verdict (for example a distinct \"could not show\" state) and the panel text, reusing existing discussion-panel vocabulary where one exists. If the panel needs new user-facing wording with no precedent, that wording is a decision for the seat to raise before build.\n- Acceptance: with a row budget smaller than a record's comments and no page size, the discussion panel does not read as empty, and a test pins it.\n- Clause-②: no · Metadata-protocol: none (expected).\n\nDedupe: `QUERY_ROW_BUDGET_EXCEEDED discussion`, `feedReadVerdictOf 400 answered`, `row budget empty comments` (open issues) → none."

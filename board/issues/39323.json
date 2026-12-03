@@ -1,0 +1,31 @@
+{
+  "number": 39323,
+  "kind": "issue",
+  "title": "create-objectstack: the blank template ships the 11-locale bundle, with identity rewrite for unquoted bundle keys and a locale pin test",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T12:17:20Z",
+  "updated_at": "2026-12-03T13:22:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39323",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nBlocked-by: #39320, #39322, #38374\n\n## What\n1. Template `src/translations/`: per-locale files plus an `i18n` block with the literal list, wired in `objectstack.config.ts`. The template's own AGENTS.md project-structure block lists `src/translations/`.\n2. `rewrite-identity.ts`: today `namespacedLiteralRe` matches only quoted literals. It must also cover unquoted bundle keys (`biz_company: {`) and the package-id key (`packages['com.example.starter']`), which is today rewritten only in the config (create-objectstack `index.ts:234`). Extend `findStaleNamespacePrefixes` to match.\n3. Parity test: hold the objects section of every locale equal to the Starter's (modulo namespace). Fix the quoted-only normaliser (~line 67).\n4. Pin test: the template's locale list and bundle files equal `PLATFORM_LOCALE_TAGS`, so a new table row turns the template red until it is backfilled. Do NOT import the list from spec in the scaffolded config.\n5. README: how to trim locales to the ones you ship. Add an `i18n:check` package script as the release step; it does not go in the template's per-PR CI.\n\n## Done when\n- A bare scaffold passes `os i18n check --strict`.\n- #21325 still reads zero.\n- The #21370 control (`packages/cli/test/starter-field-consumers.e2e.test.ts`) accounts for `_views` keys.\n\nSize: M–L.\n\n## Ruling\nMaintainer Bill (`os-bill`), 2026-12-03 12:13Z: the blank template and the Starter ship all 11 platform locales (`PLATFORM_LOCALE_TAGS`); generators (`os g`) write the source language only; translation completeness is checked by the dedicated `os i18n check`, not as warnings in default `os lint`. The #21325 zero-findings pin stays as written. This supersedes ruling 7251614638 on #38456 (template single-language). Ruling record: on #38456.\nGoverning text: the ruling above; `packages/spec/src/system/platform-locales.ts` (canonical tags, `zh-Hans`; `zh-CN` is a read alias, ruling F 6580034558 on #29349).\n\n## Facts read on main, 2026-12-03\n- `os i18n check` exists with `--strict/--threshold/--locales/--show-keys` (`packages/cli/src/commands/i18n/check.ts:94-164`), same `computeI18nCoverage` as lint.\n- Default `os lint` folds coverage in as `i18n/missing-*` warnings (`packages/cli/src/commands/lint.ts:59-79`, ~1203); `--skip-i18n` / `--i18n-strict` exist; `os validate` / `os build` do not run coverage.\n- The #21325 pin counts every lint issue regardless of severity (`packages/cli/test/generate-scaffold-gates.e2e.test.ts:309` `findingsOf`).\n- Generators hardcode `label: '${toTitleCase(name)}'` (`packages/cli/src/commands/generate.ts:332`).\n- Console language menu = `PLATFORM_LOCALES` ∩ the app's `supportedLocales` (#30514).\n\nAnalysis: three rounds at CONTRACT_REVIEW_TIER in the maintainer's template-i18n thread; drafts in `/mnt/project-files/card-template-i18n-1203/cards.md`."
+}

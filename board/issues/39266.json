@@ -2,7 +2,7 @@
   "number": 39266,
   "kind": "pull_request",
   "title": "feat(spec,lint): the AI action tool name lives in spec; lint resolves the qualified spelling",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -23,10 +23,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-03T05:12:00Z",
-  "updated_at": "2026-12-03T08:13:36Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-03T08:42:15Z",
+  "closed_at": "2026-12-03T08:42:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T08:42:12Z",
   "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/39266",

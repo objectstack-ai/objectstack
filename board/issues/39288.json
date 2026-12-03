@@ -1,0 +1,37 @@
+{
+  "number": 39288,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a reopened AI chat answer draws one step line, not one per stored step",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T08:44:27Z",
+  "updated_at": "2026-12-03T09:31:59Z",
+  "closed_at": "2026-12-03T09:31:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T09:31:57Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39288",
+  "body": "Part of #39283 (the console half; the server half is objectstack-ai/cloud#5412)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在控制台 AI 对话里重新打开一段对话时，一轮回答的工具步骤合成一行（如「2 步 · 查找相关记录 · 汇总相关数据 ×18」），与刚生成时一致，不再每条存储记录各画一行。\n- 为什么做：替 AI 问答的用户解决「重新打开后几十行步骤把答案挤到下面」的问题；但要在云端生效，云端的会话接口还需按约定给每条消息带上所属轮次。\n- 出错会怎样：最坏情况是重新打开的对话步骤行合并得不对，只影响显示，不改任何数据，回退本改动即恢复原样。\n- 要你做什么：无。\n\n## What changes\n\n`toUIMessages` (`ui/packages/app-shell/src/hooks/useChatConversation.ts`) now folds consecutive stored assistant rows of one `turnId` into ONE assistant UI message, the shape the live stream gives:\n\n- each row's parts in order: the tool parts of every step, then the body; the merged message carries the FIRST row's id and the turn's `turnId`;\n- `tool` rows between the steps merge their results onto the call parts by reference, as before, so every call keeps its output and state;\n- a row that called no tool is the answer that ends the run: a later row of the same turn (a resumed turn's continuation after 「继续查」) starts a second message, which is what a reload showed before;\n- the store's `(called …)` step placeholder is no text of the answer: it is left out of a folded message, except that an answer with no other text keeps the first one (the chat draws it as its quiet activity note); the match is exact, recomputed from the row's own tool calls (`storedStepPlaceholder`);\n- a row with no `turnId` (absent or null) folds into nothing and is mapped exactly as before.\n\nSo on reload the step line, the answer and 「计算方式」 each render once, and the line shows no elapsed time (none is persisted). `ChatbotEnhanced.tsx` is untouched (in flight under #39264).\n\nFiles to read first, by risk:\n1. `ui/packages/app-shell/src/hooks/useChatConversation.ts`: the fold branch in `toUIMessages` and `foldIntoAnswer` (the run boundary and the placeholder handling).\n2. `ui/packages/app-shell/src/hooks/useChatConversation.test.ts`: the describe \"one stored turn is one answer\".\n3. `ui/packages/app-shell/src/console/ai/__tests__/AiChatPage.reloadStepLine-39283.test.tsx`: the render pin and its control.\n\n## Tests\n\n- Unit (`useChatConversation.test.ts`, new describe): the card's turn (1 `query_records` round, 1 round of 5 parallel `aggregate_data`, 13 single ones, then the answer) maps to ONE assistant message; its 19 tool parts are in call order, each with its result; they fold by name to 2 steps, `aggregate_data` ×18; the body is the answer alone, after the tools. Also: a resumed turn stays two messages (the turn end on the second); nothing folds across turns or for rows with no `turnId`; a stopped turn keeps one placeholder; a step's own words stay in order.\n- Render (`AiChatPage.reloadStepLine-39283.test.tsx`): server rows through `toUIMessages`, `hydratedMessagesToChatMessages` and the real `ChatbotEnhanced` in the shipped zh pack draw ONE `tool-phase-line`, headline exactly 「2 步」 (no time), steps exactly 「查找相关记录 · 汇总相关数据 ×18」, the answer once, no step group. CONTROL: the same rows without `turnId` draw 15 lines.\n\n<details><summary>Local runs (head 7bbeccf34)</summary>\n\n- `pnpm --dir ui exec vitest run packages/app-shell/src/hooks/ packages/app-shell/src/console/ai/`: Test Files 149 passed, Tests 1279 passed.\n- `pnpm --filter @object-ui/app-shell run type-check`: exit 0 (both programs; `--listFiles` of `tsconfig.test.json` lists both new test files).\n- Ablation (`scripts/ablation-replace.mjs`, fold branch guarded off): the 4 new unit cases and the render case went red (5 failed, 14 passed, the control stayed green); restore verified, blob equals HEAD and `git diff HEAD` empty.\n- `dispatch-gates --commands`: 38 derived families, each run with exit 0, `--ran` reconciliation \"38 run, 0 NOT-MEASURED (a DERIVED zero)\"; plus `pnpm check:changeset-fixed` and `pnpm check:new-line-citations` exit 0.\n\n</details>\n\n## Acceptance notes\n\n- **Reach depends on the producer.** The objectstack-ai/cloud conversation service (`ObjectQLConversationService.toMessage` / `toMessages`, read at cloud `19dbb42`) returns each message as role and content only, plus `turnEnd` on a turn's end row: no `turnId` and no `id`, although `AiConversationMessageSchema.turnId` and `AIConversationMessage.turnId` declare it. Messages without `turnId` are mapped as before, so in cloud the reopened conversation keeps one line per row until the service returns `turnId`; the fold reads the declared field and adds no positional fallback in the consumer. Reported to the seat for a cloud card.\n- **Run boundary.** The card's default (\"up to and including the first row with body text\") is implemented as \"up to and including the first row that called no tool\": a step row may carry the model's own words before its calls, which the live stream keeps inside the one answer, so it does not end the run. A resumed turn's partial answer is a tool-less row, so a resume still shows as two answers, as before.\n- **Live shape compared.** The live stream holds one assistant message: one text part with the whole turn's text and the tool parts in call order (cloud's stream encoder opens one step and one text part). The folded message holds the same tool parts and the same joined text, with the body after the tools.\n- **Message id.** The folded message carries its first row's id. Readers of a hydrated id (React keys, the step-group key, the question map, the resume target `noMessageSendTarget`) need only a unique id per message; rating and saving read `turnId`, and Continue reads the `data-turn-end` part, which stays on the message.\n- **Share view.** `aiMessageRowsToServerMessages` (the public share transcript) carries no `turn_id`, so a shared transcript keeps one line per row; not changed here.\n\n## Verification\n\nTwo minutes: `pnpm --dir ui exec vitest run packages/app-shell/src/console/ai/__tests__/AiChatPage.reloadStepLine-39283.test.tsx` shows 2 passed: the folded line reads 「2 步」 「查找相关记录 · 汇总相关数据 ×18」, and the control draws 15 lines.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_012dn2AcfwnfHMghyeNLFvob)_\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AcfwnfHMghyeNLFvob -->\n"
+}

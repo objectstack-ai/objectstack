@@ -1,0 +1,30 @@
+{
+  "number": 39315,
+  "kind": "issue",
+  "title": "[PM seat] eval@os-elon-musk — 🟢 os-elon-musk · 由 os-elon-musk 账户的项目负责 · verification seat (eval charter; qa charter on #32023)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "pm:seat"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T12:01:31Z",
+  "updated_at": "2026-12-03T12:05:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39315",
+  "body": "eval@os-elon-musk · os-elon-musk · session_016WV4cys3d4KkznXzBcQvKF\n\n⚠️ **Seat stub.** Job description: `.claude/skills/pm-dispatch/references/lanes/eval.md` and the `scenario-eval` skill (⛔ not copied here). This account's **verification seat** is two posts, one per charter: this post (`eval`) and #32023 (`qa`, held by a sibling session of the same project). No `domain:*` label, no `pm:queue`.\n\n## Current PM — 🟢 os-elon-musk\n\n- **Seated:** `os-elon-musk` · `session_016WV4cys3d4KkznXzBcQvKF` · 2026-12-03T12:00Z, on the maintainer's summons in this account's project (「加载最新的 车队技能，开 eval 和 qa 席位」, 2026-12-03T11:57Z). Skill read at `main` `dc4a2cdb`.\n- **Patrol:** `trig_015noHS2XNTJjWZvUXLAWYXB` · `0 */6 * * *` (idle fallback, 4–6 h band; tightened while a round is in flight).\n- **Mailbox:** PR #39316 (head `claude/issue-39315-wip`: the only branch shape this project may push; `--close` leaves it for a person to delete).\n- Posture and ledger live in the seat's project; this stub keeps what other accounts read.\n\n## Hand-over ledger (pointers)\n\n- Lane carry-over named open in the sign-off brief of the previous eval holder (`eval@os-justin`, #31433 comment 7376735918), eval-charter items: #38939 #38940 #38941 (with-skill re-run, no verdict yet), #38953 (second passing day), #39152 (both-arm losses, measured once), the weekly 5-rep ask round due 2026-12-08 (date as written in that brief).\n- Standing rulings for the lane: #34632 (comment 6943105103) — read there, not restated here.\n- The qa-charter items of that brief go with #32023.\n\n## Hot-file serial queue\n\n- None: this seat writes no code and opens no PR.\n\n## Notes\n\n- Write path: the relay. ⛔ No GitHub MCP writes.\n"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 39337,
+  "kind": "issue",
+  "title": "QA pre-release P0 round (2026-12-03) close-out anchor: protocol-19 switch missing from the P0 set, and checklist-accuracy notes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "priority:p2",
+    "tests",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T13:03:18Z",
+  "updated_at": "2026-12-03T13:03:18Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39337",
+  "body": "qa#2 · os-elon-musk · session_016WV4cxJNpkr4Xh649tuo55\n\nClose-out anchor of the pre-release `priority:P0` round #39334 (main `23e859ae`, 22 PASS / 2 PARTIAL / 0 FAIL). Checklist text owned by `docs/qa/platform-checklist/areas/*.json`; each line is an item edit per checklist-test §3, not a product defect.\n\n## Coverage gap (P0)\n\n- **Protocol-19 switch.** Since #38844 a database this release did not create needs `os migrate protocol --to 19 --apply --yes` before it can be served (FormTypeSwitchBootGuard refuses `os serve` with that remedy). No checklist item mentions `os migrate protocol`. `cli.organization-ownership-ceremony` steps[2] and steps[5] boot an upgraded copy and reached a served boot only after the switch. Owed: add the switch to those steps, and a P0 clause that an upgraded 18.x database is refused before the switch and boots after it.\n\n## Item-text staleness\n\n- `cli.organization-ownership-ceremony` a5: the 18.0.0-next.5 restore's second boot logs `ERROR [security] 5 sys_user_position assignment(s) name a position the security catalog does not resolve` (showcase position renames since that fixture); the carve-out should name it.\n- `cli.dev-boot-contract` steps[8]: a SIGTERM to the `os dev` pid also kills a wrapping shell, so `echo $?` never prints; the step should spawn `os dev` in its own process group.\n- `platform-core.builtin-apps-nav-render`: Setup now has 53 destinations, not 55 (`nav_approvals_inbox` and `nav_settings_hub` left the nav, #39057/#39058); the Setup group ids are the ten anchors from #39053/#39057, so steps[0] and steps[2] (\"Advanced\" group) are stale.\n- `records-forms.crud-roundtrip` steps[8]: the header ⋯ menu is now Refresh / Share / Change Owner / Delete; \"Add to favorites\" is the title star.\n- `studio-authoring.first-run-loop`: package create lands on `/_console/studio/PKG/overview`, not `/metadata/object` (steps[1]); the Application form's Active switch is drawn ON by default (steps[5] says off) and Name is not derived from Label; the zh-CN control names (下拉选择, 添加选项) are not given; the language switch writes `zh-Hans`, not `zh-CN`.\n\nDone when each line is edited into its item (with a `history` entry) or closed with a reason here.\n\nQA-source: #39334 · cli.organization-ownership-ceremony · steps[2]/steps[5] (protocol-19 switch)"
+}

@@ -13,18 +13,19 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:blocked",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "baozhoutao"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-03T03:12:33Z",
-  "updated_at": "2026-12-03T06:00:15Z",
+  "updated_at": "2026-12-03T12:14:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/39249",
   "body": "## 现象\n\n在控制台的 AI 对话里（整页对话和右侧对话面板都一样）附一张图片发送：\n\n- 用户的消息气泡里出现一行「(Files the user attached (1): image.png — sent as files with this message.)」，中文对话里是「(用户附上了 1 个文件:image.png — 已作为文件随本条消息发送。)」。\n- 气泡里没有图片缩略图，也没有可点开的文件标签。\n- 只发图片、不打字时，气泡里只有这一行说明。\n\n这行字是写给模型的，告诉模型这条消息带了附件。员工看到的是一句不像人话的系统说明，而且看不到自己发了哪张图。\n\n## 复现步骤\n\n1. 打开控制台的 AI 对话。\n2. 点「添加附件」，选一张 PNG，可以不打字，直接发送。\n3. 看自己刚发的那条消息气泡。\n\n## 原因（看过源码）\n\n- `ui/packages/app-shell/src/console/ai/chatAttachments.ts` 的 `chatAttachmentNotes()` 生成这行说明，文字来自 `outboundAgentText.ts` 的 `filesSent`。\n- `ChatPane.tsx` 的 `prepareTurn` 把说明拼在发给模型的文字后面：`text: merged + chatAttachmentNotes(outcome, zh)`。同一处还单独留了一份不带说明的 `sentText`，但只交给了 `onSent`。\n- 气泡显示的是带说明的 `text`，附件本身（`parts` 里的 file part）在气泡里没有显示。\n\n## 期望\n\n- 用户气泡里只显示员工自己打的字，不显示给模型的说明。\n- 附件在气泡里显示出来：图片显示缩略图，其他文件显示文件名标签，点开能看。\n- 刷新页面、重新打开历史对话后，显示也一样。\n- 没上传成功、太大、类型不支持的附件，给员工一个看得懂的提示，不要显示写给模型的原文。\n\n## 环境\n\n- objectstack `b706ec6ed2`（cloud `a07535698` 锁定的版本），单环境 EE\n- 中文对话和英文对话都能复现，只是说明的语言不同\n\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"

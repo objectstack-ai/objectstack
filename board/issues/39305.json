@@ -1,0 +1,36 @@
+{
+  "number": 39305,
+  "kind": "issue",
+  "title": "Runtime messages and help text still name retired Setup paths (Setup → Settings → Storage, Setup → Localization, Setup → Authentication, …)",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:devx",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T10:44:56Z",
+  "updated_at": "2026-12-03T13:55:20Z",
+  "closed_at": "2026-12-03T13:54:35Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39305",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: the dev report on #39059 (PR #39304), out-of-scope finding (a). The seat read each location on `origin/main` `1354e3e51d` before filing. Child of the Setup epic #39050.\n\n**Problem.** Setup was regrouped (#39092, #39161, #39202), and PR #39304 updates the hand-written docs. Messages and help text that the runtime prints to authors and administrators still name Setup paths that no longer exist. Measured through a public door: on the built spec, `ObjectStackDefinitionSchema.safeParse` of a stack with a top-level `storage` key answers \"… or per-deployment in Setup → Settings → Storage …\". The settings hub left the nav, and File Storage now sits under **Setup → Audit & Data**.\n\n**Grade:** p2 (the epic's grade) · area:ux · domain `devx` · size S · evidence: measured (the spec message) plus read (the rest).\n\n**Locations** (read on `origin/main` `1354e3e51d`):\n- `packages/spec/src/stack.zod.ts:2325` and `packages/spec/src/data/authoring-key-lint.ts:204`: Setup → Settings → Storage. Now **Setup → Audit & Data → File Storage**.\n- `packages/formula/src/template-engine.ts:397` and `packages/objectql/src/validation/rule-message-render.ts:145`: Setup → Localization. Now **Setup → Company Settings → Language & Region**.\n- `packages/platform-objects/src/identity/sys-api-key.object.ts:129` and `sys-user.object.ts:956` (helpText): Setup → Authentication → API keys. Read the current entry from `setup-nav.contributions.ts`: `nav_api_keys` sits in `group_integrations_dev`.\n- `packages/plugins/plugin-auth/src/auth-manager-email-sms-delivery.ts:393`: Setup → Settings → SMS. Now **Setup → Notifications → SMS Channel**.\n- `packages/plugins/organizations/src/membership-policy-gate.ts:325`: Setup → Authentication. Now **Setup → Login & Security → Sign-in Methods**.\n- `packages/lint/src/lint-connector-credential-literals.ts:136`: Setup → Connector credentials. Now **Setup → Integrations & Developer → Connector Credentials**.\n- `packages/cli/src/commands/serve.ts:5652`: Setup → Settings.\n- `packages/drivers/driver-odata/README.md:80`.\n- `content/docs/deployment/validating-metadata.mdx:395` quotes the spec message word for word, and changes with it.\n\n**Done when:**\n- [ ] Each location names the group and entry Setup shows on `main`, read from `setup.app.ts`, `setup-nav.contributions.ts`, the contributing packages and `translations/en.ts`.\n- [ ] One pin lists every location and fails when a runtime string names a retired group label or a removed entry.\n- [ ] Each package touched gets a `patch` changeset.\n\nRelated: `connector-credentials-ui.ts` still contributes to the retired `group_integrations` id, which is carried on #39237, not here."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 39313,
+  "kind": "issue",
+  "title": "Record discussion reactions: the row budget counts the whole thread in the record page payload but each 100-comment batch in the client's direct read, so one thread's reactions can be declined on one surface and shown on another",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T11:34:57Z",
+  "updated_at": "2026-12-03T13:55:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39313",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 评审发现的同族缺陷（PR #39308 与 PR #39309 的 L1 评审）。Source: #39297\nPart of #39077 · family of #39271, #39296, #39297 (one discussion read, two doors)\n定级：area:data · Bug · priority:p3 · size S–M · reach: a deployment with `OS_DATA_QUERY_ROW_BUDGET`, a thread over 100 comments, and reactions near the budget · evidence: read (code)\n\n## 维护者速读\n\n- 设了行数上限时，记录页按整串评论的表情回应总数算上限，列表页评论栏和手机评论页按每 100 条评论一批算。\n- 所以同一条记录的表情回应，可能在一处显示、在另一处被拒。很少见，main 上已存在。\n- 修法：两边统一\"上限算什么\"；如果要改上限的含义，先请维护者定。\n\n## Scope and acceptance\n\nOn a deployment with `OS_DATA_QUERY_ROW_BUDGET`, the record page payload (`answerDiscussion` → `readReactions`, `packages/rest/src/record-page-routes.ts`) refuses the `reactions` part when the thread's reaction rows together exceed the budget. That is #39309's cross-chunk `walked`, and it keeps the single-`$in` semantics `main` already had. The client's direct read (`readCommentReactionRows` in `ui/packages/app-shell/src/views/useRecordDiscussion.ts`) reads `REACTION_READ_COMMENT_IDS = 100` ids per batch, in parallel. Each batch is its own query against its own budget (#39308 cuts each batch's last page at the budget and rejects past it), and any batch rejection drops all reactions (`records = null`). So for a thread of more than 100 comments whose total reactions exceed the budget while no 100-comment batch does, the record page shows the comments without reactions, while a surface that mounts the discussion without the payload (for example the list-page comments entry of #39077, or the phone comments page) shows them all. The reverse also holds: a thread with one heavy 100-batch is declined on the client while the payload can still answer it if the total fits. User-visible, but rare: it needs a configured budget, a thread over 100 comments, and reactions near the budget. It exists on `main` today (single `$in` against 100-batches); #39309 preserves it and does not introduce it. Fix: one rule for what the budget bounds on a chunked discussion read, either the logical stream (the server's choice) or each query, applied on both sides with matching or irrelevant batch sizes. If the rule changes what the budget means for the data door's consumers, it is a maintainer ruling.\n\n- Acceptance: on a double with a budget and a thread over the client batch size, both doors give the same reactions answer (all shown, or both declined); a test pins it and goes red without the fix.\n- Clause-②: no (expected; a change to what the budget bounds for other data-door consumers is a stop for a ruling) · Metadata-protocol: none.\n\nDedupe: `reaction batch row budget`, `REACTION_READ_COMMENT_IDS budget`, `record page payload vs direct read reactions declined` (open issues) → none; adjacent #39296 (per-read last-page cut)."
+}

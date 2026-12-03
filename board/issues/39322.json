@@ -1,0 +1,31 @@
+{
+  "number": 39322,
+  "kind": "issue",
+  "title": "examples/app-starter: ship all 11 platform locales, one bundle file per locale, and migrate `zh-CN` to `zh-Hans`",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-03T12:16:46Z",
+  "updated_at": "2026-12-03T13:22:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39322",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaQsbKBMQtm6Tpsamd\n\nBlocked-by: #38374\n\n## What\n1. One bundle file per locale, laid out like `packages/services/service-messaging/src/translations/`. `supportedLocales` lists all 11 tags written out literally. Migrate `zh-CN` to `zh-Hans`.\n2. AI-written translations go in the same PR (the #17508 rule, with #30512 as precedent). `zh-Hant` may derive from `zh-Hans`. About 1,000 lines.\n3. Blocked by #38374, which touches the same config and README. Its labels need the 11 locales too.\n\n## Done when\n- `os i18n check --strict` reads 100% on the Starter.\n- The publish-starter-marketplace dry-run passes.\n\nSize: M.\n\n## Ruling\nMaintainer Bill (`os-bill`), 2026-12-03 12:13Z: the blank template and the Starter ship all 11 platform locales (`PLATFORM_LOCALE_TAGS`); generators (`os g`) write the source language only; translation completeness is checked by the dedicated `os i18n check`, not as warnings in default `os lint`. The #21325 zero-findings pin stays as written. This supersedes ruling 7251614638 on #38456 (template single-language). Ruling record: on #38456.\nGoverning text: the ruling above; `packages/spec/src/system/platform-locales.ts` (canonical tags, `zh-Hans`; `zh-CN` is a read alias, ruling F 6580034558 on #29349).\n\n## Facts read on main, 2026-12-03\n- `os i18n check` exists with `--strict/--threshold/--locales/--show-keys` (`packages/cli/src/commands/i18n/check.ts:94-164`), same `computeI18nCoverage` as lint.\n- Default `os lint` folds coverage in as `i18n/missing-*` warnings (`packages/cli/src/commands/lint.ts:59-79`, ~1203); `--skip-i18n` / `--i18n-strict` exist; `os validate` / `os build` do not run coverage.\n- The #21325 pin counts every lint issue regardless of severity (`packages/cli/test/generate-scaffold-gates.e2e.test.ts:309` `findingsOf`).\n- Generators hardcode `label: '${toTitleCase(name)}'` (`packages/cli/src/commands/generate.ts:332`).\n- Console language menu = `PLATFORM_LOCALES` ∩ the app's `supportedLocales` (#30514).\n\nAnalysis: three rounds at CONTRACT_REVIEW_TIER in the maintainer's template-i18n thread; drafts in `/mnt/project-files/card-template-i18n-1203/cards.md`."
+}

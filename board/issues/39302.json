@@ -1,0 +1,37 @@
+{
+  "number": 39302,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): the dev admin seed stops storing the host's time zone and currency",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T10:01:03Z",
+  "updated_at": "2026-12-03T12:06:58Z",
+  "closed_at": "2026-12-03T12:06:56Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T12:06:56Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39302",
+  "body": "Refs #39043 (half A: dev seeds)\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用开发模式起一个新库时，组织的时区和货币不再按跑服务的机器自动写入；首次设置清单会像正式环境一样，按浏览器建议时区和货币，管理员点保存才生效。\n- 为什么做：替首次设置清单解决“上海浏览器却显示已设置的 UTC”的问题，原因是开发模式的自动写入；按你已选的“两处都删”删掉这两处写入。\n- 出错会怎样：只影响开发模式的新库；保存一次基本信息前，时间按 UTC、无币种金额不带符号，和正式环境保存前一样；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nImplements ruling record 7359875657 (the time zone and currency question) on the plugin-auth side.\n\n- `packages/plugins/plugin-auth/src/auth-plugin.ts`: the development admin seed no longer calls `seedDevWorkspaceTimezone` (deleted) or `seedDevWorkspaceCurrency`. A short comment at the old call site records that the seed writes no localization setting and cites the ruling record.\n- `packages/plugins/plugin-auth/src/organization-default-currency.ts`: `hostLocaleFromEnv` and `seedDevWorkspaceCurrency` are deleted, and the header's dev-seed bullet now says the seed writes no currency. The creation-time path (`seedCreatedOrganizationCurrency`, `withOrganizationDefaultCurrency`, `creatorLocaleForNewOrganization`, `seedOrganizationCurrency`) is not touched. None of the removed symbols was exported from the package entry.\n- `dev-admin-seed-workspace-timezone.test.ts` is deleted, and the `hostLocaleFromEnv` cases are removed from `organization-default-currency.test.ts`.\n- `organization-created-default-currency.test.ts` (outside the dispatched file list, see Acceptance notes): its \"the dev seed, from the host locale\" block pinned the retired seed (a zh_CN host stores CNY) and went red. Cases 7 to 9 are replaced by one case 7 that pins the ruled behaviour: on a dev boot with `LANG=zh_CN.UTF-8`, the seeded admin exists and the Default Organization's `currency` reads `{ value: null, source: 'default' }`, with no `localization.currency` write.\n- The two edited currency suites gain the module-top `import '@objectstack/core/egress'` that `check:test-source-alias` requires for an edited test file whose source reaches that dynamic import.\n- `docs/qa/platform-checklist/areas/platform-core.json`, item `platform-core.settings-hub-roundtrip`: steps[1] (the \"UTC in these containers\" step), steps[2], steps[5] and acceptance[0].clause no longer say a dev-seeded boot starts with a tenant zone. The item moves to revision 10 and gets a history row. No clause is loosened.\n- A `@objectstack/plugin-auth` patch changeset.\n\n## Tests\n\nThe ruling's named premise, measured on a real composition (ObjectKernel, ObjectQL on in-memory SQLite, AuthPlugin, SecurityPlugin, SettingsServicePlugin, `NODE_ENV=development`, `TZ=Asia/Shanghai`, `LANG=en_US.UTF-8`). The probe reused the deleted suite's harness as a scratch copy and was not committed:\n\n- this branch: `timezone={\"value\":\"UTC\",\"source\":\"default\"}`, `currency={\"value\":null,\"source\":\"default\"}`, no `localization` row in `sys_setting`, and no `localization` write through the settings door. 1 passed.\n- control, the same probe against the `c7478b37` source: `timezone={\"value\":\"Asia/Shanghai\",\"source\":\"tenant\"}` and `currency={\"value\":\"USD\",\"source\":\"tenant\"}`. 1 failed.\n\n<details><summary>plugin-auth suite, typecheck and the ablation of the rewritten pin</summary>\n\n- `pnpm --filter @objectstack/plugin-auth build && … typecheck && … exec vitest run --maxWorkers=2` at 093d5b4e: typecheck green (`check:test-typecheck: OK`). Vitest gave `Test Files 1 failed | 296 passed (297)`. The one failure was case 7 of `organization-created-default-currency.test.ts`, fixed in 5ca0e22e.\n- at c183c16c: `vitest run src/organization-created-default-currency.test.ts src/organization-default-currency.test.ts` gives `Test Files 2 passed (2)`, `Tests 21 passed (21)`, and `check:test-typecheck: OK`.\n- ablation: with the `c7478b37` versions of `auth-plugin.ts` and `organization-default-currency.ts` restored to the tree only, the same file gives `Tests 1 failed | 9 passed (10)` on case 7 (`expected … to match object { value: null, source: 'default' }`). Both files were then restored from HEAD and `git status` was clean.\n\n</details>\n\n<details><summary>Local gate families (dispatch-gates --commands, 83 derived)</summary>\n\n- `dispatch-gates --ran`: 83 derived, 83 run, 0 unrun.\n- At 5ca0e22e, 79 exited 0 on the first pass. `pnpm check:query-options-erasure` hit a local 200 s timeout once, then exited 0 on a rerun (`ratchet holds … none new`).\n- `pnpm check:test-source-alias` exited 1 at 5ca0e22e on the two edited currency suites (the egress import above). At c183c16c it exits 0 (`check-test-source-alias OK`).\n- NOT MEASURED, left to CI: `pnpm check:dual-build-cjs-loads` exited 3 (`Run pnpm build first … nothing was measured`; only the plugin-auth closure is built here). `node scripts/check-plugin-teardown-shape.mjs --self-test` exited 3 because its pinned fixture commit cannot be reached from this shallow clone.\n\n</details>\n\n## Acceptance notes\n\n- The dispatched file list did not name `organization-created-default-currency.test.ts`. The ruling says the seeds' pins go with them, and this file held the currency seed's composed pins. Its dev-seed block is therefore rewritten here rather than left red.\n- Some prose outside this PR's file list still describes the removed seed. It is left for the seat:\n  - `packages/services/service-settings/src/manifests/localization.manifest.ts`: a comment says \"the dev seed does the same from the host's POSIX locale\".\n  - `packages/plugins/plugin-auth/src/demo-staff-provisioning.test.ts`: its header names the deleted suite as its composition precedent.\n  - `examples/app-showcase/.env`: its comment contrasts the pinned currency with one \"derived from this host's locale\". The `OS_LOCALIZATION_CURRENCY=USD` pin is still needed and still works.\n- Nothing else depends on the seeded rows. The upgrade-harness dogfood test reads `timezone` `source: 'tenant'` from a checked-in 18.x fixture database, not from a fresh boot. The showcase pins its home currency in the environment.\n- The console's reading of a stored row does not change. Half B (the organization-name line) is a separate PR.\n\n## Verification\n\nRead first: `auth-plugin.ts` at the old call site in `maybeSeedDevAdmin` (the only behaviour change), then case 7 of `organization-created-default-currency.test.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/organization-created-default-currency.test.ts` should report 10 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbFgiyGToVRBFwedwF)_\n"
+}

@@ -14,17 +14,17 @@
     "area:ai",
     "domain:server",
     "pm:queue",
-    "priority:p3"
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": "Task",
+  "type": "Bug",
   "created_at": "2026-11-29T05:10:35Z",
-  "updated_at": "2026-12-03T07:40:44Z",
+  "updated_at": "2026-12-03T14:24:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38479",
   "body": "repo:objectstack#5 · os-project-manager · session_01FEkQ5oQLfL8thb6wtUHnTb\n\nFiling gate: ② review follow-up (nit N2 of contract review 7251083329 on PR #38470, card #38369) · Source: fleet\n\n## What happens\n\nPR #38470 reads the knowledge service's enablement once, at `kernel:bootstrapped`. Before that reading, a record write is synced as on `main`. So a deployment that then reads **held** may already have called a store, for example for a seed deferred to `kernel:bootstrapped`. On an enabled deployment, the reap guard now registers one phase later than on `main`. The review was read-only and did not measure either effect.\n\n## Expected\n\n- [ ] Measure it: on a held deployment (no embedder), a record write during boot before `kernel:bootstrapped` calls no store. If it does, the write is refused or deferred like any held write.\n- [ ] A test pins the window. A second test pins the reap guard registering before the first reap on an enabled deployment.\n\nBlocked-by: #38369\nGrade: area:ai · Task · reach: self-hosted deployments with boot-time seeds and no embedder · evidence: read (contract review 7251083329 ④ N2)\nSuggested-grade: p3\nSize: S\nRelated: #38369, PR #38470, #38368, #37000."

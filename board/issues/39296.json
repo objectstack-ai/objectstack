@@ -1,0 +1,36 @@
+{
+  "number": 39296,
+  "kind": "issue",
+  "title": "Record discussion client read keeps a short list at the row budget where the record page payload answers the whole thread or the budget refusal",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:ui",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T09:19:57Z",
+  "updated_at": "2026-12-03T12:34:59Z",
+  "closed_at": "2026-12-03T12:12:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39296",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 评审发现的同族缺陷（PR #39294 的 L1 评审；os-dev 报告 7373334709 范围外第 1 条）。Source: #39271\nPart of #39077 · family of #39195, #39253, #39271, #39272 (a discussion read cut by the deployment's data page cap / row budget)\n定级：area:data · Bug · priority:p3 · reach: a deployment that sets both a data page size and `OS_DATA_QUERY_ROW_BUDGET`, for a record whose discussion is past the budget or the budget is not a multiple of the page · evidence: read (code, the L1 reviewer's trace), not measured at a public door\n\n## 维护者速读\n\n- 同一条记录，在记录页和列表页评论栏/手机评论页上看到的评论条数可能不一样。\n- 记录页（服务端）会把整串带全，超过行数上限时明确说\"读不出来\"；另外两处（前端直接读）超过上限时只显示前几页，不提示被截断。\n- 修在前端那条读取上，让两边结果一致。\n\n## Scope and acceptance\n\n- Spec (Governing text): `packages/spec/src/api/record-page.zod.ts`, the stream row `discussion`: \"the whole thread, as the record feed reads it\" — the payload and the direct read are one read.\n- Today (after #39294 and #39287): the record page payload's discussion (`packages/rest/src/record-page-routes.ts` `readWholeStream`) cuts its last page to end at `OS_DATA_QUERY_ROW_BUDGET` and answers a thread past the budget with `QUERY_ROW_BUDGET_EXCEEDED`, which the record page draws as the existing \"could not load\" note. The client's direct read `readEveryPage` (`ui/packages/app-shell/src/views/useRecordDiscussion.ts`, used by the list-page comments column, the phone comments page and every comment read not served by the payload) pages `$top: pageSize, $skip: rows.length` with no last-page cut, and on a later page's budget 400 keeps the pages read.\n- Effect: past the budget, the record page shows a refusal and the other surfaces a silently short list with a count. A thread that fits a budget that is not a multiple of the page (page 3, budget 7, 7 comments) is short by up to page−1 rows on the direct surfaces (6 shown, 7 on the record page).\n- Direction: the client read cuts its last page at the budget the way the route does (or reads the served equivalent of `resolveQueryReadPageCap`), and records a later page's budget refusal as `declined`, never a short list.\n- Acceptance: on a page-3 / budget-7 double, both doors give 7 comments; on budget 6, both give the declined state. A test pins each and goes red without the fix.\n- Clause-②: no (expected) · Metadata-protocol: none.\n\nDedupe: `readEveryPage last page row budget`, `declined later page short list` (open issues) → none."
+}

@@ -1,0 +1,32 @@
+{
+  "number": 39344,
+  "kind": "issue",
+  "title": "Comment reaction read gate: the visibility pre-scan reads at most 2,000 reaction rows and narrows the read to their comments, so reactions on comments past that window vanish from discussion reads and paged reads",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T14:08:44Z",
+  "updated_at": "2026-12-03T14:12:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39344",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 评审发现的同族缺陷（PR #39342 的 L1 评审，观察 C；#39313 的 os-dev 读码确认）。Source: #39313\n\nThe comment reaction read gate is `computeReactionVisibilityFilter` in `packages/plugins/plugin-audit/src/comment-access-hooks.ts`. It runs on every caller-scoped `sys_comment_reaction` find or count. It first pre-scans at most `READ_SCAN_LIMIT` = 2,000 rows of the read's own `where`, under system context, in the caller's `orderBy` and with no offset. It then ANDs `comment_id $in <the readable comments those rows name>` into the read. So when the `where` matches more than 2,000 reaction rows, every comment none of whose reactions falls in the first 2,000 rows is dropped. This fails closed and leaves only a warn line. Because each page's pre-scan starts again at row 0, and `total`/`hasMore` are counted under the same narrowing, a paged read never reaches those rows and ends short without an error. The code comment says a comment feed \"never hits this\", but both discussion doors do. One client batch (`REACTION_READ_COMMENT_IDS` = 100 comment ids, `ui/packages/app-shell/src/views/useRecordDiscussion.ts`) or one record-page payload chunk (`REACTION_READ_CHUNK_SIZE` = 500 ids, `packages/rest/src/record-page-routes.ts`) with more than 2,000 reaction rows hits it. The two doors cross that line at different thread sizes, so one thread's reactions can be complete on the list page and short on the record page: another two-door disagreement in the #39271 / #39297 / #39313 family. For the discussion reads it bites only with no row budget or a budget of 2,000 or more, because below that the read is refused first. On a broader reaction read whose scan window includes rows on comments the caller cannot read, it can drop readable rows under any budget. Evidence: read on main (not measured through a public door); first reported as Observation C on PR #39342 (L1 for #39313). Adjacent: #39312 (the same function's `comment_id $in kept` of up to 2,000 ids against driver IN-list ceilings). Boundary: ADR-0139 D5.2 (#23732) keeps the bounded probe for reactions, not a ReadableIds leaf. A fix should stay inside the probe, for example by resolving the readability of the `comment_id $in` ids the read itself names, without scanning reaction rows. A move to a leaf is a ruling. Suggested grade: area:data · domain:server · Bug · priority:p3 (rare: more than 2,000 reactions under one query's `where`; fails closed, no leak; user-visible undercount) · size S · sub-issue of topic #39077. Dedupe: `reaction READ_SCAN_LIMIT pre-scan`, `comment reaction visibility 2000 rows`, `reaction read gate fail-closed truncation` (open issues) → none; #39312 is adjacent, not a duplicate.\n\n\n- Clause-②: no (expected; moving reactions to a ReadableIds leaf is a stop for a ruling) · Metadata-protocol: none."
+}

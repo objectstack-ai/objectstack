@@ -1,0 +1,36 @@
+{
+  "number": 39297,
+  "kind": "issue",
+  "title": "Record page discussion: the reaction read binds every comment id in one $in, past Oracle's 1000-item IN list and SQL Server's 2100 parameters",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T09:20:25Z",
+  "updated_at": "2026-12-03T12:35:37Z",
+  "closed_at": "2026-12-03T12:33:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39297",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6Ca2yTZZiHWkyVgD2oK\n\n立卡门类别：① 评审发现的同族缺陷（PR #39294 的 L1 评审；os-dev 报告 7373334709 范围外第 2 条）。Source: #39271\nPart of #39077 · family of #39253 and #39271\n定级：area:data · Bug · priority:p3 · reach: the record page payload on an Oracle or SQL Server deployment, for a record with more than about 1000 (Oracle) / 2100 (SQL Server) comments · evidence: read (code), not measured against those drivers\n\n## 维护者速读\n\n- 记录页读表情回应时，把这条记录所有评论的 id 一次性放进一个查询条件里。\n- 评论很多（上千条）时，Oracle / SQL Server 会拒绝这种查询，表情回应就不显示了（评论本身还在）。\n- 修法：分批读，再按时间合并。\n\n## Scope and acceptance\n\n- Today (after #39294): `answerDiscussion` in `packages/rest/src/record-page-routes.ts` reads `sys_comment_reaction` with one `comment_id $in [every comment id of the thread]`, re-sent on each page (find and count). Before #39294 the list was bounded by the deployment's page size on page-size deployments; now it is bounded only by the row budget, or not at all.\n- `packages/driver-sql` declares `oracledb` and `tedious` peers. Oracle caps an IN list at 1000 expressions (ORA-01795); SQL Server caps bind parameters at 2100. No `whereIn` chunking was found in `driver-sql/src`.\n- Effect: the reaction read fails; it lands in the `reactions` refusal arm and the comments are still answered (graceful, not a blocker).\n- Direction: read the reactions in id chunks (bounded below both limits) and merge by `created_at, id`, so the spec's single oldest-first order holds. Whether chunking belongs in the route or in driver-sql's `$in` translation is the builder's call; say which in the PR.\n- Acceptance: a REST test with a chunk size forced small shows every reaction answered once, in order, and goes red without the fix.\n- Clause-②: no (expected) · Metadata-protocol: none.\n\nDedupe: `comment_id $in reactions`, `bind parameter IN list chunk` (open issues) → none."
+}

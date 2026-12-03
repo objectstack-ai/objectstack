@@ -13,18 +13,18 @@
   "labels": [
     "area:build",
     "domain:skills",
-    "pm:blocked",
+    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-11-29T23:59:29Z",
-  "updated_at": "2026-12-02T11:49:58Z",
+  "updated_at": "2026-12-03T14:17:21Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/38655",
   "body": "repo:objectstack#3 · os-steve · session_01ADHkmSAjFEZHRpRq3WCj6z\n\nFiling gate: ① (b) the published skills teach less than the platform now refuses. Source: fleet — the `Skills-docs: follow-up owed` lines of three narrowing PRs in seat repo:objectstack#3's zone `o3-B`, whose claims keep `skills/**` out of the zone (Tier H, `domain:skills`).\nSuggested-grade: p2 · area:build · Task — the same grade as the three cards; an AI author following the skills writes metadata the save door now refuses.\nreach: named real producers — the published skill files below; each refusal is pinned in its PR.\nDedupe: searched `skills list-views group-field-ungroupable`, `skills hook body capability undeclared`, `skills updateById api.write`; no open skills card names these rules.\n\n## Pages and what each must say (each lands only after its PR merges)\n\n- `skills/objectstack-ui/rules/list-views.md`, Grouping section — from PR #38651 (#38433 item 3): a multi-valued, JSON-stored or formula field cannot be a grouping level (`list-view-group-field-ungroupable`, error); today the section names only `list-view-group-order-unorderable`. If #38654 (dotted grouping) lands first, the same sentence covers dotted paths.\n- `skills/objectstack-ui/rules/actions.md` — from PR #38643 (#38630) and PR #38650 (#37815 items a, b): an action body may call `ctx.api.object(X).updateById(id, patch)` and must declare `api.write`; a body calling a capability it was not granted is refused at save (`action-body-capability-undeclared`); an elevated body may not write an identity-assignment object through `updateById` either.\n- `skills/objectstack-data/references/data-hooks.md` — from PR #38650: a hook body calling an ungranted capability is refused at save (`hook-body-capability-undeclared`), with the token list the rule reads.\n\n## Done when\n\n- [ ] Each page states its rule id, what is refused, and the fix, matching the merged rule text (read the merged `rule-explanations.ts` entry, not this card).\n- [ ] The skills line budget and evals gates pass; one PR, Tier H.\n\nBlocked-by: PR #38651, PR #38643, PR #38650 merging (a page whose PR has not merged waits)."

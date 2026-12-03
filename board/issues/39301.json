@@ -1,0 +1,36 @@
+{
+  "number": 39301,
+  "kind": "pull_request",
+  "title": "fix(console): a line under the organization name while it is the platform name (#39043, half B)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T09:58:48Z",
+  "updated_at": "2026-12-03T10:57:32Z",
+  "closed_at": "2026-12-03T10:57:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T10:57:29Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39301",
+  "body": "Part of #39043\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员打开「组织基本信息」表单时：组织还叫系统默认名，名称栏仍是空的，但栏下多一行字说明现在用的是默认名、请填自己的名字；已有自己的名字时照旧预填、不显示这行。\n- 属于首次使用清单的体验收尾，按你对第二问「B 留空加说明」的裁决实现；开发模式自动写入时区货币的另一半走单独的 PR。\n- 出错最多是这行字该出现时没出现或不该出现时出现，保存规则没动，撤回这个改动即可恢复原样。\n- 无\n\n## What changes\n\nThis PR does not close the card: half A is still open, and the seat closes the card by hand once both halves have merged.\n\n\nHalf B of the ruling on the card above (ruling comment 7359875657, \"Ruled terms, B (organization name)\"). Half A, retiring the plugin-auth development seeds, rides its own PR (#39302) on branch `claude/issue-39043-dev-seeds-retired`; this PR touches nothing under `packages/plugins/**` or `docs/qa/**`.\n\n- `ui/apps/console/src/pages/settings/FirstRunChecklist.tsx`: while the organization's stored name is the platform's (`isOrganizationNamed` false and the name non-empty), the basics form passes one line to the name field through `SettingsField`'s existing `note` prop. The line names the current name and asks for the organization's own. With a name of its own the field is prefilled as before and no line is drawn. It is a line under the field, wired into the input's `aria-describedby` by the field itself, not a placeholder. The shared settings field component is unchanged, and so are the Save rule and its sentence.\n- `ui/packages/i18n/src/locales/*.ts`: one new key, `console.firstRunChecklist.organizationBasics.defaultNameNote` (interpolates `name`), in the 11 locale packs that carry the `firstRunChecklist` block: ar, de, en, es, fr, ja, ko, pt-BR, ru, zh-Hans, zh-Hant. The other three files in that directory (`index.ts`, `registry.ts`, `rtl.ts`) are not packs. zh-Hant is regenerated from zh-Hans with `gen:zh-hant`, not hand-written. The zh-Hans text is the line the maintainer approved on the decision card, with the current name interpolated.\n- `Clause-②: yes (widening)`: the claim carried `no`, on the condition that this be measured. `@object-ui/i18n` exports `TranslationKeys = typeof en`. After a build, `ui/packages/i18n/dist/locales/en.d.ts` carries `readonly defaultNameNote: ...` in that type, so the published type surface gains one key. That makes it a widening. Metadata protocol: none. Level: patch.\n- Changeset: `.changeset/39043-org-name-default-line.md` (`@object-ui/console`, `@object-ui/i18n`, patch).\n\nRead first, in order of risk:\n1. `FirstRunChecklist.tsx`, the `defaultNameNote` hunk: the condition that decides when the line shows.\n2. `__tests__/FirstRunChecklist.test.tsx`: the new top-level describe pins both directions.\n3. `zh-Hans.ts` / `en.ts`: the wording of the line. Round 2 (head eea94d376) rewords es/fr/pt-BR to \"the name of your organization\" (the earlier wording read as \"proper noun\") and points the code comment at `onSave` below.\n\n## Tests\n\nThe new pin is a top-level `describe` in the existing harness `ui/apps/console/src/pages/settings/__tests__/FirstRunChecklist.test.tsx`. AGENTS.md puts a new pin for a component that already has a shared harness file into that file. It covers four cases:\n- platform name: the field is empty, the line names 「Default Organization」, the placeholder does not, and the input's `aria-describedby` includes the line;\n- real name: the field is prefilled with 「Acme」 and no line is drawn;\n- Save rule unchanged: typing the platform name is refused with the same sentence, the line stays beside the refusal, and nothing is written;\n- zh: the line reads in Chinese and still names the current name.\n\n<details><summary>Readings</summary>\n\n- `pnpm --dir ui exec vitest run --maxWorkers=2 apps/console/src/pages/settings/__tests__/FirstRunChecklist.test.tsx` → `Tests 99 passed (99)`\n- `pnpm --dir ui exec vitest run --maxWorkers=2 packages/i18n/ apps/console/src/pages/settings/` → `Test Files 156 passed (156)`, `Tests 2388 passed | 13 skipped (2401)`\n- Ablation 1 (`node scripts/ablation-replace.mjs`, deletes the `note={defaultNameNote}` prop): 3 of the 4 new cases red (platform name, Save rule, zh); the real-name case stays green, as it should. Restored: blob equals HEAD and `git diff HEAD` is empty.\n- Ablation 2 (removes the `!basics.named &&` guard so the line is always drawn): the real-name case is red, the other 3 green. Restored the same way.\n- `pnpm --filter @object-ui/i18n type-check` → exit 0\n- `pnpm --dir ui exec vitest run scripts/` → `Tests 5161 passed | 2 skipped`\n- `pnpm check:new-line-citations` (under `ui/`) → `0 new citation(s)`\n\n</details>\n\n## Acceptance notes\n\n- Screenshot of the form both ways: NOT MEASURED. The console was not booted; the two-way render is pinned in jsdom by the tests above.\n- Console `tsc --noEmit`: NOT MEASURED locally, because the `@object-ui/*` closure is not built in this container (every error is a missing-module or implicit-any error caused by that). CI's `Type Check UI` lane owns it.\n- `pnpm check:query-options-erasure`: NOT MEASURED locally (killed by a 250 s timeout on a shared box); CI runs it.\n- The line shows when the stored name is the platform name. An organization whose stored name is empty gets no line, because there is no current name to show; the field is empty and Save asks for a name as before.\n\n## Verification\n\nTwo-minute check: `pnpm --dir ui exec vitest run apps/console/src/pages/settings/__tests__/FirstRunChecklist.test.tsx -t \"the name field while\"` → 4 passed. In a running console on a fresh database: Setup, 系统概览, 组织基本信息, 设置. The name field is empty and the line under it reads 「现在用的是系统默认名“Default Organization”，请填你们自己的名字。」.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbFgiyGToVRBFwedwF)_\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbFgiyGToVRBFwedwF -->\n"
+}

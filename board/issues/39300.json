@@ -1,0 +1,34 @@
+{
+  "number": 39300,
+  "kind": "pull_request",
+  "title": "fix(plugin-chatbot): draw a user turn's images whole, above the bubble, with a preview",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T09:35:58Z",
+  "updated_at": "2026-12-03T10:19:20Z",
+  "closed_at": "2026-12-03T10:19:18Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "merged_at": "2026-12-03T10:19:18Z",
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39300",
+  "body": "Fixes #39293\n\n## What changes\n\nIn `@object-ui/plugin-chatbot`:\n\n- `UserAttachments` draws an image whole, at its own proportions (`object-contain`, no fixed `width`/`height`): one image up to `max-h-60`; when a turn carries several images, each is a smaller tile (up to `max-h-28`, `max-w-[16rem]`) and the row wraps.\n- A plain click on an image opens a preview `Dialog` over the page (Esc or a click outside closes it). A modified click (Cmd/Ctrl/Shift, or another button) is left to the browser, so it still opens a tab. Other files (a PDF chip) keep opening in a tab.\n- `ChatbotEnhanced` draws `UserAttachments` above the user's `MessageContent` instead of inside it, and hides the bubble when the turn has no words, so a files-only turn draws no empty bubble.\n\n## Why\n\nFollows #39249 / #39263. Images were cropped to a 96×96 square (a wide screenshot of a question lost most of its text), framed inside a padded bubble (an empty bubble for a files-only turn), and a click left the page for a new tab. Chat apps (Claude, ChatGPT) draw the image whole above the message and preview it in place.\n\n## Verification\n\n- New `ChatbotEnhanced.userImages-39293.test.tsx` (6 cases: one image whole and large; several as tiles; files above the bubble; no bubble for a files-only turn; a plain click opens the preview; a modified click and a PDF chip keep the tab). 5 of the 6 fail on `main` without the fix; the existing #39249 cases still pass.\n- `pnpm --dir ui exec vitest run packages/plugin-chatbot`: 90 files, 884 tests passed.\n- `tsc --noEmit` for `@object-ui/plugin-chatbot`: clean. ESLint on the touched files: no errors.\n- Checked in a running console: one wide image shows whole at its size, three images show as a wrapping row of tiles, and a click opens the preview.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -1,0 +1,39 @@
+{
+  "number": 39330,
+  "kind": "pull_request",
+  "title": "fix: runtime messages and help text name the Setup paths Setup shows",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "protocol:ui",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T12:52:42Z",
+  "updated_at": "2026-12-03T13:54:34Z",
+  "closed_at": "2026-12-03T13:54:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-03T13:54:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39330",
+  "body": "Fixes #39305\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:作者看到的拒收提示、管理员看到的启动提示、登录报错和字段帮助说明,改为指向设置里现在真实存在的分组和入口(例如\"审计与数据 → 文件存储\")。\n- 为什么做:属于\"设置重新分组\"这项大工作的收尾,替作者和管理员解决按提示找不到入口的问题。\n- 出错会怎样:只改提示文字,不改任何取值或行为;某条路径写错时,读者只会再次找不到入口,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nEach runtime message and help text the card lists now names the group and entry Setup shows on `main`, derived from `setup.app.ts`, the contributing package's nav contribution (`setup-nav.contributions.ts`, `connector-credentials-ui.ts` through `renamedFrom`) and `translations/en.ts`:\n\n| Location | Was | Now |\n|:--|:--|:--|\n| spec `stack.zod.ts` storage guidance, `authoring-key-lint.ts`, cli `serve.ts` local-driver warning, docs `validating-metadata.mdx` quote | Setup → Settings → Storage / Setup → Settings | Setup → Audit & Data → File Storage |\n| spec `stack.zod.ts` `sms` describe, plugin-auth phone-code refusal | Setup → Settings → SMS Delivery | Setup → Notifications → SMS Channel |\n| formula template refusal, objectql validation-message warning | Setup → Localization | Setup → Company Settings → Language & Region |\n| platform-objects API key / user expiry help text (+ regenerated en bundle) | Setup → Authentication → API keys | Setup → Login & Security → Sign-in Methods → API keys |\n| organizations membership boot refusal | Setup → Authentication → Membership | Setup → Login & Security → Sign-in Methods → Membership |\n| lint stdio-credential finding, driver-odata README | Setup → Connector credentials | Setup → Integrations & Developer → Connector Credentials |\n\nTwo in-file comments that named a retired path were corrected in the same files (`sys-user.object.ts` \"People & Organization\", `serve.ts` \"Setup → Datasources\").\n\nThe API key lifetime path differs from the card's suggestion (`nav_api_keys`): the Default/Maximum key lifetime settings are the \"API keys\" section of the auth settings page (`auth.manifest.ts`, group `api_keys`), which Setup shows as Sign-in Methods, not the API Keys object list.\n\n## Tests\n\n- New pin `packages/spec/src/ui/setup-paths-in-runtime-text.pin.test.ts` (spec `repo` project; spec already reads `packages/**` and `content/**` as text, so no import edge and no new radius declaration). It lists every location, asserts each names its expected `Setup → group → entry` (group resolved from the contributor through `renamedFrom`, labels from `en.ts`), and asserts every `Setup → …` path in a location starts with a live group label and a live entry label. A control case proves it flags every retired group name (group `keywords`), every former entry name (entry `keywords`), the retired settings hub and a dangling path.\n- Updated assertions: `template-currency-tenant-default.test.ts`, `membership-policy-gate.test.ts`.\n\n## Acceptance notes\n\nFurther runtime and help-text hits outside the card's files were found by the sweep and are not changed here (named for a follow-up): `packages/spec/src/system/sms-config.zod.ts` (refusal + describe, also `packages/spec/docs/references/system/sms-config.md`), `packages/spec/src/integration/connector.zod.ts` (two refusals), `packages/spec/src/migrations/entries/semantic/18.*` (three), `packages/services/service-automation/src/connector-credentials.ts` (runtime message), `packages/services/service-storage/src/multi-replica-local-root.ts`, `packages/plugins/plugin-auth/src/auth-plugin.ts`, `auth-settings-declared-defaults.ts`, `organization-default-currency.ts`, `packages/platform-objects` organization and business-unit timezone help (\"Settings → Localization → Default timezone\"), `ui/packages/i18n/src/locales/en.ts` (two-factor message), `examples/app-showcase/.env`, `docs/HARDENING.md`, and many `content/docs/**` and `skills/**` pages.\n\n## Verification\n\n<details><summary>Pin, ablation and package tests (head 5dfd1fdd7)</summary>\n\n- Pin: `pnpm --filter @objectstack/spec exec vitest run --project repo src/ui/setup-paths-in-runtime-text.pin.test.ts` → 14 passed.\n- Ablation: with the 13 changed source files restored to the merge base, the same pin → 13 failed (every location), restored → green.\n- `pnpm --filter` test: formula 2289 passed, organizations 356 passed, lint 10355 passed, platform-objects 2352 passed; focused: objectql `src/validation` 1615 passed, plugin-auth phone-SMS 18 passed, spec `src/stack` + `authoring-key-lint` 1157 passed.\n- typecheck: spec, formula, organizations, platform-objects (turbo, 63 tasks) green.\n- `pnpm --filter @objectstack/spec check:generated` → all 14 artifacts up to date; `node scripts/check-i18n-bundles.mjs --write` regenerated the en objects bundle.\n- `dispatch-gates --ran`: 131 derived, 124 run green, 7 NOT MEASURED (exit 3 prerequisite: plugin-teardown-shape self-test needs a deeper clone, spec check:skill-examples, check:dual-build-cjs-loads and check:i18n-coverage need unbuilt dists; local timeout: check:query-options-erasure, check:slot-lookup, check:type-check-debt). CI runs them.\n\n</details>\n\nRead first: the pin (its location table and the two rules), then `membership-policy-gate.ts` (reflowed banner lines).\n\nTwo-minute check: run the pin command above; expect 14 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbFgiyGToVRBFwedwF)_\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbFgiyGToVRBFwedwF\n"
+}

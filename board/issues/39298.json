@@ -1,0 +1,34 @@
+{
+  "number": 39298,
+  "kind": "pull_request",
+  "title": "fix(app-shell): offer the model picker on the AI page's first question box",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-03T09:24:16Z",
+  "updated_at": "2026-12-03T10:10:06Z",
+  "closed_at": "2026-12-03T10:10:03Z",
+  "closed_by": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "merged_at": "2026-12-03T10:10:03Z",
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/39298",
+  "body": "Fixes #39291\n\n## What changes\n\n- `AskHome` (the first question box on an app's `ai:chat` page) shows the composer's `ModelPicker` when two or more models are offered, and no picker for a single model — the composer's rule.\n- `ChatDockConversation` passes its held model choice (`selectedModelId` and its setter) to `renderEmptyState` as a second argument, so a pick made on the home box is the model the conversation that follows keeps.\n- `AppAskPage` reads the models with `useAiModels`, only once the agent catalog names an agent and only where the page offers a question box (an app with no package offers none).\n- `@object-ui/plugin-chatbot` exports `ModelPicker` and the `ChatbotModelOption` type.\n\n## Why\n\nWith more than one model the first question always went to the default model: the picker appeared only after the first send.\n\n## Verification\n\n- New `AskHome.model-39291.test.tsx` (picker on the default model for two models; a pick reaches the conversation pane; no picker for one model). All 3 fail on `main` without the fix.\n- `pnpm --dir ui exec vitest run packages/app-shell/src/console/ai packages/app-shell/src/layout packages/plugin-chatbot`: 315 files, 2812 tests passed.\n- `tsc --noEmit` for `@object-ui/plugin-chatbot` and `@object-ui/app-shell`: clean. ESLint on the touched files: no errors.\n- Checked in a running console with two models: the home box shows the picker, and the picked model stays selected after the first send.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 39289,
+  "kind": "issue",
+  "title": "docs(ai): teach the qualified action tool name `action_<object>__<action>` on the AI pages",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:docs",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-03T08:44:46Z",
+  "updated_at": "2026-12-03T13:24:10Z",
+  "closed_at": "2026-12-03T13:05:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/39289",
+  "body": "repo:objectstack@os-justin · os-justin · session_01QSeKYnrQ7UMtHofKQVjcH2\n\nSource: the contract review of PR #39266 (#31531, merged as c7478b37b9) and its L1 ACCEPT. Filed by seat repo:objectstack@os-justin.\n\n**Problem.** The cloud AI runtime has named an object-bound action's tool `action_<object>__<action>` since cloud#3846. The lint now resolves that spelling, and `@objectstack/spec/ai` exports `actionToolName`. Four hand-written pages still say the runtime materialises one `action_<name>` tool per AI-exposed Action, and their examples use only that spelling. An author who follows them writes the old spelling. It still resolves, but it matches every action of that name, not only the one on the object the author meant.\n\n**Grade:** p2 · area:docs · domain `docs` · size S · evidence: read (`origin/main` after the merge of PR #39266, `git grep -n \"action_<name>\" content/docs/ai/`).\n\n**Pages and lines** (read on `origin/main` after the merge):\n- `content/docs/ai/tools.mdx`: 22, 37, 81, 199, 203, 215, and the examples at 76 and 187.\n- `content/docs/ai/agents.mdx`: 201, 234, 271, 338, 401, 468, and the example at 230.\n- `content/docs/ai/actions-as-tools.mdx`: 38, 250, 306.\n- `content/docs/ai/connect-mcp.mdx`: 660, and the example at 640.\n\n**Done when:**\n- [ ] Each page says an object-bound action's tool is `action_<object>__<action>`, and a top-level action's tool is `action_<action>`.\n- [ ] Each page says a qualified name over 64 characters is shortened, and names `actionToolName` from `@objectstack/spec/ai` as the way to get the exact spelling.\n- [ ] Each page says the old `action_<action>` spelling of an object-bound action still resolves, to every action of that name.\n- [ ] Examples that name an object-bound action use the qualified spelling.\n- [ ] `action_*` keeps its meaning, every exposed action, and the text says so.\n- [ ] Every sentence is checked against `packages/spec/src/ai/action-tool-name.ts` and `packages/lint/src/validate-ai-tool-references.ts` on `main`.\n\n**Out of scope.** The lint's near-miss suggestion offers only the old spelling for a raw action name (review nit N5). That is routed to the M2 work on #38951, not to this card."
+}
