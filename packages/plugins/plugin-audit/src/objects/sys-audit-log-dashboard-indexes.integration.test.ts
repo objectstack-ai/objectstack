@@ -22,6 +22,7 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
+import type { EngineAggregateOptions } from '@objectstack/spec/data';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import { SysAuditLog } from './sys-audit-log.object.js';
@@ -109,13 +110,15 @@ async function plan(driver: SqliteWasmDriver, stmt: { sql: string; bindings: unk
 }
 
 /** The dashboard's widget read: a count of the date-range window, grouped by one dimension. */
-const windowCount = (ql: ObjectQL, dimension: 'action' | 'user_id') => () =>
-  ql.aggregate(LEDGER, {
+const windowCount = (ql: ObjectQL, dimension: 'action' | 'user_id') => () => {
+  const options: EngineAggregateOptions = {
     where: { created_at: { $gte: '2026-11-12T00:00:00.000Z', $lt: '2026-11-19T00:00:00.000Z' } },
     groupBy: [dimension],
     aggregations: [{ function: 'count', alias: 'event_count' }],
     context: SYS,
-  } as any);
+  };
+  return ql.aggregate(LEDGER, options);
+};
 
 describe('sys_audit_log declares the dashboard group-by keys', () => {
   it('carries (created_at, action) and (created_at, user_id) beside its single-column keys', () => {
@@ -149,7 +152,7 @@ describe('schema sync builds the dashboard group-by keys on the audit ledger', (
     const after = await indexes(driver);
     expect(after.get(BY_ACTION)).toContain('(`created_at`, `action`)');
     expect(after.get(BY_USER)).toContain('(`created_at`, `user_id`)');
-    expect(await driver.count(LEDGER, {} as any)).toBe(12);
+    expect(await driver.count(LEDGER)).toBe(12);
   });
 });
 
