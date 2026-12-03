@@ -2,6 +2,8 @@
 '@objectstack/metadata-core': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(metadata-core): the judge of an approval's opening conditions on a closing field lives here, so every door asks one copy (ADR-0162 D5)
 
 Clause-②: yes (widening)

@@ -5,6 +5,8 @@
 '@objectstack/runtime': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(automation): every write of a run carries the root run of its tree (`flowRootRunId`, ADR-0162 D5)
 
 Clause-②: yes (widening)

@@ -1,5 +1,149 @@
 # @objectstack/dogfood
 
+## 0.0.55-next.4
+
+### Patch Changes
+
+- Updated dependencies [c7478b3]
+- Updated dependencies [be2df75]
+- Updated dependencies [7625001]
+- Updated dependencies [7625001]
+- Updated dependencies [3c617a2]
+- Updated dependencies [f42afe7]
+- Updated dependencies [1de73c0]
+- Updated dependencies [6f82fd0]
+- Updated dependencies [7d6742a]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [440574f]
+- Updated dependencies [7b68db9]
+- Updated dependencies [9da8804]
+- Updated dependencies [babd67f]
+- Updated dependencies [e542b7b]
+- Updated dependencies [170f9f8]
+- Updated dependencies [ca26605]
+- Updated dependencies [f13adae]
+- Updated dependencies [ad83af4]
+- Updated dependencies [8338d07]
+- Updated dependencies [f3f3265]
+- Updated dependencies [828b6ec]
+- Updated dependencies [58695bb]
+- Updated dependencies [5704d13]
+- Updated dependencies [3872243]
+- Updated dependencies [d7d4605]
+- Updated dependencies [670bc89]
+- Updated dependencies [44d0f88]
+- Updated dependencies [38ab473]
+- Updated dependencies [1095535]
+- Updated dependencies [dbf6d27]
+- Updated dependencies [f037f1c]
+- Updated dependencies [0fff9ae]
+- Updated dependencies [7f72b49]
+- Updated dependencies [a294369]
+- Updated dependencies [7aaced0]
+- Updated dependencies [0c6f679]
+- Updated dependencies [4374517]
+- Updated dependencies [270d160]
+- Updated dependencies [3c3a154]
+- Updated dependencies [fb32a1c]
+- Updated dependencies [4a3b532]
+- Updated dependencies [84d209d]
+- Updated dependencies [fc7534a]
+- Updated dependencies [d0bce70]
+- Updated dependencies [a0ee7d2]
+- Updated dependencies [57657df]
+- Updated dependencies [77d1564]
+- Updated dependencies [7814822]
+- Updated dependencies [f28c39f]
+- Updated dependencies [1fe9c62]
+- Updated dependencies [8d4395b]
+- Updated dependencies [f927afa]
+- Updated dependencies [93e0354]
+- Updated dependencies [3dfffef]
+- Updated dependencies [cef9a80]
+- Updated dependencies [f7c791f]
+- Updated dependencies [afc64fc]
+- Updated dependencies [eb8895f]
+- Updated dependencies [3497d8e]
+- Updated dependencies [9a13387]
+- Updated dependencies [f9d84a2]
+- Updated dependencies [1e87dc1]
+- Updated dependencies [dffe83e]
+- Updated dependencies [0c45d66]
+- Updated dependencies [b706ec6]
+- Updated dependencies [b706ec6]
+- Updated dependencies [1f95c61]
+- Updated dependencies [360820b]
+- Updated dependencies [1536c07]
+- Updated dependencies [08255e0]
+- Updated dependencies [93a189f]
+- Updated dependencies [3dc3983]
+- Updated dependencies [69061e8]
+- Updated dependencies [8d1a829]
+- Updated dependencies [1a66d75]
+- Updated dependencies [2b06762]
+- Updated dependencies [724b369]
+- Updated dependencies [8c023b2]
+- Updated dependencies [6810b2c]
+- Updated dependencies [cf90b4b]
+- Updated dependencies [d0c7b71]
+- Updated dependencies [c99c8a5]
+- Updated dependencies [68e76fa]
+- Updated dependencies [ad4984f]
+- Updated dependencies [a5e49ac]
+- Updated dependencies [398a798]
+- Updated dependencies [2ef8735]
+- Updated dependencies [dbf103d]
+- Updated dependencies [dabe860]
+- Updated dependencies [5a0bb8d]
+- Updated dependencies [05e645b]
+  - @objectstack/spec@19.0.0-next.4
+  - @objectstack/formula@19.0.0-next.4
+  - @objectstack/example-crm@4.0.107-next.4
+  - @objectstack/example-showcase@0.3.29-next.4
+  - @objectstack/metadata-core@19.0.0-next.4
+  - @objectstack/runtime@19.0.0-next.4
+  - @objectstack/plugin-auth@19.0.0-next.4
+  - @objectstack/service-automation@19.0.0-next.4
+  - @objectstack/plugin-approvals@19.0.0-next.4
+  - @objectstack/objectql@19.0.0-next.4
+  - @objectstack/service-messaging@19.0.0-next.4
+  - @objectstack/service-storage@19.0.0-next.4
+  - @objectstack/platform-objects@19.0.0-next.4
+  - @objectstack/plugin-sharing@19.0.0-next.4
+  - @objectstack/plugin-security@19.0.0-next.4
+  - @objectstack/service-analytics@19.0.0-next.4
+  - @objectstack/mcp@19.0.0-next.4
+  - @objectstack/plugin-audit@19.0.0-next.4
+  - @objectstack/plugin-webhooks@19.0.0-next.4
+  - @objectstack/service-datasource@19.0.0-next.4
+  - @objectstack/metadata@19.0.0-next.4
+  - @objectstack/plugin-email@19.0.0-next.4
+  - @objectstack/connector-mcp@19.0.0-next.4
+  - @objectstack/verify@19.0.0-next.4
+  - @objectstack/example-multi-package@0.0.14-next.4
+  - @objectstack/connector-openapi@19.0.0-next.4
+  - @objectstack/connector-rest@19.0.0-next.4
+  - @objectstack/plugin-pinyin-search@19.0.0-next.4
+  - @objectstack/trigger-record-change@19.0.0-next.4
+  - @objectstack/trigger-schedule@19.0.0-next.4
+  - @objectstack/types@19.0.0-next.4
+
 ## 0.0.55-next.3
 
 ### Patch Changes
