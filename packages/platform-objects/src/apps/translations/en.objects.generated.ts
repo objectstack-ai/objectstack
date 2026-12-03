@@ -374,7 +374,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "Expires At",
-            helpText: "Leave empty for the default lifetime set under Setup → Authentication → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused."
+            helpText: "Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused."
           }
         },
         resultDialog: {
@@ -1378,7 +1378,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         description: "Create a key for a script or integration. The key acts as you, with your access, in the organization you are working in now.",
         params: {
           expires_at: {
-            helpText: "Leave empty for the default lifetime set under Setup → Authentication → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused."
+            helpText: "Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused."
           }
         },
         resultDialog: {
