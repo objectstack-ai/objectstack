@@ -1306,10 +1306,10 @@
     },
     {
       "id": "approvals.setup-nav-entry",
-      "title": "Setup → Approvals leads with Approvals Inbox, above the raw tables",
+      "title": "Setup → Routing & Approvals lists the approval tables and the routing entries in the ruled order; the Approvals Inbox is not a Setup entry",
       "since": "v17",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "browser",
       "personas": ["platform admin with Setup access"],
@@ -1317,48 +1317,60 @@
         "app": "showcase",
         "requires": [
           "a bundled console built at the current pin (see approvals.account-app-entry fixtures)",
-          "at least one pending request the admin is an approver on"
+          "at least one approval request on the showcase, so the Requests list has a row to read"
         ]
       },
       "steps": [
         "boot the showcase on its own port and DB; sign in as the dev admin",
-        "GET /api/v1/meta/app and read the setup app's group_approvals children in declared order",
-        "open the Setup app, expand the Approvals group, screenshot the expanded group",
+        "GET /api/v1/meta/apps/setup and read the children of group_routing_approvals in the order the server returns them",
+        "open the Setup app; Routing & Approvals is one of the five groups open by default; screenshot it",
         "read the group's child links in DOM order with their hrefs",
-        "click Approvals Inbox and screenshot the surface it opens"
+        "click Requests and screenshot the list it opens"
       ],
       "acceptance": [
         {
-          "clause": "the group's first child is Approvals Inbox, above Requests / Action History / Delegations (OOO)",
+          "clause": "the group lists the three approval tables first, then the routing entries: Requests, Action History, Delegations (OOO), Assignment Rules, Queues, Queue Members",
           "oracle": "api",
-          "verify": "the setup app's group_approvals children, in the order the server returns them, are [component approvals:inbox, sys_approval_request, sys_approval_action, sys_approval_delegation]; the rendered sidebar order matches",
-          "evidence": "meta/app read + the sidebar screenshot and DOM link order"
+          "verify": "the children of group_routing_approvals in the served Setup app are [nav_approval_requests, nav_approval_actions, nav_approval_delegations] (plugin-approvals, priority 100) followed by [nav_assignment_rules, nav_queues, nav_queue_members] (plugin-sharing, priority 200); the rendered sidebar lists the same labels in the same order",
+          "evidence": "meta/apps/setup read + the sidebar screenshot and DOM link order"
         },
         {
-          "clause": "the entry opens the SAME inbox component the account app mounts, at /apps/<setupId>/component/approvals/inbox",
+          "clause": "no Setup entry opens the approvals inbox: the Approvals Inbox left Setup for the personal app's own inbox (Setup navigation epic #39050, ruling D2)",
+          "oracle": "api",
+          "verify": "no entry anywhere in the served Setup app has id nav_approvals_inbox or componentRef approvals:inbox, and no sidebar link reads Approvals Inbox (zh-CN 审批中心) or opens /component/approvals/inbox",
+          "evidence": "meta/apps/setup read + the sidebar DOM link list"
+        },
+        {
+          "clause": "Requests opens the organization-wide list, not the caller's own queue",
           "oracle": "screenshot",
-          "verify": "the surface carries the same tab strip and list; the admin variant additionally offers the process / object filters",
+          "verify": "the Requests link opens sys_approval_request on the all_requests view (the entry names it: viewName all_requests), not the caller-scoped my_pending view",
           "evidence": "screenshot + landed URL"
         },
         {
-          "clause": "zh-CN: the entry reads 审批中心 and sits above 审批申请 / 审批历史 / 审批委派（外出）",
+          "clause": "zh-CN: the group reads 分派与审批 and lists 审批申请 / 审批历史 / 审批委派（外出） / 分配规则 / 工作队列 / 队列成员 in that order",
           "oracle": "screenshot",
-          "verify": "set the console locale to zh; screenshot the expanded group and read the link order",
+          "verify": "set the console locale to zh; screenshot the group and read the link order",
           "evidence": "zh sidebar screenshot + link order"
         }
       ],
       "negative": [
-        "an Approvals group whose first child is the raw sys_approval_request grid is a FAIL — the engine's own table is a read-only wall of rows an approver cannot act on (the decision actions are gated on the viewer block only the approvals REST path attaches)"
+        "an Approvals Inbox (审批中心) entry anywhere in Setup is a FAIL: ruling D2 moved it out, and the personal app's inbox (待我审批) is the one place it lives",
+        "a member without manage_platform_settings is shown no Routing & Approvals group at all (the group carries that gate); access-security.setup-nav-role-audience drives it as the auditor"
       ],
       "traps": ["hydration-race", "stale-console-bundle"],
+      "automated": { "kind": "e2e", "ref": "ui/e2e/live/setup-nav-39060.spec.ts" },
       "source": [
-        "#7213", "#7268", "#7331 (this item's browser run)",
-        "packages/plugins/plugin-approvals/src/approvals-plugin.ts#navigationContributions (navigationContributions → setup group_approvals)",
+        "#7213", "#7268", "#7331 (the browser run of revision 1)",
+        "#39050 (Setup navigation epic, rulings D1 and D2)", "#39058 (the contributions name the new group ids)",
+        "packages/platform-objects/src/apps/setup.app.ts#group_routing_approvals",
+        "packages/plugins/plugin-approvals/src/approvals-plugin.ts#navigationContributions (navigationContributions → setup group_routing_approvals)",
+        "packages/plugins/plugin-sharing/src/sharing-plugin.ts#nav_assignment_rules (the routing entries, priority 200)",
         "packages/plugins/plugin-approvals/src/nav-contribution.test.ts"
       ],
       "history": [
         { "revision": 1, "date": "2026-08-10", "change": "initial — the Setup-side Approvals Inbox entry had no checklist coverage", "ref": "#7331" },
-        { "revision": 2, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" }
+        { "revision": 2, "date": "2026-10-20", "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed", "ref": "#25003" },
+        { "revision": 3, "date": "2026-12-03", "change": "Rewritten for the regrouped Setup (epic #39050): the group is Routing & Approvals (group_routing_approvals, which took the retired Approvals group over), and the Approvals Inbox entry left Setup (ruling D2; #39058 removed nav_approvals_inbox). title, fixtures.requires[1], steps[1..4], every clause, both negatives and source re-written: the inbox-first clauses now read the inbox's absence, Requests opens the organization-wide all_requests view, and the routing entries plugin-sharing contributes follow the approval tables. Read from source and from the live admin sidebar at origin/main dc4a2cdbd6; the e2e run of #39060 pins the admin's order and the auditor's absence", "ref": "#39060" }
       ]
     },
     {

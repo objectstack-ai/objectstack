@@ -2251,7 +2251,7 @@
       "title": "Authoring a sharing rule in Setup materializes matching grants for exactly the audience; deleting the rule retracts them",
       "since": "v16",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -2262,7 +2262,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the Setup 'Sharing Rules' surface (the nav_sharing_rules entry this repo's plugin-sharing contributes into the Setup app's group_access_control slot — packages/plugins/plugin-sharing/src/sharing-plugin.ts navigationContributions — opening the sys_sharing_rule object list and record form, requiredPermissions manage_platform_settings) OR the POST /api/v1/sharing/rules authoring endpoint",
+          "the Setup 'Sharing Rules' surface (the nav_sharing_rules entry this repo's plugin-sharing contributes into the Setup app's group_access_sharing slot (Access & Sharing) — packages/plugins/plugin-sharing/src/sharing-plugin.ts navigationContributions — opening the sys_sharing_rule object list and record form, requiredPermissions manage_platform_settings) OR the POST /api/v1/sharing/rules authoring endpoint",
           "a genuinely private-OWD object with authorable matching/non-matching rows: showcase_contact (sharingModel 'private', examples/app-showcase/src/data/objects/contact.object.ts) — its `stage` select (new | working | qualified | closed) is the criteria field. ⛔ NOT showcase_project: it declares sharingModel 'public_read_write', so its record baseline is already org-wide and a rule on it widens NOTHING observable (the pre-#7687 text called it private-OWD and was wrong). The other genuinely private-OWD showcase objects are showcase_inquiry and showcase_private_note",
           "an audience position holding object-level allowRead on showcase_contact at the DEFAULT (own) record scope — this needs a SCRATCH permission set bound to a scratch position, because stock's only showcase_contact grant is showcase_manager { allowRead: true, readScope: 'org' } (permission-sets.ts), whose org-depth read already sees every contact and would mask the widening; and no other stock set grants showcase_contact at all, so any other stock position is refused by the OBJECT gate before record scope is ever consulted"
         ],
@@ -2335,7 +2335,7 @@
         "packages/rest/src/sharing-routes.ts#registerSharingRuleEndpoints (list/create/get/delete)",
         "packages/spec/src/security/sharing.zod.ts (criteria rule authoring + match-all refusal #3896)",
         "packages/plugins/plugin-sharing/src/objects/sys-sharing-rule.object.ts + sys-record-share.object.ts",
-        "packages/plugins/plugin-sharing/src/sharing-plugin.ts#nav_sharing_rules (this repo's plugin-sharing contributes the nav_sharing_rules entry into the Setup app's group_access_control slot → the sys_sharing_rule object; no objectui plugin-sharing package exists at objectui daeb77fc84dd or f8267df93aba)",
+        "packages/plugins/plugin-sharing/src/sharing-plugin.ts#nav_sharing_rules (this repo's plugin-sharing contributes the nav_sharing_rules entry into the Setup app's group_access_sharing slot (Access & Sharing) → the sys_sharing_rule object; no objectui plugin-sharing package exists at objectui daeb77fc84dd or f8267df93aba)",
         "examples/app-showcase/src/data/objects/contact.object.ts#sharingModel (showcase_contact — sharingModel 'private', `stage` select) + src/security/permission-sets.ts (the showcase_manager readScope 'org' grant this item must avoid as its audience)",
         "cross-ref access-security.sharing-rules-widen (seeded-rule enforcement), ADR-0058 D3, ADR-0111 D6"
       ],
@@ -2357,6 +2357,12 @@
           "date": "2026-10-16",
           "change": "knownGaps[0], negative[1], fixtures.requires[0] and source[3] corrected (#23878 checklist-accuracy findings, re-measured on main c91af8ed6). The stock boot seeds two sharing rules, not four, and one of them (share_key_account_qualified_contacts_with_managers) IS on showcase_contact, shared with the manager position; the text now says why that does not confound this item (no scored persona holds manager, and acceptance[2] keys on the new rule's source_id). The Setup nav citation named an objectui plugin-sharing file that does not exist at the objectui pin; the entry is contributed by this repo's packages/plugins/plugin-sharing/src/sharing-plugin.ts into the Setup app. No step, fixture request or oracle changed, so no re-run is owed",
           "ref": "#24036"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-03",
+          "change": "fixtures.requires[0] and source[3] re-pointed: plugin-sharing contributes nav_sharing_rules into group_access_sharing (Access & Sharing), the group that took the retired Access Control group over (setup.app.ts renamedFrom, Setup navigation epic #39050 ruling D1; the contribution names the new id since #39058). The entry, its gate (manage_platform_settings) and the object it opens are unchanged. No step, clause or oracle changed, so no re-run is owed",
+          "ref": "#39060"
         }
       ]
     },
@@ -5620,6 +5626,84 @@
           "date": "2026-11-15",
           "change": "initial — new coverage for the #33238 renamedFrom holder carry (ledger 6896511848 of #33761, row 12): no item covered it, at boot or hot. Steps and answers follow QA run #33785's live run at a557fa38 (comment 6893194178); its active-save finding is #33788 (knownGaps[0]). Sources re-read at main 159757ab. Card #33969",
           "ref": "#34068"
+        }
+      ]
+    },
+    {
+      "id": "access-security.setup-nav-role-audience",
+      "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
+      "since": "v19",
+      "status": "active",
+      "revision": 1,
+      "priority": "P2",
+      "surface": "browser",
+      "personas": [
+        "platform admin (the seeded dev admin, admin_full_access)",
+        "auditor: a member holding setup.access and view_all_audit_log and no manage_platform_settings (the separation-of-duties audit officer setup.app.ts names on group_audit_data)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "a bundled console built at the current pin, desktop (1280 px) and phone (390 px, touch) viewports",
+          "the auditor persona: no shipped set carries the pair, so an admin saves a permission set with systemPermissions [setup.access, view_all_audit_log] and no objects through the metadata door (PUT /api/v1/meta/permission/NAME, ADR-0131 D3) and creates a member holding it (POST /api/v1/auth/admin/create-user with permissionSet); the e2e helper ui/e2e/live/helpers/setup-nav-39060.ts does both"
+        ],
+        "knownGaps": [
+          "the department administrator the Setup epic names (#39050) is not a persona here: no permission set, position or seeded user defines the role on main, and the question is open on #39060",
+          "the e2e specs are in no test:e2e:live:* list yet, so no CI lane runs them: a run drives them by hand (pnpm --dir ui exec playwright test --config=playwright.live.config.ts setup-nav-39060)"
+        ]
+      },
+      "steps": [
+        "boot the showcase on its own port and DB; provision the auditor persona (fixtures.requires[1])",
+        "as each persona, GET /api/v1/meta/apps/setup and read the groups and the entries served",
+        "as each persona, open /apps/setup at 1280 px; open every closed group; read the group labels and each group's links in DOM order",
+        "repeat at 390 px with touch: the menu is the app's home page (phone-app-home-menu)",
+        "as each persona, open the command palette (the sidebar's Search…, the phone bar's search button) and search Localization, then Mail Delivery"
+      ],
+      "acceptance": [
+        {
+          "clause": "the admin is shown all ten groups in the ruled order, the pinned System Overview above them, and five entries in Access & Sharing",
+          "oracle": "dom",
+          "verify": "group labels in DOM order are Users & Organization, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Positions and Permissions, Position Holders, Permission Set Assignment, Sharing Rules, Record Shares (ruling 7363954462); no link reads All Settings or Approvals Inbox",
+          "evidence": "sidebar group and link lists per viewport"
+        },
+        {
+          "clause": "the auditor is shown the Audit Log and the entries no capability gates, and nothing gated on manage_platform_settings or studio.access",
+          "oracle": "dom",
+          "verify": "groups shown, in order: Users & Organization, Access & Sharing, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group); Audit & Data lists exactly Audit Log, Recycle Bin; Access & Sharing lists exactly Position Holders, Permission Set Assignment; no System Overview, Positions and Permissions, Sharing Rules, Record Shares, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Active Sessions link",
+          "evidence": "sidebar group and link lists per viewport"
+        },
+        {
+          "clause": "the sidebar agrees with what the server serves the persona",
+          "oracle": "api",
+          "verify": "every group and entry id served by GET /api/v1/meta/apps/setup to the persona is drawn (object entries also pass the console's object-read prune), and no entry the server withholds is drawn",
+          "evidence": "the meta/apps/setup body per persona beside the sidebar lists"
+        },
+        {
+          "clause": "the command palette finds a renamed entry by its old name for every persona the entry is open to, and only for those",
+          "oracle": "dom",
+          "verify": "Localization finds one row, Company Settings › Language & Region, with the former-name note naming Localization, for both personas, and opens /apps/setup/system/settings/localization; Mail Delivery finds Notifications › Email Channel for the admin and no row for the auditor (the entry carries manage_platform_settings)",
+          "evidence": "palette rows per persona and the landed URL"
+        }
+      ],
+      "negative": [
+        "an auditor shown Data Retention, File Storage or any other manage_platform_settings entry is a FAIL: the gate is on the entry (or its group) and the auditor holds no platform-settings power",
+        "an auditor shown no Audit Log is a FAIL: the entry is gated on view_all_audit_log alone, never on the slot's admin power (setup-diagnostics-audience.pin.test.ts)"
+      ],
+      "traps": ["hydration-race", "stale-console-bundle"],
+      "automated": { "kind": "e2e", "ref": "ui/e2e/live/setup-nav-39060.spec.ts + ui/e2e/live/setup-nav-39060-phone.spec.ts (both drive helpers/setup-nav-39060.ts: per persona and viewport, acceptance[0], [1] and [3]; acceptance[2] is not asserted there)" },
+      "source": [
+        "#39050 (Setup navigation epic, rulings D1-D4)", "#39060",
+        "packages/platform-objects/src/apps/setup.app.ts#group_audit_data",
+        "packages/platform-objects/src/apps/setup-nav.contributions.ts#nav_settings_localization",
+        "packages/plugins/plugin-audit/src/audit-log-read-visibility.ts#LEDGER_AUDIT_CAPABILITY",
+        "packages/cli/test/setup-diagnostics-audience.pin.test.ts"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-03",
+          "change": "initial — the regrouped Setup navigation had no per-role coverage. The groups, entries and searches were read from the gates at origin/main dc4a2cdbd6 and driven live by the #39060 e2e (admin and auditor, desktop and phone, 12 of 12 green)",
+          "ref": "#39060"
         }
       ]
     }
