@@ -175,6 +175,8 @@ function mount(opts: {
   threads?: unknown;
   /** The deployment's data page size: a read naming no `$top` gets this many rows and `hasMore`. */
   pageCap?: number;
+  /** The deployment's row budget: a read whose `$skip` plus `$top` walks past it is refused with a 400. */
+  rowBudget?: number;
 } = {}) {
   const object = taskObject(opts.enable);
   const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
@@ -187,6 +189,9 @@ function mount(opts: {
       const skip = params?.$skip ?? 0;
       const top = params?.$top ?? opts.pageCap;
       if (top > opts.pageCap) throw Object.assign(new Error('HTTP 400 MAX_RECORDS_EXCEEDED'), { status: 400 });
+      if (opts.rowBudget !== undefined && skip + top > opts.rowBudget) {
+        throw Object.assign(new Error('HTTP 400 QUERY_ROW_BUDGET_EXCEEDED'), { status: 400 });
+      }
       const data = discussion.slice(skip, skip + top);
       return { data, total: discussion.length, hasMore: skip + data.length < discussion.length };
     }
@@ -464,6 +469,16 @@ describe('objectstack#39195 — a thread past the first page of its record discu
     expect(page()!.getAttribute('data-view-comments-page')).toBe('list');
     expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('');
     expect(findOne).toHaveBeenCalledWith('sys_comment', 'c9');
+  });
+
+  it("does not report gone a thread the deployment's row budget keeps out of the read", async () => {
+    const { findOne } = mount({ search: '?comments=c3&commentsRecord=t1', discussion: LONG_DISCUSSION, pageCap: 2, rowBudget: 2 });
+    await waitFor(() => expect(findOne).toHaveBeenCalledWith('sys_comment', 'c3'), { timeout: 5000 });
+    await settle();
+    // The page stays on the thread's record, not back on the cards.
+    expect(threadPage()).not.toBeNull();
+    expect(page()!.getAttribute('data-view-comments-page')).toBe('thread');
+    expect(new URLSearchParams(href().split('?')[1]).get('comments')).toBe('c3');
   });
 
   it('falls back to the cards for a link that names a reply, not a thread', async () => {
