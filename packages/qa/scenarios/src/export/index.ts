@@ -15,6 +15,7 @@ export * from './exporter.js';
 export * from './generic.js';
 export * from './manifest.js';
 export * from './pass.js';
+export * from './publish.js';
 export * from './record.js';
 export * from './refresh.js';
 export * from './screenshots.js';

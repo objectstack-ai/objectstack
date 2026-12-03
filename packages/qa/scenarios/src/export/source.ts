@@ -6,13 +6,16 @@
  * scaffold's deployment boilerplate.
  *
  * It is an allow-list, so nothing reaches the gallery by default: the four
- * project files that declare the app ({@link SOURCE_ROOT_FILES}) and the whole
- * `src/` tree, regular files only. A symbolic link anywhere in it refuses the
- * export — what it points at is not the project's own text.
+ * project files that declare the app ({@link SOURCE_ROOT_FILES}), the whole
+ * `src/` tree, regular files only, and the README `objectstack.manifest.json`
+ * names as its `readmePath` ({@link manifestReadmePath}): `os package publish`
+ * reads that file when it is given no README flag, and exits 1 when it cannot,
+ * so a package source that names one carries it. A symbolic link anywhere in
+ * it refuses the export — what it points at is not the project's own text.
  */
 
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { isAbsolute, join, posix } from 'node:path';
 
 /** The project files at the root that declare the app; `objectstack.config.ts` is required. */
 export const SOURCE_ROOT_FILES = ['objectstack.config.ts', 'objectstack.manifest.json', 'package.json', 'tsconfig.json'] as const;
@@ -55,8 +58,49 @@ export function readAuthoredSource(projectDir: string): AuthoredSource {
     }
   };
   if (existsSync(join(projectDir, SOURCE_DIR))) walk(SOURCE_DIR);
+  const listing = found.find(([rel]) => rel === LISTING_MANIFEST)?.[1];
+  const readme = listing === undefined ? undefined : manifestReadmePath(listing.toString('utf8'));
+  if (readme !== undefined && !found.some(([rel]) => rel === readme)) {
+    if (!existsSync(join(projectDir, readme))) {
+      throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which the project does not hold: \`os package publish\` refuses a package whose readmePath it cannot read`);
+    }
+    take(readme);
+    if (!found.some(([rel]) => rel === readme)) throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${readme}, which is not a file`);
+  }
   found.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return { files: new Map(found) };
+}
+
+/** The listing manifest at the project root, whose `readmePath` names the package README. */
+const LISTING_MANIFEST = 'objectstack.manifest.json';
+
+/**
+ * The README `objectstack.manifest.json` names as its `readmePath`, as a path
+ * relative to the project (forward slashes), or `undefined` when the text is
+ * not a JSON object or declares no `readmePath` (the listing step refuses a
+ * manifest that is not JSON, `trial-package.ts`). A `readmePath` that leaves
+ * the project — absolute, or climbing out with `..` — or that enters a tree
+ * the export never copies is refused: it is not the project's own file.
+ */
+export function manifestReadmePath(manifestText: string): string | undefined {
+  let m: unknown;
+  try {
+    m = JSON.parse(manifestText);
+  } catch {
+    return undefined;
+  }
+  if (m === null || typeof m !== 'object' || Array.isArray(m)) return undefined;
+  const raw = (m as { readmePath?: unknown }).readmePath;
+  if (typeof raw !== 'string' || raw.trim() === '') return undefined;
+  const value = raw.trim();
+  const rel = posix.normalize(value.replace(/\\/g, '/'));
+  if (isAbsolute(value) || posix.isAbsolute(rel) || rel === '..' || rel.startsWith('../') || rel === '.') {
+    throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${value}, outside the project: only the project's own files are exported`);
+  }
+  if (rel.split('/').some((seg) => NEVER.has(seg))) {
+    throw new SourceRefusal(`${LISTING_MANIFEST} names \`readmePath\` ${value}, inside a tree the export never copies (${[...NEVER].join(', ')})`);
+  }
+  return rel;
 }
 
 /**
