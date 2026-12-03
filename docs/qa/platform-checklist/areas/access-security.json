@@ -5634,7 +5634,7 @@
       "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
       "since": "v19",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5649,7 +5649,7 @@
         ],
         "knownGaps": [
           "the department administrator the Setup epic names (#39050) is not a persona here: no permission set, position or seeded user defines the role on main, and the question is open on #39060",
-          "the e2e specs are in no test:e2e:live:* list yet, so no CI lane runs them: a run drives them by hand (pnpm --dir ui exec playwright test --config=playwright.live.config.ts setup-nav-39060)"
+          "the e2e specs run in the nightly live tier (test:e2e:live:nightly), not the required Live E2E UI allowlist (test:e2e:live:ci), so a pull request does not run them unless driven by hand (pnpm --dir ui exec playwright test --config=playwright.live.config.ts setup-nav-39060)"
         ]
       },
       "steps": [
@@ -5703,6 +5703,12 @@
           "revision": 1,
           "date": "2026-12-03",
           "change": "initial — the regrouped Setup navigation had no per-role coverage. The groups, entries and searches were read from the gates at origin/main dc4a2cdbd6 and driven live by the #39060 e2e (admin and auditor, desktop and phone, 12 of 12 green)",
+          "ref": "#39060"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-03",
+          "change": "fixtures.knownGaps[1]: the two specs now run in the nightly live tier (test:e2e:live:nightly); a pull request still does not run them",
           "ref": "#39060"
         }
       ]

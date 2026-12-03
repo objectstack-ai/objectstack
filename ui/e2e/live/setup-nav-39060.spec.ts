@@ -19,7 +19,9 @@ import { defineSetupNavSuite } from './helpers/setup-nav-39060';
  * The department administrator the card names is not driven: no definition
  * of the role exists on `main`.
  *
- * In no `test:e2e:live:*` list yet.
+ * In `test:e2e:live:nightly` (the nightly `live` tier, run by
+ * `examples/app-showcase/test/console-live-specs.live.test.ts`), not the
+ * required `:ci` allowlist.
  */
 
 defineSetupNavSuite('desktop');

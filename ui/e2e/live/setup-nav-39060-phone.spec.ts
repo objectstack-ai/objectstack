@@ -8,7 +8,9 @@ import { defineSetupNavSuite } from './helpers/setup-nav-39060';
  * bottom bar's search button. The desktop half is `setup-nav-39060.spec.ts`;
  * both run the cases of `helpers/setup-nav-39060.ts`.
  *
- * In no `test:e2e:live:*` list yet.
+ * In `test:e2e:live:nightly` (the nightly `live` tier, run by
+ * `examples/app-showcase/test/console-live-specs.live.test.ts`), not the
+ * required `:ci` allowlist.
  */
 
 defineSetupNavSuite('phone');
