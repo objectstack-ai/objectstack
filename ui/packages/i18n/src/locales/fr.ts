@@ -2410,6 +2410,7 @@ const fr = {
       recordWriteCancelReason: "Annulé depuis la carte",
       recordWriteOpenFormReason: "Formulaire complet ouvert à la place",
       recordWriteDropped: "Non inclus",
+      recordWriteUnnamedFileLabel: "Fichier joint",
       recordWriteSubmitting: "Enregistrement…",
       recordWriteWritten: "Enregistré",
       recordWriteCancelled: "Annulé",

@@ -2350,6 +2350,7 @@ const ko = {
       recordWriteCancelReason: "카드에서 취소됨",
       recordWriteOpenFormReason: "대신 전체 양식을 열었습니다",
       recordWriteDropped: "포함되지 않음",
+      recordWriteUnnamedFileLabel: "첨부 파일",
       recordWriteSubmitting: "쓰는 중…",
       recordWriteWritten: "저장됨",
       recordWriteCancelled: "취소됨",

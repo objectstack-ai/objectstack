@@ -2598,6 +2598,7 @@ const ar = {
       recordWriteCancelReason: "تم الإلغاء من البطاقة",
       recordWriteOpenFormReason: "تم فتح النموذج الكامل بدلاً من ذلك",
       recordWriteDropped: "غير مُضمَّن",
+      recordWriteUnnamedFileLabel: "ملف مرفق",
       recordWriteSubmitting: "جارٍ الكتابة…",
       recordWriteWritten: "تمت الكتابة",
       recordWriteCancelled: "تم الإلغاء",

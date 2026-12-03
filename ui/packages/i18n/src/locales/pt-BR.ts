@@ -2409,6 +2409,7 @@ const pt = {
       recordWriteCancelReason: "Cancelado no cartão",
       recordWriteOpenFormReason: "Abriu o formulário completo em vez disso",
       recordWriteDropped: "Não incluído",
+      recordWriteUnnamedFileLabel: "Arquivo anexado",
       recordWriteSubmitting: "Gravando…",
       recordWriteWritten: "Gravado",
       recordWriteCancelled: "Cancelado",

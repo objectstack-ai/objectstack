@@ -2352,6 +2352,7 @@ const ja = {
       recordWriteCancelReason: "カードでキャンセルされました",
       recordWriteOpenFormReason: "代わりに完全なフォームを開きました",
       recordWriteDropped: "含まれていません",
+      recordWriteUnnamedFileLabel: "添付ファイル",
       recordWriteSubmitting: "書き込み中…",
       recordWriteWritten: "書き込み済み",
       recordWriteCancelled: "キャンセル済み",

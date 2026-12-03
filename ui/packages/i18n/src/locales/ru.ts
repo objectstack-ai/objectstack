@@ -2480,6 +2480,7 @@ const ru = {
       recordWriteCancelReason: "Отменено с карточки",
       recordWriteOpenFormReason: "Вместо этого открыта полная форма",
       recordWriteDropped: "Не включено",
+      recordWriteUnnamedFileLabel: "Прикреплённый файл",
       recordWriteSubmitting: "Запись…",
       recordWriteWritten: "Записано",
       recordWriteCancelled: "Отменено",

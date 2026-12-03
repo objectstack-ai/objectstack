@@ -2696,6 +2696,7 @@ const zhHant = {
       recordWriteCancelReason: '已在卡片上取消',
       recordWriteOpenFormReason: '改為開啟完整表單',
       recordWriteDropped: '未包含',
+      recordWriteUnnamedFileLabel: '已附檔案',
       recordWriteSubmitting: '寫入中…',
       recordWriteWritten: '已寫入',
       recordWriteCancelled: '已取消',

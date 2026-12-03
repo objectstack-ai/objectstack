@@ -427,6 +427,16 @@ describe('a file or image field reads by file name, on both sides, in one form',
     });
   });
 
+  it('a proposal that already carries a read-form file is named from it, with no stored twin', () => {
+    const change = recordWriteFileChange({
+      name: 'receipt',
+      label: 'Receipt',
+      type: 'image',
+      value: { id: RECEIPT, name: 'hotel-invoice.jpg', mimeType: 'image/jpeg' },
+    });
+    expect(change).toEqual({ value: [{ id: RECEIPT, name: 'hotel-invoice.jpg', state: 'added' }] });
+  });
+
   it('the field type decides, not the value shape: a text field holding an id-shaped string is no file', () => {
     expect(recordWriteFileChange({ name: 'ref', label: 'Ref', type: 'text', value: RECEIPT })).toBeUndefined();
     expect(
