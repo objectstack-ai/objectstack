@@ -149,11 +149,16 @@
  *
  * ## Boundaries, declared rather than discovered
  *
- *  - The population is the caller's {@link FLOW_PAUSE_CAPABLE_NODE_TYPES}: the
- *    four types that park on EVERY execution. `subflow` and `map` pause only
- *    when the child flow they name does (a different record), and are ⛔ not
- *    judged by type here, by the same ruling the region rule keeps; a fan-out
- *    to a `subflow` whose child pauses is met only at run time.
+ *  - The population is the caller's ({@link FlowPauseReading}). The parse
+ *    hands {@link FLOW_PAUSE_CAPABLE_NODE_TYPES}: the four types that park on
+ *    EVERY execution. `subflow` and `map` pause only when the child flow they
+ *    name does (a different record), and are ⛔ not judged by type here, by
+ *    the same ruling the region rule keeps. The engine's arming gate (#38876)
+ *    hands a predicate instead — those four, or a `subflow` / `map` whose
+ *    child flow it holds can suspend — and so declines to arm a flow whose
+ *    fan-out or earlier branch reaches such a call, over this same traversal
+ *    model, never a copy of it; a child the engine does not hold yet is met
+ *    at run time.
  *  - A plugin-registered pausing type is invisible to a parse (ADR-0018).
  *  - The top-level graph only: a region body may not hold a pausing node at
  *    all (the region rule), so a fan-out inside one cannot reach one.
@@ -172,13 +177,53 @@
 import { APPROVAL_NODE_TYPE, APPROVAL_REVISE_NODE_TYPE } from './approval.zod';
 import { FLOW_DECISION_DEFAULT_BRANCH_LABEL } from './flow-altitude';
 
-/** One refusal, anchored on the edge that opens a further pausing branch. */
+/** A node as the pause readings see it: its `id`, `type` and `config`, read defensively from the parsed flow. */
+export interface FlowPauseNodeView { readonly id: string; readonly type: string; readonly config?: unknown }
+
+/**
+ * Which nodes park the run, for {@link concurrentPauseRefusals} and
+ * {@link sequentialPauseRefusals}: a list of node types, or a predicate over a
+ * node. The flow parse hands {@link FLOW_PAUSE_CAPABLE_NODE_TYPES}; the
+ * engine's arming gate hands "one of those types, or a `subflow` / `map` whose
+ * child flow can suspend", which only it can answer (#38876). One traversal
+ * model, judged over either population.
+ */
+export type FlowPauseReading = readonly string[] | ((node: FlowPauseNodeView) => boolean);
+
+/** An out-edge a refusal names: its `id` when it has one, its `source` and its `target`. */
+export interface FlowPauseEdgeRef { readonly id?: string; readonly source: string; readonly target: string }
+
+/**
+ * One refusal, anchored on the edge that opens a further pausing branch
+ * (`concurrent`, `decision_without_fallback`) or on the first branch that
+ * parks before later edges of its traversal (`sequential`). `path` and
+ * `message` are the parse issue. The other fields carry the facts a caller
+ * needs to compose its own sentence (the engine's arming gate): which reading
+ * and which group refused, the node, the branches and what each reaches, and
+ * the edges left untaken. They are not the message: its prescription is
+ * derived from `shape` and the node, never stored here.
+ */
 export interface ConcurrentPauseRefusal {
   readonly path: ReadonlyArray<string | number>;
   readonly message: string;
+  /**
+   * Which reading and group refused: `concurrent`, two pausing branches among a
+   * node's out-edges that run together; `decision_without_fallback`, the same
+   * reading over a `decision` that declares `config.conditions` and no fallback
+   * edge, whose branches run together only on a run matching none of them
+   * (its fix keeps the routing: mark one branch edge `isDefault: true`);
+   * `sequential`, a branch that parks before later edges of its traversal.
+   */
+  readonly shape: 'concurrent' | 'decision_without_fallback' | 'sequential';
+  /** The node whose out-edges are read. */
+  readonly nodeId: string;
+  /** Each branch that reaches a pausing node: the edge it leaves `nodeId` by, and the pausing nodes it reaches. */
+  readonly branches: ReadonlyArray<{ readonly edge: FlowPauseEdgeRef; readonly pauses: readonly FlowPauseNodeView[] }>;
+  /** `sequential` only: the edges of the same traversal that are never taken after that branch parks. */
+  readonly untaken?: readonly FlowPauseEdgeRef[];
 }
 
-interface NodeView { readonly id: string; readonly type: string; readonly config?: unknown }
+type NodeView = FlowPauseNodeView;
 interface EdgeView {
   readonly index: number;
   readonly id?: string;
@@ -263,6 +308,15 @@ function concurrentGroups(node: NodeView, outEdges: readonly EdgeView[]): Concur
   return groups;
 }
 
+const edgeRef = (edge: EdgeView): FlowPauseEdgeRef =>
+  ({ ...(edge.id !== undefined ? { id: edge.id } : {}), source: edge.source, target: edge.target });
+
+/** `pauses` as a predicate over a node, the one form the walk reads. */
+function pausePredicate(pauses: FlowPauseReading): (node: NodeView) => boolean {
+  if (typeof pauses === 'function') return pauses;
+  return (node) => pauses.includes(node.type);
+}
+
 const named = (edge: EdgeView): string =>
   edge.id !== undefined ? `\`${edge.id}\` (\`${edge.source}\` → \`${edge.target}\`)` : `\`${edge.source}\` → \`${edge.target}\``;
 
@@ -274,10 +328,10 @@ interface PauseGraph {
   readonly pausesFrom: (target: string) => NodeView[];
 }
 
-/** `flow`'s top-level graph, or `undefined` when no node of `pauseCapableTypes` is in it (nothing to judge). */
-function pauseGraph(flow: { nodes?: unknown; edges?: unknown }, pauseCapableTypes: readonly string[]): PauseGraph | undefined {
+/** `flow`'s top-level graph, or `undefined` when no node of it pauses by `isPause` (nothing to judge). */
+function pauseGraph(flow: { nodes?: unknown; edges?: unknown }, isPause: (node: NodeView) => boolean): PauseGraph | undefined {
   const nodes = (Array.isArray(flow.nodes) ? flow.nodes : []).map(nodeView).filter((n) => n !== undefined);
-  if (!nodes.some((n) => pauseCapableTypes.includes(n.type))) return undefined;
+  if (!nodes.some(isPause)) return undefined;
   const byId = new Map(nodes.map((n) => [n.id, n] as const));
   const outEdges = new Map<string, EdgeView[]>();
   (Array.isArray(flow.edges) ? flow.edges : []).forEach((raw, index) => {
@@ -298,7 +352,7 @@ function pauseGraph(flow: { nodes?: unknown; edges?: unknown }, pauseCapableType
       seen.add(id);
       const node = byId.get(id);
       if (!node) continue;
-      if (pauseCapableTypes.includes(node.type)) {
+      if (isPause(node)) {
         found.push(node);
         continue;
       }
@@ -311,15 +365,16 @@ function pauseGraph(flow: { nodes?: unknown; edges?: unknown }, pauseCapableType
 
 /**
  * Every fan-out of `flow`'s top-level graph whose concurrent edges lead two or
- * more branches to a node whose type is in `pauseCapableTypes`, one refusal per
- * fan-out group, anchored at the second such branch's edge.
+ * more branches to a node that pauses by `pauses` (a type list or a predicate,
+ * {@link FlowPauseReading}), one refusal per fan-out group, anchored at the
+ * second such branch's edge.
  */
 export function concurrentPauseRefusals(
   flow: { nodes?: unknown; edges?: unknown },
-  pauseCapableTypes: readonly string[],
+  pauses: FlowPauseReading,
 ): ConcurrentPauseRefusal[] {
   const out: ConcurrentPauseRefusal[] = [];
-  const graph = pauseGraph(flow, pauseCapableTypes);
+  const graph = pauseGraph(flow, pausePredicate(pauses));
   if (!graph) return out;
   const { nodes, outEdges, pausesFrom } = graph;
 
@@ -331,11 +386,17 @@ export function concurrentPauseRefusals(
         .filter((branch) => branch.pauses.length > 0);
       if (pausing.length < 2) continue;
       const branches = pausing
-        .map(({ edge, pauses }) =>
-          `edge ${named(edge)} reaches ${pauses.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}`)
+        .map(({ edge, pauses: reached }) =>
+          `edge ${named(edge)} reaches ${reached.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}`)
         .join('; ');
+      const structured = {
+        shape: unclaimedDefault ? 'decision_without_fallback' as const : 'concurrent' as const,
+        nodeId: node.id,
+        branches: pausing.map(({ edge, pauses: reached }) => ({ edge: edgeRef(edge), pauses: reached })),
+      };
       if (unclaimedDefault) {
         out.push({
+          ...structured,
           path: ['edges', pausing[1].edge.index],
           message:
             `Decision \`${node.id}\` declares \`config.conditions\` but no fallback edge — none of its out-edges is `
@@ -352,6 +413,7 @@ export function concurrentPauseRefusals(
         continue;
       }
       out.push({
+        ...structured,
         path: ['edges', pausing[1].edge.index],
         message:
           `Node \`${node.id}\` fans out to concurrent branches that each reach a node that parks the run — `
@@ -431,16 +493,17 @@ function awaitedBefore(node: NodeView, pass: readonly EdgeView[]): Array<{ edge:
 
 /**
  * Every node of `flow`'s top-level graph that takes an out-edge reaching a
- * node whose type is in `pauseCapableTypes` BEFORE other out-edges of the same
- * traversal, which then never run (#38875). One refusal per traversal pass,
- * anchored at the first such edge, naming the edges it leaves untaken.
+ * node that pauses by `pauses` (a type list or a predicate,
+ * {@link FlowPauseReading}) BEFORE other out-edges of the same traversal,
+ * which then never run (#38875). One refusal per traversal pass, anchored at
+ * the first such edge, naming the edges it leaves untaken.
  */
 export function sequentialPauseRefusals(
   flow: { nodes?: unknown; edges?: unknown },
-  pauseCapableTypes: readonly string[],
+  pauses: FlowPauseReading,
 ): ConcurrentPauseRefusal[] {
   const out: ConcurrentPauseRefusal[] = [];
-  const graph = pauseGraph(flow, pauseCapableTypes);
+  const graph = pauseGraph(flow, pausePredicate(pauses));
   if (!graph) return out;
   const { nodes, outEdges, pausesFrom } = graph;
 
@@ -449,17 +512,21 @@ export function sequentialPauseRefusals(
     for (const pass of traversalPasses(node, outEdges.get(node.id) ?? [])) {
       for (const { edge, after } of awaitedBefore(node, pass)) {
         if (after.length === 0) continue;
-        const pauses = pausesFrom(edge.target);
-        if (pauses.length === 0) continue;
+        const reached = pausesFrom(edge.target);
+        if (reached.length === 0) continue;
         // The first pausing edge of the pass leaves every edge after it untaken; one refusal says so.
         if (anchored.has(edge.index)) break;
         anchored.add(edge.index);
         const inclusive = node.type === 'decision' && !takesFirstConditionOnly(node);
         out.push({
+          shape: 'sequential',
+          nodeId: node.id,
+          branches: [{ edge: edgeRef(edge), pauses: reached }],
+          untaken: after.map(edgeRef),
           path: ['edges', edge.index],
           message:
             `Node \`${node.id}\` takes edge ${named(edge)} before ${after.map(named).join(', ')}, and that edge's `
-            + `branch reaches ${pauses.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}, a node that parks the `
+            + `branch reaches ${reached.map((p) => `\`${p.id}\` (\`${p.type}\`)`).join(', ')}, a node that parks the `
             + 'run. The engine takes a node\'s conditioned out-edges one after another in the order they are '
             + 'declared, then its `isDefault` edge when no condition held, then its unconditional edges together; '
             + `when the run parks inside an earlier branch it later resumes from the node it parked at, never back at `

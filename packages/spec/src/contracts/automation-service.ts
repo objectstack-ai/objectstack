@@ -1102,6 +1102,25 @@ export interface FlowRuntimeState {
  *   at the region boundary the first time that child suspends. Author remedy:
  *   move the call onto the top-level graph, or republish the child without a
  *   node that suspends, and the flow arms.
+ * - `suspending_subflow_on_branch` — the arming gate declined the flow because,
+ *   on its top-level graph or that of any flow its top-level calls reach (at
+ *   any depth; the reason names that flow and the calls that lead there), a
+ *   `subflow` / `map` node whose child flow can suspend sits on a branch that
+ *   loses work when it parks (#38876): two
+ *   branches of one fan-out (a node's unconditional out-edges, which run
+ *   together) each reach a node that parks the run, one of them such a call;
+ *   or a conditioned or `isDefault` branch reaches such a call while the same
+ *   traversal still has an edge to take after it. A run parks at one place and
+ *   resumes from it, never back at the node that branched, so the run would be
+ *   failed by the engine's branch refusal the first time that child suspends,
+ *   after its request opened. The same traversal the flow parse refuses for the
+ *   node types that always park (`flow-concurrent-pause.ts`), judged with the
+ *   child in hand. Author remedy: chain the call and the other pausing step
+ *   onto one branch, or make the call's branch the last one its node takes,
+ *   or route alternatives through a `decision`; for a `decision` that declares
+ *   conditions but no fallback edge (its branches run together only on a run
+ *   matching none of them), mark one branch edge `isDefault: true`; or
+ *   republish the child without a node that suspends, and the flow arms.
  * - `retried_callout_in_subflow` — the arming gate declined the flow because it
  *   runs after a record change and a `subflow` / `map` node of it reaches a
  *   child flow holding an inline outbound call (`http` without `durable: true`,
@@ -1121,6 +1140,7 @@ export const FLOW_UNBOUND_CAUSES = [
     'disabled_subflow',
     'notice_after_suspending_subflow',
     'suspending_subflow_in_region',
+    'suspending_subflow_on_branch',
     'retried_callout_in_subflow',
     'missing_trigger',
     'binding_failure',

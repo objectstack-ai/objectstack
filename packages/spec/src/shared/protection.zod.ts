@@ -189,7 +189,7 @@ export const ProtectionSchema = strictObject({
      * guide. Must be a fully-qualified URL.
      */
     docsUrl: z.string().url().optional().describe(
-        'Optional URL the Studio banner links to for more context.',
+        'Optional URL the App Studio banner links to for more context.',
     ),
 });
 

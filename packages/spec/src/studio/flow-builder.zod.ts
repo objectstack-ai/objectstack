@@ -305,7 +305,7 @@ export const FlowBuilderConfigSchema = lazySchema(() => strictObject({
   /** Connection validation — prevent invalid edges (e.g., duplicate, self-loop) */
   connectionValidation: z.boolean().default(true)
     .describe('Validate connections before creating edges'),
-}).describe('Studio Flow Builder configuration'));
+}).describe('App Studio Flow Builder configuration'));
 
 export type FlowBuilderConfig = z.input<typeof FlowBuilderConfigSchema>;
 /** Post-parse shape of {@link FlowBuilderConfig} — defaults applied, transforms run (ADR-0122). */

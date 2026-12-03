@@ -117,6 +117,7 @@ export interface FlowSlotsHost {
     readonly subflowDeclinedFlows: AutomationEngine['subflowDeclinedFlows'];
     readonly subflowNoticeDeclinedFlows: AutomationEngine['subflowNoticeDeclinedFlows'];
     readonly subflowRegionDeclinedFlows: AutomationEngine['subflowRegionDeclinedFlows'];
+    readonly subflowBranchDeclinedFlows: AutomationEngine['subflowBranchDeclinedFlows'];
     readonly subflowRetryDeclinedFlows: AutomationEngine['subflowRetryDeclinedFlows'];
     readonly suspendedRuns: AutomationEngine['suspendedRuns'];
 }
@@ -264,7 +265,7 @@ export class FlowSlotsFacet {
      * under the old key first and armed under the new one after, through the
      * one arming gate.
      */
-    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'executionLogs' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'suspendedRuns'>, moved: readonly FlowKeyMove[]): void {
+    static moveFlowRecords(this: Pick<FlowSlotsHost, 'activateFlowTrigger' | 'deactivateFlowTrigger' | 'executionLogs' | 'flowShadowing' | 'flowStatusDisabled' | 'flowVersionHistory' | 'flows' | 'movedFlowKeys' | 'policyDisabledFlows' | 'sharedSlotTriggerWarned' | 'subflowDeclinedFlows' | 'subflowNoticeDeclinedFlows' | 'subflowRegionDeclinedFlows' | 'subflowBranchDeclinedFlows' | 'subflowRetryDeclinedFlows' | 'suspendedRuns'>, moved: readonly FlowKeyMove[]): void {
         if (moved.length === 0) return;
         for (const { from } of moved) {
             this.deactivateFlowTrigger(from);
@@ -281,6 +282,7 @@ export class FlowSlotsFacet {
             this.subflowDeclinedFlows,
             this.subflowNoticeDeclinedFlows,
             this.subflowRegionDeclinedFlows,
+            this.subflowBranchDeclinedFlows,
             this.subflowRetryDeclinedFlows,
         ];
         for (const { from, to } of moved) {

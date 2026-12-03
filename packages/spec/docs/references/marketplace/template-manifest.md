@@ -36,7 +36,7 @@ objectstack.manifest.json — template / package source descriptor
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **displayName** | `string` | ✅ | Display name shown in Studio and Marketplace |
+| **displayName** | `string` | ✅ | Display name shown in App Studio and Marketplace |
 | **description** | `string` | optional | Short package description |
 | **visibility** | `never` | optional | [REMOVED] `TemplateManifest.visibility` was removed in @objectstack/spec 18 (ADR-0049) — `os package publish` never read it from this file. Delete the key and pass `--visibility` (`private`, `org` or `marketplace`) to `os package publish`. |
 | **category** | `never` | optional | [REMOVED] `TemplateManifest.category` was removed in @objectstack/spec 18 (ADR-0087) — one category had to say both who a package is for and what it is, and the platform and the cloud catalog spelled it from lists that disagreed. Delete the key. Declare `businessFunctions` (1-3 business functions, the primary one first), optionally `industries` (up to 3; absent means cross-industry) and `solutionType` (`app`, `template` or `connector`; absent means `app`). `LEGACY_CATEGORY_MAPPING` in @objectstack/spec/marketplace gives the facets for every old category value. |

@@ -69,7 +69,7 @@ export type FlowRuntimeStateUnboundCauseIsTheClosedTuple = Assert<
  */
 export type FlowRuntimeStateCarriesAnOptionalPackageId = Assert<Eq<FlowRuntimeState['packageId'], string | undefined>>;
 export type FlowUnboundCauseIsTheTupleUnion = Assert<
-  Eq<FlowUnboundCause, 'deployment_policy' | 'disabled_subflow' | 'notice_after_suspending_subflow' | 'suspending_subflow_in_region' | 'retried_callout_in_subflow' | 'missing_trigger' | 'binding_failure'>
+  Eq<FlowUnboundCause, 'deployment_policy' | 'disabled_subflow' | 'notice_after_suspending_subflow' | 'suspending_subflow_in_region' | 'suspending_subflow_on_branch' | 'retried_callout_in_subflow' | 'missing_trigger' | 'binding_failure'>
 >;
 
 describe('Automation Service Contract', () => {

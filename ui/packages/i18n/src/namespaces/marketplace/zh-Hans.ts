@@ -150,6 +150,21 @@ const zh = {
           refusedUnreadableLocal: '本运行时要求确认对已有数据字段的变更，但其答复未列出这些变更，因此无法在控制台中确认此次安装。',
           undescribed: '控制面未描述的一项变更。',
         },
+        // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+        uniqueScope: {
+          heading: "部分取值须在整个安装范围内唯一",
+          intro: "以下唯一性规则作用于本安装中的所有组织，而不是在每个组织内分别生效。仅当它们确实应在全平台唯一时才确认；否则请修改软件包，使其在每个组织内唯一。",
+          refused: "本运行时要求先确认下列唯一性规则，才能继续安装。请逐条查看后再次确认。",
+          refusedUnreadable: "本运行时要求确认在整个安装范围内生效的唯一性规则，但其答复没有列出这些规则，因此无法在控制台中确认此次安装。",
+          confirm: "确认规则并安装",
+        },
+        accessUpgrade: {
+          heading: "此次更新会改变本系统中已做的访问设置所覆盖的范围",
+          intro: "请逐条查看下列发现。确认后将按所列变更安装此次更新。",
+          refused: "本运行时要求先确认下列访问发现，才能继续此次更新。请逐条查看后再次确认。",
+          refusedUnreadable: "本运行时要求确认访问设置覆盖范围的变更，但其答复没有列出这些变更，因此无法在控制台中确认此次更新。",
+          confirm: "确认发现并更新",
+        },
         targetNamespace: {
           label: '目标命名空间',
           placeholder: '例如 crm_copy',
@@ -194,6 +209,7 @@ const zh = {
         installed: '已安装 {{name}}',
         installedBadge: '已安装',
         installing: '安装中…',
+        confirmTitle: "确认安装 {{name}}",
       },
       // ADR-0025 PD4 §3.5/§3.11 — the pre-install consent panel
       // (PluginDisclosure.tsx). `runtime` is a CLOSED enum: spec
