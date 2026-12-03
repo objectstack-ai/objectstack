@@ -21,7 +21,7 @@
 import * as React from 'react';
 import { AlertCircle, Paperclip } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
-import { cn } from '@object-ui/components';
+import { cn, Dialog, DialogContent, DialogTitle } from '@object-ui/components';
 import { formatSizeLimit } from './composerNotices';
 import type { ChatLocalAttachment, ChatLocalAttachmentState, ChatMessageAttachment } from './userTurn';
 
@@ -48,7 +48,11 @@ export interface UserAttachmentsProps {
 
 export function UserAttachments({ attachments = [], localAttachments = [], maxFileSize }: UserAttachmentsProps) {
   const { t, language } = useObjectTranslation();
+  // objectstack#39293 — an image opens in a preview over the page, as chat
+  // apps do, not in a new browser tab; other files still open in a tab.
+  const [previewing, setPreviewing] = React.useState<{ url: string; name: string } | null>(null);
   if (attachments.length === 0 && localAttachments.length === 0) return null;
+  const imageCount = attachments.filter((file) => file.mediaType.startsWith('image/')).length;
 
   const namesIn = (state: ChatLocalAttachmentState) =>
     localAttachments.filter((f) => f.state === state).map((f) => f.name);
@@ -91,11 +95,31 @@ export function UserAttachments({ attachments = [], localAttachments = [], maxFi
               target="_blank"
               rel="noopener noreferrer"
               title={name}
+              onClick={
+                isImage
+                  ? (event) => {
+                      // A modified click still opens the image in a tab.
+                      if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+                      event.preventDefault();
+                      setPreviewing({ url: file.url, name });
+                    }
+                  : undefined
+              }
               data-testid={isImage ? 'user-attachment-image' : 'user-attachment-file'}
-              className={isImage ? 'block overflow-hidden rounded-lg border border-border' : cn(CHIP, 'hover:bg-accent')}
+              className={isImage ? 'block max-w-full overflow-hidden rounded-xl border border-border' : cn(CHIP, 'hover:bg-accent')}
             >
               {isImage ? (
-                <img src={file.url} alt={name} className="size-24 object-cover" width={96} height={96} />
+                <img
+                  src={file.url}
+                  alt={name}
+                  className={cn(
+                    'block w-auto object-contain',
+                    // objectstack#39293 — whole, at its own proportions: one
+                    // image large, several as a row of smaller tiles so a turn
+                    // with many does not run long.
+                    imageCount > 1 ? 'h-auto max-h-28 max-w-[16rem]' : 'h-auto max-h-60 max-w-full',
+                  )}
+                />
               ) : (
                 <>
                   <Paperclip className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -135,6 +159,17 @@ export function UserAttachments({ attachments = [], localAttachments = [], maxFi
           {sentence(state, names)}
         </p>
       ))}
+      <Dialog open={previewing !== null} onOpenChange={(open) => !open && setPreviewing(null)}>
+        <DialogContent
+          className="flex max-h-[90vh] w-auto max-w-[90vw] flex-col items-center gap-2 p-3 sm:max-w-[90vw]"
+          data-testid="user-attachment-preview"
+        >
+          <DialogTitle className="max-w-full truncate text-sm font-medium">{previewing?.name}</DialogTitle>
+          {previewing ? (
+            <img src={previewing.url} alt={previewing.name} className="max-h-[80vh] max-w-full object-contain" />
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

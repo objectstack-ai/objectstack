@@ -940,7 +940,21 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                           showAvatars && !isUser && 'flex-1',
                         )}
                       >
-                    <MessageContent>
+                    {/* objectstack#39249 — the files the user sent, and the
+                        ones that were not sent with why; never the words the
+                        agent was given about them. objectstack#39293 — drawn
+                        above the bubble, as chat apps draw them, not framed
+                        inside it. */}
+                    {isUser ? (
+                      <UserAttachments
+                        attachments={message.attachments}
+                        localAttachments={message.localAttachments}
+                        maxFileSize={maxFileSize}
+                      />
+                    ) : null}
+                    {/* A turn that was only files has no bubble: an empty one
+                        frames nothing. */}
+                    <MessageContent className={isUser && !message.content ? 'hidden' : undefined}>
                       {/* objectui#12724 — the phase line leads the turn, above
                           the design / build panel it summarizes. */}
                       {!isUser && processVisibility === 'summary' && summaryTools.length > 0 ? (
@@ -965,16 +979,6 @@ const ChatbotEnhanced = React.forwardRef<HTMLDivElement, ChatbotEnhancedProps>(
                       {!isUser && detailedTools.length > 0
                         ? detailedTools.map((tool) => renderToolDetail(tool, toolDetailCtx))
                         : null}
-                      {/* objectstack#39249 — the files the user sent, and the
-                          ones that were not sent with why; never the words
-                          the agent was given about them. */}
-                      {isUser ? (
-                        <UserAttachments
-                          attachments={message.attachments}
-                          localAttachments={message.localAttachments}
-                          maxFileSize={maxFileSize}
-                        />
-                      ) : null}
                       {isUser ? (
                         message.content ? (
                           <div className="whitespace-pre-wrap break-words">
