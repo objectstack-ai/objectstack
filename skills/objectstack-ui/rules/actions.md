@@ -58,7 +58,7 @@ there: a wrong name draws nothing.
 - Copy holes are `{{ }}`: `confirmText`, `description` and a param's `helpText` read `record`; `successMessage` and each `outcomeMessages` entry (`resent: 'Invitation resent to {{ result.email }}'`) read `result` and `record`; `errorMessage` takes none. A `bulkActionDefs` entry's `confirmText` reads `{{ count }}` and its params by bare name (`{{ tier }}`). In all of them `${record.name}`, `{name}`, logic in a hole and a blank sentence fail `os validate`.
 - A param's `helpText`, like `description`, is a sentence or an inline locale map (`{ en: 'Why {{ record.name }} is paused', 'zh-CN': '暂停原因' }`); the map is how a page button's inline `action` (no bundle reaches it) writes its hint per locale.
 - `undoable: true` — an **Undo** in the success toast (and `Ctrl+Z`). Snapshot: runtime on `operation: 'update'`, console on `type: 'api'`; else refused.
-- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message. A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs it once for the selection. A script body or a flow receives the ids under the built-in key `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`), and in any other form (counts, one list) reported as unreadable.
+- An action that writes each selected row is placed at `selection`: declare `execution: 'perRecord'` and write the row it is handed (`ctx.record`, `ctx.recordId`); a row whose run throws is listed with its message. A `bulkActionDefs` entry `{ name, operation: 'custom', execution: 'aggregate' }` runs it once for the selection. A script body or a flow receives the ids as the built-in `params._selectedIds` (`input._selectedIds`), at most 5000; one the caller cannot read refuses the whole call (`404 RECORD_NOT_FOUND`) before it starts. A throw is one outcome for the selection; a return value's top-level `succeeded` or `failed` is read as a `BulkActionResult` (`@objectstack/spec/ui`): `{ succeeded: [ids], failed: [{ id, message }] }`, both lists, the reason as `message`, not `error`; any other form (counts) is reported unreadable.
 
 <!-- os:check -->
 ```typescript
@@ -136,8 +136,7 @@ export const AddToCampaignAction = defineAction({
 
 A server-side `body` or registered `handler` receives `ctx` with `input` (the dialog params), `record` (the target row when a
 `recordId` is in scope), `api` (scoped cross-object CRUD) and the caller. Read
-the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`
-(as in hooks, objectstack-data).
+the active organization as `ctx.user?.organizationId ?? ctx.session?.organizationId`.
 Bodies execute **trusted** (`ctx.api` /
 `ctx.engine` bypass RLS/FLS). `ctx.session.positions` (absent when the caller holds none) is
 **not an authorization input** — ask the security service for privilege (ADR-0095).
@@ -268,4 +267,4 @@ automations off skips hooks) get the price from a `beforeInsert` hook on the
 line (objectstack-data → Lifecycle Hooks), `runAs: 'system'` when the
 writer cannot read it.
 
-> Set `refreshAfter: true` when the action mutates the current record.
+> Set `refreshAfter: true` when the action mutates the record.
