@@ -69,6 +69,19 @@ export type { StoredAnswerData, StoredAnswerPart } from './toolResultParsers';
 // user turn that `useHitlInChat` composed for the model.
 export { isHitlContinuation } from './hitlContinuation';
 
+// objectstack#39249 — a user turn's parts as the conversation store and the
+// message cache keep them, and the readers the hydration mapper shares with
+// the live one. `chat/userTurn` imports types only.
+export {
+  storedUserTurnParts,
+  userTurnPartsOf,
+  userTurnHasExtras,
+  isModelNotePart,
+  extractModelNote,
+  extractFileAttachments,
+  extractLocalAttachments,
+} from './chat/userTurn';
+
 // The localStorage prefix of the question card's skip marks, for a host's
 // sign-out cleanup.
 export { QUESTION_SKIP_STORAGE_PREFIX } from './chat/questionSkip';

@@ -62,5 +62,5 @@ export const MULTI_REPLICA_LOCAL_STORAGE_REFUSAL =
   + 'redis cluster driver, but file storage is the local adapter — each replica would write uploads to its own '
   + 'disk, and a file uploaded through one replica would be missing on the others. Fix: use S3 '
   + '(OS_STORAGE_ADAPTER=s3 with OS_STORAGE_S3_BUCKET and OS_STORAGE_S3_REGION, plus OS_STORAGE_S3_ENDPOINT / '
-  + 'OS_STORAGE_S3_ACCESS_KEY_ID / OS_STORAGE_S3_SECRET_ACCESS_KEY as your store needs, or Setup → Settings → '
-  + `File Storage), or, when every replica mounts the same volume at the local root, set ${LOCAL_ROOT_SHARED_ENV}=true.`;
+  + 'OS_STORAGE_S3_ACCESS_KEY_ID / OS_STORAGE_S3_SECRET_ACCESS_KEY as your store needs, or '
+  + `Setup → Audit & Data → File Storage), or, when every replica mounts the same volume at the local root, set ${LOCAL_ROOT_SHARED_ENV}=true.`;

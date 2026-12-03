@@ -2,6 +2,8 @@
 '@objectstack/plugin-approvals': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(approvals): an approval that cannot show itself in progress on a field its object closes on does not open (ADR-0162 Execution item 7, the check)
 
 Clause-②: yes (widening)

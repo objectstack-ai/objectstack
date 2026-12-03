@@ -374,7 +374,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           },
           expires_at: {
             label: "Caduca el",
-            helpText: "Déjelo vacío para usar la duración predeterminada de la clave definida en Configuración → Autenticación → Claves de API (90 días si no se ha cambiado). Una fecha posterior a la duración máxima de la clave definida allí se rechaza."
+            helpText: "Déjelo vacío para usar la duración predeterminada de la clave definida en Configuración → Inicio de sesión y seguridad → Métodos de inicio de sesión → Claves de API (90 días si no se ha cambiado). Una fecha posterior a la duración máxima de la clave definida allí se rechaza."
           }
         },
         resultDialog: {
@@ -678,7 +678,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     fields: {
       name: {
         label: "Nombre",
-        help: "El nombre propio de la organización. Se cambia con Renombrar organización, en la parte superior de este registro. El nombre del producto que muestra la consola es otro ajuste, que se define en Configuración → Marca."
+        help: "El nombre propio de la organización. Se cambia con Renombrar organización, en la parte superior de este registro. El nombre del producto que muestra la consola es otro ajuste, que se define en Configuración → Configuración de la empresa → Marca."
       },
       slug: {
         label: "Slug",
@@ -693,11 +693,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       require_mfa: {
         label: "Exigir autenticación multifactor (retirado)",
-        help: "Retirado. Define el requisito multifactor de esta organización en Ajustes → Política de acceso. Un valor que estaba activado aquí se trasladó allí como «Todos» y se borró."
+        help: "Retirado. Define el requisito multifactor de esta organización en Configuración → Inicio de sesión y seguridad → Política de acceso. Un valor que estaba activado aquí se trasladó allí como «Todos» y se borró."
       },
       timezone: {
         label: "Zona horaria",
-        help: "Zona horaria IANA (p. ej. UTC, Asia/Shanghai), guardada como valor raíz para las unidades de negocio sin zona propia. Hoy no cambia ningún cálculo de fechas: las fórmulas, los informes y las fechas mostradas usan Configuración → Localización → Zona horaria predeterminada."
+        help: "Zona horaria IANA (p. ej. UTC, Asia/Shanghai), guardada como valor raíz para las unidades de negocio sin zona propia. Hoy no cambia ningún cálculo de fechas: las fórmulas, los informes y las fechas mostradas usan Configuración → Configuración de la empresa → Idioma y región → Zona horaria predeterminada."
       },
       parent_organization_id: {
         label: "Organización principal",
@@ -1378,7 +1378,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         description: "Crea una clave para un script o una integración. La clave actúa como tú, con tu acceso, en la organización en la que trabajas ahora.",
         params: {
           expires_at: {
-            helpText: "Déjelo vacío para usar la duración predeterminada de la clave definida en Configuración → Autenticación → Claves de API (90 días si no se ha cambiado). Una fecha posterior a la duración máxima de la clave definida allí se rechaza."
+            helpText: "Déjelo vacío para usar la duración predeterminada de la clave definida en Configuración → Inicio de sesión y seguridad → Métodos de inicio de sesión → Claves de API (90 días si no se ha cambiado). Una fecha posterior a la duración máxima de la clave definida allí se rechaza."
           }
         },
         resultDialog: {
@@ -4589,7 +4589,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       timezone: {
         label: "Zona horaria",
-        help: "Zona horaria IANA en la que se aplican las franjas de trabajo, p. ej. Asia/Shanghai. El formulario de creación se abre con la zona horaria de la organización (Ajustes → Localización), y una creación que la omite recibe la misma zona."
+        help: "Zona horaria IANA en la que se aplican las franjas de trabajo, p. ej. Asia/Shanghai. El formulario de creación se abre con la zona horaria de la organización (Configuración → Configuración de la empresa → Idioma y región), y una creación que la omite recibe la misma zona."
       },
       is_default: {
         label: "Predeterminado",

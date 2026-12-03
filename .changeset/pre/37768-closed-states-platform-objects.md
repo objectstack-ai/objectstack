@@ -2,6 +2,8 @@
 '@objectstack/platform-objects': patch
 ---
 
+**Shipped in 19.0.0-next.3**, whose CHANGELOG missed this entry; listed here one prerelease late.
+
 feat(platform-objects): the Studio object form's closed-states row is translated in every metadata-forms locale pack
 
 Clause-②: yes (widening: one new optional authorable key, `ObjectSchema.closedStates`)

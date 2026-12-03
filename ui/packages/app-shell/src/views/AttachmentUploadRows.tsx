@@ -359,16 +359,11 @@ export function AttachmentUploadRow({
         )}
       </div>
       {state === 'uploading' && (
-        // The shared `Progress` paints `value` but does not hand it to the
-        // progressbar root, so the root never states it: the value is stated
-        // here for assistive technology. Indeterminate (no report yet) states none.
+        // No report yet: `value` is null and the bar stays indeterminate.
         <Progress
           value={pct}
           className={cn('h-1.5', pct == null && 'animate-pulse')}
           aria-label={t('detail.attachmentUploadProgress', { defaultValue: 'Upload progress of {{name}}', name })}
-          aria-valuenow={pct ?? undefined}
-          aria-valuetext={pct == null ? undefined : `${pct}%`}
-          data-upload-progress={pct == null ? 'indeterminate' : 'determinate'}
         />
       )}
       {state === 'failed' && (
