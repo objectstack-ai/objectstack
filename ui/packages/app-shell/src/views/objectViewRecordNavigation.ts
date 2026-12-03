@@ -530,12 +530,13 @@ export function useObjectViewRecordNavigation({
      * The count the list's query matched (`ListView`'s `onTotalChange`): the M
      * of 「第 N 条，共 M 条」 on the drawer and on the page this list opens
      * (objectstack#35853), which can exceed the rows loaded so far. `null`:
-     * the list declined its total (objectstack#39270), which also clears a
-     * count an earlier view of this list reported.
+     * the list declined its total (`onTotalDeclined`, objectstack#39270),
+     * which also clears a count an earlier view of this list reported.
      */
     const [listTotal, setListTotal] = useState<number | null | undefined>(undefined);
     listTotalRef.current = listTotal;
-    const handleListTotalChange = useCallback((total: number | null) => setListTotal(total), []);
+    const handleListTotalChange = useCallback((total: number) => setListTotal(total), []);
+    const handleListTotalDeclined = useCallback(() => setListTotal(null), []);
     /** `↑` `↓` at the root: the sibling becomes the row `?recordId=` names. */
     const handleRootStep = useCallback((recordId: string) => {
         setSearchParams((prev) => {
@@ -596,5 +597,5 @@ export function useObjectViewRecordNavigation({
             navOverlay.close();
         }
     }, [drawerRecordId, drawerForeignObject, phone, drawerRootServed, detailNavigation.mode]);
-    return { listRecordActions, navOverlay, drawerWidthKey, handleDrawerClose, handleRowClick, handleOpenAsPage, handleOpenRowInPanel, handleOpenReferencedRecord, drawerRoot, drawerRestore, handleListRowsChange, handleListTotalChange, handleRootStep, listLabel };
+    return { listRecordActions, navOverlay, drawerWidthKey, handleDrawerClose, handleRowClick, handleOpenAsPage, handleOpenRowInPanel, handleOpenReferencedRecord, drawerRoot, drawerRestore, handleListRowsChange, handleListTotalChange, handleListTotalDeclined, handleRootStep, listLabel };
 }

@@ -193,7 +193,8 @@ export const DrillRecordList: React.FC<DrillRecordListProps> = ({
       onRowsChange={(rows: ReadonlyArray<Record<string, unknown>>) => {
         shown.current = { ...shown.current, ids: rows.map(rowId).filter((id): id is string => !!id) };
       }}
-      onTotalChange={(total: number | null) => { shown.current = { ...shown.current, total: total ?? undefined }; }}
+      onTotalChange={(total: number) => { shown.current = { ...shown.current, total }; }}
+      onTotalDeclined={() => { shown.current = { ...shown.current, total: undefined }; }}
       onFindParamsChange={(findParams: Readonly<Record<string, unknown>> | null) => {
         shown.current = { ...shown.current, findParams };
       }}

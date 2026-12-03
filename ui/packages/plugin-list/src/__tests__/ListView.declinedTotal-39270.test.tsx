@@ -16,7 +16,7 @@
  * pages on "the last window came back full". So it sends `$count: false`
  * (the server then skips the count and omits `total`), it still reaches every
  * row past the first window, and no surface prints a window size as a record
- * count: a host hears `null` for the total, never the rows loaded so far.
+ * count: a host hears `onTotalDeclined`, never the rows loaded so far as a total.
  *
  * The data source here answers like the server door: with `$count: false` it
  * runs no count and leaves `total` out.
@@ -133,11 +133,12 @@ describe('objectstack#39270 — a scroll-loading view that hides its count decli
     expect(ds.counts()).toBe(0);
   });
 
-  it('prints no window size as a record count: no count bar, no figure beside the view name, the host told `null`', async () => {
+  it('prints no window size as a record count: no count bar, no figure beside the view name, the host told the total is declined', async () => {
     const ds = ledgerDataSource();
     const onTotalChange = vi.fn();
+    const onTotalDeclined = vi.fn();
     const leading = vi.fn(() => null);
-    renderList(ds, { showRecordCount: false }, { onTotalChange, toolbarLeading: leading });
+    renderList(ds, { showRecordCount: false }, { onTotalChange, onTotalDeclined, toolbarLeading: leading });
     await waitFor(() => expect(handedRows()).toHaveLength(WINDOW));
     await act(async () => { lastGridProps.onLoadMore(); });
     await waitFor(() => expect(handedRows()).toHaveLength(100));
@@ -146,8 +147,8 @@ describe('objectstack#39270 — a scroll-loading view that hides its count decli
     for (const [state] of leading.mock.calls as any[]) expect(state.recordCount).toBeNull();
     // The host hears "no total" (so it drops a count an earlier view gave it),
     // never a window size.
-    expect(onTotalChange).toHaveBeenCalledWith(null);
-    for (const [total] of onTotalChange.mock.calls) expect(total).toBeNull();
+    expect(onTotalDeclined).toHaveBeenCalled();
+    expect(onTotalChange).not.toHaveBeenCalled();
   });
 });
 
@@ -164,10 +165,12 @@ describe('objectstack#39270 — controls: where the total is read, it is still a
   it('a scroll-loading view that shows its count still asks for the total', async () => {
     const ds = ledgerDataSource();
     const onTotalChange = vi.fn();
-    renderList(ds, {}, { onTotalChange });
+    const onTotalDeclined = vi.fn();
+    renderList(ds, {}, { onTotalChange, onTotalDeclined });
     await waitFor(() => expect(handedRows()).toHaveLength(WINDOW));
     for (const call of ds.calls) expect(call.$count).toBeUndefined();
     await waitFor(() => expect(onTotalChange).toHaveBeenCalledWith(120));
+    expect(onTotalDeclined).not.toHaveBeenCalled();
   });
 
   it('the compact posture, whose header prints the total, still asks for it', async () => {

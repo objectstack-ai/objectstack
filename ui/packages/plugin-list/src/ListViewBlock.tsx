@@ -346,15 +346,12 @@ const ListViewBlock = elementDataSourceBlock(React.forwardRef<ListViewHandle, Li
   // page says 「N of M」 over the drill's whole result) hears it as well as the
   // tab's badge. Both are read when a load settles, so neither shadows the other.
   const hostTotalChange = props.onTotalChange;
-  // `null` (objectstack#39270): the list declined its total. The host hears it,
-  // so it drops a count an earlier view reported; the tab's badge gets no
-  // number, never a window size.
-  const onTotalChange = hostTotalChange || reportTabCount
-    ? (total: number | null) => {
-      hostTotalChange?.(total);
-      if (total !== null) reportTabCount?.(total);
+  const onTotalChange = hostTotalChange && reportTabCount
+    ? (total: number) => {
+      hostTotalChange(total);
+      reportTabCount(total);
     }
-    : undefined;
+    : hostTotalChange ?? reportTabCount;
 
   // A list that names its records in neither place has nothing to fetch, and
   // drew the "Nothing here yet" empty state, which reads as an empty query

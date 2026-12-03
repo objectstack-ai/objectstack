@@ -656,9 +656,12 @@ export function ObjectDataPage({ dataSource, objects }: any) {
     },
     [],
   );
-  // `null`: the list declined its total (objectstack#39270).
-  const handleListTotalChange = React.useCallback((total: number | null) => {
+  const handleListTotalChange = React.useCallback((total: number) => {
     listTotalRef.current = total;
+  }, []);
+  // `null`: the list declined its total (objectstack#39270).
+  const handleListTotalDeclined = React.useCallback(() => {
+    listTotalRef.current = null;
   }, []);
   // The record's full page, with this page as its origin: the one way to it,
   // from the name and from the side drawer's ⤢ alike (objectstack#36300).
@@ -1229,6 +1232,7 @@ export function ObjectDataPage({ dataSource, objects }: any) {
             recordLinkAdornment={recordLinkAdornment}
             onRowsChange={handleListRowsChange}
             onTotalChange={handleListTotalChange}
+            onTotalDeclined={handleListTotalDeclined}
             // objectstack#33317 — a list-only object's rows open nothing, so
             // the grid draws them no record link and no Open.
             rowOpensRecord={recordServed}

@@ -744,14 +744,18 @@ export interface ListViewProps {
    * load settles with a different answer (objectstack#26613). The `list-view`
    * page block hands it the count channel of the `page:tabs` panel it sits in,
    * so the tab's badge says how many records its list holds. Only a paged grid
-   * that draws the rows it fetched answers; other kinds never call it.
-   *
-   * `null` (objectstack#39270): the list declined the total — it loads as it
-   * scrolls and its view hides the count — so no match count is known, and a
-   * host drops any count an earlier view reported rather than read the rows
-   * loaded so far as one.
+   * that draws the rows it fetched answers; other kinds never call it. A list
+   * that declined the total calls `onTotalDeclined` instead.
    */
-  onTotalChange?: (total: number | null) => void;
+  onTotalChange?: (total: number) => void;
+  /**
+   * Called once per settled load when the list declined the total
+   * (objectstack#39270): it loads as it scrolls and its view hides the count
+   * (`showRecordCount: false`), so no match count is known. A host drops any
+   * count an earlier view gave it through `onTotalChange`, rather than read the
+   * rows loaded so far as one. Absent ⇒ nothing is said, as before.
+   */
+  onTotalDeclined?: () => void;
   /**
    * Called with the rows the list shows, in the order it shows them, each
    * time that set changes once a load settles — another page, sort, filter or
@@ -2489,6 +2493,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   compact = false,
   capped = false,
   onTotalChange,
+  onTotalDeclined,
   onRowsChange,
   onFindParamsChange,
   onEffectiveFilterChange,
@@ -7250,17 +7255,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // Read through a ref, so the report below keys on the number alone and never
   // on the identity of the callback a host hands down (AGENTS.md #10).
   const onTotalChangeRef = React.useRef(onTotalChange);
+  const onTotalDeclinedRef = React.useRef(onTotalDeclined);
   React.useEffect(() => {
     onTotalChangeRef.current = onTotalChange;
+    onTotalDeclinedRef.current = onTotalDeclined;
   });
   // A load in flight keeps the last answer: the badge does not blink out while
   // the list refetches.
-  // objectstack#39270 — a declined total settles as `null`, said once per
-  // settled load, so a host clears what a counted view told it before.
+  // objectstack#39270 — a declined total is said once per settled load
+  // (`onTotalDeclined`), so a host clears what a counted view told it before.
   const declinedSettled = totalDeclined && paginate && surfaceDrawsFetchedRows && !loading && !loadError;
   React.useEffect(() => {
     if (settledTotal != null) onTotalChangeRef.current?.(settledTotal);
-    else if (declinedSettled) onTotalChangeRef.current?.(null);
+    else if (declinedSettled) onTotalDeclinedRef.current?.();
   }, [settledTotal, declinedSettled]);
   // objectstack#26679 — the rows on show, for a host that steps through them.
   // Keyed on the ids in their order (never on the identity of `data` or of
