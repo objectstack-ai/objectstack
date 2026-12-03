@@ -36,6 +36,8 @@ import { AppNavInspector } from './AppNavInspector';
 import { navEntryOffersField, retypedNavEntry } from './nav-target';
 import { navEntryKeywords, paletteNavEntryHit } from '../../../chrome/paletteNavKeywords';
 import { t } from '../i18n';
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/lint';
 
 afterEach(cleanup);
 
