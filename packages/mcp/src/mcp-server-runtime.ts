@@ -1898,9 +1898,9 @@ const AUTHORING_CONTRACT_LINE: string | undefined = (() => {
  * aggregates is answered from that field, labelled, the measure mentioned as a
  * narrower declared metric, again in `list_datasets`' own words; [ADR-0149
  * D3, the grouping note of 2026-12-03] a word with a measure among its
- * candidates is not asked about when no dimension of those candidates'
- * datasets carries the grouping the question asks for: the object tools
- * answer it, labelled, and the candidate is mentioned, in the same words too;
+ * candidates is not asked about when no one of the datasets of those
+ * measures carries everything the question groups by: the object tools
+ * answer it, labelled, and each such measure is mentioned, in the same words too;
  * only a word with no match and no candidate falls back to the object tools,
  * with the answer labelled. [#34919] The answer itself then states the
  * case (`list_datasets` `nextStep`, composed by the service-analytics

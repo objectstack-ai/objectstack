@@ -286,12 +286,13 @@ interface DatasetToolCopy {
    * [the grouping note of 2026-12-03] After the re-send sentence and before
    * either question about a word with a measure among its candidates: what the
    * datasets of the measures offered can be grouped by, and that a question
-   * asking for a breakdown or ranking none of those dimensions carries is
-   * answered from the records, labelled, the reading mentioned, and not asked
-   * about. Whether the question asks for one is the client's to judge. Ends by
-   * handing over to the question that follows it.
+   * asking for a breakdown or ranking no one of those datasets carries in full
+   * (everything it is split or ranked by) is answered from the records,
+   * labelled, each reading mentioned, and not asked about. Whether the
+   * question asks for one is the client's to judge. Ends by handing over to
+   * the question that follows it. `several`: more than one measure is offered
+   * to the words asked about, so each is mentioned.
    */
-  /** `several`: more than one measure is offered to the words asked about, so each is mentioned. */
   readonly groupingCheck: (groupings: readonly ReadingGrouping[], several: boolean) => string;
   /** A date dimension, as `groupingCheck` names it: its label and the calendar grains it can be grouped by. */
   readonly dateDimension: (label: string) => string;

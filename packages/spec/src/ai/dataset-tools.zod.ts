@@ -138,10 +138,13 @@ export const LIST_DATASETS_MAX_CANDIDATES_PER_TERM = 5;
  * A term with a measure among its candidates is owed no question when the
  * question groups its number and no one of those measures' datasets carries
  * everything it groups by (ADR-0149 D3, the grouping note of 2026-12-03): the records
- * answer under rule 4's labelled fallback, and the measure is mentioned as a
- * declared metric that cannot be split that way. The term's candidates are
- * listed as before. Whether the condition holds is the client's to judge, and
- * `nextStep.note` names the dimensions it is judged on.
+ * answer under rule 4's labelled fallback, and each such measure is mentioned
+ * as a declared metric that cannot be split that way. The term's candidates
+ * are listed as before. Whether the condition holds is the client's to judge,
+ * on a complete answer: there `nextStep.note` names the dimensions it is
+ * judged on, before the question it writes about such a term. On a
+ * `partial: true` answer a dimension may be missing from the listing, the
+ * note names none, and the term is asked about as before.
  *
  * The entry is a pointer, `{ term, dataset, member }`, and carries no
  * `matchedOn`: that key states an equality a candidate does not have. It
@@ -243,8 +246,9 @@ export const DatasetNextStepSchema = lazySchema(() => z.object({
     'The decision in words: finished text in the caller\'s locale, composed by the tool from this answer and never '
     + 'typed by the model. Besides this answer\'s members it may name, for a term, the field that term names '
     + 'which a filtered measure listed here aggregates and which answers it (ADR-0149 D3, the note of 2026-12-01). '
-    + 'For a term with a measure among its candidates it names the dimensions of those measures\' datasets, each a '
-    + 'dimension this answer lists (ADR-0149 D3, the grouping note of 2026-12-03). The '
+    + 'On a complete answer, before the question it writes about a term with a measure among its candidates, it names '
+    + 'the dimensions of those measures\' datasets, each a dimension this answer lists; on a `partial: true` answer it '
+    + 'names none (ADR-0149 D3, the grouping note of 2026-12-03). The '
     + 'wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1)',
   ),
 }));
@@ -344,8 +348,9 @@ export const ListDatasetsOutputSchema = lazySchema(() => z.object({
     + 'candidate left for the term, that one is asked about first and the field answers only if the question settles '
     + 'nothing. A term with a measure among its candidates is owed no question when the question breaks the number '
     + 'down or ranks it and no one of those measures\' datasets carries all it is split or ranked by: the records answer it, '
-    + 'labelled as not from a governed metric, the measure is mentioned as a declared metric that cannot be split '
-    + 'that way, and the term\'s candidates are listed as before. '
+    + 'labelled as not from a governed metric, each such measure is mentioned as a declared metric that cannot be split '
+    + 'that way, and the term\'s candidates are listed as before. On a `partial: true` answer the term is asked about '
+    + 'as before. '
     + 'A candidate is not a match: its term has no entry in any dataset\'s `matches`. The '
     + 'platform selects none: the list carries no score, and its order is the listing order stated here, not a '
     + 'ranking. Every candidate is a member this caller may read, listed in `datasets`. Terms in the order sent; '

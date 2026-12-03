@@ -119,8 +119,8 @@ const DATASET_FIELD_TERM_SENTENCE =
 
 /**
  * [ADR-0149 D3, the grouping note of 2026-12-03] The rule for a word with a
- * measure among its candidates when no dimension of those candidates' datasets
- * carries the grouping the question asks for, in the words both doors carry:
+ * measure among its candidates when no one of the datasets of those measures
+ * carries everything the question groups by, in the words both doors carry:
  * `list_datasets`' description and the MCP `initialize` rule
  * (`DATASET_SELECTION_RULE`, `@objectstack/mcp`), pinned equal there.
  */
