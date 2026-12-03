@@ -16,11 +16,11 @@
  * leftover processes die with it.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
 import { runCli } from '../../src/bin.js';
 import { serializeIndex, type GalleryApp } from '../../src/export/manifest.js';
@@ -28,6 +28,17 @@ import { main, spawnChild } from '../../src/export/publish-cli.js';
 import { API_KEY_ENV, FREE_PLAN_NOTE, galleryPublish, manifestIdOf, type ChildResult, type PublishDeps } from '../../src/export/publish.js';
 
 const KEY = 'osk_live_SECRETVALUE_0123456789';
+
+/** Every temp directory a test makes, removed when the file is done. */
+const made: string[] = [];
+const temp = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  made.push(d);
+  return d;
+};
+afterAll(() => {
+  for (const d of made) rmSync(d, { recursive: true, force: true });
+});
 const VERSION = '19.1.0';
 
 const APP: GalleryApp = {
@@ -77,7 +88,7 @@ const SCHEDULED_ARTIFACT = {
 };
 
 function gallery(apps: GalleryApp[] = [APP]): string {
-  const dir = mkdtempSync(join(tmpdir(), 'gallery-publish-test-'));
+  const dir = temp('gallery-publish-test-');
   writeFileSync(join(dir, 'index.json'), serializeIndex(apps));
   for (const app of apps) {
     const appDir = join(dir, app.path);
@@ -142,8 +153,8 @@ function fakes(over: {
   return { deps, calls, reads };
 }
 
-const work = () => mkdtempSync(join(tmpdir(), 'gallery-publish-work-'));
-const cli = () => mkdtempSync(join(tmpdir(), 'gallery-publish-cli-'));
+const work = () => temp('gallery-publish-work-');
+const cli = () => temp('gallery-publish-cli-');
 /** A work directory and a CLI directory, apart. */
 const dirs = () => ({ workDir: work(), cliDir: cli() });
 const publishCall = (calls: Call[]) => calls.find((c) => c.args[1] === 'package' && c.args[2] === 'publish');
@@ -349,7 +360,7 @@ describe('gallery-publish — failures name their cause', () => {
     const icon = join(work(), 'icon.png');
     writeFileSync(icon, 'png');
     const o = io();
-    const code = await main(['--gallery', gallery(), '--id-prefix', 'ai.objectos.gallery', '--icon-file', icon], { ...f.deps, io: o.io });
+    const code = await main(['--gallery', gallery(), '--id-prefix', 'ai.objectos.gallery', '--icon-file', icon, '--work', work()], { ...f.deps, io: o.io });
     expect(code).toBe(1);
     expect(flag(publishCall(f.calls)!.args, '--icon-file')).toBe(icon);
     expect(o.out[0]).toBe(
@@ -360,7 +371,7 @@ describe('gallery-publish — failures name their cause', () => {
   it('⛔ a key the child printed is redacted from every kept line', async () => {
     const f = fakes({ publish: { exit: 1, output: `  ✗ Register package failed (401): bad token ${KEY}\n` } });
     const o = io();
-    expect(await main(['--gallery', gallery(), '--id-prefix', 'ai.objectos.gallery'], { ...f.deps, io: o.io })).toBe(1);
+    expect(await main(['--gallery', gallery(), '--id-prefix', 'ai.objectos.gallery', '--work', work()], { ...f.deps, io: o.io })).toBe(1);
     const text = [...o.out, ...o.err].join('\n');
     expect(text).toContain('bad token [redacted]');
     expect(text).not.toContain(KEY);
