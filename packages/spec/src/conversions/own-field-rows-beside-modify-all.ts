@@ -48,8 +48,8 @@
  *
  * ## Which 18.x the answer describes
  *
- * The protocol-18 answer is 18.6.0's, and 18.3.0's to 18.5.0's beside Modify
- * All. A source last run on an earlier 18.x differs, and no predicate here can
+ * The protocol-18 answer is 18.3.0's to 18.6.0's (beside Modify All they
+ * agree). A source last run on an earlier 18.x differs, and no predicate here can
  * tell, since `--from` names a major only; the step-19 semantic entry
  * (`permission-view-all-modify-all-cast-no-field-vote`) carries the note:
  * - 18.3.0 to 18.5.0: View All also read over the set's own `readable: false`

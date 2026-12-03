@@ -30,7 +30,8 @@ export const entry: SemanticMigration = {
     + '`editable: true` field row in the set that should edit it.',
   reason:
     'From protocol 19 View All (`viewAllRecords`) and Modify All (`modifyAllRecords`) widen RECORDS only and '
-    + 'cast no field vote. From 18.3.0 until 19 View All voted every field of the object readable and Modify All voted '
+    + 'cast no field vote. From 18.3.0 until 19 View All voted every field of the object readable (on 18.6.0 '
+    + 'except over the set\'s own `readable: false` row) and Modify All voted '
     + 'every field readable and editable, so one set\'s bit re-opened a field another set hid with '
     + '`readable: false` and unlocked a field another set locked with `editable: false`. Reading every field '
     + 'is now `viewAllFields: true`, which votes read on every field of the object (fields added later '
