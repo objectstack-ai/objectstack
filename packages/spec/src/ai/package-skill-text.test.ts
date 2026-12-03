@@ -52,6 +52,14 @@ describe('app skill text cap (cloud ADR-0118 D5)', () => {
     expect(packageSkillTextLength({ ...caseSkill, surface: 'build' })).toBe(0);
   });
 
+  it('never counts a skill with active: false (the cloud skill registry drops it before composing)', () => {
+    expect(countsTowardPackageSkillText({ ...caseSkill, active: false })).toBe(false);
+    expect(countsTowardPackageSkillText({ ...caseSkill, surface: 'both', active: false })).toBe(false);
+    expect(countsTowardPackageSkillText({ ...caseSkill, active: true })).toBe(true);
+    expect(packageSkillTextLength({ ...caseSkill, active: false })).toBe(0);
+    expect(packageSkillTextTotal([caseSkill, { ...caseSkill, active: false }])).toBe(packageSkillTextLength(caseSkill));
+  });
+
   it('sums one app', () => {
     const one = packageSkillTextLength(caseSkill);
     expect(packageSkillTextTotal([caseSkill, { ...caseSkill, surface: 'build' }, caseSkill])).toBe(2 * one);
@@ -62,5 +70,6 @@ describe('app skill text cap (cloud ADR-0118 D5)', () => {
     expect(message.startsWith('App "com.acme.crm" binds 8,520 characters of skill text on the ask surface; the cap is 8,000'))
       .toBe(true);
     expect(message).toContain('(8,520 / 8,000)');
+    expect(message).toContain('or set active: false on a skill the app does not need.');
   });
 });

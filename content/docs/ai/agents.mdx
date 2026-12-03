@@ -302,9 +302,9 @@ surface into its system prompt, so the text one app (package) adds there is
 capped at **8,000 characters** (`PACKAGE_SKILL_TEXT_CAP`,
 `@objectstack/spec/ai`). One skill counts as the section the runtime composes
 for it — its heading `### {label} ({name})`, its `description`, its
-`instructions` and its `Tools: …` line — and the app's total sums every skill
-whose `surface` is `'ask'` or `'both'`, or unset (the default is `'ask'`).
-A `'build'` skill counts nothing.
+`instructions` and its `Tools: …` line — and the app's total sums every active
+skill whose `surface` is `'ask'` or `'both'`, or unset (the default is `'ask'`).
+A `'build'` skill and a skill with `active: false` count nothing.
 
 Three doors hold the cap, with one measure (`packageSkillTextTotal`):
 
@@ -318,8 +318,9 @@ Three doors hold the cap, with one measure (`packageSkillTextTotal`):
   over.
 
 To get back under it, shorten the skills' `description` or `instructions`,
-drop tools a skill does not need, or set `surface: 'build'` on a skill the
-`ask` agent does not need.
+drop tools a skill does not need, set `surface: 'build'` on a skill the
+`ask` agent does not need, or set `active: false` on a skill the app does not
+need.
 
 ## The shape of an agent
 

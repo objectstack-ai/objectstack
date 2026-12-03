@@ -12,7 +12,7 @@ import type { SemanticMigration } from '../../types.js';
 export const entry: SemanticMigration = {
   id: 'app-skill-text-over-cap-refused',
   surface:
-    'An app (package) whose skills with surface ask or both (or no surface, which defaults to ask) add up to more '
+    'An app (package) whose active skills with surface ask or both (or no surface, which defaults to ask) add up to more '
     + 'than 8,000 characters of skill text (PACKAGE_SKILL_TEXT_CAP in @objectstack/spec/ai). One skill counts as '
     + 'the section the ask agent composes for it: the heading line with its label and name, its description, its '
     + 'instructions and its Tools line (composeSkillSection). os validate and os build fail such an app; the '
@@ -20,7 +20,8 @@ export const entry: SemanticMigration = {
     + 'the app it lands in is over the cap and higher than before',
   replacement:
     'Bring the app within 8,000 characters: shorten its skills\' description or instructions, drop tools a skill '
-    + 'does not need from its tools list, or set surface: \'build\' on a skill the ask agent does not need. A save '
+    + 'does not need from its tools list, set surface: \'build\' on a skill the ask agent does not need, or set '
+    + 'active: false on a skill the app does not need. A save '
     + 'that lowers an app already over the cap is accepted, so a stored app can be trimmed one skill at a time.',
   reason:
     'The hosted ask agent puts every skill an app binds on the ask surface into its system prompt and caps that '

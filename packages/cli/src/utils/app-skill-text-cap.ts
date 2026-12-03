@@ -16,10 +16,23 @@
  *
  * ## The walk
  *
- * An artifact's `packages[]` bodies are one app each, under the id the
- * registry installs them by (`artifactPackages`). The stack's own top-level
- * `skills` are the stack's app, under its `manifest.id`. A stack with no
- * `packages[]` is that one app.
+ * The apps are the ones the boot registers skills under:
+ *
+ * - a stack with no `packages[]` is one app, under `artifactPackageId` of its
+ *   manifest (`@objectstack/core`, the id every seam names a package by);
+ * - an artifact's `packages[]` bodies are one app each, under the id the
+ *   registry installs them by (`artifactPackages`);
+ * - beside `packages[]`, only the top-level skills NO body declares are
+ *   registered under the stack's own id — `@objectstack/metadata`'s
+ *   `unclaimedTopLevel`, the answer the boot registers from, and never
+ *   re-derived here. `composeStacks(…, { manifest: 'preserve' })` keeps every
+ *   input's skills flattened at the top level when it cannot drop the
+ *   flattened half, so counting the whole top level would sum different apps'
+ *   skills into one total. The residual is summed with the body of the same id
+ *   when one exists (the registry holds them as one package).
+ *
+ * Skills no package or manifest id owns belong to no app and are not judged,
+ * as at the save door.
  */
 
 import {
@@ -28,6 +41,8 @@ import {
   packageSkillTextTotal,
   type PackageSkillTextSource,
 } from '@objectstack/spec/ai';
+import { artifactPackageId } from '@objectstack/core';
+import { unclaimedTopLevel } from '@objectstack/metadata';
 import { artifactPackages } from './artifact-packages.js';
 
 /** One app over the cap, located. */
@@ -45,24 +60,39 @@ export interface AppSkillTextCapRefusalRow {
 const skillsOf = (body: Record<string, unknown>): PackageSkillTextSource[] =>
   Array.isArray(body.skills) ? (body.skills as PackageSkillTextSource[]) : [];
 
-const stackAppId = (parsed: Record<string, unknown>): string => {
-  const manifest = parsed.manifest as { id?: unknown; name?: unknown } | undefined;
-  if (typeof manifest?.id === 'string' && manifest.id !== '') return manifest.id;
-  if (typeof manifest?.name === 'string' && manifest.name !== '') return manifest.name;
-  return 'this stack';
-};
+const asRec = (v: unknown): Record<string, unknown> | undefined =>
+  v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+
+/** Each app's skills, keyed by the package id the boot registers them under. */
+function appSkills(parsed: Record<string, unknown>): Map<string, PackageSkillTextSource[]> {
+  const apps = new Map<string, PackageSkillTextSource[]>();
+  const add = (id: string | undefined, skills: PackageSkillTextSource[]) => {
+    if (id === undefined || skills.length === 0) return;
+    apps.set(id, [...(apps.get(id) ?? []), ...skills]);
+  };
+  if (!Array.isArray(parsed.packages)) {
+    const manifest = asRec(parsed.manifest);
+    add(artifactPackageId(manifest ? { ...manifest, ...parsed } : parsed), skillsOf(parsed));
+    return apps;
+  }
+  for (const { id, body } of artifactPackages(parsed)) add(id, skillsOf(body));
+  const residual = unclaimedTopLevel(parsed);
+  add(
+    typeof residual?.ownerId === 'string' && residual.ownerId !== '' ? residual.ownerId : undefined,
+    (residual?.items ?? []).filter((entry) => entry.type === 'skill').map((entry) => entry.item as PackageSkillTextSource),
+  );
+  return apps;
+}
 
 /**
- * Every app of this stack whose `ask` skill text exceeds the cap. `[]` for a
- * stack every app of which is within it.
+ * Every app of this stack whose `ask` skill text exceeds the cap, under the id
+ * the boot registers its skills by. `[]` for a stack every app of which is
+ * within it.
  */
 export function findAppSkillTextCapRefusals(parsed: Record<string, unknown>): AppSkillTextCapRefusalRow[] {
-  const apps: Array<{ packageId: string; skills: PackageSkillTextSource[] }> = [
-    { packageId: stackAppId(parsed), skills: skillsOf(parsed) },
-    ...artifactPackages(parsed).map(({ id, body }) => ({ packageId: id, skills: skillsOf(body) })),
-  ];
+  const apps = appSkills(parsed);
   const rows: AppSkillTextCapRefusalRow[] = [];
-  for (const { packageId, skills } of apps) {
+  for (const [packageId, skills] of apps) {
     const total = packageSkillTextTotal(skills);
     if (total <= PACKAGE_SKILL_TEXT_CAP) continue;
     rows.push({

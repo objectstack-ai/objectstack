@@ -43,6 +43,11 @@ describe('SkillTextCapTotals', () => {
     ]);
   });
 
+  it('an inactive skill counts nothing (the spec measure)', () => {
+    expect(appSkillTextTotals([row('a', 5000, 'com.acme.crm'), { ...row('b', 5000, 'com.acme.crm'), active: false }]))
+      .toEqual([{ packageId: 'com.acme.crm', total: 5000 }]);
+  });
+
   it('shows "total / cap" per app, red (marked over) only when over', () => {
     render(<SkillTextCapTotals items={ROWS} locale="en" />);
     const [crm, help] = screen.getAllByTestId('skill-text-cap-total');

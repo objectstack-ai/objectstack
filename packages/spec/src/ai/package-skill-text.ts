@@ -26,19 +26,26 @@
  * ```
  *
  * joined with `\n`, an absent or empty line left out. It is a pure function of
- * `SkillSchema` fields, so build time, save time and Studio count exactly the
- * characters the runtime counts.
+ * `SkillSchema` fields, so build time, save time and Studio count the
+ * characters the runtime counts for the same skills.
  *
- * ⚠️ One bound, stated rather than hidden: the runtime measures a skill after
- * narrowing its `tools` to the `ask` allow-set, while build and save time see
- * the DECLARED `tools`. The `Tools:` line here is therefore never shorter than
- * the runtime's, so a total these doors accept is one the runtime accepts too.
+ * ⚠️ Two bounds, stated rather than hidden, both keeping the doors' total at or
+ * above the runtime's, so a total these doors accept is one the runtime
+ * accepts too:
+ *
+ * - the runtime measures a skill after narrowing its `tools` to the `ask`
+ *   allow-set, while build and save time see the DECLARED `tools`, so the
+ *   `Tools:` line here is never shorter than the runtime's;
+ * - the doors count every active skill unconditionally: `triggerConditions`
+ *   (cloud-runtime routing on client context) are not evaluated here.
  *
  * ## What counts
  *
- * A skill whose `surface` is `ask` or `both` — and a skill with no `surface`,
- * which `SkillSchema` defaults to `ask`. A `build` skill never reaches the
- * `ask` agent and counts nothing. Skills bound to no package belong to no app
+ * An ACTIVE skill whose `surface` is `ask` or `both` — and an active skill
+ * with no `surface`, which `SkillSchema` defaults to `ask`. A `build` skill
+ * never reaches the `ask` agent and counts nothing; neither does a skill with
+ * `active: false`, which the cloud skill registry drops before any prompt is
+ * composed (`SkillSchema.active`). Skills bound to no package belong to no app
  * and are not summed.
  *
  * This module measures; it refuses nothing. The refusals are the doors'.
@@ -62,6 +69,7 @@ export interface PackageSkillTextSource {
   readonly instructions?: unknown;
   readonly tools?: unknown;
   readonly surface?: unknown;
+  readonly active?: unknown;
 }
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
@@ -82,10 +90,12 @@ export function composeSkillSection(skill: PackageSkillTextSource): string {
 }
 
 /**
- * Whether a skill's text counts toward its app's total: its `surface` is
- * `ask` or `both`, or it has none (the schema default is `ask`).
+ * Whether a skill's text counts toward its app's total: it is not
+ * `active: false`, and its `surface` is `ask` or `both`, or it has none (the
+ * schema default is `ask`).
  */
 export function countsTowardPackageSkillText(skill: PackageSkillTextSource): boolean {
+  if (skill.active === false) return false;
   const surface = skill.surface ?? 'ask';
   return (PACKAGE_SKILL_TEXT_SURFACES as readonly unknown[]).includes(surface);
 }
@@ -117,5 +127,6 @@ export function packageSkillTextCapMessage(packageId: string, total: number): st
     + `the cap is ${formatPackageSkillTextCount(PACKAGE_SKILL_TEXT_CAP)} (${formatPackageSkillTextCount(total)} / `
     + `${formatPackageSkillTextCount(PACKAGE_SKILL_TEXT_CAP)}). Each skill whose surface is 'ask' or 'both' (or unset) `
     + 'counts its heading, description, instructions and Tools line. Shorten those skills\' description or '
-    + 'instructions, drop tools they do not need, or set surface: \'build\' on a skill the ask agent does not need.';
+    + 'instructions, drop tools they do not need, set surface: \'build\' on a skill the ask agent does not need, '
+    + 'or set active: false on a skill the app does not need.';
 }

@@ -222,10 +222,12 @@ const storedSkills = (h: Harness) => Array.from(h.rows.values())
     .map((r) => `${r.package_id ?? '-'}/${r.name}/${r.state}`)
     .sort();
 
-const save = (h: Harness, name: string, size: number, opts: { mode?: 'draft' | 'publish'; packageId?: string; surface?: 'ask' | 'build' | 'both' } = {}) =>
+const save = (h: Harness, name: string, size: number, opts: { mode?: 'draft' | 'publish'; packageId?: string | null; surface?: 'ask' | 'build' | 'both'; active?: boolean } = {}) =>
     h.protocol.saveMetaItem({
-        type: 'skill', name, item: skillOf(name, size, opts.surface),
-        packageId: opts.packageId ?? APP, ...(opts.mode ? { mode: opts.mode } : {}),
+        type: 'skill', name,
+        item: { ...skillOf(name, size, opts.surface), ...(opts.active === undefined ? {} : { active: opts.active }) },
+        ...(opts.packageId === null ? {} : { packageId: opts.packageId ?? APP }),
+        ...(opts.mode ? { mode: opts.mode } : {}),
     });
 
 describe('the save door refuses a skill save that puts its app over the skill text cap', () => {
@@ -301,5 +303,40 @@ describe('the save door refuses a skill save that puts its app over the skill te
         // 9,000 → 9,500: higher and over — refused.
         const { error } = await attempt(() => save(h, 'skill_b', 4500));
         expect([error?.code, error?.status]).toEqual(['INVALID_METADATA', 422]);
+    });
+
+    it('CONTROL: setting active: false on a skill of an over-cap app lowers its total and is accepted', async () => {
+        const h = makeProtocol();
+        await save(h, 'skill_a', 5000);
+        await save(h, 'skill_b', 5000, { surface: 'build' });
+        const off = vi.spyOn(await import('./protocol-skill-text-cap.js'), 'packageSkillTextCapRefusal');
+        off.mockResolvedValue(undefined);
+        await save(h, 'skill_b', 5000, { surface: 'ask' });
+        off.mockRestore();
+        // 10,000 → 5,000: the inactive skill counts nothing — accepted.
+        expect((await attempt(() => save(h, 'skill_b', 5000, { active: false }))).error).toBeNull();
+        // …and turning it back on raises the app over the cap again — refused.
+        const { error } = await attempt(() => save(h, 'skill_b', 5000, { active: true }));
+        expect([error?.code, error?.status]).toEqual(['INVALID_METADATA', 422]);
+        expect(error.message).toContain('10,000 characters');
+    });
+
+    it('a package-less DRAFT save whose draft address lands in a package (its `into`) is judged against that package', async () => {
+        const h = makeProtocol();
+        await save(h, 'skill_a', 5000);
+        await save(h, 'skill_b', 3000);
+        // No package named: over the package's active row the draft is that package's.
+        const { error } = await attempt(() => save(h, 'skill_b', 3520, { mode: 'draft', packageId: null }));
+        expect([error?.code, error?.status]).toEqual(['INVALID_METADATA', 422]);
+        expect(error.message).toContain(`App "${APP}" binds 8,520 characters`);
+        expect(storedSkills(h)).toEqual([`${APP}/skill_a/active`, `${APP}/skill_b/active`]);
+    });
+
+    it('CONTROL: the same package-less draft within the cap is stored as that package\'s draft', async () => {
+        const h = makeProtocol();
+        await save(h, 'skill_a', 5000);
+        await save(h, 'skill_b', 3000);
+        expect((await attempt(() => save(h, 'skill_b', 2900, { mode: 'draft', packageId: null }))).error).toBeNull();
+        expect(storedSkills(h)).toContain(`${APP}/skill_b/draft`);
     });
 });
