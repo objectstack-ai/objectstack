@@ -895,7 +895,9 @@ export class ProtocolRegistryHydrationFacet {
         // (#23198), so the registry answers the package's item whichever came
         // first. The walk re-hydrates the stored rows, and this row then meets
         // the package's item, not a tenant-authored one, so it stops there.
-        if (scoped && canonicalType !== 'flow' && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data })) {
+        const sealedDocBesideOneHolder = canonicalType === 'doc' && !options.packageId
+            && (registry.packageScopedHoldersOf?.('doc', rowName) ?? []).length === 1;
+        if (((scoped && canonicalType !== 'flow') || sealedDocBesideOneHolder) && !options.packageId && host.declinesStoredRow(type, rowName, { type, package_id: null, metadata: data })) {
             if (isTenantAuthored(registry.getItem?.(type, rowName))) {
                 await host.restoreArtifactRegistryView(type, rowName, null, null, bundleMemberOf(type, data));
             }
