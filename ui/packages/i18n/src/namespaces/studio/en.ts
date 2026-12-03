@@ -4194,6 +4194,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.looseItems.bannerHint': 'Open a type to select its loose items and move them into a package.',
   'engine.looseItems.typeCount': '{type} ({count})',
   'engine.looseItems.unread': 'These types could not be counted: {types}',
+  'engine.skillTextCap.total': '{app} — ask skill text {total} / {cap}',
+  'engine.skillTextCap.over': 'Over the cap: os validate, the build and saving a skill that adds text refuse this app until it is back within the cap.',
   'engine.list.refresh': 'Refresh',
   'engine.list.search': 'Search name, label, description…',
   'engine.list.empty': 'No items yet.',
