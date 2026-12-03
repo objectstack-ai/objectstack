@@ -5,8 +5,7 @@
  *
  * ## The composition
  *
- * The one the development admin seed is pinned on
- * (`dev-admin-seed-workspace-timezone.test.ts`): a real `ObjectKernel`, a real
+ * The one the development admin seed runs in: a real `ObjectKernel`, a real
  * ObjectQL engine on in-memory SQLite, the real `AuthPlugin` (the seed, the
  * `single` posture's Default Organization, and now the demo accounts) and the
  * real `SecurityPlugin` (first-user promotion — the hazard the prior-login gate
@@ -24,6 +23,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// Paid at collection, not inside a clocked case (`pnpm check:test-source-alias`).
+import '@objectstack/core/egress';
 import { ObjectKernel, type Plugin, type PluginContext } from '@objectstack/core';
 import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
