@@ -154,6 +154,20 @@ const settle = (write: Promise<unknown>) => write.then(
     (e: any) => ({ ok: false as const, code: e?.code, status: e?.status }),
 );
 
+/** The environment's package-less `sys_metadata` row of the name. */
+async function storeEnvironmentRow(booted: Booted): Promise<void> {
+    await booted.engine.insert('sys_metadata', {
+        type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
+        metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
+    }, { context: { isSystem: true } } as any);
+}
+
+/** The boot hydration of the stored rows (`loadMetaFromDb`), run after the artifacts as a boot runs it. */
+async function hydrate(booted: Booted): Promise<void> {
+    const load = await booted.kernel.getService<any>('protocol').loadMetaFromDb();
+    expect(load.errors, 'the boot hydration').toBe(0);
+}
+
 /** The environment's own entry, in each form it takes in the registry's bare slot. */
 const ENTRY_FORMS = [
     {
@@ -166,19 +180,36 @@ const ENTRY_FORMS = [
         },
     },
     {
-        form: 'a package-less stored row, hydrated before the artifacts',
+        form: 'a package-less stored row, registered before the artifacts, then the boot hydration',
         label: 'environment doc',
         provenance: 'org',
         storedRow: true,
         lay: async (booted: Booted) => {
-            await booted.engine.insert('sys_metadata', {
-                type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
-                metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
-            }, { context: { isSystem: true } } as any);
+            await storeEnvironmentRow(booted);
             booted.engine.registry.registerItem('doc', { name: NAME, label: 'environment doc', content: '# env', _provenance: 'org' } as never, 'name' as never);
+            await hydrate(booted);
+        },
+    },
+    {
+        form: 'a package-less stored row, hydrated after the artifacts',
+        label: 'environment doc',
+        provenance: 'org',
+        storedRow: true,
+        lay: async (booted: Booted) => {
+            await storeEnvironmentRow(booted);
+            await hydrate(booted);
         },
     },
 ] as const;
+
+/**
+ * [#38952, ruling 7380913307 (B)] Which doc a read naming no package answers
+ * for a form: beside exactly ONE enabled holder a package-less stored row is
+ * that holder's unserved leftover (ADR-0131 D6, ADR-0150 D4), so the holder's
+ * doc answers; the stamp-less registration (no stored row) and every entry
+ * beside two or more holders stay the environment's entry.
+ */
+const servesHolder = (form: { storedRow: boolean }, ships: readonly string[]): boolean => form.storedRow && ships.length === 1;
 
 async function clearEntry(booted: Booted): Promise<void> {
     (booted.engine.registry as unknown as { metadata: Map<string, Map<string, unknown>> }).metadata.get('doc')?.delete(NAME);
@@ -203,9 +234,28 @@ describe.each([
         rmSync(booted.root, { recursive: true, force: true });
     });
 
-    it.each(ENTRY_FORMS)('$form: every transport serves the entry under the environment\'s envelope, never a holder\'s', async ({ label, provenance, lay }) => {
+    it.each(ENTRY_FORMS)('$form: every transport serves the entry under the environment\'s envelope, or [#38952] beside one holder a stored row is unserved and the holder\'s doc answers', async (form) => {
+        const { label, provenance, lay } = form;
         await lay(booted!);
         try {
+            if (servesHolder(form, ships)) {
+                const holder = ships[0]!;
+                for (const answer of await plainReads(booted!)) {
+                    const seen = envelopeOf(answer);
+                    expect([answer.door, seen.status, seen.label, seen.itemPackageId, seen.itemProvenance, seen.packageId, seen.provenance], JSON.stringify(answer.body))
+                        .toEqual([answer.door, 200, labelOf(holder), holder, 'package', holder, 'package']);
+                    expect(JSON.stringify(answer.body), answer.door).not.toContain('environment doc');
+                }
+                // The registry's own read and the facade read agree with the doors.
+                const direct: any = booted!.engine.registry.getItem('doc', NAME);
+                expect([direct?.label, direct?._packageId], 'registry.getItem').toEqual([labelOf(holder), holder]);
+                const facade: any = await booted!.kernel.getService<any>('metadata').get('doc', NAME);
+                expect([facade?.label, facade?._packageId], 'metadata facade get').toEqual([labelOf(holder), holder]);
+                // The row stays at rest, untouched.
+                const rows: any[] = await booted!.engine.find('sys_metadata', { where: { type: 'doc', name: NAME }, context: { isSystem: true } } as any);
+                expect(rows.map((r) => [r.package_id ?? null, r.state, JSON.parse(String(r.metadata)).label]), 'the stored row').toEqual([[null, 'active', 'environment doc']]);
+                return;
+            }
             for (const answer of await plainReads(booted!)) {
                 expect([answer.door, envelopeOf(answer)], JSON.stringify(answer.body)).toEqual([answer.door, {
                     status: 200,
