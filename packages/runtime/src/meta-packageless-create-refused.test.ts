@@ -17,9 +17,13 @@
  *
  * The controls pin what the close does NOT reach: the same save naming a
  * package, an in-place save of a loose row that already exists, a package-less
- * save of a name a package holds, and the server-stated exemptions (a
- * binding-preserving migration's `source`, the external-datasource import's
- * `writeFace`).
+ * save of a name a package holds, and the named exemptions: W3 the kernel-item
+ * overlay, W4 the external-datasource import's `writeFace`, W12 a
+ * binding-preserving migration's `source`, and W5 the organization-ownership
+ * ceremony's provenance. W13, platform registration
+ * (`MetadataManager.register(…, { origin: 'platform' })`), writes the metadata
+ * service's own store and never reaches the kernel save; it is pinned where it
+ * lives (`packages/metadata/src/metadata-manager-cluster.test.ts`).
  *
  * Ablation: dropping the `packagelessCreateRefusal` call from
  * `saveMetaItemUnaudited` (`protocol-save.ts`) turns every "refused" case RED
@@ -196,7 +200,22 @@ describe('[#38174] controls — what the close does not reach', () => {
         expect((await rows('view', 'drafted_grid')).map((r) => r.package_id)).toEqual([PKG]);
     });
 
-    it('a binding-preserving migration (server-stated `source`) is exempt', async () => {
+    it('W3, the kernel-item overlay: a package-less save of an item a code package ships is an overlay (intent `override-artifact`), never judged a create', async () => {
+        const { protocol } = await boot();
+        // `task` ships in BASE_PKG's code and no sys_metadata row carries it,
+        // so with the intent check gone this save would read as a create.
+        const answer = await protocol.saveMetaItem({ type: 'object', name: 'task', item: { ...TASK, label: 'Task (customized)' } })
+            .then(() => ({ code: 'SAVED' }), (error: { code?: string }) => ({ code: error?.code }));
+        expect(answer.code, JSON.stringify(answer)).not.toBe('WRITABLE_PACKAGE_REQUIRED');
+    });
+
+    it('W4, the external-datasource import: the server-stated `writeFace: \'external-import\'` lands loose', async () => {
+        const { protocol, rows } = await boot();
+        await protocol.saveMetaItem({ type: 'view', name: 'imported_grid', item: viewBody('imported_grid', 'A'), writeFace: 'external-import' });
+        expect((await rows('view', 'imported_grid')).map((r) => r.package_id)).toEqual([null]);
+    });
+
+    it('W12, a binding-preserving migration (server-stated `source`) is exempt', async () => {
         const { protocol, rows } = await boot();
         await protocol.saveMetaItem({ type: 'view', name: 'migrated_grid', item: viewBody('migrated_grid', 'A'), source: 'migrate-stored' });
         expect((await rows('view', 'migrated_grid')).map((r) => r.package_id)).toEqual([null]);

@@ -5,7 +5,7 @@
 '@objectstack/spec': minor
 '@objectstack/cli': minor
 '@objectstack/lint': minor
-'@objectstack/plugin-sharing': minor
+'@objectstack/plugin-sharing': patch
 ---
 
 feat(metadata-protocol)!: the kernel refuses a package-less create; `POST /api/v1/automation` is retired; a flow saved through `/meta` is refused for a `notify` channel no plugin registers

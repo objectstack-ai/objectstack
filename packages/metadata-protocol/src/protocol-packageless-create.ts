@@ -48,7 +48,8 @@
  * W13, platform registration (`MetadataManager.register(…, { origin:
  * 'platform' })`), writes the metadata service's own store and never reaches
  * this path. `package-duplicate` always names its target, so it never arrives
- * here package-less. Ruling 7184753035 answered Q-a A and Q-b C: no type and
+ * here package-less; it has no skip of its own, and one that did arrive
+ * package-less would be refused like any other create. Ruling 7184753035 answered Q-a A and Q-b C: no type and
  * no case adds an exemption, and there is no flag or environment switch.
  *
  * Tests that need a loose row insert it directly through the engine with the
@@ -85,7 +86,7 @@ export async function packagelessCreateRefusal(
     if (intent !== 'runtime-only') return undefined;
     if (request.packageId != null && request.packageId !== '') return undefined;
     if (request.source !== undefined) return undefined;
-    if (request.writeFace === 'external-import' || request.writeFace === 'package-duplicate') return undefined;
+    if (request.writeFace === 'external-import') return undefined;
     if (request.packagelessCreateProvenance === 'organization-ownership-ceremony') return undefined;
 
     const active = await host.packagelessAddress(singularType, request.name, member, 'active');

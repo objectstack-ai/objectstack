@@ -2165,8 +2165,10 @@ export class ProtocolSaveFacet {
         // package after its address resolved, of a name no package holds and
         // no loose row (active or draft) carries. In-place saves of an existing
         // loose row, a holder's customization (ADR-0150 D4), the kernel-item
-        // overlay (W3), the external import (W4) and the binding-preserving
-        // migrations (W12) keep their answers. See {@link packagelessCreateRefusal}.
+        // overlay (W3), the external import (W4), the binding-preserving
+        // migrations (W12) and the organization-ownership ceremony's
+        // conversions (W5, ruling 7380917604) keep their answers. See
+        // {@link packagelessCreateRefusal}.
         const createRefusal = await packagelessCreateRefusal(
             host, request, singularTypeForRepo, itemDiscriminator(singularTypeForRepo, request.item), intent,
         );

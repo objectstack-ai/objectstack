@@ -34,6 +34,18 @@
  * is never refused for it.
  *
  * Every node is judged, at any region depth (`collectFlowGraphs`).
+ *
+ * ## The two doors share the predicate, not the judging mode (intended)
+ *
+ * The `/automation` door refuses every write of a flow naming an unregistered
+ * channel. The metadata door's runtime gate refuses only a finding the write
+ * ADDS (the gate's differential against the stored item): an in-place save of
+ * a flow already stored with the finding, from before this rule, still saves,
+ * so an existing flow is never locked by a rule it predates, and the run-time
+ * warning keeps naming the channel. A runtime package install meets the rule
+ * as any other metadata-door write does: a packaged flow naming a channel of a
+ * plugin the deployment lacks is refused there, which is the same failure the
+ * flow would otherwise hit at its first run.
  */
 
 import { collectFlowGraphs, type FlowNodeParsed } from '@objectstack/spec/automation';
