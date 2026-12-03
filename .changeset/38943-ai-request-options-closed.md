@@ -4,7 +4,7 @@
 
 fix(spec)!: the nested `options` of `POST /api/v1/ai/chat` and `POST /api/v1/ai/complete` names the keys the hosted doors honour, and refuses the rest
 
-Clause-②: yes (narrowing)
+Clause-②: no (narrowing)
 Metadata-protocol: none
 
 **BREAKING** for a caller that types its AI request against `AiChatRequest` or `AiCompleteRequest`, or validates one with `AiChatRequestSchema` or `AiCompleteRequestSchema`. `options` was an open record that accepted any key, while the hosted AI doors read only `model`, `temperature` and `maxTokens` there (and, on `/chat`, `tools` for a caller who holds the build permission) and silently dropped every other key. The schemas are now closed to those keys: `AiCompleteRequest.options` takes `model`, `temperature` and `maxTokens`; `AiChatRequest.options` takes those three and `tools`. Any other key, such as `stop` or `toolChoice`, is refused by the schema and is a type error in the request types, instead of being accepted and ignored.
