@@ -73,7 +73,10 @@ export type MentionSuggestion = { id: string; label: string; avatarUrl?: string 
  *   - `declined`: the server declined the read for the deployment's row
  *     budget (`400 QUERY_ROW_BUDGET_EXCEEDED`): on a deployment with a row
  *     budget and no page size, a read that names no page is the whole set,
- *     and a set longer than the budget is refused whole. That is not "no
+ *     and a set longer than the budget is refused whole; with a page size,
+ *     the page that would walk past the budget is refused
+ *     ({@link readEveryPage}), and the pages before it are not the set
+ *     either. That is not "no
  *     rows": the panel says it could not load that half, as it does for
  *     `failed`, and offers no Retry, which would send the same read.
  */
@@ -418,24 +421,33 @@ const DISCUSSION_READ_MAX_PAGES = 100;
  *
  * A later page that fails (a 5xx, a network failure) or is refused (401 /
  * 403) fails the whole read, as the first page's would: a set missing rows it
- * cannot name is not the set. A later page the server declines for a reason no
- * retry changes (a `400`: the deployment's row budget stops any read that
- * walks this deep) ends the paging, and the pages read stand: the reader sees
- * as much as the deployment serves anyone. So does reaching
- * {@link DISCUSSION_READ_MAX_PAGES}, said once on the console. A FIRST page
- * the row budget declines has no pages read to stand: it rejects, and the
- * caller records `declined`.
+ * cannot name is not the set. So does a later page the deployment's row
+ * budget (`OS_DATA_QUERY_ROW_BUDGET`) declines, as the record page payload's
+ * discussion read does (`readWholeStream` in `@objectstack/rest`): the budget
+ * bounds how deep one read walks (`$skip` plus the rows it returns), and the
+ * server refuses, never clamps, a page that walks past it. The budget is not
+ * served to this client, so the refusal itself locates it: the refused page
+ * is asked again with a smaller `$top`, halving between the largest `$top`
+ * answered and the smallest refused, which ends the last page at the budget.
+ * A thread that ends inside that cut page is read whole; one with rows past
+ * it is the server's refusal of the read that would walk there, which the
+ * caller records `declined`, never the rows read so far passed off as the
+ * thread. Any other later `400` (a reason no retry changes) ends the paging,
+ * and the pages read stand; so does reaching {@link DISCUSSION_READ_MAX_PAGES},
+ * said once on the console. A FIRST page the row budget declines rejects too.
  */
 async function readEveryPage(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
   object: string,
   $filter: Record<string, unknown>,
 ): Promise<Array<Record<string, unknown>>> {
+  type Answer = Awaited<ReturnType<typeof dataSource.find>>;
   const query = { $filter, $orderby: { created_at: 'asc' as const, id: 'asc' as const } };
   const first = await dataSource.find(object, query);
   const rows: Array<Record<string, unknown>> = Array.isArray(first?.data) ? [...first.data] : [];
   if (first?.hasMore !== true || rows.length === 0) return rows;
   const pageSize = rows.length;
+  const readPage = ($top: number) => dataSource.find(object, { ...query, $top, $skip: rows.length });
   for (let pages = 1; ; pages++) {
     if (pages >= DISCUSSION_READ_MAX_PAGES) {
       console.warn(
@@ -443,13 +455,45 @@ async function readEveryPage(
       );
       break;
     }
-    let page: Awaited<ReturnType<typeof dataSource.find>>;
+    let page: Answer;
     try {
-      page = await dataSource.find(object, { ...query, $top: pageSize, $skip: rows.length });
+      page = await readPage(pageSize);
     } catch (err) {
       const verdict = feedReadVerdictOf(err);
-      if (verdict === 'answered' || verdict === 'declined') break;
-      throw err;
+      if (verdict === 'answered') break;
+      if (verdict !== 'declined') throw err;
+      // The row budget refused this page: `$skip + $top` is past it. Find the
+      // largest `$top` it answers (`answeredTop`); `refusedTop` is the
+      // smallest it refused, and `refusal` that refusal.
+      let answeredTop = 0;
+      let answered: Answer | undefined;
+      let refusedTop = pageSize;
+      let refusal: unknown = err;
+      while (refusedTop - answeredTop > 1) {
+        const $top = Math.floor((answeredTop + refusedTop) / 2);
+        let probe: Answer;
+        try {
+          probe = await readPage($top);
+        } catch (probeErr) {
+          if (feedReadVerdictOf(probeErr) !== 'declined') throw probeErr;
+          refusedTop = $top;
+          refusal = probeErr;
+          continue;
+        }
+        answeredTop = $top;
+        answered = probe;
+        const data = Array.isArray(probe?.data) ? probe.data : [];
+        // The thread ends inside this page: nothing past it to walk.
+        if (probe?.hasMore !== true || data.length < $top) break;
+      }
+      // No row of this page fits: the page before said there are rows here,
+      // and the read that walks to them is refused.
+      if (!answered) throw refusal;
+      const data: Array<Record<string, unknown>> = Array.isArray(answered.data) ? answered.data : [];
+      rows.push(...data);
+      // Rows past the budget: the read that walks there is refused.
+      if (answered.hasMore === true && data.length > 0) throw refusal;
+      break;
     }
     const data: Array<Record<string, unknown>> = Array.isArray(page?.data) ? page.data : [];
     rows.push(...data);
@@ -465,6 +509,23 @@ async function readEveryPage(
  * bounds the rows one answer holds, not the reactions a batch of comments has.
  * Rows come oldest first, so each comment's emoji keep the order they were
  * first given in.
+ *
+ * The pages are one logical read, as the record page payload reads them
+ * (`readReactions` in `@objectstack/rest`, which counts every id chunk's rows
+ * against the deployment's row budget, `OS_DATA_QUERY_ROW_BUDGET`): the
+ * budget bounds the thread's reaction rows together, not each page's. Each
+ * page is its own query to the data door, which counts from its own offset 0,
+ * so the door judged each page alone. When more than one page answered rows,
+ * the door is asked its own rule of the whole walk: a read of the last such
+ * page at `$skip` one short of every row read and `$top` 1, which the door
+ * refuses, never runs, exactly when the rows together are past the budget
+ * (its window, `$skip` plus `$top`, is their count). The budget is not served
+ * to this client and is never inferred here: its refusal rejects the read, as
+ * a page past it does, and the caller shows the comments without reactions,
+ * as the payload's refused `reactions` part does. The row that read answers is
+ * not used. A refusal for any other reason (a `400` that is not the budget's)
+ * leaves the rows read standing, as a later page's does in
+ * {@link readEveryPage}; a failure rejects.
  */
 async function readCommentReactionRows(
   dataSource: Pick<DataSource<Record<string, unknown>>, 'find'>,
@@ -474,10 +535,25 @@ async function readCommentReactionRows(
   for (let i = 0; i < commentIds.length; i += REACTION_READ_COMMENT_IDS) {
     pages.push(commentIds.slice(i, i + REACTION_READ_COMMENT_IDS));
   }
+  const filters = pages.map((ids) => ({ comment_id: { $in: ids } }));
   const answers = await Promise.all(
-    pages.map((ids) => readEveryPage(dataSource, COMMENT_REACTION_OBJECT, { comment_id: { $in: ids } })),
+    filters.map(($filter) => readEveryPage(dataSource, COMMENT_REACTION_OBJECT, $filter)),
   );
-  return answers.flat();
+  const rows = answers.flat();
+  const answering = answers.map((answer, i) => (answer.length > 0 ? i : -1)).filter((i) => i >= 0);
+  if (answering.length > 1) {
+    try {
+      await dataSource.find(COMMENT_REACTION_OBJECT, {
+        $filter: filters[answering[answering.length - 1]],
+        $orderby: { created_at: 'asc', id: 'asc' },
+        $top: 1,
+        $skip: rows.length - 1,
+      });
+    } catch (err) {
+      if (feedReadVerdictOf(err) !== 'answered') throw err;
+    }
+  }
+  return rows;
 }
 
 /**

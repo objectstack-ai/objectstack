@@ -141,7 +141,7 @@ doors — which one you have depends on your permissions:
   sidebar; on a phone, the avatar at the top right) → **Connect an AI Assistant**. It opens the page in the Account app, whose sidebar lists it
   under **AI Assistant**.
   Direct link: `/_console/apps/com.objectstack.account/page/connect_agent`.
-- **Platform admins** — **Setup → Overview → Connect an AI Assistant**, at
+- **Platform admins** — **Setup → Apps & AI → Connect an AI Assistant**, at
   `/_console/apps/com.objectstack.setup/page/connect_agent`, reached from the
   Setup sidebar. The Setup app requires the `setup.access` permission, so this
   door alone is not enough for an ordinary member; the Account one needs none.
@@ -154,8 +154,8 @@ claude.ai and Claude Desktop, Claude Code, Codex, Cursor, WorkBuddy, Doubao Work
 and QwenWork, and a download link for the app's `SKILL.md`.
 
 Your own keys are listed (prefix only) and revoked under **Account → Developer
-→ API Keys**. Platform admins get the tenant-wide list at **Setup → Access
-Control → API Keys**, which requires `manage_platform_settings`.
+→ API Keys**. Platform admins get the tenant-wide list at **Setup →
+Integrations & Developer → API Keys**, which requires `manage_platform_settings`.
 
 Or mint one over REST, from a signed-in session (the `-b cookies.txt` below). A
 request authenticated with an API key is refused `403 PERMISSION_DENIED`:
@@ -637,7 +637,7 @@ export const CaseTriageSkill = defineSkill({
   instructions: `Read the case, classify severity from the account tier and the
 symptom, then propose the next action. Never close a case the customer has not
 confirmed.`,
-  tools: ['query_records', 'action_resolve_case'],
+  tools: ['query_records', 'action_support_case__resolve_case'],
 });
 ```
 
@@ -657,14 +657,24 @@ empty list until then.
 the model to call the tools it binds, so `prompts/list` and `prompts/get` offer
 a skill only when the connection's own tool list carries every entry of its
 `tools`: a plain name by a tool of that name, a trailing wildcard (`describe_*`)
-by any listed tool it matches, and an `action_<name>` entry (or `action_*`) also
-by `run_action`. `case_triage` above is offered on a connection that lists
-`query_records` and `run_action`. A token without the `actions:execute` scope
+by any listed tool it matches, and any entry that starts with `action_`
+(`action_*` included) also by `run_action`. `case_triage` above is offered on a
+connection that lists `query_records` and `run_action`. A token without the `actions:execute` scope
 lists no `run_action`, so it is not offered `case_triage`, and `prompts/get`
 answers it as it answers an unknown prompt name. A skill that binds no tool is
 offered as before. When a prompt you expect is missing, connect with a grant
 that registers the skill's tools, or bind the skill only to tools its intended
 connections serve.
+
+An action entry names the tool the in-product runtime materialises. An
+object-bound Action's tool is `action_<object>__<action>` (the object name, two
+underscores, the action name), and a top-level Action's, bound to no
+object, is `action_<action>`. A qualified name longer than 64 characters is
+shortened to its head plus a hash, so take the exact spelling from
+`actionToolName` in `@objectstack/spec/ai` rather than writing a long one by
+hand. The older `action_<action>` spelling of an object-bound Action still
+resolves, but to every exposed Action of that name, whatever its object.
+`action_*` keeps its meaning: every exposed Action.
 
 **A skill written for the in-product agents opts out.** The binding answers
 whether a connection *can* run a playbook, not whether the playbook is written

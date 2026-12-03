@@ -142,7 +142,8 @@ function tenantCurrencyHole(hole: string, subject: string, warn: ((message: stri
   warn?.(
     `${subject}: the hole ${hole} formats in the tenant default currency, and none reached this write (the `
     + 'organization has none set, or the write carried none): the hole renders empty. Set the default currency '
-    + 'in Setup → Localization (`localization.currency`), or name the currency in the hole (`currency:EUR`).',
+    + 'in Setup → Company Settings → Language & Region (`localization.currency`), or name the currency in the '
+    + 'hole (`currency:EUR`).',
   );
   return '';
 }

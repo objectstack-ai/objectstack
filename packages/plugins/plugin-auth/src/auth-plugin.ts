@@ -120,7 +120,6 @@ import { answerOneTimeTokenHandoff } from './one-time-token-handoff.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import {
   seedCreatedOrganizationCurrency,
-  seedDevWorkspaceCurrency,
   withOrganizationDefaultCurrency,
   type CurrencySettingsDoor,
 } from './organization-default-currency.js';
@@ -162,6 +161,7 @@ import {
 import {
   combineAuthLiveStatus,
   describeEmailPasswordLiveStatus,
+  describeRateLimitLiveStatus,
   describeSignUpLiveStatus,
   type AuthLiveStatus,
 } from './auth-settings-live-status.js';
@@ -3235,7 +3235,9 @@ export class AuthPlugin implements Plugin {
     // Setup → Authentication states what runs when a switch says otherwise:
     // email and password stored on that a cloud-managed runtime does not
     // apply, or any other disagreement; sign-up stored on where the
-    // deployment forces it off. See auth-settings-live-status.ts.
+    // deployment forces it off; and, while nothing is saved for the
+    // rate-limit pair, the limit that runs in place of the 10 / 60 it shows.
+    // See auth-settings-live-status.ts.
     if (typeof settings.registerLiveStatus === 'function') {
       const floorDeps = this.signInMethodFloorDeps(ctx, this.authManager);
       try {
@@ -3259,6 +3261,12 @@ export class AuthPlugin implements Plugin {
               emailPasswordShown,
               locale,
             }),
+            describeRateLimitLiveStatus({
+              shownMax: await settings.get('auth', 'rate_limit_max', pageCtx),
+              shownWindow: await settings.get('auth', 'rate_limit_window_seconds', pageCtx),
+              declared: this.declaredAuthOptions.rateLimit,
+              locale,
+            }),
           ]);
         });
       } catch (err: any) {
@@ -3266,7 +3274,8 @@ export class AuthPlugin implements Plugin {
           '[auth] Setup → Authentication: the live status was NOT registered '
             + `(${String(err?.message ?? err)}), so where a saved email and password or sign-up value is not what `
             + 'runs (a cloud-managed or single-sign-on-only environment holding it off), the page shows the switch on '
-            + 'with nothing saying it is off.',
+            + 'with nothing saying it is off; and with no rate limit saved, the page shows a cap of 10 requests per 60 '
+            + 'seconds that no request is held to.',
         );
       }
     }
@@ -3576,22 +3585,10 @@ export class AuthPlugin implements Plugin {
         // stays unverified and walled elevation refuses it loudly.
         ctx.logger.warn(`[auth] dev admin email_verified stamp failed: ${stampErr?.message ?? stampErr}`);
       }
-      // [#23175] Complete the workspace this admin lands in with the host's
-      // zone, as the console's own workspace-creation paths do with the
-      // creator's — see the method. Only on the seeding boot: a later boot
-      // takes the database as it finds it.
-      if (seededId) await this.seedDevWorkspaceTimezone(ctx, ql, seededId);
-      // [#25495] And with the host's currency, by the rule a new
-      // organization's creator gets (`organization-default-currency.ts`).
-      if (seededId) {
-        let settings: CurrencySettingsDoor | undefined;
-        try {
-          settings = ctx.getService<CurrencySettingsDoor>('settings');
-        } catch {
-          settings = undefined;
-        }
-        await seedDevWorkspaceCurrency({ settings, ql, userId: seededId, logger: ctx.logger });
-      }
+      // ⛔ The seed writes no localization setting (ruling record 7359875657):
+      // the host running `os dev` is not the browser's witness, so the
+      // workspace's time zone and currency stay at the platform default and
+      // the first-run checklist offers the browser's values, as on production.
       ctx.logger.info(`🔑 Dev admin seeded: ${email} / ${password}`);
       // Surface the credentials in the `serve` startup banner. The
       // ctx.logger line above is swallowed by serve's boot-quiet window
@@ -3603,134 +3600,6 @@ export class AuthPlugin implements Plugin {
       // Best-effort. The common benign case is a race where a real sign-up
       // landed first (unique-email violation) — treat as "already seeded".
       ctx.logger.warn(`[auth] dev admin seed skipped: ${err?.message ?? err}`);
-    }
-  }
-
-  /**
-   * [#23175] Give the workspace the dev seed's admin lands in the HOST's time
-   * zone, so a fresh `os dev` database opens on the shell and not on the
-   * console's "Set the workspace timezone" dialog.
-   *
-   * The dialog asks an administrator once while the workspace's
-   * `localization.timezone` still resolves from the manifest default — the
-   * `source: 'default'` the console reads off `GET /api/settings/localization`
-   * — and the console's own workspace-creation paths send the creator's
-   * browser zone so a workspace they create is never asked about. This seed
-   * mints its admin outside those paths, so it completes the workspace the
-   * same way. The creator here is the machine running `os dev`, which is
-   * where the browser opening the console usually runs too.
-   *
-   * - **The value** is the host's resolved zone,
-   *   `Intl.DateTimeFormat().resolvedOptions().timeZone` (`TZ` included).
-   *   `UTC` is written like any other answer: it IS the host's zone, and the
-   *   console's creation path sends whatever the browser reports. A host that
-   *   reports NO zone gets nothing written, so the dialog still asks — it is
-   *   right whenever no zone is set.
-   * - **The door** is the settings service's own write (`set`), the one the
-   *   dialog's confirm reaches through `PUT /api/settings/localization`: one
-   *   `tenant` row per organization, the key's `iana_time_zone` domain judged
-   *   there, audited there. A zone the door refuses leaves the default, and
-   *   the dialog asks. ⛔ Not `sys_organization.timezone`: that column is a
-   *   different key, which the dialog does not read.
-   * - **The workspace** is each organization the seeded admin is a member of,
-   *   read from `sys_member` — the organization the admin's session opens in,
-   *   without this method re-deciding which one that is. Under `single` (the
-   *   posture `os dev` boots by default) that is the Default Organization the
-   *   boot created, which the default-organization bootstrap binds the admin
-   *   to during the sign-up above. An admin holding no membership yet gets
-   *   nothing written.
-   * - **Never over a set zone:** only where the key still resolves from the
-   *   default. A value on any rung (this organization's, the global one, an
-   *   env override) is left as it is.
-   *
-   * Best-effort, like the rest of the seed: the admin is seeded whether or not
-   * this lands, and a miss costs the dialog, nothing else.
-   */
-  private async seedDevWorkspaceTimezone(
-    ctx: PluginContext,
-    ql: IDataEngine,
-    userId: string,
-  ): Promise<void> {
-    let zone: string | undefined;
-    try {
-      const reported = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      zone = typeof reported === 'string' && reported.length > 0 ? reported : undefined;
-    } catch {
-      zone = undefined;
-    }
-    if (!zone) {
-      ctx.logger.debug(
-        '[auth] dev seed: this host reports no time zone, so the workspace keeps the default and the console asks for one',
-      );
-      return;
-    }
-
-    // Structural, as `SettingsReadSurface` above is: the slot carries no
-    // `packages/spec` contract and plugin-auth does not depend on
-    // service-settings. Absent, there is no store to write and no dialog to
-    // spare (the dialog reads the same service).
-    type SettingsWriteDoor = {
-      get(
-        namespace: string,
-        key: string,
-        ctx?: Record<string, unknown>,
-      ): Promise<{ source?: string } | undefined>;
-      set(namespace: string, key: string, value: unknown, ctx?: Record<string, unknown>): Promise<unknown>;
-    };
-    let settings: SettingsWriteDoor | undefined;
-    try {
-      settings = ctx.getService<SettingsWriteDoor>('settings');
-    } catch {
-      settings = undefined;
-    }
-    if (!settings || typeof settings.get !== 'function' || typeof settings.set !== 'function') return;
-
-    let organizationIds: string[] = [];
-    try {
-      const memberships = await ql.find(
-        SystemObjectName.MEMBER,
-        { where: { user_id: userId }, limit: 50 },
-        { context: { isSystem: true } },
-      );
-      organizationIds = [
-        ...new Set(
-          (Array.isArray(memberships) ? memberships : [])
-            .map((m: any) => m?.organization_id)
-            .filter((id: unknown): id is string => typeof id === 'string' && id !== ''),
-        ),
-      ];
-    } catch (err: any) {
-      ctx.logger.warn(
-        `[auth] dev seed: the seeded admin's workspace could not be read (${err?.message ?? err}), so its ` +
-          "time zone was not set to this host's zone. The console will ask an administrator for one on first " +
-          'sign-in; it can also be set under Setup → Localization.',
-      );
-      return;
-    }
-    if (organizationIds.length === 0) {
-      ctx.logger.debug(
-        "[auth] dev seed: the seeded admin holds no organization membership yet, so no workspace time zone was set",
-      );
-      return;
-    }
-
-    for (const organizationId of organizationIds) {
-      const scope = { tenantId: organizationId };
-      try {
-        const current = await settings.get('localization', 'timezone', scope);
-        if (current?.source !== 'default') continue;
-        await settings.set('localization', 'timezone', zone, scope);
-        ctx.logger.info(
-          `[auth] dev seed: workspace ${organizationId} takes this host's time zone, ${zone} ` +
-            '(Setup → Localization changes it)',
-        );
-      } catch (err: any) {
-        ctx.logger.warn(
-          `[auth] dev seed: workspace ${organizationId} was not given this host's time zone (${zone}): ` +
-            `${err?.message ?? err}. The console will ask an administrator for one on first sign-in; it ` +
-            'can also be set under Setup → Localization.',
-        );
-      }
     }
   }
 

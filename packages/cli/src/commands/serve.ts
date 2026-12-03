@@ -3592,8 +3592,9 @@ export default class Serve extends Command {
            // DefaultDatasourcePlugin connect it at boot through the shared
            // DatasourceConnectionService (one connect path, one failure
            // verdict incl. OS_ALLOW_DRIVER_CONNECT_FAILURE, retained status in
-           // Setup → Datasources). URL→config translation stays host-side in
-           // resolveStorageDefinition. The dev sqlite step-down (#2229) and
+           // Setup → Integrations & Developer → Datasources). URL→config
+           // translation stays host-side in resolveStorageDefinition. The
+           // dev sqlite step-down (#2229) and
            // the loosen-only self-heal (#2186, via config.autoMigrate) now run
            // inside the factory at connect.
            const { DefaultDatasourcePlugin } = await import('@objectstack/runtime');
@@ -5649,7 +5650,7 @@ export default class Serve extends Command {
             // actually work — `config.storage` was in this sentence and was
             // never read (framework#4167).
             console.warn(chalk.yellow(
-              `  ⚠ StorageServicePlugin using local driver (${resolved.localStorageRoot}) — switch to S3/GCS/Azure for production (set OS_STORAGE_* or configure storage in Setup → Settings).`,
+              `  ⚠ StorageServicePlugin using local driver (${resolved.localStorageRoot}) — switch to S3/GCS/Azure for production (set OS_STORAGE_* or configure storage in Setup → Audit & Data → File Storage).`,
             ));
           }
           // The default settings service seals its encrypted settings with the

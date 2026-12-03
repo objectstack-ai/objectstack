@@ -1754,6 +1754,21 @@ const zhHant = {
     attachmentsLoadFailed: '無法載入此記錄的附件。',
     attachmentsApiUnavailable: '此物件上的附件列表不可用。',
     retryLoadAttachments: '重試',
+    // objectstack#39274 — the panel's upload states: the drop hint, the
+    // per-file rows, the Upload button while files upload, and the toast.
+    attachmentsDropTitle: '鬆開即可上傳',
+    attachmentsDropSeveral: '可一次拖入多個檔案',
+    attachmentsUploading: '正在上傳 {{count}} 個檔案',
+    attachmentsUploading_one: '正在上傳 {{count}} 個檔案',
+    attachmentsUploading_other: '正在上傳 {{count}} 個檔案',
+    attachmentsUploaded: '已上傳 {{count}} 個附件',
+    attachmentsUploaded_one: '已上傳 {{count}} 個附件',
+    attachmentsUploaded_other: '已上傳 {{count}} 個附件',
+    attachmentUploadedMark: '已上傳',
+    attachmentUploadProgress: '{{name}} 的上傳進度',
+    cancelAttachmentUpload: '取消上傳 {{name}}',
+    removeFailedUpload: '移除',
+    attachmentTooLarge: '檔案超出大小限制。',
     // Diff
     // Discussion
     discussion: '討論',

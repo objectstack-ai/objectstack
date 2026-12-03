@@ -77,8 +77,8 @@ export default defineStack({
 
 When a connector instance already authorizes the vendor, the datasource can name it in
 `external.connector` instead of binding a secret of its own (ADR-0015 amendment D7): one
-credential, set under Setup → Connector credentials, serves the connector's flow actions and
-the datasource's records.
+credential, set under Setup → Integrations & Developer → Connector Credentials, serves the
+connector's flow actions and the datasource's records.
 
 ```typescript
 connectors: [{

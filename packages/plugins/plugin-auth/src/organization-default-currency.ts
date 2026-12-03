@@ -21,10 +21,10 @@
  *   the creator's id, and better-auth's endpoint context (an
  *   `AsyncLocalStorage` that `afterCreateOrganization` runs inside) carries
  *   the request's headers.
- * - **The dev seed** ({@link hostLocaleFromEnv}) reads the host's locale the
- *   POSIX way, `LC_ALL`, then `LC_MONETARY`, then `LANG`. It does not use
- *   `Intl`'s default locale, because that answers `en-US` on a host that sets
- *   no locale at all, and that `en-US` is not anybody's choice.
+ * - **Not the dev seed.** The development admin seed writes no currency
+ *   (ruling record 7359875657): the host's locale is not the browser's, so a
+ *   development workspace starts unset, as a production one does, and the
+ *   first-run checklist offers the browser region's currency.
  * - **The mapping** ({@link currencyForLocale}): the tag's region, or, for a
  *   bare language, the region `Intl.Locale#maximize()` gives it (`zh` → `CN`,
  *   `ja` → `JP`, `en` → `US`), then that region's currency from
@@ -53,26 +53,6 @@ import type { IDataEngine } from '@objectstack/spec/contracts';
 import { currencyForLocale } from '@objectstack/spec/shared';
 import { preferredLocaleFromHeader, SystemObjectName } from '@objectstack/spec/system';
 import { acceptLanguageHeader } from './auth-manager.js';
-
-/**
- * The host's locale as a BCP 47 tag, read from the POSIX environment, or
- * `undefined`.
- *
- * The first of `LC_ALL`, `LC_MONETARY` and `LANG` that is set and not empty
- * decides, which is the order POSIX gives these for monetary formatting. Its
- * codeset and modifier are dropped (`zh_CN.UTF-8` → `zh-CN`). `C` and `POSIX`
- * name no language and answer `undefined`, and so does a host that sets none
- * of the three.
- */
-export function hostLocaleFromEnv(env: Record<string, string | undefined> = process.env): string | undefined {
-  const raw = [env.LC_ALL, env.LC_MONETARY, env.LANG].find(
-    (v): v is string => typeof v === 'string' && v.trim() !== '',
-  );
-  if (!raw) return undefined;
-  const base = raw.trim().split('.')[0]!.split('@')[0]!;
-  if (!base || base === 'C' || base === 'POSIX') return undefined;
-  return base.replace(/_/g, '-');
-}
 
 /** The part of the `settings` service this module calls. Structural, as in `auth-plugin.ts`. */
 export interface CurrencySettingsDoor {
@@ -240,68 +220,4 @@ export function withOrganizationDefaultCurrency(
     await seedCreatedOrganizationCurrency(data, deps);
     if (hostFailure) throw hostFailure.error;
   };
-}
-
-/**
- * The dev seed's half: give each organization the seeded admin belongs to the
- * currency of the host's locale ({@link hostLocaleFromEnv}), beside the
- * time-zone seeding in `AuthPlugin`. Same rules as an organization created
- * through the API: nothing derivable ⇒ nothing written, a value already set
- * ⇒ left alone. Never throws.
- */
-export async function seedDevWorkspaceCurrency(input: {
-  settings: CurrencySettingsDoor | undefined;
-  ql: IDataEngine;
-  userId: string;
-  logger: CurrencySeedLogger;
-  env?: Record<string, string | undefined>;
-}): Promise<void> {
-  const { settings, ql, userId, logger } = input;
-  const locale = hostLocaleFromEnv(input.env);
-  if (!currencyForLocale(locale)) {
-    logger.debug(
-      `[auth] dev seed: this host's locale (${locale ?? 'none set'}) names no country, so the workspace keeps no default currency`,
-    );
-    return;
-  }
-  if (!settings || typeof settings.get !== 'function' || typeof settings.set !== 'function') return;
-
-  let organizationIds: string[];
-  try {
-    const memberships = await ql.find(
-      SystemObjectName.MEMBER,
-      { where: { user_id: userId }, limit: 50 },
-      { context: { isSystem: true } },
-    );
-    organizationIds = [
-      ...new Set(
-        (Array.isArray(memberships) ? memberships : [])
-          .map((m: any) => m?.organization_id)
-          .filter((id: unknown): id is string => typeof id === 'string' && id !== ''),
-      ),
-    ];
-  } catch (err: any) {
-    logger.warn(
-      `[auth] dev seed: the seeded admin's workspace could not be read (${err?.message ?? err}), so it was ` +
-        `not given this host's currency. ${SET_IT_BY_HAND}`,
-    );
-    return;
-  }
-
-  for (const organizationId of organizationIds) {
-    try {
-      const outcome = await seedOrganizationCurrency(settings, organizationId, locale);
-      if (outcome.kind === 'written') {
-        logger.info(
-          `[auth] dev seed: workspace ${organizationId} takes this host's currency, ${outcome.currency} ` +
-            `(from ${locale}; Setup → Localization changes it)`,
-        );
-      }
-    } catch (err: any) {
-      logger.warn(
-        `[auth] dev seed: workspace ${organizationId} was not given this host's currency: ` +
-          `${err?.message ?? err}. ${SET_IT_BY_HAND}`,
-      );
-    }
-  }
 }

@@ -19,6 +19,7 @@ import { PACKAGE_SLOTTED_STORE_TYPES, bundleEntryKey, carriesPlatformStamp, isBu
 import { DEFAULT_METADATA_TYPE_REGISTRY, judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from '@objectstack/spec/kernel';
 import type { MetadataPluginConfig } from '@objectstack/spec/kernel';
 import { applyProtection } from '@objectstack/spec/shared';
+import { describeAtRestFinding, parseAtRest, type AtRestFinding } from '@objectstack/spec/automation';
 import {
     SysMetadataObject,
     SysMetadataHistoryObject,
@@ -480,7 +481,8 @@ export interface UnclaimedTopLevel {
  */
 export function unclaimedTopLevel(stack: unknown): UnclaimedTopLevel | undefined {
     if (!Array.isArray((stack as any)?.packages)) return undefined;
-    const bodies = resolveArtifactPackageOrder(stack);
+    // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+    const bodies = resolveArtifactPackageOrder(stack, { posture: 'at-rest' });
     const claimed = claimedArtifactSlots(bodies);
     const claimedExtension = claimedArtifactExtensions(bodies);
     const items: UnclaimedTopLevelItem[] = [];
@@ -1492,33 +1494,58 @@ export class MetadataPlugin implements Plugin {
             return split.definition;
         };
 
+        // [#39282] This door LOADS an artifact already built and published, so
+        // the whole-artifact parse reads AT REST: a body carrying one of the
+        // at-rest-tolerated rules (the two durable-pause rules) is loaded with
+        // a finding, warned once each, instead of throwing here and dropping
+        // every package of the artifact; any other error still throws exactly
+        // as the strict parse did. The artifact's flows are then armed at rest
+        // by the automation engine, whose run-time guard still fails a run
+        // that would really drop a branch.
+        let atRestFindings: readonly AtRestFinding[] = [];
+        const parseLoaded = <T>(schema: { safeParse(v: unknown): unknown }, value: unknown, report: boolean): T => {
+            const verdict = parseAtRest(schema as never, value);
+            if (!verdict.success) throw verdict.error;
+            if (report) atRestFindings = verdict.findings;
+            return verdict.data as T;
+        };
+
         const obj = raw as any;
         if (obj?.schemaVersion && obj?.commitId && obj?.metadata !== undefined) {
-            const artifact = EnvironmentArtifactSchema.parse({
+            const artifact = parseLoaded<{ metadata: unknown }>(EnvironmentArtifactSchema, {
                 ...obj,
                 metadata: prepare(obj.metadata),
-            });
+            }, true);
             metadata = artifact.metadata as Record<string, unknown[]>;
         } else if (obj?.success && obj?.data?.metadata) {
             // Unwrap cloud API envelope: { success: true, data: { metadata: {...} } }
-            const artifact = EnvironmentArtifactSchema.parse({
+            const artifact = parseLoaded<{ metadata: unknown }>(EnvironmentArtifactSchema, {
                 ...obj.data,
                 metadata: prepare(obj.data.metadata),
-            });
+            }, true);
             metadata = artifact.metadata as Record<string, unknown[]>;
         } else {
-            const def = ObjectStackDefinitionSchema.parse(prepare(obj));
+            const def = parseLoaded<Record<string, unknown>>(ObjectStackDefinitionSchema, prepare(obj), true);
             const canonical = JSON.stringify(def, Object.keys(def).sort());
             const checksum = createHash('sha256').update(canonical).digest('hex');
             const environmentId = this.options.environmentId ?? 'env_local';
-            EnvironmentArtifactSchema.parse({
+            // The envelope check re-reads the same body: its findings are the
+            // ones already collected, so they are not reported twice.
+            parseLoaded(EnvironmentArtifactSchema, {
                 schemaVersion: '0.1',
                 environmentId,
                 commitId: 'local-dev',
                 checksum,
                 metadata: def,
-            });
+            }, false);
             metadata = def as Record<string, unknown[]>;
+        }
+
+        for (const finding of atRestFindings) {
+            ctx.logger.warn(
+                `[MetadataPlugin] [artifact_at_rest_finding] artifact '${label}': ${describeAtRestFinding(finding)}`,
+                { ruleId: finding.ruleId, path: finding.path.map(String).join('.') },
+            );
         }
 
         if (withheld.length > 0) {
@@ -1579,7 +1606,11 @@ export class MetadataPlugin implements Plugin {
         // `[artifact]` for the absent branch, which is what lets both branches
         // share the one loop.
         const carriesPackages = Array.isArray((metadata as any)?.packages);
-        const bodies = resolveArtifactPackageOrder(metadata) as Record<string, unknown>[];
+        // [#39282] The artifact door LOADS an artifact already published: at
+        // rest, like the whole-artifact parse above, so an at-rest-tolerated
+        // rule never drops the package here (`ArtifactPackageReadOptions`). The
+        // findings were warned once, at that parse.
+        const bodies = resolveArtifactPackageOrder(metadata, { posture: 'at-rest' }) as Record<string, unknown>[];
 
         // What the door stores into: the in-memory loader first, then the
         // manager, for every item either pass below registers.

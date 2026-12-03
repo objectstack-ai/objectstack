@@ -1792,6 +1792,20 @@ the last conditioned branch reaching a pausing step, an exclusive `decision`'s
 branches, an `isDefault` edge beside conditioned ones, and a `fault` edge. A `subflow` or `map` whose child pauses
 is not judged here either; it is met when the run gets there (next).
 
+**A flow already published or stored is loaded, with a finding.** These two
+shapes, the concurrent one above and the sequential one, are refused when a
+flow is saved or published. A body that already carries one, in an installed
+package's artifact, a published version a marketplace install reads, or a
+stored flow the engine arms at boot or on sync, still loads: the flow is
+armed and runs, and the load logs a finding (`[artifact_at_rest_finding]` on
+the artifact read, `[flow_at_rest_finding]` when the engine arms it) naming
+the rule, the node and the edge. The engine's run-time check below still
+fails a run that would really leave a branch behind; a run whose later
+conditions do not hold, such as two complementary conditions, parks and
+resumes as written. Only the flow's next save or publish is refused, until
+it is rewritten as above. No other rule is relaxed on load: a body with any
+other error is refused there as it is at a save.
+
 **A branch whose child flow parks, where the run cannot park, fails the run.**
 The schema cannot see a `subflow` or `map` pause: it is decided by another
 flow. The engine meets the same two shapes on the pauses that actually happen,
@@ -2772,7 +2786,7 @@ keyed by flow name, on `GET /api/v1/meta/flow`. The verdict is one of three:
 
 | `state` | Meaning |
 |:---|:---|
-| `registered` | The engine holds the flow. Whether its trigger is bound is `GET /api/v1/automation/_status`'s answer. |
+| `registered` | The engine holds the flow. Whether its trigger is bound is `GET /api/v1/automation/_status`'s answer. A flow loaded past a durable-pause rule (*A flow already published or stored is loaded, with a finding*) also carries `atRestFindings`: one `{ ruleId, path, message }` per hit, `message` being the finding's warning. |
 | `refused` | The engine refused the stored flow and holds nothing under its name, so it never fires. `reason` is what the engine threw, verbatim: its `message`, and its `code` when it set one. |
 | `unregistered` | The engine holds nothing under the name and refused nothing: the read came during boot, or between a save and the engine following it, or the flow was unregistered on purpose. |
 

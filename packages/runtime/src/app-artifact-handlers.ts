@@ -739,7 +739,8 @@ function artifactBodies(bundle: unknown): ArtifactBody[] | undefined {
     const declared = (bundle as { packages?: unknown } | null | undefined)?.packages;
     if (!Array.isArray(declared) || declared.length === 0) return undefined;
     const out: ArtifactBody[] = [];
-    for (const body of resolveArtifactPackageOrder(bundle) as unknown[]) {
+    // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+    for (const body of resolveArtifactPackageOrder(bundle, { posture: 'at-rest' }) as unknown[]) {
         const packageId = artifactPackageId(body);
         if (typeof packageId !== 'string' || packageId === '') continue;
         const ns = (body as { namespace?: unknown } | null | undefined)?.namespace;
@@ -1353,7 +1354,8 @@ function bodyJobDeclarations(bundle: unknown, appId: string): BodyJobDeclaration
     const byName = new Map<string, string[]>();
     const declaredCount = new Map<string, number>();
     let residual: string | undefined;
-    for (const body of resolveArtifactPackageOrder(bundle)) {
+    // [#39282] A loaded artifact: read at rest (`ArtifactPackageReadOptions`).
+    for (const body of resolveArtifactPackageOrder(bundle, { posture: 'at-rest' })) {
         const id = artifactPackageId(body);
         if (id === appId) residual = appId;
         const jobs = (body as { jobs?: unknown } | null | undefined)?.jobs;

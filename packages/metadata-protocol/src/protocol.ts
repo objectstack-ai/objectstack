@@ -945,9 +945,13 @@ export class ObjectStackProtocolImplementation implements
      * one ({@link flowSaveReplaysRetired}); every other caller canonicalizes a
      * row or an artifact at rest and passes none, so the chain it gets replays
      * the retired entries, as before.
+     *
+     * [#39282] `posture` is handed through the same way: the stored-migration
+     * pass reads a stored row `'at-rest'`, as the engine arms it; every write
+     * door passes none, which the engine reads as strict.
      */
     private resolveFlowCanonicalizer():
-        ((name: string, body: unknown, options?: { includeRetired?: boolean }) => StoredFlowCanonicalization) | undefined {
+        ((name: string, body: unknown, options?: { includeRetired?: boolean; posture?: 'strict' | 'at-rest' }) => StoredFlowCanonicalization) | undefined {
         // [#25467 cut 27] The body moved to `protocol-automation-flow-reads.ts` (see `AutomationFlowReadsHost`).
         const readGetServicesRegistry = () => this.getServicesRegistry;
         const host: ThisParameterType<typeof resolveFlowCanonicalizer> = {

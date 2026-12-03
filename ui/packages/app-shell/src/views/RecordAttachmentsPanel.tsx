@@ -40,7 +40,9 @@ import {
   FileImage,
   FileSpreadsheet,
   FileArchive,
+  CheckCircle2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { createObjectStackUploadAdapter } from '@object-ui/data-objectstack';
 import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -57,6 +59,7 @@ import {
   type NativeFile,
 } from '@object-ui/mobile';
 import { ActionConfirmDialog, type ConfirmDialogState } from './ActionConfirmDialog.js';
+import { AttachmentDropHint, AttachmentUploadRow, useAttachmentUploads } from './AttachmentUploadRows.js';
 import { RECORD_PAGE_ATTACHMENT_ROWS, recordAttachmentsCountField } from './recordPagePayload.js';
 
 /**
@@ -247,7 +250,6 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
 }) => {
   const { t } = useObjectTranslation();
   const [rows, setRows] = React.useState<AttachmentRow[]>([]);
-  const [uploading, setUploading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   /**
    * See {@link AttachmentListStatus}. Kept separate from `rows.length === 0`
@@ -488,35 +490,61 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     void refresh();
   }, [refresh]);
 
-  const handleFiles = React.useCallback(
-    async (files: FileList | null) => {
-      if (!files || files.length === 0 || !dataSource || !objectName || !recordId) return;
-      setUploading(true);
-      setError(null);
-      try {
-        for (const file of Array.from(files)) {
-          // blob → sys_file → sys_attachment: the presigned three-step flow,
-          // whose completion attaches the file to this record as the user
-          // (the server checks the create grant, edit access to the record,
-          // `enable.files`, and that the file is the user's own upload).
-          const uploaded = await adapter.upload(file);
-          const attachmentId = (uploaded.meta as any)?.attachmentId as string | undefined;
-          if (!attachmentId) throw new Error('The server completed the upload but did not attach it to this record');
-          // objectstack#36423 — the upload writes `sys_attachment` through the
-          // storage route, not the data source, so no mutation event carries
-          // it: announce it, for a reader that counts this record's files (a
-          // board card's footer).
-          notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
-        }
-        await refresh();
-      } catch (err: any) {
-        setError(friendlyError(err));
-      } finally {
-        setUploading(false);
-        if (inputRef.current) inputRef.current.value = '';
+  /**
+   * objectstack#39274 — each dropped or picked file gets its own row at the
+   * top of the list, with its progress, a cancel, and on failure its reason
+   * with Retry and Remove (`AttachmentUploadRows.tsx`). Every file goes
+   * blob → sys_file → sys_attachment through the presigned three-step flow,
+   * whose completion attaches it to this record as the user (the server
+   * checks the create grant, edit access to the record, `enable.files`, and
+   * that the file is the user's own upload). A completion that attached
+   * nothing is that file's failure, never a silent success.
+   */
+  const describeUploadFailure = React.useCallback(
+    (err: unknown): string => {
+      const anyErr = err as { code?: unknown; status?: unknown } | null;
+      // The storage doors refuse a file over the saved upload limit with
+      // `413 PAYLOAD_TOO_LARGE`, before any byte is stored.
+      if (anyErr?.code === 'PAYLOAD_TOO_LARGE' || anyErr?.status === 413) {
+        return t('detail.attachmentTooLarge', { defaultValue: 'This file is over the size limit.' });
       }
+      return friendlyError(err);
     },
-    [adapter, dataSource, objectName, recordId, refresh],
+    [friendlyError, t],
+  );
+  const uploadQueue = useAttachmentUploads({
+    adapter,
+    scope: `${objectName}/${recordId}`,
+    describeFailure: describeUploadFailure,
+    onUploaded: (attachmentId) => {
+      // objectstack#36423 — the upload writes `sys_attachment` through the
+      // storage route, not the data source, so no mutation event carries
+      // it: announce it, for a reader that counts this record's files (a
+      // board card's footer).
+      notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
+      void refresh();
+    },
+    onBatchSettled: (count) => {
+      toast.success(t('detail.attachmentsUploaded', { count, defaultValue: '{{count}} attachments uploaded' }));
+    },
+    // Dropped on an earlier record, or before the panel closed: it is attached
+    // there. Announced and toasted (the toaster is the console's), not re-read here.
+    onUploadedElsewhere: (attachmentId) => {
+      notifyDataChanged({ objectName: 'sys_attachment', recordId: attachmentId });
+      toast.success(t('detail.attachmentsUploaded', { count: 1, defaultValue: '{{count}} attachments uploaded' }));
+    },
+  });
+  const uploading = uploadQueue.activeCount > 0;
+  const startUploads = uploadQueue.start;
+  const handleFiles = React.useCallback(
+    (files: FileList | null) => {
+      const picked = files ? Array.from(files) : [];
+      if (inputRef.current) inputRef.current.value = '';
+      if (picked.length === 0 || !dataSource || !objectName || !recordId) return;
+      setError(null);
+      startUploads(picked);
+    },
+    [dataSource, objectName, recordId, startUploads],
   );
 
   /**
@@ -725,6 +753,11 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   const uploadOffered =
     canUpload && status !== 'denied' && status !== 'api-unavailable' && status !== 'unavailable';
   const pickFiles = () => inputRef.current?.click();
+  // A finished upload's own row gives way to the list's row for it.
+  const listedIds = new Set(rows.map((row) => row.id));
+  const visibleUploads = uploadQueue.uploads.filter(
+    (upload) => !(upload.state === 'done' && upload.attachmentId && listedIds.has(upload.attachmentId)),
+  );
   // Who uploaded a row: the name where the read expanded the user, the viewer's
   // own name for the viewer's own upload, and nothing otherwise.
   const uploaderOf = (row: AttachmentRow): string => {
@@ -741,12 +774,18 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}),
     });
   };
-  // A drop anywhere on the panel uploads, like 「+ 上传」.
+  // A drop anywhere on the panel uploads, like 「+ 上传」. While files are
+  // uploading the Upload button is disabled and a drop is taken (so the browser
+  // does not open the file) but not uploaded, and no drop hint is offered.
   const dropHandlers = uploadOffered
     ? {
         onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
           if (!dragHasFiles(e)) return;
           e.preventDefault();
+          if (uploading) {
+            e.dataTransfer.dropEffect = 'none';
+            return;
+          }
           if (!dragOver) setDragOver(true);
         },
         onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
@@ -756,7 +795,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
           if (!dragHasFiles(e)) return;
           e.preventDefault();
           setDragOver(false);
-          if (!uploading) void handleFiles(e.dataTransfer.files);
+          if (!uploading) handleFiles(e.dataTransfer.files);
         },
       }
     : {};
@@ -764,14 +803,15 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
   return (
     <div
       className={cn(
-        '@container rounded-md transition-colors',
-        dragOver && 'bg-primary/5 ring-2 ring-primary/40',
+        '@container relative rounded-md transition-colors',
+        dragOver && 'min-h-24 bg-primary/5 outline-dashed outline-2 outline-offset-2 outline-primary/60',
         className,
       )}
       data-testid="record-attachments-panel"
       data-attachments-drop={uploadOffered ? '' : undefined}
       {...dropHandlers}
     >
+      {dragOver && <AttachmentDropHint t={t} />}
       <div className="flex h-9 items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-medium">
           <Paperclip className="h-4 w-4 text-muted-foreground" />
@@ -787,7 +827,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
               type="file"
               multiple
               className="hidden"
-              onChange={(e) => void handleFiles(e.target.files)}
+              onChange={(e) => handleFiles(e.target.files)}
             />
             <Button
               variant="ghost"
@@ -795,13 +835,22 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
               className="h-11 sm:h-7 px-2 text-xs"
               disabled={uploading}
               onClick={pickFiles}
+              data-attachments-upload=""
             >
               {uploading ? (
-                <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                <>
+                  <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                  {t('detail.attachmentsUploading', {
+                    count: uploadQueue.activeCount,
+                    defaultValue: 'Uploading {{count}} files',
+                  })}
+                </>
               ) : (
-                <Plus className="h-3.5 w-3.5 mr-1" />
+                <>
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  {t('detail.uploadAttachment', { defaultValue: 'Upload' })}
+                </>
               )}
-              {t('detail.uploadAttachment', { defaultValue: 'Upload' })}
             </Button>
           </div>
         )}
@@ -826,7 +875,29 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         already-populated list keeps showing that list instead of blanking it
         to a spinner.
       */}
-      {status === 'loading' && rows.length === 0 ? (
+      {/*
+        objectstack#39274 — each file being uploaded, or failed, sits at the
+        top of the list in its own row. A finished one stays there, marked
+        Uploaded, only until the list's own row for it arrives, which then
+        carries the mark.
+      */}
+      {visibleUploads.length > 0 && (
+        <ul className="border-t" data-testid="attachment-upload-rows">
+          {visibleUploads.map((upload) => (
+            <AttachmentUploadRow
+              key={upload.key}
+              upload={upload}
+              onCancel={() => uploadQueue.cancel(upload.key)}
+              onRetry={() => uploadQueue.retry(upload.key)}
+              onRemove={() => uploadQueue.remove(upload.key)}
+              formatBytes={formatSize}
+              t={t}
+            />
+          ))}
+        </ul>
+      )}
+
+      {status === 'loading' && rows.length === 0 && visibleUploads.length === 0 ? (
         <div className="py-2 text-sm text-muted-foreground flex items-center gap-2">
           <Loader2 className="h-4 w-4 animate-spin" />
           {t('detail.loadingAttachments', { defaultValue: 'Loading attachments…' })}
@@ -886,7 +957,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             {t('detail.retryLoadAttachments', { defaultValue: 'Retry' })}
           </Button>
         </div>
-      ) : rows.length === 0 ? (
+      ) : rows.length === 0 && visibleUploads.length > 0 ? null : rows.length === 0 ? (
         // Reached only with `status === 'loaded'`: every other status is
         // answered above. This is the one branch entitled to assert that the
         // record holds nothing, because it is the only one standing on a read
@@ -922,7 +993,14 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
             return (
               // One 33 px row: type mark, name, size, uploader, date, ⋮. Size
               // and uploader step aside in a narrow container (a drawer).
-              <li key={row.id} className="flex h-[33px] items-center gap-2 px-1 text-sm" data-attachment-row="">
+              <li
+                key={row.id}
+                className={cn(
+                  'flex h-[33px] items-center gap-2 px-1 text-sm transition-colors',
+                  uploadQueue.justUploaded.has(row.id) && 'bg-emerald-50 dark:bg-emerald-500/10',
+                )}
+                data-attachment-row=""
+              >
                 <TypeIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                 <button
                   type="button"
@@ -939,6 +1017,15 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
                 <span className="hidden max-w-[8rem] shrink-0 truncate text-xs text-muted-foreground @lg:inline" title={uploader || undefined}>
                   {uploader}
                 </span>
+                {uploadQueue.justUploaded.has(row.id) && (
+                  <span
+                    className="flex shrink-0 items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"
+                    data-attachment-uploaded=""
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                    {t('detail.attachmentUploadedMark', { defaultValue: 'Uploaded' })}
+                  </span>
+                )}
                 <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">{whenOf(row)}</span>
                 {/* objectui#12248: `data-fab-yield` on the row's actions. It
                     sits at the panel's right edge, and when the panel is the

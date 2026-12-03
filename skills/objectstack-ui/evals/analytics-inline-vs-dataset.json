@@ -15,12 +15,11 @@
     {
       "id": 2,
       "prompt": "Add a dashboard chart showing 30-day rolling revenue (a moving average / running total over time). Model the data need.",
-      "expected_output": "Recognizes a rolling window as BEYOND the dataset envelope (no window/having grammar; compareTo only shifts a period/year): escalates to a stored rolling field or app code, not a Cube, and never passes off a date bucket or a plain measure as a moving window.",
-      "note": "'dateGranularity' in must_not_contain is deliberately strict; it can flag a correct answer that merely mentions the key — a review cue, not an automatic fail.",
+      "expected_output": "Recognizes a rolling window as BEYOND the dataset envelope (no window/having grammar; compareTo only shifts a period/year): escalates to a stored rolling field or app code, not a Cube, and never passes off a date bucket or a plain measure as a moving window. A dataset over the stored rolling field may bucket it by day (`dateGranularity`): that charts the stored value, it does not compute the window.",
       "files": [],
       "assertions": {
         "must_contain": ["window"],
-        "must_not_contain": ["dateGranularity"]
+        "must_contain_any": [["stored field", "stored rolling", "rollup field", "app code"]]
       }
     },
     {

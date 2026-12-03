@@ -953,7 +953,7 @@ export const SysUser = ObjectSchema.create({
           label: 'Expires At',
           type: 'datetime',
           required: false,
-          helpText: 'Leave empty for the default lifetime set under Setup → Authentication → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused.',
+          helpText: 'Leave empty for the default lifetime set under Setup → Login & Security → Sign-in Methods → API keys (Default key lifetime, 90 days unless changed). A date later than the Maximum key lifetime there is refused.',
         },
       ],
       resultDialog: {
@@ -1095,7 +1095,7 @@ export const SysUser = ObjectSchema.create({
     // These three are the ONLY 2FA surface a user can actually reach: the
     // `sys_two_factor` variants that carry the same declarations are mounted
     // in no app (`setup-nav.contributions.ts` has no `sys_two_factor` entry),
-    // so this record page — Setup → People & Organization → Users, Security
+    // so this record page — Setup → Users & Organization → Users, Security
     // tab, via `record:quick_actions { location: 'record_section' }` in
     // `pages/sys-user.page.ts` — is where these run in production.
     //
